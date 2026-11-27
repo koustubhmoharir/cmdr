@@ -196,3 +196,44 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 - [x] Alt+Shift+Up/Down nest (`NestBy`, `MoveNodeTo`) in JSON, XML, YAML, TOML and `.env`, with the key prompt for an item
       entering a keyed container.
 - [ ] Check Alt+Shift+Up/Down in a real terminal *(Windows)*: not run on Windows.
+
+## Schemas (design: [cfgedit-schema-design.md](cfgedit-schema-design.md))
+
+### S1. JSON Schema engine (Cfgedit.Core/Schema)
+
+- [ ] JSON-Schema-Test-Suite vendored (draft-04, -06, -07, 2019-09, 2020-12, remotes) and the five meta-schemas embedded.
+- [ ] `JsonNumber` (exact), `Instance` with JSON equality, `InstanceView` for the JSON family (NodePath map, duplicate
+      keys).
+- [ ] `SchemaResolver`: embedded and local sources, caps, errors with the schema's URI and line:col.
+- [ ] Compiler and evaluator, draft-04/06/07: every required test passes.
+- [ ] Compiler and evaluator, 2019-09/2020-12 (anchors, dynamic refs, unevaluated, vocabularies): every required test passes.
+- [ ] Recursion guard and step budget.
+- [ ] ECMA-262 pattern translation with a match timeout; `format` checks as warnings; `optional/format` tests.
+- [ ] Messages naming the value, best-branch reporting for `oneOf` / `anyOf`, diagnostics on NodePaths.
+
+### S2. Association and diagnostics
+
+- [ ] In-file references, `--schema` / `--no-schema`, settings file, catalogs.
+- [ ] Gutter marks, title count, detail line, F8 / Shift+F8, problems list, `--check`.
+
+### S3. Completion and help (JSON family)
+
+- [ ] Applicable-schema walk; add dialog lists, variants, required members on insert; value suggestions; type menu
+      order; F1 help; table columns; schema picker with "write reference".
+
+### S4. YAML and TOML
+
+- [ ] Instance views (aliases, merges, documents, date-times) and their reference conventions.
+
+### S5. XSD
+
+- [ ] Loading through the resolver, validation mapped to nodes, `XmlSchemaValidator` completion, documentation, xsi
+      reference writing.
+
+### S6. Remote schemas
+
+- [ ] Fetch off the UI thread, cache, per-host prompt, SchemaStore catalog; never in `--check`.
+
+### S7. cmdr and logvu
+
+- [ ] Schemas in `schemas/`, embedded in cfgedit, `$schema` in both loaders, drift tests, user guides.
