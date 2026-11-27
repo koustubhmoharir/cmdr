@@ -1,5 +1,6 @@
 using System.Globalization;
 using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
 using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -26,6 +27,10 @@ internal sealed class TableView : View
     internal const int Gap = 2;
 
     private TableModel? _model;
+
+    // Where the schema problems come from, and the problems of the current draw: a cell whose value node has one is drawn in its colour.
+    private Func<ProblemMarks?>? _problemSource;
+    private ProblemMarks? _problems;
     private int[] _widths = [];
     private int _indexWidth = 1;
     private int _row;
@@ -204,6 +209,8 @@ internal sealed class TableView : View
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {
+        // The problems are asked for at each draw, so they are those of the document now shown (see SetProblemSource).
+        _problems = _problemSource?.Invoke();
         int width = Viewport.Width;
         int height = Viewport.Height;
         if (width <= 0 || height <= 0)
@@ -438,6 +445,17 @@ internal sealed class TableView : View
 
     // ----- Drawing -----
 
+    /// <summary>
+    /// Sets where the schema problems come from. A cell whose value node has a problem is drawn in the problem's colour: the error's or the
+    /// warning's. A missing cell has none. The source is asked at each draw, so the cells show the document now shown.
+    /// </summary>
+    /// <param name="source">Gives the problems of the document now shown, or null when no schema is chosen.</param>
+    internal void SetProblemSource(Func<ProblemMarks?>? source)
+    {
+        _problemSource = source;
+        SetNeedsDraw();
+    }
+
     private void DrawHeader(int width, Attribute normal)
     {
         TableModel model = _model!;
@@ -449,7 +467,7 @@ internal sealed class TableView : View
             "#",
             StyleKind.Index,
             labelFocused: false,
-            col => (model.Columns[col].Name, StyleKind.Key),
+            col => (model.Columns[col].Name, StyleKind.Key, null),
             int.MinValue);
     }
 
@@ -467,8 +485,16 @@ internal sealed class TableView : View
             label,
             StyleKind.Index,
             labelFocused: cursorRow && _col < 0,
-            col => ShownOf(model.Cell(row, col)),
+            col => CellOf(model.Cell(row, col)),
             cursorRow ? _col : int.MinValue);
+    }
+
+    /// <summary>A cell's shown text, its style, and the severity of its worst problem (null for none, and for a missing cell).</summary>
+    private (string Text, StyleKind Style, SchemaSeverity? Severity) CellOf(TableCell cell)
+    {
+        (string text, StyleKind style) = ShownOf(cell);
+        SchemaSeverity? severity = cell.IsMissing || cell.Node is null ? null : _problems?.NodeSeverity(cell.Node.Path);
+        return (text, style, severity);
     }
 
     /// <summary>
@@ -483,7 +509,7 @@ internal sealed class TableView : View
         string label,
         StyleKind labelStyle,
         bool labelFocused,
-        Func<int, (string Text, StyleKind Style)> cellOf,
+        Func<int, (string Text, StyleKind Style, SchemaSeverity? Severity)> cellOf,
         int focusedColumn)
     {
         var plain = new Attribute(normal.Foreground, background, TextStyle.None);
@@ -512,10 +538,15 @@ internal sealed class TableView : View
         for (int column = _left; column < _widths.Length && x < width; column++)
         {
             int cellWidth = Math.Min(_widths[column], width - x);
-            (string text, StyleKind style) = cellOf(column);
+            (string text, StyleKind style, SchemaSeverity? severity) = cellOf(column);
             string shown = RowLayout.CellText(text, cellWidth);
             int pad = cellWidth - TextWidth.Columns(shown);
             Attribute attr = TreeColors.For(style, normal, background);
+            if (severity is { } problem)
+            {
+                attr = TreeColors.Severity(attr, problem);
+            }
+
             if (column == focusedColumn)
             {
                 attr = TreeColors.Focused(attr);

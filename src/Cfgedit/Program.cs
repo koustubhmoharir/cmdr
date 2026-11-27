@@ -14,7 +14,14 @@ internal static class Program
 
     /// <summary>Runs the command line with the recent-files picker, the main window and the new-file flow. Returns the process exit code.</summary>
     internal static int Run(string[] args, TextWriter stdout, TextWriter stderr) =>
-        Run(args, stdout, stderr, CfgeditHost.RunPicker, (file, recent) => CfgeditHost.Run(file, recent), LoadRecent, CfgeditHost.RunNew);
+        Run(
+            args,
+            stdout,
+            stderr,
+            recent => CfgeditHost.RunPicker(recent),
+            (file, recent, schema) => CfgeditHost.Run(file, recent, schema),
+            LoadRecent,
+            (path, format, loadRecent) => CfgeditHost.RunNew(path, format, loadRecent));
 
     /// <summary>
     /// Runs the command line. With no arguments, <paramref name="showPicker"/> is given the recent list (null when there is no store)
@@ -25,7 +32,9 @@ internal static class Program
     /// <param name="stdout">Receives the version.</param>
     /// <param name="stderr">Receives the usage and the load errors.</param>
     /// <param name="showPicker">Shows the picker over the given recent list.</param>
-    /// <param name="runDocument">Runs the window of a loaded file, with the recent list that Ctrl+O picks from.</param>
+    /// <param name="runDocument">
+    /// Runs the window of a loaded file, with the recent list that Ctrl+O picks from and the schema options of the command line.
+    /// </param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
     /// <param name="runNew">
     /// Runs the new-file flow for a path that does not exist, with the format named on the command line (or null) and the recent list
@@ -37,7 +46,7 @@ internal static class Program
         TextWriter stdout,
         TextWriter stderr,
         Action<RecentFiles?> showPicker,
-        Action<OpenedFile, RecentFiles?> runDocument,
+        Action<OpenedFile, RecentFiles?, SchemaOptions> runDocument,
         Func<RecentFiles?> loadRecent,
         Action<string, IConfigFormat?, Func<RecentFiles?>>? runNew = null,
         Func<CfgeditSettings>? loadSettings = null)
@@ -80,7 +89,7 @@ internal static class Program
         {
             try
             {
-                (runNew ?? CfgeditHost.RunNew)(path!, format, loadRecent);
+                (runNew ?? ((newPath, newFormat, recentLoader) => CfgeditHost.RunNew(newPath, newFormat, recentLoader)))(path!, format, loadRecent);
             }
             catch (CfgeditException ex)
             {
@@ -102,7 +111,7 @@ internal static class Program
             return 1;
         }
 
-        runDocument(file, CfgeditHost.RecordRecent(loadRecent, path!));
+        runDocument(file, CfgeditHost.RecordRecent(loadRecent, path!), schema!);
         return 0;
     }
 

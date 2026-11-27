@@ -39,7 +39,7 @@ public sealed class ProgramTests : IDisposable
         var stdout = new StringWriter();
         var stderr = new StringWriter();
 
-        int code = Program.Run([], stdout, stderr, recent => { pickers++; shown = recent; }, (_, _) => throw new InvalidOperationException(), () => RecentFiles.Load(_store));
+        int code = Program.Run([], stdout, stderr, recent => { pickers++; shown = recent; }, (_, _, _) => throw new InvalidOperationException(), () => RecentFiles.Load(_store));
 
         Assert.Equal(0, code);
         Assert.Equal(1, pickers);
@@ -509,6 +509,27 @@ public sealed class ProgramTests : IDisposable
         Assert.Equal($"{path}: warning: settings {_settings}:1:3: schemas must be an array" + Environment.NewLine, outcome.Stderr);
     }
 
+    [Theory]
+    [InlineData(new string[0], null, false)]
+    [InlineData(new[] { "--schema", "a.schema.json" }, "a.schema.json", false)]
+    [InlineData(new[] { "--no-schema" }, null, true)]
+    public void The_schema_options_reach_the_window_of_the_opened_file(string[] options, string? schema, bool noSchema)
+    {
+        string path = TempFile("data.json", "{}");
+        var seen = new List<SchemaOptions>();
+
+        int code = Program.Run(
+            [path, .. options],
+            new StringWriter(),
+            new StringWriter(),
+            _ => { },
+            (_, _, window) => seen.Add(window),
+            () => RecentFiles.Load(_store));
+
+        Assert.Equal(0, code);
+        Assert.Equal([new SchemaOptions(schema, noSchema)], seen);
+    }
+
     private void WriteSettings(string text) => File.WriteAllText(_settings, text);
 
     private static string Json(string value) => JsonSerializer.Serialize(value);
@@ -537,7 +558,7 @@ public sealed class ProgramTests : IDisposable
             stdout,
             stderr,
             _ => pickers++,
-            (file, _) => ran.Add(file),
+            (file, _, _) => ran.Add(file),
             () => RecentFiles.Load(_store),
             (path, format, _) =>
             {

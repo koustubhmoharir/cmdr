@@ -23,23 +23,45 @@ internal sealed class DetailLine : View
     private string? _cellKind;
     private string? _cellValue;
 
+    // The schema problem of the focused part (or of its node), shown in place of the description: "✗ message", and how many more there are.
+    private string? _problem;
+    private int _problemMore;
+
     /// <summary>Creates the line. It shows nothing until <see cref="Show"/> is called.</summary>
     public DetailLine()
     {
         CanFocus = false;
     }
 
-    /// <summary>Shows the focused part of a node. The part is null for a node with no part of its own.</summary>
+    /// <summary>
+    /// Shows the focused part of a node. The part is null for a node with no part of its own. When <paramref name="problem"/> is given, the
+    /// line shows it in place of the path, kind and value: the marker and the message, then <c> (+n)</c> when <paramref name="more"/> is
+    /// more than zero. The problem is cut at the width before the count, so the count stays visible.
+    /// </summary>
     /// <param name="document">The document the node belongs to, or null to show nothing.</param>
     /// <param name="node">The node.</param>
     /// <param name="part">The focused part.</param>
-    public void Show(ConfigDocument? document, DocNode? node, DocPart? part)
+    /// <param name="problem">The problem's text, such as <c>✗ message</c>, or null for the description.</param>
+    /// <param name="more">How many other problems the node or part has.</param>
+    public void Show(ConfigDocument? document, DocNode? node, DocPart? part, string? problem = null, int more = 0)
     {
         _document = document;
         _node = node;
         _part = part;
         _cellPath = null;
+        _problem = problem;
+        _problemMore = more;
         SetNeedsDraw();
+    }
+
+    /// <summary>The problem's text at a width: the text cut with an ellipsis, then the count, as <c> (+n)</c> when there are more.</summary>
+    /// <param name="problem">The problem's text.</param>
+    /// <param name="more">The number of other problems.</param>
+    /// <param name="width">The width in columns.</param>
+    public static string ProblemText(string problem, int more, int width)
+    {
+        string suffix = more > 0 ? $" (+{more})" : string.Empty;
+        return TextWidth.Truncate(problem, width - TextWidth.Columns(suffix)) + suffix;
     }
 
     /// <summary>
@@ -57,6 +79,7 @@ internal sealed class DetailLine : View
         _document = null;
         _node = null;
         _part = null;
+        _problem = null;
         _cellPath = path;
         _cellKind = kind;
         _cellValue = value;
@@ -127,6 +150,7 @@ internal sealed class DetailLine : View
 
         string text = _cellPath is not null
             ? Compose(_cellPath, _cellKind!, RowLayout.DisplayValue(_cellValue!, width), width)
+            : _problem is not null ? ProblemText(_problem, _problemMore, width)
             : _document is null || _node is null ? string.Empty : Describe(_document, _node, _part, width);
         Move(0, 0);
         SetAttribute(normal);

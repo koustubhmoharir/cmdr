@@ -2,6 +2,7 @@ using Cfgedit.Core;
 using Cfgedit.Core.Env;
 using Cfgedit.Core.Json;
 using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -62,10 +63,20 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
+    /// <summary>The message of F8 and <c>!</c> when the document has no schema problems.</summary>
+    internal const string NoProblems = "no problems";
+
+    /// <summary>The message of F8 when it wraps from the last problem to the first.</summary>
+    internal const string WrappedToFirst = "wrapped to the first problem";
+
+    /// <summary>The message of Shift+F8 when it wraps from the first problem to the last.</summary>
+    internal const string WrappedToLast = "wrapped to the last problem";
+
     private readonly Func<(PickOutcome Outcome, OpenedFile? File)> _pickFile;
     private readonly Func<TimeSpan, Action, Action> _schedule;
     private readonly OpenedFile _opened;
     private readonly EditController _controller;
+    private readonly SchemaSession _schema;
     private readonly FrameView _frame;
     private readonly TreeView _tree;
     private readonly TextModeView _textView;
@@ -89,6 +100,15 @@ internal sealed class MainWindow : Window, ISearchHost
     // The table of the table editor while it is shown, or null in tree and text mode. Its edits go through the controller, as the tree's do.
     private TableModel? _table;
 
+    // The validation of the document the controller holds, and the problems placed from it (null while the schema is None: no gutter). Every
+    // reader goes through CheckCurrent, which rebuilds them when the document is another instance, so they are never stale.
+    private SchemaValidation? _validation;
+    private ProblemMarks? _problems;
+
+    // The validation whose messages and hints were last shown (see SyncSchema), so that each schema message is shown once.
+    private SchemaValidation? _reported;
+    private readonly HashSet<string> _announced = [];
+
     /// <summary>
     /// Creates the window over a file, with the tree's cursor at its start.
     /// </summary>
@@ -99,12 +119,17 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Tests pass a fake, so that a message's expiry is driven without waiting.
     /// </param>
     /// <param name="onFirstSave">Called after the file's first successful save, when it was new. The host records it in the recent list then.</param>
+    /// <param name="schema">
+    /// The schema state of the file: the command line's options and the settings, as the host made them. Null is no options and no settings,
+    /// so that only a reference in the file can name a schema.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
         Func<(PickOutcome Outcome, OpenedFile? File)> pickFile,
         Func<TimeSpan, Action, Action>? schedule = null,
-        Action? onFirstSave = null)
+        Action? onFirstSave = null,
+        SchemaSession? schema = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
@@ -114,6 +139,7 @@ internal sealed class MainWindow : Window, ISearchHost
         _schedule = schedule ?? ScheduleOnApp;
         _onFirstSave = onFirstSave;
         _controller = new EditController(file.File);
+        _schema = schema ?? new SchemaSession(new SchemaOptions(), CfgeditSettings.Defaults());
 
         // No outer frame: the tree's frame, the detail line and the hints fill the window.
         BorderStyle = LineStyle.None;
@@ -134,6 +160,10 @@ internal sealed class MainWindow : Window, ISearchHost
         _detail = new DetailLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _search = new TreeSearch(this, _tree, _controller);
+
+        // The views ask for the problems at each layout and draw, so they are never those of an earlier document.
+        _tree.SetProblemSource(CheckCurrent);
+        _tableView.SetProblemSource(CheckCurrent);
 
         // The search bar sits above the detail line. It is shown with the frame one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;
@@ -309,6 +339,11 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (!_tree.IsEditing && HandleProblemKey(key))
+        {
+            return true;
+        }
+
         if (key == Key.Esc)
         {
             // Enter in the search bar gives the focus back to the tree, so Esc here closes a search that is still open, as cmdr's
@@ -451,6 +486,194 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         return base.OnKeyDown(key);
+    }
+
+    // ----- Schema problems -----
+
+    /// <summary>
+    /// The keys of the schema problems: F8 goes to the next problem after the cursor, Shift+F8 to the previous one before it (both wrap, with a
+    /// message), and <c>!</c> lists every problem. Returns false for a key they do not bind. The tree's callers check that no field is open.
+    /// </summary>
+    private bool HandleProblemKey(Key key)
+    {
+        if (key == Key.F8)
+        {
+            GoToProblem(next: true);
+        }
+        else if (key == Key.F8.WithShift)
+        {
+            GoToProblem(next: false);
+        }
+        else if (IsPlain(key, '!'))
+        {
+            ShowProblems();
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Moves to the next problem after the cursor (or the previous one before it), in document order. Past the last one (or before the first)
+    /// the search wraps and says so. A problem in a collapsed node expands the node's ancestors, as search does. With no problems, says so.
+    /// </summary>
+    /// <param name="next">True for the next problem, false for the previous one.</param>
+    private void GoToProblem(bool next)
+    {
+        IReadOnlyList<Problem> all = CheckCurrent()?.All ?? [];
+        if (all.Count == 0)
+        {
+            ShowMessage(NoProblems, error: false);
+            return;
+        }
+
+        int cursor = _tree.CursorDocPart?.Start ?? _tree.CursorNode?.Start ?? 0;
+        Problem? target;
+        string? wrapped = null;
+        if (next)
+        {
+            target = all.FirstOrDefault(problem => problem.Offset > cursor);
+            if (target is null)
+            {
+                target = all[0];
+                wrapped = WrappedToFirst;
+            }
+        }
+        else
+        {
+            target = all.LastOrDefault(problem => problem.Offset < cursor);
+            if (target is null)
+            {
+                target = all[^1];
+                wrapped = WrappedToLast;
+            }
+        }
+
+        RevealProblem(target);
+        if (wrapped is not null)
+        {
+            ShowMessage(wrapped, error: false);
+        }
+    }
+
+    /// <summary>The list of every problem, as <c>path  ✗ message</c> rows. Enter jumps to the chosen one, and Esc closes the list.</summary>
+    private void ShowProblems()
+    {
+        IReadOnlyList<Problem> all = CheckCurrent()?.All ?? [];
+        if (all.Count == 0)
+        {
+            ShowMessage(NoProblems, error: false);
+            return;
+        }
+
+        var rows = all
+            .Select(problem => $"{PathText.Format(_controller.Document, problem.Node, problem.Part)}  {ProblemMarks.MarkOf(problem.Severity)} {problem.Message}")
+            .ToList();
+        if (ProblemsDialog.Ask(Ui, "Problems", rows) is { } chosen)
+        {
+            RevealProblem(all[chosen]);
+        }
+    }
+
+    /// <summary>Puts the cursor on a problem's part (or on its node, for a message about the node), with its ancestors expanded.</summary>
+    private void RevealProblem(Problem problem) => _tree.RevealPart(problem.Node.Path, Math.Max(0, problem.PartIndex));
+
+    /// <summary>
+    /// The text of the problem the detail line shows for the focused node and part: the first problem on the focused part, else the first on the
+    /// node. The count is how many other problems that choice stands for. Null when the node has none.
+    /// </summary>
+    private (string? Text, int More) ProblemFor(DocNode? node, DocPart? part)
+    {
+        if (node is null || CheckCurrent() is not { } problems)
+        {
+            return (null, 0);
+        }
+
+        IReadOnlyList<Problem> onNode = problems.On(node.Path);
+        if (onNode.Count == 0)
+        {
+            return (null, 0);
+        }
+
+        List<Problem> onPart = part is null ? [] : onNode.Where(problem => problem.Kind == part.Kind).ToList();
+        IReadOnlyList<Problem> chosen = onPart.Count > 0 ? onPart : onNode;
+        Problem first = chosen[0];
+        return ($"{ProblemMarks.MarkOf(first.Severity)} {first.Message}", chosen.Count - 1);
+    }
+
+    /// <summary>
+    /// The problems of the document the controller holds now: null while the schema is None, else the marks of its diagnostics. The session
+    /// returns the same validation for the same document instance, so this rebuilds the marks only when the document changed. It has no effect
+    /// on the screen (the messages and hints follow in <see cref="SyncSchema"/>), so the views may call it while they draw. In text mode the
+    /// text is not checked, and the marks of the last tree are returned (the tree is hidden then).
+    /// </summary>
+    private ProblemMarks? CheckCurrent()
+    {
+        if (_controller.Mode == EditMode.Text)
+        {
+            return _problems;
+        }
+
+        SchemaValidation validation = _schema.Update(_opened.Path, _controller.Document);
+        if (!ReferenceEquals(validation, _validation))
+        {
+            _validation = validation;
+            _problems = _schema.State == DocumentSchemaState.None ? null : ProblemMarks.Build(_controller.Document, validation);
+        }
+
+        return _problems;
+    }
+
+    /// <summary>
+    /// Brings the schema's messages and the hints up to date with the current check, once per validation, and returns the title's fragment.
+    /// Empty in text mode, where the text is not checked (the tree checks it again when it is shown).
+    /// </summary>
+    private string SyncSchema()
+    {
+        if (_controller.Mode == EditMode.Text)
+        {
+            return string.Empty;
+        }
+
+        CheckCurrent();
+        if (!ReferenceEquals(_validation, _reported))
+        {
+            _reported = _validation;
+            ShowSchemaMessages();
+            ShowHints();
+        }
+
+        return _schema.Title;
+    }
+
+    /// <summary>
+    /// Shows the schema's messages that were not shown before: a schema that failed or is not fetched, then the settings and reference problems.
+    /// Each message is shown once, so a schema that stays broken does not repeat itself on every edit; a new one (another schema) is shown.
+    /// </summary>
+    private void ShowSchemaMessages()
+    {
+        var texts = new List<string>();
+        if (_schema.SchemaUri is { } uri && _schema.SchemaMessage is { } message)
+        {
+            if (_schema.State == DocumentSchemaState.Failed)
+            {
+                texts.Add($"schema {uri.AbsoluteUri}: {message}");
+            }
+            else if (_schema.State == DocumentSchemaState.Unavailable)
+            {
+                texts.Add($"schema {uri.AbsoluteUri} not checked: {message}");
+            }
+        }
+
+        texts.AddRange(_schema.Problems);
+        string[] fresh = texts.Where(_announced.Add).ToArray();
+        if (fresh.Length > 0)
+        {
+            ShowMessage(string.Join("; ", fresh), error: _schema.State == DocumentSchemaState.Failed);
+        }
     }
 
     // ----- Text mode -----
@@ -615,7 +838,13 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private string FileName => Path.GetFileName(_opened.Path);
 
-    private void ShowDetail() => _detail.Show(_tree.Document, _tree.CursorNode, _tree.CursorDocPart);
+    private void ShowDetail()
+    {
+        DocNode? node = _tree.CursorNode;
+        DocPart? part = _tree.CursorDocPart;
+        (string? problem, int more) = ProblemFor(node, part);
+        _detail.Show(_tree.Document, node, part, problem, more);
+    }
 
     // ----- Editing -----
 
@@ -2531,13 +2760,16 @@ internal sealed class MainWindow : Window, ISearchHost
         UpdateTitle();
     }
 
+    // The title, with the schema's fragment after the format (app.json* [json] schema: app ✗ 2 ! 1). The fragment is empty in text mode.
     private void UpdateTitle()
     {
+        string schema = SyncSchema();
         string dirty = _controller.IsDirty ? "*" : string.Empty;
         string mode = _table is not null ? $" [table {TablePath()}]"
             : _controller.Mode == EditMode.Tree ? string.Empty
             : " [text]";
-        _frame.Title = $"{FileName}{dirty} [{_controller.File.Format.Name}]{mode}";
+        string title = $"{FileName}{dirty} [{_controller.File.Format.Name}]{mode}";
+        _frame.Title = schema.Length == 0 ? title : $"{title} {schema}";
     }
 
     // ----- Messages -----
@@ -2584,7 +2816,9 @@ internal sealed class MainWindow : Window, ISearchHost
             ? CfgeditHints.TextMode
             : InTable
                 ? (_tableView.IsEditing ? CfgeditHints.TableEditing : CfgeditHints.Table)
-                : _tree.IsEditing ? CfgeditHints.Editing : CfgeditHints.Tree;
+                : _tree.IsEditing ? CfgeditHints.Editing
+                : CheckCurrent() is { All.Count: > 0 } ? CfgeditHints.TreeWithProblems
+                : CfgeditHints.Tree;
         if (hint.Text == _shownHints)
         {
             return;

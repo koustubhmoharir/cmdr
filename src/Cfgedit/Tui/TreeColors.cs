@@ -1,3 +1,4 @@
+using Cfgedit.Core.Schema;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
@@ -31,6 +32,21 @@ internal static class TreeColors
     /// on the detail line.
     /// </summary>
     public static readonly Color Error = new(0xD7, 0x5F, 0x5F);
+
+    /// <summary>
+    /// The foreground of a warning: xterm 179, a muted amber that sits with <see cref="Error"/> (the same family of muted ANSI-256 colours).
+    /// </summary>
+    public static readonly Color Warning = new(0xD7, 0xAF, 0x5F);
+
+    /// <summary>The foreground of a schema problem of the given severity: <see cref="Error"/> or <see cref="Warning"/>.</summary>
+    /// <param name="severity">The severity.</param>
+    public static Color SeverityColor(SchemaSeverity severity) => severity == SchemaSeverity.Error ? Error : Warning;
+
+    /// <summary>The attribute of a part with a problem: its own style, with the problem's colour as the foreground.</summary>
+    /// <param name="attr">The attribute the part would have.</param>
+    /// <param name="severity">The severity of its worst problem.</param>
+    public static Attribute Severity(Attribute attr, SchemaSeverity severity) =>
+        new(SeverityColor(severity), attr.Background, attr.Style);
 
     /// <summary>
     /// The background of the cursor row: the tint of the terminal's default colors when it reported them, else of the view's normal

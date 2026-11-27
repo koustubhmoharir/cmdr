@@ -1,4 +1,5 @@
 using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
 using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -46,6 +47,12 @@ internal sealed class TreeView : View
     private int _preferred;
     private int _top;
     private Func<NodePath, int, PartMarks?>? _marksOf;
+
+    // Where the schema problems come from: asked at each layout and draw (see SyncWidth), so they are those of the document now shown.
+    private Func<ProblemMarks?>? _problemSource;
+
+    // The schema problems shown in the gutter and on the parts, or null when no schema is chosen (no gutter column). Refreshed from the source by SyncWidth.
+    private ProblemMarks? _problems;
 
     /// <summary>Creates the view. It shows nothing until <see cref="SetDocument"/> is called.</summary>
     public TreeView()
@@ -254,6 +261,19 @@ internal sealed class TreeView : View
     }
 
     /// <summary>
+    /// Sets where the schema problems come from: the gutter marks of the rows and the colours of the parts. The source is asked at every
+    /// layout and draw entry point (see <see cref="SyncWidth"/>), so the marks are always those of the document now shown, with no push needed
+    /// after a change. A non-null result reserves the gutter column at the left of every row; null, when no schema is chosen, reserves none.
+    /// </summary>
+    /// <param name="source">Gives the problems of the document now shown, or null when no schema is chosen. Null for no problems at all.</param>
+    internal void SetProblemSource(Func<ProblemMarks?>? source)
+    {
+        _problemSource = source;
+        SyncWidth();
+        SetNeedsDraw();
+    }
+
+    /// <summary>
     /// Sets the search highlights: the matches of a part of a node, by the node's path and the part's index, or null for none. The layouts
     /// are dropped, so the next draw shows the new highlights. The cursor does not move.
     /// </summary>
@@ -396,7 +416,8 @@ internal sealed class TreeView : View
             return false;
         }
 
-        int x = mouse.Position?.X ?? 0;
+        // The gutter column is left of the content: a click on it counts as a click at the content's left edge.
+        int x = (mouse.Position?.X ?? 0) - Gutter;
         int y = mouse.Position?.Y ?? 0;
         if (y < 0 || y >= Viewport.Height || _top + y >= TotalLines)
         {
@@ -448,7 +469,11 @@ internal sealed class TreeView : View
         }
 
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
-        SyncWidth();
+        if (SyncWidth())
+        {
+            EnsureCursorVisible();
+        }
+
         if (_rows.Count == 0)
         {
             DrawBlank(0, height, width, normal);
@@ -465,7 +490,7 @@ internal sealed class TreeView : View
             RowLines layout = LayoutOf(row);
             for (int line = subLine; line < layout.Lines.Count && y < height; line++)
             {
-                DrawLine(y, row, layout.Lines[line], width, normal, tint);
+                DrawLine(y, row, layout.Lines[line], width, normal, tint, first: line == 0);
                 y++;
             }
 
@@ -479,17 +504,28 @@ internal sealed class TreeView : View
 
     // ----- Rows and layouts -----
 
-    /// <summary>Drops the layouts when the width changed, since a layout depends on it.</summary>
-    private void SyncWidth()
+    /// <summary>The columns the gutter takes at the left of every row: one while a schema is chosen, else none.</summary>
+    private int Gutter => _problems is null ? 0 : 1;
+
+    /// <summary>The width of the rows' content: the view's width less the gutter.</summary>
+    private int ContentWidth => Math.Max(0, Viewport.Width - Gutter);
+
+    /// <summary>
+    /// Takes the problems from the source, then drops the layouts when the width changed, since a layout depends on it. Every entry point
+    /// (a draw, a key, a click, a document change) calls it first, so the problems are the current document's. Returns true when the width changed.
+    /// </summary>
+    private bool SyncWidth()
     {
-        int width = Math.Max(0, Viewport.Width);
+        _problems = _problemSource?.Invoke();
+        int width = ContentWidth;
         if (width == _layoutWidth)
         {
-            return;
+            return false;
         }
 
         _layoutWidth = width;
         DropLayouts();
+        return true;
     }
 
     /// <summary>Forgets every row's layout and the display lines they gave, so that they are laid out again on the next draw.</summary>
@@ -521,7 +557,7 @@ internal sealed class TreeView : View
         return _layouts[row] ??= RowLayout.Layout(
             _rows[row],
             _collapsed.Contains(_rows[row].Node.Path),
-            Math.Max(0, Viewport.Width),
+            ContentWidth,
             MarksFor(row));
     }
 
@@ -680,7 +716,7 @@ internal sealed class TreeView : View
         }
 
         PartRange range = LayoutOf(_row).Parts[_part];
-        int x = Math.Clamp(range.Start, 0, Math.Max(0, Viewport.Width - 1));
+        int x = Math.Clamp(range.Start, 0, Math.Max(0, ContentWidth - 1)) + Gutter;
         int y = LineStartOf(_row) + range.Line - _top;
         _editor.X = x;
         _editor.Y = y;
@@ -909,24 +945,38 @@ internal sealed class TreeView : View
 
     // ----- Drawing -----
 
-    private void DrawLine(int y, int row, DisplayLine line, int width, Attribute normal, Color tint)
+    // Draws one display line of a row. The gutter (when a schema is chosen) is the first column, and the content follows it in the
+    // columns that remain. A part with a problem is drawn in the problem's colour, under the highlights and the cursor's reverse video.
+    private void DrawLine(int y, int row, DisplayLine line, int width, Attribute normal, Color tint, bool first)
     {
         bool cursorRow = row == _row;
         Color background = cursorRow ? tint : normal.Background;
         var plain = new Attribute(normal.Foreground, background, TextStyle.None);
-        Move(0, y);
+        int left = Gutter;
+        if (left > 0)
+        {
+            DrawGutter(y, row, first, background, normal);
+        }
+
+        int contentWidth = width - left;
+        Move(left, y);
         SetAttribute(plain);
 
-        int x = Math.Min(line.Indent, width);
+        int x = Math.Min(line.Indent, contentWidth);
         AddStr(new string(' ', x));
         foreach (Segment segment in line.Segments)
         {
-            if (x >= width)
+            if (x >= contentWidth)
             {
                 break;
             }
 
             Attribute attribute = TreeColors.For(segment.Style, normal, background);
+            if (!_rows[row].IsEnd && _problems?.PartSeverity(_rows[row].Node.Path, segment.PartIndex) is { } severity)
+            {
+                attribute = TreeColors.Severity(attribute, severity);
+            }
+
             attribute = segment.Highlight switch
             {
                 CellHighlight.Match => SearchColors.Match(attribute),
@@ -943,11 +993,37 @@ internal sealed class TreeView : View
             x += TextWidth.Columns(segment.Text);
         }
 
-        if (x < width)
+        if (x < contentWidth)
         {
             SetAttribute(plain);
-            AddStr(new string(' ', width - x));
+            AddStr(new string(' ', contentWidth - x));
         }
+    }
+
+    // The gutter cell of a display line: on the row's first line, a red ✗ for an error on the node, an amber ! for a warning, or a dim • for
+    // a collapsed row with a problem below it; a space otherwise, and on the end row, which carries no mark of its own.
+    private void DrawGutter(int y, int row, bool first, Color background, Attribute normal)
+    {
+        string glyph = " ";
+        Attribute attribute = new(normal.Foreground, background, TextStyle.None);
+        if (first && !_rows[row].IsEnd && _problems is { } problems)
+        {
+            NodePath path = _rows[row].Node.Path;
+            if (problems.NodeSeverity(path) is { } severity)
+            {
+                glyph = ProblemMarks.MarkOf(severity);
+                attribute = new Attribute(TreeColors.SeverityColor(severity), background, TextStyle.None);
+            }
+            else if (_collapsed.Contains(path) && problems.HasBelow(path))
+            {
+                glyph = "\x2022";
+                attribute = new Attribute(normal.Foreground, background, TextStyle.Faint);
+            }
+        }
+
+        Move(0, y);
+        SetAttribute(attribute);
+        AddStr(glyph);
     }
 
     private void DrawBlank(int from, int to, int width, Attribute normal)

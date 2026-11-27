@@ -32,6 +32,12 @@ internal static class CfgeditHints
         KeyHints.Bound(Key.Delete, "Del Delete"),
         KeyHints.Bound(Key.Enter, "Enter Edit"));
 
+    /// <summary>
+    /// The tree's hints while the document has schema problems: the tree's, then F8 (next problem) at the end of the left part, where it is the
+    /// first cut on a narrow row.
+    /// </summary>
+    public static Hint TreeWithProblems { get; } = KeyHints.Join(Tree, KeyHints.Bound(Key.F8, "F8 Problem"));
+
     /// <summary>The key hints while the inline editor is open.</summary>
     public static Hint Editing { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F4, "F4 Multi-line"),
