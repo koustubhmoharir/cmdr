@@ -1198,3 +1198,167 @@ control as cmdr's `FieldDraft.Area`). Enter and paste add only LF, so the text i
   - the mixed-endings file edited and saved with its other line breaks unchanged
 - **Program:** `--check` exit codes and output, and a broken file now opening the TUI (through the host delegate).
 - **pty check** by the reviewer.
+
+## Schemas: JSON Schema engine (S1)
+
+Design: [cfgedit-schema-design.md](cfgedit-schema-design.md). Everything is in `src/Cfgedit.Core/Schema`, namespace
+`Cfgedit.Core.Schema`, tests in `tests/Cfgedit.Core.Tests/Schema`. No Terminal.Gui, no new package.
+
+### Numbers (`JsonNumber`)
+
+A readonly struct: `BigInteger Mantissa`, `int Exponent` (value = Mantissa × 10^Exponent, normalised so the mantissa has
+no trailing zeros; zero is 0×10^0), or one of `PositiveInfinity`, `NegativeInfinity`, `NaN` (`IsFinite` false).
+
+- `static bool TryParse(string raw, out JsonNumber value)` reads the JSON grammar plus the JSON5 additions (leading `+`,
+  leading or trailing `.`, `0x` hex, `Infinity`, `NaN`). An exponent outside ±1 000 000 000 fails to parse.
+- `int? CompareTo(JsonNumber other)` is exact for finite values and returns null when either is not finite. When the
+  orders of magnitude (digit count + exponent) are equal but the exponents differ, the digit strings are compared (their
+  lengths are bounded by the input), so no power of ten is built.
+- `IsInteger` (finite and Exponent ≥ 0 after normalising). Draft-04's "no fraction point in the text" rule is the
+  evaluator's job, from the raw text.
+- `MultipleOfResult IsMultipleOf(JsonNumber divisor)`: Yes / No / TooLarge (the exponent gap is over 10 000).
+- `Equals` / `GetHashCode` by value (`1.0` equals `1`). `ToString` gives the shortest exact JSON text (`1e+25`
+  style above 21 digits), used in messages.
+
+### Instances (`Instance`, `InstanceView`)
+
+```csharp
+public enum InstanceKind { Object, Array, String, Number, Boolean, Null }
+
+public sealed class Instance
+{
+    public InstanceKind Kind { get; }
+    public IReadOnlyList<InstanceMember> Members { get; }   // object: every member in document order, duplicates kept
+    public IReadOnlyList<Instance> Items { get; }           // array
+    public string? String { get; }                          // string: decoded value
+    public JsonNumber Number { get; }                       // number
+    public string? NumberText { get; }                      // number: the raw source text (draft-04 integer rule, messages)
+    public bool Boolean { get; }
+    public NodePath? Node { get; }                          // the ConfigDocument node it came from
+    public int Start { get; }                               // the DocNode span: for a member it starts at the key
+    public int End { get; }
+    public bool TryGetMember(string key, out Instance value);   // the last member with that key
+    public IEnumerable<string> Keys { get; }                // distinct keys, first-occurrence order
+    public static bool JsonEquals(Instance a, Instance b);  // numbers by value, objects by key set (last member), arrays in order
+}
+
+public sealed record InstanceMember(string Key, Instance Value, NodePath? Node, int KeyStart, int KeyEnd, bool IsDuplicate);
+```
+
+Factories (internal): `CreateObject`, `CreateArray`, `CreateString`, `CreateNumber(text)`, `CreateBoolean`, `CreateNull`.
+
+`InstanceView.FromDocument(ConfigDocument)` returns the instance for a JSON, JSONC or JSON5 document, built from the
+`DocNode` tree (the root value is the Document node's only non-comment child; members by their `Key` part, scalars by
+their `JsonKind` and `Value` part, comments skipped), so every instance carries the same `NodePath` the tree uses. It
+returns null for other formats until S4. `InstanceMember.IsDuplicate` is true for every member whose key occurs earlier
+in the same object.
+
+### Loading (`SchemaResolver`)
+
+```csharp
+public interface ISchemaSource { string? Load(Uri uri); }   // the text, or null when this source does not have it
+```
+
+- `EmbeddedSchemaSource`: resources under `Schema/Embedded/` (`LogicalName` = the canonical URI's file name, mapped by a
+  table in the class). In S1: the meta-schemas of draft-04, -06, -07, 2019-09 and 2020-12, with the 2019-09 and 2020-12
+  vocabulary meta-schemas. Both `http://json-schema.org/draft-07/schema` and `…/schema#` spellings map.
+- `FileSchemaSource`: `file:` URIs only, read through `SourceText` (BOM, UTF-16), size-checked before reading.
+- `MapSchemaSource`: a dictionary of URI → text, for tests (the test suite's remotes under `http://localhost:1234/`).
+
+`SchemaResolver(IReadOnlyList<ISchemaSource> sources)` asks the sources in order. `SchemaDocument Load(Uri uri)` returns
+the parsed document (`Uri`, `Instance Root`, `SourceText Source`), parsed as JSONC through `ConfigDocument.Parse` and
+`InstanceView`; a document is loaded once per resolver. Limits: 10 MB per document, 200 documents per resolver. Every
+failure (not found, too large, too many, parse error) is a `CfgeditException` whose `Path` is the URI and, for a parse
+error, with `Line` / `Column`.
+
+### Compiling (`JsonSchemaSet`, `SchemaNode`)
+
+`JsonSchemaSet.Load(Uri root, SchemaResolver resolver, SchemaDialect defaultDialect = SchemaDialect.Draft7)` compiles
+lazily: a `SchemaNode` is built the first time it is reached, keyed by (document URI, JSON pointer).
+
+- **Dialect** (`SchemaDialect`: Draft4, Draft6, Draft7, Draft201909, Draft202012) from the root resource's `$schema`
+  (both `#` spellings), else the default. A `$schema` naming another meta-schema: that meta-schema is loaded, its
+  `$vocabulary` (2019-09 and later) decides which keyword groups are active, and its own `$schema` decides the dialect.
+  An embedded resource with its own `$schema` switches dialect for that resource (2019-09 and later).
+- **Base URIs and identifiers.** `id` (draft-04) / `$id` change the base URI of the subschema; in draft-04 to 07 a `$id`
+  that is only a fragment (`#foo`) is a plain-name anchor. `$anchor`, `$dynamicAnchor` (2020-12) and `$recursiveAnchor`
+  (2019-09) are registered per resource. Identifiers are found by walking the document through known keywords only
+  (subschemas under unknown keywords are not resources), but a JSON-pointer `$ref` can reach any location, including
+  under an unknown keyword or inside `enum`.
+- **References.** `$ref` in draft-04 to 07 replaces every sibling keyword; from 2019-09 it is an applicator beside
+  them. `$dynamicRef` and `$recursiveRef` resolve through the dynamic scope (the stack of resources entered on the way to
+  the current location). A reference to a URI no source has is a `CfgeditException` when the reference is first reached.
+- **Keywords**, by dialect, as the specs define them: type, enum, const, numeric bounds (draft-04 boolean
+  `exclusiveMinimum` / `exclusiveMaximum`), multipleOf, string lengths (in Unicode code points, not UTF-16 units),
+  pattern, items / additionalItems / prefixItems, contains / minContains / maxContains, uniqueItems, array lengths,
+  properties / patternProperties / additionalProperties, propertyNames, required, dependencies / dependentRequired /
+  dependentSchemas, min/maxProperties, allOf / anyOf / oneOf / not, if / then / else, unevaluatedProperties /
+  unevaluatedItems, boolean schemas (draft-06 on). `format`, `content*`, `title`, `description`, `default`,
+  `examples`, `deprecated`, `readOnly`, `writeOnly` and unknown keywords are annotations.
+- `pattern` and `patternProperties` go through `EcmaRegex` (task: patterns), which until then wraps `Regex` with a
+  match timeout.
+
+**Internals.**
+
+- `SchemaLocation`: (`SchemaDocument Document`, `string Pointer` (JSON pointer from the document root), `Instance Json`,
+  `Uri BaseUri`, `SchemaDialect Dialect`, `Vocabularies Vocabularies`). Everything that names a place in a schema uses it.
+- `SchemaIndex`: per `JsonSchemaSet`, a dictionary from absolute URI (with fragment for anchors, without for resources) to
+  `SchemaLocation`, filled when a document is first loaded by walking it. The walk descends only through the subschema
+  keywords of the location's dialect (`properties`/`patternProperties`/`$defs`/`definitions`/`dependentSchemas` values,
+  `items` (schema or array), `prefixItems`, `allOf`/`anyOf`/`oneOf` items, `not`, `if`/`then`/`else`, `contains`,
+  `additionalProperties`, `additionalItems`, `unevaluated*`, `propertyNames`, `dependencies` schema values). At each
+  object it applies `$id` / `id` (a new resource: base URI changes, registered without fragment; in 2019-09 and later a
+  `$schema` there changes the dialect), and registers `$anchor`, `$dynamicAnchor`, `$recursiveAnchor: true` and, in
+  draft-04 to 07, fragment-only `$id`. In draft-04 to 07 a `$ref` makes its object opaque: neither its `$id` nor its
+  other keywords are walked.
+- `ResolveReference(Uri absolute)`: split off the fragment; find the resource by the URI without fragment in the index
+  (loading and indexing the document through the resolver when it is not there); an empty fragment is the resource
+  root; a fragment starting with `/` is a JSON pointer (`~0` `~1` and percent-decoding) navigated in the raw JSON from the
+  resource root, applying every `$id` met on the way to the base URI; any other fragment is an anchor looked up as
+  `resource#name`.
+- `SchemaNode` (internal, cached per (document, pointer)): `bool? Constant` for boolean schemas, else the compiled
+  keyword list in a fixed order (in-place applicators first: `$ref`, `$dynamicRef`/`$recursiveRef`, `allOf`, `anyOf`,
+  `oneOf`, `not`, `if`; then child applicators; then assertions; `unevaluated*` last, since they need the annotations of
+  everything before them). Keywords whose vocabulary is inactive are left out. Malformed keyword values (a string where
+  a number belongs) are a `CfgeditException` at compile time with the schema URI and the keyword's line:col (from
+  `Instance.Start` through `SchemaDocument.PositionOf`).
+- The dynamic scope is the stack of `SchemaLocation` resources entered during evaluation (pushed when evaluation enters a
+  node whose base URI differs from its parent's). `$dynamicRef` resolves statically first; if the target has a matching
+  `$dynamicAnchor`, the outermost resource in the scope with that `$dynamicAnchor` wins. `$recursiveRef` does the same
+  with `$recursiveAnchor: true`.
+- Annotations for `unevaluated*`: each evaluation returns the set of evaluated property names and an evaluated-items
+  marker (all, or the highest index plus a set from `contains`); in-place applicators merge their successful children's
+  results (for `anyOf`/`oneOf`/`if` only the branches that passed; `not` contributes nothing).
+- `InstanceWriter.ToJson(Instance)`: compact JSON text (strings minimally escaped, numbers as `NumberText`), used by the
+  test-suite runner to serve each test group's schema through a `MapSchemaSource`, and later by messages.
+
+### Evaluating (`JsonSchemaEvaluator`)
+
+`EvaluationResult Evaluate(JsonSchemaSet schema, Instance instance)`:
+
+- `IReadOnlyList<SchemaError> Errors` with `Instance Instance`, `string InstanceLocation` (JSON pointer),
+  `string KeywordLocation` (the evaluation path, through `$ref`), `Uri AbsoluteKeywordLocation`, `string Keyword` and
+  `SchemaErrorDetail Detail` (the data a message needs: the limit, the allowed values, the missing names…). Messages
+  are a later task; `ToString` gives a plain dump for tests.
+- `bool IsValid`.
+- Annotations needed for `unevaluated*` are collected per evaluation and dropped with a failing subschema, as the spec
+  says; other annotations are not collected in S1.
+- Bounds: re-entering the same `SchemaNode` at the same instance (by reference) on the current stack is a
+  `SchemaLimitException` ("schema recursion at <keyword location>"), and so is passing the keyword-evaluation budget
+  (`Evaluate(set, instance, maxKeywordEvaluations = 10 000 000)`, "schema too complex") or 1024 nested schema places
+  ("schema is nested too deeply"). `SchemaLimitException` derives from `CfgeditException` (unsealed for it).
+- Compilation is lazy, so a malformed keyword is reported when evaluation first reaches it, at the keyword's key
+  (`{"minimum": "x"}` gives line 1, column 2). `AbsoluteKeywordLocation` is the document URI plus the keyword's pointer.
+- `SchemaErrorDetail` carries `Limit`, `Names`, `Allowed`, and for `anyOf` / `oneOf` the `Branches` (each branch's
+  errors) and `ValidBranches` (the indexes that passed, so `oneOf` can say "more than one matched").
+- A referenced document without `$schema` takes the dialect of the root document.
+
+### Tests
+
+- `Fixtures/json-schema-test-suite/` holds the vendored suite. `JsonSchemaSuiteTests` is a theory per dialect over
+  every required test file; each case loads the schema (served by a `MapSchemaSource` together with the suite's
+  remotes), evaluates every test and compares `IsValid`. A list of known failures is not allowed: every required test
+  passes. `optional/` is run only where the design says (bignum, float-overflow, format for the checked formats,
+  ecmascript-regex).
+- `JsonNumberTests`, `InstanceViewTests` (NodePaths match the tree's, duplicates, JSON5 numbers, comments ignored),
+  `SchemaResolverTests` (order of sources, caps, error paths and positions).

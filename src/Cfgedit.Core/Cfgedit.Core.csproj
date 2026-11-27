@@ -10,6 +10,29 @@
     <PackageReference Include="YamlDotNet" Version="18.1.0" />
   </ItemGroup>
 
+  <!-- The JSON Schema meta-schemas (see Schema/Embedded/README.md). Each has the LogicalName that EmbeddedSchemaSource reads. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Schema\Embedded\draft-04.json" LogicalName="Cfgedit.Core.Schema.Embedded.draft-04.json" />
+    <EmbeddedResource Include="Schema\Embedded\draft-06.json" LogicalName="Cfgedit.Core.Schema.Embedded.draft-06.json" />
+    <EmbeddedResource Include="Schema\Embedded\draft-07.json" LogicalName="Cfgedit.Core.Schema.Embedded.draft-07.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-applicator.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-applicator.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-content.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-content.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-core.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-core.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-format.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-format.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-meta-data.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-meta-data.json" />
+    <EmbeddedResource Include="Schema\Embedded\2019-09-meta-validation.json" LogicalName="Cfgedit.Core.Schema.Embedded.2019-09-meta-validation.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-applicator.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-applicator.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-content.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-content.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-core.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-core.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-format-annotation.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-format-annotation.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-format-assertion.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-format-assertion.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-meta-data.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-meta-data.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-unevaluated.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-unevaluated.json" />
+    <EmbeddedResource Include="Schema\Embedded\2020-12-meta-validation.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-validation.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Cfgedit.Core.Tests" />
     <InternalsVisibleTo Include="Cfgedit.Tests" />

@@ -6,7 +6,7 @@ namespace Cfgedit.Core;
 /// The message is meant for the user. <see cref="Path"/>, <see cref="Line"/> and <see cref="Column"/> say where the failure
 /// is when that is known.
 /// </summary>
-public sealed class CfgeditException : Exception
+public class CfgeditException : Exception
 {
     /// <summary>Creates the exception.</summary>
     /// <param name="message">The message for the user.</param>
