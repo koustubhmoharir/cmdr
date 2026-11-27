@@ -214,7 +214,7 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 ### S2. Association and diagnostics
 
 - [x] In-file references, `--schema` / `--no-schema`, settings file, catalogs; `--check` validates. (d5a24f1)
-- [ ] Gutter marks, title count, detail line, F8 / Shift+F8, problems list; `--schema` / `--no-schema` reach the window.
+- [x] Gutter marks, title count, detail line, F8 / Shift+F8, problems list; `--schema` / `--no-schema` reach the window. Checked in a real terminal at 80x24. (10031f7)
 
 ### S3. Completion and help (JSON family)
 
