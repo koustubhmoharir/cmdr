@@ -1456,7 +1456,7 @@ public sealed record SchemaDiagnostic(NodePath? Node, PartKind? Part, SchemaSeve
   `State`: None, Ready, Failed (`Message`), Unavailable (a remote URI: "remote schemas are not fetched yet" until S6).
   `Validate(ConfigDocument) → SchemaValidation` (`Diagnostics`, the schema's `Warnings`, `Failure`): `InstanceView` →
   `JsonSchemaEvaluator` → `SchemaDiagnostics`; a `CfgeditException` from lazy compilation or a `SchemaLimitException`
-  is caught and becomes `Failure` (the state becomes Failed), never an exception to the caller. A format without an
+  is caught and becomes `Failure` (a compile error makes the state Failed; a limit fails only that document's check), never an exception to the caller. A format without an
   instance view gives no diagnostics.
 - **`SchemaSession`** (pure, no Terminal.Gui; used by the TUI and `--check`): owns the options, the settings, the
   resolver (`EmbeddedSchemaSource`, `FileSchemaSource`) and the current `DocumentSchema`. `Update(string path,
@@ -1468,12 +1468,14 @@ public sealed record SchemaDiagnostic(NodePath? Node, PartKind? Part, SchemaSeve
 ### Command line
 
 `--schema <path|uri>` and `--no-schema`, once each, mutually exclusive, in any position (usage error otherwise). They
-apply to the TUI and to `--check`.
+apply to the TUI and to `--check`. A relative `--schema` resolves against the current folder (an in-file reference against
+the document's folder, settings picks and catalogs against the settings file's folder).
 
 `--check`, after a successful parse, validates through `SchemaSession`. Each diagnostic prints
 `path:line:col: error: message` or `…: warning: message` (line and column of the part's or node's start, as parse errors
 are shown); a schema that failed prints `path: error: schema <uri>: message`; an unavailable one prints
-`path: warning: schema <uri> not checked: <reason>`; a settings or reference problem prints `path: warning: …`. Exit 1
+`path: warning: schema <uri> not checked: <reason>`; a settings or reference problem prints `path: warning: …`; a schema-level warning (a skipped keyword) prints
+`path: warning: schema <uri>:line:col: message`. Exit 1
 for a parse error, an error diagnostic or a failed schema; warnings alone exit 0.
 
 ### TUI (`Cfgedit/Tui`)

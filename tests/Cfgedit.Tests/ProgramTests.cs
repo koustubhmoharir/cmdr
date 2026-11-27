@@ -1,6 +1,8 @@
+using System.Text.Json;
 using Cfgedit;
 using Cfgedit.Core;
 using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
 using Cfgedit.Tui;
 using Shared.Core;
 
@@ -13,6 +15,7 @@ namespace Cfgedit.Tests;
 public sealed class ProgramTests : IDisposable
 {
     private readonly string _store = Path.Combine(Path.GetTempPath(), $"cfgedit-store-{Guid.NewGuid():N}.json");
+    private readonly string _settings = Path.Combine(Path.GetTempPath(), $"cfgedit-settings-{Guid.NewGuid():N}.json");
     private readonly List<string> _files = [];
 
     [Fact]
@@ -345,6 +348,175 @@ public sealed class ProgramTests : IDisposable
         Assert.Empty(RecentFiles.Load(_store).Files);
     }
 
+    [Fact]
+    public void The_usage_lists_the_check_and_the_schema_options_after_the_format_line()
+    {
+        Outcome outcome = Run("--bogus");
+
+        Assert.Equal(
+            "usage: cfgedit <file> [--format xml|json|jsonc|json5|env|toml|yaml]" + Environment.NewLine
+            + "       cfgedit <file> [--schema <path|uri> | --no-schema]" + Environment.NewLine
+            + "       cfgedit <file> --check [--format xml|json|jsonc|json5|env|toml|yaml] [--schema <path|uri> | --no-schema]" + Environment.NewLine
+            + "       cfgedit               pick a recently used file" + Environment.NewLine
+            + "       cfgedit --version" + Environment.NewLine,
+            outcome.Stderr);
+    }
+
+    [Theory]
+    [InlineData("--schema")]
+    [InlineData("--schema", "")]
+    [InlineData("--schema", "a.json", "--no-schema")]
+    [InlineData("--no-schema", "--schema", "a.json")]
+    [InlineData("--schema", "a.json", "--schema", "b.json")]
+    [InlineData("--no-schema", "--no-schema")]
+    public void A_schema_option_without_a_value_repeated_or_combined_is_a_usage_error(params string[] options)
+    {
+        string path = TempFile("data.json", "{}");
+
+        Outcome outcome = Run([path, .. options]);
+
+        Assert.Equal(2, outcome.Code);
+        Assert.StartsWith("usage: cfgedit <file>", outcome.Stderr, StringComparison.Ordinal);
+        Assert.Empty(outcome.Ran);
+    }
+
+    [Fact]
+    public void The_schema_options_are_accepted_before_or_after_the_file_and_the_check_flag()
+    {
+        string path = TempFile("data.json", "{}");
+        string schema = TempFile("any.schema.json", "{}");
+
+        Outcome before = Run("--schema", schema, "--check", path);
+        Outcome after = Run(path, "--no-schema", "--check");
+
+        Assert.Equal(0, before.Code);
+        Assert.Equal(string.Empty, before.Stderr);
+        Assert.Equal(0, after.Code);
+        Assert.Equal(string.Empty, after.Stderr);
+    }
+
+    [Fact]
+    public void Check_prints_each_schema_error_at_its_position_in_document_order_and_returns_1()
+    {
+        string schema = TempFile("app.schema.json", AppSchema);
+        string path = TempFile("app.json", "{\n  \"$schema\": \"" + Path.GetFileName(schema) + "\",\n  \"port\": 70000,\n  \"name\": 5\n}");
+
+        Outcome outcome = Run("--check", path);
+
+        Assert.Equal(1, outcome.Code);
+        Assert.Equal(string.Empty, outcome.Stdout);
+        Assert.Equal(
+            $"{path}:1:1: error: missing required property program" + Environment.NewLine
+            + $"{path}:3:11: error: 70000 is above the maximum 65535" + Environment.NewLine
+            + $"{path}:4:11: error: expected string, found number 5" + Environment.NewLine,
+            outcome.Stderr);
+        Assert.Empty(outcome.Ran);
+    }
+
+    [Fact]
+    public void Check_of_warnings_only_prints_them_and_returns_0()
+    {
+        string path = TempFile("dup.json", "{\n  \"a\": 1,\n  \"a\": 2\n}");
+
+        Outcome outcome = Run("--check", "--schema", TempFile("any.schema.json", "{}"), path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(
+            $"{path}:3:3: warning: duplicate key; most readers use the last one" + Environment.NewLine,
+            outcome.Stderr);
+    }
+
+    [Fact]
+    public void No_schema_checks_nothing_even_when_the_file_names_a_schema_that_is_missing()
+    {
+        string path = TempFile("app.json", "{\"$schema\": \"cfgedit-missing-schema.json\", \"port\": \"x\"}");
+
+        Outcome outcome = Run("--check", "--no-schema", path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(string.Empty, outcome.Stderr);
+    }
+
+    [Fact]
+    public void A_schema_that_does_not_exist_is_an_error_naming_it_and_returns_1()
+    {
+        string path = TempFile("app.json", "{}");
+        string missing = Path.Combine(Path.GetTempPath(), $"cfgedit-missing-{Guid.NewGuid():N}.schema.json");
+
+        Outcome outcome = Run("--check", "--schema", missing, path);
+
+        Assert.Equal(1, outcome.Code);
+        Assert.Equal($"{path}: error: schema {new Uri(missing).AbsoluteUri}: the file does not exist" + Environment.NewLine, outcome.Stderr);
+    }
+
+    [Fact]
+    public void A_remote_schema_is_reported_as_not_checked_and_returns_0()
+    {
+        string path = TempFile("app.json", "{}");
+
+        Outcome outcome = Run("--check", "--schema", "https://example.test/app.schema.json", path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(
+            $"{path}: warning: schema https://example.test/app.schema.json not checked: remote schemas are not fetched yet" + Environment.NewLine,
+            outcome.Stderr);
+    }
+
+    [Fact]
+    public void A_command_line_schema_beats_the_settings_pick()
+    {
+        string picked = TempFile("picked.schema.json", "{\"required\": [\"program\"]}");
+        string cli = TempFile("cli.schema.json", "{}");
+        string path = TempFile("app.json", "{}");
+        WriteSettings($"{{ \"schemas\": [ {{ \"file\": {Json(path)}, \"schema\": {Json(picked)} }} ] }}");
+
+        Outcome outcome = Run("--check", "--schema", cli, path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(string.Empty, outcome.Stderr);
+    }
+
+    [Fact]
+    public void The_settings_pick_is_checked_and_a_none_pick_overrides_the_reference_in_the_file()
+    {
+        string schema = TempFile("pick.schema.json", "{\"required\": [\"program\"]}");
+        string path = TempFile("picked.json", "{}");
+        WriteSettings($"{{ \"schemas\": [ {{ \"file\": {Json(path)}, \"schema\": {Json(schema)} }} ] }}");
+
+        Outcome picked = Run("--check", path);
+
+        Assert.Equal(1, picked.Code);
+        Assert.Equal($"{path}:1:1: error: missing required property program" + Environment.NewLine, picked.Stderr);
+
+        string none = TempFile("none.json", "{\"$schema\": " + Json(Path.GetFileName(schema)) + "}");
+        WriteSettings($"{{ \"schemas\": [ {{ \"file\": {Json(none)}, \"schema\": null }} ] }}");
+
+        Outcome overridden = Run("--check", none);
+
+        Assert.Equal(0, overridden.Code);
+        Assert.Equal(string.Empty, overridden.Stderr);
+    }
+
+    [Fact]
+    public void A_settings_problem_is_a_warning_on_check_and_the_file_is_still_checked_without_it()
+    {
+        string path = TempFile("app.json", "{\"port\": 1}");
+        WriteSettings("{ \"schemas\": 1 }");
+
+        Outcome outcome = Run("--check", "--schema", TempFile("any.schema.json", "{}"), path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal($"{path}: warning: settings {_settings}:1:3: schemas must be an array" + Environment.NewLine, outcome.Stderr);
+    }
+
+    private void WriteSettings(string text) => File.WriteAllText(_settings, text);
+
+    private static string Json(string value) => JsonSerializer.Serialize(value);
+
+    // A schema with one required member and two typed ones, for the position tests.
+    private const string AppSchema =
+        "{\"type\":\"object\",\"required\":[\"program\"],\"properties\":{\"port\":{\"type\":\"integer\",\"maximum\":65535},\"name\":{\"type\":\"string\"}}}";
+
     // What the command line passed to the new-file flow, as "path|format name" (the format name is empty when none was given).
     private sealed record Outcome(int Code, string Stdout, string Stderr, List<OpenedFile> Ran, int Pickers, List<string> Created);
 
@@ -374,7 +546,8 @@ public sealed class ProgramTests : IDisposable
                 {
                     throw failNew;
                 }
-            });
+            },
+            loadSettings: () => CfgeditSettings.Load(_settings));
         return new Outcome(code, stdout.ToString(), stderr.ToString(), ran, pickers, created);
     }
 
@@ -389,7 +562,7 @@ public sealed class ProgramTests : IDisposable
     /// <inheritdoc/>
     public void Dispose()
     {
-        foreach (string path in _files.Append(_store))
+        foreach (string path in _files.Append(_store).Append(_settings))
         {
             if (File.Exists(path))
             {

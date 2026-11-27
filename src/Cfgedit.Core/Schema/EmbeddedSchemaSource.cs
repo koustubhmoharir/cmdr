@@ -32,6 +32,7 @@ public sealed class EmbeddedSchemaSource : ISchemaSource
         ["https://json-schema.org/draft/2020-12/meta/format-annotation"] = "2020-12-meta-format-annotation.json",
         ["https://json-schema.org/draft/2020-12/meta/format-assertion"] = "2020-12-meta-format-assertion.json",
         ["https://json-schema.org/draft/2020-12/meta/content"] = "2020-12-meta-content.json",
+        ["https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cfgedit-settings.schema.json"] = "cfgedit-settings.schema.json",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private const string ResourcePrefix = "Cfgedit.Core.Schema.Embedded.";

@@ -33,6 +33,11 @@
     <EmbeddedResource Include="Schema\Embedded\2020-12-meta-validation.json" LogicalName="Cfgedit.Core.Schema.Embedded.2020-12-meta-validation.json" />
   </ItemGroup>
 
+  <!-- cfgedit's settings schema, the repository's schemas/ file, embedded under its $id (see EmbeddedSchemaSource). -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\schemas\cfgedit-settings.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.cfgedit-settings.schema.json" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Cfgedit.Core.Tests" />
     <InternalsVisibleTo Include="Cfgedit.Tests" />

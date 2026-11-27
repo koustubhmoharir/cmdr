@@ -1,6 +1,8 @@
 using System.Reflection;
 using Cfgedit.Core;
+using Cfgedit.Core.Files;
 using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
 using Cfgedit.Tui;
 using Shared.Core;
 
@@ -29,6 +31,7 @@ internal static class Program
     /// Runs the new-file flow for a path that does not exist, with the format named on the command line (or null) and the recent list
     /// loader. Null uses <see cref="CfgeditHost.RunNew"/>.
     /// </param>
+    /// <param name="loadSettings">The settings that <c>--check</c> validates with. Null reads the user's settings file.</param>
     internal static int Run(
         string[] args,
         TextWriter stdout,
@@ -36,7 +39,8 @@ internal static class Program
         Action<RecentFiles?> showPicker,
         Action<OpenedFile, RecentFiles?> runDocument,
         Func<RecentFiles?> loadRecent,
-        Action<string, IConfigFormat?, Func<RecentFiles?>>? runNew = null)
+        Action<string, IConfigFormat?, Func<RecentFiles?>>? runNew = null,
+        Func<CfgeditSettings>? loadSettings = null)
     {
         if (args is ["--version"])
         {
@@ -50,7 +54,7 @@ internal static class Program
             return 0;
         }
 
-        if (!TryParseArguments(args, out string? path, out string? formatName, out bool check))
+        if (!TryParseArguments(args, out string? path, out string? formatName, out bool check, out SchemaOptions? schema))
         {
             return Usage(stderr);
         }
@@ -68,7 +72,7 @@ internal static class Program
 
         if (check)
         {
-            return Check(path!, format, stderr);
+            return Check(path!, format, schema!, loadSettings ?? (() => CfgeditSettings.LoadDefault()), stderr);
         }
 
         // A path that does not exist starts the new-file flow, which asks inside the application whether to create it.
@@ -103,36 +107,92 @@ internal static class Program
     }
 
     /// <summary>
-    /// The parse check of <c>--check</c>: loads the file as opening does, without the window. Success prints nothing and returns 0. A file that
-    /// does not load, or whose text does not parse, prints its error as <c>path:line:col: message</c> (or without the position) and returns 1.
+    /// The check of <c>--check</c>: loads the file as opening does, without the window. A file that does not load, or whose text does not parse,
+    /// prints its error as <c>path:line:col: message</c> (or without the position) and returns 1. A parsed file is validated against its schema
+    /// unless <c>--no-schema</c> is given: each diagnostic prints <c>path:line:col: error: message</c> or <c>…: warning: message</c>, in document
+    /// order; a failed schema prints <c>path: error: schema uri: message</c>; an unavailable one and the settings or reference problems print
+    /// <c>path: warning: …</c>. Returns 1 for an error diagnostic or a failed schema, else 0. Success prints nothing.
     /// </summary>
-    private static int Check(string path, IConfigFormat? format, TextWriter stderr)
+    private static int Check(string path, IConfigFormat? format, SchemaOptions schema, Func<CfgeditSettings> loadSettings, TextWriter stderr)
     {
+        ConfigDocument? document;
         try
         {
-            CfgeditException? parseError = CfgeditHost.Load(path, format).File.ParseError;
-            if (parseError is null)
+            DocumentFile file = CfgeditHost.Load(path, format).File;
+            if (file.ParseError is { } parseError)
             {
-                return 0;
+                stderr.WriteLine(CfgeditHost.Describe(parseError));
+                return 1;
             }
 
-            stderr.WriteLine(CfgeditHost.Describe(parseError));
-            return 1;
+            document = file.Document;
         }
         catch (CfgeditException ex)
         {
             stderr.WriteLine(CfgeditHost.Describe(ex));
             return 1;
         }
+
+        if (document is null || schema.NoSchema)
+        {
+            return 0;
+        }
+
+        var session = new SchemaSession(schema, loadSettings());
+        SchemaValidation validation = session.Update(path, document);
+        int code = 0;
+        foreach (string problem in session.Problems)
+        {
+            stderr.WriteLine($"{path}: warning: {problem}");
+        }
+
+        if (session.State == DocumentSchemaState.Failed)
+        {
+            stderr.WriteLine($"{path}: error: schema {session.SchemaUri?.AbsoluteUri}: {session.SchemaMessage}");
+            code = 1;
+        }
+        else if (validation.Failure is { } failure)
+        {
+            // A limit fails this document's check only; the schema itself stays usable.
+            stderr.WriteLine($"{path}: error: schema {session.SchemaUri?.AbsoluteUri}: {failure.Message}");
+            code = 1;
+        }
+        else if (session.State == DocumentSchemaState.Unavailable)
+        {
+            stderr.WriteLine($"{path}: warning: schema {session.SchemaUri?.AbsoluteUri} not checked: {session.SchemaMessage}");
+        }
+
+        foreach (SchemaWarning warning in validation.Warnings)
+        {
+            string position = warning.Line is int line ? $":{line}:{warning.Column ?? 1}" : string.Empty;
+            stderr.WriteLine($"{path}: warning: schema {warning.Location.AbsoluteUri}{position}: {warning.Message}");
+        }
+
+        foreach (SchemaDiagnostic diagnostic in validation.Diagnostics)
+        {
+            (int line, int column) = SchemaValidation.PositionOf(document, diagnostic);
+            bool error = diagnostic.Severity == SchemaSeverity.Error;
+            stderr.WriteLine($"{path}:{line}:{column}: {(error ? "error" : "warning")}: {diagnostic.Message}");
+            if (error)
+            {
+                code = 1;
+            }
+        }
+
+        return code;
     }
 
-    // The file, the --format option and the --check flag, in any order. An option needs its value, and --check may appear once. Anything
-    // else that starts with '-', an empty argument, a second file and a missing file are usage errors.
-    private static bool TryParseArguments(string[] args, out string? path, out string? format, out bool check)
+    // The file, the --format option, the --check flag and the schema options, in any order. An option needs its value, and --check, --schema and
+    // --no-schema may each appear once; --schema and --no-schema exclude each other. Anything else that starts with '-', an empty argument, a second
+    // file and a missing file are usage errors.
+    private static bool TryParseArguments(string[] args, out string? path, out string? format, out bool check, out SchemaOptions? schema)
     {
         path = null;
         format = null;
         check = false;
+        string? schemaReference = null;
+        bool noSchema = false;
+        schema = null;
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
@@ -149,6 +209,19 @@ internal static class Program
 
                 format = args[++i];
             }
+            else if (arg == "--schema" && schemaReference is null && !noSchema)
+            {
+                if (i + 1 >= args.Length || args[i + 1].Length == 0)
+                {
+                    return false;
+                }
+
+                schemaReference = args[++i];
+            }
+            else if (arg == "--no-schema" && !noSchema && schemaReference is null)
+            {
+                noSchema = true;
+            }
             else if (arg.Length > 0 && !arg.StartsWith('-') && path is null)
             {
                 path = arg;
@@ -159,6 +232,7 @@ internal static class Program
             }
         }
 
+        schema = new SchemaOptions(schemaReference, noSchema);
         return path is not null;
     }
 
@@ -172,6 +246,8 @@ internal static class Program
     private static int Usage(TextWriter stderr)
     {
         stderr.WriteLine("usage: cfgedit <file> [--format xml|json|jsonc|json5|env|toml|yaml]");
+        stderr.WriteLine("       cfgedit <file> [--schema <path|uri> | --no-schema]");
+        stderr.WriteLine("       cfgedit <file> --check [--format xml|json|jsonc|json5|env|toml|yaml] [--schema <path|uri> | --no-schema]");
         stderr.WriteLine("       cfgedit               pick a recently used file");
         stderr.WriteLine("       cfgedit --version");
         return 2;

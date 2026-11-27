@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cfgedit-settings.schema.json",
+  "title": "cfgedit settings",
+  "description": "The settings of cfgedit, kept in the user's profile at <LocalApplicationData>/cfgedit/settings.json: the schema picked for each file, and the catalogs that cfgedit searches for a schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "title": "Schema reference",
+      "description": "The schema of this settings file, so that editors can check and complete it. cfgedit ignores this member.",
+      "type": "string"
+    },
+    "schemas": {
+      "title": "Schema picks",
+      "description": "The schema to use for a file, chosen by the user. A pick applies to the file at that full path, before any reference in the file and any catalog. A null schema picks no schema for the file.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "schema"],
+        "properties": {
+          "file": {
+            "title": "File",
+            "description": "The full path of the file the pick applies to, as an absolute path on this system.",
+            "type": "string",
+            "minLength": 1
+          },
+          "schema": {
+            "title": "Schema",
+            "description": "The schema for the file: an absolute path, or a URI. Null means that the file has no schema.",
+            "type": ["string", "null"],
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "catalogs": {
+      "title": "Catalogs",
+      "description": "Catalogs in SchemaStore's format, searched in this order when a file has no pick and no reference. Each is an absolute path, or a URI; a relative one is resolved against this settings file's folder.",
+      "type": "array",
+      "items": {
+        "title": "Catalog",
+        "description": "The path or URI of a catalog file.",
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}
