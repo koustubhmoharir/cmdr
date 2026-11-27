@@ -18,6 +18,10 @@ namespace Cfgedit.Core.Schema;
 /// <see cref="SchemaSeverity.Error"/> for a failed check that makes the instance invalid, <see cref="SchemaSeverity.Warning"/> for a
 /// diagnostic that does not (a format that is only annotated, a <c>multipleOf</c> too large to check). Warnings are in <see cref="EvaluationResult.Errors"/>.
 /// </param>
+/// <param name="CustomMessage">
+/// The string <c>errorMessage</c> (a VS Code extension) of the subschema that raised this error, when it has one. It replaces the generated
+/// text of the error. Null otherwise.
+/// </param>
 public sealed record SchemaError(
     Instance Instance,
     string InstanceLocation,
@@ -25,7 +29,8 @@ public sealed record SchemaError(
     Uri AbsoluteKeywordLocation,
     string Keyword,
     SchemaErrorDetail Detail,
-    SchemaSeverity Severity = SchemaSeverity.Error)
+    SchemaSeverity Severity = SchemaSeverity.Error,
+    string? CustomMessage = null)
 {
     /// <summary>A plain one-line dump, for tests and logs. Messages are a later task.</summary>
     public override string ToString() => $"{InstanceLocation} [{KeywordLocation}] {Keyword}";
@@ -48,7 +53,8 @@ public sealed record SchemaErrorDetail
 
     /// <summary>
     /// The names the keyword reports: the missing names of <c>required</c> and of a property dependency, the disallowed names of
-    /// <c>additionalProperties</c>, and the allowed type names of <c>type</c>. Empty when there are none.
+    /// <c>additionalProperties</c>, and the allowed type names of <c>type</c>. For <c>uniqueItems</c> it holds the two equal item
+    /// indexes, the earlier first (<c>"2"</c>, <c>"5"</c>). Empty when there are none.
     /// </summary>
     public IReadOnlyList<string> Names { get; init; } = [];
 
@@ -67,4 +73,29 @@ public sealed record SchemaErrorDetail
 
     /// <summary>For <c>format</c>: the format's name, as the schema writes it (<c>date-time</c>).</summary>
     public string? Format { get; init; }
+
+    /// <summary>
+    /// For <c>maximum</c>, <c>minimum</c> and the draft-04 boolean forms: true when the bound is exclusive (the instance must be strictly
+    /// below or above the limit). The 2019-09 and later <c>exclusiveMaximum</c> and <c>exclusiveMinimum</c> keywords are exclusive by name.
+    /// </summary>
+    public bool Exclusive { get; init; }
+
+    /// <summary>For <c>deprecated</c> and <c>deprecationMessage</c>: the schema's <c>deprecationMessage</c>, or null when it has none.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>
+    /// For <c>anyOf</c> and <c>oneOf</c>: the <c>title</c> of each branch, in schema order (the same count as <see cref="Branches"/>), or
+    /// null for a branch with no string title. Empty when the keyword did not record them.
+    /// </summary>
+    public IReadOnlyList<string?> BranchTitles { get; init; } = [];
+
+    /// <summary>
+    /// For <c>contains</c>, <c>minContains</c> and <c>maxContains</c>: the number of items that matched the subschema. Null for other keywords.
+    /// </summary>
+    public long? Count { get; init; }
+
+    /// <summary>
+    /// For <c>dependencies</c> and <c>dependentRequired</c>: the property whose presence requires the names in <see cref="Names"/>. Null otherwise.
+    /// </summary>
+    public string? Trigger { get; init; }
 }

@@ -315,7 +315,7 @@ internal sealed class DependentRequiredKeyword : SchemaKeyword
             var missing = required.Where(name => !site.Instance.TryGetMember(name, out _)).ToList();
             if (missing.Count > 0)
             {
-                site.Fail(this, new SchemaErrorDetail { Names = missing });
+                site.Fail(this, new SchemaErrorDetail { Names = missing, Trigger = key });
                 valid = false;
             }
         }

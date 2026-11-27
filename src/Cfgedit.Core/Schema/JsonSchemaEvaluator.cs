@@ -231,5 +231,10 @@ internal readonly struct Site
             Node.Location.KeywordUri(name),
             name,
             detail,
-            severity));
+            severity,
+            CustomMessage()));
+
+    // The string errorMessage of the subschema whose keyword is running, or null. A boolean schema has no members, so it has none.
+    private string? CustomMessage() =>
+        Node.Location.Json.TryGetMember("errorMessage", out Instance? message) && message.Kind == InstanceKind.String ? message.String : null;
 }

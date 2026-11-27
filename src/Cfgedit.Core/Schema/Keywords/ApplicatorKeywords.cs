@@ -64,11 +64,21 @@ internal sealed class AllOfKeyword : SchemaKeyword
 internal sealed class AnyOfKeyword : SchemaKeyword
 {
     private readonly SchemaNode[] _branches;
+    private readonly IReadOnlyList<string?> _titles;
 
     private AnyOfKeyword(SchemaNode[] branches) : base("anyOf")
     {
         _branches = branches;
+        _titles = TitlesOf(branches);
     }
+
+    /// <summary>The <c>title</c> of each branch, in order: the string title of the branch schema, or null when it has none.</summary>
+    internal static IReadOnlyList<string?> TitlesOf(SchemaNode[] branches) =>
+        branches.Select(branch => branch.Location.Json.Kind == InstanceKind.Object
+            && branch.Location.Json.TryGetMember("title", out Instance? title)
+            && title.Kind == InstanceKind.String
+                ? title.String
+                : null).ToArray();
 
     public static SchemaKeyword Compile(CompileContext context, Instance value) =>
         new AnyOfKeyword(context.Subschemas("anyOf", value));
@@ -98,7 +108,7 @@ internal sealed class AnyOfKeyword : SchemaKeyword
             branches.Add(errors);
         }
 
-        return passed || site.Fail(this, new SchemaErrorDetail { Branches = branches });
+        return passed || site.Fail(this, new SchemaErrorDetail { Branches = branches, BranchTitles = _titles });
     }
 }
 
@@ -109,10 +119,12 @@ internal sealed class AnyOfKeyword : SchemaKeyword
 internal sealed class OneOfKeyword : SchemaKeyword
 {
     private readonly SchemaNode[] _branches;
+    private readonly IReadOnlyList<string?> _titles;
 
     private OneOfKeyword(SchemaNode[] branches) : base("oneOf")
     {
         _branches = branches;
+        _titles = AnyOfKeyword.TitlesOf(branches);
     }
 
     public static SchemaKeyword Compile(CompileContext context, Instance value) =>
@@ -147,7 +159,7 @@ internal sealed class OneOfKeyword : SchemaKeyword
             return true;
         }
 
-        return site.Fail(this, new SchemaErrorDetail { Branches = branches, ValidBranches = valid });
+        return site.Fail(this, new SchemaErrorDetail { Branches = branches, ValidBranches = valid, BranchTitles = _titles });
     }
 }
 
@@ -655,29 +667,22 @@ internal sealed class ContainsKeyword : SchemaKeyword
             {
                 matches++;
                 site.Annotations?.AddItem(index);
-
-                // Nothing else to learn once the count is decided, unless the matched indexes are wanted.
-                if (site.Annotations is null && _maximum is null && matches >= _minimum)
-                {
-                    break;
-                }
-
-                if (_maximum is { } limit && matches > limit)
-                {
-                    break;
-                }
             }
         }
 
+        // Every item is counted, so the reported count is the true one (a message names it).
         if (matches < _minimum)
         {
             // The failing bound is reported under its own name, as the 2019-09 and 2020-12 output format says; without minContains it is contains.
-            return site.Fail(_explicitMinimum ? "minContains" : Name, SchemaErrorDetail.None);
+            // Without minContains the message does not name a count, so the detail is empty.
+            return _explicitMinimum
+                ? site.Fail("minContains", new SchemaErrorDetail { Count = matches, Limit = _minimum.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+                : site.Fail(Name, SchemaErrorDetail.None);
         }
 
         if (_maximum is { } maximumCount && matches > maximumCount)
         {
-            return site.Fail("maxContains", SchemaErrorDetail.None);
+            return site.Fail("maxContains", new SchemaErrorDetail { Count = matches, Limit = maximumCount.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }
 
         return true;
@@ -801,7 +806,7 @@ internal sealed class DependenciesKeyword : SchemaKeyword
             var missing = required.Where(name => !site.Instance.TryGetMember(name, out _)).ToList();
             if (missing.Count > 0)
             {
-                site.Fail(this, new SchemaErrorDetail { Names = missing });
+                site.Fail(this, new SchemaErrorDetail { Names = missing, Trigger = key });
                 valid = false;
             }
         }

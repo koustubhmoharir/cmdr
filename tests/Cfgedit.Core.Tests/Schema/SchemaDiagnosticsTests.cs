@@ -329,4 +329,333 @@ public sealed class SchemaDiagnosticsTests
         Assert.Throws<CfgeditException>(() => Evaluate(set, "\"a\""));
         Assert.Empty(set.Warnings);
     }
+
+    // ----- Diagnostics: placement, best branch, duplicate keys, errorMessage, deprecation, ordering -----
+
+    private static IReadOnlyList<SchemaDiagnostic> Diagnostics(string schema, string json, SchemaDialect dialect = SchemaDialect.Draft7)
+    {
+        JsonSchemaSet set = Set(schema, dialect);
+        Instance root = Value(json);
+        return SchemaDiagnostics.From(JsonSchemaEvaluator.Evaluate(set, root), root);
+    }
+
+    private static NodePath NodeAt(params PathStep[] steps) => new(steps);
+
+    private static readonly NodePath DocumentRoot = NodeAt(new ItemStep(0));
+
+    // ----- Best branch -----
+
+    [Fact]
+    public void A_failed_oneOf_reports_the_best_branch_enum_with_a_suggestion_not_matches_none()
+    {
+        const string schema = "{\"oneOf\": ["
+            + "{\"title\": \"Command\", \"required\": [\"program\"], \"properties\": {\"program\": {\"type\": \"string\"}, \"stdin\": {\"enum\": [\"pipe\", \"inherit\"]}}},"
+            + "{\"title\": \"Group\", \"required\": [\"items\"], \"properties\": {\"items\": {\"type\": \"array\"}}}]}";
+
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(schema, "{\"program\": \"x\", \"stdin\": \"pip\"}"));
+
+        Assert.Equal("\"pip\" is not one of pipe, inherit; did you mean pipe?", diagnostic.Message);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("stdin", 0)), diagnostic.Node);
+        Assert.Equal(PartKind.Value, diagnostic.Part);
+        Assert.Equal(SchemaSeverity.Error, diagnostic.Severity);
+        Assert.Equal("/stdin", diagnostic.InstanceLocation);
+        Assert.Equal("/oneOf/0/properties/stdin/enum", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void A_const_discriminator_that_did_not_match_loses_to_the_branch_whose_discriminator_matched()
+    {
+        // Branch 0 fails on its const at kind (one level down, which the depth rule alone would prefer). Branch 1 matches its const and
+        // fails on required. The discriminator that matched wins, so the message is about the missing names.
+        const string schema = "{\"oneOf\": ["
+            + "{\"properties\": {\"kind\": {\"const\": \"a\"}}},"
+            + "{\"properties\": {\"kind\": {\"const\": \"b\"}}, \"required\": [\"x\", \"y\"]}]}";
+
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(schema, "{\"kind\": \"b\"}"));
+
+        Assert.Equal("missing required properties x, y", diagnostic.Message);
+        Assert.Equal(DocumentRoot, diagnostic.Node);
+        Assert.Null(diagnostic.Part);
+        Assert.Equal("/oneOf/1/required", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void When_every_branch_fails_only_on_type_one_diagnostic_merges_the_types()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics("{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"object\"}]}", "3"));
+
+        Assert.Equal("expected string or object, found number 3", diagnostic.Message);
+        Assert.Equal(PartKind.Value, diagnostic.Part);
+        Assert.Equal("/anyOf/0/type", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void A_oneOf_with_two_passing_branches_is_one_diagnostic_naming_them_by_number_from_one_without_titles()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics("{\"oneOf\": [{\"type\": \"number\"}, {\"minimum\": 0}]}", "5"));
+
+        Assert.Equal("matches more than one of: branch 1, branch 2", diagnostic.Message);
+        Assert.Equal(SchemaSeverity.Error, diagnostic.Severity);
+        Assert.Equal("/oneOf", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void A_oneOf_with_two_passing_titled_branches_names_them_by_title()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"oneOf\": [{\"title\": \"Command\", \"type\": \"number\"}, {\"title\": \"Group\", \"minimum\": 0}]}",
+            "5"));
+
+        Assert.Equal("matches more than one of: Command, Group", diagnostic.Message);
+    }
+
+    [Fact]
+    public void A_oneOf_names_by_number_when_one_matched_branch_has_no_title()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"oneOf\": [{\"title\": \"Command\", \"type\": \"number\"}, {\"minimum\": 0}]}",
+            "5"));
+
+        Assert.Equal("matches more than one of: branch 1, branch 2", diagnostic.Message);
+    }
+
+    [Fact]
+    public void A_single_value_enum_is_a_discriminator_so_its_branch_loses()
+    {
+        // An enum with one value is a const in disguise: branch 0's mismatch on it is a discriminator that did not match.
+        const string schema = "{\"oneOf\": ["
+            + "{\"properties\": {\"kind\": {\"enum\": [\"a\"]}}},"
+            + "{\"properties\": {\"kind\": {\"const\": \"b\"}}, \"required\": [\"x\", \"y\"]}]}";
+
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(schema, "{\"kind\": \"b\"}"));
+
+        Assert.Equal("missing required properties x, y", diagnostic.Message);
+    }
+
+    [Fact]
+    public void The_best_branch_is_chosen_recursively_when_it_contains_a_failed_anyOf()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"oneOf\": [{\"anyOf\": [{\"type\": \"string\"}, {\"type\": \"boolean\"}]}, {\"type\": \"object\"}]}",
+            "3"));
+
+        Assert.Equal("expected string or boolean, found number 3", diagnostic.Message);
+        Assert.Equal("/oneOf/0/anyOf/0/type", diagnostic.KeywordLocation);
+    }
+
+    // ----- Placement -----
+
+    [Fact]
+    public void Scalar_errors_sit_on_the_value_part_of_their_node_through_arrays_and_members()
+    {
+        const string schema = "{\"type\": \"object\", \"properties\": {"
+            + "\"servers\": {\"type\": \"array\", \"items\": {\"type\": \"object\", \"properties\": {\"port\": {\"maximum\": 65535}}}},"
+            + "\"mode\": {\"enum\": [\"parallel\", \"sequence\"]}}}";
+
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics(schema, "{\"servers\": [{\"port\": 70000, \"name\": \"x\"}], \"mode\": \"paralel\"}");
+
+        Assert.Equal(2, diagnostics.Count);
+        SchemaDiagnostic port = diagnostics[0];
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("servers", 0), new ItemStep(0), new MemberStep("port", 0)), port.Node);
+        Assert.Equal(PartKind.Value, port.Part);
+        Assert.Equal("70000 is above the maximum 65535", port.Message);
+        Assert.Equal("/servers/0/port", port.InstanceLocation);
+        Assert.Equal("/properties/servers/items/properties/port/maximum", port.KeywordLocation);
+
+        SchemaDiagnostic mode = diagnostics[1];
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("mode", 0)), mode.Node);
+        Assert.Equal(PartKind.Value, mode.Part);
+        Assert.Equal("\"paralel\" is not one of parallel, sequence; did you mean parallel?", mode.Message);
+    }
+
+    [Fact]
+    public void A_disallowed_member_is_placed_on_its_own_key_once_per_name()
+    {
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics(
+            "{\"properties\": {\"a\": {}}, \"additionalProperties\": false}",
+            "{\"a\": 1, \"x\": 2, \"y\": 3}");
+
+        Assert.Equal(2, diagnostics.Count);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("x", 0)), diagnostics[0].Node);
+        Assert.Equal(PartKind.Key, diagnostics[0].Part);
+        Assert.Equal("property x is not allowed", diagnostics[0].Message);
+        Assert.Equal("/x", diagnostics[0].InstanceLocation);
+        Assert.Equal("/additionalProperties", diagnostics[0].KeywordLocation);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("y", 0)), diagnostics[1].Node);
+        Assert.Equal("property y is not allowed", diagnostics[1].Message);
+    }
+
+    [Fact]
+    public void A_repeated_disallowed_key_is_placed_on_its_last_member_as_validation_reads_it()
+    {
+        // The repeated key is also a duplicate-key warning on the same member, so the error is picked out by severity.
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics("{\"additionalProperties\": false}", "{\"x\": 1, \"x\": 2}");
+        SchemaDiagnostic diagnostic = Assert.Single(diagnostics, item => item.Severity == SchemaSeverity.Error);
+
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("x", 1)), diagnostic.Node);
+        Assert.Equal(PartKind.Key, diagnostic.Part);
+        Assert.Equal("property x is not allowed", diagnostic.Message);
+    }
+
+    [Fact]
+    public void A_propertyNames_failure_is_placed_on_the_name_it_is_about()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics("{\"propertyNames\": {\"pattern\": \"^[a-z]+$\"}}", "{\"Ab\": 1}"));
+
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("Ab", 0)), diagnostic.Node);
+        Assert.Equal(PartKind.Key, diagnostic.Part);
+        Assert.Equal("\"Ab\" does not match the pattern ^[a-z]+$", diagnostic.Message);
+        Assert.Equal("/Ab", diagnostic.InstanceLocation);
+        Assert.Equal("/propertyNames/pattern", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void A_failure_through_a_ref_is_placed_on_the_referring_value_with_the_ref_in_its_keyword_location()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"$defs\": {\"n\": {\"minimum\": 5}}, \"properties\": {\"a\": {\"$ref\": \"#/$defs/n\"}}}",
+            "{\"a\": 1}"));
+
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("a", 0)), diagnostic.Node);
+        Assert.Equal(PartKind.Value, diagnostic.Part);
+        Assert.Equal("1 is below the minimum 5", diagnostic.Message);
+        Assert.Equal("/a", diagnostic.InstanceLocation);
+        Assert.Equal("/properties/a/$ref/minimum", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void A_failed_then_is_reported_under_then()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics("{\"if\": {\"const\": 1}, \"then\": {\"minimum\": 5}}", "1"));
+
+        Assert.Equal("1 is below the minimum 5", diagnostic.Message);
+        Assert.Equal("/then/minimum", diagnostic.KeywordLocation);
+    }
+
+    // ----- Duplicate keys -----
+
+    [Fact]
+    public void A_repeated_key_is_a_warning_on_the_later_key()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics("{}", "{\"a\": 1, \"a\": 2}"));
+
+        Assert.Equal(SchemaSeverity.Warning, diagnostic.Severity);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("a", 1)), diagnostic.Node);
+        Assert.Equal(PartKind.Key, diagnostic.Part);
+        Assert.Equal("duplicate key; most readers use the last one", diagnostic.Message);
+        Assert.Equal("/a", diagnostic.InstanceLocation);
+        Assert.Equal(string.Empty, diagnostic.KeywordLocation);
+    }
+
+    // ----- errorMessage -----
+
+    [Fact]
+    public void errorMessage_replaces_only_the_errors_of_its_own_keywords()
+    {
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics(
+            "{\"properties\": {\"a\": {\"type\": \"string\", \"errorMessage\": \"a must be text\"}, \"b\": {\"type\": \"string\"}}}",
+            "{\"a\": 1, \"b\": 2}");
+
+        Assert.Equal(["a must be text", "expected string, found number 2"], diagnostics.Select(item => item.Message).ToArray());
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("a", 0)), diagnostics[0].Node);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("b", 0)), diagnostics[1].Node);
+    }
+
+    [Fact]
+    public void errorMessage_does_not_replace_the_errors_of_a_subschema_below_it()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"properties\": {\"a\": {\"errorMessage\": \"a is wrong\", \"properties\": {\"b\": {\"type\": \"string\"}}}}}",
+            "{\"a\": {\"b\": 1}}"));
+
+        Assert.Equal("expected string, found number 1", diagnostic.Message);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("a", 0), new MemberStep("b", 0)), diagnostic.Node);
+    }
+
+    // ----- Deprecation -----
+
+    [Fact]
+    public void deprecated_in_2020_12_is_a_warning_on_the_value_wherever_the_subschema_applies()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"$schema\": \"https://json-schema.org/draft/2020-12/schema\", \"properties\": {\"old\": {\"deprecated\": true}}}",
+            "{\"old\": 1}"));
+
+        Assert.Equal(SchemaSeverity.Warning, diagnostic.Severity);
+        Assert.Equal("deprecated", diagnostic.Message);
+        Assert.Equal(NodeAt(new ItemStep(0), new MemberStep("old", 0)), diagnostic.Node);
+        Assert.Equal(PartKind.Value, diagnostic.Part);
+        Assert.Equal("/properties/old/deprecated", diagnostic.KeywordLocation);
+    }
+
+    [Fact]
+    public void deprecationMessage_in_draft_07_is_a_warning_with_the_message()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"properties\": {\"old\": {\"deprecationMessage\": \"use new\"}}}",
+            "{\"old\": 1}"));
+
+        Assert.Equal("deprecated: use new", diagnostic.Message);
+        Assert.Equal(SchemaSeverity.Warning, diagnostic.Severity);
+    }
+
+    [Fact]
+    public void deprecated_inside_a_failed_branch_vanishes_with_it()
+    {
+        // Both branches fail on type. The merged type error stays, and the warning of the first branch does not come with it.
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"anyOf\": [{\"deprecationMessage\": \"old\", \"type\": \"string\"}, {\"type\": \"boolean\"}]}",
+            "1"));
+
+        Assert.Equal(SchemaSeverity.Error, diagnostic.Severity);
+        Assert.Equal("expected string or boolean, found number 1", diagnostic.Message);
+    }
+
+    [Fact]
+    public void deprecated_inside_a_passing_branch_is_kept()
+    {
+        SchemaDiagnostic diagnostic = Assert.Single(Diagnostics(
+            "{\"anyOf\": [{\"deprecationMessage\": \"old\", \"type\": \"string\"}, {\"type\": \"number\"}]}",
+            "\"x\""));
+
+        Assert.Equal(SchemaSeverity.Warning, diagnostic.Severity);
+        Assert.Equal("deprecated: old", diagnostic.Message);
+        Assert.Equal("/anyOf/0/deprecationMessage", diagnostic.KeywordLocation);
+    }
+
+    // ----- Ordering and robustness -----
+
+    [Fact]
+    public void At_one_place_errors_come_before_warnings()
+    {
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics("{\"type\": \"integer\", \"format\": \"date\"}", "\"2026-13-01\"");
+
+        Assert.Equal(["expected integer, found string \"2026-13-01\"", "\"2026-13-01\" is not a valid date"], diagnostics.Select(item => item.Message).ToArray());
+        Assert.Equal([SchemaSeverity.Error, SchemaSeverity.Warning], diagnostics.Select(item => item.Severity).ToArray());
+    }
+
+    [Fact]
+    public void Diagnostics_are_in_document_order_by_the_start_of_their_place()
+    {
+        // The later member's error is listed second even though the schema checks it first.
+        IReadOnlyList<SchemaDiagnostic> diagnostics = Diagnostics(
+            "{\"properties\": {\"z\": {\"type\": \"string\"}, \"a\": {\"type\": \"string\"}}}",
+            "{\"a\": 1, \"z\": 2}");
+
+        Assert.Equal(["/a", "/z"], diagnostics.Select(item => item.InstanceLocation).ToArray());
+    }
+
+    [Fact]
+    public void A_result_with_an_unexpected_shape_reads_as_fails_and_does_not_throw()
+    {
+        var unknown = new SchemaError(Instance.CreateNumber("1"), string.Empty, "/frobnicate", new Uri("http://cfgedit.invalid/x#/frobnicate"),
+            "frobnicate", SchemaErrorDetail.None);
+        var anyOfWithoutBranches = new SchemaError(Instance.CreateNumber("1"), string.Empty, "/anyOf", new Uri("http://cfgedit.invalid/x#/anyOf"),
+            "anyOf", SchemaErrorDetail.None);
+        var result = new EvaluationResult(false, [unknown, anyOfWithoutBranches]);
+
+        IReadOnlyList<SchemaDiagnostic> diagnostics = SchemaDiagnostics.From(result, Instance.CreateNumber("1"));
+
+        Assert.Equal(["fails anyOf", "fails frobnicate"], diagnostics.Select(item => item.Message).OrderBy(text => text, StringComparer.Ordinal).ToArray());
+    }
 }

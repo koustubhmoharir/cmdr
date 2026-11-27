@@ -300,7 +300,7 @@ internal sealed class NumericBoundKeyword : SchemaKeyword
         bool violated = _upper
             ? (_exclusive ? order >= 0 : order > 0)
             : (_exclusive ? order <= 0 : order < 0);
-        return !violated || site.Fail(this, new SchemaErrorDetail { Limit = _text });
+        return !violated || site.Fail(this, new SchemaErrorDetail { Limit = _text, Exclusive = _exclusive });
     }
 
     private static SchemaKeyword? Create(CompileContext context, string name, Instance value, bool upper, bool exclusive)
@@ -475,7 +475,10 @@ internal sealed class UniqueItemsKeyword : SchemaKeyword
             {
                 if (Instance.JsonEquals(items[first], items[second]))
                 {
-                    return site.Fail(this);
+                    return site.Fail(this, new SchemaErrorDetail
+                    {
+                        Names = [first.ToString(System.Globalization.CultureInfo.InvariantCulture), second.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                    });
                 }
             }
         }

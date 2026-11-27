@@ -252,6 +252,12 @@ internal static class SchemaCompiler
             }
         }
 
+        // The deprecation keyword stands for both deprecated and deprecationMessage, so a node gets one of it.
+        if (DeprecatedKeyword.Compile(context, json) is { } deprecation)
+        {
+            keywords.Add(deprecation);
+        }
+
         return keywords;
     }
 }

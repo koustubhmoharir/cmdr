@@ -1353,6 +1353,54 @@ lazily: a `SchemaNode` is built the first time it is reached, keyed by (document
   errors) and `ValidBranches` (the indexes that passed, so `oneOf` can say "more than one matched").
 - A referenced document without `$schema` takes the dialect of the root document.
 
+### Messages and diagnostics (`SchemaMessages`, `SchemaDiagnostics`)
+
+`SchemaDiagnostics.From(EvaluationResult result, Instance root) → IReadOnlyList<SchemaDiagnostic>`, the list the editor
+shows, in document order (by the start offset of the place it is attached to), errors before warnings at one place:
+
+```csharp
+public sealed record SchemaDiagnostic(NodePath? Node, PartKind? Part, SchemaSeverity Severity, string Message,
+    string InstanceLocation, string KeywordLocation);
+```
+
+- **Placement.** A diagnostic goes on the instance's `Node`. Errors about a member's name (`additionalProperties: false`,
+  `unevaluatedProperties: false`, `propertyNames`) become one diagnostic per offending member, on that member's node with
+  `Part = Key` ("property foo is not allowed"). A `required` error stays on the object (`Part` null). An error on a
+  scalar has `Part = Value`; on a container, `Part` null (the row).
+- **Best branch.** A failed `anyOf` / `oneOf` with no passing branch is replaced by the errors of its best branch,
+  recursively: first the branches without a `const` failure (or a one-value `enum`) at the instance itself or at one of
+  its direct members (a discriminator that did not match; an ordinary `enum` failure is a normal error), then the
+  fewest errors, then the deepest instance location, then the first. When every branch fails only on `type` at the instance itself, one diagnostic merges the expected types
+  ("expected string or object, found number"). A `oneOf` with more than one passing branch is one diagnostic naming
+  them, by `title` when the branches have one ("matches more than one of: Command, Group").
+- **Duplicate keys.** Each member with `IsDuplicate` gives a warning on its key: "duplicate key; most readers use the
+  last one".
+- **Custom messages.** When the subschema that failed has a string `errorMessage` (a VS Code extension), it replaces the
+  generated text of every error raised directly by that subschema's own keywords. `SchemaError` carries it as
+  `CustomMessage`, captured when the error is raised.
+- **Deprecation.** `deprecated: true` (2019-09 and later) and the VS Code `deprecationMessage` (any dialect) are
+  compiled as a keyword that adds a warning wherever its subschema is applied to a value: "deprecated" or
+  "deprecated: <deprecationMessage>". Like any error inside a failed branch, it is dropped with the branch.
+
+`SchemaMessages.Text(SchemaError)`: plain English that names the value, without the location (the detail line and
+`--check` show that separately). Values are shown as JSON (strings quoted, cut at 40 characters with `…`), containers as
+"an object" / "an array". The full table is in `SchemaMessagesTests`; examples:
+
+| Keyword | Message |
+|---|---|
+| type | `expected integer, found string "8080"` |
+| enum | `"paralel" is not one of parallel, sequence; did you mean parallel?` (at most 8 listed, then `… (n more)`; the suggestion when one allowed string is within edit distance 2) |
+| const | `must be "v2"` |
+| required | `missing required property program` / `missing required properties a, b` |
+| additionalProperties | `property foo is not allowed` |
+| minimum / exclusiveMaximum… | `70000 is above the maximum 65535` / `0 must be above 0` |
+| minLength / maxItems… | `"ab" is shorter than 3 characters` / `has 5 items, more than the maximum 4` |
+| pattern | `"a b" does not match the pattern ^\S+$` |
+| format | `"2026-13-01" is not a valid date` |
+| multipleOf (too large) | `1e20000 is too large to check against multipleOf 0.1` |
+| false schema | `no value is allowed here` |
+| uniqueItems | `items 2 and 5 are equal` |
+
 ### Tests
 
 - `Fixtures/json-schema-test-suite/` holds the vendored suite. `JsonSchemaSuiteTests` is a theory per dialect over
@@ -1362,3 +1410,92 @@ lazily: a `SchemaNode` is built the first time it is reached, keyed by (document
   ecmascript-regex).
 - `JsonNumberTests`, `InstanceViewTests` (NodePaths match the tree's, duplicates, JSON5 numbers, comments ignored),
   `SchemaResolverTests` (order of sources, caps, error paths and positions).
+
+## Schemas: association and diagnostics (S2)
+
+### Core (`Cfgedit.Core/Schema`)
+
+- **`SchemaReference.Find(ConfigDocument) → FoundReference?`** (`string Text`, `NodePath Node`): the in-file reference.
+  JSON family: the last top-level `$schema` member whose value is a string. Other formats return null until S4 / S5.
+- **`SchemaReferences.ToUri(string reference, string documentPath) → Uri`**: an absolute URI is kept (`file:`,
+  `http(s):`, `urn:`…); anything else is a path, resolved against the document's folder (an absolute path as it is) and
+  turned into a `file:` URI. A Windows path (`C:\x\s.json`, `\\server\share\s.json`) is a path, not a URI with scheme `c`.
+  A reference that is neither (`http://` with no host, invalid characters) is a `CfgeditException` naming it.
+- **`SchemaCatalog`**: `static SchemaCatalog Parse(SchemaDocument)` reads the SchemaStore format
+  (`schemas[]: name, description, fileMatch[], url`, plus cfgedit's `xmlNamespace`); unknown members are ignored, a
+  malformed entry is skipped with a warning (`Warnings`). `Match(string documentPath) → CatalogEntry?`: VS Code's
+  `fileMatch` rules: a pattern without `/` matches the file name; one with `/` matches the end of the path (separators
+  normalised to `/`); `*` is any run without `/`, `**` any run, `?` one character; a pattern starting with `!` excludes.
+  The first entry with a matching pattern and no matching exclusion wins. Names compare with `PathComparison` (case-
+  insensitive on Windows and macOS). An entry's relative `url` resolves against the catalog's own URI.
+- **`CfgeditSettings`**: `<LocalApplicationData>/cfgedit/settings.json` (beside `recent.json`; the folder from the same
+  helper as `RecentFiles`). Read with cfgedit's own JSONC parser and `InstanceView` (S3 writes it through
+  `ConfigDocument` edits, so comments survive). Shape:
+
+  ```json
+  {
+    "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cfgedit-settings.schema.json",
+    "schemas": [ { "file": "/abs/path/app.json", "schema": "/abs/path/app.schema.json" },
+                 { "file": "/abs/path/other.json", "schema": null } ],
+    "catalogs": [ "/abs/path/catalog.json" ]
+  }
+  ```
+
+  `schema: null` is the pick "None". `Load(string path)` never throws: a missing file is defaults; an unreadable or
+  invalid one is defaults plus `Problem` (a message the TUI shows once). `PickFor(string documentPath)` compares paths
+  with `PathComparison`. The settings schema lives in the repository at `schemas/cfgedit-settings.schema.json`
+  (draft-07, with descriptions) and is embedded under its `$id`, the URL above.
+- **`SchemaAssociation.Choose(string documentPath, ConfigDocument? document, SchemaOptions options, CfgeditSettings
+  settings, Func<Uri, SchemaCatalog?> loadCatalog) → SchemaChoice`**: the rules of the design, first match wins:
+  `options.NoSchema` → None; `options.Schema` → CommandLine; the settings pick (a `null` pick → None, origin
+  UserPick); `SchemaReference.Find` → File; the catalogs in settings order → Catalog; else None.
+  `SchemaChoice(Uri? Uri, SchemaOrigin Origin, string? Name, string? Problem)`: `Name` is the catalog entry's name, else
+  the last path segment of the URI without `.schema.json` / `.json`; `Problem` is a reference that could not be turned
+  into a URI or a catalog that failed to load (the choice falls through to the next rule, and the problem is kept).
+- **`DocumentSchema`**: `static DocumentSchema Load(SchemaChoice choice, SchemaResolver resolver)` never throws.
+  `State`: None, Ready, Failed (`Message`), Unavailable (a remote URI: "remote schemas are not fetched yet" until S6).
+  `Validate(ConfigDocument) → SchemaValidation` (`Diagnostics`, the schema's `Warnings`, `Failure`): `InstanceView` →
+  `JsonSchemaEvaluator` → `SchemaDiagnostics`; a `CfgeditException` from lazy compilation or a `SchemaLimitException`
+  is caught and becomes `Failure` (the state becomes Failed), never an exception to the caller. A format without an
+  instance view gives no diagnostics.
+- **`SchemaSession`** (pure, no Terminal.Gui; used by the TUI and `--check`): owns the options, the settings, the
+  resolver (`EmbeddedSchemaSource`, `FileSchemaSource`) and the current `DocumentSchema`. `Update(string path,
+  ConfigDocument document) → SchemaValidation` re-chooses (the `$schema` text can be edited), reloads only when the
+  chosen URI changes, and caches the result per `ConfigDocument` instance (reference equality), so asking twice for
+  the same document does no work. `Title` is the title fragment: empty for None, `schema: <name>` plus ` ✗ n` and
+  ` ! n` when there are errors / warnings, `schema: failed` or `schema: unavailable`.
+
+### Command line
+
+`--schema <path|uri>` and `--no-schema`, once each, mutually exclusive, in any position (usage error otherwise). They
+apply to the TUI and to `--check`.
+
+`--check`, after a successful parse, validates through `SchemaSession`. Each diagnostic prints
+`path:line:col: error: message` or `…: warning: message` (line and column of the part's or node's start, as parse errors
+are shown); a schema that failed prints `path: error: schema <uri>: message`; an unavailable one prints
+`path: warning: schema <uri> not checked: <reason>`; a settings or reference problem prints `path: warning: …`. Exit 1
+for a parse error, an error diagnostic or a failed schema; warnings alone exit 0.
+
+### TUI (`Cfgedit/Tui`)
+
+- `MainWindow` owns a `SchemaSession`. Every place that reads diagnostics asks it with `_controller.Document`, so edits,
+  undo, redo, reloads and text-mode returns are covered without hooks; the title (`UpdateTitle`) appends `Title` after
+  the format: `app.json* [json] schema: app ✗ 2 ! 1`.
+- **Gutter.** While the state is not None, `TreeView` reserves one column at the left of every row (the layout width is
+  one less, and mouse columns are shifted). The first display line of a row shows `✗` (error style) or `!` (warning
+  style) when the row's node has a diagnostic of that severity, and a dim `•` when the row is collapsed and a
+  descendant has one. Other lines show a space.
+- **Parts.** A diagnostic with a `Part` draws that part in the error or warning style (foreground colour; the cursor's
+  reverse video still wins). A node-level diagnostic marks only the gutter. Styles are in `TreeColors`.
+- **Table.** A cell whose value node (or member key, for a missing-cell error, none) has a diagnostic is drawn in the
+  error or warning style.
+- **Detail line.** When the focused node has diagnostics, the detail line shows the first one for the focused part, else
+  the first for the node: `✗ message` / `! message`, plus ` (+n)` when there are more; otherwise the usual description.
+- **F8 / Shift+F8**: next / previous diagnostic after / before the cursor in document order, wrapping with the message
+  `wrapped to the first problem` / `… last …`; expands collapsed ancestors as search does; moves to the diagnostic's part
+  when it has one. With none: `no problems`.
+- **`!`**: the problems list, a dialog listing `path  ✗ message` (the path as the detail line writes it), Enter jumps
+  and closes, Esc closes. With none: the message `no problems`.
+- **Hints.** `F8 Problem` appears in the tree hints while there are diagnostics (on the right, where the row is cut first).
+- **Messages.** On open, and whenever the choice changes, a Failed or Unavailable state or a settings problem is shown
+  once as a detail-line message.
