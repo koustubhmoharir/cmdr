@@ -209,7 +209,7 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 - [x] Compiler and evaluator, 2019-09/2020-12 (anchors, dynamic refs, unevaluated, vocabularies): every required test passes. (b150615)
 - [x] Recursion guard and step budget. (b150615)
 - [x] ECMA-262 pattern translation with a match timeout; `format` checks as warnings; `optional/format` tests; IDNA 2008 hostname cases excluded by name. (b150615)
-- [ ] Messages naming the value, best-branch reporting for `oneOf` / `anyOf`, diagnostics on NodePaths.
+- [x] Messages naming the value, best-branch reporting for `oneOf` / `anyOf`, diagnostics on NodePaths. (38e919c)
 
 ### S2. Association and diagnostics
 
