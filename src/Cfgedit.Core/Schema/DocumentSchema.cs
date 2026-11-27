@@ -150,7 +150,7 @@ public sealed class DocumentSchema
             return new SchemaValidation([], [], null);
         }
 
-        Instance? root = InstanceView.FromDocument(document);
+        Instance? root = WithoutReference(InstanceView.FromDocument(document));
         try
         {
             if (root is null)
@@ -190,8 +190,26 @@ public sealed class DocumentSchema
             return null;
         }
 
-        Instance? root = InstanceView.FromDocument(document);
+        Instance? root = WithoutReference(InstanceView.FromDocument(document));
         return root is null ? null : new SchemaGuide(_set, root);
+    }
+
+    /// <summary>
+    /// The root without its top-level <c>$schema</c> members whose value is a string. Such a member is the file's reference to its schema (the
+    /// VS Code convention), not data, so a schema with <c>additionalProperties: false</c> does not report it.
+    /// </summary>
+    private static Instance? WithoutReference(Instance? root)
+    {
+        if (root is null || root.Kind != InstanceKind.Object
+            || !root.Members.Any(member => member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+        {
+            return root;
+        }
+
+        List<InstanceMember> members = root.Members
+            .Where(member => !(member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+            .ToList();
+        return Instance.CreateObject(members, root.Node, root.Start, root.End);
     }
 
     private static DocumentSchema Failed(SchemaChoice choice, CfgeditException failure) =>

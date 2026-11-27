@@ -28,6 +28,15 @@ public enum TableColumnKind
 public sealed record TableColumn(TableColumnKind Kind, string Name);
 
 /// <summary>
+/// A member column that the rows do not have yet, for <see cref="TableModel.TryCreate"/>: its key, and the JSON kind a new cell takes while the
+/// column has no scalar value (null for the column's most common kind, as for any missing cell). The schema gives the kind of a required
+/// property.
+/// </summary>
+/// <param name="Name">The member name.</param>
+/// <param name="Kind">The kind of a new cell in a column with no scalar values, or null.</param>
+public sealed record TableExtra(string Name, JsonValueKind? Kind);
+
+/// <summary>
 /// One cell of a table. <see cref="Node"/> is the member, the attribute's row element, the child element, or the row element for
 /// the text column; null when a JSON member or a child element is absent. <see cref="Part"/> is the value, attribute value or text
 /// part, or null for a missing or nested cell. <see cref="Display"/> is the logical value, <c>{…} (n)</c> or <c>[…] (n)</c> for a nested
@@ -49,8 +58,15 @@ public sealed class TableModel
     private readonly IReadOnlyList<DocNode> _rowNodes;
     private readonly IReadOnlyList<NodePath> _rowPaths;
 
+    private readonly IReadOnlyDictionary<string, JsonValueKind> _extraKinds;
+
     private TableModel(
-        ConfigDocument document, DocNode container, TableShape shape, IReadOnlyList<DocNode> rows, IReadOnlyList<TableColumn> columns)
+        ConfigDocument document,
+        DocNode container,
+        TableShape shape,
+        IReadOnlyList<DocNode> rows,
+        IReadOnlyList<TableColumn> columns,
+        IReadOnlyDictionary<string, JsonValueKind>? extraKinds = null)
     {
         Document = document;
         _container = container;
@@ -58,6 +74,7 @@ public sealed class TableModel
         _rowNodes = rows;
         _rowPaths = rows.Select(row => row.Path).ToList();
         Columns = columns;
+        _extraKinds = extraKinds ?? new Dictionary<string, JsonValueKind>();
     }
 
     private enum TableShape
@@ -93,8 +110,16 @@ public sealed class TableModel
     /// </summary>
     /// <param name="document">The document.</param>
     /// <param name="node">The path of the container or of one of its rows.</param>
+    /// <param name="extraColumns">
+    /// Member columns to add after the keys the rows have, in this order, for a table of objects: a column of each name that no row has (a
+    /// name that a row has is not added again). The cells of such a column are missing in every row. A column's <see cref="TableExtra.Kind"/>
+    /// is the kind a new cell takes while the column has no scalar value (the schema's kind for the property); null, or a column with
+    /// values, takes the column's most common kind as any missing cell does. Null or empty adds none. A table of scalars or of XML
+    /// elements has no member columns, so the columns are not used there.
+    /// </param>
     /// <returns>The table, or null when the node is not a table or there is no node at the path.</returns>
-    public static TableModel? TryCreate(ConfigDocument document, NodePath node)
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> or <paramref name="node"/> is null.</exception>
+    public static TableModel? TryCreate(ConfigDocument document, NodePath node, IReadOnlyList<TableExtra>? extraColumns = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(node);
@@ -106,14 +131,14 @@ public sealed class TableModel
 
         if (target.Kind is NodeKind.JsonArray or NodeKind.TomlArray or NodeKind.YamlSequence)
         {
-            return ArrayTable(document, target);
+            return ArrayTable(document, target, extraColumns);
         }
 
         if ((target.Kind is NodeKind.JsonObject or NodeKind.JsonScalar or NodeKind.TomlTable or NodeKind.TomlScalar
                 or NodeKind.YamlMapping or NodeKind.YamlScalar or NodeKind.YamlAlias)
             && target.Parent?.Kind is NodeKind.JsonArray or NodeKind.TomlArray or NodeKind.YamlSequence)
         {
-            return ArrayTable(document, target.Parent);
+            return ArrayTable(document, target.Parent, extraColumns);
         }
 
         if (target.Kind == NodeKind.XmlElement)
@@ -434,7 +459,7 @@ public sealed class TableModel
 
     // ----- Building -----
 
-    private static TableModel? ArrayTable(ConfigDocument document, DocNode array)
+    private static TableModel? ArrayTable(ConfigDocument document, DocNode array, IReadOnlyList<TableExtra>? extraColumns)
     {
         List<DocNode> items = array.Children.Where(child => child.Kind is not (NodeKind.JsonComment or NodeKind.TomlComment or NodeKind.YamlComment)).ToList();
         if (items.Count == 0)
@@ -460,13 +485,27 @@ public sealed class TableModel
                 }
             }
 
+            var extraKinds = new Dictionary<string, JsonValueKind>();
+            foreach (TableExtra extra in extraColumns ?? [])
+            {
+                if (seen.Add(extra.Name))
+                {
+                    keys.Add(extra.Name);
+                    if (extra.Kind is { } kind)
+                    {
+                        extraKinds[extra.Name] = kind;
+                    }
+                }
+            }
+
             TableShape shape = json ? TableShape.JsonObjects : toml ? TableShape.TomlObjects : TableShape.YamlObjects;
             return new TableModel(
                 document,
                 array,
                 shape,
                 items,
-                keys.Select(key => new TableColumn(TableColumnKind.Key, key)).ToList());
+                keys.Select(key => new TableColumn(TableColumnKind.Key, key)).ToList(),
+                extraKinds);
         }
 
         if (items.All(item => IsScalar(item.JsonKind)))
@@ -801,7 +840,8 @@ public sealed class TableModel
 
         if (counts.Count == 0)
         {
-            return JsonValueKind.String;
+            // No scalar value in the column: a column from the schema takes its property's kind, others take a string.
+            return _extraKinds.TryGetValue(Columns[column].Name, out JsonValueKind schemaKind) ? schemaKind : JsonValueKind.String;
         }
 
         int max = counts.Values.Max();

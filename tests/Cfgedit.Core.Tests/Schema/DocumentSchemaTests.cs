@@ -189,6 +189,22 @@ public sealed class DocumentSchemaTests : IDisposable
     }
 
     [Fact]
+    public void The_top_level_schema_reference_is_not_data_but_a_nested_or_non_string_one_is()
+    {
+        DocumentSchema schema = DocumentSchema.Load(
+            Choice(SchemaUri),
+            Resolver((SchemaUri, "{\"type\": \"object\", \"additionalProperties\": false, \"properties\": {\"o\": {\"additionalProperties\": false}}}")));
+
+        SchemaValidation reference = schema.Validate(ModelTestSupport.Parse("{\"$schema\": \"s.json\"}", StrictJson));
+        SchemaValidation nested = schema.Validate(ModelTestSupport.Parse("{\"o\": {\"$schema\": \"s.json\"}}", StrictJson));
+        SchemaValidation number = schema.Validate(ModelTestSupport.Parse("{\"$schema\": 1}", StrictJson));
+
+        Assert.Empty(reference.Diagnostics);
+        Assert.Equal("property $schema is not allowed", Assert.Single(nested.Diagnostics).Message);
+        Assert.Equal("property $schema is not allowed", Assert.Single(number.Diagnostics).Message);
+    }
+
+    [Fact]
     public void A_limit_fails_that_check_only_and_the_schema_stays_ready()
     {
         // Recursion only through "a": the limit depends on the document, so a document without "a" is checked normally afterwards.

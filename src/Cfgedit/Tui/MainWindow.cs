@@ -1,3 +1,4 @@
+using System.Globalization;
 using Cfgedit.Core;
 using Cfgedit.Core.Env;
 using Cfgedit.Core.Json;
@@ -1232,13 +1233,19 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         int index = after ? _controller.Document.InsertionIndexAfter(node.Path) : _controller.Document.InsertionIndexBefore(node.Path);
+        string title = (after ? "Add after " : "Add before ") + Describe(node, part);
+        if (AddWithSchema(parent, index, title))
+        {
+            return;
+        }
+
         if (IsShapeSource(node, parent))
         {
             AddShaped(node, parent, index);
             return;
         }
 
-        AskAdd(parent, index, (after ? "Add after " : "Add before ") + Describe(node, part));
+        AskAdd(parent, index, title);
     }
 
     /// <summary>
@@ -1265,7 +1272,254 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>Asks for a child of a container, at its start or its end, and inserts it. The dialog's title names the container.</summary>
     private void AddInto(DocNode container, DocPart part, bool first)
     {
-        AskAdd(container, first ? 0 : container.Children.Count, "Add to " + Describe(container, part));
+        int index = first ? 0 : container.Children.Count;
+        string title = "Add to " + Describe(container, part);
+        if (AddWithSchema(container, index, title))
+        {
+            return;
+        }
+
+        AskAdd(container, index, title);
+    }
+
+    // ----- Schema-aware adds (S3) -----
+
+    /// <summary>The number of JSON kinds, which a restriction of the items' kinds is measured against.</summary>
+    private static readonly int JsonKindCount = Enum.GetValues<JsonValueKind>().Length;
+
+    /// <summary>
+    /// The schema guide of the document, or null: null in text mode, for a format that is not JSON, and when the schema is not Ready. The
+    /// guide is made from the document as it is now (the check runs first, so a schema that changed is the one used).
+    /// </summary>
+    private SchemaGuide? GuideOf()
+    {
+        if (_controller.Mode == EditMode.Text || _controller.Document.Format is not JsonFormat)
+        {
+            return null;
+        }
+
+        CheckCurrent();
+        return _schema.Guide(_controller.Document);
+    }
+
+    /// <summary>
+    /// Adds a member of an object, or an item of an array, from the schema, when the schema says something about it: the property list for an
+    /// object, the variants or the restricted kinds for an array. Returns false when the add is to go on as it always did (no schema, no
+    /// suggestions, an array whose items are not restricted, or a parent that is not JSON).
+    /// </summary>
+    private bool AddWithSchema(DocNode parent, int index, string title)
+    {
+        SchemaGuide? guide = GuideOf();
+        string? pointer = guide is null ? null : SchemaPointers.Of(parent.Path);
+        if (guide is null || pointer is null)
+        {
+            return false;
+        }
+
+        ChildSuggestions children = guide.Children(pointer);
+        if (parent.Kind == NodeKind.JsonObject)
+        {
+            return AddMemberWithSchema(guide, parent, pointer, children, index, title);
+        }
+
+        if (parent.Kind == NodeKind.JsonArray && ItemIsRestricted(children))
+        {
+            AddItemWithSchema(guide, parent, pointer, children, index, title);
+            return true;
+        }
+
+        return false;
+    }
+
+    // An item is restricted when the schema lists variants or allows fewer kinds than JSON has.
+    private bool ItemIsRestricted(ChildSuggestions children) =>
+        children.Variants.Count > 0 || (children.Item is { } item && item.Kinds.Distinct().Count() < JsonKindCount);
+
+    /// <summary>The property list of an object: a property is added from its help, and Other key… asks for a plain key.</summary>
+    private bool AddMemberWithSchema(SchemaGuide guide, DocNode parent, string pointer, ChildSuggestions children, int index, string title)
+    {
+        if (children.Suggestions.Count == 0)
+        {
+            if (children.OtherNames)
+            {
+                return false;
+            }
+
+            ShowMessage("the schema allows no more keys here", error: false);
+            return true;
+        }
+
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(children, Ui.Screen.Width);
+        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
+        if (picked is not int chosen)
+        {
+            return true;
+        }
+
+        if (chosen == children.Suggestions.Count)
+        {
+            AskAdd(parent, index, title);
+            return true;
+        }
+
+        Cfgedit.Core.Schema.Suggestion suggestion = children.Suggestions[chosen];
+        AddFromHelp(guide, parent, index, pointer + "/" + SchemaPointers.Escape(suggestion.Name), suggestion.Name, suggestion.Help, title);
+        return true;
+    }
+
+    /// <summary>
+    /// The variant list of an array, then the chosen variant's skeleton inserted at once (the cursor on its summary). Without variants, the
+    /// item's own kinds decide as for a member: one kind inserts at once, several ask with the kinds limited.
+    /// </summary>
+    private void AddItemWithSchema(SchemaGuide guide, DocNode parent, string pointer, ChildSuggestions children, int index, string title)
+    {
+        string itemPointer = pointer + "/" + parent.Children.Count(child => child.Kind != NodeKind.JsonComment).ToString(CultureInfo.InvariantCulture);
+        if (children.Variants.Count > 0)
+        {
+            IReadOnlyList<ListRow> rows = SuggestionRows.Variants(children, Ui.Screen.Width);
+            int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
+            if (picked is not int chosen)
+            {
+                return;
+            }
+
+            NewValue? variant = guide.Skeleton(itemPointer, children.Variants[chosen].Help);
+            if (variant is null)
+            {
+                ShowMessage("the schema gives no value for that variant", error: true);
+                return;
+            }
+
+            InsertSkeleton(parent, index, null, variant);
+            return;
+        }
+
+        if (children.Item is { } item)
+        {
+            AddFromHelp(guide, parent, index, itemPointer, null, item, title);
+        }
+    }
+
+    /// <summary>
+    /// Adds the value a help describes at an index: at once when the help allows one kind (the skeleton, for a scalar the editor opens on it),
+    /// else the Add dialog with the allowed kinds and the skeleton's kind chosen. A help with no allowed kind, or no skeleton, asks as the plain
+    /// add does.
+    /// </summary>
+    private void AddFromHelp(SchemaGuide guide, DocNode parent, int index, string pointer, string? key, SchemaHelp help, string title)
+    {
+        NewValue? skeleton = guide.Skeleton(pointer, help);
+        if (skeleton is not null && HasOneKind(help.Kinds))
+        {
+            InsertSkeleton(parent, index, key, skeleton);
+            return;
+        }
+
+        AskSkeletonAdd(parent, index, key, help.Kinds, skeleton, title);
+    }
+
+    // One kind, where true and false count as one (a boolean is one kind: its skeleton is false).
+    private static bool HasOneKind(IEnumerable<JsonValueKind> kinds) =>
+        kinds.Select(kind => kind is JsonValueKind.True or JsonValueKind.False ? JsonValueKind.True : kind).Distinct().Count() == 1;
+
+    /// <summary>
+    /// The Add dialog with the kinds limited to the allowed JSON kinds (in the dialog's order), the key filled in and the skeleton's kind chosen.
+    /// The chosen kind is the skeleton's when it matches, and the skeleton is inserted; another kind gets its empty value.
+    /// </summary>
+    private void AskSkeletonAdd(DocNode parent, int index, string? key, IReadOnlyCollection<JsonValueKind> allowedKinds, NewValue? skeleton, string title)
+    {
+        IReadOnlyList<AddKind> allowed = AddKinds.Allowed(AddKinds.For(_controller.Document, parent), allowedKinds);
+        if (allowed.Count == 0)
+        {
+            AskAdd(parent, index, title);
+            return;
+        }
+
+        AddKind? initial = skeleton is { } start && allowed.Contains(AddKinds.AddKindOf(start.Kind)) ? AddKinds.AddKindOf(start.Kind) : null;
+        NodePath? added = null;
+        bool fromSkeleton = false;
+        bool done = AddDialog.Ask(Ui, title, allowed, parent, request =>
+        {
+            if (skeleton is { } value && AddKinds.JsonKindOf(request.Kind) == value.Kind)
+            {
+                string? skeletonError = ApplySkeleton(parent, index, request.Name, value, out NodePath node);
+                if (skeletonError is null)
+                {
+                    added = node;
+                    fromSkeleton = true;
+                }
+
+                return skeletonError;
+            }
+
+            if (_controller.Apply(AddKinds.Build(parent, index, request), out string? error) is not { } result)
+            {
+                return error ?? "the node cannot be added";
+            }
+
+            added = result.Focus;
+            return null;
+        }, name: key, initial: initial);
+        if (done && added is not null)
+        {
+            Refresh(added);
+            FocusNew(added, fromSkeleton);
+        }
+    }
+
+    /// <summary>Inserts a skeleton at once, and puts the cursor on it: the editor on a scalar, the summary on a container.</summary>
+    private void InsertSkeleton(DocNode parent, int index, string? key, NewValue skeleton)
+    {
+        string? error = ApplySkeleton(parent, index, key, skeleton, out NodePath node);
+        if (error is not null)
+        {
+            ShowMessage(error, error: true);
+            return;
+        }
+
+        Refresh(node);
+        FocusNew(node, fromSkeleton: true);
+    }
+
+    /// <summary>
+    /// Applies the skeleton as one undo step. The key is the member's name in an object and is not used in an array. Returns the error to show,
+    /// or null, with the inserted node's path.
+    /// </summary>
+    private string? ApplySkeleton(DocNode parent, int index, string? key, NewValue skeleton, out NodePath node)
+    {
+        node = parent.Path;
+        SkeletonEdit? built = SkeletonInsert.Build(_controller.Document, parent.Path, index, parent.Kind == NodeKind.JsonObject ? key : null, skeleton);
+        if (built is null)
+        {
+            return "the schema's value cannot be written";
+        }
+
+        if (_controller.Apply(built.Edit, out string? error) is null)
+        {
+            return error ?? "the node cannot be added";
+        }
+
+        node = built.Node;
+        return null;
+    }
+
+    /// <summary>
+    /// Moves the cursor to a node that was just added: a skeleton's container rests on its summary, anything else opens its first value's editor.
+    /// </summary>
+    private void FocusNew(NodePath node, bool fromSkeleton)
+    {
+        DocNode? created = _controller.Document.Resolve(node);
+        if (fromSkeleton && created is { Kind: NodeKind.JsonObject or NodeKind.JsonArray } container)
+        {
+            int summary = container.Parts.ToList().FindIndex(part => part.Kind == PartKind.Summary);
+            if (summary >= 0)
+            {
+                _tree.MoveCursorTo(node, isEnd: false, part: summary);
+            }
+
+            return;
+        }
+
+        OpenFirstValue(node);
     }
 
     /// <summary>+: an attribute at the end of the element the cursor is in.</summary>
@@ -1560,7 +1814,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         string target = PathText.Format(doc, node, null);
-        if (AskKind("Type of " + target, current) is not { } kind || kind == current)
+        if (AskKind("Type of " + target, current, AllowedKindsOf(node.Path)) is not { } kind || kind == current)
         {
             return;
         }
@@ -1816,10 +2070,25 @@ internal sealed class MainWindow : Window, ISearchHost
     /// The type menu, with <paramref name="current"/> chosen: the kind picked, or null when the menu was cancelled with Esc. Used for a node's
     /// type in the tree and for a missing table cell's kind, so that both show the same menu.
     /// </summary>
-    private JsonValueKind? AskKind(string title, JsonValueKind current)
+    /// <summary>
+    /// The type menu. With the kinds a schema allows (<paramref name="allowed"/>), those come first, then a separator, then the others; without
+    /// them every kind is listed in the usual order, with no separator. Returns the kind chosen, or null when the menu was cancelled.
+    /// </summary>
+    private JsonValueKind? AskKind(string title, JsonValueKind current, IReadOnlyCollection<JsonValueKind>? allowed = null)
     {
-        int? choice = ChoiceDialog.Ask(Ui, title, TypeNames, Array.IndexOf(TypeKinds, current));
-        return choice is { } picked ? TypeKinds[picked] : null;
+        List<JsonValueKind?> rows = TypeMenu.Order(TypeKinds, allowed ?? TypeKinds).ToList();
+        var items = rows.Select(kind => kind is { } known ? TypeNames[Array.IndexOf(TypeKinds, known)] : string.Empty).ToList();
+        int separator = rows.IndexOf(null);
+        int? choice = ChoiceDialog.Ask(Ui, title, items, rows.IndexOf(current), separator < 0 ? null : separator);
+        return choice is { } picked ? rows[picked] : null;
+    }
+
+    /// <summary>The kinds the schema allows at a node's place, or null when there is no schema for it (the type menu then lists every kind).</summary>
+    private IReadOnlyCollection<JsonValueKind>? AllowedKindsOf(NodePath path)
+    {
+        SchemaGuide? guide = GuideOf();
+        string? pointer = guide is null ? null : SchemaPointers.Of(path);
+        return guide is null || pointer is null ? null : guide.Help(pointer).Kinds;
     }
 
     private static string NumberText(ConfigDocument doc, DocNode node)
@@ -1855,6 +2124,45 @@ internal sealed class MainWindow : Window, ISearchHost
     private bool InTable => _table is not null;
 
     /// <summary>
+    /// The table of a node, as the table editor shows it. With a schema, a JSON array of objects also gets a column for each required
+    /// property of its items that no row has, its kind the schema's skeleton kind for the property (a new cell takes it while the column has no
+    /// values). Without a schema the table is as it always was.
+    /// </summary>
+    private TableModel? TableAt(NodePath path)
+    {
+        ConfigDocument document = _controller.Document;
+        TableModel? table = TableModel.TryCreate(document, path);
+        if (table is null)
+        {
+            return null;
+        }
+
+        IReadOnlyList<TableExtra> extras = ExtraColumnsOf(table.Container);
+        return extras.Count == 0 ? table : TableModel.TryCreate(document, table.Container, extras) ?? table;
+    }
+
+    // The required properties of the first item that the item does not have, with their skeleton kinds. The rows that have a property take it
+    // from the table itself, so a name a row has is not added again.
+    private List<TableExtra> ExtraColumnsOf(NodePath container)
+    {
+        SchemaGuide? guide = GuideOf();
+        string? pointer = guide is null ? null : SchemaPointers.Of(container);
+        if (guide is null || pointer is null)
+        {
+            return [];
+        }
+
+        var extras = new List<TableExtra>();
+        foreach (string name in guide.Children(pointer + "/0").MissingRequired)
+        {
+            string propertyPointer = pointer + "/0/" + SchemaPointers.Escape(name);
+            extras.Add(new TableExtra(name, guide.Skeleton(propertyPointer, guide.Help(propertyPointer))?.Kind));
+        }
+
+        return extras;
+    }
+
+    /// <summary>
     /// T in the tree: the table of the cursor's node, shown in place of the tree. The cursor goes to the cursor's row (or the first row) and its
     /// first column. A node that is not a table gives the reason.
     /// </summary>
@@ -1877,7 +2185,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        TableModel? model = TableModel.TryCreate(_controller.Document, node.Path);
+        TableModel? model = TableAt(node.Path);
         if (model is null)
         {
             ShowMessage("no table here: " + RefusalOfTable(node), error: false);
@@ -2355,7 +2663,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private void RefreshTable(NodePath? focus)
     {
         NodePath container = _table!.Container;
-        TableModel? model = TableModel.TryCreate(_controller.Document, container);
+        TableModel? model = TableAt(container);
         if (model is null)
         {
             LeaveTableAt(container);

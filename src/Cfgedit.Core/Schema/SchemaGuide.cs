@@ -14,6 +14,9 @@ public sealed class SchemaGuide
     // Skeletons stop adding required members below this depth of nesting.
     private const int MaxSkeletonDepth = 4;
 
+    // A default or const value is copied as a container nested this deep at most; a deeper one gives no skeleton.
+    private const int MaxValueDepth = 32;
+
     private readonly JsonSchemaSet _set;
     private readonly Instance _root;
 
@@ -119,6 +122,31 @@ public sealed class SchemaGuide
         {
             return null;
         }
+    }
+
+    // The keywords that point at each JSON family, in the order they are tried: the first family with a keyword in the applicable schemas
+    // comes first in the skeleton's order, then the usual order.
+    private static readonly (string Type, string[] Keywords)[] FamilyKeywords =
+    [
+        ("object", ["properties", "required", "additionalProperties", "patternProperties", "propertyNames", "minProperties", "maxProperties", "dependentRequired", "dependentSchemas", "unevaluatedProperties"]),
+        ("array", ["items", "prefixItems", "additionalItems", "contains", "minItems", "maxItems", "uniqueItems", "unevaluatedItems"]),
+        ("string", ["minLength", "maxLength", "pattern", "format"]),
+        ("number", ["minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf"]),
+    ];
+
+    // The skeleton's kind order for a place no type restricts: the family of the first keyword found goes first.
+    private static IEnumerable<string> PreferredOrderFor(IReadOnlyList<SchemaLocation> schemas)
+    {
+        foreach ((string type, string[] keywords) in FamilyKeywords)
+        {
+            bool found = schemas.Any(location => keywords.Any(keyword => ApplicableSchemas.Has(location, keyword) && location.Json.TryGetMember(keyword, out _)));
+            if (found)
+            {
+                return [type, .. HelpBuilder.PreferredOrder];
+            }
+        }
+
+        return HelpBuilder.PreferredOrder;
     }
 
     private static ChildSuggestions ObjectChildren(ApplicableSchemas walk, Place container)
@@ -238,8 +266,7 @@ public sealed class SchemaGuide
 
         if (DefaultOf(place.All) is { } defaultValue)
         {
-            string? defaultText = HelpBuilder.JsonText(defaultValue);
-            return defaultText is null ? null : new NewValue(KindOf(defaultValue), defaultText, []);
+            return FromInstance(defaultValue, 0);
         }
 
         // Without a default, the first value of const or enum: it is valid by definition.
@@ -251,8 +278,7 @@ public sealed class SchemaGuide
             }
 
             var (value, _) = allowed[0];
-            string? text = HelpBuilder.JsonText(value);
-            return text is null ? null : new NewValue(KindOf(value), text, []);
+            return FromInstance(value, 0);
         }
 
         List<string>? types = HelpBuilder.RestrictionOf(place);
@@ -261,8 +287,9 @@ public sealed class SchemaGuide
             return null;
         }
 
-        // The listed order, except that null is skipped when another type is allowed.
-        IEnumerable<string> order = types is null ? HelpBuilder.PreferredOrder : types;
+        // The listed order, except that null is skipped when another type is allowed. Without a restriction, the family the keywords point at
+        // comes first (a variant with only properties and required is an object), then the usual order.
+        IEnumerable<string> order = types ?? PreferredOrderFor(place.All);
         string? first = order.FirstOrDefault(name => name != "null") ?? order.FirstOrDefault();
         return first switch
         {
@@ -276,9 +303,69 @@ public sealed class SchemaGuide
         };
     }
 
+    // A value the schema gives (a default, or the first const or enum value) as a skeleton: a scalar is its JSON text; an object or an array is a
+    // container whose members or items are the same, recursively. A repeated key keeps the place of its first member and the value of its
+    // last, as most readers take it. Null when a nesting deeper than MaxValueDepth would be needed, or a text cannot be written.
+    private static NewValue? FromInstance(Instance value, int depth)
+    {
+        if (depth > MaxValueDepth)
+        {
+            return null;
+        }
+
+        switch (value.Kind)
+        {
+            case InstanceKind.Object:
+            {
+                var members = new List<(string? Key, NewValue Value)>();
+                foreach (InstanceMember member in value.Members)
+                {
+                    NewValue? child = FromInstance(member.Value, depth + 1);
+                    if (child is null)
+                    {
+                        return null;
+                    }
+
+                    int earlier = members.FindIndex(pair => pair.Key == member.Key);
+                    if (earlier >= 0)
+                    {
+                        members[earlier] = (member.Key, child);
+                    }
+                    else
+                    {
+                        members.Add((member.Key, child));
+                    }
+                }
+
+                return new NewValue(JsonValueKind.Object, null, members);
+            }
+            case InstanceKind.Array:
+            {
+                var items = new List<(string? Key, NewValue Value)>();
+                foreach (Instance item in value.Items)
+                {
+                    NewValue? child = FromInstance(item, depth + 1);
+                    if (child is null)
+                    {
+                        return null;
+                    }
+
+                    items.Add((null, child));
+                }
+
+                return new NewValue(JsonValueKind.Array, null, items);
+            }
+            default:
+            {
+                string? text = HelpBuilder.JsonText(value);
+                return text is null ? null : new NewValue(KindOf(value), text, []);
+            }
+        }
+    }
+
     private static NewValue ObjectSkeleton(ApplicableSchemas walk, Place place, int depth, HashSet<string> ancestors)
     {
-        var members = new List<(string Key, NewValue Value)>();
+        var members = new List<(string? Key, NewValue Value)>();
         if (depth < MaxSkeletonDepth)
         {
             var inner = new HashSet<string>(ancestors, StringComparer.Ordinal);

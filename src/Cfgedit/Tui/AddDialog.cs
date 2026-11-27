@@ -36,7 +36,8 @@ internal sealed class AddDialog : Dialog<bool>
     private readonly TextField _text;
     private readonly Label _error;
 
-    private AddDialog(IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply)
+    private AddDialog(
+        IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply, string? name, AddKind? initial)
     {
         _app = app;
         _parent = parent;
@@ -47,9 +48,10 @@ internal sealed class AddDialog : Dialog<bool>
         Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, _app.Screen.Width)));
         Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, _app.Screen.Height)));
 
-        _kind = new KindChooser(kinds) { X = 0, Y = 0, Width = Dim.Fill() };
+        int initialIndex = initial is null ? 0 : kinds.ToList().IndexOf(initial.Value);
+        _kind = new KindChooser(kinds, initialIndex) { X = 0, Y = 0, Width = Dim.Fill() };
         _nameLabel = new Label { X = 0, Y = 1, Width = LabelWidth, Height = 1 };
-        _name = new TextField { X = LabelWidth, Y = 1, Width = Dim.Fill(), Height = 1 };
+        _name = new TextField { X = LabelWidth, Y = 1, Width = Dim.Fill(), Height = 1, Text = name ?? string.Empty };
         _textLabel = new Label { X = 0, Y = 2, Width = LabelWidth, Height = 1, Text = "Text:" };
         _text = new TextField { X = LabelWidth, Y = 2, Width = Dim.Fill(), Height = 1 };
         _error = new Label { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Text = string.Empty };
@@ -107,7 +109,11 @@ internal sealed class AddDialog : Dialog<bool>
     /// <param name="kinds">The kinds the place allows, in the order they are offered. Must not be empty.</param>
     /// <param name="parent">The node the new node goes into. Its kind decides whether the kind takes a key.</param>
     /// <param name="apply">Applies the request. Returns the error to show, or null when it was applied.</param>
-    public static bool Ask(IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply)
+    /// <param name="name">The key or name the name field starts with (empty when null). Used when the key was chosen before the dialog.</param>
+    /// <param name="initial">The kind the dialog starts on (the first kind when null). Must be one of <paramref name="kinds"/>.</param>
+    /// <exception cref="ArgumentException"><paramref name="kinds"/> is empty, or <paramref name="initial"/> is not one of them.</exception>
+    public static bool Ask(
+        IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply, string? name = null, AddKind? initial = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(kinds);
@@ -118,7 +124,12 @@ internal sealed class AddDialog : Dialog<bool>
             throw new ArgumentException("At least one kind is needed.", nameof(kinds));
         }
 
-        using var dialog = new AddDialog(app, title, kinds, parent, apply);
+        if (initial is { } start && !kinds.Contains(start))
+        {
+            throw new ArgumentException("The starting kind is not one of the kinds offered.", nameof(initial));
+        }
+
+        using var dialog = new AddDialog(app, title, kinds, parent, apply, name, initial);
         app.Run(dialog);
         return dialog.Result == true;
     }
@@ -190,9 +201,10 @@ internal sealed class AddDialog : Dialog<bool>
         private readonly IReadOnlyList<AddKind> _kinds;
         private int _index;
 
-        public KindChooser(IReadOnlyList<AddKind> kinds)
+        public KindChooser(IReadOnlyList<AddKind> kinds, int initialIndex)
         {
             _kinds = kinds;
+            _index = initialIndex;
             Height = 1;
             CanFocus = true;
             TabStop = TabBehavior.TabStop;

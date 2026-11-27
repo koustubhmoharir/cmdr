@@ -147,6 +147,44 @@ internal static class AddKinds
         }
     }
 
+    /// <summary>
+    /// The offered kinds whose JSON value is one of the allowed kinds, in the offered order. Comments are not values, so a limited list has none.
+    /// </summary>
+    /// <param name="offered">The kinds the parent takes, from <see cref="For"/>.</param>
+    /// <param name="allowed">The JSON kinds a schema allows at the place.</param>
+    public static IReadOnlyList<AddKind> Allowed(IReadOnlyList<AddKind> offered, IReadOnlyCollection<JsonValueKind> allowed)
+    {
+        ArgumentNullException.ThrowIfNull(offered);
+        ArgumentNullException.ThrowIfNull(allowed);
+        return offered.Where(kind => JsonKindOf(kind) is { } json && allowed.Contains(json)).ToList();
+    }
+
+    /// <summary>The JSON kind of a JSON value kind, or null for a comment.</summary>
+    public static JsonValueKind? JsonKindOf(AddKind kind) => kind switch
+    {
+        AddKind.String => JsonValueKind.String,
+        AddKind.Number => JsonValueKind.Number,
+        AddKind.True => JsonValueKind.True,
+        AddKind.False => JsonValueKind.False,
+        AddKind.Null => JsonValueKind.Null,
+        AddKind.Object => JsonValueKind.Object,
+        AddKind.Array => JsonValueKind.Array,
+        _ => null,
+    };
+
+    /// <summary>The add kind of a JSON kind. A boolean is True or False; the value of the kind is the one a skeleton gives.</summary>
+    public static AddKind AddKindOf(JsonValueKind kind) => kind switch
+    {
+        JsonValueKind.String => AddKind.String,
+        JsonValueKind.Number => AddKind.Number,
+        JsonValueKind.True => AddKind.True,
+        JsonValueKind.False => AddKind.False,
+        JsonValueKind.Null => AddKind.Null,
+        JsonValueKind.Object => AddKind.Object,
+        JsonValueKind.Array => AddKind.Array,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Not a JSON value kind."),
+    };
+
     /// <summary>The name of a kind as the dialog shows it.</summary>
     public static string Label(AddKind kind) => kind switch
     {

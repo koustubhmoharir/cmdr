@@ -694,7 +694,7 @@ public sealed class SchemaGuideTests
         Assert.Equal("Null(null)", Dump(guide.Skeleton("/nul", guide.Help("/nul"))));
         Assert.Equal("Array", Dump(guide.Skeleton("/list", guide.Help("/list"))));
         Assert.Equal("String(\"\")", Dump(guide.Skeleton("/any", guide.Help("/any"))));
-        Assert.Equal("Object({\"a\":1})", Dump(guide.Skeleton("/object", guide.Help("/object"))));
+        Assert.Equal("Object{a:Number(1)}", Dump(guide.Skeleton("/object", guide.Help("/object"))));
     }
 
     [Fact]
@@ -880,8 +880,57 @@ public sealed class SchemaGuideTests
 
         Assert.Equal("String(\"x\")", Dump(guide.Skeleton("/mode", guide.Help("/mode"))));
         Assert.Equal("Number(5)", Dump(guide.Skeleton("/fixed", guide.Help("/fixed"))));
-        Assert.Equal("Object({\"a\":1})", Dump(guide.Skeleton("/obj", guide.Help("/obj"))));
+        Assert.Equal("Object{a:Number(1)}", Dump(guide.Skeleton("/obj", guide.Help("/obj"))));
         Assert.Equal("String(\"y\")", Dump(guide.Skeleton("/withDefault", guide.Help("/withDefault"))));
+    }
+
+    [Fact]
+    public void Without_a_type_the_skeleton_takes_the_family_its_keywords_point_at_and_the_kinds_stay_all()
+    {
+        const string schema = """
+            { "properties": {
+                "obj": { "properties": { "a": { "type": "string" } }, "required": ["a"] },
+                "objOnly": { "minProperties": 1 },
+                "arr": { "items": {} },
+                "arrWithObjectKeyword": { "items": {}, "minProperties": 1 },
+                "str": { "minLength": 2 },
+                "strWithNumber": { "minLength": 2, "minimum": 5 },
+                "num": { "multipleOf": 3 },
+                "numWithArray": { "maximum": 9, "uniqueItems": true },
+                "any": {} } }
+            """;
+        SchemaGuide guide = Guide(schema, "{}");
+
+        Assert.Equal("Object{a:String(\"\")}", Dump(guide.Skeleton("/obj", guide.Help("/obj"))));
+        Assert.Equal("Object", Dump(guide.Skeleton("/objOnly", guide.Help("/objOnly"))));
+        Assert.Equal("Array", Dump(guide.Skeleton("/arr", guide.Help("/arr"))));
+        Assert.Equal("Object", Dump(guide.Skeleton("/arrWithObjectKeyword", guide.Help("/arrWithObjectKeyword"))));
+        Assert.Equal("String(\"\")", Dump(guide.Skeleton("/str", guide.Help("/str"))));
+        Assert.Equal("String(\"\")", Dump(guide.Skeleton("/strWithNumber", guide.Help("/strWithNumber"))));
+        Assert.Equal("Number(0)", Dump(guide.Skeleton("/num", guide.Help("/num"))));
+        Assert.Equal("Array", Dump(guide.Skeleton("/numWithArray", guide.Help("/numWithArray"))));
+        Assert.Equal("String(\"\")", Dump(guide.Skeleton("/any", guide.Help("/any"))));
+        Assert.Equal(7, guide.Help("/obj").Kinds.Count);
+    }
+
+    [Fact]
+    public void An_object_default_is_a_container_with_its_members_and_an_array_default_a_container_with_its_items()
+    {
+        const string schema = """
+            { "type": "object", "properties": {
+                "server": { "type": "object", "default": { "host": "a", "port": 8080, "tags": ["x", 1], "on": true } },
+                "list": { "type": "array", "default": [ { "name": "n" }, null ] },
+                "mode": { "enum": [ { "a": 1 } ] },
+                "dup": { "type": "object", "default": { "k": 1, "k": 2 } } } }
+            """;
+        SchemaGuide guide = Guide(schema, "{}");
+
+        Assert.Equal(
+            "Object{host:String(\"a\"),port:Number(8080),tags:Array{:String(\"x\"),:Number(1)},on:True(true)}",
+            Dump(guide.Skeleton("/server", guide.Help("/server"))));
+        Assert.Equal("Array{:Object{name:String(\"n\")},:Null(null)}", Dump(guide.Skeleton("/list", guide.Help("/list"))));
+        Assert.Equal("Object{a:Number(1)}", Dump(guide.Skeleton("/mode", guide.Help("/mode"))));
+        Assert.Equal("Object{k:Number(2)}", Dump(guide.Skeleton("/dup", guide.Help("/dup"))));
     }
 
     [Fact]

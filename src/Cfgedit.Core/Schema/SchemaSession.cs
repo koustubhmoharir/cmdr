@@ -108,6 +108,13 @@ public sealed class SchemaSession
     }
 
     /// <summary>
+    /// What the current schema says about the places of <paramref name="document"/>, or null unless the schema is Ready and the format has an
+    /// instance view. Call <see cref="Update"/> for the document first, so the schema is the one chosen for it.
+    /// </summary>
+    /// <param name="document">The document the answers are for.</param>
+    public SchemaGuide? Guide(ConfigDocument document) => _current?.Guide(document);
+
+    /// <summary>
     /// Chooses the file's schema, loads it when the URI changed, and checks the document. The result for the same document instance and the same path is
     /// the one given before: nothing is done twice.
     /// </summary>
