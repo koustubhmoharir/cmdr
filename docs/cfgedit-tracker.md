@@ -219,7 +219,7 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 ### S3. Completion and help (JSON family)
 
 - [x] Core: applicable-schema walk, `SchemaHelp`, `Children` (suggestions, variants), `Skeleton`, `MarkdownText`. (3b84011)
-- [ ] TUI: add lists (properties, variants) with skeleton inserts; value choice list, Ctrl+Space suggestions, live
+- [ ] TUI: add lists (properties, variants) with skeleton inserts (49b2b3d, checked in a real terminal); value choice list, Ctrl+Space suggestions, live
       warning; type menu order; F1 help; table columns; detail-line description.
 - [ ] Schema picker (Ctrl+K), lossless settings writes, recent schemas, write `$schema` into the file.
 
