@@ -218,8 +218,10 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S3. Completion and help (JSON family)
 
-- [ ] Applicable-schema walk; add dialog lists, variants, required members on insert; value suggestions; type menu
-      order; F1 help; table columns; schema picker with "write reference".
+- [ ] Core: applicable-schema walk, `SchemaHelp`, `Children` (suggestions, variants), `Skeleton`, `MarkdownText`.
+- [ ] TUI: add lists (properties, variants) with skeleton inserts; value choice list, Ctrl+Space suggestions, live
+      warning; type menu order; F1 help; table columns; detail-line description.
+- [ ] Schema picker (Ctrl+K), lossless settings writes, recent schemas, write `$schema` into the file.
 
 ### S4. YAML and TOML
 

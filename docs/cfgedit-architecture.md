@@ -1501,3 +1501,82 @@ for a parse error, an error diagnostic or a failed schema; warnings alone exit 0
 - **Hints.** `F8 Problem` appears in the tree hints while there are diagnostics (on the right, where the row is cut first).
 - **Messages.** On open, and whenever the choice changes, a Failed or Unavailable state or a settings problem is shown
   once as a detail-line message.
+
+## Schemas: completion and help (S3)
+
+### Core: what the schema says about a place (`SchemaGuide`)
+
+`DocumentSchema.Guide(ConfigDocument) → SchemaGuide?` (null unless Ready and the format has an instance view). All its
+answers are computed from the current instance and never throw; a schema problem met on the way gives an empty answer.
+
+- **Applicable schemas** (`internal`): the subschemas that apply at an instance location (a JSON pointer, which may name a
+  member or item that does not exist yet). The walk starts at the root resource and alternates two steps:
+  - *expand in place* (repeat until nothing new): `$ref`, `$dynamicRef` / `$recursiveRef` (resolved statically),
+    `allOf` (every branch), `anyOf` / `oneOf` (the branches the current value does not contradict: evaluating the branch
+    on the value gives no `type`, `const` or one-value `enum` error at the value or one of its direct members; when none
+    is left, all branches; when the value does not exist yet, all branches), `if` (evaluated on the value: `then` when it
+    passes, `else` when it fails, both when the value does not exist), `dependentSchemas` / schema `dependencies` whose
+    trigger is present. `not` adds nothing. Boolean `true` adds nothing; `false` marks the place as not allowed.
+  - *descend* to member `k`: `properties[k]`, else every matching `patternProperties`, else `additionalProperties`, else
+    `unevaluatedProperties`; to item `i`: `prefixItems[i]` / array-form `items[i]`, else `items` / `additionalItems`,
+    else `unevaluatedItems`.
+  Cycles are cut by a visited set of (location, pointer); the walk shares the evaluator's step budget.
+- **`SchemaHelp Help(string pointer)`**: merged over the applicable schemas: `Title` and `Description` (first found;
+  `markdownDescription` preferred and converted by `MarkdownText.ToPlain`, which keeps paragraphs, list markers and code,
+  drops emphasis markers, and writes links as `text (url)`), `Kinds` (the allowed JSON kinds: the intersection of the
+  `type` keywords, or of the kinds of `enum` / `const`; all kinds when nothing restricts them), `Allowed` (enum / const
+  values with `enumDescriptions` / `markdownEnumDescriptions`), `Default`, `Examples`, `Constraints` (short texts:
+  `1–65535`, `≥ 0`, `pattern ^[a-z]+$`, `format date`, `3–20 characters`, `unique items`), `Required` (named in a
+  `required` of an applicable schema of the parent, or by a triggered `dependentRequired`), `Deprecated` (message or
+  "deprecated"), `ReadOnly`, `NotAllowed` (a `false` schema applies).
+- **`ChildSuggestions Children(string containerPointer)`**: for an object, one `Suggestion` per name in `properties` of
+  any applicable schema that the object does not have, minus `doNotSuggest` ones: `Name`, its `Help` (as `Help` would
+  give for that child), `Required`; ordered required first, then the schema's order (first schema first), deprecated last.
+  `MissingRequired` lists required names not present. `OtherNames`: true unless an applicable schema has
+  `additionalProperties: false` (or `unevaluatedProperties: false`) and no `patternProperties`. For an array: `Item` (the
+  `Help` of a new item at the end) and `Variants` when the item's applicable schemas include an `anyOf` / `oneOf`: one per
+  branch, `Title` (the branch's `title`, else `variant n`), its own `Help`, its required names.
+- **`NewValue Skeleton(string pointer, SchemaHelp help)`**: the value an add inserts: the `Default` when there is one;
+  else the empty value of the first allowed kind (`""`, `0`, `false`, `null`, `{}`, `[]`); an object gets its required
+  members, each a skeleton itself, to a depth of 4 and never twice the same schema location on one branch.
+  `NewValue(JsonValueKind Kind, string? Text, IReadOnlyList<(string Key, NewValue Value)> Members)`; the TUI turns it into
+  one `CompositeEdit` (insert the value, then its members), so the add is one undo step.
+
+### TUI
+
+- **Add (`a` / `i` / `A` / `I`) in a JSON object with suggestions** (or `OtherNames` false): a list dialog first —
+  `name  * description` rows (required marked `*`, deprecated dim, the description cut to the width), then `Other key…`
+  when `OtherNames`. Enter on a property inserts it at once when the help allows one kind (the skeleton, the cursor on its
+  value, and the inline editor opened for a scalar, as an add opens it today); with several kinds it opens the existing
+  Add dialog with the key filled in, the kinds limited to the allowed ones and the skeleton's kind chosen. `Other key…`
+  opens the existing Add dialog. Without suggestions, the add is as today.
+- **Add in an array with variants**: a list of the variants first (`title  description`); the chosen variant's skeleton
+  is inserted. One allowed item kind: inserted at once; otherwise the Add dialog with the allowed kinds.
+- **Value editor.** Enter / F2 on a scalar whose help has `Allowed` values opens a choice list (each value with its
+  description, the current one selected) plus `Edit as text…`, which opens the inline editor as today; choosing a value
+  commits it as one edit (a menu with an explicit choice, like the type menu). In the inline editor, Ctrl+Space opens a
+  list of the help's `Allowed`, `Examples` and `Default` (deduplicated); choosing one replaces the field's text without
+  committing. While typing, a schema problem with the typed text (checked by validating the document with the text
+  applied, debounced to 150 ms) shows under the field as `! message`; Enter still commits.
+- **Type menu (`t`).** The allowed kinds first, in the menu's usual order, then a separator row, then the others.
+- **F1 help.** A dialog with the focused part's help: title, description (wrapped by display width), kind, allowed values
+  with descriptions, default, examples, constraints, required / deprecated / read-only, and the schema location of the
+  first applicable schema. Sized from the screen at every layout; scrolls; Esc closes. With no schema: the message
+  `no schema`; with no help for the place: `the schema says nothing about this`.
+- **Table.** The columns also include the item schema's required properties that no row has, after the others.
+- **Detail line.** Without a problem, the description line ends with the help's first sentence when it fits.
+
+### Schema picker (Ctrl+K) and settings writes
+
+- `CfgeditSettings` gains `SetPick(string documentPath, string? schema)` and `AddRecentSchema(string schema)` (at most
+  10, most recent first, in a new `recentSchemas` array; the settings schema is updated to match). Writes go through
+  `ConfigDocument` edits on the settings file's own text (a new file starts as `{ "$schema": … }`), saved with
+  `AtomicFile`, so comments and layout survive; a failed write is a message, never an exception.
+- The picker dialog lists: `Automatic — <what it would choose and why>`, `None`, `Choose file…` (the file dialog, `.json`
+  files), the catalog entries (type to filter), the recent schemas, and `URL…` (a text prompt). The current pick is
+  selected. Choosing sets the pick (Automatic removes it), records a recent schema, and re-chooses at once.
+- A second question, `Write the reference into the file?` (No is the default, since the pick is already stored), offered
+  for JSON documents when the choice is a file or URL: Yes writes `$schema` as one undoable edit — the existing
+  top-level `$schema` value is replaced, else `"$schema": "<ref>"` is inserted as the root's first member — with a path
+  relative to the document's folder for a local file (forward slashes), the URI otherwise, and the pick is removed, so
+  the file's own reference decides from then on.
