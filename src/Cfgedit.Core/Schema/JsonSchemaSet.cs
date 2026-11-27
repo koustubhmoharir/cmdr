@@ -72,4 +72,16 @@ public sealed class JsonSchemaSet
 
     /// <summary>The compiled root node.</summary>
     internal SchemaNode RootNode() => _index.NodeAt(_root);
+
+    /// <summary>The location of the root schema value.</summary>
+    internal SchemaLocation RootLocation => _root;
+
+    /// <summary>The compiled node of a location, created once.</summary>
+    internal SchemaNode NodeAt(SchemaLocation location) => _index.NodeAt(location);
+
+    /// <summary>The location of a subschema value inside <paramref name="parent"/> at an escaped pointer.</summary>
+    internal SchemaLocation Child(SchemaLocation parent, string pointer, Instance json) => _index.Child(parent, pointer, json);
+
+    /// <summary>The location a reference written at <paramref name="from"/> names. A reference that names nothing is a <see cref="CfgeditException"/>.</summary>
+    internal SchemaLocation Resolve(SchemaLocation from, string reference, string keyword) => _index.Resolve(from, reference, keyword);
 }

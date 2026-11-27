@@ -1517,13 +1517,15 @@ answers are computed from the current instance and never throw; a schema problem
     is left, all branches; when the value does not exist yet, all branches), `if` (evaluated on the value: `then` when it
     passes, `else` when it fails, both when the value does not exist), `dependentSchemas` / schema `dependencies` whose
     trigger is present. `not` adds nothing. Boolean `true` adds nothing; `false` marks the place as not allowed.
-  - *descend* to member `k`: `properties[k]`, else every matching `patternProperties`, else `additionalProperties`, else
-    `unevaluatedProperties`; to item `i`: `prefixItems[i]` / array-form `items[i]`, else `items` / `additionalItems`,
-    else `unevaluatedItems`.
+  - *descend* to member `k`: `properties[k]` and every matching `patternProperties`; `additionalProperties` only when
+    neither matched; `unevaluatedProperties` only when nothing else evaluated it. To item `i`: `prefixItems[i]` /
+    array-form `items[i]`, else `items` / `additionalItems`, else `unevaluatedItems`.
   Cycles are cut by a visited set of (location, pointer); the walk shares the evaluator's step budget.
 - **`SchemaHelp Help(string pointer)`**: merged over the applicable schemas: `Title` and `Description` (first found;
   `markdownDescription` preferred and converted by `MarkdownText.ToPlain`, which keeps paragraphs, list markers and code,
-  drops emphasis markers, and writes links as `text (url)`), `Kinds` (the allowed JSON kinds: the intersection of the
+  drops emphasis markers, and writes links as `text (url)`), `Kinds` (the allowed JSON kinds: schemas that all apply
+  intersect, and a group of alternatives (the kept branches of one `anyOf` / `oneOf`, or `then` + `else`) contributes
+  the union of its branches; kinds come from the
   `type` keywords, or of the kinds of `enum` / `const`; all kinds when nothing restricts them), `Allowed` (enum / const
   values with `enumDescriptions` / `markdownEnumDescriptions`), `Default`, `Examples`, `Constraints` (short texts:
   `1–65535`, `≥ 0`, `pattern ^[a-z]+$`, `format date`, `3–20 characters`, `unique items`), `Required` (named in a
@@ -1536,8 +1538,10 @@ answers are computed from the current instance and never throw; a schema problem
   `additionalProperties: false` (or `unevaluatedProperties: false`) and no `patternProperties`. For an array: `Item` (the
   `Help` of a new item at the end) and `Variants` when the item's applicable schemas include an `anyOf` / `oneOf`: one per
   branch, `Title` (the branch's `title`, else `variant n`), its own `Help`, its required names.
-- **`NewValue Skeleton(string pointer, SchemaHelp help)`**: the value an add inserts: the `Default` when there is one;
-  else the empty value of the first allowed kind (`""`, `0`, `false`, `null`, `{}`, `[]`); an object gets its required
+- **`NewValue? Skeleton(string pointer, SchemaHelp help)`**: the value an add inserts: the `Default` when there is one;
+  else the first `const` / `enum` value; else the empty value of the first allowed kind in the schema's order, skipping
+  `null` when another kind is allowed (`""`, `0`, `false`, `null`, `{}`, `[]`); `null` when nothing is allowed or the
+  schema cannot be read. An object gets its required
   members, each a skeleton itself, to a depth of 4 and never twice the same schema location on one branch.
   `NewValue(JsonValueKind Kind, string? Text, IReadOnlyList<(string Key, NewValue Value)> Members)`; the TUI turns it into
   one `CompositeEdit` (insert the value, then its members), so the add is one undo step.

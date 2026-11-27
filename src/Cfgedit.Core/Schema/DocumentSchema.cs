@@ -175,6 +175,25 @@ public sealed class DocumentSchema
         }
     }
 
+    /// <summary>
+    /// The guide of a document: what the schema says about a place in it (help, the children it suggests, the value an add inserts). Null
+    /// unless the state is Ready and the format has an instance view. The guide reads the document's current instance, so a guide is
+    /// made again after each edit.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public SchemaGuide? Guide(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (State != DocumentSchemaState.Ready || _set is null)
+        {
+            return null;
+        }
+
+        Instance? root = InstanceView.FromDocument(document);
+        return root is null ? null : new SchemaGuide(_set, root);
+    }
+
     private static DocumentSchema Failed(SchemaChoice choice, CfgeditException failure) =>
         new(choice, DocumentSchemaState.Failed, null, MessageOf(failure), failure);
 
