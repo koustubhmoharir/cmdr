@@ -201,14 +201,14 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S1. JSON Schema engine (Cfgedit.Core/Schema)
 
-- [ ] JSON-Schema-Test-Suite vendored (draft-04, -06, -07, 2019-09, 2020-12, remotes) and the five meta-schemas embedded.
-- [ ] `JsonNumber` (exact), `Instance` with JSON equality, `InstanceView` for the JSON family (NodePath map, duplicate
-      keys).
-- [ ] `SchemaResolver`: embedded and local sources, caps, errors with the schema's URI and line:col.
-- [ ] Compiler and evaluator, draft-04/06/07: every required test passes.
-- [ ] Compiler and evaluator, 2019-09/2020-12 (anchors, dynamic refs, unevaluated, vocabularies): every required test passes.
-- [ ] Recursion guard and step budget.
-- [ ] ECMA-262 pattern translation with a match timeout; `format` checks as warnings; `optional/format` tests.
+- [x] JSON-Schema-Test-Suite vendored (draft-04, -06, -07, 2019-09, 2020-12, remotes) and the five meta-schemas embedded. (3d8fd44)
+- [x] `JsonNumber` (exact), `Instance` with JSON equality, `InstanceView` for the JSON family (NodePath map, duplicate
+      keys). (b150615)
+- [x] `SchemaResolver`: embedded and local sources, caps, errors with the schema's URI and line:col. (b150615)
+- [x] Compiler and evaluator, draft-04/06/07: every required test passes. (b150615)
+- [x] Compiler and evaluator, 2019-09/2020-12 (anchors, dynamic refs, unevaluated, vocabularies): every required test passes. (b150615)
+- [x] Recursion guard and step budget. (b150615)
+- [x] ECMA-262 pattern translation with a match timeout; `format` checks as warnings; `optional/format` tests; IDNA 2008 hostname cases excluded by name. (b150615)
 - [ ] Messages naming the value, best-branch reporting for `oneOf` / `anyOf`, diagnostics on NodePaths.
 
 ### S2. Association and diagnostics
