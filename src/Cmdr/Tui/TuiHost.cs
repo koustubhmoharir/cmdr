@@ -1,3 +1,5 @@
+using Cfgedit.Core;
+using Cfgedit.Tui;
 using Cmdr.Core.Config;
 using Cmdr.Core.Session;
 using Shared.Core;
@@ -48,6 +50,7 @@ internal static class TuiHost
     internal static readonly Hint PickerHints = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.F2, "F2 Edit"),
+        KeyHints.Bound(Key.F4, "F4 File"),
         KeyHints.Bound(Key.Delete, "Del Remove"),
         KeyHints.Bound(Key.O.WithCtrl, "^O Open file"),
         KeyHints.Plain("0-9 Select"),
@@ -65,10 +68,20 @@ internal static class TuiHost
     /// </summary>
     /// <param name="app">The running application, for the creation question and the error dialog.</param>
     /// <param name="recent">The recent list, or null when there is no store. Opened files and removals are saved to its store.</param>
-    internal static RecentPicker<Session> CreatePicker(IApplication app, RecentFiles? recent)
+    /// <param name="editFile">The hosted editor, or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
+    /// <param name="showError">Shows an error (title, message), or null for an error dialog. Tests pass their own.</param>
+    internal static RecentPicker<Session> CreatePicker(
+        IApplication app,
+        RecentFiles? recent,
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
+        Action<string, string>? showError = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
+        // One check for the picker, as the window keeps one: F4 edits a file in cfgedit and comes back to the picker.
+        var check = new CmdrConfigCheck();
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult> edit = editFile ?? HostedEditor.Edit;
+        Action<string, string> error = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
         return new RecentPicker<Session>(
             app,
             recent,
@@ -76,7 +89,8 @@ internal static class TuiHost
             "Recent configs",
             PickerHints,
             openFile: true,
-            new PickerOpen<Session>(Key.F2, path => TryLoad(path, SessionMode.Edit)));
+            new PickerOpen<Session>(Key.F2, path => TryLoad(path, SessionMode.Edit)),
+            action: new PickerAction(Key.F4, path => EditInCfgedit(app, check, path, edit, error)));
     }
 
     /// <summary>
@@ -197,11 +211,70 @@ internal static class TuiHost
     // The main window for a session, on an initialized application. Esc keeps its default Quit binding so dialogs can still
     // be cancelled with it. In the main window the list, info and output views consume Esc (it does nothing there) before
     // it reaches that binding; Ctrl+Q quits (MainController).
+    // A window that stops with a successor (a save in the hosted editor, F4) is replaced by one for the successor, in the same
+    // mode, with the selection restored. The replaced session is disposed; the last one is disposed on every path. Disposing a
+    // session twice is harmless, so the callers' own disposal of the session they passed still holds.
     private static void ShowMain(IApplication app, Session session)
     {
-        using var controller = new MainController(app, session);
-        controller.Build();
-        controller.Start();
-        app.Run(controller.Window);
+        Session current = session;
+        try
+        {
+            MainController.RowPath? selection = null;
+            while (true)
+            {
+                Session? successor;
+                MainController.RowPath? nextSelection;
+                using (var controller = new MainController(app, current))
+                {
+                    controller.Build();
+                    if (selection is not null)
+                    {
+                        controller.SelectPath(selection);
+                    }
+
+                    controller.Start();
+                    app.Run(controller.Window);
+                    successor = controller.Successor;
+                    nextSelection = controller.SuccessorSelection;
+                }
+
+                if (successor is null)
+                {
+                    return;
+                }
+
+                current.Dispose();
+                current = successor;
+                selection = nextSelection;
+            }
+        }
+        finally
+        {
+            current.Dispose();
+        }
+    }
+
+    /// <summary>F4 on a picker entry: the file opens in the hosted editor, with cmdr's schema and the picker's check. A missing file is an error box.</summary>
+    private static void EditInCfgedit(
+        IApplication app,
+        CmdrConfigCheck check,
+        string path,
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult> edit,
+        Action<string, string> showError)
+    {
+        if (!File.Exists(path))
+        {
+            showError("Configuration", $"{path} does not exist.");
+            return;
+        }
+
+        try
+        {
+            edit(app, path, MainController.EditOptions(check));
+        }
+        catch (CfgeditException ex)
+        {
+            showError("Configuration", ex.Message);
+        }
     }
 }

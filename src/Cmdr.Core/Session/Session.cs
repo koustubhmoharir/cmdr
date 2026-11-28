@@ -140,24 +140,43 @@ public sealed partial class Session : IDisposable
                 return null;
             }
 
+            string? reason = ReplaceBlocker();
+            if (reason is not null)
+            {
+                return "Cannot switch to edit mode: " + reason;
+            }
+
+            _mode = SessionMode.Edit;
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The reason a fresh load of the file would discard the running state, or null when nothing blocks it: a command is running or has
+    /// leftover processes, a sequence is running or queued, or a restart is pending. Edit mode and <see cref="SwitchToEdit"/> refuse for
+    /// the same reasons. Does not change the session. The reason has no prefix, so the caller adds its own.
+    /// </summary>
+    public string? ReplaceBlocker()
+    {
+        lock (_sync)
+        {
             List<CommandEntry> entries = Walk(_groups).OfType<CommandEntry>().ToList();
             int active = entries.Count(e => e.IsActive);
             if (active > 0)
             {
-                return $"Cannot switch to edit mode: {active} command(s) are running or have leftover processes.";
+                return $"{active} command(s) are running or have leftover processes.";
             }
 
             if (entries.Any(e => e.IsQueued) || ActiveRuns().Count > 0)
             {
-                return "Cannot switch to edit mode: a sequence is running.";
+                return "a sequence is running.";
             }
 
             if (_restarts.Count > 0)
             {
-                return "Cannot switch to edit mode: a restart is pending.";
+                return "a restart is pending.";
             }
 
-            _mode = SessionMode.Edit;
             return null;
         }
     }

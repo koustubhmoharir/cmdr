@@ -17,6 +17,15 @@ namespace Shared.Tui;
 public sealed record PickerOpen<T>(Key Key, Func<string, (T? Value, string? Error)> TryOpen);
 
 /// <summary>
+/// An action on the selected row of a <see cref="RecentPicker{T}"/> that does not open it: its key runs <see cref="Run"/> on the
+/// selected path, and the picker stays open and redraws. With no row selected, the key does nothing. The caller handles a
+/// missing file.
+/// </summary>
+/// <param name="Key">The key that, pressed in the list, runs the action.</param>
+/// <param name="Run">Runs on the path of the selected row.</param>
+public sealed record PickerAction(Key Key, Action<string> Run);
+
+/// <summary>
 /// The screen shown by an application with no arguments: the recently opened config files, numbered. Enter opens the selected
 /// one (<see cref="Opened"/> is then set and the window stops); Esc or Ctrl+Q quits with nothing opened. With
 /// <paramref name="openFile"/>, Ctrl+O opens a file chosen in a file dialog, and the picker shows even when the recent list is
@@ -33,6 +42,7 @@ public sealed class RecentPicker<T> : Window
     private readonly RecentFiles? _recent;
     private readonly Func<string, (T? Value, string? Error)> _tryOpen;
     private readonly PickerOpen<T>? _alternate;
+    private readonly PickerAction? _action;
     private readonly bool _openFile;
     private readonly Action<string> _showError;
     private readonly Func<string?> _pickFile;
@@ -77,6 +87,7 @@ public sealed class RecentPicker<T> : Window
     /// cmdr, logvu and cfgedit need.
     /// </param>
     /// <param name="errorTitle">The title of the box that shows a file's load error. The default "Configuration" is what cmdr, logvu and cfgedit need.</param>
+    /// <param name="action">An action on the selected row that leaves the picker open, or null for none. See <see cref="PickerAction"/>.</param>
     public RecentPicker(
         IApplication app,
         RecentFiles? recent,
@@ -87,8 +98,9 @@ public sealed class RecentPicker<T> : Window
         PickerOpen<T>? alternate = null,
         IReadOnlyList<IAllowedType>? fileTypes = null,
         string itemsName = "configs",
-        string errorTitle = "Configuration")
-        : this(app, recent, tryOpen, title, hint, openFile, MessageBoxError(app, errorTitle), pickFile: null, alternate, fileTypes, itemsName: itemsName)
+        string errorTitle = "Configuration",
+        PickerAction? action = null)
+        : this(app, recent, tryOpen, title, hint, openFile, MessageBoxError(app, errorTitle), pickFile: null, alternate, fileTypes, itemsName: itemsName, action: action)
     {
     }
 
@@ -104,6 +116,7 @@ public sealed class RecentPicker<T> : Window
     /// colours do not depend on the folders above the test's files.
     /// </param>
     /// <param name="itemsName">What the rows are called in the empty-list message. See the public constructor.</param>
+    /// <param name="action">An action on the selected row that leaves the picker open, or null for none. See the public constructor.</param>
     internal RecentPicker(
         IApplication app,
         RecentFiles? recent,
@@ -116,7 +129,8 @@ public sealed class RecentPicker<T> : Window
         PickerOpen<T>? alternate = null,
         IReadOnlyList<IAllowedType>? fileTypes = null,
         Func<string, string?>? repoRootOf = null,
-        string itemsName = "configs")
+        string itemsName = "configs",
+        PickerAction? action = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(tryOpen);
@@ -127,6 +141,7 @@ public sealed class RecentPicker<T> : Window
         _recent = recent;
         _tryOpen = tryOpen;
         _alternate = alternate;
+        _action = action;
         _openFile = openFile;
         _showError = showError ?? MessageBoxError(app, "Configuration");
         _pickFile = pickFile ?? (() => ShowOpenDialog(app, fileTypes ?? [new AllowedType("Config files", ".json")]));
@@ -234,6 +249,12 @@ public sealed class RecentPicker<T> : Window
             return true;
         }
 
+        if (_action is { } action && key == action.Key)
+        {
+            RunSelected(action.Run);
+            return true;
+        }
+
         if (_openFile && key == Key.O.WithCtrl)
         {
             // The dialog runs after this key is handled, so it is not nested in the key dispatch that asked for it.
@@ -253,6 +274,19 @@ public sealed class RecentPicker<T> : Window
         }
 
         OpenPath(Entries[row], tryOpen);
+    }
+
+    // Runs a picker action on the selected row's path. The picker stays: the rows are rebuilt, with the selection kept, so that
+    // the state of the files shown is current when the action returns.
+    private void RunSelected(Action<string> run)
+    {
+        if (_list.SelectedItem is not int row || row < 0 || row >= Entries.Count)
+        {
+            return;
+        }
+
+        run(Entries[row]);
+        Rebuild(row);
     }
 
     private void OpenFile()

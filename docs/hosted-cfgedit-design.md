@@ -181,14 +181,23 @@ public sealed record HostedEditResult(bool Saved);
 - **F4 Edit file** (free in both modes):
   - in edit mode on the opened file's row, or in run mode: edits the opened file;
   - on a base file's row: edits that base file (its own checks apply; its importer's view refreshes on return).
-  - In edit mode with unsaved changes: `Save changes before editing the file?` Save / Cancel (Save is the default: it is what
-    the user started). Cancel stays in cmdr.
+  - With unsaved changes, in either mode (implemented; the design said edit mode only, but the reload discards unsaved changes
+    in run mode too, which is the same loss): `Save changes before editing the file?` Save / Cancel (Save is the default: it is
+    what the user started). Cancel stays in cmdr.
   - Refused, with a message, in the same situations as switching to edit mode (commands running or left over, a sequence, a
     pending restart, environment scripts before a start), since the reload replaces the model.
-- **On return** with `Saved`: reload the chain as opening does (`LoadChain` + `ValidateChain`), keep the selection by group and
-  command name, keep the mode. If the reload fails, show the error in cmdr's usual way, keep the previous model, and offer F4 again.
+  - A file that does not exist yet (a new config not saved) is not opened: a message says to save it first.
+  - The options: host name `cmdr`, schema `CmdrConfig.SchemaUri`, one `CmdrConfigCheck` kept by the controller (its base-file
+    cache lives as long as the window).
+- **On return** with `Saved`: the controller loads the new session (`Session.Load(path, mode)`, which loads and validates the
+  chain as opening does) before anything is torn down. If that throws, the error is shown in cmdr's usual way and the current
+  window and session stay. If it loads, the window stops with the new session as its successor, and the host shows the main
+  window again for it (the old session is disposed; nothing is running, by the refusal rule), in the same mode, with the
+  selection restored by its path of names (the file row, or group and command names from the top) when it still exists.
 - **Picker**: F4 on an entry opens it in the hosted editor; on return the picker stays (the user then opens it with Enter).
-  This is also the way out for a config that does not load.
+  This is also the way out for a config that does not load. `RecentPicker` (Shared.Tui) gains an optional action key
+  (`PickerAction(Key, Action<string>)`): it runs on the selected path and the picker stays. A missing file shows the picker's
+  error message instead.
 - `cmdr --edit` is unchanged.
 
 ## 6. logvu

@@ -91,8 +91,8 @@ file starts with an empty list, without asking.
 Every config opened is added to a list of recently used files (the last 20), kept in
 `%LOCALAPPDATA%\cmdr\recent.json` on Windows and `~/.local/share/cmdr/recent.json` on Linux
 (`$XDG_DATA_HOME/cmdr/recent.json` when set). `cmdr` with no arguments shows that list, numbered: type a
-number to select an entry, Enter to open it in run mode, F2 to open it in edit mode, Del to remove it from the
-list, Ctrl+O to open a config through a file dialog (it opens in run mode and is added to the list; its last row lists
+number to select an entry, Enter to open it in run mode, F2 to open it in edit mode, F4 to edit its file in cfgedit (the picker
+stays open afterwards; a file that does not exist is an error), Del to remove it from the list, Ctrl+O to open a config through a file dialog (it opens in run mode and is added to the list; its last row lists
 Alt+←/→ back/forward, Ctrl+N new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q to quit. The selected row
 has a `>` in front and is bold; the directory is grey, and the name of the git
 repository the file is in is blue. Files that no longer exist are marked `(not found)`. Enter on one asks whether to
@@ -332,6 +332,15 @@ A config can carry `"$schema": "https://raw.githubusercontent.com/koustubhmohari
 values, and show each setting's help. cmdr writes this member into the configs it creates and keeps a config's own value when it saves.
 The schema does not check what cmdr checks when it loads a file, such as unique names, the nesting limit, log paths and base files.
 
+F4 edits the opened file in cfgedit, inside cmdr. cmdr's schema applies whatever the file's `$schema` names (a different one
+is shown as a warning), and cmdr's own checks run too, so their problems show in cfgedit's problems list. On a base file's row
+F4 edits that base file instead. When you save in cfgedit and leave it, cmdr loads the file again and shows it, with the
+selected row kept when it still exists. A file with unsaved changes in cmdr is asked about first (Save, or Cancel to stay
+in cmdr). F4 is refused, with a message, while commands are running or have leftover processes, a sequence runs, a restart
+is pending, or environment scripts run before a start, since the reload would replace what is running. A file that does not
+exist yet is not opened: save it with Ctrl+S first. A file that does not load after the save stays as it was in cmdr, with
+the error shown; F4 can be used again to fix it.
+
 ## Running commands
 
 ### Status
@@ -430,6 +439,7 @@ Both modes:
 | Key | Action |
 |---|---|
 | Ctrl+E | Switch between run mode and edit mode. Switching to edit mode is refused while commands are running or have leftover processes, a sequence runs, a restart is pending, or environment scripts run before a start |
+| F4 | Edit the opened file in cfgedit (on a base file's row, that base file), then reload it. Refused as above, see [Editing with cfgedit](#editing-with-cfgedit) |
 | ← / → | Collapse / expand a file or group |
 | Click the ▾ / ▸ of a file or group header | Collapse / expand it |
 | Tab / Shift+Tab | Move focus: list → info → output (edit mode: list → info) |

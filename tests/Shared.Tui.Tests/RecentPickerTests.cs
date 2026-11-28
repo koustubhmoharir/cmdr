@@ -307,6 +307,56 @@ public sealed class RecentPickerTests
     }
 
     [Fact]
+    public void The_action_key_runs_the_action_on_the_selected_path_and_the_picker_stays()
+    {
+        using var f = new Fixture("a.json", "b.json", "c.json");
+        var runs = new List<string>();
+        f.UseAction(new PickerAction(Key.F4, path => runs.Add(path)));
+
+        f.Picker.NewKeyDownEvent('2');
+        Assert.True(f.Picker.NewKeyDownEvent(Key.F4));
+
+        Assert.Equal(new[] { f.Path("b.json") }, runs);
+        Assert.Empty(f.Loads);
+        Assert.Null(f.Picker.Opened);
+        Assert.Null(f.Picker.OpenedPath);
+        Assert.Empty(f.Errors);
+
+        // The selection and the list are kept, so the picker still opens the row with Enter.
+        Assert.Equal(1, f.Picker.Rows.SelectedItem);
+        Assert.Equal(new[] { f.Path("a.json"), f.Path("b.json"), f.Path("c.json") }, f.Saved());
+        f.Picker.NewKeyDownEvent(Key.Enter);
+        Assert.Equal(f.Path("b.json"), f.Picker.OpenedPath);
+    }
+
+    [Fact]
+    public void The_action_key_with_no_selected_row_does_nothing()
+    {
+        using var f = new Fixture();
+        var runs = new List<string>();
+        f.UseAction(new PickerAction(Key.F4, path => runs.Add(path)));
+
+        Assert.True(f.Picker.NewKeyDownEvent(Key.F4));
+
+        Assert.Empty(runs);
+        Assert.Null(f.Picker.Opened);
+        Assert.Empty(f.Errors);
+    }
+
+    [Fact]
+    public void Other_keys_do_not_run_the_action()
+    {
+        using var f = new Fixture("a.json", "b.json");
+        var runs = new List<string>();
+        f.UseAction(new PickerAction(Key.F4, path => runs.Add(path)));
+
+        f.Picker.NewKeyDownEvent('2');
+        f.Picker.NewKeyDownEvent(Key.F2);
+
+        Assert.Empty(runs);
+    }
+
+    [Fact]
     public void The_open_key_does_nothing_without_the_open_file_action()
     {
         using var f = new Fixture(openFile: false, "a.json");
@@ -669,6 +719,22 @@ public sealed class RecentPickerTests
             showError: message => Errors.Add(message),
             pickFile: () => null,
             alternate);
+    }
+
+    /// <summary>Replaces the picker with one that has the action (and no Open file action), with the usual Enter and Del.</summary>
+    public void UseAction(PickerAction action)
+    {
+        Picker.Dispose();
+        Picker = new RecentPicker<FakeConfig>(
+            _app,
+            RecentFiles.Load(StorePath),
+            TryOpen,
+            "Recent configs",
+            PickerHint,
+            openFile: false,
+            showError: message => Errors.Add(message),
+            pickFile: () => null,
+            action: action);
     }
 
     /// <summary>Replaces the picker with one whose empty-list message names the rows as given (Open file on, no store entries).</summary>

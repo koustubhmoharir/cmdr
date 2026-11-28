@@ -277,7 +277,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit", HintLeft(controller));
+        Assert.Equal("+ Max  ^E Edit  F4 Edit file", HintLeft(controller));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run", HintLeft(controller));
+        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit file", HintLeft(controller));
     }
 
     [Fact]

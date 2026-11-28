@@ -305,6 +305,14 @@ and branches included. A command whose owner has no values fails to start (`env 
   `SwitchToEdit` is refused, with a message and no change, while a command is running, stopping or has leftover processes,
   a command is queued, a sequence run is active, or a restart is pending. `SwitchToRun` is always allowed and keeps
   unsaved changes and `IsDirty`. Reparenting into itself or a descendant is still refused.
+  `ReplaceBlocker()` gives the reason those refusals share, without the prefix, and changes nothing; F4 uses it too,
+  with the environment scripts case that only the main window tracks (`_preparations`).
+- F4 (`MainController.EditInCfgedit`) edits the opened file, or a base file's row's file, in the hosted cfgedit
+  (`HostedEditor.Edit`, section 4 of `docs/hosted-cfgedit-design.md`). The controller's editor is a seam
+  (`editFile`), so the tests run it with a fake. On a save the controller loads the opened file again
+  (`Session.Load`) before it stops; the window stops with that session as `Successor`, and `TuiHost.ShowMain` shows a
+  new window for it, in the same mode, with the selection restored by `RowPath` (names from the top, or the file's path).
+  A failed load keeps the window and its session. The picker's F4 is `PickerAction` (Shared.Tui): the picker stays.
 
 ## Threading and ownership
 

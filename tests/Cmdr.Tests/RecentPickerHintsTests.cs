@@ -32,7 +32,7 @@ public sealed class RecentPickerHintsTests
 
         f.Run((app, picker) =>
         {
-            Assert.Equal("Enter Open  F2 Edit  Del Remove  ^O Open file  0-9 Select  Esc/^Q Quit", Hints(picker).Shown.Text);
+            Assert.Equal("Enter Open  F2 Edit  F4 File  Del Remove  ^O Open file  0-9 Select  Esc/^Q Quit", Hints(picker).Shown.Text);
             Assert.Equal(string.Empty, Hints(picker).ShownRight.Text);
             app.RequestStop(picker);
         });

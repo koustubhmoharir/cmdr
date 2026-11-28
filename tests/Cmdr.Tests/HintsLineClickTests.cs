@@ -21,7 +21,7 @@ namespace Cmdr.Tests;
 [Collection("Terminal GUI")]
 public sealed class HintsLineClickTests
 {
-    private const int Width = 120;
+    private const int Width = 132;
     private const int Height = 40;
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
 

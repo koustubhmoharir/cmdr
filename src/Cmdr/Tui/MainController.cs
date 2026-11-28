@@ -1,5 +1,7 @@
 using System.IO;
 using System.Threading;
+using Cfgedit.Core;
+using Cfgedit.Tui;
 using Cmdr.Core.Config;
 using Cmdr.Core.Processes;
 using Cmdr.Core.Session;
@@ -33,10 +35,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private static readonly Hint MaxHint = KeyHints.Bound((Key)'+', "+ Max");
     private static readonly Hint ToEditHint = KeyHints.Bound(Key.E.WithCtrl, "^E Edit");
     private static readonly Hint ToRunHint = KeyHints.Bound(Key.E.WithCtrl, "^E Run");
+    private static readonly Hint EditFileHint = KeyHints.Bound(Key.F4, "F4 Edit file");
     private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
     private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
-    private const string PreparingRefusal = "Cannot switch to edit mode: environment scripts are running.";
+    private const string PreparingReason = "environment scripts are running.";
+    private const string PreparingRefusal = "Cannot switch to edit mode: " + PreparingReason;
     private const string StartCancelledMessage = "Start cancelled";
     private static readonly Hint NewCommandHint = KeyHints.Bound(Key.N.WithCtrl, "^N Command");
     private static readonly Hint NewGroupHint = KeyHints.Bound(Key.G.WithCtrl, "^G Group");
@@ -101,15 +105,98 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private HintsLine _status = null!;
     private SearchBar _searchBar = null!;
 
-    public MainController(IApplication app, Session session)
+    // F4 (see EditInCfgedit): the editor, the options it gets, and the one check the window keeps (its base-file cache lives as long as the window).
+    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
+    private readonly CmdrConfigCheck _check = new();
+    private readonly HostedEditorOptions _hostedOptions;
+    private readonly EditDialogs _dialogs;
+
+    /// <summary>
+    /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the hosted editor for a file (F4); null
+    /// uses <see cref="HostedEditor.Edit"/>. Tests pass their own.
+    /// </summary>
+    public MainController(IApplication app, Session session, Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null)
+        : this(app, session, editFile, dialogs: null)
+    {
+    }
+
+    /// <param name="dialogs">The dialogs the edit flow shows, or null for the shared ones. Tests pass their own, so that they need no modal dialog.</param>
+    internal MainController(
+        IApplication app,
+        Session session,
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile,
+        EditDialogs? dialogs)
     {
         _app = app;
         _session = session;
         _source = new CommandListSource(_selection, _collapsed, IsPreparing);
+        _editFile = editFile ?? HostedEditor.Edit;
+        _hostedOptions = EditOptions(_check);
+        _dialogs = dialogs ?? new EditDialogs(
+            (title, message, choices) => Confirm.Choose(app, title, message, choices),
+            (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
     }
+
+    /// <summary>The dialogs of the edit flow: a choice (the index of the button, or null when cancelled) and an error message.</summary>
+    internal sealed record EditDialogs(Func<string, string, string[], int?> Choose, Action<string, string> ShowError);
+
+    /// <summary>
+    /// The place of a row in the list, for the selection to survive a reload: a file row by its path, a group or a command by the names from the top
+    /// down (the group names, then the command's own name).
+    /// </summary>
+    internal sealed record RowPath(string? FilePath, IReadOnlyList<string> Names)
+    {
+        /// <summary>The path of the row, or null for no row.</summary>
+        public static RowPath? Of(ListRow? row) => row switch
+        {
+            FileRow file => new RowPath(file.Source.Path, Array.Empty<string>()),
+            GroupRow group => new RowPath(null, NamesOf(group.Group)),
+            CommandRow command => new RowPath(null, NamesOf(command.Entry)),
+            _ => null,
+        };
+
+        /// <summary>Whether the two paths name the same row.</summary>
+        public bool Matches(RowPath other) => FilePath == other.FilePath && Names.SequenceEqual(other.Names);
+
+        private static IReadOnlyList<string> NamesOf(ItemEntry item) =>
+            [.. GroupTree.ChainTo(item.Parent).Select(group => group.Name), item.Name];
+    }
+
+    /// <summary>
+    /// The options cmdr gives the hosted editor: the name "cmdr", its schema, and the given check. Used by the main window and the picker, so
+    /// that they agree.
+    /// </summary>
+    internal static HostedEditorOptions EditOptions(CmdrConfigCheck check) => new("cmdr", new Uri(CmdrConfig.SchemaUri), [check]);
+
+    /// <summary>
+    /// The session a save in the hosted editor (F4) loaded, when the window stopped for it; null otherwise. The host shows the main window again
+    /// for it, in the same mode (see TuiHost).
+    /// </summary>
+    public Session? Successor { get; private set; }
+
+    /// <summary>The focused row when <see cref="Successor"/> was set, for <see cref="SelectPath"/> on the new window.</summary>
+    public RowPath? SuccessorSelection { get; private set; }
 
     /// <summary>The main window. Valid after construction.</summary>
     public Window Window => _window;
+
+    /// <summary>
+    /// Focuses the row at <paramref name="path"/> when the session has it (see <see cref="RowPath"/>); otherwise the focus stays where it is.
+    /// Hidden rows are reached through their group's header, as <see cref="FocusKey"/> does. Call after <see cref="Build"/>.
+    /// </summary>
+    public void SelectPath(RowPath path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+
+        foreach (ListRow row in _session.BuildRows())
+        {
+            if (RowPath.Of(row) is { } candidate && candidate.Matches(path))
+            {
+                FocusKey(TreeRows.KeyOf(row));
+                return;
+            }
+        }
+    }
 
     /// <summary>Creates the views, subscribes to the session and builds the rows.</summary>
     public void Build()
@@ -202,6 +289,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         if (key == Key.E.WithCtrl)
         {
             SwitchMode();
+            return true;
+        }
+
+        if (key == Key.F4)
+        {
+            EditInCfgedit();
             return true;
         }
 
@@ -331,6 +424,68 @@ internal sealed class MainController : IDisposable, IListSearchHost
         ApplyLayout();
         _listFrame.Title = BuildTitle();
         RefreshHints();
+    }
+
+    /// <summary>
+    /// F4: edits a file in cfgedit, inside cmdr. The file is the focused base file's row (that base file), otherwise the opened file. Refused,
+    /// with a message and nothing else, when the file does not exist yet, or when a command is running or has leftover processes, a sequence
+    /// runs, a restart is pending, or environment scripts run before a start: the reload replaces the model. Unsaved changes are asked about
+    /// first (Save saves them and goes on; Cancel and a cancelled question stop here). When the editor reports a save, the opened file is loaded
+    /// again: a load that fails shows its error and keeps the window and the session; one that loads stops this window, with the new session as
+    /// <see cref="Successor"/>.
+    /// </summary>
+    private void EditInCfgedit()
+    {
+        string target = FocusedRow is FileRow { Source.IsBase: true } baseRow ? baseRow.Source.Path : _session.ConfigPath;
+        if (!File.Exists(target))
+        {
+            ShowMessage($"{Path.GetFileName(target)} does not exist yet; save it first (Ctrl+S).");
+            return;
+        }
+
+        string? blocker = _preparations.Count > 0 ? PreparingReason : _session.ReplaceBlocker();
+        if (blocker is not null)
+        {
+            ShowMessage("Cannot edit the file: " + blocker);
+            return;
+        }
+
+        // The reload would discard unsaved changes in either mode, so they are asked about in either mode.
+        if (_session.IsDirty && (_dialogs.Choose("Edit file", "Save changes before editing the file?", ["Save", "Cancel"]) != 0 || !Save()))
+        {
+            return;
+        }
+
+        HostedEditResult result;
+        try
+        {
+            result = _editFile(_app, target, _hostedOptions);
+        }
+        catch (CfgeditException ex)
+        {
+            _dialogs.ShowError("Edit file", ex.Message);
+            return;
+        }
+
+        if (!result.Saved)
+        {
+            return;
+        }
+
+        Session reloaded;
+        try
+        {
+            reloaded = Session.Load(_session.ConfigPath, _session.Mode);
+        }
+        catch (ConfigException ex)
+        {
+            _dialogs.ShowError("Configuration", ex.Message);
+            return;
+        }
+
+        Successor = reloaded;
+        SuccessorSelection = RowPath.Of(FocusedRow);
+        _app.RequestStop();
     }
 
     /// <summary>True in edit mode: groups and commands can be changed, and nothing can be started (see <see cref="SwitchMode"/>).</summary>
@@ -2521,7 +2676,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// The run-mode hint: "Enter Start" / "Enter Kill" for the current targets, when Enter does something; the command keys of the focused
-    /// pane (see <see cref="CommandKeysOf"/>); the c hint; "^S Save" while there are unsaved changes; "+ Max"; and "^E Edit".
+    /// pane (see <see cref="CommandKeysOf"/>); the c hint; "^S Save" while there are unsaved changes; "+ Max"; "^E Edit"; and "F4 Edit file".
     /// </summary>
     private Hint RunHintLeft(CopyPane pane, string? copy)
     {
@@ -2564,6 +2719,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         parts.Add(MaxHint);
         parts.Add(ToEditHint);
+        parts.Add(EditFileHint);
         return KeyHints.Join([.. parts]);
     }
 
@@ -2613,6 +2769,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         parts.Add(SaveHint);
         parts.Add(ToRunHint);
+        parts.Add(EditFileHint);
         return KeyHints.Join([.. parts]);
     }
 
