@@ -227,7 +227,8 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 - [x] Core: YAML and TOML instance views (numbers, aliases with a cap, merge keys, documents, date-times), `Roots`,
       multi-root validation and guides, reference conventions (find and write). (c0886fc)
-- [ ] TUI: schema features for YAML and TOML (pointer per root, adding with YAML / TOML new-node kinds, write reference).
+- [x] TUI: schema features for YAML and TOML (pointer per root, adding with YAML / TOML new-node kinds, write reference). Checked in a real terminal. (26f9d9b)
+- [ ] Table extra columns (required properties no row has) for YAML and TOML tables: JSON only so far.
 
 ### S5. XSD
 
