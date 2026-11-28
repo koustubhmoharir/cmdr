@@ -7,7 +7,8 @@ namespace Mdedit.Tui;
 /// <summary>
 /// The look of the rendered text: each cell's style as a Terminal.Gui attribute. Headings are bold, coloured by level; emphasis,
 /// strong and strikethrough are styles; code is on a dark background; links are underlined; quote bars, borders, fold glyphs,
-/// wrap markers, rules and raw HTML are dim. Pure: the view's normal attribute is passed in, and only its foreground is replaced.
+/// wrap markers, rules and raw HTML are dim. The message line is a band on <see cref="StatusBackground"/>. Pure: the view's normal attribute
+/// is passed in, and only its foreground is replaced.
 /// </summary>
 /// <remarks>
 /// The colours are for dark terminal backgrounds. A code block's cells take the colour of their token (see <see cref="ForToken"/>); the
@@ -43,7 +44,13 @@ internal static class MdColors
     public static readonly Color Accent = new(0x56, 0xB6, 0xC2);
 
     /// <summary>The dimmed colour: quote bars, table borders, fold glyphs, wrap markers, rules, raw HTML and fold summaries.</summary>
-    public static readonly Color Dim = new(0x5C, 0x63, 0x70);
+    public static readonly Color Dim = new(0x8A, 0x91, 0x9E);
+
+    /// <summary>The background of the message line: the status, the messages and the empty row in edit mode are all drawn on this band.</summary>
+    public static readonly Color StatusBackground = new(0x21, 0x25, 0x2B);
+
+    /// <summary>The text colour of the status on the message line's band.</summary>
+    public static readonly Color StatusText = new(0xAB, 0xB2, 0xBF);
 
     /// <summary>The colour of a NOTE alert title.</summary>
     public static readonly Color AlertNote = new(0x61, 0xAF, 0xEF);

@@ -1,6 +1,7 @@
 using System.Text;
 using Mdedit.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 
 namespace Mdedit.Tests;
@@ -99,8 +100,51 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Equal("Install", screen.Text(10));
+        Assert.Equal("§ Install", screen.Text(10));
         Assert.Equal(Status("notes.md", "All  9 lines"), screen.Line(0));
+    }
+
+    [Fact]
+    public void The_message_line_is_a_band_with_the_heading_path_in_the_status_colours()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        TerminalScreen screen = Run(file, 40, 12).Screens[0];
+
+        // Every cell of the row is on the band, the padding included, and the path is in the status text colour, not bold.
+        Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusBackground, cell.Attribute.Background));
+        Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusText, cell.Attribute.Foreground));
+        Assert.All(screen.Cells[10], cell => Assert.False(cell.Attribute.Style.HasFlag(TextStyle.Bold)));
+    }
+
+    [Fact]
+    public void A_message_on_the_band_is_bold_in_the_status_text_colour_or_the_error_colour()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        TerminalScreen screen = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.ShowMessage("Copied text", error: false),
+            (_, window) => window.ShowMessage("Too large to copy", error: true)).Screens[^1];
+
+        // The last message is the error: its text is bold in the error colour, on the band, and the padding is on the band too.
+        Assert.Equal("Too large to copy", screen.Text(10));
+        Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusBackground, cell.Attribute.Background));
+        Assert.All(screen.Cells[10].Take(17), cell => Assert.Equal(MdColors.Error, cell.Attribute.Foreground));
+        Assert.All(screen.Cells[10].Take(17), cell => Assert.True(cell.Attribute.Style.HasFlag(TextStyle.Bold)));
+    }
+
+    [Fact]
+    public void An_empty_status_in_edit_mode_is_still_a_band_and_gets_no_marker()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        TerminalScreen screen = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens[^1];
+
+        Assert.Equal(string.Empty, screen.Text(10));
+        Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusBackground, cell.Attribute.Background));
     }
 
     [Fact]
@@ -131,9 +175,9 @@ public sealed partial class MainWindowTests : IDisposable
         // The blank line after the intro belongs to Install, so the path after one wheel is Install alone. The first step (6 lines down)
         // is under Linux, and the Windows heading (9 lines down) replaces Linux, which has the same level.
         Assert.DoesNotContain("Linux", screens[0].Text(9), StringComparison.Ordinal);
-        Assert.Equal("Install", screens[1].Text(9));
-        Assert.Equal("Install \u203A Linux", screens[2].Text(9));
-        Assert.Equal("Install \u203A Windows", screens[3].Text(9));
+        Assert.Equal("\u00A7 Install", screens[1].Text(9));
+        Assert.Equal("\u00A7 Install \u203A Linux", screens[2].Text(9));
+        Assert.Equal("\u00A7 Install \u203A Windows", screens[3].Text(9));
     }
 
     [Fact]
@@ -195,9 +239,9 @@ public sealed partial class MainWindowTests : IDisposable
             (_, window) => window.NewKeyDownEvent(Key.CursorDown)).Screens;
 
         Assert.Equal("Copied text", screens[1].Text(10));
-        Assert.Equal("Install", screens[2].Text(10));
+        Assert.Equal("§ Install", screens[2].Text(10));
         Assert.Equal("Too large to copy", screens[3].Text(10));
-        Assert.Equal("Install", screens[4].Text(10));
+        Assert.Equal("§ Install", screens[4].Text(10));
         // The position stays on the title bar while a message shows.
         Assert.Equal(Status("notes.md", "All  9 lines"), screens[1].Line(0));
         Assert.Equal(Status("notes.md", "All  9 lines"), screens[4].Line(0));
@@ -247,7 +291,7 @@ public sealed partial class MainWindowTests : IDisposable
         Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.Esc));
 
         Assert.False(session.Window.Stopped);
-        Assert.Equal("Install", session.Screens[^1].Text(10));
+        Assert.Equal("§ Install", session.Screens[^1].Text(10));
         Assert.Equal(Status("notes.md", "All  9 lines"), session.Screens[^1].Line(0));
     }
 

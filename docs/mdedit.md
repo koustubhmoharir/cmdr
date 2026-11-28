@@ -55,8 +55,8 @@ Install › Linux
   the number of the source line its text starts on, and only on the row where that line's display starts, so a wrapped
   paragraph's later rows, blank rows between blocks and table borders have none. Alt+L hides or shows them in both modes,
   for the rest of the session (other files opened with Ctrl+O or by a link included).
-- **Message line**: the path of the headings above the top line. A message (such as `Copied text`) replaces it for a few
-  seconds or until the next key.
+- **Message line**: the path of the headings above the top line, on a darker band and starting with `§`. A message (such as
+  `Copied text`) replaces it for a few seconds or until the next key.
 - The last line lists the main keys.
 
 ## Keys

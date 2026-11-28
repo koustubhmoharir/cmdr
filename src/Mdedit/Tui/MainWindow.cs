@@ -972,7 +972,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
-        _message.SetStatus(LeftStatus());
+        // A link's status (its URL, with an arrow) is not a heading path, so it does not get the heading path's marker.
+        _message.SetStatus(LeftStatus(), headingPath: _view.CaretLink is null);
         _titleBar.SetPosition(ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines) + PositionGap + count);
     }
 

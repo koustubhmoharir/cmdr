@@ -39,7 +39,7 @@ public sealed partial class MainWindowTests
 
         Assert.StartsWith("→ https://a.example", screens[1].Text(10), StringComparison.Ordinal);
         Assert.DoesNotContain("→", screens[2].Text(10), StringComparison.Ordinal);
-        Assert.StartsWith("Guide", screens[2].Text(10), StringComparison.Ordinal);
+        Assert.StartsWith("§ Guide", screens[2].Text(10), StringComparison.Ordinal);
     }
 
     [Fact]

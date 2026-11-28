@@ -32,7 +32,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
-        Assert.Equal("Two", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("§ Two", session.Screens[^1].Text(MessageRow));
         Assert.Equal(Status("notes.md", "All  4 lines"), session.Screens[^1].Line(0));
         Assert.Contains("notes.md", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);

@@ -101,8 +101,8 @@ Install
   Edit mode uses the editor's line-number gutter. View mode has its own gutter left of the view: the source line of each
   row's first mapped cell, shown on the row that starts that line's display (wrapped continuations and rows with no mapped
   cell are blank); its width follows the digits of the line count.
-- **Message line:** in view mode, the headings the top of the view is under. Messages ("Saved", errors) appear there as in
-  cfgedit.
+- **Message line:** in view mode, the headings the top of the view is under, on a darker band and starting with `§`. Messages
+  ("Saved", errors) appear there as in cfgedit.
 - **Hints line:** from Shared.Tui, per mode.
 
 ## Keys

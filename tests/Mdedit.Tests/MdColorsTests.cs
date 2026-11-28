@@ -59,6 +59,19 @@ public sealed class MdColorsTests
     }
 
     [Fact]
+    public void The_dim_colour_is_8A919E_and_the_faint_style_is_kept()
+    {
+        Assert.Equal(new Color(0x8A, 0x91, 0x9E), MdColors.Dim);
+        Assert.Equal(new Color(0x21, 0x25, 0x2B), MdColors.StatusBackground);
+        Assert.Equal(new Color(0xAB, 0xB2, 0xBF), MdColors.StatusText);
+
+        TerminalScreen screen = Draw(Doc)[0];
+        Attribute bar = screen.At("│");
+        Assert.Equal(new Color(0x8A, 0x91, 0x9E), bar.Foreground);
+        Assert.True(bar.Style.HasFlag(TextStyle.Faint));
+    }
+
+    [Fact]
     public void An_alert_title_is_bold_in_the_colour_of_its_kind()
     {
         TerminalScreen screen = Draw(Doc)[0];
