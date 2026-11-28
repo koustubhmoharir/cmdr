@@ -481,7 +481,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("schema: unavailable", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.Equal(
-            "schema https://example.test/app.schema.json not checked: remote schemas are not fetched yet",
+            "schema https://example.test/app.schema.json not checked: not in the cache",
             session.Screens[0].Text(22));
     }
 

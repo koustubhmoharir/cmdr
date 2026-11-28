@@ -16,7 +16,8 @@ public sealed class SchemaSession
 
     private readonly SchemaOptions _options;
     private CfgeditSettings _settings;
-    private readonly SchemaResolver _resolver;
+    private readonly IReadOnlyList<ISchemaSource> _sources;
+    private SchemaResolver _resolver;
     private readonly Dictionary<Uri, SchemaCatalog> _catalogs = [];
     private readonly List<string> _problems = [];
 
@@ -31,7 +32,8 @@ public sealed class SchemaSession
     /// <param name="options">The command line's <c>--schema</c> and <c>--no-schema</c>.</param>
     /// <param name="settings">The settings.</param>
     /// <param name="sources">
-    /// Where schema documents come from, asked in order. Null gives the embedded documents, then the local files.
+    /// Where schema documents come from, asked in order. Null gives <see cref="DefaultSources"/> over the default cache. There is no fetching here:
+    /// a remote document that no source has is missing (see <see cref="MissingRemote"/>).
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="settings"/> is null.</exception>
     public SchemaSession(SchemaOptions options, CfgeditSettings settings, IReadOnlyList<ISchemaSource>? sources = null)
@@ -40,12 +42,30 @@ public sealed class SchemaSession
         ArgumentNullException.ThrowIfNull(settings);
         _options = options;
         _settings = settings;
-        _resolver = new SchemaResolver(sources ?? [new EmbeddedSchemaSource(), new FileSchemaSource()]);
+        _sources = sources ?? DefaultSources(DefaultCache());
+        _resolver = new SchemaResolver(_sources);
         if (settings.Problem is { } settingsProblem)
         {
             AddProblem(settingsProblem);
         }
     }
+
+    /// <summary>
+    /// The sources of a session with no sources given: the embedded documents, the local files, then the cache (<paramref name="cache"/>, which serves
+    /// the remote documents already fetched; null serves none). No source fetches. <c>--check</c> uses these.
+    /// </summary>
+    /// <param name="cache">The cache, or null.</param>
+    public static IReadOnlyList<ISchemaSource> DefaultSources(SchemaCache? cache) =>
+        [new EmbeddedSchemaSource(), new FileSchemaSource(), new CachedSchemaSource(cache)];
+
+    /// <summary>The cache at <see cref="SchemaCache.DefaultFolder"/>, or null when there is no local application data folder.</summary>
+    public static SchemaCache? DefaultCache() => SchemaCache.DefaultFolder() is { } folder ? new SchemaCache(folder) : null;
+
+    /// <summary>
+    /// The remote documents (http or https) that were asked for and that no source had, in the order first asked, since the session started or was last
+    /// reloaded. A caller that fetches them into the cache calls <see cref="Reload"/> and then <see cref="Update"/>.
+    /// </summary>
+    public IReadOnlyList<Uri> MissingRemote => _resolver.MissingRemote;
 
     /// <summary>
     /// The problems that are not a schema's own failure, in the order found: the settings, a reference that is not a URI, a catalog that does not load,
@@ -277,6 +297,22 @@ public sealed class SchemaSession
         }
 
         return entries;
+    }
+
+    /// <summary>
+    /// Forgets what was loaded: the current schema, the resolver's documents (a new resolver with the same sources), the catalogs and the last
+    /// validation. The next <see cref="Update"/> loads the schema again, so a remote document fetched since then is used. The settings and the problems
+    /// are kept.
+    /// </summary>
+    public void Reload()
+    {
+        _resolver = new SchemaResolver(_sources);
+        _current = null;
+        _loadedFormat = null;
+        _catalogs.Clear();
+        _validation = null;
+        _validatedDocument = null;
+        _validatedPath = null;
     }
 
     /// <summary>

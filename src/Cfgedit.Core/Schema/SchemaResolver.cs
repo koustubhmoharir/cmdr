@@ -29,6 +29,13 @@ public sealed class SchemaResolver
     private readonly int _maxDocumentBytes;
     private readonly Dictionary<Uri, string> _texts = [];
     private readonly Dictionary<Uri, SchemaDocument> _loaded = [];
+    private readonly List<Uri> _missingRemote = [];
+
+    /// <summary>
+    /// The http and https documents that were asked for and that no source has, in the order first asked. A remote document is recorded whether it
+    /// is asked for at load, for an XSD's text, or during lazy compilation, so the caller can offer to fetch it. A file that is missing is not here.
+    /// </summary>
+    public IReadOnlyList<Uri> MissingRemote => _missingRemote.AsReadOnly();
 
     /// <summary>Creates the resolver.</summary>
     /// <param name="sources">The sources, asked in this order. The list is copied.</param>
@@ -141,11 +148,16 @@ public sealed class SchemaResolver
 
         if (text is null)
         {
+            if (key.Scheme is "http" or "https" && !_missingRemote.Contains(key))
+            {
+                _missingRemote.Add(key);
+            }
+
             return null;
         }
 
-        // A file source checks the bytes against its own limit before reading; any other text is checked here, at two bytes per character.
-        if (owner is not FileSchemaSource && (long)text.Length * 2 > _maxDocumentBytes)
+        // A file or cache source checks the bytes against its own limit before reading; any other text is checked here, at two bytes per character.
+        if (owner is not (FileSchemaSource or CachedSchemaSource) && (long)text.Length * 2 > _maxDocumentBytes)
         {
             throw SchemaLimits.TooLarge(key, _maxDocumentBytes);
         }

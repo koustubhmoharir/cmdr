@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using Cfgedit;
 using Cfgedit.Core;
@@ -16,6 +17,7 @@ public sealed class ProgramTests : IDisposable
 {
     private readonly string _store = Path.Combine(Path.GetTempPath(), $"cfgedit-store-{Guid.NewGuid():N}.json");
     private readonly string _settings = Path.Combine(Path.GetTempPath(), $"cfgedit-settings-{Guid.NewGuid():N}.json");
+    private readonly string _cache = Path.Combine(Path.GetTempPath(), $"cfgedit-schema-cache-{Guid.NewGuid():N}");
     private readonly List<string> _files = [];
 
     [Fact]
@@ -502,8 +504,35 @@ public sealed class ProgramTests : IDisposable
 
         Assert.Equal(0, outcome.Code);
         Assert.Equal(
-            $"{path}: warning: schema https://example.test/app.schema.json not checked: remote schemas are not fetched yet" + Environment.NewLine,
+            $"{path}: warning: schema https://example.test/app.schema.json not checked: not in the cache (open the file in cfgedit to fetch it)" + Environment.NewLine,
             outcome.Stderr);
+    }
+
+    [Fact]
+    public void A_remote_schema_in_the_cache_is_checked_without_a_fetch()
+    {
+        const string url = "https://example.test/cached.schema.json";
+        string? written = new SchemaCache(_cache).Write(new Uri(url), Encoding.UTF8.GetBytes("{\"required\": [\"program\"]}"), null, null);
+        Assert.Null(written);
+        string path = TempFile("app.json", "{\"program\": \"a\"}");
+
+        Outcome outcome = Run("--check", "--schema", url, path);
+
+        Assert.Equal(0, outcome.Code);
+        Assert.Equal(string.Empty, outcome.Stderr);
+    }
+
+    [Fact]
+    public void A_remote_schema_in_the_cache_reports_what_the_document_gets_wrong()
+    {
+        const string url = "https://example.test/cached.schema.json";
+        Assert.Null(new SchemaCache(_cache).Write(new Uri(url), Encoding.UTF8.GetBytes("{\"required\": [\"program\"]}"), null, null));
+        string path = TempFile("app.json", "{}");
+
+        Outcome outcome = Run("--check", "--schema", url, path);
+
+        Assert.Equal(1, outcome.Code);
+        Assert.Equal($"{path}:1:1: error: missing required property program" + Environment.NewLine, outcome.Stderr);
     }
 
     [Fact]
@@ -612,7 +641,8 @@ public sealed class ProgramTests : IDisposable
                     throw failNew;
                 }
             },
-            loadSettings: () => CfgeditSettings.Load(_settings));
+            loadSettings: () => CfgeditSettings.Load(_settings),
+            loadCache: () => new SchemaCache(_cache));
         return new Outcome(code, stdout.ToString(), stderr.ToString(), ran, pickers, created);
     }
 
@@ -633,6 +663,11 @@ public sealed class ProgramTests : IDisposable
             {
                 File.Delete(path);
             }
+        }
+
+        if (Directory.Exists(_cache))
+        {
+            Directory.Delete(_cache, recursive: true);
         }
     }
 }

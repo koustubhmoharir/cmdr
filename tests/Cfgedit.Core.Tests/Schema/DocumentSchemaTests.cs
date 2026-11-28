@@ -114,7 +114,8 @@ public sealed class DocumentSchemaTests : IDisposable
         DocumentSchema schema = DocumentSchema.Load(Choice("https://example.test/remote.json"), Resolver());
 
         Assert.Equal(DocumentSchemaState.Unavailable, schema.State);
-        Assert.Equal("remote schemas are not fetched yet", schema.Message);
+        Assert.Equal("not in the cache", schema.Message);
+        Assert.Equal(new[] { "https://example.test/remote.json" }, schema.MissingRemote.Select(uri => uri.AbsoluteUri));
         Assert.Null(schema.Failure);
         SchemaValidation validation = schema.Validate(ModelTestSupport.Parse("{}", StrictJson));
         Assert.Empty(validation.Diagnostics);
@@ -175,14 +176,16 @@ public sealed class DocumentSchemaTests : IDisposable
     [Fact]
     public void A_schema_that_fails_when_an_instance_reaches_it_becomes_failed_and_stays_so()
     {
-        const string text = """{ "properties": { "a": { "$ref": "https://example.test/none.json" } } }""";
+        // A file that no source has: a remote one would be Unavailable (see the tests of remote documents below), not Failed.
+        string missing = new Uri(Unique("none.json")).AbsoluteUri;
+        string text = "{ \"properties\": { \"a\": { \"$ref\": \"" + missing + "\" } } }";
         DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, text)));
         ConfigDocument document = ModelTestSupport.Parse("{\"a\": 1}", StrictJson);
 
         SchemaValidation first = schema.Validate(document);
 
         Assert.Equal(DocumentSchemaState.Failed, schema.State);
-        Assert.Equal("schema not found: https://example.test/none.json", schema.Message);
+        Assert.Equal($"schema not found: {missing}", schema.Message);
         Assert.Empty(first.Diagnostics);
         Assert.Same(first.Failure, schema.Failure);
         Assert.Same(first.Failure, schema.Validate(ModelTestSupport.Parse("{}", StrictJson)).Failure);

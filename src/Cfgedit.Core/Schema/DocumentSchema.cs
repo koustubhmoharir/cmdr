@@ -14,7 +14,10 @@ public enum DocumentSchemaState
     /// <summary>The schema cannot be loaded or compiled, or failed while checking. <see cref="DocumentSchema.Message"/> says why.</summary>
     Failed,
 
-    /// <summary>The schema is remote and is not fetched (until S6). <see cref="DocumentSchema.Message"/> says so.</summary>
+    /// <summary>
+    /// A remote document of the schema (the root or one it references) is not in the cache. <see cref="DocumentSchema.MissingRemote"/> lists the URIs and
+    /// <see cref="DocumentSchema.Message"/> says so. Nothing is fetched here: the caller may fetch them and reload.
+    /// </summary>
     Unavailable,
 }
 
@@ -60,18 +63,30 @@ public sealed record SchemaValidation(IReadOnlyList<SchemaDiagnostic> Diagnostic
 /// </summary>
 public sealed class DocumentSchema
 {
-    private const string RemoteReason = "remote schemas are not fetched yet";
+    // The message of an Unavailable schema: its remote documents are not in the cache, and are fetched by the caller when it chooses.
+    private const string NotInCache = "not in the cache";
 
     // The engine: a JSON Schema for the JSON family, YAML and TOML, or an XSD for XML. Exactly one is set when the state is Ready.
     private readonly JsonSchemaSet? _set;
     private readonly XsdSchemaSet? _xsd;
 
-    private DocumentSchema(SchemaChoice choice, DocumentSchemaState state, JsonSchemaSet? set, string? message, CfgeditException? failure, XsdSchemaSet? xsd = null)
+    // The resolver the schema was loaded with: a $ref or import that is found missing during a check is looked up in its missing list.
+    private readonly SchemaResolver? _resolver;
+
+    private DocumentSchema(
+        SchemaChoice choice,
+        DocumentSchemaState state,
+        JsonSchemaSet? set,
+        string? message,
+        CfgeditException? failure,
+        XsdSchemaSet? xsd = null,
+        SchemaResolver? resolver = null)
     {
         Choice = choice;
         State = state;
         _set = set;
         _xsd = xsd;
+        _resolver = resolver;
         Message = message;
         Failure = failure;
     }
@@ -89,14 +104,21 @@ public sealed class DocumentSchema
     public CfgeditException? Failure { get; private set; }
 
     /// <summary>
+    /// For Unavailable: the remote URIs (http or https) that the schema needs and that are not in the cache, in the order found. Empty otherwise. A
+    /// caller that fetches them reloads the schema (see <see cref="SchemaSession.Reload"/>).
+    /// </summary>
+    public IReadOnlyList<Uri> MissingRemote { get; private set; } = [];
+
+    /// <summary>
     /// The target namespace of the XSD's first location (the schema the document names first), or null when it has none, when the schema is a JSON
     /// Schema, or when the state is not Ready. The namespace a reference to the schema is written with (<c>xsi:schemaLocation</c>).
     /// </summary>
     public string? TargetNamespace => _xsd is { TargetNamespaces.Count: > 0 } xsd ? xsd.TargetNamespaces[0] : null;
 
     /// <summary>
-    /// Loads the schema of a choice. A choice with no URI is None. A remote URI (<c>http</c> or <c>https</c>) that no source has is Unavailable: it is
-    /// not fetched, so it is decided here, before any load is tried. A file that does not exist, or a schema that does not load or compile, is Failed.
+    /// Loads the schema of a choice. A choice with no URI is None. A remote document (<c>http</c> or <c>https</c>) that no source has is Unavailable,
+    /// with its URI in <see cref="MissingRemote"/>: it is not fetched here, so it is decided before any load is tried. A file that does not exist, or a
+    /// schema that does not load or compile, is Failed. A failure about a remote document that no source has (an XSD's import, say) is Unavailable too.
     /// </summary>
     /// <param name="choice">The choice.</param>
     /// <param name="resolver">Where the schema documents come from. The same resolver serves every document of a session.</param>
@@ -134,28 +156,40 @@ public sealed class DocumentSchema
                 return Failed(choice, new CfgeditException("a JSON document needs a JSON Schema") { Path = key.AbsoluteUri });
             }
 
-            return new DocumentSchema(choice, DocumentSchemaState.Ready, JsonSchemaSet.Load(uri, resolver), null, null);
+            return new DocumentSchema(choice, DocumentSchemaState.Ready, JsonSchemaSet.Load(uri, resolver), null, null, resolver: resolver);
         }
         catch (CfgeditException ex)
         {
-            return Failed(choice, ex);
+            return MissingRemoteOf(resolver, ex) is { } missing ? Unavailable(choice, [missing], resolver) : Failed(choice, ex);
         }
     }
 
     // The XSD of an XML document: every location (one for a pick, a catalog or the command line; one per pair for a file's own references) is
-    // loaded into one set. A location that is remote, or a file that is missing, is refused as for JSON.
+    // loaded into one set. A location that is remote and not in the cache makes the schema Unavailable, with every such location listed. A file
+    // that is missing is refused as for JSON.
     private static DocumentSchema LoadXsd(SchemaChoice choice, Uri uri, SchemaResolver resolver)
     {
         IReadOnlyList<(string? Namespace, Uri Location)> locations = choice.Locations ?? [(null, uri)];
+        var missing = new List<Uri>();
         foreach ((string? _, Uri location) in locations)
         {
             if (Precheck(choice, location, resolver) is { } refused)
             {
-                return refused;
+                if (refused.State != DocumentSchemaState.Unavailable)
+                {
+                    return refused;
+                }
+
+                missing.AddRange(refused.MissingRemote);
             }
         }
 
-        return new DocumentSchema(choice, DocumentSchemaState.Ready, null, null, null, XsdSchemaSet.Load(locations, resolver));
+        if (missing.Count > 0)
+        {
+            return Unavailable(choice, missing, resolver);
+        }
+
+        return new DocumentSchema(choice, DocumentSchemaState.Ready, null, null, null, XsdSchemaSet.Load(locations, resolver), resolver);
     }
 
     // Unavailable for a remote URI that no source has, Failed for a file that is a folder or does not exist; null when the URI may be loaded.
@@ -164,9 +198,7 @@ public sealed class DocumentSchema
         if (uri.Scheme is "http" or "https")
         {
             // The embedded documents are served (the settings schema, the meta-schemas, xml.xsd). Any other remote URI is not fetched.
-            return resolver.TryLoadText(uri) is null
-                ? new DocumentSchema(choice, DocumentSchemaState.Unavailable, null, RemoteReason, null)
-                : null;
+            return resolver.TryLoadText(uri) is null ? Unavailable(choice, [SchemaUris.DocumentKey(uri)], resolver) : null;
         }
 
         if (uri.IsFile)
@@ -237,14 +269,12 @@ public sealed class DocumentSchema
         }
         catch (CfgeditException ex)
         {
-            State = DocumentSchemaState.Failed;
-            Message = MessageOf(ex);
-            Failure = ex;
-            return new SchemaValidation([], warnings, ex);
+            return Stopped(ex, warnings);
         }
     }
 
-    // An XML document checked against its XSD: the diagnostics are placed on the tree by XsdValidation. A failure makes the state Failed, as for JSON.
+    // An XML document checked against its XSD: the diagnostics are placed on the tree by XsdValidation. A failure makes the state Failed, as for JSON,
+    // or Unavailable when it is a remote document that is not in the cache.
     private SchemaValidation ValidateXml(ConfigDocument document, XsdSchemaSet xsd)
     {
         try
@@ -253,11 +283,27 @@ public sealed class DocumentSchema
         }
         catch (CfgeditException ex)
         {
-            State = DocumentSchemaState.Failed;
-            Message = MessageOf(ex);
-            Failure = ex;
-            return new SchemaValidation([], xsd.Warnings, ex);
+            return Stopped(ex, xsd.Warnings);
         }
+    }
+
+    // The state after a failure while checking. A remote document that the schema reaches (a $ref found during the check, an import) and that no source
+    // has makes the schema Unavailable with that URI: it can be fetched, so it is not a failure. Anything else makes it Failed.
+    private SchemaValidation Stopped(CfgeditException ex, IReadOnlyList<SchemaWarning> warnings)
+    {
+        if (MissingRemoteOf(_resolver, ex) is { } missing)
+        {
+            State = DocumentSchemaState.Unavailable;
+            Message = NotInCache;
+            Failure = null;
+            MissingRemote = [missing];
+            return new SchemaValidation([], warnings, null);
+        }
+
+        State = DocumentSchemaState.Failed;
+        Message = MessageOf(ex);
+        Failure = ex;
+        return new SchemaValidation([], warnings, ex);
     }
 
     /// <summary>
@@ -375,6 +421,13 @@ public sealed class DocumentSchema
 
     private static DocumentSchema Failed(SchemaChoice choice, CfgeditException failure) =>
         new(choice, DocumentSchemaState.Failed, null, MessageOf(failure), failure);
+
+    private static DocumentSchema Unavailable(SchemaChoice choice, IReadOnlyList<Uri> missing, SchemaResolver? resolver) =>
+        new(choice, DocumentSchemaState.Unavailable, null, NotInCache, null, resolver: resolver) { MissingRemote = missing };
+
+    // The remote document that a failure is about, when the resolver has recorded it as missing (the failure's path is its URI). Null otherwise.
+    private static Uri? MissingRemoteOf(SchemaResolver? resolver, CfgeditException failure) =>
+        resolver?.MissingRemote.FirstOrDefault(missing => missing.AbsoluteUri == failure.Path);
 
     private static string MessageOf(CfgeditException failure) =>
         failure.Line is int line ? $"{failure.Message} at {line}:{failure.Column ?? 1}" : failure.Message;

@@ -57,6 +57,9 @@ public sealed class SettingsSchemaTests : IDisposable
     [InlineData("{\"schemas\": [{\"file\": FILE, \"schema\": null}]}")]
     [InlineData("{\"schemas\": [{\"file\": FILE, \"schema\": \"/x/y.schema.json\"}], \"catalogs\": [\"/x/catalog.json\"]}")]
     [InlineData("{\"schemas\": [{\"file\": FILE, \"schema\": \"https://example.test/s.json\"}]}")]
+    [InlineData("{\"remoteHosts\": {}}")]
+    [InlineData("{\"remoteHosts\": {\"www.schemastore.org\": \"allow\", \"example.test\": \"deny\"}}")]
+    [InlineData("{\"catalogs\": [\"https://www.schemastore.org/api/json/catalog.json\"]}")]
     [InlineData("// comments are allowed\n{ /* and so are these */ \"catalogs\": [\"c.json\"] }")]
     public void A_valid_settings_file_is_accepted(string sample)
     {
@@ -81,6 +84,11 @@ public sealed class SettingsSchemaTests : IDisposable
     [InlineData("{\"catalogs\": \"c.json\"}")]
     [InlineData("{\"catalogs\": [1]}")]
     [InlineData("{\"catalogs\": [\"\"]}")]
+    [InlineData("{\"remoteHosts\": {\"example.test\": \"maybe\"}}")]
+    [InlineData("{\"remoteHosts\": {\"example.test\": true}}")]
+    [InlineData("{\"remoteHosts\": {\"\": \"allow\"}}")]
+    [InlineData("{\"remoteHosts\": [\"example.test\"]}")]
+    [InlineData("{\"remoteHosts\": \"allow\"}")]
     [InlineData("{\"unknown\": true}")]
     public void An_invalid_settings_file_is_rejected(string sample)
     {
@@ -127,6 +135,13 @@ public sealed class SettingsSchemaTests : IDisposable
     [InlineData("{\"catalogs\": \"c.json\"}", false)]
     [InlineData("{\"catalogs\": [1]}", false)]
     [InlineData("{\"catalogs\": [\"\"]}", false)]
+    [InlineData("{\"remoteHosts\": {}}", true)]
+    [InlineData("{\"remoteHosts\": {\"example.test\": \"allow\", \"Other.test\": \"deny\"}}", true)]
+    [InlineData("{\"remoteHosts\": {\"example.test\": \"maybe\"}}", false)]
+    [InlineData("{\"remoteHosts\": {\"example.test\": true}}", false)]
+    [InlineData("{\"remoteHosts\": {\"\": \"allow\"}}", false)]
+    [InlineData("{\"remoteHosts\": [\"example.test\"]}", false)]
+    [InlineData("{\"remoteHosts\": \"allow\"}", false)]
     public void The_schema_and_the_reader_agree_on_the_rules_they_share(string sample, bool valid)
     {
         string text = Expand(sample);

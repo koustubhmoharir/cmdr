@@ -9,6 +9,16 @@ namespace Cfgedit.Core.Schema;
 /// <param name="Schema">The schema's path or URI, or null for "None".</param>
 public sealed record SchemaPick(string DocumentPath, string? Schema);
 
+/// <summary>Whether cfgedit may fetch schemas from a host: <c>"allow"</c> or <c>"deny"</c> in the settings file.</summary>
+public enum RemoteHostDecision
+{
+    /// <summary>Schemas from the host are fetched when a schema needs them.</summary>
+    Allow,
+
+    /// <summary>Schemas from the host are never fetched.</summary>
+    Deny,
+}
+
 /// <summary>
 /// cfgedit's settings: <c>&lt;LocalApplicationData&gt;/cfgedit/settings.json</c>, beside <c>recent.json</c>. Reading never fails. A missing file
 /// gives the defaults. An unreadable or invalid one gives the defaults and a <see cref="Problem"/> that the user is told about once. The file is
@@ -28,6 +38,7 @@ public sealed class CfgeditSettings
     public const int MaxRecentSchemas = 10;
 
     private const string RecentMember = "recentSchemas";
+    private const string RemoteHostsMember = "remoteHosts";
     private const string NewFileText = "{\n  \"$schema\": \"" + SchemaId + "\"\n}\n";
 
     private static readonly IConfigFormat Jsonc = Formats.FromName("jsonc")
@@ -36,12 +47,27 @@ public sealed class CfgeditSettings
     // The root object of a JSON document: the document node holds the root value as its item 0 (NodePath.Empty is the document node itself).
     private static readonly NodePath RootPath = NodePath.Empty.Append(new ItemStep(0));
 
+    private static readonly IReadOnlyDictionary<string, RemoteHostDecision> NoRemoteHosts =
+        new Dictionary<string, RemoteHostDecision>(StringComparer.OrdinalIgnoreCase);
+
     private CfgeditSettings(string? filePath, IReadOnlyList<SchemaPick> picks, IReadOnlyList<string> catalogs, IReadOnlyList<string> recentSchemas, string? problem)
+        : this(filePath, picks, catalogs, recentSchemas, NoRemoteHosts, problem)
+    {
+    }
+
+    private CfgeditSettings(
+        string? filePath,
+        IReadOnlyList<SchemaPick> picks,
+        IReadOnlyList<string> catalogs,
+        IReadOnlyList<string> recentSchemas,
+        IReadOnlyDictionary<string, RemoteHostDecision> remoteHosts,
+        string? problem)
     {
         FilePath = filePath;
         Picks = picks;
         Catalogs = catalogs;
         RecentSchemas = recentSchemas;
+        RemoteHosts = remoteHosts;
         Problem = problem;
     }
 
@@ -56,6 +82,12 @@ public sealed class CfgeditSettings
 
     /// <summary>The schemas recently picked, most recent first, each as the reference text that was picked. At most <see cref="MaxRecentSchemas"/>.</summary>
     public IReadOnlyList<string> RecentSchemas { get; }
+
+    /// <summary>
+    /// The decision for each remote host, from the <c>remoteHosts</c> object: the host name (compared without case) to <c>"allow"</c> or <c>"deny"</c>.
+    /// A host with no entry is not decided: cfgedit asks before it fetches from that host.
+    /// </summary>
+    public IReadOnlyDictionary<string, RemoteHostDecision> RemoteHosts { get; }
 
     /// <summary>
     /// Why the file was not used (it is unreadable, is not JSON or does not have the settings' shape), as a message that starts with the file's
@@ -183,6 +215,26 @@ public sealed class CfgeditSettings
     }
 
     /// <summary>
+    /// Sets the decision for a remote host in the settings file: <c>"allow"</c> or <c>"deny"</c>, or null to remove the host's entry. The host is matched by
+    /// its name without case, and an existing entry keeps its spelling. <c>remoteHosts</c> is created when the file has none. The file's text is kept
+    /// (see <see cref="SetPick(string, string?)"/>).
+    /// </summary>
+    /// <param name="host">The host name, as in the schema's address (such as <c>www.schemastore.org</c>).</param>
+    /// <param name="decision">The decision, or null to remove the entry.</param>
+    /// <returns>Null when the settings are as wanted, or the message of why they could not be written.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="host"/> is null.</exception>
+    public string? SetRemoteHost(string host, RemoteHostDecision? decision)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        if (host.Length == 0)
+        {
+            return "the host is empty";
+        }
+
+        return Update((existing, document) => PlanSetRemoteHost(document, host, decision), beforeReadBack: null);
+    }
+
+    /// <summary>
     /// Records a schema as the most recently used: it moves to the front of <c>recentSchemas</c> (or is added there), and the list is cut to
     /// <see cref="MaxRecentSchemas"/>. Two schemas are the same when their texts are equal.
     /// </summary>
@@ -228,7 +280,7 @@ public sealed class CfgeditSettings
             }
         }
 
-        return new CfgeditSettings(FilePath, picks, Catalogs, RecentSchemas, Problem);
+        return new CfgeditSettings(FilePath, picks, Catalogs, RecentSchemas, RemoteHosts, Problem);
     }
 
     /// <summary>A copy of these settings with the pick of a file removed in memory. Nothing is written.</summary>
@@ -236,7 +288,7 @@ public sealed class CfgeditSettings
     public CfgeditSettings WithoutPick(string documentPath)
     {
         ArgumentNullException.ThrowIfNull(documentPath);
-        return new CfgeditSettings(FilePath, Picks.Where(item => !SameFile(item.DocumentPath, documentPath)).ToList(), Catalogs, RecentSchemas, Problem);
+        return new CfgeditSettings(FilePath, Picks.Where(item => !SameFile(item.DocumentPath, documentPath)).ToList(), Catalogs, RecentSchemas, RemoteHosts, Problem);
     }
 
     /// <summary>A copy of these settings with a schema recorded as the most recent, in memory. Nothing is written.</summary>
@@ -244,7 +296,7 @@ public sealed class CfgeditSettings
     public CfgeditSettings WithRecentSchema(string schema)
     {
         ArgumentNullException.ThrowIfNull(schema);
-        return new CfgeditSettings(FilePath, Picks, Catalogs, FrontOf(RecentSchemas, schema), Problem);
+        return new CfgeditSettings(FilePath, Picks, Catalogs, FrontOf(RecentSchemas, schema), RemoteHosts, Problem);
     }
 
     // The list with the schema first, the other entries equal to it removed, and the rest in order, cut to the maximum. The file's
@@ -343,7 +395,42 @@ public sealed class CfgeditSettings
             }
         }
 
-        return new CfgeditSettings(path, picks, catalogs, recent, null);
+        var remoteHosts = new Dictionary<string, RemoteHostDecision>(StringComparer.OrdinalIgnoreCase);
+        if (Member(root, RemoteHostsMember) is { } hosts)
+        {
+            if (hosts.Value.Kind != InstanceKind.Object)
+            {
+                throw At(document, hosts.KeyStart, "remoteHosts must be an object");
+            }
+
+            foreach (InstanceMember host in hosts.Value.Members)
+            {
+                if (host.Key.Length == 0)
+                {
+                    throw At(document, host.KeyStart, "remoteHosts has a host with an empty name");
+                }
+
+                remoteHosts[host.Key] = DecisionOf(document, host);
+            }
+        }
+
+        return new CfgeditSettings(path, picks, catalogs, recent, remoteHosts, null);
+    }
+
+    // The decision of a remoteHosts member: "allow" or "deny". Anything else is a problem at the value.
+    private static RemoteHostDecision DecisionOf(ConfigDocument document, InstanceMember host)
+    {
+        if (host.Value.Kind == InstanceKind.String && host.Value.String == "allow")
+        {
+            return RemoteHostDecision.Allow;
+        }
+
+        if (host.Value.Kind == InstanceKind.String && host.Value.String == "deny")
+        {
+            return RemoteHostDecision.Deny;
+        }
+
+        throw At(document, host.Value.Start, $"remoteHosts.{host.Key} must be \"allow\" or \"deny\"");
     }
 
     private static SchemaPick ReadPick(ConfigDocument document, Instance item, int index)
@@ -506,6 +593,57 @@ public sealed class CfgeditSettings
 
         return Combine(ops);
     }
+
+    // The edit for a host's decision: the entry's value is changed (a later duplicate is removed), or the entry is added at the end of remoteHosts
+    // (the object is created when there is none). A removal deletes every entry of the host. Null when nothing needs to change.
+    private static EditOp? PlanSetRemoteHost(ConfigDocument document, string host, RemoteHostDecision? decision)
+    {
+        Instance root = RootOf(document);
+        InstanceMember? hosts = Member(root, RemoteHostsMember);
+        var ops = new List<EditOp>();
+        if (hosts is null)
+        {
+            if (decision is null)
+            {
+                return null;
+            }
+
+            NodePath objectPath = RootPath.Append(new MemberStep(RemoteHostsMember, 0));
+            ops.Add(new InsertNode(RootPath, ChildCount(document, RootPath), new NewJsonValue(RemoteHostsMember, JsonValueKind.Object, null)));
+            ops.Add(new InsertNode(objectPath, 0, new NewJsonValue(host, JsonValueKind.String, TextOf(decision.Value))));
+            return Combine(ops);
+        }
+
+        List<InstanceMember> matches = hosts.Value.Members
+            .Where(member => string.Equals(member.Key, host, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        if (decision is null)
+        {
+            foreach (InstanceMember match in Enumerable.Reverse(matches))
+            {
+                ops.Add(new DeleteNode(NodeOf(match)));
+            }
+
+            return Combine(ops);
+        }
+
+        if (matches.Count == 0)
+        {
+            NodePath members = NodeOf(hosts);
+            ops.Add(new InsertNode(members, ChildCount(document, members), new NewJsonValue(host, JsonValueKind.String, TextOf(decision.Value))));
+            return Combine(ops);
+        }
+
+        ops.Add(new ChangeJsonType(NodeOf(matches[0]), JsonValueKind.String, TextOf(decision.Value)));
+        for (int index = matches.Count - 1; index >= 1; index--)
+        {
+            ops.Add(new DeleteNode(NodeOf(matches[index])));
+        }
+
+        return Combine(ops);
+    }
+
+    private static string TextOf(RemoteHostDecision decision) => decision == RemoteHostDecision.Allow ? "allow" : "deny";
 
     // Adds an empty entry at the end of schemas (creating the array when there is none), and returns the entry's path.
     private static NodePath AppendEntry(ConfigDocument document, InstanceMember? list, List<EditOp> ops)

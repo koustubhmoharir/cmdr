@@ -1453,7 +1453,7 @@ public sealed record SchemaDiagnostic(NodePath? Node, PartKind? Part, SchemaSeve
   the last path segment of the URI without `.schema.json` / `.json`; `Problem` is a reference that could not be turned
   into a URI or a catalog that failed to load (the choice falls through to the next rule, and the problem is kept).
 - **`DocumentSchema`**: `static DocumentSchema Load(SchemaChoice choice, SchemaResolver resolver)` never throws.
-  `State`: None, Ready, Failed (`Message`), Unavailable (a remote URI: "remote schemas are not fetched yet" until S6).
+  `State`: None, Ready, Failed (`Message`), Unavailable (a remote URI not in the cache: "not in the cache"; see S6).
   `Validate(ConfigDocument) → SchemaValidation` (`Diagnostics`, the schema's `Warnings`, `Failure`): `InstanceView` →
   `JsonSchemaEvaluator` → `SchemaDiagnostics`; a `CfgeditException` from lazy compilation or a `SchemaLimitException`
   is caught and becomes `Failure` (a compile error makes the state Failed; a limit fails only that document's check), never an exception to the caller. A format without an
@@ -1727,7 +1727,8 @@ never fetches.
 ### Core
 
 - **Cache** (`SchemaCache`): `<LocalApplicationData>/cfgedit/schema-cache/`, one entry per document URI: `<sha256 of the
-  URI, hex>.body` (the bytes as served) and `<…>.meta` (JSON: `uri`, `fetched` (UTC), `etag`, `lastModified`). Writes go
+  URI, hex>.body` (the bytes as served) and `<…>.meta` (JSON: `uri`, `fetched` (UTC), `etag`, `lastModified`, `sha256` of
+  the body, so a truncated body is a miss). Writes go
   through `AtomicFile` (body first, then meta; an entry is valid only with both and a matching `uri`). Reading never throws
   (a broken entry is a miss). An entry older than 7 days is *stale*: still served, and revalidated in the background when
   the host is allowed.

@@ -49,7 +49,8 @@ internal static class Program
         Action<OpenedFile, RecentFiles?, SchemaOptions> runDocument,
         Func<RecentFiles?> loadRecent,
         Action<string, IConfigFormat?, Func<RecentFiles?>>? runNew = null,
-        Func<CfgeditSettings>? loadSettings = null)
+        Func<CfgeditSettings>? loadSettings = null,
+        Func<SchemaCache?>? loadCache = null)
     {
         if (args is ["--version"])
         {
@@ -81,7 +82,7 @@ internal static class Program
 
         if (check)
         {
-            return Check(path!, format, schema!, loadSettings ?? (() => CfgeditSettings.LoadDefault()), stderr);
+            return Check(path!, format, schema!, loadSettings ?? (() => CfgeditSettings.LoadDefault()), loadCache ?? SchemaSession.DefaultCache, stderr);
         }
 
         // A path that does not exist starts the new-file flow, which asks inside the application whether to create it.
@@ -122,7 +123,7 @@ internal static class Program
     /// order; a failed schema prints <c>path: error: schema uri: message</c>; an unavailable one and the settings or reference problems print
     /// <c>path: warning: …</c>. Returns 1 for an error diagnostic or a failed schema, else 0. Success prints nothing.
     /// </summary>
-    private static int Check(string path, IConfigFormat? format, SchemaOptions schema, Func<CfgeditSettings> loadSettings, TextWriter stderr)
+    private static int Check(string path, IConfigFormat? format, SchemaOptions schema, Func<CfgeditSettings> loadSettings, Func<SchemaCache?> loadCache, TextWriter stderr)
     {
         ConfigDocument? document;
         try
@@ -147,7 +148,8 @@ internal static class Program
             return 0;
         }
 
-        var session = new SchemaSession(schema, loadSettings());
+        // Cache only: --check never fetches. A remote schema that is not in the cache is reported as not checked.
+        var session = new SchemaSession(schema, loadSettings(), SchemaSession.DefaultSources(loadCache()));
         SchemaValidation validation = session.Update(path, document);
         int code = 0;
         foreach (string problem in session.Problems)
@@ -168,7 +170,7 @@ internal static class Program
         }
         else if (session.State == DocumentSchemaState.Unavailable)
         {
-            stderr.WriteLine($"{path}: warning: schema {session.SchemaUri?.AbsoluteUri} not checked: {session.SchemaMessage}");
+            stderr.WriteLine($"{path}: warning: schema {session.SchemaUri?.AbsoluteUri} not checked: {session.SchemaMessage} (open the file in cfgedit to fetch it)");
         }
 
         foreach (SchemaWarning warning in validation.Warnings)

@@ -38,7 +38,9 @@ public sealed class SchemaSessionTests : IDisposable
     private static SchemaSession Session(CfgeditSettings? settings = null, string? commandLine = null, bool noSchema = false, params ISchemaSource[] sources)
     {
         var options = new SchemaOptions(commandLine, noSchema);
-        return new SchemaSession(options, settings ?? CfgeditSettings.Defaults(), sources.Length == 0 ? null : sources);
+        // No cache is given: a test never reads the user's schema cache. The embedded and the local sources are what the session used before.
+        IReadOnlyList<ISchemaSource> given = sources.Length == 0 ? [new EmbeddedSchemaSource(), new FileSchemaSource()] : sources;
+        return new SchemaSession(options, settings ?? CfgeditSettings.Defaults(), given);
     }
 
     private static ConfigDocument Doc(string schemaUri, string body = "\"a\": 1, \"b\": 2, \"x\": 1, \"x\": 2")
@@ -99,7 +101,7 @@ public sealed class SchemaSessionTests : IDisposable
         Assert.Equal("schema: unavailable", unavailable.Title);
         Assert.Equal(DocumentSchemaState.Unavailable, unavailable.State);
         Assert.Equal(new Uri(OtherUri), unavailable.SchemaUri);
-        Assert.Equal("remote schemas are not fetched yet", unavailable.SchemaMessage);
+        Assert.Equal("not in the cache", unavailable.SchemaMessage);
     }
 
     [Fact]

@@ -132,7 +132,7 @@ public sealed class XsdSchemaSetTests : IDisposable
         DocumentSchema schema = Load(remote, XsdFolder.Resolver());
 
         Assert.Equal(DocumentSchemaState.Unavailable, schema.State);
-        Assert.Equal("remote schemas are not fetched yet", schema.Message);
+        Assert.Equal("not in the cache", schema.Message);
     }
 
     [Fact]

@@ -57,6 +57,20 @@
         "type": "string",
         "minLength": 1
       }
+    },
+    "remoteHosts": {
+      "title": "Remote hosts",
+      "description": "Whether cfgedit may fetch schemas from a host, by the host name in the schema's address (for example www.schemastore.org). Each value is \"allow\" (fetch without asking) or \"deny\" (never fetch). A host with no entry is asked about when a schema needs it.",
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "title": "Decision",
+        "description": "\"allow\" to fetch from the host, or \"deny\" to never fetch from it.",
+        "type": "string",
+        "enum": ["allow", "deny"]
+      }
     }
   }
 }
