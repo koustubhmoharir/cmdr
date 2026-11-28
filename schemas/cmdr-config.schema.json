@@ -1,0 +1,350 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json",
+  "title": "cmdr configuration",
+  "description": "The configuration file of cmdr, a process runner. Relative paths resolve against the folder of the file. Comments and trailing commas are allowed.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": [ "string", "null" ],
+      "description": "The URL of this schema. cfgedit and VS Code use it for validation, completion and help. cmdr writes it into new configuration files and keeps it when it saves."
+    },
+    "base": {
+      "type": [ "string", "null" ],
+      "pattern": "[^\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+      "description": "Path of a base configuration file to import, relative to this file's folder. It must not be blank. Its groups are shown before this file's groups and are read-only in the UI. A base file may import another in turn."
+    },
+    "env": {
+      "$ref": "#/definitions/env",
+      "description": "Environment variables for every group of this file, applied before the groups. A null value removes a variable. ${cwd} is this file's folder."
+    },
+    "envScript": {
+      "$ref": "#/definitions/envScript",
+      "description": "A script whose output adds environment variables for every group of this file. Its output is one JSON object of string values."
+    },
+    "baseEnv": {
+      "type": [ "array", "null" ],
+      "items": { "$ref": "#/definitions/envName" },
+      "description": "Names of variables to take from the top-level environment of the base file, as they have it there. Needs base."
+    },
+    "secret": {
+      "type": [ "array", "null" ],
+      "items": { "$ref": "#/definitions/envName" },
+      "description": "Names of environment variables whose values are never shown or copied, for everything in this file."
+    },
+    "bufferLines": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 10000,
+      "description": "Output lines kept in memory per command. At least 1."
+    },
+    "logsDir": {
+      "type": [ "string", "null" ],
+      "description": "Directory for log files. A relative path resolves against this file's folder. Defaults to logs."
+    },
+    "groups": {
+      "type": [ "array", "null" ],
+      "items": { "$ref": "#/definitions/group" },
+      "description": "The top-level groups, in display order."
+    }
+  },
+  "if": {
+    "required": [ "baseEnv" ],
+    "properties": { "baseEnv": { "type": "array" } }
+  },
+  "then": {
+    "required": [ "base" ],
+    "properties": { "base": { "type": "string" } }
+  },
+  "definitions": {
+    "nonBlank": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "[^\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]"
+    },
+    "program": {
+      "type": "string",
+      "pattern": "[^\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+      "allOf": [ { "pattern": "^[^\\u0000]*$" } ]
+    },
+    "text": {
+      "type": "string",
+      "pattern": "^[^\\u0000]*$"
+    },
+    "envName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^=\\u0000]+$"
+    },
+    "env": {
+      "type": [ "object", "null" ],
+      "description": "Environment variables. A value sets the variable; a null value removes it. A value may use ${env:NAME}, ${cwd}, ${configDir}, ${pathsep} and $${ for a literal ${.",
+      "propertyNames": { "pattern": "^[^\\u0000]*$" },
+      "additionalProperties": { "type": [ "string", "null" ], "pattern": "^[^\\u0000]*$" }
+    },
+    "envScript": {
+      "type": [ "object", "null" ],
+      "description": "A program that prints a JSON object of variables (string values, or null to remove one). The variables apply to everything inside the file or group that defines it.",
+      "required": [ "program" ],
+      "additionalProperties": false,
+      "properties": {
+        "program": {
+          "$ref": "#/definitions/program",
+          "description": "The executable to run. Required; it must not be blank. It is found the way a command's program is."
+        },
+        "args": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/text" },
+          "default": [],
+          "description": "Arguments, one array element each, with the same placeholders as a command's arguments. ${cwd} is the script's working directory."
+        },
+        "cwd": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "Working directory, relative to the group's folder (at top level, this file's folder). May use placeholders, but not ${cwd} or inputs."
+        },
+        "timeoutSeconds": {
+          "type": [ "integer", "null" ],
+          "minimum": 1,
+          "default": 30,
+          "description": "Seconds the script may run. When it runs longer, it is killed and the start fails. Must be greater than 0."
+        },
+        "rerun": {
+          "type": "string",
+          "enum": [ "once", "eachStart" ],
+          "enumDescriptions": [
+            "The result is kept for the session and reused while its inputs do not change.",
+            "The script runs again at every start (Enter or F5)."
+          ],
+          "default": "once",
+          "description": "When the script runs again."
+        }
+      }
+    },
+    "log": {
+      "type": [ "object", "null" ],
+      "description": "Log file settings of a command.",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the output is also written to a log file."
+        },
+        "path": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "The log file, relative to logsDir. Defaults to a path inside logsDir made from the group and command names. No two commands may resolve to the same file."
+        }
+      }
+    },
+    "stop": {
+      "type": [ "object", "null" ],
+      "description": "How a command is stopped gracefully.",
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": [ "ctrlC", "input" ],
+          "enumDescriptions": [
+            "Send Ctrl+C (SIGINT on Linux).",
+            "Write stop.input to the command's standard input."
+          ],
+          "default": "ctrlC",
+          "description": "The stop method."
+        },
+        "input": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "Text written to the command's standard input when the method is input, for example \"q\\n\". Must not be empty when the method is input."
+        }
+      },
+      "if": {
+        "required": [ "method" ],
+        "properties": { "method": { "const": "input" } }
+      },
+      "then": {
+        "required": [ "input" ],
+        "properties": { "input": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "ready": {
+      "type": [ "object", "null" ],
+      "description": "Regular expressions that tell whether a long-running command is starting, busy or ready. Each is matched against each completed output line, without colors.",
+      "required": [ "pattern" ],
+      "additionalProperties": false,
+      "properties": {
+        "pattern": {
+          "$ref": "#/definitions/nonBlank",
+          "description": "Regular expression that makes the command ready. Required, and it must not be blank. A line that matches it makes the command ready."
+        },
+        "busy": {
+          "type": [ "string", "null" ],
+          "pattern": "[^\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
+          "description": "Optional regular expression that makes the command starting again, for example on a rebuild. When given, it must not be blank."
+        }
+      }
+    },
+    "command": {
+      "type": "object",
+      "description": "A command: a managed process with a program.",
+      "required": [ "name" ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/nonBlank",
+          "description": "The display name. Required; it must not be blank. Must be unique among its siblings (case-insensitive)."
+        },
+        "description": {
+          "type": [ "string", "null" ],
+          "description": "Shown in the info pane. Several lines are allowed."
+        },
+        "program": {
+          "$ref": "#/definitions/program",
+          "description": "The executable to run. Required; it must not be blank. On Windows, .cmd and .bat shims such as pnpm work."
+        },
+        "args": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/text" },
+          "default": [],
+          "description": "Arguments, one array element each, with no shell quoting. May use input placeholders, ${env:NAME}, ${cwd}, ${configDir}, ${pathsep} and $${ for a literal ${."
+        },
+        "cwd": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "Working directory, relative to the group's folder. May use placeholders, but not ${cwd} or inputs."
+        },
+        "env": {
+          "$ref": "#/definitions/env",
+          "description": "Environment variables for this command. A null value removes an inherited variable."
+        },
+        "secret": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/envName" },
+          "description": "Names of environment variables whose values are never shown or copied."
+        },
+        "stop": {
+          "$ref": "#/definitions/stop",
+          "description": "How the command is stopped gracefully. Defaults to ctrlC."
+        },
+        "log": {
+          "$ref": "#/definitions/log",
+          "description": "Whether the output is also written to a log file, and where."
+        },
+        "ready": {
+          "$ref": "#/definitions/ready",
+          "description": "Patterns that tell when the command is starting, busy or ready. Without it the command is never shown as starting or ready."
+        },
+        "leftovers": {
+          "type": "string",
+          "enum": [ "track", "detach" ],
+          "enumDescriptions": [
+            "cmdr keeps tracking processes left running after the main process exits, blocks a restart and offers a force kill.",
+            "cmdr stops tracking them once the main process exits on its own or after a graceful stop, and lets them run."
+          ],
+          "default": "track",
+          "description": "What happens to processes still running after the command's main process exits."
+        },
+        "stdin": {
+          "type": "string",
+          "enum": [ "pipe", "console" ],
+          "enumDescriptions": [
+            "cmdr holds a pipe to the standard input.",
+            "The command reads its own console (Windows only). The input stop method cannot be used with it."
+          ],
+          "default": "pipe",
+          "description": "Where the standard input comes from. console is honoured on Windows only."
+        }
+      },
+      "if": {
+        "required": [ "stdin" ],
+        "properties": { "stdin": { "const": "console" } }
+      },
+      "then": {
+        "not": {
+          "required": [ "stop" ],
+          "properties": {
+            "stop": {
+              "type": "object",
+              "required": [ "method" ],
+              "properties": { "method": { "const": "input" } }
+            }
+          }
+        }
+      }
+    },
+    "group": {
+      "type": "object",
+      "description": "A named, ordered collection of commands and nested groups.",
+      "required": [ "name" ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/definitions/nonBlank",
+          "description": "The display name. Required; it must not be blank. Must be unique among its siblings (case-insensitive)."
+        },
+        "description": {
+          "type": [ "string", "null" ],
+          "description": "Shown in the info pane. Several lines are allowed."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [ "parallel", "sequential" ],
+          "enumDescriptions": [
+            "Enter starts all items at once.",
+            "Items run one after another in file order; a failure cancels the rest."
+          ],
+          "default": "parallel",
+          "description": "How the items are started."
+        },
+        "cwd": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "Working directory for everything inside. Relative to the parent group's working directory. May use placeholders, but not ${cwd} or inputs."
+        },
+        "env": {
+          "$ref": "#/definitions/env",
+          "description": "Environment variables for everything inside."
+        },
+        "envScript": {
+          "$ref": "#/definitions/envScript",
+          "description": "A script whose output adds environment variables for everything inside."
+        },
+        "secret": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/envName" },
+          "description": "Names of environment variables whose values are never shown or copied, for everything inside."
+        },
+        "expanded": {
+          "type": [ "boolean", "null" ],
+          "default": true,
+          "description": "Whether the group starts expanded when the configuration is loaded. Collapsing it in the UI does not change this setting."
+        },
+        "items": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/item" },
+          "description": "Commands and nested groups, in display order. A command has program; a group has items. Groups nest at most 16 levels deep."
+        }
+      }
+    },
+    "item": {
+      "description": "An entry of a group's items: a command (it has program) or a nested group (it has items, and no program).",
+      "oneOf": [
+        {
+          "title": "Command",
+          "description": "A command: a managed process with a program.",
+          "allOf": [ { "$ref": "#/definitions/command" } ],
+          "required": [ "program" ]
+        },
+        {
+          "title": "Group",
+          "description": "A nested group of commands and groups.",
+          "allOf": [ { "$ref": "#/definitions/group" } ],
+          "required": [ "items" ],
+          "not": { "required": [ "program" ] }
+        }
+      ]
+    }
+  }
+}

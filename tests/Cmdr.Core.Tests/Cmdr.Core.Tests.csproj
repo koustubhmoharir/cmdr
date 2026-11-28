@@ -20,6 +20,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Cmdr.Core\Cmdr.Core.csproj" />
+    <!-- Test only: the schema drift and agreement tests use cfgedit's JSON Schema engine (see CmdrConfigSchemaTests). -->
+    <ProjectReference Include="..\..\src\Cfgedit.Core\Cfgedit.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\schemas\cmdr-config.schema.json" Link="cmdr-config.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

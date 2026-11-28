@@ -23,6 +23,7 @@ public sealed class ConfigSource
         BufferLines = file.Config.BufferLines;
         LogsDirSetting = file.Config.LogsDir;
         BaseSetting = file.Config.Base;
+        SchemaSetting = file.Config.Schema;
         Env = file.Config.Env is null ? null : new Dictionary<string, string?>(file.Config.Env);
         _envScript = file.Config.EnvScript?.Clone();
         _base = baseSource;
@@ -137,6 +138,9 @@ public sealed class ConfigSource
 
     /// <summary>The file's <c>base</c> value as written (null when it imports no file).</summary>
     public string? BaseSetting { get; }
+
+    /// <summary>The file's <c>$schema</c> value as read (null when it has none). Kept as it is when the file is saved.</summary>
+    public string? SchemaSetting { get; }
 
     /// <summary>Resolved directory for the log files of this file's commands.</summary>
     public string LogsDir { get; }

@@ -13,8 +13,8 @@ public static class ConfigStore
     };
 
     /// <summary>
-    /// Loads the configuration. A missing file yields an empty configuration with defaults.
-    /// Does not validate; call <see cref="CmdrConfig.Validate"/> separately.
+    /// Loads the configuration. A missing file yields an empty configuration with defaults, and with <see cref="CmdrConfig.Schema"/> set to
+    /// <see cref="CmdrConfig.SchemaUri"/>, the reference a new file gets. Does not validate; call <see cref="CmdrConfig.Validate"/> separately.
     /// </summary>
     /// <exception cref="ConfigException">The file is malformed, has a legacy <c>commands</c> list, or contains a JSON null document.</exception>
     public static CmdrConfig Load(string path)
@@ -36,13 +36,16 @@ public static class ConfigStore
         }
         catch (FileNotFoundException)
         {
-            return new CmdrConfig();
+            return NewConfig();
         }
         catch (DirectoryNotFoundException)
         {
-            return new CmdrConfig();
+            return NewConfig();
         }
     }
+
+    // The configuration of a file that does not exist yet: empty, with the schema reference that a new file gets.
+    private static CmdrConfig NewConfig() => new() { Schema = CmdrConfig.SchemaUri };
 
     /// <summary>
     /// Loads the file at <paramref name="path"/> and then, following each <see cref="CmdrConfig.Base"/> import in turn, the base files.

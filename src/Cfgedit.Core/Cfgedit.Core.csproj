@@ -38,9 +38,10 @@
     <EmbeddedResource Include="Schema\Embedded\xml.xsd" LogicalName="Cfgedit.Core.Schema.Embedded.xml.xsd" />
   </ItemGroup>
 
-  <!-- cfgedit's settings schema, the repository's schemas/ file, embedded under its $id (see EmbeddedSchemaSource). -->
+  <!-- cfgedit's settings schema and cmdr's configuration schema, the repository's schemas/ files, embedded under their $id (see EmbeddedSchemaSource). -->
   <ItemGroup>
     <EmbeddedResource Include="..\..\schemas\cfgedit-settings.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.cfgedit-settings.schema.json" />
+    <EmbeddedResource Include="..\..\schemas\cmdr-config.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.cmdr-config.schema.json" />
   </ItemGroup>
 
   <ItemGroup>

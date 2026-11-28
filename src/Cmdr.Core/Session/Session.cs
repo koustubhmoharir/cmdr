@@ -474,12 +474,13 @@ public sealed partial class Session : IDisposable
 
     /// <summary>
     /// Builds the opened file's configuration from the current state: its groups only (base groups are not included), with its
-    /// <c>base</c>, <c>bufferLines</c> and <c>logsDir</c>. The result shares no objects with the session.
+    /// <c>$schema</c> (as read), <c>base</c>, <c>bufferLines</c> and <c>logsDir</c>. The result shares no objects with the session.
     /// </summary>
     public CmdrConfig BuildConfig()
     {
         var config = new CmdrConfig
         {
+            Schema = MainSource.SchemaSetting,
             Base = _base,
             BufferLines = MainSource.BufferLines,
             LogsDir = LogsDirSetting,

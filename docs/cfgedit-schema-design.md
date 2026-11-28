@@ -240,7 +240,7 @@ never prompts and never fetches: a remote schema comes from the cache or is repo
   so `"$schema": "<that URL>"` works offline in cfgedit and online in VS Code.
 - cmdr's config model gets a `$schema` property, kept on save and written into new configs. logvu's loader rejects
   unknown members, so its document gets the property too.
-- cmdr's items: a `oneOf` of two titled branches — Command (`required: [program]`) and Group (`not: { required:
+- cmdr's items: a `oneOf` of two titled branches — Command (`required: [program]`) and Group (`required: [items]`, `not: { required:
   [program] }`, as the loader decides by `program`) — so errors talk about the right kind (best branch) and the add dialog
   lists Command / Group as variants. Enums (`mode`, `stop.method`, `leftovers`, `stdin`, …) list the C# names.
 - **Drift tests**: every property of the source-generated `JsonTypeInfo` of each config type is in the schema with a

@@ -14,6 +14,21 @@ public class CmdrConfig
     public const int MaxGroupDepth = 16;
 
     /// <summary>
+    /// The URL of cmdr's configuration schema (<c>schemas/cmdr-config.schema.json</c>, embedded by cfgedit under this URL). A
+    /// configuration cmdr creates gets it as its <see cref="Schema"/>.
+    /// </summary>
+    public const string SchemaUri = "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json";
+
+    /// <summary>
+    /// The <c>$schema</c> member: the schema the file refers to, for editors. Kept as it was read, and written first. Null means the
+    /// file has none, and then none is written.
+    /// </summary>
+    [JsonPropertyName("$schema")]
+    [JsonPropertyOrder(-1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Schema { get; set; }
+
+    /// <summary>
     /// Path of a base file this file imports. The base's groups and settings are loaded as well but not merged with this file's.
     /// A relative path resolves against the directory of this file. Null means no base (see <see cref="ConfigStore.LoadChain"/>).
     /// </summary>

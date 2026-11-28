@@ -325,6 +325,13 @@ When the folder doesn't allow replacing the file (for example it is read-only, b
 overwritten in place. When cmdr runs as root, files and folders it creates (logs, a new config) are owned by the
 user who ran sudo, or by the folder's owner without sudo.
 
+### Editing with cfgedit
+
+A config can carry `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json"`
+(the schema for this file, in `schemas/`). cfgedit and VS Code then validate the file as you edit it, complete setting names and
+values, and show each setting's help. cmdr writes this member into the configs it creates and keeps a config's own value when it saves.
+The schema does not check what cmdr checks when it loads a file, such as unique names, the nesting limit, log paths and base files.
+
 ## Running commands
 
 ### Status
