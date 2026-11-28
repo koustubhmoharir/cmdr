@@ -241,8 +241,9 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 - [x] Core: cache, cached source and missing-remote tracking, fetcher (https only, redirects, caps, revalidation), remoteHosts
       setting, https catalogs, Reload, `--check` cache-only. (795470d)
-- [ ] TUI: per-host prompt, background fetches posted to the UI thread with the document version, reload, stale
-      revalidation.
+- [x] TUI: per-host prompt, background fetches posted to the UI thread with the document version, reload, stale
+      revalidation. Checked with a real fetch from json.schemastore.org. (26c6b38)
+- [ ] Revalidate the referenced documents and catalogs of a schema too (only the root is revalidated).
 
 ### S7. cmdr and logvu
 
