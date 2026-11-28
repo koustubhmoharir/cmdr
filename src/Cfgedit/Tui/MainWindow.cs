@@ -622,7 +622,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return (null, 0);
         }
 
-        List<Problem> onPart = part is null ? [] : onNode.Where(problem => problem.Kind == part.Kind).ToList();
+        List<Problem> onPart = part is null ? [] : onNode.Where(problem => ProblemMarks.Concerns(problem, part)).ToList();
         IReadOnlyList<Problem> chosen = onPart.Count > 0 ? onPart : onNode;
         Problem first = chosen[0];
         return ($"{ProblemMarks.MarkOf(first.Severity)} {first.Message}", chosen.Count - 1);
@@ -766,23 +766,37 @@ internal sealed class MainWindow : Window, ISearchHost
         bool error = false;
         EditResult? edit = null;
         bool written = false;
-        if (offerReference && schema is not null && _controller.File.Format is JsonFormat or YamlFormat or TomlFormat)
+        if (offerReference && schema is not null && _controller.File.Format is JsonFormat or YamlFormat or TomlFormat or XmlFormat)
         {
             string? text = ReferenceTextOf(schema);
-            EditOp? op = text is null ? null : SchemaReference.Write(_controller.Document, text);
+            string? targetNamespace = text is not null && _controller.File.Format is XmlFormat ? PickedTargetNamespaceOf(schema) : null;
+            EditOp? op = null;
+            if (text is not null)
+            {
+                try
+                {
+                    op = SchemaReference.Write(_controller.Document, text, targetNamespace);
+                }
+                catch (CfgeditException ex)
+                {
+                    notes.Add("the reference is not written: " + ex.Message);
+                    error = true;
+                }
+            }
+
             if (text is null)
             {
                 notes.Add("the schema reference is not a usable path or URI, so it is not written");
                 error = true;
             }
-            else if (op is null && _controller.File.Format is JsonFormat)
+            else if (op is null && _controller.File.Format is JsonFormat && !error)
             {
                 notes.Add("the document's root is not an object, so the reference is not written");
                 error = true;
             }
 
             // A YAML scalar root takes no modeline: Write gives null and the question is not offered.
-            else if (op is not null && Confirm.Choose(Ui, ReferenceTitle, $"Write {ReferenceLine(text)} into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
+            else if (op is not null && Confirm.Choose(Ui, ReferenceTitle, $"Write {ReferenceLine(text, targetNamespace)} into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
             {
                 edit = _controller.Apply(op, out string? applyError);
                 written = edit is not null;
@@ -845,12 +859,28 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     // The line the reference is written as in the document: the top-level member of JSON, the modeline of YAML, the #:schema line of TOML.
-    private string ReferenceLine(string text) => _controller.File.Format switch
+    private string ReferenceLine(string text, string? targetNamespace) => _controller.File.Format switch
     {
         YamlFormat => $"# yaml-language-server: $schema={text}",
         TomlFormat => $"#:schema {text}",
+        XmlFormat when string.IsNullOrEmpty(targetNamespace) => $"xsi:noNamespaceSchemaLocation=\"{text}\"",
+        XmlFormat => $"xsi:schemaLocation=\"{targetNamespace} {text}\"",
         _ => $"\"$schema\": \"{text}\"",
     };
+
+    // The target namespace of a picked XSD: null for none, and when the schema is not an XSD for this document or does not load (the picker
+    // already shows that failure on the title). The session loads it for this call only.
+    private string? PickedTargetNamespaceOf(string schema)
+    {
+        try
+        {
+            return _schema.PickedSchemaTargetNamespace(SchemaReferences.ToUri(schema, _opened.Path), _controller.Document.Format);
+        }
+        catch (CfgeditException)
+        {
+            return null;
+        }
+    }
 
     // The text a document names the schema by, or null when the reference is not a usable path or URI.
     private string? ReferenceTextOf(string schema)
@@ -865,12 +895,13 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
-    // The file dialog of Choose file…: the shared Open file dialog (the one Ctrl+O uses), filtered to .json, started in the document's folder.
+    // The file dialog of Choose file…: the shared Open file dialog (the one Ctrl+O uses), filtered to the schema kind (.xsd for XML, else .json), started in the document's folder.
     // Returns the full path chosen, or null when the dialog was cancelled.
     private string? ChooseSchemaFile()
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(_opened.Path)) ?? Path.GetFullPath(".");
-        string? file = OpenFileDialog.Ask(Ui, [new AllowedType("JSON schemas", ".json")], folder);
+        AllowedType schemaType = _controller.File.Format is XmlFormat ? new AllowedType("XSD schemas", ".xsd") : new AllowedType("JSON schemas", ".json");
+        string? file = OpenFileDialog.Ask(Ui, [schemaType], folder);
         return file is null ? null : Path.GetFullPath(file);
     }
 
@@ -1060,12 +1091,15 @@ internal sealed class MainWindow : Window, ISearchHost
         DocNode? node = _tree.CursorNode;
         DocPart? part = _tree.CursorDocPart;
         (string? problem, int more) = ProblemFor(node, part);
-        string? sentence = problem is null && node is not null ? FirstSentenceOf(node.Path) : null;
+        string? sentence = problem is null && node is not null ? FirstSentenceOf(node.Path, part) : null;
         _detail.Show(_tree.Document, node, part, problem, more, sentence);
     }
 
-    /// <summary>The first sentence of the schema's description of a place, for the detail line; null when the schema says nothing.</summary>
-    private string? FirstSentenceOf(NodePath path) => HelpOf(path) is { } help ? HelpContent.FirstSentence(help.Description) : null;
+    /// <summary>
+    /// The first sentence of the schema's description of a place's part (an XML attribute's own, for its name or value), for the detail line; null
+    /// when the schema says nothing.
+    /// </summary>
+    private string? FirstSentenceOf(NodePath path, DocPart? part) => HelpOfPart(path, part) is { } help ? HelpContent.FirstSentence(help.Description) : null;
 
     // ----- Editing -----
 
@@ -1464,7 +1498,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (IsAttributePart(part))
         {
-            AskAttribute(node, part.AttributeIndex + (after ? 1 : 0));
+            AddAttributeAt(node, part.AttributeIndex + (after ? 1 : 0));
             return;
         }
 
@@ -1565,6 +1599,11 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private bool AddWithSchema(DocNode parent, int index, string title)
     {
+        if (_controller.Document.Format is XmlFormat)
+        {
+            return AddElementWithSchema(parent, index, title);
+        }
+
         if (GuideAt(parent.Path) is not { } at)
         {
             return false;
@@ -1585,6 +1624,77 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// An XML element's add with an XSD: the elements the schema allows at the position (required marked <c>*</c>), then <c>Other element…</c>,
+    /// <c>Text…</c> (for an element parent) and <c>Comment…</c>. An element is inserted with its skeleton as one undo step; a wildcard, and the
+    /// other rows, open the Add dialog with that kind selected. Returns false when there is no XSD guide, so the add goes on as it always did.
+    /// </summary>
+    private bool AddElementWithSchema(DocNode parent, int index, string title)
+    {
+        if (parent.Kind is not (NodeKind.XmlElement or NodeKind.Document) || XmlGuideNow() is not { } guide)
+        {
+            return false;
+        }
+
+        bool element = parent.Kind == NodeKind.XmlElement;
+        IReadOnlyList<XmlElementSuggestion> suggestions = guide.Elements(parent.Path, index);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Elements(suggestions, element, Ui.Screen.Width);
+        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
+        if (picked is not int chosen)
+        {
+            return true;
+        }
+
+        if (chosen < suggestions.Count)
+        {
+            XmlElementSuggestion suggestion = suggestions[chosen];
+            XmlSkeleton? skeleton = suggestion.Wildcard ? null : guide.Skeleton(parent.Path, suggestion);
+            if (skeleton is null)
+            {
+                AskAdd(parent, index, title, AddKind.XmlElement);
+            }
+            else
+            {
+                InsertXmlSkeleton(parent, index, skeleton);
+            }
+
+            return true;
+        }
+
+        AddKind kind = SuggestionRows.ElementExtras(element)[chosen - suggestions.Count] switch
+        {
+            SuggestionRows.TextRow => AddKind.XmlText,
+            SuggestionRows.CommentRow => AddKind.XmlComment,
+            _ => AddKind.XmlElement,
+        };
+        AskAdd(parent, index, title, kind);
+        return true;
+    }
+
+    /// <summary>Inserts an XML skeleton at an index of a parent as one undo step, and puts the cursor on the new element's first value.</summary>
+    private void InsertXmlSkeleton(DocNode parent, int index, XmlSkeleton skeleton)
+    {
+        SkeletonEdit built;
+        try
+        {
+            built = XmlSkeletonInsert.Build(_controller.Document, parent.Path, index, skeleton);
+        }
+        catch (ArgumentException ex)
+        {
+            ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        if (_controller.Apply(built.Edit, out string? error) is null)
+        {
+            ShowMessage(error ?? "the node cannot be added", error: true);
+            return;
+        }
+
+        Refresh(built.Node);
+        FocusNew(built.Node, fromSkeleton: true);
     }
 
     // An item is restricted when the schema lists variants or allows fewer kinds than JSON has.
@@ -1874,7 +1984,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        AskAttribute(node, AttributeCount(node));
+        AddAttributeAt(node, AttributeCount(node));
     }
 
     /// <summary>
@@ -1917,8 +2027,11 @@ internal sealed class MainWindow : Window, ISearchHost
         OpenFirstValue(shaped.Node);
     }
 
-    /// <summary>Shows the add dialog for a parent and inserts what it asks for. The new node's first value opens in the editor.</summary>
-    private void AskAdd(DocNode parent, int index, string title)
+    /// <summary>
+    /// Shows the add dialog for a parent and inserts what it asks for. The new node's first value opens in the editor. <paramref name="kind"/> is the
+    /// kind the dialog starts on, when the place offers it (the XML element list's Other element…, Text… and Comment… rows use it).
+    /// </summary>
+    private void AskAdd(DocNode parent, int index, string title, AddKind? kind = null)
     {
         IReadOnlyList<AddKind> kinds = AddKinds.For(_controller.Document, parent);
         if (kinds.Count == 0)
@@ -1939,7 +2052,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
             added = result.Focus;
             return null;
-        });
+        }, initial: kind is { } start && kinds.Contains(start) ? start : null);
         if (done && added is not null)
         {
             Refresh(added);
@@ -1964,6 +2077,78 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
+        OpenAttributeValue(element, index);
+    }
+
+    // The namespace of the xsi attributes (xsi:type, xsi:nil, xsi:schemaLocation, xsi:noNamespaceSchemaLocation).
+    private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+
+    /// <summary>
+    /// Adds an attribute at an index of an element. With an XSD that declares the element, the list of the attributes it may still get (required
+    /// first), then <c>Other attribute…</c> for the name prompt; an attribute the list gives is inserted with its value (its default or fixed value,
+    /// else its first enumeration value, else empty) and its value's editor opens. Without such a schema, the name prompt, as always.
+    /// </summary>
+    private void AddAttributeAt(DocNode element, int index)
+    {
+        if (XmlGuideNow() is not { } guide)
+        {
+            AskAttribute(element, index);
+            return;
+        }
+
+        // The guide's list holds the instance attributes of the xsi namespace (xsi:schemaLocation and the like) that .NET's validator expects on any
+        // element. They are the document's own schema reference, which the picker writes, so the list leaves them out; Other attribute… still takes them.
+        XmlAttributeSuggestions guided = guide.Attributes(element.Path);
+        XmlAttributeSuggestions suggestions = new(guided.Suggestions.Where(item => item.NamespaceUri != XsiNamespace).ToList(), guided.OtherNames);
+        if (suggestions.Suggestions.Count == 0 && !suggestions.OtherNames)
+        {
+            // An element the XSD does not declare has no help at all: the prompt, as for any element. A declared one has every attribute already.
+            if (HelpContent.IsEmpty(guide.Help(element.Path, PartKind.ElementName, -1)))
+            {
+                AskAttribute(element, index);
+            }
+            else
+            {
+                ShowMessage("the schema allows no more attributes here", error: false);
+            }
+
+            return;
+        }
+
+        IReadOnlyList<ListRow> rows = SuggestionRows.Attributes(suggestions, Ui.Screen.Width);
+        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, element, null), rows);
+        if (picked is not int chosen)
+        {
+            return;
+        }
+
+        if (chosen == suggestions.Suggestions.Count)
+        {
+            AskAttribute(element, index);
+            return;
+        }
+
+        XmlAttributeSuggestion suggestion = suggestions.Suggestions[chosen];
+        if (suggestion.NeedsNamespace)
+        {
+            // A namespaced attribute needs a prefix, and the guide does not choose one: the name prompt takes it.
+            ShowMessage($"{suggestion.LocalName} is in a namespace with no prefix in scope: declare the prefix, or use {SuggestionRows.OtherAttribute}", error: false);
+            return;
+        }
+
+        string value = suggestion.Help.Default ?? suggestion.Help.Allowed.FirstOrDefault()?.Json ?? string.Empty;
+        if (_controller.Apply(new InsertAttribute(element.Path, index, suggestion.Name, value), out string? error) is null)
+        {
+            ShowMessage(error ?? "the attribute cannot be added", error: true);
+            return;
+        }
+
+        OpenAttributeValue(element, index);
+    }
+
+    /// <summary>Moves the cursor to the value of the attribute at an index of an element, and opens its editor (the choice list for an enumeration).</summary>
+    private void OpenAttributeValue(DocNode element, int index)
+    {
         Refresh(element.Path);
         DocNode? current = _controller.Document.Resolve(element.Path);
         FirstValue.Target? value = current is null ? null : FirstValue.AttributeValue(current, index);
@@ -3520,6 +3705,11 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private IReadOnlyList<ValueChoice> ScalarChoicesOf(DocNode node, DocPart part)
     {
+        if (XmlValueHelp(node, part) is { } xmlHelp)
+        {
+            return ValueRows.XmlScalars(xmlHelp);
+        }
+
         if (part.Kind != PartKind.Value || SchemaKindOf(node, part) is not { } kind || kind is JsonValueKind.Object or JsonValueKind.Array)
         {
             return [];
@@ -3531,6 +3721,11 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The suggestions of a part's value (the allowed values, the examples and the default), from the schema. Empty when there are none.</summary>
     private IReadOnlyList<ValueChoice> SuggestionsOf(DocNode node, DocPart part)
     {
+        if (XmlValueHelp(node, part) is { } xmlHelp)
+        {
+            return ValueRows.XmlSuggestions(xmlHelp);
+        }
+
         if (part.Kind != PartKind.Value || SchemaKindOf(node, part) is null)
         {
             return [];
@@ -3538,6 +3733,54 @@ internal sealed class MainWindow : Window, ISearchHost
 
         return HelpOf(node.Path) is { } help ? ValueRows.Suggestions(help) : [];
     }
+
+    /// <summary>
+    /// The XSD help of an XML value part: an attribute's value, or the text of an element. Null for any other part or document, and when the
+    /// schema is not an XSD that is Ready (no guide).
+    /// </summary>
+    private SchemaHelp? XmlValueHelp(DocNode node, DocPart part)
+    {
+        if (node.Kind != NodeKind.XmlElement || part.Kind is not (PartKind.AttributeValue or PartKind.Text))
+        {
+            return null;
+        }
+
+        return XmlGuideNow() is { } xml ? xml.Help(node.Path, part.Kind, part.AttributeIndex) : null;
+    }
+
+    /// <summary>
+    /// The XSD guide of the XML document as it is now, after the check (so the schema is the one chosen for it). Null in text mode, for a document
+    /// that is not XML, and unless the schema is Ready and an XSD.
+    /// </summary>
+    private XmlSchemaGuide? XmlGuideNow()
+    {
+        if (_controller.Mode == EditMode.Text || _controller.Document.Format is not XmlFormat)
+        {
+            return null;
+        }
+
+        CheckCurrent();
+        return _schema.XmlGuide(_controller.Document);
+    }
+
+    /// <summary>
+    /// The help of a place and a part: an XML part's from the XSD guide (an element's name, its end name and its text, or an attribute's name and
+    /// value); any other part's is the place's help (<see cref="HelpOf"/>).
+    /// </summary>
+    private SchemaHelp? HelpOfPart(NodePath path, DocPart? part)
+    {
+        if (part is not null && _controller.Document.Format is XmlFormat)
+        {
+            XmlSchemaGuide? xml = XmlGuideNow();
+            return xml?.Help(path, part.Kind, part.AttributeIndex);
+        }
+
+        return HelpOf(path);
+    }
+
+    /// <summary>The kind a value choice list compares the current value with: a string for an XML value, else the JSON-like kind of the value.</summary>
+    private JsonValueKind? ChoiceKindOf(DocNode node, DocPart part) =>
+        XmlValueHelp(node, part) is not null ? JsonValueKind.String : SchemaKindOf(node, part);
 
     /// <summary>
     /// The schema's kind of a node's value: the JSON kind, or a YAML or TOML scalar's kind as the schema sees it (see <see cref="FormatKinds"/>). The
@@ -3598,7 +3841,7 @@ internal sealed class MainWindow : Window, ISearchHost
         int width = Ui.Screen.Width;
         var rows = choices.Select(choice => ValueRows.Row(choice, width)).ToList();
         rows.Add(new ListRow(ValueRows.EditAsText, Dim: false));
-        int current = ValueRows.IndexOf(choices, SchemaKindOf(node, part), part.Value);
+        int current = ValueRows.IndexOf(choices, ChoiceKindOf(node, part), part.Value);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current));
         if (picked is not int chosen)
         {
@@ -3620,6 +3863,22 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void CommitTreeChoice(DocNode node, DocPart part, ValueChoice choice)
     {
+        if (_controller.Document.Format is XmlFormat)
+        {
+            // An XML value is text: the choice's text is the value as written, whatever the schema's kind is.
+            string? xmlError = SetValue(node.Path, part, choice.FieldText, out NodePath? xmlFocus);
+            if (xmlError is not null)
+            {
+                ShowMessage(xmlError, error: true);
+            }
+            else if (xmlFocus is not null)
+            {
+                Refresh(xmlFocus);
+            }
+
+            return;
+        }
+
         if (_controller.Document.Format is YamlFormat or TomlFormat)
         {
             if (IsTomlNull(choice))
@@ -3659,6 +3918,17 @@ internal sealed class MainWindow : Window, ISearchHost
     private void CommitTableChoice(int row, int column, ValueChoice choice)
     {
         TableModel table = _table!;
+        if (_controller.Document.Format is XmlFormat)
+        {
+            // As the tree's choice: an XML value is the text as written.
+            if (SetTableCell(row, column, choice.FieldText) is { } xmlError)
+            {
+                ShowMessage(xmlError, error: true);
+            }
+
+            return;
+        }
+
         if (_controller.Document.Format is YamlFormat or TomlFormat)
         {
             TableCell cell = table.Cell(row, column);
@@ -3840,6 +4110,20 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private bool LiveCheckApplies(DocNode node, DocPart part)
     {
+        // An XML attribute's value and a text are checked as they are typed, when the schema is an XSD.
+        if (_controller.Document.Format is XmlFormat)
+        {
+            bool xmlText = part.Kind == PartKind.Text && node.Kind is (NodeKind.XmlElement or NodeKind.XmlText or NodeKind.XmlCData);
+            bool xmlValue = part.Kind == PartKind.AttributeValue && node.Kind == NodeKind.XmlElement;
+            if (!xmlText && !xmlValue)
+            {
+                return false;
+            }
+
+            CheckCurrent();
+            return _schema.State == DocumentSchemaState.Ready;
+        }
+
         // A text or a number is checked as it is typed: a YAML or TOML date-time is not (its text is not a string value to be typed).
         bool typed = node.Kind switch
         {
@@ -3886,7 +4170,11 @@ internal sealed class MainWindow : Window, ISearchHost
 
         // The preview keeps the session's cache, choice and state, so the document's own check is not run again afterwards.
         SchemaValidation validation = _schema.Preview(_opened.Path, typed);
-        string? warning = ProblemMarks.Build(typed, validation).On(node.Path).FirstOrDefault()?.Message;
+        IReadOnlyList<Problem> onNode = ProblemMarks.Build(typed, validation).On(node.Path);
+
+        // An XML node has a part of each kind per attribute, so the warning is the one on the edited part (the attribute's own).
+        Problem? problem = document.Format is XmlFormat ? onNode.FirstOrDefault(found => ProblemMarks.Concerns(found, part)) : onNode.FirstOrDefault();
+        string? warning = problem?.Message;
         if (warning is not null)
         {
             _detail.ShowMessage("! " + warning, error: false);
@@ -3908,7 +4196,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         NodePath? path = InTable ? CursorCellPath() : _tree.CursorNode?.Path;
-        SchemaHelp? help = path is null ? null : HelpOf(path);
+        SchemaHelp? help = path is null ? null : HelpOfPart(path, FocusedPart());
         if (path is null || help is null || HelpContent.IsEmpty(help))
         {
             ShowMessage(NothingToSay, error: false);
@@ -3922,11 +4210,27 @@ internal sealed class MainWindow : Window, ISearchHost
         ListRowsDialog.Ask(Ui, title, rows);
     }
 
-    /// <summary>True while F1 has something to show: a Ready schema with a guide (a JSON document).</summary>
+    /// <summary>True while F1 has something to show: a Ready schema with a guide (a JSON document, or an XML document with an XSD).</summary>
     private bool HelpAvailable()
     {
         CheckCurrent();
-        return _schema.State == DocumentSchemaState.Ready && _controller.Mode != EditMode.Text && InstanceView.Roots(_controller.Document).Count > 0;
+        return _schema.State == DocumentSchemaState.Ready && _controller.Mode != EditMode.Text
+            && (_controller.Document.Format is XmlFormat || InstanceView.Roots(_controller.Document).Count > 0);
+    }
+
+    /// <summary>
+    /// The part the cursor is on: the tree's cursor part, or in the table the focused cell's part (null on the row's index column, where the
+    /// focus is the row).
+    /// </summary>
+    private DocPart? FocusedPart()
+    {
+        if (!InTable)
+        {
+            return _tree.CursorDocPart;
+        }
+
+        int column = _tableView.CursorColumn;
+        return _table is null || column < 0 ? null : _table.Cell(_tableView.CursorRow, column).Part;
     }
 
     /// <summary>The tree's hints: the problems' F8 and the help's F1, each at the end of the left part when it applies.</summary>

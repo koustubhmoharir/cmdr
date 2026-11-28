@@ -51,19 +51,40 @@ internal static class ValueRows
     /// already listed (by JSON text) is listed once, and the default is marked on the row it is.
     /// </summary>
     /// <param name="help">The help of the place.</param>
-    public static IReadOnlyList<ValueChoice> Suggestions(SchemaHelp help)
+    public static IReadOnlyList<ValueChoice> Suggestions(SchemaHelp help) => SuggestionsWith(help, Parse);
+
+    /// <summary>
+    /// The choices of an XML place's value choice list: the allowed values (XSD enumerations), each a string as written in the XML, with its
+    /// documentation. The text is the value (an XSD value is not JSON), so there are no kinds to restrict.
+    /// </summary>
+    /// <param name="help">The help of the attribute or of the text-only element.</param>
+    public static IReadOnlyList<ValueChoice> XmlScalars(SchemaHelp help)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        return help.Allowed.Select(allowed => XmlChoice(allowed.Json, allowed.Description, isDefault: false)).ToList();
+    }
+
+    /// <summary>
+    /// The suggestions of an XML place's inline field (Ctrl+Space): the same order and rules as <see cref="Suggestions"/>, with the values as
+    /// XML text. The examples are the XSD's, which XSD does not have; the list holds the allowed values and the default.
+    /// </summary>
+    /// <param name="help">The help of the attribute or of the text-only element.</param>
+    public static IReadOnlyList<ValueChoice> XmlSuggestions(SchemaHelp help) => SuggestionsWith(help, XmlParse);
+
+    // The rows of a help: the allowed values, the examples, then the default. Parse reads one value's text into its choice.
+    private static IReadOnlyList<ValueChoice> SuggestionsWith(SchemaHelp help, Func<string, string?, ValueChoice?> parse)
     {
         ArgumentNullException.ThrowIfNull(help);
         var rows = new List<ValueChoice>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (AllowedValue allowed in help.Allowed)
         {
-            Add(rows, seen, allowed.Json, allowed.Description);
+            Add(rows, seen, allowed.Json, allowed.Description, parse);
         }
 
         foreach (string example in help.Examples)
         {
-            Add(rows, seen, example, null);
+            Add(rows, seen, example, null, parse);
         }
 
         if (help.Default is { } defaultJson)
@@ -75,7 +96,7 @@ internal static class ValueRows
             }
             else
             {
-                Add(rows, seen, defaultJson, null, isDefault: true);
+                Add(rows, seen, defaultJson, null, parse, isDefault: true);
             }
         }
 
@@ -130,16 +151,23 @@ internal static class ValueRows
         return Parse(json, null) is { } choice ? choice.Display : json;
     }
 
-    // Adds a value unless its JSON text is listed already. A text that is not JSON is skipped.
-    private static void Add(List<ValueChoice> rows, HashSet<string> seen, string json, string? description, bool isDefault = false)
+    // Adds a value unless its JSON text is listed already. A text that is not JSON is skipped (an XML value is never skipped: it is text).
+    private static void Add(
+        List<ValueChoice> rows, HashSet<string> seen, string json, string? description, Func<string, string?, ValueChoice?> parse, bool isDefault = false)
     {
-        if (!seen.Add(json) || Parse(json, description) is not { } choice)
+        if (!seen.Add(json) || parse(json, description) is not { } choice)
         {
             return;
         }
 
         rows.Add(isDefault ? choice with { IsDefault = true } : choice);
     }
+
+    // An XML value as a choice: a string whose text is the value as written, its empty text shown as "" as an empty JSON string is.
+    private static ValueChoice XmlChoice(string text, string? description, bool isDefault) =>
+        new(JsonValueKind.String, text, text, text.Length == 0 ? "\"\"" : text, Clean(description), isDefault);
+
+    private static ValueChoice? XmlParse(string text, string? description) => XmlChoice(text, description, isDefault: false);
 
     private static ValueChoice? Parse(string json, string? description)
     {

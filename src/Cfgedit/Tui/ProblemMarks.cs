@@ -86,11 +86,15 @@ internal sealed class ProblemMarks
             int index = -1;
             if (diagnostic.Part is { } kind)
             {
+                // An XML attribute has one name part and one value part each, so the attribute's index picks the right one; the other
+                // kinds have a single part per node (or, for a JSON key, the one part of that kind).
+                bool attribute = kind is PartKind.AttributeName or PartKind.AttributeValue;
                 for (int i = 0; i < node.Parts.Count && part is null; i++)
                 {
-                    if (node.Parts[i].Kind == kind)
+                    DocPart candidate = node.Parts[i];
+                    if (candidate.Kind == kind && (!attribute || candidate.AttributeIndex == diagnostic.AttributeIndex))
                     {
-                        part = node.Parts[i];
+                        part = candidate;
                         index = i;
                     }
                 }
@@ -128,4 +132,21 @@ internal sealed class ProblemMarks
     /// <summary>The problems on a node, in document order. Empty when it has none.</summary>
     /// <param name="node">The node.</param>
     public IReadOnlyList<Problem> On(NodePath node) => _byNode.TryGetValue(node, out List<Problem>? list) ? list : [];
+
+    /// <summary>
+    /// True when a problem is about the given part: the same kind, and for an XML attribute's name or value the same attribute (the part's
+    /// <see cref="DocPart.AttributeIndex"/>), so that a problem on one attribute is not shown on its neighbour.
+    /// </summary>
+    /// <param name="problem">The problem.</param>
+    /// <param name="part">The part.</param>
+    public static bool Concerns(Problem problem, DocPart part)
+    {
+        if (problem.Kind != part.Kind)
+        {
+            return false;
+        }
+
+        bool attribute = part.Kind is PartKind.AttributeName or PartKind.AttributeValue;
+        return !attribute || problem.Part?.AttributeIndex == part.AttributeIndex;
+    }
 }

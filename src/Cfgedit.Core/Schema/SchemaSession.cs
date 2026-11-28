@@ -59,6 +59,27 @@ public sealed class SchemaSession
     /// <summary>The URI of the current schema, or null when there is none.</summary>
     public Uri? SchemaUri => _choice?.Uri;
 
+    /// <summary>
+    /// The target namespace of the current XSD (see <see cref="DocumentSchema.TargetNamespace"/>): null for no namespace, for a JSON Schema, and for
+    /// no current schema. Call <see cref="Update"/> for the document first.
+    /// </summary>
+    public string? SchemaTargetNamespace => _current?.TargetNamespace;
+
+    /// <summary>
+    /// The target namespace of a schema the user picked, read without changing the session: the schema is loaded for this call only, so the
+    /// current schema, the cache and the state stay as they are. Null when the schema has no namespace, is not an XSD for the format, or does not load.
+    /// </summary>
+    /// <param name="schema">The picked schema's URI.</param>
+    /// <param name="format">The format of the document the schema is picked for.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public string? PickedSchemaTargetNamespace(Uri schema, IConfigFormat format)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(format);
+        var choice = new SchemaChoice(schema, SchemaOrigin.UserPick, null, null, [(null, schema)]);
+        return DocumentSchema.Load(choice, _resolver, format).TargetNamespace;
+    }
+
     /// <summary>The name of the current schema (see <see cref="SchemaChoice.Name"/>), or null when there is none.</summary>
     public string? SchemaName => _choice?.Name;
 

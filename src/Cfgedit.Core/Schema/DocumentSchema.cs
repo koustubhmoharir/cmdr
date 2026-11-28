@@ -89,6 +89,12 @@ public sealed class DocumentSchema
     public CfgeditException? Failure { get; private set; }
 
     /// <summary>
+    /// The target namespace of the XSD's first location (the schema the document names first), or null when it has none, when the schema is a JSON
+    /// Schema, or when the state is not Ready. The namespace a reference to the schema is written with (<c>xsi:schemaLocation</c>).
+    /// </summary>
+    public string? TargetNamespace => _xsd is { TargetNamespaces.Count: > 0 } xsd ? xsd.TargetNamespaces[0] : null;
+
+    /// <summary>
     /// Loads the schema of a choice. A choice with no URI is None. A remote URI (<c>http</c> or <c>https</c>) that no source has is Unavailable: it is
     /// not fetched, so it is decided here, before any load is tried. A file that does not exist, or a schema that does not load or compile, is Failed.
     /// </summary>

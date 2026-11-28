@@ -22,11 +22,12 @@ public sealed class XsdSchemaSet
 
     private readonly List<SchemaWarning> _warnings;
 
-    private XsdSchemaSet(XmlSchemaSet set, Uri root, List<SchemaWarning> warnings)
+    private XsdSchemaSet(XmlSchemaSet set, Uri root, List<SchemaWarning> warnings, List<string?> targetNamespaces)
     {
         Set = set;
         Root = root;
         _warnings = warnings;
+        TargetNamespaces = targetNamespaces.AsReadOnly();
     }
 
     /// <summary>The compiled set. Validation reads it; it is not changed after compilation.</summary>
@@ -34,6 +35,12 @@ public sealed class XsdSchemaSet
 
     /// <summary>The URI of the first location.</summary>
     public Uri Root { get; }
+
+    /// <summary>
+    /// The target namespace of each location's schema, in load order: null for a schema with no target namespace, its namespace otherwise. Only the
+    /// locations are listed, not the schemas they include or import.
+    /// </summary>
+    public IReadOnlyList<string?> TargetNamespaces { get; }
 
     /// <summary>The warnings of loading and compiling: a target namespace that is not the one the document asks for, and .NET's schema warnings.</summary>
     public IReadOnlyList<SchemaWarning> Warnings => _warnings;
@@ -89,6 +96,7 @@ public sealed class XsdSchemaSet
         var set = new XmlSchemaSet { XmlResolver = bridge };
         var errors = new List<CfgeditException>();
         var warnings = new List<SchemaWarning>();
+        var targetNamespaces = new List<string?>();
         Uri root = resolver.LoadText(schemas[0].Location).Uri;
         set.ValidationEventHandler += (_, args) => Collect(args, root, errors, warnings);
 
@@ -102,6 +110,7 @@ public sealed class XsdSchemaSet
 
             XmlSchema schema = Read(key, text, errors, warnings);
             string? target = string.IsNullOrEmpty(schema.TargetNamespace) ? string.Empty : schema.TargetNamespace;
+            targetNamespaces.Add(target.Length == 0 ? null : target);
             if (asked is not null && asked != target)
             {
                 warnings.Add(new SchemaWarning(
@@ -140,7 +149,7 @@ public sealed class XsdSchemaSet
             throw errors[0];
         }
 
-        return new XsdSchemaSet(set, root, warnings);
+        return new XsdSchemaSet(set, root, warnings, targetNamespaces);
     }
 
     // The schema document, read with DTD processing ignored and the entity cap. A document that does not parse is a CfgeditException at its position.
