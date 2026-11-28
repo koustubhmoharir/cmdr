@@ -2,6 +2,7 @@ using System.Reflection;
 using Shared.Tui;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
+using Terminal.Gui.Editor.Document.Folding;
 using Terminal.Gui.Editor.Highlighting;
 using Terminal.Gui.Input;
 
@@ -11,8 +12,8 @@ namespace Mdedit.Tui;
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
 /// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, the fold gutter, and the line numbers when
 /// <see cref="ShowLineNumbers"/> is set. Alt+Z toggles the wrap
-/// (<see cref="Wrap"/>), Alt+F folds or unfolds the unit under the caret, and Ctrl+Up and Ctrl+Down scroll one row keeping the caret
-/// (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
+/// (<see cref="Wrap"/>), Alt+F folds or unfolds the unit under the caret (<see cref="ToggleFoldAtCaret"/>), and Ctrl+Up and Ctrl+Down scroll one
+/// row keeping the caret (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
 /// undoes and redoes in either mode.
 /// </summary>
 /// <remarks>
@@ -27,8 +28,10 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>Folds.</b> The fold gutter (<see cref="GutterOptions.Folding"/>, two columns, as the view's) shows the folds and toggles them on a
-/// click; the folds themselves are <see cref="EditorFolds"/>'s. Alt+F runs the editor's own fold toggle, which Ctrl+M cannot carry since
-/// a terminal sends Ctrl+M as Enter.
+/// click; the folds themselves are <see cref="EditorFolds"/>'s. Alt+F toggles the unit under the caret, the same unit the view's Alt+F
+/// toggles: the folding headed on the caret's line, else the innermost folding around the caret. It is handled here rather than bound to
+/// the editor's own toggle, which folds the outermost folding around the caret (a document's title would fold the whole document). The
+/// editor then moves the caret to the head line of a fold it has folded over.
 /// </para>
 /// <para>
 /// <b>Highlighting.</b> The built-in definition is <see cref="HighlightingName"/> (the <c>MarkDown-Mode</c> grammar), found through the
@@ -46,7 +49,10 @@ internal sealed class SourceEditor : TextArea
     /// <summary>The key that toggles word wrap.</summary>
     internal static readonly Key WrapKey = Key.Z.WithAlt;
 
-    /// <summary>The key that folds or unfolds the unit under the caret.</summary>
+    /// <summary>
+    /// The key that folds or unfolds the unit under the caret: the folding headed on the caret's line, else the innermost folding that
+    /// contains the caret (the same unit as the view's <c>RenderedView.ToggleFoldKey</c>).
+    /// </summary>
     internal static readonly Key FoldKey = Key.F.WithAlt;
 
     /// <summary>The key that scrolls the content up by one row, which moves the top line to the row above and keeps the caret.</summary>
@@ -58,19 +64,13 @@ internal sealed class SourceEditor : TextArea
     /// <summary>The name of the editor's private method that gives the caret's visible line index, the coordinate of <c>Viewport.Y</c>.</summary>
     private const string CaretVisibleLineMethodName = "GetCaretVisibleLineIndex";
 
-    /// <summary>
-    /// The editor's command that toggles the fold under the caret (its <c>ToggleFoldUnderCaret</c>, which the editor binds to Ctrl+M). The
-    /// editor does not name it in the public API, so it is given by its value.
-    /// </summary>
-    private const Command ToggleFoldCommand = (Command)73;
-
     private int _version;
 
     /// <summary>The user's word wrap choice, which <see cref="ApplyWrap"/> applies to the editor's <see cref="WordWrap"/> while it is shown.</summary>
     private bool _wrap = true;
 
     /// <summary>
-    /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+F bound to the fold toggle,
+    /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+F handled as the fold toggle,
     /// and the Markdown highlighting.
     /// </summary>
     /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
@@ -79,7 +79,6 @@ internal sealed class SourceEditor : TextArea
         TabInserts = true;
         ApplyWrap();
         GutterOptions = GutterOptions.Folding;
-        KeyBindings.Add(FoldKey, ToggleFoldCommand);
         HighlightingDefinition = HighlightingManager.Instance.GetDefinition(HighlightingName)
             ?? HighlightingManager.Instance.GetDefinitionByExtension(HighlightingExtension)
             ?? throw new InvalidOperationException($"The highlighting definition '{HighlightingName}' is not available.");
@@ -191,8 +190,9 @@ internal sealed class SourceEditor : TextArea
     }
 
     /// <summary>
-    /// Scrolls the content by one row for Ctrl+Up and Ctrl+Down (see <see cref="ScrollRow"/>), toggles <see cref="Wrap"/> for Alt+Z, and
-    /// leaves every other key to the text area. Returns true when the key was handled.
+    /// Scrolls the content by one row for Ctrl+Up and Ctrl+Down (see <see cref="ScrollRow"/>), toggles <see cref="Wrap"/> for Alt+Z, toggles
+    /// the fold under the caret for Alt+F (see <see cref="ToggleFoldAtCaret"/>), and leaves every other key to the text area. Returns true
+    /// when the key was handled.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -204,6 +204,12 @@ internal sealed class SourceEditor : TextArea
             return true;
         }
 
+        if (key == FoldKey)
+        {
+            ToggleFoldAtCaret();
+            return true;
+        }
+
         if (key == ScrollUpKey || key == ScrollDownKey)
         {
             ScrollRow(key == ScrollDownKey ? 1 : -1);
@@ -211,6 +217,29 @@ internal sealed class SourceEditor : TextArea
         }
 
         return base.OnKeyDown(key);
+    }
+
+    /// <summary>
+    /// Folds or unfolds the unit under the caret, as the view's Alt+F does: the folding that starts on the caret's line (the editor's own
+    /// choice when several start there), else the innermost folding that contains the caret, which is the one that starts last (the
+    /// smallest one on a tie). Nothing happens without folds. The editor moves the caret to the head line of a fold it folds over.
+    /// </summary>
+    private void ToggleFoldAtCaret()
+    {
+        FoldingManager? folds = FoldingManager;
+        if (folds == null)
+        {
+            return;
+        }
+
+        int caret = CaretOffset;
+        int line = Buffer.GetLineByOffset(caret).LineNumber;
+        FoldingSection? target = folds.GetFoldingAtLine(line)
+            ?? folds.GetFoldingsContaining(caret).OrderByDescending(folding => folding.StartOffset).ThenBy(folding => folding.EndOffset).FirstOrDefault();
+        if (target != null)
+        {
+            target.IsFolded = !target.IsFolded;
+        }
     }
 
     /// <summary>

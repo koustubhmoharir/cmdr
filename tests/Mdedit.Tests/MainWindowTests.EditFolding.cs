@@ -296,6 +296,95 @@ public sealed partial class MainWindowTests
         Assert.Equal(Small, session.Window.Editor.Buffer.Text);
     }
 
+    // A title whose section holds every section: Alt+F on a caret in a section must fold that section, not the title's (the outermost).
+    private const string Nested = "# Title\n\nintro\n\n## A\n\na text\n\n## B\n\nb text\n";
+
+    [Fact]
+    public void Alt_F_in_edit_mode_with_the_caret_in_a_section_folds_that_section_and_not_the_outermost_title()
+    {
+        OpenedFile file = Opened("notes.md", Nested);
+
+        (List<bool> Folds, int Caret) state = default;
+        Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.Editor.CaretOffset = Index(Nested, "a text"),
+            (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
+            (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
+
+        Assert.Equal([false, true, false], state.Folds);
+        AssertCaretOnLine(Nested, "## A", state.Caret);
+    }
+
+    // The caret is on the line that starts with the given text: the editor's fold anchor is the end of the head line, so the caret is
+    // anywhere from its start to its end.
+    private static void AssertCaretOnLine(string text, string lineStart, int caret)
+    {
+        int start = Index(text, lineStart);
+        int end = text.IndexOf('\n', start);
+        Assert.InRange(caret, start, end < 0 ? text.Length : end);
+    }
+
+    [Fact]
+    public void Alt_F_in_edit_mode_with_the_caret_on_a_heading_line_folds_the_heading_it_is_on()
+    {
+        OpenedFile file = Opened("notes.md", Nested);
+
+        (List<bool> Folds, int Caret) state = default;
+        Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.Editor.CaretOffset = Index(Nested, "# Title") + 3,
+            (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
+            (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
+
+        Assert.Equal([true, false, false], state.Folds);
+        AssertCaretOnLine(Nested, "# Title", state.Caret);
+    }
+
+    [Fact]
+    public void Alt_F_in_edit_mode_inside_a_code_block_of_a_section_folds_the_code_block_and_not_the_section()
+    {
+        const string text = "# Title\n\nintro\n\n## A\n\na text\n\n## B\n\nb text\n\n```csharp\nint x = 1;\nint y = 2;\n```\n";
+        OpenedFile file = Opened("notes.md", text);
+
+        (List<bool> Folds, int Caret) state = default;
+        Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.Editor.CaretOffset = Index(text, "int y"),
+            (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
+            (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
+
+        Assert.Equal([false, false, false, true], state.Folds);
+        AssertCaretOnLine(text, "```csharp", state.Caret);
+    }
+
+    [Fact]
+    public void Alt_F_again_on_a_folded_section_head_in_edit_mode_unfolds_it()
+    {
+        OpenedFile file = Opened("notes.md", Nested);
+
+        var states = new List<bool>();
+        Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.Editor.CaretOffset = Index(Nested, "a text"),
+            (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
+            (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
+            (_, window) => states = window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList());
+
+        Assert.Equal([false, false, false], states);
+    }
+
     [Fact]
     public void Enter_in_edit_mode_inserts_a_line_break_and_does_not_toggle_a_fold()
     {
