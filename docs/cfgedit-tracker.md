@@ -234,7 +234,7 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 - [x] Core: `XsdSchemaSet` (resolver, includes, embedded xml.xsd), association (xsi locations, catalog namespace, picks by
       engine), validation placed on nodes and parts, write reference, `--check`. (bdfc836)
-- [ ] Core: `XmlSchemaGuide` (replay, elements, attributes, help, skeletons).
+- [x] Core: `XmlSchemaGuide` (replay, elements, attributes, help, skeletons). (d6e6bf4)
 - [ ] TUI: element and attribute lists, value choices, F1, write reference for XML.
 
 ### S6. Remote schemas
