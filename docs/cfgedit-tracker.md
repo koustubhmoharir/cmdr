@@ -225,8 +225,8 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S4. YAML and TOML
 
-- [ ] Core: YAML and TOML instance views (numbers, aliases with a cap, merge keys, documents, date-times), `Roots`,
-      multi-root validation and guides, reference conventions (find and write).
+- [x] Core: YAML and TOML instance views (numbers, aliases with a cap, merge keys, documents, date-times), `Roots`,
+      multi-root validation and guides, reference conventions (find and write). (c0886fc)
 - [ ] TUI: schema features for YAML and TOML (pointer per root, adding with YAML / TOML new-node kinds, write reference).
 
 ### S5. XSD
