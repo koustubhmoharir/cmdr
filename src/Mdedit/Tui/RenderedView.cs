@@ -25,7 +25,8 @@ namespace Mdedit.Tui;
 /// the anchor to the caret. Up and Down keep a goal column, which only the horizontal moves, Home, End and a click change.
 /// </para>
 /// <para>
-/// <b>Scrolling.</b> Keys keep the cursor on screen by the least scrolling. The wheel scrolls <see cref="WheelLines"/> lines.
+/// <b>Scrolling.</b> Keys keep the cursor on screen by the least scrolling. Ctrl+Up and Ctrl+Down scroll one row (see
+/// <see cref="ScrollRow"/>), and the wheel scrolls <see cref="WheelLines"/> lines.
 /// </para>
 /// <para>
 /// <b>Reflow.</b> On a width change the layout is rebuilt. The anchor is the cursor's offset when the cursor is on screen, and the
@@ -47,6 +48,12 @@ internal sealed partial class RenderedView : View
 {
     /// <summary>The display lines the wheel scrolls per event.</summary>
     internal const int WheelLines = 3;
+
+    /// <summary>The key that scrolls the content up by one row, which moves the top line to the row above and keeps the cursor.</summary>
+    internal static readonly Key ScrollUpKey = Key.CursorUp.WithCtrl;
+
+    /// <summary>The key that scrolls the content down by one row, which moves the top line to the row below and keeps the cursor.</summary>
+    internal static readonly Key ScrollDownKey = Key.CursorDown.WithCtrl;
 
     private RenderDocument _document;
     private readonly LayoutCache _cache = new();
@@ -193,8 +200,8 @@ internal sealed partial class RenderedView : View
 
     /// <summary>
     /// Handles a key on the cursor: the movements of <see cref="HandleKey"/> are the arrows, Home and End (with Ctrl for the document's
-    /// ends) and PgUp and PgDn, and the folding keys. Other keys are not handled, so the window sees them; a key that is not a text edit
-    /// raises <see cref="CommandPressed"/> first.
+    /// ends) and PgUp and PgDn, Ctrl+Up and Ctrl+Down scroll one row without moving the cursor, and the folding keys. Other keys are not
+    /// handled, so the window sees them; a key that is not a text edit raises <see cref="CommandPressed"/> first.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -283,6 +290,12 @@ internal sealed partial class RenderedView : View
     /// <param name="key">The key.</param>
     internal bool HandleKey(Key key)
     {
+        // A scroll moves no cursor, so it keeps the pending insertion, unlike the moves below.
+        if (key == ScrollUpKey || key == ScrollDownKey)
+        {
+            return ScrollRow(key == ScrollDownKey ? 1 : -1);
+        }
+
         if (!ApplyKey(key))
         {
             return false;
@@ -1480,6 +1493,45 @@ internal sealed partial class RenderedView : View
             UpdateCursor();
             PositionChanged?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Scrolls the top line by one display row, and leaves the cursor, the selection and the pending insertion where they are. Nothing changes
+    /// when the top is already at an end, or when the cursor's row would leave the viewport after the scroll. Returns true, so the key is
+    /// consumed, unless the view has no layout yet. A view with neither a cursor nor a virtual line has nothing to keep on screen, so the key
+    /// does nothing there.
+    /// </summary>
+    /// <param name="delta">The rows to scroll: 1 moves the top line down (the content up), -1 moves it up.</param>
+    private bool ScrollRow(int delta)
+    {
+        if (!SyncLayout())
+        {
+            return false;
+        }
+
+        if (!HasCursor && !HasVirtualLine)
+        {
+            return true;
+        }
+
+        int target = _top + delta;
+        if (target < 0 || target > MaxTop())
+        {
+            return true;
+        }
+
+        // Every row moves with the top line, so the cursor's row after the scroll is its row before it, less the delta.
+        int row = CursorRow - delta;
+        if (row < 0 || row >= ViewportHeight)
+        {
+            return true;
+        }
+
+        _top = target;
+        SetNeedsDraw();
+        UpdateCursor();
+        PositionChanged?.Invoke();
+        return true;
     }
 
     /// <summary>After a move: keeps the cursor on screen, places the terminal cursor, and raises the event when the cursor or the top moved.</summary>

@@ -1,3 +1,4 @@
+using System.Reflection;
 using Shared.Tui;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
@@ -9,7 +10,8 @@ namespace Mdedit.Tui;
 /// <summary>
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
 /// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, and the fold gutter. Alt+Z toggles the wrap
-/// (<see cref="Wrap"/>), and Alt+F folds or unfolds the unit under the caret. Its undo history is the buffer's, so <see cref="Undo"/>
+/// (<see cref="Wrap"/>), Alt+F folds or unfolds the unit under the caret, and Ctrl+Up and Ctrl+Down scroll one row keeping the caret
+/// (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
 /// undoes and redoes in either mode.
 /// </summary>
 /// <remarks>
@@ -45,6 +47,15 @@ internal sealed class SourceEditor : TextArea
 
     /// <summary>The key that folds or unfolds the unit under the caret.</summary>
     internal static readonly Key FoldKey = Key.F.WithAlt;
+
+    /// <summary>The key that scrolls the content up by one row, which moves the top line to the row above and keeps the caret.</summary>
+    internal static readonly Key ScrollUpKey = Key.CursorUp.WithCtrl;
+
+    /// <summary>The key that scrolls the content down by one row, which moves the top line to the row below and keeps the caret.</summary>
+    internal static readonly Key ScrollDownKey = Key.CursorDown.WithCtrl;
+
+    /// <summary>The name of the editor's private method that gives the caret's visible line index, the coordinate of <c>Viewport.Y</c>.</summary>
+    private const string CaretVisibleLineMethodName = "GetCaretVisibleLineIndex";
 
     /// <summary>
     /// The editor's command that toggles the fold under the caret (its <c>ToggleFoldUnderCaret</c>, which the editor binds to Ctrl+M). The
@@ -168,7 +179,8 @@ internal sealed class SourceEditor : TextArea
     }
 
     /// <summary>
-    /// Handles Alt+Z, which toggles <see cref="Wrap"/>; every other key is the text area's. Returns true when the key was handled.
+    /// Scrolls the content by one row for Ctrl+Up and Ctrl+Down (see <see cref="ScrollRow"/>), toggles <see cref="Wrap"/> for Alt+Z, and
+    /// leaves every other key to the text area. Returns true when the key was handled.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -180,7 +192,58 @@ internal sealed class SourceEditor : TextArea
             return true;
         }
 
+        if (key == ScrollUpKey || key == ScrollDownKey)
+        {
+            ScrollRow(key == ScrollDownKey ? 1 : -1);
+            return true;
+        }
+
         return base.OnKeyDown(key);
+    }
+
+    /// <summary>
+    /// Scrolls the viewport by one visible row, and leaves the caret and the selection where they are. Nothing changes when the viewport is
+    /// already at an end of the content, or when the caret's row would leave the viewport after the scroll. The caret's row is the visible
+    /// line index less the viewport's top, so the index is the one the editor scrolls by (wrapped rows and folds included).
+    /// </summary>
+    /// <param name="delta">The rows to scroll: 1 moves the top row down (the content up), -1 moves it up.</param>
+    private void ScrollRow(int delta)
+    {
+        int target = Viewport.Y + delta;
+        int maxTop = Math.Max(0, GetContentHeight() - Viewport.Height);
+        if (target < 0 || target > maxTop)
+        {
+            return;
+        }
+
+        // The rows move with the top, so the caret's row after the scroll is its row before it, less the delta.
+        int row = CaretVisibleLineIndex(this) - target;
+        if (row < 0 || row >= Viewport.Height)
+        {
+            return;
+        }
+
+        // The base's ScrollVertical does not clamp, so the ends are checked above.
+        ScrollVertical(delta);
+        SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// Reads the index of the caret's visible line, which is the coordinate of the viewport's <c>Y</c>, from the editor's private
+    /// <c>GetCaretVisibleLineIndex</c>. Terminal.Gui.Editor does not give the caret's visual row in its public API. The method's name is
+    /// <see cref="CaretVisibleLineMethodName"/>; the scrolling tests fail if the package renames it. A missing method is a broken build, so
+    /// it throws rather than scrolling by the wrong row.
+    /// </summary>
+    /// <param name="editor">The editor whose caret is read.</param>
+    /// <returns>The index of the caret's visible line.</returns>
+    /// <exception cref="InvalidOperationException">The method cannot be found, or does not return an integer.</exception>
+    private static int CaretVisibleLineIndex(Editor editor)
+    {
+        MethodInfo method = typeof(Editor).GetMethod(CaretVisibleLineMethodName, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Terminal.Gui.Editor no longer has the method '{CaretVisibleLineMethodName}', so the source editor cannot scroll by a row.");
+        return method.Invoke(editor, null) is int line
+            ? line
+            : throw new InvalidOperationException($"The method '{CaretVisibleLineMethodName}' of the editor does not return an integer.");
     }
 
     /// <summary>Applies the wrap choice as the editor's word wrap: on only while the editor is shown.</summary>
