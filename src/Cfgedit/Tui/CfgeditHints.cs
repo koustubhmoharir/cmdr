@@ -38,10 +38,27 @@ internal static class CfgeditHints
     /// </summary>
     public static Hint TreeWithProblems { get; } = KeyHints.Join(Tree, KeyHints.Bound(Key.F8, "F8 Problem"));
 
+    /// <summary>
+    /// The tree's hints while a schema is Ready and can say what it knows about a place: F1 (help) at the end of the left part, where it is cut
+    /// first on a narrow row.
+    /// </summary>
+    public static Hint TreeWithHelp { get; } = KeyHints.Join(Tree, KeyHints.Bound(Key.F1, "F1 Help"));
+
+    /// <summary>The tree's hints with both the problems and the help: F8 (problem), then F1 (help), at the end of the left part.</summary>
+    public static Hint TreeWithProblemsAndHelp { get; } = KeyHints.Join(TreeWithProblems, KeyHints.Bound(Key.F1, "F1 Help"));
+
     /// <summary>The key hints while the inline editor is open.</summary>
     public static Hint Editing { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F4, "F4 Multi-line"),
         KeyHints.Bound(Key.Tab, "Tab Next"),
+        KeyHints.Bound(Key.Esc, "Esc Cancel"),
+        KeyHints.Bound(Key.Enter, "Enter Commit"));
+
+    /// <summary>The key hints while the inline editor is open on a value that has suggestions (Ctrl+Space lists them).</summary>
+    public static Hint EditingWithSuggestions { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.F4, "F4 Multi-line"),
+        KeyHints.Bound(Key.Tab, "Tab Next"),
+        KeyHints.Bound(Key.Space.WithCtrl, "^Space Suggest"),
         KeyHints.Bound(Key.Esc, "Esc Cancel"),
         KeyHints.Bound(Key.Enter, "Enter Commit"));
 
@@ -63,6 +80,13 @@ internal static class CfgeditHints
     /// <summary>The key hints of the table editor while its inline field or multi-line editor is open.</summary>
     public static Hint TableEditing { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F4, "F4 Multi-line"),
+        KeyHints.Bound(Key.Esc, "Esc Cancel"),
+        KeyHints.Bound(Key.Enter, "Enter Commit"));
+
+    /// <summary>The key hints of the table editor's inline field on a cell that has suggestions (Ctrl+Space lists them).</summary>
+    public static Hint TableEditingWithSuggestions { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.F4, "F4 Multi-line"),
+        KeyHints.Bound(Key.Space.WithCtrl, "^Space Suggest"),
         KeyHints.Bound(Key.Esc, "Esc Cancel"),
         KeyHints.Bound(Key.Enter, "Enter Commit"));
 

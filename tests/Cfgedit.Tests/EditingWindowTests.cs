@@ -1453,9 +1453,25 @@ public sealed partial class EditingWindowTests : IDisposable
                     ButtonsOf(top).Single(b => b.Text.TrimStart('_') == button).InvokeCommand(Command.Accept);
                 }
 
+                // A dialog the action left open would block the test run for ever: stop it and fail the test instead.
+                _guard = app.AddTimeout(LeftOpenAfter, () =>
+                {
+                    if (ReferenceEquals(app.TopRunnableView, top))
+                    {
+                        _failure ??= ExceptionDispatchInfo.Capture(new InvalidOperationException($"{_waitingFor} was left open"));
+                        app.RequestStop(top as IRunnable);
+                    }
+
+                    return false;
+                });
                 return false;
             });
         }
+
+        // How long a dialog may stay open after the watch acted on it before the watch closes it and fails the test.
+        private static readonly TimeSpan LeftOpenAfter = TimeSpan.FromSeconds(5);
+
+        private object? _guard;
 
         /// <summary>True once the dialog was seen and answered.</summary>
         public bool Opened { get; private set; }
@@ -1473,6 +1489,11 @@ public sealed partial class EditingWindowTests : IDisposable
             if (_timer is not null)
             {
                 _app.RemoveTimeout(_timer);
+            }
+
+            if (_guard is not null)
+            {
+                _app.RemoveTimeout(_guard);
             }
         }
     }

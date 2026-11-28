@@ -27,6 +27,9 @@ internal sealed class DetailLine : View
     private string? _problem;
     private int _problemMore;
 
+    // The first sentence of the schema's description of the node, appended to the line when the whole line still fits (see Describe).
+    private string? _sentence;
+
     /// <summary>Creates the line. It shows nothing until <see cref="Show"/> is called.</summary>
     public DetailLine()
     {
@@ -36,14 +39,16 @@ internal sealed class DetailLine : View
     /// <summary>
     /// Shows the focused part of a node. The part is null for a node with no part of its own. When <paramref name="problem"/> is given, the
     /// line shows it in place of the path, kind and value: the marker and the message, then <c> (+n)</c> when <paramref name="more"/> is
-    /// more than zero. The problem is cut at the width before the count, so the count stays visible.
+    /// more than zero. The problem is cut at the width before the count, so the count stays visible. Without a problem, the line ends with
+    /// <c> — </c> and <paramref name="sentence"/> when the whole line still fits the width; otherwise the line is as it is without it.
     /// </summary>
     /// <param name="document">The document the node belongs to, or null to show nothing.</param>
     /// <param name="node">The node.</param>
     /// <param name="part">The focused part.</param>
     /// <param name="problem">The problem's text, such as <c>✗ message</c>, or null for the description.</param>
     /// <param name="more">How many other problems the node or part has.</param>
-    public void Show(ConfigDocument? document, DocNode? node, DocPart? part, string? problem = null, int more = 0)
+    /// <param name="sentence">The first sentence of the node's description from its schema, or null.</param>
+    public void Show(ConfigDocument? document, DocNode? node, DocPart? part, string? problem = null, int more = 0, string? sentence = null)
     {
         _document = document;
         _node = node;
@@ -51,7 +56,27 @@ internal sealed class DetailLine : View
         _cellPath = null;
         _problem = problem;
         _problemMore = more;
+        _sentence = sentence;
         SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// The line with the first sentence of the description appended (<c> — sentence</c>) when the whole line, uncut, still fits the width; null when
+    /// it does not fit, so the line stays as it is.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="part">The focused part, or null.</param>
+    /// <param name="sentence">The first sentence of the description.</param>
+    /// <param name="width">The width in columns.</param>
+    public static string? WithSentence(ConfigDocument document, DocNode node, DocPart? part, string sentence, int width)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(node);
+        ArgumentNullException.ThrowIfNull(sentence);
+        const int uncut = int.MaxValue / 4;
+        string whole = Describe(document, node, part, uncut) + " — " + sentence;
+        return TextWidth.Columns(whole) <= width ? whole : null;
     }
 
     /// <summary>The problem's text at a width: the text cut with an ellipsis, then the count, as <c> (+n)</c> when there are more.</summary>
@@ -151,7 +176,8 @@ internal sealed class DetailLine : View
         string text = _cellPath is not null
             ? Compose(_cellPath, _cellKind!, RowLayout.DisplayValue(_cellValue!, width), width)
             : _problem is not null ? ProblemText(_problem, _problemMore, width)
-            : _document is null || _node is null ? string.Empty : Describe(_document, _node, _part, width);
+            : _document is null || _node is null ? string.Empty
+            : (_sentence is null ? null : WithSentence(_document, _node, _part, _sentence, width)) ?? Describe(_document, _node, _part, width);
         Move(0, 0);
         SetAttribute(normal);
         AddStr(TextWidth.Fit(text, width));

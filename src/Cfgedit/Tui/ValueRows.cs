@@ -1,0 +1,190 @@
+using System.Text.Json;
+using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
+using Shared.Tui;
+
+// The JSON kinds are the Core's (the tree's and the schema's); System.Text.Json is used only to read a JSON text.
+using JsonValueKind = Cfgedit.Core.Model.JsonValueKind;
+
+namespace Cfgedit.Tui;
+
+/// <summary>
+/// One value that a schema offers for a JSON value: its JSON text, its kind, the text an editor field takes for it, the text the tree shows for
+/// it, its description, and whether it is the schema's default. Pure: no Terminal.Gui types.
+/// </summary>
+/// <param name="Kind">The JSON kind of the value.</param>
+/// <param name="Json">The value's JSON text, as the schema gives it.</param>
+/// <param name="FieldText">The text an inline field takes: a string unquoted, any other value as its JSON text.</param>
+/// <param name="Display">The value as the tree shows it: a string unquoted, an empty string as <c>""</c>, any other value as its JSON text.</param>
+/// <param name="Description">The value's description on one line, or null.</param>
+/// <param name="IsDefault">True when the schema's default is this value.</param>
+internal sealed record ValueChoice(JsonValueKind Kind, string Json, string FieldText, string Display, string? Description, bool IsDefault);
+
+/// <summary>
+/// The values a schema offers for a JSON scalar, and the rows that show them: the value choice list (Enter on a scalar with allowed values) and
+/// the suggestions of the inline field (Ctrl+Space: the allowed values, the examples and the default, deduplicated by JSON text). Pure.
+/// </summary>
+internal static class ValueRows
+{
+    /// <summary>The last row of the value choice list, which opens the inline field on the value.</summary>
+    public const string EditAsText = "Edit as text…";
+
+    /// <summary>The choices of a value choice list: the allowed values that are scalars (a container is not a value a scalar can become), in order.</summary>
+    /// <param name="help">The help of the place.</param>
+    public static IReadOnlyList<ValueChoice> Scalars(SchemaHelp help)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        var choices = new List<ValueChoice>();
+        foreach (AllowedValue allowed in help.Allowed)
+        {
+            if (Parse(allowed.Json, allowed.Description) is { Kind: not (JsonValueKind.Object or JsonValueKind.Array) } choice)
+            {
+                choices.Add(choice);
+            }
+        }
+
+        return choices;
+    }
+
+    /// <summary>
+    /// The suggestions of the inline field: the allowed values (with their descriptions), then the examples, then the default. A value that is
+    /// already listed (by JSON text) is listed once, and the default is marked on the row it is.
+    /// </summary>
+    /// <param name="help">The help of the place.</param>
+    public static IReadOnlyList<ValueChoice> Suggestions(SchemaHelp help)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        var rows = new List<ValueChoice>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (AllowedValue allowed in help.Allowed)
+        {
+            Add(rows, seen, allowed.Json, allowed.Description);
+        }
+
+        foreach (string example in help.Examples)
+        {
+            Add(rows, seen, example, null);
+        }
+
+        if (help.Default is { } defaultJson)
+        {
+            int index = rows.FindIndex(row => row.Json == defaultJson);
+            if (index >= 0)
+            {
+                rows[index] = rows[index] with { IsDefault = true };
+            }
+            else
+            {
+                Add(rows, seen, defaultJson, null, isDefault: true);
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The index of the choice that is the current value of a node (the kind, and for a string or a number the text), or -1 when none is.
+    /// </summary>
+    /// <param name="choices">The choices.</param>
+    /// <param name="kind">The node's JSON kind.</param>
+    /// <param name="text">The node's value text, as the tree shows it.</param>
+    public static int IndexOf(IReadOnlyList<ValueChoice> choices, JsonValueKind? kind, string text)
+    {
+        ArgumentNullException.ThrowIfNull(choices);
+        ArgumentNullException.ThrowIfNull(text);
+        bool byText = kind is JsonValueKind.String or JsonValueKind.Number;
+        for (int index = 0; index < choices.Count; index++)
+        {
+            if (choices[index].Kind == kind && (!byText || choices[index].FieldText == text))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// A row of a list: the value as the tree shows it, then <c>(default)</c> for the default, then two spaces and the description when there is
+    /// one, cut to the width with an ellipsis.
+    /// </summary>
+    /// <param name="choice">The value.</param>
+    /// <param name="width">The width the row is cut to, in columns.</param>
+    public static ListRow Row(ValueChoice choice, int width)
+    {
+        ArgumentNullException.ThrowIfNull(choice);
+        string text = choice.Display + (choice.IsDefault ? " (default)" : string.Empty);
+        if (!string.IsNullOrEmpty(choice.Description))
+        {
+            text += "  " + string.Join(' ', choice.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return new ListRow(TextWidth.Truncate(text, Math.Max(0, width)), Dim: false);
+    }
+
+    /// <summary>The value of a JSON text as the tree shows it (a string unquoted, an empty string as <c>""</c>), or the text itself when it is not JSON.</summary>
+    /// <param name="json">The JSON text.</param>
+    public static string Display(string json)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        return Parse(json, null) is { } choice ? choice.Display : json;
+    }
+
+    // Adds a value unless its JSON text is listed already. A text that is not JSON is skipped.
+    private static void Add(List<ValueChoice> rows, HashSet<string> seen, string json, string? description, bool isDefault = false)
+    {
+        if (!seen.Add(json) || Parse(json, description) is not { } choice)
+        {
+            return;
+        }
+
+        rows.Add(isDefault ? choice with { IsDefault = true } : choice);
+    }
+
+    private static ValueChoice? Parse(string json, string? description)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(json);
+            JsonElement root = document.RootElement;
+            JsonValueKind kind = KindOf(root.ValueKind);
+            if (root.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                string text = root.GetString() ?? string.Empty;
+                return new ValueChoice(kind, json, text, text.Length == 0 ? "\"\"" : text, Clean(description), false);
+            }
+
+            string raw = root.GetRawText();
+            return new ValueChoice(kind, json, raw, raw, Clean(description), false);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The kind of a parsed value. A JSON text has one of the seven kinds; anything else is not a value.
+    private static JsonValueKind KindOf(System.Text.Json.JsonValueKind kind) => kind switch
+    {
+        System.Text.Json.JsonValueKind.String => JsonValueKind.String,
+        System.Text.Json.JsonValueKind.Number => JsonValueKind.Number,
+        System.Text.Json.JsonValueKind.True => JsonValueKind.True,
+        System.Text.Json.JsonValueKind.False => JsonValueKind.False,
+        System.Text.Json.JsonValueKind.Null => JsonValueKind.Null,
+        System.Text.Json.JsonValueKind.Object => JsonValueKind.Object,
+        System.Text.Json.JsonValueKind.Array => JsonValueKind.Array,
+        _ => throw new JsonException("not a JSON value"),
+    };
+
+    // A description on one line: its white space, line breaks included, is one space.
+    private static string? Clean(string? description)
+    {
+        if (description is null)
+        {
+            return null;
+        }
+
+        string text = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return text.Length == 0 ? null : text;
+    }
+}

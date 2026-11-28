@@ -60,6 +60,17 @@ internal sealed class TableView : View
     /// <summary>The text of the inline editor, or null when none is open.</summary>
     internal string? EditorText => _editor?.Text;
 
+    /// <summary>Replaces the text of the open inline editor, which stays open and uncommitted. Nothing when none is open.</summary>
+    /// <param name="text">The new text.</param>
+    internal void SetEditorText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (_editor is not null)
+        {
+            _editor.Text = text;
+        }
+    }
+
     /// <summary>
     /// Shows a table with the cursor at a row and a column. An open editor is closed. The widths are measured from the table, and the
     /// cursor is clamped to it and scrolled into view.

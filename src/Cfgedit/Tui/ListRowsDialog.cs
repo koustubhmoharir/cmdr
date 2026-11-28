@@ -31,7 +31,7 @@ internal sealed class ListRowsDialog : Dialog<bool>
     private readonly ListView _list;
     private int? _chosen;
 
-    private ListRowsDialog(IApplication app, string title, IReadOnlyList<ListRow> rows)
+    private ListRowsDialog(IApplication app, string title, IReadOnlyList<ListRow> rows, int initial)
     {
         _app = app;
         Title = title;
@@ -42,7 +42,7 @@ internal sealed class ListRowsDialog : Dialog<bool>
 
         _list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         _list.Source = new RowsSource(rows);
-        _list.SelectedItem = 0;
+        _list.SelectedItem = Math.Clamp(initial, 0, rows.Count - 1);
         _list.Accepting += (_, e) =>
         {
             e.Handled = true;
@@ -61,8 +61,9 @@ internal sealed class ListRowsDialog : Dialog<bool>
     /// <param name="app">The application.</param>
     /// <param name="title">The title, such as the path of the container.</param>
     /// <param name="rows">The rows, in order. Must not be empty.</param>
+    /// <param name="initial">The index of the row the list starts on (clamped to the rows). The first row by default.</param>
     /// <exception cref="ArgumentException"><paramref name="rows"/> is empty.</exception>
-    public static int? Ask(IApplication app, string title, IReadOnlyList<ListRow> rows)
+    public static int? Ask(IApplication app, string title, IReadOnlyList<ListRow> rows, int initial = 0)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(rows);
@@ -71,7 +72,7 @@ internal sealed class ListRowsDialog : Dialog<bool>
             throw new ArgumentException("At least one row is needed.", nameof(rows));
         }
 
-        using var dialog = new ListRowsDialog(app, title, rows);
+        using var dialog = new ListRowsDialog(app, title, rows, initial);
         app.Run(dialog);
         return dialog._chosen;
     }

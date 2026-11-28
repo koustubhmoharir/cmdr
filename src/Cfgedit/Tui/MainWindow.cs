@@ -52,6 +52,9 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>How long a message stays on the detail line when no key clears it.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
 
+    /// <summary>How long after the last keystroke in an open field the schema check of the typed text runs (see <see cref="ScheduleLiveCheck"/>).</summary>
+    internal static readonly TimeSpan LiveCheckDelay = TimeSpan.FromMilliseconds(150);
+
     /// <summary>How often the window checks its file for a change on disk while it runs (see <see cref="CheckExternalChange"/>).</summary>
     internal static readonly TimeSpan ExternalCheckInterval = TimeSpan.FromSeconds(1);
 
@@ -109,6 +112,9 @@ internal sealed class MainWindow : Window, ISearchHost
     // The validation whose messages and hints were last shown (see SyncSchema), so that each schema message is shown once.
     private SchemaValidation? _reported;
     private readonly HashSet<string> _announced = [];
+
+    // The pending live check of the open inline field (see ScheduleLiveCheck), or null when none is pending.
+    private Action? _cancelLiveCheck;
 
     /// <summary>
     /// Creates the window over a file, with the tree's cursor at its start.
@@ -342,6 +348,12 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (!_tree.IsEditing && HandleProblemKey(key))
         {
+            return true;
+        }
+
+        if (!_tree.IsEditing && key == Key.F1)
+        {
+            ShowHelp();
             return true;
         }
 
@@ -844,8 +856,12 @@ internal sealed class MainWindow : Window, ISearchHost
         DocNode? node = _tree.CursorNode;
         DocPart? part = _tree.CursorDocPart;
         (string? problem, int more) = ProblemFor(node, part);
-        _detail.Show(_tree.Document, node, part, problem, more);
+        string? sentence = problem is null && node is not null ? FirstSentenceOf(node.Path) : null;
+        _detail.Show(_tree.Document, node, part, problem, more, sentence);
     }
+
+    /// <summary>The first sentence of the schema's description of a place, for the detail line; null when the schema says nothing.</summary>
+    private string? FirstSentenceOf(NodePath path) => HelpOf(path) is { } help ? HelpContent.FirstSentence(help.Description) : null;
 
     // ----- Editing -----
 
@@ -863,6 +879,19 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
+        // A scalar the schema allows values for opens the choice list (Enter and F2 only; Ctrl+Enter still opens the multi-line editor).
+        if (!multiline && EditRules.KindOf(node, part) is not EditorKind.None && ScalarChoicesOf(node, part) is { Count: > 0 } choices)
+        {
+            ChooseValue(node, part, choices, choice => CommitTreeChoice(node, part, choice), () => OpenEditorFor(node, part, multiline: false));
+            return;
+        }
+
+        OpenEditorFor(node, part, multiline);
+    }
+
+    /// <summary>The editor a part takes as it always did: the type menu, the multi-line editor, or the inline field.</summary>
+    private void OpenEditorFor(DocNode node, DocPart part, bool multiline)
+    {
         switch (EditRules.KindOf(node, part))
         {
             case EditorKind.Type:
@@ -885,6 +914,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void OpenInline(string text)
     {
+        CancelLiveCheck();
         if (InTable)
         {
             _tableView.OpenEditor(text, HandleFieldKey);
@@ -930,6 +960,14 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == Key.Space.WithCtrl)
+        {
+            SuggestForField();
+            return true;
+        }
+
+        // The key is typed into the field after this returns, so the check runs on the text with it (see ScheduleLiveCheck).
+        ScheduleLiveCheck();
         return false;
     }
 
@@ -964,6 +1002,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void CloseInline()
     {
+        CancelLiveCheck();
         if (InTable)
         {
             _tableView.CloseEditor();
@@ -2273,6 +2312,12 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == Key.F1)
+        {
+            ShowHelp();
+            return true;
+        }
+
         if (key == Key.Enter.WithCtrl)
         {
             BeginTableEdit(multiline: true);
@@ -2415,22 +2460,36 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        switch (EditRules.KindOf(cell.Node!, cell.Part))
+        DocNode node = cell.Node!;
+        DocPart part = cell.Part;
+        if (!multiline && EditRules.KindOf(node, part) is not EditorKind.None && ScalarChoicesOf(node, part) is { Count: > 0 } choices)
+        {
+            ChooseValue(node, part, choices, choice => CommitTableChoice(row, column, choice), () => OpenTableEditorFor(row, column, node, part, multiline: false));
+            return;
+        }
+
+        OpenTableEditorFor(row, column, node, part, multiline);
+    }
+
+    /// <summary>The editor a table cell's part takes as it always did: the type menu, the multi-line editor, or the inline field.</summary>
+    private void OpenTableEditorFor(int row, int column, DocNode node, DocPart part, bool multiline)
+    {
+        switch (EditRules.KindOf(node, part))
         {
             case EditorKind.Type:
-                ChangeTypeOf(cell.Node!);
+                ChangeTypeOf(node);
                 break;
             case EditorKind.None:
-                ShowMessage(EditRules.RefusalOf(cell.Part), error: false);
+                ShowMessage(EditRules.RefusalOf(part), error: false);
                 break;
             case EditorKind.Multiline:
-                OpenTableMultiline(row, column, cell.Part.Value);
+                OpenTableMultiline(row, column, part.Value);
                 break;
-            case EditorKind.Inline when multiline && EditRules.CanEditMultiline(cell.Part.Value):
-                OpenTableMultiline(row, column, cell.Part.Value);
+            case EditorKind.Inline when multiline && EditRules.CanEditMultiline(part.Value):
+                OpenTableMultiline(row, column, part.Value);
                 break;
             case EditorKind.Inline:
-                OpenInline(cell.Part.Value);
+                OpenInline(part.Value);
                 break;
         }
     }
@@ -3123,10 +3182,9 @@ internal sealed class MainWindow : Window, ISearchHost
         Hint hint = _controller.Mode == EditMode.Text
             ? CfgeditHints.TextMode
             : InTable
-                ? (_tableView.IsEditing ? CfgeditHints.TableEditing : CfgeditHints.Table)
-                : _tree.IsEditing ? CfgeditHints.Editing
-                : CheckCurrent() is { All.Count: > 0 } ? CfgeditHints.TreeWithProblems
-                : CfgeditHints.Tree;
+                ? (_tableView.IsEditing ? (SuggestionsAvailable() ? CfgeditHints.TableEditingWithSuggestions : CfgeditHints.TableEditing) : CfgeditHints.Table)
+                : _tree.IsEditing ? (SuggestionsAvailable() ? CfgeditHints.EditingWithSuggestions : CfgeditHints.Editing)
+                : TreeHint();
         if (hint.Text == _shownHints)
         {
             return;
@@ -3134,6 +3192,317 @@ internal sealed class MainWindow : Window, ISearchHost
 
         _shownHints = hint.Text;
         _hints.Show(hint, CfgeditHints.Quit);
+    }
+
+    // ----- Values of a schema: choices, suggestions, the live warning and help (S3) -----
+
+    // The messages of the value and help keys. The text is the one the user is shown, so the tests compare it exactly.
+    private const string NoSuggestions = "no suggestions";
+    private const string NoSchemaMessage = "no schema";
+    private const string NothingToSay = "the schema says nothing about this";
+
+    /// <summary>
+    /// The allowed scalar values of a part's value, with their descriptions, from the schema. Empty for a part that is not the value of a JSON scalar,
+    /// and when the schema allows no scalar for it (no Ready schema included).
+    /// </summary>
+    private IReadOnlyList<ValueChoice> ScalarChoicesOf(DocNode node, DocPart part)
+    {
+        if (part.Kind != PartKind.Value || node.JsonKind is not { } kind || kind is JsonValueKind.Object or JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        return HelpOf(node.Path) is { } help ? ValueRows.Scalars(help) : [];
+    }
+
+    /// <summary>The suggestions of a part's value (the allowed values, the examples and the default), from the schema. Empty when there are none.</summary>
+    private IReadOnlyList<ValueChoice> SuggestionsOf(DocNode node, DocPart part)
+    {
+        if (part.Kind != PartKind.Value || node.JsonKind is null)
+        {
+            return [];
+        }
+
+        return HelpOf(node.Path) is { } help ? ValueRows.Suggestions(help) : [];
+    }
+
+    /// <summary>
+    /// The schema's help for the place of a path, from the guide of the document as it is now. Null when there is no guide (no Ready schema, or a
+    /// format that is not JSON), or the path names no place of the instance.
+    /// </summary>
+    private SchemaHelp? HelpOf(NodePath path)
+    {
+        SchemaGuide? guide = GuideOf();
+        string? pointer = guide is null ? null : SchemaPointers.Of(path);
+        return guide is null || pointer is null ? null : guide.Help(pointer);
+    }
+
+    /// <summary>
+    /// The node and part that the open inline field edits: the tree's cursor, or the table's cell when the cell has a part. Null when no field is open,
+    /// or the cell is missing.
+    /// </summary>
+    private (DocNode Node, DocPart Part)? FieldTarget()
+    {
+        if (InTable)
+        {
+            if (_table is null || !_tableView.IsEditing || _tableView.CursorColumn < 0)
+            {
+                return null;
+            }
+
+            TableCell cell = _table.Cell(_tableView.CursorRow, _tableView.CursorColumn);
+            return cell.Node is { } cellNode && cell.Part is { } cellPart ? (cellNode, cellPart) : null;
+        }
+
+        return _tree.IsEditing && _tree.CursorNode is { } node && _tree.CursorDocPart is { } part ? (node, part) : null;
+    }
+
+    private string? FieldTextOf() => InTable ? _tableView.EditorText : _tree.EditorText;
+
+    private void SetFieldText(string text)
+    {
+        if (InTable)
+        {
+            _tableView.SetEditorText(text);
+            return;
+        }
+
+        _tree.SetEditorText(text);
+    }
+
+    private bool SuggestionsAvailable() => FieldTarget() is { } target && SuggestionsOf(target.Node, target.Part).Count > 0;
+
+    /// <summary>
+    /// Enter or F2 on a scalar the schema allows values for: the choice list, with each value's description, the current value selected, and
+    /// <c>Edit as text…</c> last. Enter on a value calls <paramref name="commit"/> with it (once); <c>Edit as text…</c> calls
+    /// <paramref name="editAsText"/>; Esc does nothing. Nothing changes in the document until a choice is committed.
+    /// </summary>
+    private void ChooseValue(DocNode node, DocPart part, IReadOnlyList<ValueChoice> choices, Action<ValueChoice> commit, Action editAsText)
+    {
+        int width = Ui.Screen.Width;
+        var rows = choices.Select(choice => ValueRows.Row(choice, width)).ToList();
+        rows.Add(new ListRow(ValueRows.EditAsText, Dim: false));
+        int current = ValueRows.IndexOf(choices, node.JsonKind, part.Value);
+        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current));
+        if (picked is not int chosen)
+        {
+            return;
+        }
+
+        if (chosen == choices.Count)
+        {
+            editAsText();
+            return;
+        }
+
+        commit(choices[chosen]);
+    }
+
+    /// <summary>
+    /// Commits a value choice on a tree part, as one edit: the same kind sets the text (a string or a number), another kind changes the type. A
+    /// true, false or null chosen again is the value it is, and changes nothing.
+    /// </summary>
+    private void CommitTreeChoice(DocNode node, DocPart part, ValueChoice choice)
+    {
+        if (choice.Kind == node.JsonKind)
+        {
+            if (choice.Kind is JsonValueKind.String or JsonValueKind.Number)
+            {
+                string? error = SetValue(node.Path, part, choice.FieldText, out NodePath? focus);
+                if (error is not null)
+                {
+                    ShowMessage(error, error: true);
+                }
+                else if (focus is not null)
+                {
+                    Refresh(focus);
+                }
+            }
+
+            return;
+        }
+
+        ApplyAndShow(new ChangeJsonType(node.Path, choice.Kind, ChoiceValueText(choice)), node.Path);
+    }
+
+    /// <summary>The same as <see cref="CommitTreeChoice"/>, for a table cell.</summary>
+    private void CommitTableChoice(int row, int column, ValueChoice choice)
+    {
+        TableModel table = _table!;
+        JsonValueKind? current = table.Cell(row, column).Node?.JsonKind;
+        if (choice.Kind == current)
+        {
+            if (choice.Kind is JsonValueKind.String or JsonValueKind.Number && SetTableCell(row, column, choice.FieldText) is { } error)
+            {
+                ShowMessage(error, error: true);
+            }
+
+            return;
+        }
+
+        EditOp op;
+        try
+        {
+            op = table.EditCell(row, column, choice.Kind, ChoiceValueText(choice));
+        }
+        catch (CfgeditException ex)
+        {
+            ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        ApplyTableOp(op);
+    }
+
+    // The value text a change of kind takes: a string or a number as its text, nothing for true, false and null.
+    private static string? ChoiceValueText(ValueChoice choice) =>
+        choice.Kind is JsonValueKind.String or JsonValueKind.Number ? choice.FieldText : null;
+
+    /// <summary>
+    /// Ctrl+Space in the open field: the list of the value's suggestions (the allowed values, the examples and the default). Enter on one replaces the
+    /// field's text and keeps the field open, uncommitted. With no suggestions, the message says so and the field is unchanged.
+    /// </summary>
+    private void SuggestForField()
+    {
+        var target = FieldTarget();
+        IReadOnlyList<ValueChoice> suggestions = target is { } field ? SuggestionsOf(field.Node, field.Part) : [];
+        if (target is not { } current || suggestions.Count == 0)
+        {
+            ShowMessage(NoSuggestions, error: false);
+            return;
+        }
+
+        int width = Ui.Screen.Width;
+        var rows = suggestions.Select(choice => ValueRows.Row(choice, width)).ToList();
+        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, current.Node, current.Part), rows);
+        if (picked is int chosen)
+        {
+            SetFieldText(suggestions[chosen].FieldText);
+        }
+    }
+
+    /// <summary>
+    /// Restarts the live check of the open field: it runs <see cref="LiveCheckDelay"/> after the last keystroke, so a run of keys is checked once. Nothing
+    /// is scheduled unless the field edits a JSON string or number and the schema is Ready. Closing the field cancels it.
+    /// </summary>
+    private void ScheduleLiveCheck()
+    {
+        CancelLiveCheck();
+        if (FieldTarget() is { } target && LiveCheckApplies(target.Node, target.Part))
+        {
+            _cancelLiveCheck = _schedule(LiveCheckDelay, RunLiveCheck);
+        }
+    }
+
+    private void CancelLiveCheck()
+    {
+        _cancelLiveCheck?.Invoke();
+        _cancelLiveCheck = null;
+    }
+
+    private bool LiveCheckApplies(DocNode node, DocPart part)
+    {
+        if (part.Kind != PartKind.Value || node.JsonKind is not (JsonValueKind.String or JsonValueKind.Number))
+        {
+            return false;
+        }
+
+        CheckCurrent();
+        return _schema.State == DocumentSchemaState.Ready;
+    }
+
+    /// <summary>
+    /// The check of the typed text, after the debounce. The field's text is applied to a copy of the document, which the controller does not change,
+    /// and the copy is checked with the schema: the first diagnostic on the node shows as <c>! message</c> in the detail line's row. A text that does not
+    /// parse as the value's kind shows the edit's own error instead, as Enter would. The session keeps one result, so the document's own is checked
+    /// again afterwards: the marks and the title stay those of the document.
+    /// </summary>
+    private void RunLiveCheck()
+    {
+        _cancelLiveCheck = null;
+        if (FieldTarget() is not { } target || !LiveCheckApplies(target.Node, target.Part))
+        {
+            return;
+        }
+
+        (DocNode node, DocPart part) = target;
+        ClearMessage();
+        ConfigDocument document = _controller.Document;
+        ConfigDocument typed;
+        try
+        {
+            typed = document.Apply(new SetPart(node.Path, part.Kind, part.AttributeIndex, FieldTextOf() ?? string.Empty)).Document;
+        }
+        catch (CfgeditException ex)
+        {
+            _detail.ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        string? warning;
+        try
+        {
+            SchemaValidation validation = _schema.Update(_opened.Path, typed);
+            warning = ProblemMarks.Build(typed, validation).On(node.Path).FirstOrDefault()?.Message;
+        }
+        finally
+        {
+            _schema.Update(_opened.Path, document);
+        }
+
+        if (warning is not null)
+        {
+            _detail.ShowMessage("! " + warning, error: false);
+        }
+    }
+
+    /// <summary>
+    /// F1: the help of the focused place (in the table, of the focused cell, or of the row on the index column): the schema's title and description,
+    /// type, allowed values with their descriptions, default, examples, constraints and flags, and where the schema says it. The list is closed by Esc.
+    /// With no schema, the message is <c>no schema</c>; with no help for the place, <c>the schema says nothing about this</c>.
+    /// </summary>
+    private void ShowHelp()
+    {
+        CheckCurrent();
+        if (_schema.State != DocumentSchemaState.Ready)
+        {
+            ShowMessage(NoSchemaMessage, error: false);
+            return;
+        }
+
+        NodePath? path = InTable ? CursorCellPath() : _tree.CursorNode?.Path;
+        SchemaHelp? help = path is null ? null : HelpOf(path);
+        if (path is null || help is null || HelpContent.IsEmpty(help))
+        {
+            ShowMessage(NothingToSay, error: false);
+            return;
+        }
+
+        // The border takes two columns and the list's scroll bar one, so a wrapped line is never cut by the list.
+        int width = Math.Max(1, Ui.Screen.Width - 3);
+        var rows = HelpContent.Lines(help, width).Select(line => new ListRow(line, Dim: false)).ToList();
+        string title = _controller.Document.Resolve(path) is { } node ? PathText.Format(_controller.Document, node, null) : "Help";
+        ListRowsDialog.Ask(Ui, title, rows);
+    }
+
+    /// <summary>True while F1 has something to show: a Ready schema with a guide (a JSON document).</summary>
+    private bool HelpAvailable()
+    {
+        CheckCurrent();
+        return _schema.State == DocumentSchemaState.Ready && GuideOf() is not null;
+    }
+
+    /// <summary>The tree's hints: the problems' F8 and the help's F1, each at the end of the left part when it applies.</summary>
+    private Hint TreeHint()
+    {
+        bool problems = CheckCurrent() is { All.Count: > 0 };
+        bool help = HelpAvailable();
+        if (problems)
+        {
+            return help ? CfgeditHints.TreeWithProblemsAndHelp : CfgeditHints.TreeWithProblems;
+        }
+
+        return help ? CfgeditHints.TreeWithHelp : CfgeditHints.Tree;
     }
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)

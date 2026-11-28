@@ -120,6 +120,17 @@ internal sealed class TreeView : View
     /// <summary>The text of the inline editor, or null when none is open.</summary>
     internal string? EditorText => _editor?.Text;
 
+    /// <summary>Replaces the text of the open inline editor, which stays open and uncommitted. Nothing when none is open.</summary>
+    /// <param name="text">The new text.</param>
+    internal void SetEditorText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (_editor is not null)
+        {
+            _editor.Text = text;
+        }
+    }
+
     /// <summary>
     /// Opens the inline editor over the cursor's part. The field starts at the part's first column on its display line, is as wide as its
     /// text (see <see cref="InlineEditor"/>), and takes the focus. The part's line is scrolled into view first.

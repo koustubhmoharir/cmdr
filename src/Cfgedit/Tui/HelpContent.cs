@@ -1,0 +1,185 @@
+using Cfgedit.Core.Model;
+using Cfgedit.Core.Schema;
+using Shared.Tui;
+
+namespace Cfgedit.Tui;
+
+/// <summary>
+/// The text of the F1 help of a place, and the first sentence of a description for the detail line. Pure: no Terminal.Gui types. The help is
+/// written as lines, one group of lines per topic, with a blank line between the groups; each line is wrapped by display width.
+/// </summary>
+internal static class HelpContent
+{
+    // The six JSON type names of the schema language (boolean stands for true and false): a schema that allows all of them has no type restriction.
+    private const int JsonTypeNames = 6;
+
+    /// <summary>True when the help says nothing about the place: no title, description, type restriction, allowed value, default, example, constraint,
+    /// flag or deprecation.</summary>
+    /// <param name="help">The help of the place.</param>
+    public static bool IsEmpty(SchemaHelp help)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        return help.Title is null && help.Description is null && !help.NotAllowed && help.Types.Count == 0
+            && TypeNames(help.Kinds).Count >= JsonTypeNames && help.Allowed.Count == 0 && help.Default is null
+            && help.Examples.Count == 0 && help.Constraints.Count == 0 && !help.Required && help.Deprecated is null && !help.ReadOnly;
+    }
+
+    /// <summary>
+    /// The lines of the help at a width: the title and the description, the type, the allowed values with their descriptions, the default and the
+    /// examples, the constraints, the flags (required, deprecated, read-only), and the schema's location. Blank lines separate the groups.
+    /// </summary>
+    /// <param name="help">The help of the place.</param>
+    /// <param name="width">The width in columns each line is wrapped to. Less than one gives one column.</param>
+    public static IReadOnlyList<string> Lines(SchemaHelp help, int width)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        int columns = Math.Max(1, width);
+        var groups = new List<List<string>>();
+
+        var text = new List<string>();
+        if (help.Title is { Length: > 0 } title)
+        {
+            text.AddRange(Wrapped(title, columns));
+        }
+
+        if (help.Description is { Length: > 0 } description)
+        {
+            text.AddRange(Wrapped(description, columns));
+        }
+
+        groups.Add(text);
+        groups.Add(Wrapped("Type: " + TypeText(help), columns).ToList());
+
+        if (help.Allowed.Count > 0)
+        {
+            var allowed = new List<string>();
+            foreach (AllowedValue value in help.Allowed)
+            {
+                string line = "  " + ValueRows.Display(value.Json);
+                if (!string.IsNullOrWhiteSpace(value.Description))
+                {
+                    line += "  " + string.Join(' ', value.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+                }
+
+                allowed.AddRange(Wrapped(line, columns));
+            }
+
+            groups.Add(new List<string> { "Allowed values:" }.Concat(allowed).ToList());
+        }
+
+        var values = new List<string>();
+        if (help.Default is { } defaultJson)
+        {
+            values.AddRange(Wrapped("Default: " + ValueRows.Display(defaultJson), columns));
+        }
+
+        if (help.Examples.Count > 0)
+        {
+            values.AddRange(Wrapped("Examples: " + string.Join(", ", help.Examples.Select(ValueRows.Display)), columns));
+        }
+
+        if (values.Count > 0)
+        {
+            groups.Add(values);
+        }
+
+        if (help.Constraints.Count > 0)
+        {
+            groups.Add(Wrapped("Constraints: " + string.Join(", ", help.Constraints), columns).ToList());
+        }
+
+        var flags = new List<string>();
+        if (help.Required)
+        {
+            flags.Add("Required.");
+        }
+
+        if (help.Deprecated is { } deprecated)
+        {
+            flags.AddRange(Wrapped(deprecated == "deprecated" ? "Deprecated." : "Deprecated: " + deprecated.TrimEnd('.') + ".", columns));
+        }
+
+        if (help.ReadOnly)
+        {
+            flags.Add("Read-only.");
+        }
+
+        if (flags.Count > 0)
+        {
+            groups.Add(flags);
+        }
+
+        if (help.SchemaUri is { Length: > 0 } location)
+        {
+            groups.Add(Wrapped("Schema: " + location, columns).ToList());
+        }
+
+        var lines = new List<string>();
+        foreach (List<string> group in groups.Where(group => group.Count > 0))
+        {
+            if (lines.Count > 0)
+            {
+                lines.Add(string.Empty);
+            }
+
+            lines.AddRange(group);
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The first sentence of a description, for the detail line: the text on one line (its white space collapsed), up to and including the first
+    /// <c>". "</c>, or all of it. Null when there is no text.
+    /// </summary>
+    /// <param name="description">The description, or null.</param>
+    public static string? FirstSentence(string? description)
+    {
+        if (description is null)
+        {
+            return null;
+        }
+
+        string text = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (text.Length == 0)
+        {
+            return null;
+        }
+
+        int end = text.IndexOf(". ", StringComparison.Ordinal);
+        return end < 0 ? text : text[..(end + 1)];
+    }
+
+    private static string TypeText(SchemaHelp help)
+    {
+        if (help.NotAllowed)
+        {
+            return "none (not allowed here)";
+        }
+
+        if (help.Types.Count > 0)
+        {
+            return string.Join(" or ", help.Types);
+        }
+
+        List<string> names = TypeNames(help.Kinds);
+        return names.Count >= JsonTypeNames ? "any" : string.Join(" or ", names);
+    }
+
+    // The distinct type names of the kinds, in their order: true and false are one name, boolean.
+    private static List<string> TypeNames(IReadOnlyList<JsonValueKind> kinds) =>
+        kinds.Select(NameOf).Distinct(StringComparer.Ordinal).ToList();
+
+    private static string NameOf(JsonValueKind kind) => kind switch
+    {
+        JsonValueKind.String => "string",
+        JsonValueKind.Number => "number",
+        JsonValueKind.True or JsonValueKind.False => "boolean",
+        JsonValueKind.Null => "null",
+        JsonValueKind.Object => "object",
+        JsonValueKind.Array => "array",
+        _ => "undefined",
+    };
+
+    private static IReadOnlyList<string> Wrapped(string text, int width) => TextWidth.Wrap(text, width);
+}
