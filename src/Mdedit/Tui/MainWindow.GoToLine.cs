@@ -1,0 +1,54 @@
+using Terminal.Gui.Input;
+
+namespace Mdedit.Tui;
+
+/// <summary>
+/// Go to line, in both modes: Ctrl+G opens the <see cref="GoToLineDialog"/> with the caret's line in its field, and the line chosen is gone to
+/// as a heading is (see <c>GoToHeading</c> in <c>MainWindow.Outline.cs</c>): in view mode the view's caret goes to the line's first rendered
+/// character, and in edit mode the editor's caret goes to the line's start, with the folds that hide it opened.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Typing.</b> Going to a line ends the typing run and drops a pending insertion, as a command does. A cancelled dialog changes nothing,
+/// including the run.
+/// </para>
+/// <para>
+/// <b>Search.</b> An open search stays open, as it does for the outline.
+/// </para>
+/// </remarks>
+internal sealed partial class MainWindow
+{
+    /// <summary>The key that goes to a line, in both modes.</summary>
+    internal static readonly Key GoToLineKey = Key.G.WithCtrl;
+
+    /// <summary>
+    /// The window's go-to-line key: Ctrl+G, in both modes. Returns false for a key it does not bind.
+    /// </summary>
+    private bool HandleGoToLineKey(Key key)
+    {
+        if (key != GoToLineKey)
+        {
+            return false;
+        }
+
+        ShowGoToLine();
+        return true;
+    }
+
+    /// <summary>
+    /// Opens the dialog with the caret's line, and goes to the line chosen. The line is the start of that line in the buffer, which is the
+    /// same text in both modes.
+    /// </summary>
+    private void ShowGoToLine()
+    {
+        int caret = _editing ? _editor.CaretOffset : _view.CursorOffset;
+        int current = _editor.Buffer.GetLocation(caret).Line;
+        if (GoToLineDialog.Ask(Ui, current, _editor.Buffer.LineCount) is not { } line)
+        {
+            return;
+        }
+
+        ReleaseTypingFor(GoToLineKey);
+        GoToHeading(_editor.Buffer.GetLineByNumber(line).Offset);
+    }
+}

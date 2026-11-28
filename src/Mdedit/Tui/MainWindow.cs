@@ -39,6 +39,9 @@ namespace Mdedit.Tui;
 /// hides them in either mode, and the choice is kept for the run in the <see cref="DisplayOptions"/> the host gives every window.
 /// </para>
 /// <para>
+/// <b>Go to line.</b> Ctrl+G asks for a line number in both modes (see <c>MainWindow.GoToLine.cs</c>) and goes to that line's start.
+/// </para>
+/// <para>
 /// <b>Messages.</b> A message stays for <see cref="MessageDuration"/> or until the next key, whichever is first. The delay runs through
 /// the scheduler, so tests drive the expiry.
 /// </para>
@@ -332,8 +335,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+T switches the mode, in
-    /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), and Alt+L shows or hides the line numbers (see
-    /// <see cref="ToggleLineNumbers"/>). In edit mode Esc closes an open search or else
+    /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>), and
+    /// Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
     /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply.
@@ -372,6 +375,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
 
         if (HandleOutlineKey(key))
+        {
+            return true;
+        }
+
+        if (HandleGoToLineKey(key))
         {
             return true;
         }
