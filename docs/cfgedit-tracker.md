@@ -232,8 +232,10 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S5. XSD
 
-- [ ] Loading through the resolver, validation mapped to nodes, `XmlSchemaValidator` completion, documentation, xsi
-      reference writing.
+- [ ] Core: `XsdSchemaSet` (resolver, includes, embedded xml.xsd), association (xsi locations, catalog namespace, picks by
+      engine), validation placed on nodes and parts, write reference, `--check`.
+- [ ] Core: `XmlSchemaGuide` (replay, elements, attributes, help, skeletons).
+- [ ] TUI: element and attribute lists, value choices, F1, write reference for XML.
 
 ### S6. Remote schemas
 

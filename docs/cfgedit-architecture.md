@@ -1638,3 +1638,80 @@ comment), one undo step, and keep the file's newline style.
   so a null-only place is skipped with a message) — and inserted with the same `CompositeEdit` shape. TOML tables
   inserted under a header table become `[parent.key]` sections, as the TOML planner's add does.
 
+## Schemas: XSD for XML (S5)
+
+### Loading (`XsdSchemaSet`)
+
+- `XsdSchemaSet.Load(IReadOnlyList<(string? Namespace, Uri Location)> schemas, SchemaResolver resolver)`: each location
+  is loaded through the resolver (so the same sources, caps and remote rule apply), parsed with `XmlSchema.Read` over a
+  `StringReader` with `XmlReaderSettings { DtdProcessing = Ignore, XmlResolver = null, MaxCharactersFromEntities }`
+  (the W3C schemas carry a DOCTYPE that is not needed), and added to one `XmlSchemaSet` whose `XmlResolver` is a
+  `SchemaXmlResolver` that routes `xs:include` / `xs:import` / `xs:redefine` through the same resolver (relative
+  locations against the including document; an import without a location is satisfied by an already loaded schema for
+  that namespace, else ignored, as .NET does). `xml.xsd` (`http://www.w3.org/2001/xml.xsd`, W3C) is embedded. The set is
+  compiled once; compile errors and warnings (`ValidationEventHandler`) become a `CfgeditException` with the schema URI
+  and line:col (errors) or schema warnings (warnings).
+- A target namespace that does not match the namespace the document asked for is a schema warning ("the schema's
+  target namespace is X, the file asks for Y").
+
+### Association
+
+- **In-file**: `xsi:noNamespaceSchemaLocation` and `xsi:schemaLocation` (pairs of namespace and location) on the root
+  element (`xsi` = `http://www.w3.org/2001/XMLSchema-instance`, whatever its prefix). Several locations make one set.
+  `SchemaReference.Find` returns the first location's text and the attribute; `SchemaAssociation` passes all of them.
+- **Catalog**: an entry with `xmlNamespace` equal to the root element's namespace (in addition to `fileMatch`).
+- **User pick / `--schema`**: one `.xsd`; the format decides the engine: an XML document gets an `XsdSchemaSet`, other
+  formats a `JsonSchemaSet`. A `.json` schema picked for XML (or `.xsd` for JSON) is Failed with "an XML document needs an
+  XSD schema" / "… a JSON Schema".
+- `DocumentSchema` holds either engine; `Validate`, `GuideFor` and the state rules stay as they are.
+
+### Validation
+
+`XmlReader.Create` over the decoded text with `ValidationType.Schema`, the compiled set, `ValidationFlags =
+ReportValidationWarnings | ProcessIdentityConstraints` (not `ProcessSchemaLocation` / `ProcessInlineSchema`: schemas come
+only from the association), the same safe settings as the well-formedness pass. Each `ValidationEventArgs`
+(`Exception.LineNumber`, `LinePosition`, severity, message) is placed: an index from (line, column) of every element start
+name, end name and attribute name in the CST (computed once per document from the DocNode / DocPart starts) gives the
+exact node and part; a position with no exact entry goes to the closest preceding entry. The message is .NET's, with its
+trailing period removed ("The 'port' attribute is invalid - The value '70000' is invalid according to its datatype
+'Int32' - The MaxInclusive constraint failed"); diagnostics are in document order, errors before warnings, as for JSON.
+Undeclared elements under `ProcessContents.Lax`/`Skip` give no diagnostics, as .NET decides.
+
+### Guide (`XmlSchemaGuide`)
+
+- **Replay.** `XmlSchemaValidator` is initialised with the set and an `IXmlNamespaceResolver` built from the `xmlns`
+  attributes in scope at the place, then driven along the path from the root: `ValidateElement` (name, namespace, the
+  element's `xsi:type` / `xsi:nil` when present), `ValidateAttribute` for each attribute with its value,
+  `ValidateEndOfAttributes`, then the earlier siblings (`ValidateElement` + `SkipToEndElement`, or `ValidateText` for text)
+  up to the insert position. Errors during the replay are ignored (the document may be invalid); the replay stops at the
+  place.
+- **`Elements(NodePath parent, int insertIndex)`** → `GetExpectedParticles()`: the element declarations (and `xs:any`
+  as "other element") valid at that position, in schema order, each with its documentation and whether it is required
+  there (a sequence particle with `minOccurs ≥ 1` not yet present). Substitution group members are listed.
+- **`Attributes(NodePath element)`** → `GetExpectedAttributes()` minus present ones: name (with the document's prefix for a
+  namespaced attribute), `Use` (required first), type, enumerations, default / fixed, documentation; `xs:anyAttribute`
+  allows other names.
+- **`Help(NodePath node, PartKind part, int attributeIndex)`** → `SchemaHelp`: for an element or its text, the element
+  declaration; for an attribute name or value, the attribute declaration: `Title` (the name), `Description`
+  (`xs:documentation`, English or no `xml:lang` preferred, whitespace collapsed, first of element then type), `Types` (the
+  XSD type name, built-in types as `xs:int`), `Allowed` (enumeration facets with their own documentation), `Default` /
+  fixed, `Constraints` (facets: `1–65535`, `pattern …`, `3–20 characters`, `minOccurs`/`maxOccurs` for elements),
+  `Required`.
+- **Skeleton** for an element: its required attributes (fixed or default value, else the first enumeration, else empty)
+  and, for element-only content, the required children of the first branch, one level deep; text-only content gets the
+  default or empty text.
+
+### TUI
+
+- Marks, F8, `!`, F1, Ctrl+Space and the live warning work through the diagnostics and the guide.
+- **Add element** (`a` / `i` / `A` / `I` on an element): the list of valid elements at the insert position (required
+  marked `*`), then `Other element…` (the existing Add dialog). The chosen element is inserted with its skeleton as one
+  undo step.
+- **Add attribute** (`a` / `i` on an attribute, or on an element row's attribute area as today): the list of missing
+  attributes (required first), then `Other attribute…`.
+- **Value choice list**: an attribute value or a text-only element's text whose type has enumerations.
+- **Write reference** (the picker's question for XML): `xsi:noNamespaceSchemaLocation="<ref>"` for a schema without a
+  target namespace, `xsi:schemaLocation="<ns> <ref>"` otherwise (added to an existing `xsi:schemaLocation`'s pairs or
+  replacing that namespace's pair), plus `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"` when no prefix for it is
+  declared; attributes appended after the existing ones, one undo step.
+
