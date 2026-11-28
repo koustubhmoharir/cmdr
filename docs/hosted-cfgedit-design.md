@@ -1,6 +1,6 @@
 # Hosted cfgedit: editing cmdr and logvu configs in place (design proposal)
 
-Status: design agreed (see Decisions), not started.
+Status: implemented (H1–H5, 2026-11-29). Later: cmdr's edit mode is to be replaced by the hosted editor (see Decisions).
 
 ## Goal
 
@@ -203,10 +203,26 @@ public sealed record HostedEditResult(bool Saved);
 ## 6. logvu
 
 - **F4 Edit config** in the timeline and the detail view, and on a picker entry.
-- **On return** with `Saved`: re-read the config (`Read`, then `ResolveAsync` with its usual progress and cancel), then reopen the
-  log set the way Ctrl+O does, keeping the filter, the minimum level and, when the file set is the same, the selected event. If
-  the config no longer loads: show the error, keep the running log set, offer F4 again.
-- A picker entry whose config does not load: today the error is shown; the message gains `F4 to edit it`.
+- **On return** with `Saved`: re-read the config the way the picker loads one (`LogvuHost.TryLoad`: `Read`, then `ResolveAsync`
+  under the envScript wait dialog, with its cancel), then reopen the log set the way Ctrl+O does (`SwitchTo`), keeping the active
+  filter (which holds the minimum level). If the config no longer loads, or the script is cancelled: show the error (none for a
+  cancel), keep the running log set; F4 can be pressed again. The selected event is not carried over in this version (a reopened
+  set starts at its newest events, as Ctrl+O does).
+- The options: host name `logvu`, schema `LogvuConfig.SchemaUri`, one `LogvuConfigCheck`. The editor is called through a seam, as
+  in cmdr.
+- **Pickers** (the start picker and the set picker over a running set): F4 on an entry edits it in the hosted editor and stays
+  (`PickerAction`); a missing file shows the picker's error. A config that does not load: the picker's error message gains
+  ` Press F4 to edit it.` when the file exists.
+
+Implemented (H5), where it differs from the text above:
+
+- **The carried filter is a wrapper**, `TimelineController.CarriedFilter(EventFilter? Filter)`, not a bare filter. A bare filter
+  cannot say "every event" (a cleared filter) apart from "no filter carried", and a cleared filter must not come back as the
+  config's minimum level. A set opened by Ctrl+O carries none, as before.
+- **The hint is added by `LogvuHost.LoadConfig`**, which wraps `TryLoad` and is what the pickers and the editor's reload use.
+  `TryLoad`'s own messages are unchanged, because a test pins the end of a script's failure message.
+- **The set picker's bar at 80 columns**: with `F4 Edit` added, `^Q quit` no longer fits and is cut (the bar ends in `Esc back  …`).
+  The start picker's bar fits exactly (`Esc/^Q Quit` ends at column 80). Open: shorten a label or drop the hint from the set picker.
 
 ## 7. Tests
 

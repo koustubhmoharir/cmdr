@@ -28,6 +28,7 @@ internal static class LogvuHints
         KeyHints.Bound(Key.Space, "Space pause/follow"),
         KeyHints.Bound('c', copy),
         KeyHints.Bound(Key.End, "End newest"),
+        KeyHints.Bound(Key.F4, "F4 edit config"),
         KeyHints.Bound(Key.O.WithCtrl, "^O open"),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q quit"));
 
@@ -37,5 +38,6 @@ internal static class LogvuHints
         KeyHints.Bound('z', "z folds"),
         KeyHints.Bound('r', "r raw"),
         KeyHints.Bound('c', copy),
+        KeyHints.Bound(Key.F4, "F4 edit config"),
         KeyHints.Bound(Key.Esc, "←/Esc back"));
 }

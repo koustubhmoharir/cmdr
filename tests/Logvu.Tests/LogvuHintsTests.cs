@@ -13,10 +13,10 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_texts_are_the_hints_the_status_line_has_always_shown()
     {
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy event  End newest  ^O open  ^Q quit", LogvuHints.Timeline.Text);
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy selection  End newest  ^O open  ^Q quit", LogvuHints.TimelineSelection.Text);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy line  ←/Esc back", LogvuHints.Detail.Text);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy selection  ←/Esc back", LogvuHints.DetailSelection.Text);
+        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy event  End newest  F4 edit config  ^O open  ^Q quit", LogvuHints.Timeline.Text);
+        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy selection  End newest  F4 edit config  ^O open  ^Q quit", LogvuHints.TimelineSelection.Text);
+        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy line  F4 edit config  ←/Esc back", LogvuHints.Detail.Text);
+        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy selection  F4 edit config  ←/Esc back", LogvuHints.DetailSelection.Text);
         Assert.Equal("n older  N newer", SearchMessages.TimelineKeys.Text);
         Assert.Equal("n next  N prev", SearchMessages.DetailKeys.Text);
     }

@@ -1,4 +1,6 @@
 using System.IO;
+using Cfgedit.Core;
+using Cfgedit.Tui;
 using Logvu.Core.Config;
 using Logvu.Core.Detail;
 using Logvu.Core.Filter;
@@ -9,6 +11,7 @@ using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 
 namespace Logvu.Tui;
 
@@ -34,6 +37,11 @@ namespace Logvu.Tui;
 /// <b>Switch.</b> Ctrl+O shows the set picker over the window. A chosen config is kept in <see cref="SwitchTo"/> and the window stops, so
 /// the host can run that set next. Ctrl+Q in the picker stops the window with no switch, as Ctrl+Q does in the window.
 /// </para>
+/// <para>
+/// <b>Edit.</b> F4 edits the config in cfgedit, inside the window. When the editor reports a save, the config is loaded again: a load that
+/// fails shows its error and keeps the window; one that loads switches to it as Ctrl+O does, and the active filter is carried over
+/// (<see cref="SwitchFilter"/>).
+/// </para>
 /// </remarks>
 internal sealed class TimelineController : IDisposable, ISearchHost
 {
@@ -49,6 +57,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         /// <summary>Ctrl+Q: the window stops with no switch.</summary>
         Quit,
     }
+
+    /// <summary>
+    /// The active filter carried from one set to the next, as F4 switches to a reloaded config with it. A null <see cref="Filter"/> carries
+    /// "every event", which differs from no carried filter: a set started without one takes the filter its config's minimum level gives.
+    /// </summary>
+    internal readonly record struct CarriedFilter(EventFilter? Filter);
 
     /// <summary>The text of the key hints with no selection in the timeline. The data is <see cref="LogvuHints.Timeline"/>.</summary>
     internal static string Hints => LogvuHints.Timeline.Text;
@@ -86,6 +100,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private readonly SearchController _search;
     private readonly Func<EventFilter?, FilterEdit?> _editFilter;
     private readonly Func<(PickOutcome Outcome, LogvuConfig? Config)>? _pickSet;
+
+    // F4 (see EditConfig): the editor, the reload of the config after a save, the error dialog, and the options the editor gets. The check
+    // is kept by the controller, so that it lives as long as the window.
+    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
+    private readonly Func<string, (LogvuConfig? Value, string? Error)> _reload;
+    private readonly Action<string, string> _showError;
+    private readonly LogvuConfigCheck _check = new();
+    private readonly HostedEditorOptions _editOptions;
     private StoreStatus? _storeStatus;
     private RetentionGap? _latestGap;
     private bool _gapShown;
@@ -105,13 +127,15 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <param name="store">The store to show. It must not be started yet.</param>
     /// <param name="config">The configuration of the set: the time zone, and the highlights and styles of the detail.</param>
     /// <param name="pickSet">Shows the set picker for Ctrl+O, as the internal constructor describes. Ctrl+O does nothing when it is <c>null</c>.</param>
-    /// <exception cref="ArgumentNullException">An argument other than <paramref name="pickSet"/> is <c>null</c>.</exception>
+    /// <param name="initialFilter">The filter carried from the previous set (F4), or null for the filter the config's minimum level gives.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="pickSet"/> and <paramref name="initialFilter"/> is <c>null</c>.</exception>
     public TimelineController(
         IApplication app,
         LogStore store,
         LogvuConfig config,
-        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null)
-        : this(app, store, new LogStoreDetailSource(store), config, post: null, pickSet: pickSet)
+        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null,
+        CarriedFilter? initialFilter = null)
+        : this(app, store, new LogStoreDetailSource(store), config, post: null, pickSet: pickSet, initialFilter: initialFilter)
     {
     }
 
@@ -132,7 +156,19 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <param name="pickSet">
     /// Shows the set picker and returns how it ended, with the chosen config. Ctrl+O does nothing when it is <c>null</c>.
     /// </param>
-    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/> and <paramref name="pickSet"/> is <c>null</c>.</exception>
+    /// <param name="initialFilter">
+    /// The filter the timeline starts with, when a set is opened with the filter of the previous one (F4). Without one the filter is the
+    /// config's minimum level, as Ctrl+O opens a set.
+    /// </param>
+    /// <param name="editFile">
+    /// Shows the hosted editor for the config file (F4) and returns its result. <see cref="HostedEditor.Edit"/> by default.
+    /// </param>
+    /// <param name="reload">
+    /// Loads the config file again after the editor saved it: the config, or the error to show (both null for a cancelled load). The
+    /// picker's load of a config by default (<see cref="LogvuHost.LoadConfig"/>).
+    /// </param>
+    /// <param name="showError">Shows an error (title, message) for the editor or the reload. An error dialog by default.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="pickSet"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/> and <paramref name="showError"/> is <c>null</c>.</exception>
     internal TimelineController(
         IApplication app,
         LogStore store,
@@ -142,7 +178,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         ITimelineSource? source = null,
         Comparison<RowKey>? compare = null,
         Func<EventFilter?, FilterEdit?>? editFilter = null,
-        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null)
+        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null,
+        CarriedFilter? initialFilter = null,
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
+        Func<string, (LogvuConfig? Value, string? Error)>? reload = null,
+        Action<string, string>? showError = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -156,8 +196,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _post = post ?? (action => app.Invoke(action));
         _editFilter = editFilter ?? (current => FilterDialog.Ask(app, current, config.TimeZone));
         _pickSet = pickSet;
+        _editFile = editFile ?? HostedEditor.Edit;
+        _reload = reload ?? (path => LogvuHost.LoadConfig(app, path));
+        _showError = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
+        _editOptions = LogvuHost.EditOptions(_check);
         ITimelineSource timeline = source ?? new LogStoreTimelineSource(store);
-        _filter = config.MinLevel is { } minLevel ? new EventFilter(new FilterSpec(MinLevel: minLevel)) : null;
+        _filter = initialFilter is { } carried
+            ? carried.Filter
+            : config.MinLevel is { } minLevel ? new EventFilter(new FilterSpec(MinLevel: minLevel)) : null;
         _model = new TimelineModel(timeline, Post, compare ?? store.Compare);
         _view = new TimelineView(_model, config.TimeZone, config.Columns) { Placeholder = "Loading…" };
         _statusLine = new StatusBar();
@@ -200,6 +246,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// The config chosen in the set picker, or <c>null</c>. Set when the window stopped for a switch; the host runs that set next.
     /// </summary>
     internal LogvuConfig? SwitchTo { get; private set; }
+
+    /// <summary>
+    /// The active filter at the moment F4 switched to a reloaded config, or <c>null</c> when the window stopped for a switch from the set
+    /// picker. The host carries it to the next set's controller as its <c>initialFilter</c>.
+    /// </summary>
+    internal CarriedFilter? SwitchFilter { get; private set; }
 
     /// <summary>Subscribes to the store and to the model, focuses the timeline and starts the store.</summary>
     /// <exception cref="InvalidOperationException">The store is already started.</exception>
@@ -447,6 +499,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return true;
         }
 
+        if (key == Key.F4)
+        {
+            EditConfig();
+            return true;
+        }
+
         if (_detail is null)
         {
             if (IsPlain(key, 'f'))
@@ -494,6 +552,58 @@ internal sealed class TimelineController : IDisposable, ISearchHost
                 _app.RequestStop(Window);
                 break;
         }
+    }
+
+    /// <summary>
+    /// F4: edits the config in cfgedit, inside logvu. A config file that no longer exists is a notice on the status line, and nothing else
+    /// happens. When the editor reports a save, the config is loaded again: a load that fails shows its error (a cancelled load shows
+    /// nothing) and the window keeps running. One that loads switches to it and stops the window, carrying the active filter.
+    /// </summary>
+    private void EditConfig()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        string path = _config.ConfigPath;
+        if (!File.Exists(path))
+        {
+            ShowNotice($"{Path.GetFileName(path)} no longer exists.");
+            return;
+        }
+
+        HostedEditResult result;
+        try
+        {
+            result = _editFile(_app, path, _editOptions);
+        }
+        catch (CfgeditException ex)
+        {
+            _showError("Edit config", ex.Message);
+            return;
+        }
+
+        if (!result.Saved)
+        {
+            return;
+        }
+
+        (LogvuConfig? config, string? error) = _reload(path);
+        if (error is not null)
+        {
+            _showError("Configuration", error);
+            return;
+        }
+
+        if (config is null)
+        {
+            return;
+        }
+
+        SwitchFilter = new CarriedFilter(_filter);
+        SwitchTo = config;
+        _app.RequestStop(Window);
     }
 
     /// <summary>

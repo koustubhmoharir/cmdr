@@ -25,9 +25,10 @@ logvu --version
 A config that fails to load is reported with the offending field and logvu exits with status 1. Every config that opened
 successfully is remembered (the last 20) in `%LOCALAPPDATA%\logvu\recent.json` on Windows and `~/.local/share/logvu/recent.json`
 on Linux (`$XDG_DATA_HOME/logvu/recent.json` when set). `logvu` without arguments shows that list — also on first use, when it
-is empty: Enter opens the selected config, a number selects by position, Del removes an entry, Ctrl+O opens a config
-file through a file dialog (its last row lists Alt+←/→ back/forward, Ctrl+N new folder, Ctrl+R rename and Del delete),
-Esc or Ctrl+Q quits. The picker's last row lists these keys, and a click on a key's label performs it.
+is empty: Enter opens the selected config, a number selects by position, F4 edits the selected config in cfgedit (the picker
+stays), Del removes an entry, Ctrl+O opens a config file through a file dialog (its last row lists Alt+←/→ back/forward, Ctrl+N
+new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q quits. The picker's last row lists these keys, and a click on a key's
+label performs it. A config that does not load shows its message; when its file exists the message ends with "Press F4 to edit it."
 
 ## Configuration
 
@@ -62,6 +63,8 @@ Esc or Ctrl+Q quits. The picker's last row lists these keys, and a click on a ke
 Unknown settings are errors, so typos are reported.
 
 **Editing with cfgedit.** A configuration can name its schema with a top-level `"$schema"` member, for example `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"`. cfgedit embeds that schema, so validation, completion and help work offline; VS Code reads the same URL. logvu reads the member and ignores it.
+
+**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline, the detail and the pickers, and logvu's own schema and checks apply. Ctrl+O does nothing in that editor, and the editor's Ctrl+Q returns to logvu. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), as Ctrl+O reopens a set, and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line (in a picker, as an error).
 
 ### Environment script
 
@@ -126,6 +129,7 @@ search first; each key's label is drawn as a button, and a click on it performs 
 | Mouse | Wheel scrolls; a click selects (and pauses); dragging selects text within that row; a double-click opens the event's detail |
 | `c` | Copy the selected text, or without a selection the whole event as its detail shows it with everything expanded, with the indentation the lines share removed |
 | Ctrl+O | Open another log set from the recent configs (Esc returns, ^Q quits) |
+| F4 | Edit the config in cfgedit; after a save, reopen the set with the active filter (see Editing the config) |
 | Esc | Clears a selection; without one, cancels a running scan |
 | Ctrl+Q | Quit |
 
@@ -156,6 +160,7 @@ Text events use the same colours as JSON: field names as keys, values as strings
 | `r` | Raw text of the event |
 | `f` | Filter the timeline to the value of the field under the cursor |
 | `/`, `n`, `N` | Search within the event; `/` with a one-line selection searches for the selected text |
+| F4 | Edit the config in cfgedit, as in the timeline (see Editing the config) |
 | Esc | Clears the selection; without one, back to the timeline, at the same position |
 | ← or `h` | Back to the timeline, at the same position |
 
