@@ -93,8 +93,46 @@ internal static class SkeletonInsert
         }
     }
 
+    /// <summary>
+    /// The edit for a YAML or TOML skeleton tree. The first step inserts the node at <paramref name="index"/> of the parent, and each member
+    /// follows in order, into the container the step before made, so the add is one undo step as the JSON one is. The node's key is the tree's
+    /// (its parent's key kind decides it, as the caller set it).
+    /// </summary>
+    /// <param name="document">The document the edit applies to.</param>
+    /// <param name="parent">The node the value goes into: a YAML mapping or sequence, or a TOML table or array.</param>
+    /// <param name="index">The index among the parent's children, comments included.</param>
+    /// <param name="root">The tree to insert.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    internal static SkeletonEdit BuildFormat(ConfigDocument document, NodePath parent, int index, SkeletonNode root)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(root);
+        NodePath node = root.Key is null
+            ? parent.Append(new ItemStep(ItemsBefore(document, parent, index)))
+            : parent.Append(new MemberStep(root.Key, 0));
+        var steps = new List<EditOp> { new InsertNode(parent, index, root.Node) };
+        AddMembers(steps, node, root);
+        return new SkeletonEdit(new CompositeEdit(steps), node);
+    }
+
+    // Each member is inserted into the container at nodePath (the tree node's own path), at its position, then its own members follow.
+    private static void AddMembers(List<EditOp> steps, NodePath nodePath, SkeletonNode value)
+    {
+        for (int member = 0; member < value.Members.Count; member++)
+        {
+            SkeletonNode child = value.Members[member];
+            steps.Add(new InsertNode(nodePath, member, child.Node));
+            PathStep step = child.Key is null ? new ItemStep(member) : new MemberStep(child.Key, 0);
+            AddMembers(steps, nodePath.Append(step), child);
+        }
+    }
+
+    // Comments of any format are not items, members or values: a schema's place counts the values only.
+    private static bool IsComment(NodeKind kind) => kind is NodeKind.JsonComment or NodeKind.YamlComment or NodeKind.TomlComment;
+
     // The string a JSON string literal stands for, or null when the text is not one.
-    private static string? StringOf(string json)
+    internal static string? StringOf(string json)
     {
         try
         {
@@ -111,6 +149,6 @@ internal static class SkeletonInsert
     private static int ItemsBefore(ConfigDocument document, NodePath parent, int index)
     {
         DocNode? node = document.Resolve(parent);
-        return node is null ? 0 : node.Children.Take(index).Count(child => child.Kind != NodeKind.JsonComment);
+        return node is null ? 0 : node.Children.Take(index).Count(child => !IsComment(child.Kind));
     }
 }

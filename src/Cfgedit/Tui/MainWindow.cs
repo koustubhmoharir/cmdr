@@ -766,7 +766,7 @@ internal sealed class MainWindow : Window, ISearchHost
         bool error = false;
         EditResult? edit = null;
         bool written = false;
-        if (offerReference && schema is not null && _controller.File.Format is JsonFormat)
+        if (offerReference && schema is not null && _controller.File.Format is JsonFormat or YamlFormat or TomlFormat)
         {
             string? text = ReferenceTextOf(schema);
             EditOp? op = text is null ? null : SchemaReference.Write(_controller.Document, text);
@@ -775,12 +775,14 @@ internal sealed class MainWindow : Window, ISearchHost
                 notes.Add("the schema reference is not a usable path or URI, so it is not written");
                 error = true;
             }
-            else if (op is null)
+            else if (op is null && _controller.File.Format is JsonFormat)
             {
                 notes.Add("the document's root is not an object, so the reference is not written");
                 error = true;
             }
-            else if (Confirm.Choose(Ui, ReferenceTitle, $"Write \"$schema\": \"{text}\" into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
+
+            // A YAML scalar root takes no modeline: Write gives null and the question is not offered.
+            else if (op is not null && Confirm.Choose(Ui, ReferenceTitle, $"Write {ReferenceLine(text)} into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
             {
                 edit = _controller.Apply(op, out string? applyError);
                 written = edit is not null;
@@ -841,6 +843,14 @@ internal sealed class MainWindow : Window, ISearchHost
         _schema.UseSettings(next);
         return error;
     }
+
+    // The line the reference is written as in the document: the top-level member of JSON, the modeline of YAML, the #:schema line of TOML.
+    private string ReferenceLine(string text) => _controller.File.Format switch
+    {
+        YamlFormat => $"# yaml-language-server: $schema={text}",
+        TomlFormat => $"#:schema {text}",
+        _ => $"\"$schema\": \"{text}\"",
+    };
 
     // The text a document names the schema by, or null when the reference is not a usable path or URI.
     private string? ReferenceTextOf(string schema)
@@ -1527,18 +1537,25 @@ internal sealed class MainWindow : Window, ISearchHost
     private static readonly int JsonKindCount = Enum.GetValues<JsonValueKind>().Length;
 
     /// <summary>
-    /// The schema guide of the document, or null: null in text mode, for a format that is not JSON, and when the schema is not Ready. The
-    /// guide is made from the document as it is now (the check runs first, so a schema that changed is the one used).
+    /// The schema guide of the root that holds a place, and the place's pointer below that root: null in text mode, when the schema is not Ready,
+    /// when no root holds the path, or when the path is not a place of the instance. A YAML stream has a guide per document; a JSON or TOML
+    /// document has one root. The guide is made from the document as it is now (the check runs first, so a schema that changed is the one used).
     /// </summary>
-    private SchemaGuide? GuideOf()
+    /// <param name="path">The path of the node the place is.</param>
+    private (SchemaGuide Guide, string Pointer)? GuideAt(NodePath path)
     {
-        if (_controller.Mode == EditMode.Text || _controller.Document.Format is not JsonFormat)
+        if (_controller.Mode == EditMode.Text)
         {
             return null;
         }
 
         CheckCurrent();
-        return _schema.Guide(_controller.Document);
+        if (_schema.GuideFor(_controller.Document, path) is not { } found)
+        {
+            return null;
+        }
+
+        return SchemaPointers.Of(path, found.RootPath) is { } pointer ? (found.Guide, pointer) : null;
     }
 
     /// <summary>
@@ -1548,20 +1565,20 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private bool AddWithSchema(DocNode parent, int index, string title)
     {
-        SchemaGuide? guide = GuideOf();
-        string? pointer = guide is null ? null : SchemaPointers.Of(parent.Path);
-        if (guide is null || pointer is null)
+        if (GuideAt(parent.Path) is not { } at)
         {
             return false;
         }
 
+        SchemaGuide guide = at.Guide;
+        string pointer = at.Pointer;
         ChildSuggestions children = guide.Children(pointer);
-        if (parent.Kind == NodeKind.JsonObject)
+        if (parent.Kind is NodeKind.JsonObject or NodeKind.TomlTable or NodeKind.YamlMapping)
         {
             return AddMemberWithSchema(guide, parent, pointer, children, index, title);
         }
 
-        if (parent.Kind == NodeKind.JsonArray && ItemIsRestricted(children))
+        if ((parent.Kind is NodeKind.JsonArray or NodeKind.TomlArray or NodeKind.YamlSequence) && ItemIsRestricted(children))
         {
             AddItemWithSchema(guide, parent, pointer, children, index, title);
             return true;
@@ -1612,7 +1629,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void AddItemWithSchema(SchemaGuide guide, DocNode parent, string pointer, ChildSuggestions children, int index, string title)
     {
-        string itemPointer = pointer + "/" + parent.Children.Count(child => child.Kind != NodeKind.JsonComment).ToString(CultureInfo.InvariantCulture);
+        string itemPointer = pointer + "/" + parent.Children.Count(child => !IsCommentNode(child)).ToString(CultureInfo.InvariantCulture);
         if (children.Variants.Count > 0)
         {
             IReadOnlyList<ListRow> rows = SuggestionRows.Variants(children, Ui.Screen.Width);
@@ -1622,14 +1639,15 @@ internal sealed class MainWindow : Window, ISearchHost
                 return;
             }
 
-            NewValue? variant = guide.Skeleton(itemPointer, children.Variants[chosen].Help);
+            SchemaHelp variantHelp = children.Variants[chosen].Help;
+            NewValue? variant = guide.Skeleton(itemPointer, variantHelp);
             if (variant is null)
             {
                 ShowMessage("the schema gives no value for that variant", error: true);
                 return;
             }
 
-            InsertSkeleton(parent, index, null, variant);
+            InsertSkeleton(parent, index, null, variant, new SkeletonSource(guide, itemPointer, variantHelp));
             return;
         }
 
@@ -1647,13 +1665,22 @@ internal sealed class MainWindow : Window, ISearchHost
     private void AddFromHelp(SchemaGuide guide, DocNode parent, int index, string pointer, string? key, SchemaHelp help, string title)
     {
         NewValue? skeleton = guide.Skeleton(pointer, help);
-        if (skeleton is not null && HasOneKind(help.Kinds))
+        var source = new SkeletonSource(guide, pointer, help);
+
+        // TOML has no null: a place that allows only null has nothing to add.
+        if (skeleton is { Kind: JsonValueKind.Null } && _controller.Document.Format is TomlFormat)
         {
-            InsertSkeleton(parent, index, key, skeleton);
+            ShowMessage(FormatSkeletons.TomlNoNull, error: false);
             return;
         }
 
-        AskSkeletonAdd(parent, index, key, help.Kinds, skeleton, title);
+        if (skeleton is not null && HasOneKind(help.Kinds))
+        {
+            InsertSkeleton(parent, index, key, skeleton, source);
+            return;
+        }
+
+        AskSkeletonAdd(parent, index, key, help, skeleton, source, title);
     }
 
     // One kind, where true and false count as one (a boolean is one kind: its skeleton is false).
@@ -1664,27 +1691,33 @@ internal sealed class MainWindow : Window, ISearchHost
     /// The Add dialog with the kinds limited to the allowed JSON kinds (in the dialog's order), the key filled in and the skeleton's kind chosen.
     /// The chosen kind is the skeleton's when it matches, and the skeleton is inserted; another kind gets its empty value.
     /// </summary>
-    private void AskSkeletonAdd(DocNode parent, int index, string? key, IReadOnlyCollection<JsonValueKind> allowedKinds, NewValue? skeleton, string title)
+    private void AskSkeletonAdd(DocNode parent, int index, string? key, SchemaHelp help, NewValue? skeleton, SkeletonSource source, string title)
     {
-        IReadOnlyList<AddKind> allowed = AddKinds.Allowed(AddKinds.For(_controller.Document, parent), allowedKinds);
+        ConfigDocument document = _controller.Document;
+        IReadOnlyList<AddKind> allowed = FormatKinds.AllowedAdd(document, AddKinds.For(document, parent), help);
         if (allowed.Count == 0)
         {
             AskAdd(parent, index, title);
             return;
         }
 
-        AddKind? initial = skeleton is { } start && allowed.Contains(AddKinds.AddKindOf(start.Kind)) ? AddKinds.AddKindOf(start.Kind) : null;
+        // The kind the skeleton inserts, for the starting kind and for the add that inserts it. A YAML or TOML skeleton is planned first (its
+        // kind is its node's), so the dialog and the insert agree.
+        AddKind? skeletonKind = SkeletonKindOf(document, parent, key, skeleton, source);
+        AddKind? initial = skeletonKind is { } start && allowed.Contains(start) ? start : null;
         NodePath? added = null;
         bool fromSkeleton = false;
+        string? note = null;
         bool done = AddDialog.Ask(Ui, title, allowed, parent, request =>
         {
-            if (skeleton is { } value && AddKinds.JsonKindOf(request.Kind) == value.Kind)
+            if (skeleton is { } value && skeletonKind is { } kind && request.Kind == kind)
             {
-                string? skeletonError = ApplySkeleton(parent, index, request.Name, value, out NodePath node);
+                string? skeletonError = ApplySkeleton(parent, index, request.Name, value, source, out NodePath node, out string? skipped);
                 if (skeletonError is null)
                 {
                     added = node;
                     fromSkeleton = true;
+                    note = skipped;
                 }
 
                 return skeletonError;
@@ -1702,13 +1735,17 @@ internal sealed class MainWindow : Window, ISearchHost
         {
             Refresh(added);
             FocusNew(added, fromSkeleton);
+            if (note is not null)
+            {
+                ShowMessage(note, error: false);
+            }
         }
     }
 
     /// <summary>Inserts a skeleton at once, and puts the cursor on it: the editor on a scalar, the summary on a container.</summary>
-    private void InsertSkeleton(DocNode parent, int index, string? key, NewValue skeleton)
+    private void InsertSkeleton(DocNode parent, int index, string? key, NewValue skeleton, SkeletonSource source)
     {
-        string? error = ApplySkeleton(parent, index, key, skeleton, out NodePath node);
+        string? error = ApplySkeleton(parent, index, key, skeleton, source, out NodePath node, out string? note);
         if (error is not null)
         {
             ShowMessage(error, error: true);
@@ -1717,29 +1754,91 @@ internal sealed class MainWindow : Window, ISearchHost
 
         Refresh(node);
         FocusNew(node, fromSkeleton: true);
+        if (note is not null)
+        {
+            ShowMessage(note, error: false);
+        }
     }
 
     /// <summary>
-    /// Applies the skeleton as one undo step. The key is the member's name in an object and is not used in an array. Returns the error to show,
-    /// or null, with the inserted node's path.
+    /// Applies the skeleton as one undo step. The key is the member's name in an object (a table or a mapping) and is not used in an array or a
+    /// sequence. A YAML or TOML skeleton is written as that format's nodes; a TOML null that is left out gives <paramref name="skipped"/>.
+    /// Returns the error to show, or null, with the inserted node's path.
     /// </summary>
-    private string? ApplySkeleton(DocNode parent, int index, string? key, NewValue skeleton, out NodePath node)
+    private string? ApplySkeleton(DocNode parent, int index, string? key, NewValue skeleton, SkeletonSource source, out NodePath node, out string? skipped)
     {
         node = parent.Path;
-        SkeletonEdit? built = SkeletonInsert.Build(_controller.Document, parent.Path, index, parent.Kind == NodeKind.JsonObject ? key : null, skeleton);
-        if (built is null)
+        skipped = null;
+        ConfigDocument document = _controller.Document;
+        if (document.Format is JsonFormat)
         {
-            return "the schema's value cannot be written";
+            SkeletonEdit? built = SkeletonInsert.Build(document, parent.Path, index, parent.Kind == NodeKind.JsonObject ? key : null, skeleton);
+            if (built is null)
+            {
+                return "the schema's value cannot be written";
+            }
+
+            if (_controller.Apply(built.Edit, out string? error) is null)
+            {
+                return error ?? "the node cannot be added";
+            }
+
+            node = built.Node;
+            return null;
         }
 
-        if (_controller.Apply(built.Edit, out string? error) is null)
+        var notes = new List<string>();
+        SkeletonNode? tree = TreeOf(document, parent, key, skeleton, source, notes);
+        if (tree is null)
         {
-            return error ?? "the node cannot be added";
+            return notes.FirstOrDefault() ?? "the schema's value cannot be written";
         }
 
-        node = built.Node;
+        SkeletonEdit planned = SkeletonInsert.BuildFormat(document, parent.Path, index, tree);
+        if (_controller.Apply(planned.Edit, out string? failure) is null)
+        {
+            return failure ?? "the node cannot be added";
+        }
+
+        node = planned.Node;
+        skipped = notes.FirstOrDefault();
         return null;
     }
+
+    /// <summary>
+    /// The YAML or TOML tree of a skeleton, under a key the parent takes (null in a sequence, an array or an item). Null when the value cannot be
+    /// written; the TOML null notes go to <paramref name="notes"/>. Null for JSON, which has its own skeleton.
+    /// </summary>
+    private static SkeletonNode? TreeOf(ConfigDocument document, DocNode parent, string? key, NewValue skeleton, SkeletonSource source, List<string> notes)
+    {
+        string? memberKey = parent.Kind is NodeKind.JsonObject or NodeKind.TomlTable or NodeKind.YamlMapping ? key : null;
+        return document.Format switch
+        {
+            YamlFormat => FormatSkeletons.Yaml(skeleton, memberKey),
+            TomlFormat => FormatSkeletons.Toml(source, skeleton, memberKey, notes),
+            _ => null,
+        };
+    }
+
+    // The add kind a skeleton inserts, planned without a key (the kind does not depend on it): a JSON skeleton's own kind, or a YAML or TOML tree's.
+    private static AddKind? SkeletonKindOf(ConfigDocument document, DocNode parent, string? key, NewValue? skeleton, SkeletonSource source)
+    {
+        if (skeleton is null)
+        {
+            return null;
+        }
+
+        if (document.Format is JsonFormat)
+        {
+            return AddKinds.AddKindOf(skeleton.Kind);
+        }
+
+        var notes = new List<string>();
+        return TreeOf(document, parent, key, skeleton, source, notes) is { } tree ? FormatSkeletons.AddKindOf(tree) : null;
+    }
+
+    // A comment of any format: not a value, so it is not counted among the items or members a schema place has.
+    private static bool IsCommentNode(DocNode node) => node.Kind is NodeKind.JsonComment or NodeKind.YamlComment or NodeKind.TomlComment;
 
     /// <summary>
     /// Moves the cursor to a node that was just added: a skeleton's container rests on its summary, anything else opens its first value's editor.
@@ -1747,7 +1846,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private void FocusNew(NodePath node, bool fromSkeleton)
     {
         DocNode? created = _controller.Document.Resolve(node);
-        if (fromSkeleton && created is { Kind: NodeKind.JsonObject or NodeKind.JsonArray } container)
+        if (fromSkeleton && created is { Kind: NodeKind.JsonObject or NodeKind.JsonArray or NodeKind.YamlMapping or NodeKind.YamlSequence or NodeKind.TomlTable or NodeKind.TomlArray } container)
         {
             int summary = container.Parts.ToList().FindIndex(part => part.Kind == PartKind.Summary);
             if (summary >= 0)
@@ -2106,13 +2205,11 @@ internal sealed class MainWindow : Window, ISearchHost
         ConfigDocument doc = _controller.Document;
         TomlNewKind current = CurrentTomlKind(node);
         string target = PathText.Format(doc, node, null);
-        int? choice = ChoiceDialog.Ask(Ui, "Type of " + target, TomlTypeNames, Array.IndexOf(TomlTypeKinds, current));
-        if (choice is not { } picked)
+        if (AskTypeOf("Type of " + target, TomlTypeKinds, TomlTypeNames, current, AllowedTomlKindsOf(node.Path)) is not { } kind)
         {
             return;
         }
 
-        TomlNewKind kind = TomlTypeKinds[picked];
         if (kind == current && kind != TomlNewKind.DateTime)
         {
             return;
@@ -2226,13 +2323,11 @@ internal sealed class MainWindow : Window, ISearchHost
         bool alias = node.Kind == NodeKind.YamlAlias;
         YamlNewKind current = alias ? YamlNewKind.Sequence : CurrentYamlKind(node);
         string target = PathText.Format(doc, node, null);
-        int? choice = ChoiceDialog.Ask(Ui, "Type of " + target, YamlTypeNames, Array.IndexOf(YamlTypeKinds, current));
-        if (choice is not { } picked)
+        if (AskTypeOf("Type of " + target, YamlTypeKinds, YamlTypeNames, current, AllowedYamlKindsOf(node.Path)) is not { } kind)
         {
             return;
         }
 
-        YamlNewKind kind = YamlTypeKinds[picked];
         if (!alias && kind == current)
         {
             return;
@@ -2323,11 +2418,30 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>The kinds the schema allows at a node's place, or null when there is no schema for it (the type menu then lists every kind).</summary>
-    private IReadOnlyCollection<JsonValueKind>? AllowedKindsOf(NodePath path)
+    private IReadOnlyCollection<JsonValueKind>? AllowedKindsOf(NodePath path) =>
+        GuideAt(path) is { } at ? at.Guide.Help(at.Pointer).Kinds : null;
+
+    /// <summary>The TOML kinds the schema allows at a place, or null when there is no schema for it (every kind is listed then).</summary>
+    private IReadOnlyCollection<TomlNewKind>? AllowedTomlKindsOf(NodePath path) =>
+        GuideAt(path) is { } at ? FormatKinds.TomlAllowed(at.Guide.Help(at.Pointer)) : null;
+
+    /// <summary>The YAML kinds the schema allows at a place, or null when there is no schema for it (every kind is listed then).</summary>
+    private IReadOnlyCollection<YamlNewKind>? AllowedYamlKindsOf(NodePath path) =>
+        GuideAt(path) is { } at ? FormatKinds.YamlAllowed(at.Guide.Help(at.Pointer)) : null;
+
+    /// <summary>
+    /// A format's type menu, with <paramref name="current"/> chosen: the kinds the schema allows first, then a separator, then the others, in the
+    /// menu's usual order (as <see cref="TypeMenu"/> orders them). Null when the menu is cancelled, or when the chosen row is the separator.
+    /// </summary>
+    private T? AskTypeOf<T>(string title, IReadOnlyList<T> usual, IReadOnlyList<string> names, T current, IReadOnlyCollection<T>? allowed)
+        where T : struct
     {
-        SchemaGuide? guide = GuideOf();
-        string? pointer = guide is null ? null : SchemaPointers.Of(path);
-        return guide is null || pointer is null ? null : guide.Help(pointer).Kinds;
+        IReadOnlyList<T?> rows = TypeMenu.Order(usual, allowed ?? usual);
+        List<T?> ordered = rows.ToList();
+        var items = ordered.Select(kind => kind is { } known ? names[usual.ToList().IndexOf(known)] : string.Empty).ToList();
+        int separator = ordered.IndexOf(null);
+        int? choice = ChoiceDialog.Ask(Ui, title, items, ordered.IndexOf(current), separator < 0 ? null : separator);
+        return choice is { } picked ? rows[picked] : null;
     }
 
     private static string NumberText(ConfigDocument doc, DocNode node)
@@ -2384,18 +2498,17 @@ internal sealed class MainWindow : Window, ISearchHost
     // from the table itself, so a name a row has is not added again.
     private List<TableExtra> ExtraColumnsOf(NodePath container)
     {
-        SchemaGuide? guide = GuideOf();
-        string? pointer = guide is null ? null : SchemaPointers.Of(container);
-        if (guide is null || pointer is null)
+        // The table's extra columns are JSON cells only (a YAML or TOML table keeps its own columns).
+        if (_controller.Document.Format is not JsonFormat || GuideAt(container) is not { } at)
         {
             return [];
         }
 
         var extras = new List<TableExtra>();
-        foreach (string name in guide.Children(pointer + "/0").MissingRequired)
+        foreach (string name in at.Guide.Children(at.Pointer + "/0").MissingRequired)
         {
-            string propertyPointer = pointer + "/0/" + SchemaPointers.Escape(name);
-            extras.Add(new TableExtra(name, guide.Skeleton(propertyPointer, guide.Help(propertyPointer))?.Kind));
+            string propertyPointer = at.Pointer + "/0/" + SchemaPointers.Escape(name);
+            extras.Add(new TableExtra(name, at.Guide.Skeleton(propertyPointer, at.Guide.Help(propertyPointer))?.Kind));
         }
 
         return extras;
@@ -3402,12 +3515,12 @@ internal sealed class MainWindow : Window, ISearchHost
     private const string NothingToSay = "the schema says nothing about this";
 
     /// <summary>
-    /// The allowed scalar values of a part's value, with their descriptions, from the schema. Empty for a part that is not the value of a JSON scalar,
-    /// and when the schema allows no scalar for it (no Ready schema included).
+    /// The allowed scalar values of a part's value, with their descriptions, from the schema. Empty for a part that is not the value of a scalar (JSON,
+    /// YAML or TOML), and when the schema allows no scalar for it (no Ready schema included).
     /// </summary>
     private IReadOnlyList<ValueChoice> ScalarChoicesOf(DocNode node, DocPart part)
     {
-        if (part.Kind != PartKind.Value || node.JsonKind is not { } kind || kind is JsonValueKind.Object or JsonValueKind.Array)
+        if (part.Kind != PartKind.Value || SchemaKindOf(node, part) is not { } kind || kind is JsonValueKind.Object or JsonValueKind.Array)
         {
             return [];
         }
@@ -3418,7 +3531,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The suggestions of a part's value (the allowed values, the examples and the default), from the schema. Empty when there are none.</summary>
     private IReadOnlyList<ValueChoice> SuggestionsOf(DocNode node, DocPart part)
     {
-        if (part.Kind != PartKind.Value || node.JsonKind is null)
+        if (part.Kind != PartKind.Value || SchemaKindOf(node, part) is null)
         {
             return [];
         }
@@ -3427,15 +3540,18 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The schema's help for the place of a path, from the guide of the document as it is now. Null when there is no guide (no Ready schema, or a
-    /// format that is not JSON), or the path names no place of the instance.
+    /// The schema's kind of a node's value: the JSON kind, or a YAML or TOML scalar's kind as the schema sees it (see <see cref="FormatKinds"/>). The
+    /// part is the value's; a node's other parts have no kind here.
     /// </summary>
-    private SchemaHelp? HelpOf(NodePath path)
-    {
-        SchemaGuide? guide = GuideOf();
-        string? pointer = guide is null ? null : SchemaPointers.Of(path);
-        return guide is null || pointer is null ? null : guide.Help(pointer);
-    }
+    private JsonValueKind? SchemaKindOf(DocNode node, DocPart part) =>
+        part.Kind == PartKind.Value ? FormatKinds.SchemaKindOf(node, part.Value) : null;
+
+    /// <summary>
+    /// The schema's help for the place of a path, from the guide of the root that holds it. Null when there is no guide (no Ready schema, or a
+    /// format with no instance view), or the path names no place of the instance.
+    /// </summary>
+    private SchemaHelp? HelpOf(NodePath path) =>
+        GuideAt(path) is { } at ? at.Guide.Help(at.Pointer) : null;
 
     /// <summary>
     /// The node and part that the open inline field edits: the tree's cursor, or the table's cell when the cell has a part. Null when no field is open,
@@ -3482,7 +3598,7 @@ internal sealed class MainWindow : Window, ISearchHost
         int width = Ui.Screen.Width;
         var rows = choices.Select(choice => ValueRows.Row(choice, width)).ToList();
         rows.Add(new ListRow(ValueRows.EditAsText, Dim: false));
-        int current = ValueRows.IndexOf(choices, node.JsonKind, part.Value);
+        int current = ValueRows.IndexOf(choices, SchemaKindOf(node, part), part.Value);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current));
         if (picked is not int chosen)
         {
@@ -3504,6 +3620,20 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void CommitTreeChoice(DocNode node, DocPart part, ValueChoice choice)
     {
+        if (_controller.Document.Format is YamlFormat or TomlFormat)
+        {
+            if (IsTomlNull(choice))
+            {
+                ShowMessage(FormatSkeletons.TomlNoNull, error: false);
+            }
+            else if (FormatChoiceOp(node, part, choice) is { } formatOp)
+            {
+                ApplyAndShow(formatOp, node.Path);
+            }
+
+            return;
+        }
+
         if (choice.Kind == node.JsonKind)
         {
             if (choice.Kind is JsonValueKind.String or JsonValueKind.Number)
@@ -3529,6 +3659,21 @@ internal sealed class MainWindow : Window, ISearchHost
     private void CommitTableChoice(int row, int column, ValueChoice choice)
     {
         TableModel table = _table!;
+        if (_controller.Document.Format is YamlFormat or TomlFormat)
+        {
+            TableCell cell = table.Cell(row, column);
+            if (IsTomlNull(choice))
+            {
+                ShowMessage(FormatSkeletons.TomlNoNull, error: false);
+            }
+            else if (cell.Node is { } cellNode && cell.Part is { } cellPart && FormatChoiceOp(cellNode, cellPart, choice) is { } formatOp)
+            {
+                ApplyTableOp(formatOp);
+            }
+
+            return;
+        }
+
         JsonValueKind? current = table.Cell(row, column).Node?.JsonKind;
         if (choice.Kind == current)
         {
@@ -3553,6 +3698,99 @@ internal sealed class MainWindow : Window, ISearchHost
 
         ApplyTableOp(op);
     }
+
+    /// <summary>
+    /// The edit that commits a value choice on a YAML or TOML scalar, or null when the value is what it is already. The same kind (a string, a
+    /// number, a boolean) sets the text; another kind is a type change, as the type menu makes it. TOML integer or float is the choice's text: a
+    /// number with a fraction or an exponent is a float, and an integral number stays a float when the value is one. TOML has no null, so a null
+    /// choice is not offered by a TOML schema (it changes nothing here).
+    /// </summary>
+    private EditOp? FormatChoiceOp(DocNode node, DocPart part, ValueChoice choice)
+    {
+        if (_controller.Document.Format is YamlFormat)
+        {
+            YamlNewKind? yamlTarget = choice.Kind switch
+            {
+                JsonValueKind.String => YamlNewKind.String,
+                JsonValueKind.Number => YamlNewKind.Number,
+                JsonValueKind.True or JsonValueKind.False => YamlNewKind.Boolean,
+                JsonValueKind.Null => YamlNewKind.Null,
+                _ => null,
+            };
+            if (yamlTarget is not { } yaml)
+            {
+                return null;
+            }
+
+            if (yaml == CurrentYamlKind(node))
+            {
+                return SameKindChoiceOp(node, part, choice, yaml == YamlNewKind.Null ? null : choice.FieldText);
+            }
+
+            string? yamlText = yaml switch
+            {
+                YamlNewKind.Boolean => choice.Kind == JsonValueKind.True ? "true" : "false",
+                YamlNewKind.String or YamlNewKind.Number => choice.FieldText,
+                _ => null,
+            };
+            return new ChangeYamlType(node.Path, yaml, yamlText);
+        }
+
+        TomlNewKind current = CurrentTomlKind(node);
+        TomlNewKind? tomlTarget = choice.Kind switch
+        {
+            JsonValueKind.String => TomlNewKind.String,
+            JsonValueKind.Number => NumberKindOf(choice.FieldText, current),
+            JsonValueKind.True or JsonValueKind.False => TomlNewKind.Boolean,
+            _ => null,
+        };
+        if (tomlTarget is not { } toml)
+        {
+            return null;
+        }
+
+        if (toml == current)
+        {
+            return SameKindChoiceOp(node, part, choice, toml == TomlNewKind.Float ? FloatTextOf(choice.FieldText) : choice.FieldText);
+        }
+
+        string? tomlText = toml switch
+        {
+            TomlNewKind.Boolean => choice.Kind == JsonValueKind.True ? "true" : "false",
+            TomlNewKind.Float => FloatTextOf(choice.FieldText),
+            _ => choice.FieldText,
+        };
+        return new ChangeTomlType(node.Path, toml, tomlText);
+    }
+
+    // The same kind of a choice: a boolean is set when its value differs; a text (the choice's, in the form the kind takes) is set when it differs.
+    private EditOp? SameKindChoiceOp(DocNode node, DocPart part, ValueChoice choice, string? text)
+    {
+        if (choice.Kind is JsonValueKind.True or JsonValueKind.False)
+        {
+            return SchemaKindOf(node, part) == choice.Kind ? null : new SetPart(node.Path, part.Kind, -1, choice.Kind == JsonValueKind.True ? "true" : "false");
+        }
+
+        if (text is null || part.Value == text)
+        {
+            return null;
+        }
+
+        return new SetPart(node.Path, part.Kind, -1, text);
+    }
+
+    // A null choice in a TOML document: TOML cannot write it, so the choice is refused with the message the adds give.
+    private bool IsTomlNull(ValueChoice choice) => choice.Kind == JsonValueKind.Null && _controller.Document.Format is TomlFormat;
+
+    // The TOML kind of a number choice: a float when its text has a fraction or an exponent, a float too when the value is one already, else an integer.
+    private static TomlNewKind NumberKindOf(string text, TomlNewKind current) =>
+        IsFloatText(text) || current == TomlNewKind.Float ? TomlNewKind.Float : TomlNewKind.Integer;
+
+    // A TOML float's text: it has a fraction or an exponent, so an integral number gets ".0".
+    private static string FloatTextOf(string text) => IsFloatText(text) ? text : text + ".0";
+
+    private static bool IsFloatText(string text) => text.Contains('.', StringComparison.Ordinal) || text.Contains('e', StringComparison.Ordinal)
+        || text.Contains('E', StringComparison.Ordinal);
 
     // The value text a change of kind takes: a string or a number as its text, nothing for true, false and null.
     private static string? ChoiceValueText(ValueChoice choice) =>
@@ -3602,7 +3840,14 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private bool LiveCheckApplies(DocNode node, DocPart part)
     {
-        if (part.Kind != PartKind.Value || node.JsonKind is not (JsonValueKind.String or JsonValueKind.Number))
+        // A text or a number is checked as it is typed: a YAML or TOML date-time is not (its text is not a string value to be typed).
+        bool typed = node.Kind switch
+        {
+            NodeKind.YamlScalar => node.YamlKind is YamlValueKind.String or YamlValueKind.Integer or YamlValueKind.Float,
+            NodeKind.TomlScalar => node.TomlKind is TomlValueKind.String or TomlValueKind.Integer or TomlValueKind.Float,
+            _ => node.JsonKind is JsonValueKind.String or JsonValueKind.Number,
+        };
+        if (part.Kind != PartKind.Value || !typed)
         {
             return false;
         }
@@ -3681,7 +3926,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private bool HelpAvailable()
     {
         CheckCurrent();
-        return _schema.State == DocumentSchemaState.Ready && GuideOf() is not null;
+        return _schema.State == DocumentSchemaState.Ready && _controller.Mode != EditMode.Text && InstanceView.Roots(_controller.Document).Count > 0;
     }
 
     /// <summary>The tree's hints: the problems' F8 and the help's F1, each at the end of the left part when it applies.</summary>

@@ -121,6 +121,21 @@ public sealed class SchemaSession
     public SchemaGuide? Guide(ConfigDocument document) => _current?.Guide(document);
 
     /// <summary>
+    /// The guide of the root that holds a node of <paramref name="document"/>, with the root's path (the base of the guide's pointers), or null
+    /// unless the schema is Ready and the node is in a root that can be viewed. Per root, so a YAML stream with several documents has a guide
+    /// for each. Call <see cref="Update"/> for the document first, so the schema is the one chosen for it.
+    /// </summary>
+    /// <param name="document">The document the answers are for.</param>
+    /// <param name="node">The path of a node of the document.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public (SchemaGuide Guide, NodePath RootPath)? GuideFor(ConfigDocument document, NodePath node)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(node);
+        return _current?.GuideFor(document, node);
+    }
+
+    /// <summary>
     /// Chooses the file's schema, loads it when the URI changed, and checks the document. The result for the same document instance and the same path is
     /// the one given before: nothing is done twice.
     /// </summary>

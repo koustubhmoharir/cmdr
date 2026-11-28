@@ -16,19 +16,20 @@ internal static class TypeMenu
     /// <param name="usual">The kinds in the menu's usual order. Each kind at most once.</param>
     /// <param name="allowed">The kinds the schema allows at the value's place. Kinds not in <paramref name="usual"/> are ignored.</param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static IReadOnlyList<JsonValueKind?> Order(IReadOnlyList<JsonValueKind> usual, IReadOnlyCollection<JsonValueKind> allowed)
+    public static IReadOnlyList<T?> Order<T>(IReadOnlyList<T> usual, IReadOnlyCollection<T> allowed)
+        where T : struct
     {
         ArgumentNullException.ThrowIfNull(usual);
         ArgumentNullException.ThrowIfNull(allowed);
-        List<JsonValueKind> first = usual.Where(allowed.Contains).ToList();
-        List<JsonValueKind> others = usual.Where(kind => !allowed.Contains(kind)).ToList();
-        var rows = new List<JsonValueKind?>(first.Select(kind => (JsonValueKind?)kind));
+        List<T> first = usual.Where(allowed.Contains).ToList();
+        List<T> others = usual.Where(kind => !allowed.Contains(kind)).ToList();
+        var rows = new List<T?>(first.Select(kind => (T?)kind));
         if (first.Count > 0 && others.Count > 0)
         {
             rows.Add(null);
         }
 
-        rows.AddRange(others.Select(kind => (JsonValueKind?)kind));
+        rows.AddRange(others.Select(kind => (T?)kind));
         return rows;
     }
 }
