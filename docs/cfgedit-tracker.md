@@ -247,4 +247,4 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S7. cmdr and logvu
 
-- [ ] Schemas in `schemas/`, embedded in cfgedit, `$schema` in both loaders, drift tests, user guides.
+- [x] Schemas in `schemas/`, embedded in cfgedit, `$schema` in both loaders, drift tests, user guides. cmdr d7333c9, logvu 52bbc22; the real SheetKraft configs (2 cmdr, 3 logvu) pass `--check` against them.
