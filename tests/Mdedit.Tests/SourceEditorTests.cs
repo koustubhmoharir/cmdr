@@ -23,15 +23,50 @@ public sealed class SourceEditorTests
     }
 
     [Fact]
-    public void Word_wrap_is_on_and_Alt_Z_toggles_it()
+    public void Word_wrap_is_on_while_shown_and_Alt_Z_toggles_the_choice()
     {
         var editor = new SourceEditor();
+        Assert.True(editor.Wrap);
         Assert.True(editor.WordWrap);
 
         editor.NewKeyDownEvent(Key.Z.WithAlt);
+        Assert.False(editor.Wrap);
         Assert.False(editor.WordWrap);
 
         editor.NewKeyDownEvent(Key.Z.WithAlt);
+        Assert.True(editor.Wrap);
+        Assert.True(editor.WordWrap);
+    }
+
+    [Fact]
+    public void A_hidden_editor_does_not_wrap_but_keeps_the_choice()
+    {
+        var editor = new SourceEditor { Visible = false };
+
+        Assert.True(editor.Wrap);
+        Assert.False(editor.WordWrap);
+
+        editor.Visible = true;
+        Assert.True(editor.WordWrap);
+    }
+
+    [Fact]
+    public void Alt_Z_while_hidden_toggles_the_choice_and_showing_applies_it()
+    {
+        var editor = new SourceEditor { Visible = false };
+
+        editor.NewKeyDownEvent(Key.Z.WithAlt);
+        Assert.False(editor.Wrap);
+        Assert.False(editor.WordWrap);
+
+        editor.Visible = true;
+        Assert.False(editor.WordWrap);
+
+        editor.Visible = false;
+        editor.Wrap = true;
+        Assert.False(editor.WordWrap);
+
+        editor.Visible = true;
         Assert.True(editor.WordWrap);
     }
 

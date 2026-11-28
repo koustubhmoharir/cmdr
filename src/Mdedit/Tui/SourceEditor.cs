@@ -8,11 +8,16 @@ namespace Mdedit.Tui;
 
 /// <summary>
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
-/// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, and the fold gutter. Alt+Z toggles the wrap,
-/// and Alt+F folds or unfolds the unit under the caret. Its undo history is the buffer's, so <see cref="Undo"/> undoes and redoes in
-/// either mode.
+/// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, and the fold gutter. Alt+Z toggles the wrap
+/// (<see cref="Wrap"/>), and Alt+F folds or unfolds the unit under the caret. Its undo history is the buffer's, so <see cref="Undo"/>
+/// undoes and redoes in either mode.
 /// </summary>
 /// <remarks>
+/// <para>
+/// <b>Wrap.</b> The editor wraps only while it is shown. While it is hidden (view mode) and once it is disposed it does not wrap, because
+/// Terminal.Gui.Editor's word wrap takes time quadratic in a line's length and the hidden editor has no use for it. <see cref="Wrap"/> is
+/// the user's choice and is kept across hiding and showing.
+/// </para>
 /// <para>
 /// <b>Version.</b> <see cref="Version"/> counts the document's changes, undo and redo included. The window compares it with the version
 /// its rendered view was built from, so a render happens only when the text moved.
@@ -49,15 +54,18 @@ internal sealed class SourceEditor : TextArea
 
     private int _version;
 
+    /// <summary>The user's word wrap choice, which <see cref="ApplyWrap"/> applies to the editor's <see cref="WordWrap"/> while it is shown.</summary>
+    private bool _wrap = true;
+
     /// <summary>
-    /// Creates an empty editor with Tab inserting tabs, word wrap on, the fold gutter, Alt+F bound to the fold toggle, and the Markdown
-    /// highlighting.
+    /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+F bound to the fold toggle,
+    /// and the Markdown highlighting.
     /// </summary>
     /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
     public SourceEditor()
     {
         TabInserts = true;
-        WordWrap = true;
+        ApplyWrap();
         GutterOptions = GutterOptions.Folding;
         KeyBindings.Add(FoldKey, ToggleFoldCommand);
         HighlightingDefinition = HighlightingManager.Instance.GetDefinition(HighlightingName)
@@ -81,6 +89,20 @@ internal sealed class SourceEditor : TextArea
 
     /// <summary>The number of changes the document has had. It only increases.</summary>
     public int Version => _version;
+
+    /// <summary>
+    /// The user's word wrap choice. The editor's <see cref="WordWrap"/> is this choice while the editor is shown, and off otherwise (see
+    /// the remarks of the class).
+    /// </summary>
+    public bool Wrap
+    {
+        get => _wrap;
+        set
+        {
+            _wrap = value;
+            ApplyWrap();
+        }
+    }
 
     /// <summary>
     /// The offset that the selection starts from, the end that is not the caret; null when nothing is selected. It is the anchor of a
@@ -146,7 +168,7 @@ internal sealed class SourceEditor : TextArea
     }
 
     /// <summary>
-    /// Handles Alt+Z, which toggles word wrap; every other key is the text area's. Returns true when the key was handled.
+    /// Handles Alt+Z, which toggles <see cref="Wrap"/>; every other key is the text area's. Returns true when the key was handled.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -154,11 +176,37 @@ internal sealed class SourceEditor : TextArea
         KeyPressed?.Invoke();
         if (key == WrapKey)
         {
-            WordWrap = !WordWrap;
+            Wrap = !Wrap;
             return true;
         }
 
         return base.OnKeyDown(key);
+    }
+
+    /// <summary>Applies the wrap choice as the editor's word wrap: on only while the editor is shown.</summary>
+    private void ApplyWrap() => WordWrap = _wrap && Visible;
+
+    /// <summary>Applies the wrap choice when the editor is shown or hidden, so that a hidden editor does not wrap.</summary>
+    /// <inheritdoc/>
+    protected override void OnVisibleChanged()
+    {
+        base.OnVisibleChanged();
+        ApplyWrap();
+    }
+
+    /// <summary>
+    /// Turns word wrap off before the base disposal. The editor's dispose recomputes its wrap map (it sets FoldingManager to null), which
+    /// in Terminal.Gui.Editor's word wrap is quadratic in a line's length, so the wrap is turned off first.
+    /// </summary>
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            WordWrap = false;
+        }
+
+        base.Dispose(disposing);
     }
 
     /// <summary>

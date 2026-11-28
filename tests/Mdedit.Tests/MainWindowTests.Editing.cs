@@ -252,6 +252,23 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
+    public void The_editor_does_not_wrap_in_view_mode_and_wraps_once_edit_mode_is_entered()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+        var wrap = new List<bool>();
+
+        Run(
+            file,
+            40,
+            12,
+            (_, window) => wrap.Add(window.Editor.WordWrap),
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => wrap.Add(window.Editor.WordWrap));
+
+        Assert.Equal([false, true], wrap);
+    }
+
+    [Fact]
     public void A_slash_types_in_edit_mode_and_Ctrl_F_opens_the_search_bar()
     {
         OpenedFile file = Opened("notes.md", "Body.\n");
