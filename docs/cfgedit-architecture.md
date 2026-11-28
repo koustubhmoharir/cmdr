@@ -1584,3 +1584,56 @@ answers are computed from the current instance and never throw; a schema problem
   top-level `$schema` value is replaced, else `"$schema": "<ref>"` is inserted as the root's first member — with a path
   relative to the document's folder for a local file (forward slashes), the URI otherwise, and the pick is removed, so
   the file's own reference decides from then on.
+
+## Schemas: YAML and TOML (S4)
+
+### Instance views
+
+`InstanceView.Roots(ConfigDocument) → IReadOnlyList<InstanceRoot>` (`Instance Root`, `NodePath DocumentNode`, `string?
+Label`): one root for JSON and TOML, one per document for YAML (label `---[i]` when there are several), none for XML and
+`.env`. `FromDocument` stays (the single root, or null when there is not exactly one). `DocumentSchema.Validate`
+validates every root against the schema and merges the diagnostics in document order; `Guide` is per root (the pointer
+helper in the TUI starts below the root's NodePath, so `/Item(1)/Item(0)/Member(a)` in a multi-document YAML file is
+`/a` in document 1).
+
+- **YAML.** Mappings → objects (keys are the scalar key texts), sequences → arrays, scalars by their `YamlKind`: null,
+  boolean (`true` / `false` as the core schema reads them), integer and float → numbers, string → string. Numbers are
+  converted to exact `JsonNumber`s: `0o17` / `0x1F` (core-schema integers) through `BigInteger`, `+12`, `1e3`,
+  `.inf` / `-.inf` / `.nan` → the non-finite values ("not a JSON number" as for JSON5). A tagged scalar with a core tag
+  (`!!str`, `!!int`…) follows the tag (the model already resolves it into `YamlKind`); other tags are read as their
+  untagged kind. **Aliases** are expanded: the alias's instance is a copy of the anchored node's instance whose every
+  `Node` is the alias's own NodePath, so a problem inside an expansion is reported on the alias row. Expansion is capped
+  at 100 000 instance nodes per document ("aliases expand to more than 100000 values" as a schema warning, and the
+  document is not validated). **Merge keys** (`<<: *a`, `<<: [*a, *b]`): the merged mappings' members are added after the
+  mapping's own, earlier sources first, never replacing a key the mapping has or an earlier source gave (YAML 1.1 merge,
+  as yaml-language-server does); merged members point at the `<<` member's node. The `<<` member itself is not data.
+- **TOML.** Tables (header, dotted, implicit and inline) → objects with the merged members; arrays and arrays of tables
+  → arrays; integers (`_`, `0x`, `0o`, `0b`, signs) and floats (`inf`, `nan`, signs, `_`) → numbers, exactly; booleans;
+  the four date-time kinds → strings in their written form (with `T` for a space separator, as Taplo maps them).
+  Comments are not data.
+
+### References
+
+`SchemaReference.Find` learns the conventions (first match):
+
+- **YAML**: a comment `# yaml-language-server: $schema=<ref>` anywhere before the first document's content (or anywhere
+  at all, for yaml-language-server compatibility: the first such comment in the file); else a top-level `$schema` string
+  key of the first document.
+- **TOML**: a `#:schema <ref>` comment line before the first key or header (Taplo); else a top-level `$schema` string key.
+
+The top-level `$schema` key is not data (as for JSON) in both. **Writing the reference** (the picker's question) is
+offered for YAML and TOML too: YAML inserts `# yaml-language-server: $schema=<ref>` as the first line (or replaces an
+existing modeline's reference text); TOML inserts `#:schema <ref>` as the first line (or replaces an existing one). Both
+are text edits planned like comment inserts (`InsertNode` of a comment at the document start, or `SetPart` on the
+comment), one undo step, and keep the file's newline style.
+
+### Editing with the schema
+
+- Everything in S2 and S3 that reads diagnostics, help, allowed values and suggestions works for YAML and TOML through
+  the per-root guide: marks, F8, `!`, F1, the value choice list, Ctrl+Space, the live warning, the type menu order.
+- **Adding** with the schema: the skeleton is converted to the format's new-node kinds — YAML `YamlNewKind` (string,
+  number, boolean, null, mapping, sequence), TOML `TomlNewKind` (string, integer, float, boolean, table, array; a JSON
+  `integer` type picks integer, `number` picks float unless the default is integral; `null` is not representable in TOML,
+  so a null-only place is skipped with a message) — and inserted with the same `CompositeEdit` shape. TOML tables
+  inserted under a header table become `[parent.key]` sections, as the TOML planner's add does.
+
