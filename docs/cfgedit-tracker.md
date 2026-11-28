@@ -221,7 +221,7 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 - [x] Core: applicable-schema walk, `SchemaHelp`, `Children` (suggestions, variants), `Skeleton`, `MarkdownText`. (3b84011)
 - [x] TUI: add lists (properties, variants) with skeleton inserts (49b2b3d, checked in a real terminal); value choice list, Ctrl+Space suggestions, live
       warning; type menu order; F1 help; table columns; detail-line description. (2302750, checked in a real terminal)
-- [ ] Schema picker (Ctrl+K), lossless settings writes, recent schemas, write `$schema` into the file.
+- [x] Schema picker (Ctrl+K), lossless settings writes, recent schemas, write `$schema` into the file. (c08016b, checked in a real terminal; Windows paths not run)
 
 ### S4. YAML and TOML
 
