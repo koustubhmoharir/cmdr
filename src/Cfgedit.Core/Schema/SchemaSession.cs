@@ -122,6 +122,18 @@ public sealed class SchemaSession
     public SchemaGuide? Guide(ConfigDocument document) => _current?.Guide(document);
 
     /// <summary>
+    /// The XSD guide of an XML document: the elements valid at a place, the attributes, the help and the skeletons. Null unless the current schema
+    /// is Ready and is an XSD. Call <see cref="Update"/> for the document first, so the schema is the one chosen for it.
+    /// </summary>
+    /// <param name="document">The document the answers are for.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public XmlSchemaGuide? XmlGuide(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return _current?.XmlGuide(document);
+    }
+
+    /// <summary>
     /// The guide of the root that holds a node of <paramref name="document"/>, with the root's path (the base of the guide's pointers), or null
     /// unless the schema is Ready and the node is in a root that can be viewed. Per root, so a YAML stream with several documents has a guide
     /// for each. Call <see cref="Update"/> for the document first, so the schema is the one chosen for it.

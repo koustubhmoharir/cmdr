@@ -1697,6 +1697,9 @@ An undeclared element under `processContents="lax"` is a warning on its name, as
   XSD type name, built-in types as `xs:int`), `Allowed` (enumeration facets with their own documentation), `Default` /
   fixed, `Constraints` (facets: `1–65535`, `pattern …`, `3–20 characters`, `minOccurs`/`maxOccurs` for elements),
   `Required`.
+- Limits: "required" for elements counts the earlier siblings by declaration, so in a choice every alternative with
+  `minOccurs ≥ 1` is marked; an element the content model rejects at its place has no help. For XML, `AllowedValue.Json`
+  and `SchemaHelp.Default` hold the value text as written in XML, not JSON.
 - **Skeleton** for an element: its required attributes (fixed or default value, else the first enumeration, else empty)
   and, for element-only content, the required children of the first branch, one level deep; text-only content gets the
   default or empty text.

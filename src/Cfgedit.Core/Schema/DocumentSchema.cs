@@ -279,6 +279,24 @@ public sealed class DocumentSchema
     }
 
     /// <summary>
+    /// The XSD guide of an XML document: what the schema says about its places (the elements valid at an insert position, the attributes, the help
+    /// and the skeletons). Null unless the state is Ready and the schema is an XSD. The guide reads the document's current tree, so a guide is made
+    /// again after each edit.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public XmlSchemaGuide? XmlGuide(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (State != DocumentSchemaState.Ready || _xsd is null)
+        {
+            return null;
+        }
+
+        return new XmlSchemaGuide(_xsd, document);
+    }
+
+    /// <summary>
     /// The guide of the root that holds a node, and the root value's path, which is the base that the pointers of that guide start below: a pointer
     /// for the node is its path below that base (<c>/Member(b)</c> below <c>/Item(1)/Item(0)</c> is <c>/b</c>). The root is the one whose
     /// <see cref="InstanceRoot.DocumentNode"/> is the node or one of its ancestors. A node that is the document's row, above the base, has the root
