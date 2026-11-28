@@ -22,6 +22,7 @@ public sealed class SchemaSession
 
     private SchemaChoice? _choice;
     private DocumentSchema? _current;
+    private string? _loadedFormat;
     private ConfigDocument? _validatedDocument;
     private string? _validatedPath;
     private SchemaValidation? _validation;
@@ -158,9 +159,10 @@ public sealed class SchemaSession
             AddProblem(problem);
         }
 
-        if (_current is null || !SameUri(_choice?.Uri, choice.Uri))
+        if (_current is null || !SameChoice(_choice, choice) || _loadedFormat != document.Format.Name)
         {
-            _current = DocumentSchema.Load(choice, _resolver);
+            _current = DocumentSchema.Load(choice, _resolver, document.Format);
+            _loadedFormat = document.Format.Name;
         }
 
         _choice = choice;
@@ -186,7 +188,9 @@ public sealed class SchemaSession
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(document);
         SchemaChoice choice = SchemaAssociation.Choose(FullPath(path), document, _options, _settings, PeekCatalog);
-        DocumentSchema schema = _current is not null && SameUri(_choice?.Uri, choice.Uri) ? _current : DocumentSchema.Load(choice, _resolver);
+        DocumentSchema schema = _current is not null && SameChoice(_choice, choice) && _loadedFormat == document.Format.Name
+            ? _current
+            : DocumentSchema.Load(choice, _resolver, document.Format);
         return schema.Validate(document);
     }
 
@@ -322,5 +326,18 @@ public sealed class SchemaSession
         }
     }
 
-    private static bool SameUri(Uri? left, Uri? right) => left is null ? right is null : right is not null && left.Equals(right);
+    // The same schema: the same first URI and the same XML locations (none for a JSON Schema). A null left choice is the same as no schema.
+    private static bool SameChoice(SchemaChoice? left, SchemaChoice right)
+    {
+        Uri? leftUri = left?.Uri;
+        bool sameUri = leftUri is null ? right.Uri is null : right.Uri is not null && leftUri.Equals(right.Uri);
+        if (!sameUri)
+        {
+            return false;
+        }
+
+        IReadOnlyList<(string? Namespace, Uri Location)>? leftLocations = left?.Locations;
+        IReadOnlyList<(string? Namespace, Uri Location)>? rightLocations = right.Locations;
+        return leftLocations is null ? rightLocations is null : rightLocations is not null && leftLocations.SequenceEqual(rightLocations);
+    }
 }

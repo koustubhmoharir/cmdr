@@ -1675,7 +1675,7 @@ name, end name and attribute name in the CST (computed once per document from th
 exact node and part; a position with no exact entry goes to the closest preceding entry. The message is .NET's, with its
 trailing period removed ("The 'port' attribute is invalid - The value '70000' is invalid according to its datatype
 'Int32' - The MaxInclusive constraint failed"); diagnostics are in document order, errors before warnings, as for JSON.
-Undeclared elements under `ProcessContents.Lax`/`Skip` give no diagnostics, as .NET decides.
+An undeclared element under `processContents="lax"` is a warning on its name, as .NET reports it; under `skip`, nothing.
 
 ### Guide (`XmlSchemaGuide`)
 

@@ -414,6 +414,50 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
+    public void Check_of_an_XML_file_prints_each_schema_error_at_its_position_and_returns_1()
+    {
+        string schema = TempFile("config.xsd", """
+            <?xml version="1.0"?>
+            <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+              <xs:element name="config">
+                <xs:complexType>
+                  <xs:sequence>
+                    <xs:element name="server">
+                      <xs:complexType>
+                        <xs:attribute name="port" use="required">
+                          <xs:simpleType>
+                            <xs:restriction base="xs:int">
+                              <xs:maxInclusive value="65535"/>
+                            </xs:restriction>
+                          </xs:simpleType>
+                        </xs:attribute>
+                      </xs:complexType>
+                    </xs:element>
+                    <xs:element name="count" type="xs:int" minOccurs="0"/>
+                  </xs:sequence>
+                </xs:complexType>
+              </xs:element>
+            </xs:schema>
+            """);
+        string path = TempFile(
+            "config.xml",
+            "<config xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:noNamespaceSchemaLocation=\"" + Path.GetFileName(schema) + "\">\n"
+            + "  <server port=\"70000\"/>\n"
+            + "  <count>abc</count>\n"
+            + "</config>\n");
+
+        Outcome outcome = Run("--check", path);
+
+        Assert.Equal(1, outcome.Code);
+        Assert.Equal(string.Empty, outcome.Stdout);
+        Assert.Equal(
+            $"{path}:2:17: error: The 'port' attribute is invalid - The value '70000' is invalid according to its datatype 'Int' - The MaxInclusive constraint failed" + Environment.NewLine
+            + $"{path}:3:10: error: The 'count' element is invalid - The value 'abc' is invalid according to its datatype 'http://www.w3.org/2001/XMLSchema:int' - The string 'abc' is not a valid Int32 value" + Environment.NewLine,
+            outcome.Stderr);
+        Assert.Empty(outcome.Ran);
+    }
+
+    [Fact]
     public void Check_of_warnings_only_prints_them_and_returns_0()
     {
         string path = TempFile("dup.json", "{\n  \"a\": 1,\n  \"a\": 2\n}");

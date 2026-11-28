@@ -30,6 +30,7 @@ The versions are the ones the build resolves. When a dependency changes, update 
 | Wcwidth | 4.0.1 | MIT | Patrik Svensson and contributors (authors) | https://github.com/spectreconsole/wcwidth |
 | YamlDotNet | 18.1.0 | MIT | Copyright (c) Antoine Aubry and contributors | https://github.com/aaubry/YamlDotNet |
 | JSON Schema meta-schemas (draft-04, -06, -07, 2019-09, 2020-12; embedded in cfgedit) | as fetched 2026-11-27 | BSD-3-Clause (offered as BSD-3-Clause or AFL-3.0; used under BSD-3-Clause) | Copyright (c) 2022 JSON Schema Specification Authors | https://github.com/json-schema-org/json-schema-spec |
+| W3C XML namespace schema, `xml.xsd` (embedded in cfgedit) | as fetched 2026-11-28 | W3C Document License (2023 version), unchanged copy | W3C (the file has no copyright line; the licence's notice form is Copyright © 2023 W3C®) | https://www.w3.org/2001/xml.xsd |
 
 Where the package declares no copyright line, the table names its authors as the package metadata gives them.
 
@@ -77,6 +78,57 @@ SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PRO
 SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
 WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+## W3C Document License (2023)
+
+Applies to `xml.xsd` (the XML namespace schema), embedded unchanged. The file has no licence or copyright statement of its
+own. The W3C publishes its public documents under this licence (https://www.w3.org/copyright/document-license-2023/); the
+full text is also in `src/Cfgedit.Core/Schema/Embedded/W3C-DOCUMENT-LICENSE-2023.txt`.
+
+```
+W3C Document License (2023 version), as published at https://www.w3.org/copyright/document-license-2023/
+Status: this document is in effect since 1 January 2023.
+
+Public documents on the W3C site are provided by the copyright holders under the following license.
+
+License
+
+By using and/or copying this document, or the W3C document from which this statement is linked, you (the licensee) agree that you have read, understood, and will comply with the following terms and conditions:
+
+Permission to copy, and distribute the contents of this document, or the W3C document from which this statement is linked, in any medium for any purpose and without fee or royalty is hereby granted, provided that you include the following on ALL copies of the document, or portions thereof, that you use:
+
+  1. A link or URL to the original W3C document.
+  2. The pre-existing copyright notice of the original author, or if it doesn't exist, a notice (hypertext is preferred, but a textual representation is permitted) of the form: "Copyright © [$date-of-document] World Wide Web Consortium. https://www.w3.org/copyright/document-license-2023/"
+  3. If it exists, the STATUS of the W3C document.
+
+When space permits, inclusion of the full text of this NOTICE should be provided. We request that authorship attribution be provided in any software, documents, or other items or products that you create pursuant to the implementation of the contents of this document, or any portion thereof.
+
+No right to create modifications or derivatives of W3C documents is granted pursuant to this license, except as follows: To facilitate implementation of the technical specifications set forth in this document, anyone may prepare and distribute derivative works and portions of this document in software, in supporting materials accompanying software, and in documentation of software, PROVIDED that all such works include the notice below. HOWEVER, the publication of derivative works of this document for use as a technical specification is expressly prohibited.
+
+In addition, "Code Components" (Web IDL in sections clearly marked as Web IDL; and W3C-defined markup (HTML, CSS, etc.) and computer programming language code clearly marked as code examples) are licensed under the W3C Software License.
+
+The notice is:
+
+Copyright © 2023 W3C®. This software or document includes material copied from or derived from [title and URI of the W3C document].
+
+Disclaimers
+
+THIS DOCUMENT IS PROVIDED "AS IS," AND COPYRIGHT HOLDERS MAKE NO REPRESENTATIONS OR WARRANTIES, EXPRESS OR IMPLIED, INCLUDING, BUT NOT LIMITED TO, WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, NON-INFRINGEMENT, OR TITLE; THAT THE CONTENTS OF THE DOCUMENT ARE SUITABLE FOR ANY PURPOSE; NOR THAT THE IMPLEMENTATION OF SUCH CONTENTS WILL NOT INFRINGE ANY THIRD PARTY PATENTS, COPYRIGHTS, TRADEMARKS OR OTHER RIGHTS.
+
+COPYRIGHT HOLDERS WILL NOT BE LIABLE FOR ANY DIRECT, INDIRECT, SPECIAL OR CONSEQUENTIAL DAMAGES ARISING OUT OF ANY USE OF THE DOCUMENT OR THE PERFORMANCE OR IMPLEMENTATION OF THE CONTENTS THEREOF.
+
+The name and trademarks of copyright holders may NOT be used in advertising or publicity pertaining to this document or its contents without specific, written prior permission. Title to copyright in this document will at all times remain with copyright holders.
+
+Versions
+
+This version: https://www.w3.org/copyright/document-license-2023/
+Latest version: https://www.w3.org/copyright/document-license/
+Previous version: https://www.w3.org/copyright/document-license-2015/
+
+Changes since the previous document
+
+The 2023 version updates the identification of the copyright holder.
 ```
 
 ## BSD 3-Clause License

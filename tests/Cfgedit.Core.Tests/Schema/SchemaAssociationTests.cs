@@ -188,6 +188,8 @@ public sealed class SchemaAssociationTests : IDisposable
     [InlineData("https://example.test/schemas/plain", "plain")]
     [InlineData("https://example.test/schemas/tool.schema.json.json", "tool.schema.json")]
     [InlineData("https://example.test/schemas/", "schemas")]
+    [InlineData("file:///etc/app/config.xsd", "config")]
+    [InlineData("file:///etc/app/Config.XSD", "Config")]
     public void The_name_of_a_uri_is_its_last_segment_without_the_schema_suffix(string uri, string name)
     {
         Assert.Equal(name, SchemaAssociation.NameOf(new Uri(uri)));

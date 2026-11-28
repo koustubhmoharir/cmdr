@@ -8,16 +8,28 @@ namespace Cfgedit.Core.Schema;
 /// <param name="Node">The node of the member that holds the reference.</param>
 public sealed record FoundReference(string Text, NodePath Node);
 
-/// <summary>Finds the schema that a document names in its own text: in YAML and TOML, a comment, else a top-level <c>$schema</c> key.</summary>
+/// <summary>An XSD location that an XML document names on its root element, with the namespace it asks for.</summary>
+/// <param name="Namespace">The namespace of an <c>xsi:schemaLocation</c> pair; the empty string for <c>xsi:noNamespaceSchemaLocation</c>.</param>
+/// <param name="Text">The location as written. It is not yet a URI.</param>
+public sealed record XmlLocationReference(string Namespace, string Text);
+
+/// <summary>Finds the schema that a document names in its own text: in YAML and TOML, a comment; in XML, the <c>xsi</c> attributes of the root element; else a top-level <c>$schema</c> key.</summary>
 public static class SchemaReference
 {
     private const string MemberName = "$schema";
 
+    // The XML Schema instance namespace: the xsi attributes are in it, whatever their prefix.
+    private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+
+    // The XML white space of attribute values, which separates the tokens of xsi:schemaLocation.
+    private static readonly char[] XmlSpace = [' ', '\t', '\r', '\n'];
+
     /// <summary>
     /// The reference of a document. YAML: the first <c>yaml-language-server: $schema=</c> comment in the file, else the top-level <c>$schema</c> string
     /// of the first document. TOML: the first <c>#:schema</c> line before the first key or header, else the top-level <c>$schema</c> string.
-    /// JSON: the last top-level <c>$schema</c> member whose value is a string. Other formats, and a JSON document whose root is not an object, have
-    /// no reference and give null.
+    /// XML: the first location of the root element's <c>xsi:schemaLocation</c> or <c>xsi:noNamespaceSchemaLocation</c> (see <see cref="XmlLocations"/>),
+    /// on the root element, which is the node of the reference. JSON: the last top-level <c>$schema</c> member whose value is a string. Other formats,
+    /// and a JSON document whose root is not an object, have no reference and give null.
     /// </summary>
     /// <param name="document">The parsed document.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
@@ -30,6 +42,8 @@ public static class SchemaReference
                 return FindYaml(document);
             case TomlFormat:
                 return FindToml(document);
+            case XmlFormat:
+                return FindXml(document);
             case not JsonFormat:
                 return null;
         }
@@ -59,8 +73,15 @@ public static class SchemaReference
     /// </summary>
     /// <param name="document">The parsed document.</param>
     /// <param name="reference">The reference text to write, as <see cref="SchemaReferences.ReferenceFor"/> gives it.</param>
+    /// <param name="targetNamespace">
+    /// XML only: the target namespace of the schema the reference names. Null or empty writes <c>xsi:noNamespaceSchemaLocation</c>; a namespace writes
+    /// an <c>xsi:schemaLocation</c> pair for it. Other formats ignore it.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static EditOp? Write(ConfigDocument document, string reference)
+    /// <exception cref="CfgeditException">
+    /// XML: the root element has no root, or the prefix <c>xmlns:xsi</c> is already bound to another namespace, so the attribute cannot be written.
+    /// </exception>
+    public static EditOp? Write(ConfigDocument document, string reference, string? targetNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(reference);
@@ -70,6 +91,8 @@ public static class SchemaReference
                 return WriteYaml(document, reference);
             case TomlFormat:
                 return WriteToml(document, reference);
+            case XmlFormat:
+                return WriteXml(document, reference, targetNamespace);
             case not JsonFormat:
                 return null;
         }
@@ -206,6 +229,195 @@ public static class SchemaReference
 
         DocNode table = document.Root.Children.First(child => child.Kind == NodeKind.TomlTable);
         return new InsertNode(table.Path, 0, new NewTomlComment(text));
+    }
+
+    // ----- XML -----
+
+    /// <summary>
+    /// The XSD locations that an XML document names on its root element: each <c>xsi:schemaLocation</c> pair in attribute order (namespace, then
+    /// location), then the <c>xsi:noNamespaceSchemaLocation</c> value. The <c>xsi</c> prefix is whatever prefix the root element binds to the XSI
+    /// namespace. A <c>schemaLocation</c> with an odd number of values gives a problem for its last value; the pairs before it are kept.
+    /// </summary>
+    /// <param name="document">The parsed XML document.</param>
+    /// <returns>The locations, and the problems found with them.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
+    public static (IReadOnlyList<XmlLocationReference> Locations, IReadOnlyList<string> Problems) XmlLocations(ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var locations = new List<XmlLocationReference>();
+        var problems = new List<string>();
+        if (XmlRootElement(document) is not { } root || XsiPrefix(root) is not { } prefix)
+        {
+            return (locations, problems);
+        }
+
+        if (AttributeValue(root, prefix + ":schemaLocation") is { } pairs)
+        {
+            string[] tokens = pairs.Split(XmlSpace, StringSplitOptions.RemoveEmptyEntries);
+            for (int index = 0; index + 1 < tokens.Length; index += 2)
+            {
+                locations.Add(new XmlLocationReference(tokens[index], tokens[index + 1]));
+            }
+
+            if (tokens.Length % 2 == 1)
+            {
+                problems.Add($"xsi:schemaLocation has a namespace with no location: '{tokens[^1]}'");
+            }
+        }
+
+        if (AttributeValue(root, prefix + ":noNamespaceSchemaLocation") is { } location && location.Trim(XmlSpace) is { Length: > 0 } text)
+        {
+            locations.Add(new XmlLocationReference(string.Empty, text));
+        }
+
+        return (locations, problems);
+    }
+
+    /// <summary>
+    /// The namespace of an XML document's root element: the value of the <c>xmlns</c> (or <c>xmlns:prefix</c>) attribute that the root element's name
+    /// uses, or the empty string when there is none (no namespace).
+    /// </summary>
+    /// <param name="document">The parsed XML document.</param>
+    internal static string XmlRootNamespace(ConfigDocument document)
+    {
+        if (XmlRootElement(document) is not { } root)
+        {
+            return string.Empty;
+        }
+
+        string name = root.Parts.First(part => part.Kind == PartKind.ElementName).Value;
+        int colon = name.IndexOf(':', StringComparison.Ordinal);
+        string attribute = colon < 0 ? "xmlns" : "xmlns:" + name[..colon];
+        return AttributeValue(root, attribute) ?? string.Empty;
+    }
+
+    private static FoundReference? FindXml(ConfigDocument document)
+    {
+        if (XmlRootElement(document) is not { } root || XmlLocations(document).Locations is not [{ } first, ..])
+        {
+            return null;
+        }
+
+        return new FoundReference(first.Text, root.Path);
+    }
+
+    /// <summary>
+    /// The edit that writes the reference on the root element, in the form its namespace asks for. A schema with no namespace is written as
+    /// <c>xsi:noNamespaceSchemaLocation</c>; a schema with a namespace as an <c>xsi:schemaLocation</c> pair. The <c>xsi</c> prefix the root element
+    /// binds is reused; when none is bound, <c>xmlns:xsi</c> is appended as well. An attribute that is already there has its value replaced: the
+    /// location after the namespace's pair in <c>schemaLocation</c>, else the pair is appended to the value. Other attributes are not touched, and the
+    /// attribute is added after the existing ones.
+    /// </summary>
+    private static EditOp WriteXml(ConfigDocument document, string reference, string? targetNamespace)
+    {
+        DocNode root = XmlRootElement(document) ?? throw new CfgeditException("the document has no root element");
+        bool noNamespace = string.IsNullOrEmpty(targetNamespace);
+        string local = noNamespace ? "noNamespaceSchemaLocation" : "schemaLocation";
+        int count = root.Parts.Count(part => part.Kind == PartKind.AttributeName);
+        if (XsiPrefix(root) is not { } prefix)
+        {
+            if (AttributeValue(root, "xmlns:xsi") is not null)
+            {
+                throw new CfgeditException("the prefix xsi is bound to another namespace, so the schema reference cannot be written");
+            }
+
+            string added = noNamespace ? reference : targetNamespace + " " + reference;
+            return new CompositeEdit(
+            [
+                new InsertAttribute(root.Path, count, "xmlns:xsi", XsiNamespace),
+                new InsertAttribute(root.Path, count + 1, "xsi:" + local, added),
+            ]);
+        }
+
+        string name = prefix + ":" + local;
+        if (AttributeIndex(root, name) is { } index)
+        {
+            string current = AttributeValue(root, name) ?? string.Empty;
+            string updated = noNamespace ? reference : ReplacePair(current, targetNamespace!, reference);
+            return new SetPart(root.Path, PartKind.AttributeValue, index, updated);
+        }
+
+        string value = noNamespace ? reference : targetNamespace + " " + reference;
+        return new InsertAttribute(root.Path, count, name, value);
+    }
+
+    // The value with the location of the namespace's pair replaced, or with the pair appended when the value has no pair for that namespace. The
+    // rest of the value is kept as it is.
+    private static string ReplacePair(string value, string targetNamespace, string reference)
+    {
+        var tokens = new List<(int Start, int Length, string Text)>();
+        int start = -1;
+        for (int index = 0; index <= value.Length; index++)
+        {
+            bool space = index == value.Length || value[index] is ' ' or '\t' or '\r' or '\n';
+            if (space && start >= 0)
+            {
+                tokens.Add((start, index - start, value[start..index]));
+                start = -1;
+            }
+            else if (!space && start < 0)
+            {
+                start = index;
+            }
+        }
+
+        for (int index = 0; index + 1 < tokens.Count; index += 2)
+        {
+            if (tokens[index].Text == targetNamespace)
+            {
+                (int locationStart, int locationLength, _) = tokens[index + 1];
+                return value[..locationStart] + reference + value[(locationStart + locationLength)..];
+            }
+        }
+
+        string separator = value.Length == 0 || char.IsWhiteSpace(value[^1]) ? string.Empty : " ";
+        return value + separator + targetNamespace + " " + reference;
+    }
+
+    // The root element: the document's only element child (the prolog and epilog hold comments and processing instructions only).
+    private static DocNode? XmlRootElement(ConfigDocument document) =>
+        document.Root.Children.FirstOrDefault(child => child.Kind == NodeKind.XmlElement);
+
+    // The prefix the root element binds to the XSI namespace, or null when none does.
+    private static string? XsiPrefix(DocNode root)
+    {
+        const string Declaration = "xmlns:";
+        foreach (DocPart part in root.Parts)
+        {
+            if (part.Kind == PartKind.AttributeName
+                && part.Value.StartsWith(Declaration, StringComparison.Ordinal)
+                && AttributeValue(root, part.Value) == XsiNamespace)
+            {
+                return part.Value[Declaration.Length..];
+            }
+        }
+
+        return null;
+    }
+
+    // The index of the attribute with a name (qualified, as written), or null when the element has no such attribute.
+    private static int? AttributeIndex(DocNode element, string name)
+    {
+        foreach (DocPart part in element.Parts)
+        {
+            if (part.Kind == PartKind.AttributeName && part.Value == name)
+            {
+                return part.AttributeIndex;
+            }
+        }
+
+        return null;
+    }
+
+    // The decoded value of the attribute with a name, or null when the element has no such attribute.
+    private static string? AttributeValue(DocNode element, string name)
+    {
+        if (AttributeIndex(element, name) is not { } index)
+        {
+            return null;
+        }
+
+        return element.Parts.FirstOrDefault(part => part.Kind == PartKind.AttributeValue && part.AttributeIndex == index)?.Value ?? string.Empty;
     }
 
     // ----- Shared helpers -----

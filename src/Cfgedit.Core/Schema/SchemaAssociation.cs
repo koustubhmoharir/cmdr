@@ -37,7 +37,16 @@ public sealed record SchemaOptions(string? Schema = null, bool NoSchema = false)
 /// What went wrong on the way: a reference that cannot be turned into a URI, or a catalog that did not load. The choice then fell through to the next
 /// rule, and the problem is kept. Null when nothing went wrong.
 /// </param>
-public sealed record SchemaChoice(Uri? Uri, SchemaOrigin Origin, string? Name, string? Problem);
+/// <param name="Locations">
+/// For an XML document: every XSD location with the namespace the document asks for (the empty string for none), in order, and <see cref="Uri"/> is the
+/// first of them. Those locations make one XSD set. Null for a JSON Schema, and for a choice with no schema.
+/// </param>
+public sealed record SchemaChoice(
+    Uri? Uri,
+    SchemaOrigin Origin,
+    string? Name,
+    string? Problem,
+    IReadOnlyList<(string? Namespace, Uri Location)>? Locations = null);
 
 /// <summary>Finds the schema of a file: the first rule that gives one wins.</summary>
 public static class SchemaAssociation
@@ -76,10 +85,14 @@ public static class SchemaAssociation
 
         var problems = new List<string>();
 
+        // An XML document asks for schemas by namespace: a schema picked, given or found in a catalog is for the root element's namespace.
+        bool xml = document?.Format is XmlFormat;
+        string? rootNamespace = xml ? SchemaReference.XmlRootNamespace(document!) : null;
+
         if (options.Schema is { } commandLine
             && Try(() => SchemaReferences.ToUriIn(commandLine, WorkingFolder()), problems) is { } fromCommandLine)
         {
-            return Chosen(fromCommandLine, SchemaOrigin.CommandLine, null, problems);
+            return Chosen(fromCommandLine, SchemaOrigin.CommandLine, null, problems, rootNamespace);
         }
 
         SchemaPick? pick = settings.PickFor(documentPath);
@@ -92,15 +105,37 @@ public static class SchemaAssociation
 
             if (Try(() => SchemaReferences.ToUri(pick.Schema, settings.FilePath ?? documentPath), problems) is { } picked)
             {
-                return Chosen(picked, SchemaOrigin.UserPick, null, problems);
+                return Chosen(picked, SchemaOrigin.UserPick, null, problems, rootNamespace);
             }
         }
 
-        FoundReference? reference = document is null ? null : SchemaReference.Find(document);
-        if (reference is not null
-            && Try(() => SchemaReferences.ToUri(reference.Text, documentPath), problems) is { } fromFile)
+        if (xml)
         {
-            return Chosen(fromFile, SchemaOrigin.File, null, problems);
+            // Every location the document names is a schema of the set. A location that cannot be used is a problem and the others still count.
+            (IReadOnlyList<XmlLocationReference> references, IReadOnlyList<string> xmlProblems) = SchemaReference.XmlLocations(document!);
+            problems.AddRange(xmlProblems);
+            var located = new List<(string? Namespace, Uri Location)>();
+            foreach (XmlLocationReference reference in references)
+            {
+                if (Try(() => SchemaReferences.ToUri(reference.Text, documentPath), problems) is { } location)
+                {
+                    located.Add((reference.Namespace, location));
+                }
+            }
+
+            if (located.Count > 0)
+            {
+                return new SchemaChoice(located[0].Location, SchemaOrigin.File, NameOf(located[0].Location), Join(problems), located);
+            }
+        }
+        else
+        {
+            FoundReference? reference = document is null ? null : SchemaReference.Find(document);
+            if (reference is not null
+                && Try(() => SchemaReferences.ToUri(reference.Text, documentPath), problems) is { } fromFile)
+            {
+                return Chosen(fromFile, SchemaOrigin.File, null, problems, null);
+            }
         }
 
         foreach (string catalogReference in settings.Catalogs)
@@ -121,10 +156,10 @@ public static class SchemaAssociation
                 continue;
             }
 
-            CatalogEntry? entry = catalog?.Match(documentPath);
+            CatalogEntry? entry = catalog?.Match(documentPath, rootNamespace);
             if (entry is not null)
             {
-                return Chosen(entry.Url, SchemaOrigin.Catalog, entry.Name, problems);
+                return Chosen(entry.Url, SchemaOrigin.Catalog, entry.Name, problems, rootNamespace);
             }
         }
 
@@ -141,23 +176,21 @@ public static class SchemaAssociation
             segment = uri.IsAbsoluteUri ? uri.Host : uri.OriginalString;
         }
 
-        const string Long = ".schema.json";
-        const string Short = ".json";
-        if (segment.EndsWith(Long, StringComparison.OrdinalIgnoreCase) && segment.Length > Long.Length)
+        // The longest matching suffix first, so "app.schema.json" gives "app", not "app.schema".
+        foreach (string suffix in (string[])[".schema.json", ".json", ".xsd"])
         {
-            return segment[..^Long.Length];
-        }
-
-        if (segment.EndsWith(Short, StringComparison.OrdinalIgnoreCase) && segment.Length > Short.Length)
-        {
-            return segment[..^Short.Length];
+            if (segment.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && segment.Length > suffix.Length)
+            {
+                return segment[..^suffix.Length];
+            }
         }
 
         return segment;
     }
 
-    private static SchemaChoice Chosen(Uri uri, SchemaOrigin origin, string? name, List<string> problems) =>
-        new(uri, origin, name ?? NameOf(uri), Join(problems));
+    // A choice of one location. For an XML document, <paramref name="asked"/> is the namespace the document asks for (the root element's), else null.
+    private static SchemaChoice Chosen(Uri uri, SchemaOrigin origin, string? name, List<string> problems, string? asked) =>
+        new(uri, origin, name ?? NameOf(uri), Join(problems), asked is null ? null : [(asked, uri)]);
 
     // The URI of a reference, or null with the problem added to the list.
     private static Uri? Try(Func<Uri> convert, List<string> problems)

@@ -27,6 +27,7 @@ public sealed class SchemaResolver
     private readonly ISchemaSource[] _sources;
     private readonly int _maxDocuments;
     private readonly int _maxDocumentBytes;
+    private readonly Dictionary<Uri, string> _texts = [];
     private readonly Dictionary<Uri, SchemaDocument> _loaded = [];
 
     /// <summary>Creates the resolver.</summary>
@@ -74,12 +75,56 @@ public sealed class SchemaResolver
     /// <exception cref="CfgeditException">The document is too large, too many, or does not parse.</exception>
     internal SchemaDocument? TryLoad(Uri uri) => Find(uri);
 
+    /// <summary>
+    /// Gives the raw text of the schema document at <paramref name="uri"/>, without parsing it as JSON. It is used for the XML schema documents
+    /// (XSD), which <see cref="XsdSchemaSet"/> parses itself. The sources, the size and count limits and the caching are those of
+    /// <see cref="Load"/>: a second call returns the same text and asks no source again.
+    /// </summary>
+    /// <param name="uri">The absolute URI of the document. A fragment is ignored.</param>
+    /// <returns>The document's key (its URI without the fragment) and its text.</returns>
+    /// <exception cref="CfgeditException">No source has the document, it is larger than the limit, or the resolver already holds the most documents.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="uri"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="uri"/> is not absolute.</exception>
+    public (Uri Uri, string Text) LoadText(Uri uri)
+    {
+        Uri key = SchemaUris.DocumentKey(uri);
+        return FindText(key) is { } text
+            ? (key, text)
+            : throw new CfgeditException($"schema not found: {key.AbsoluteUri}") { Path = key.AbsoluteUri };
+    }
+
+    /// <summary>Like <see cref="LoadText"/>, but a document that no source has is null rather than an error.</summary>
+    /// <exception cref="CfgeditException">The document is too large or there are too many documents.</exception>
+    internal (Uri Uri, string Text)? TryLoadText(Uri uri)
+    {
+        Uri key = SchemaUris.DocumentKey(uri);
+        return FindText(key) is { } text ? (key, text) : null;
+    }
+
     private SchemaDocument? Find(Uri uri)
     {
         Uri key = SchemaUris.DocumentKey(uri);
         if (_loaded.TryGetValue(key, out SchemaDocument? document))
         {
             return document;
+        }
+
+        if (FindText(key) is not { } text)
+        {
+            return null;
+        }
+
+        document = Parse(key, text);
+        _loaded.Add(key, document);
+        return document;
+    }
+
+    // The text of a document key, from the cache or from the first source that has it. Null when no source has it.
+    private string? FindText(Uri key)
+    {
+        if (_texts.TryGetValue(key, out string? cached))
+        {
+            return cached;
         }
 
         string? text = null;
@@ -105,14 +150,13 @@ public sealed class SchemaResolver
             throw SchemaLimits.TooLarge(key, _maxDocumentBytes);
         }
 
-        if (_loaded.Count >= _maxDocuments)
+        if (_texts.Count >= _maxDocuments)
         {
             throw new CfgeditException($"schema refers to more than {_maxDocuments} documents") { Path = key.AbsoluteUri };
         }
 
-        document = Parse(key, text);
-        _loaded.Add(key, document);
-        return document;
+        _texts.Add(key, text);
+        return text;
     }
 
     private static SchemaDocument Parse(Uri key, string text)

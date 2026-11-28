@@ -70,19 +70,21 @@ public sealed class SchemaCatalog
     }
 
     /// <summary>
-    /// The first entry that applies to a file: one of its <c>fileMatch</c> patterns matches the path, and no pattern prefixed with <c>!</c> does.
-    /// Separators of the path and the patterns are normalised to <c>/</c>. Names compare as <see cref="PathComparison"/> compares them.
+    /// The first entry that applies to a file: one of its <c>fileMatch</c> patterns matches the path, and no pattern prefixed with <c>!</c> does; or,
+    /// for an XML file, its <c>xmlNamespace</c> is the root element's namespace. Separators of the path and the patterns are normalised to <c>/</c>.
+    /// Names compare as <see cref="PathComparison"/> compares them.
     /// </summary>
     /// <param name="documentPath">The file's path.</param>
+    /// <param name="rootNamespace">The namespace of an XML file's root element (the empty string for none), or null for any other file.</param>
     /// <returns>The entry, or null when none applies.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="documentPath"/> is null.</exception>
-    public CatalogEntry? Match(string documentPath)
+    public CatalogEntry? Match(string documentPath, string? rootNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(documentPath);
         string path = documentPath.Replace('\\', '/');
         foreach (CatalogEntry entry in Entries)
         {
-            if (entry.Applies(path))
+            if (entry.Applies(path) || (rootNamespace is not null && entry.XmlNamespace == rootNamespace))
             {
                 return entry;
             }

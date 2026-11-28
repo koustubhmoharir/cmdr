@@ -58,7 +58,8 @@ writer wins. cfgedit embeds a schema for this file, so it is edited with complet
 The same resolver serves `$ref` to other documents and `xs:include` / `xs:import` (through an `XmlResolver` subclass that
 calls it), so no schema can reach a file or URL by another route. Limits: a document size cap (10 MB), a cap on the number
 of documents one schema pulls in (200), `https` only for remote URIs, no redirect to another scheme, a fetch timeout, and
-XSD documents parsed with `DtdProcessing.Parse`, no external entities and the existing entity-expansion cap.
+XSD documents parsed with `DtdProcessing.Ignore` (the W3C schemas carry a DOCTYPE that is not needed), no external
+entities and the existing entity-expansion cap.
 
 Fetching runs off the UI thread. Its result is posted back with the document version it was started for, following the
 threading rule in `cfgedit-design.md`. Until it arrives the title says `schema: loading`.

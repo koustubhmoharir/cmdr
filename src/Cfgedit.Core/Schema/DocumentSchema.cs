@@ -41,7 +41,9 @@ public sealed record SchemaValidation(IReadOnlyList<SchemaDiagnostic> Diagnostic
         if (node is not null)
         {
             offset = node.Start;
-            if (diagnostic.Part is { } part && node.Parts.FirstOrDefault(item => item.Kind == part) is { } docPart)
+            // A part of the node's end (an XML end tag's name) is among the end parts, not the parts.
+            if (diagnostic.Part is { } part
+                && node.Parts.Concat(node.EndParts).FirstOrDefault(item => item.Kind == part && (diagnostic.AttributeIndex < 0 || item.AttributeIndex == diagnostic.AttributeIndex)) is { } docPart)
             {
                 offset = docPart.Start;
             }
@@ -60,13 +62,16 @@ public sealed class DocumentSchema
 {
     private const string RemoteReason = "remote schemas are not fetched yet";
 
+    // The engine: a JSON Schema for the JSON family, YAML and TOML, or an XSD for XML. Exactly one is set when the state is Ready.
     private readonly JsonSchemaSet? _set;
+    private readonly XsdSchemaSet? _xsd;
 
-    private DocumentSchema(SchemaChoice choice, DocumentSchemaState state, JsonSchemaSet? set, string? message, CfgeditException? failure)
+    private DocumentSchema(SchemaChoice choice, DocumentSchemaState state, JsonSchemaSet? set, string? message, CfgeditException? failure, XsdSchemaSet? xsd = null)
     {
         Choice = choice;
         State = state;
         _set = set;
+        _xsd = xsd;
         Message = message;
         Failure = failure;
     }
@@ -89,8 +94,14 @@ public sealed class DocumentSchema
     /// </summary>
     /// <param name="choice">The choice.</param>
     /// <param name="resolver">Where the schema documents come from. The same resolver serves every document of a session.</param>
+    /// <param name="format">
+    /// The format of the document the schema is for. An XML document gets an XSD (a <see cref="XsdSchemaSet"/>, over the choice's locations when it has
+    /// several); any other format gets a JSON Schema. Null means the JSON family. A schema of the other kind is Failed: a schema is XSD when its text
+    /// starts with <c>&lt;</c> (after a byte order mark and white space), else JSON Schema; a <c>.json</c> URI is never XSD for XML, and a <c>.xsd</c> URI
+    /// is never JSON Schema for JSON.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    public static DocumentSchema Load(SchemaChoice choice, SchemaResolver resolver)
+    public static DocumentSchema Load(SchemaChoice choice, SchemaResolver resolver, IConfigFormat? format = null)
     {
         ArgumentNullException.ThrowIfNull(choice);
         ArgumentNullException.ThrowIfNull(resolver);
@@ -101,25 +112,20 @@ public sealed class DocumentSchema
 
         try
         {
-            if (uri.Scheme is "http" or "https")
+            if (format is XmlFormat)
             {
-                // The embedded documents are served (the settings schema, the meta-schemas). Any other remote URI is not fetched.
-                if (resolver.TryLoad(uri) is null)
-                {
-                    return new DocumentSchema(choice, DocumentSchemaState.Unavailable, null, RemoteReason, null);
-                }
+                return LoadXsd(choice, uri, resolver);
             }
-            else if (uri.IsFile)
-            {
-                if (Directory.Exists(uri.LocalPath))
-                {
-                    return Failed(choice, new CfgeditException("the file is a folder, not a schema") { Path = uri.AbsoluteUri });
-                }
 
-                if (!File.Exists(uri.LocalPath))
-                {
-                    return Failed(choice, new CfgeditException("the file does not exist") { Path = uri.AbsoluteUri });
-                }
+            if (Precheck(choice, uri, resolver) is { } refused)
+            {
+                return refused;
+            }
+
+            (Uri key, string text) = resolver.LoadText(uri);
+            if (key.AbsolutePath.EndsWith(".xsd", StringComparison.OrdinalIgnoreCase) || XsdSchemaSet.IsXsdText(text))
+            {
+                return Failed(choice, new CfgeditException("a JSON document needs a JSON Schema") { Path = key.AbsoluteUri });
             }
 
             return new DocumentSchema(choice, DocumentSchemaState.Ready, JsonSchemaSet.Load(uri, resolver), null, null);
@@ -128,6 +134,49 @@ public sealed class DocumentSchema
         {
             return Failed(choice, ex);
         }
+    }
+
+    // The XSD of an XML document: every location (one for a pick, a catalog or the command line; one per pair for a file's own references) is
+    // loaded into one set. A location that is remote, or a file that is missing, is refused as for JSON.
+    private static DocumentSchema LoadXsd(SchemaChoice choice, Uri uri, SchemaResolver resolver)
+    {
+        IReadOnlyList<(string? Namespace, Uri Location)> locations = choice.Locations ?? [(null, uri)];
+        foreach ((string? _, Uri location) in locations)
+        {
+            if (Precheck(choice, location, resolver) is { } refused)
+            {
+                return refused;
+            }
+        }
+
+        return new DocumentSchema(choice, DocumentSchemaState.Ready, null, null, null, XsdSchemaSet.Load(locations, resolver));
+    }
+
+    // Unavailable for a remote URI that no source has, Failed for a file that is a folder or does not exist; null when the URI may be loaded.
+    private static DocumentSchema? Precheck(SchemaChoice choice, Uri uri, SchemaResolver resolver)
+    {
+        if (uri.Scheme is "http" or "https")
+        {
+            // The embedded documents are served (the settings schema, the meta-schemas, xml.xsd). Any other remote URI is not fetched.
+            return resolver.TryLoadText(uri) is null
+                ? new DocumentSchema(choice, DocumentSchemaState.Unavailable, null, RemoteReason, null)
+                : null;
+        }
+
+        if (uri.IsFile)
+        {
+            if (Directory.Exists(uri.LocalPath))
+            {
+                return Failed(choice, new CfgeditException("the file is a folder, not a schema") { Path = uri.AbsoluteUri });
+            }
+
+            if (!File.Exists(uri.LocalPath))
+            {
+                return Failed(choice, new CfgeditException("the file does not exist") { Path = uri.AbsoluteUri });
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -145,7 +194,17 @@ public sealed class DocumentSchema
             return new SchemaValidation([], [], Failure);
         }
 
-        if (State != DocumentSchemaState.Ready || _set is null)
+        if (State != DocumentSchemaState.Ready)
+        {
+            return new SchemaValidation([], [], null);
+        }
+
+        if (_xsd is not null)
+        {
+            return ValidateXml(document, _xsd);
+        }
+
+        if (_set is null)
         {
             return new SchemaValidation([], [], null);
         }
@@ -176,6 +235,22 @@ public sealed class DocumentSchema
             Message = MessageOf(ex);
             Failure = ex;
             return new SchemaValidation([], warnings, ex);
+        }
+    }
+
+    // An XML document checked against its XSD: the diagnostics are placed on the tree by XsdValidation. A failure makes the state Failed, as for JSON.
+    private SchemaValidation ValidateXml(ConfigDocument document, XsdSchemaSet xsd)
+    {
+        try
+        {
+            return new SchemaValidation(XsdValidation.Validate(document, xsd), xsd.Warnings, null);
+        }
+        catch (CfgeditException ex)
+        {
+            State = DocumentSchemaState.Failed;
+            Message = MessageOf(ex);
+            Failure = ex;
+            return new SchemaValidation([], xsd.Warnings, ex);
         }
     }
 
