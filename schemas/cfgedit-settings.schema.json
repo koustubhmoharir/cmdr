@@ -35,6 +35,18 @@
         }
       }
     },
+    "recentSchemas": {
+      "title": "Recent schemas",
+      "description": "The schemas picked most recently, most recent first, each as the reference text that was picked. cfgedit keeps at most ten and shows them in the schema picker.",
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "title": "Recent schema",
+        "description": "The reference text of a schema: a path or a URI.",
+        "type": "string",
+        "minLength": 1
+      }
+    },
     "catalogs": {
       "title": "Catalogs",
       "description": "Catalogs in SchemaStore's format, searched in this order when a file has no pick and no reference. Each is an absolute path, or a URI; a relative one is resolved against this settings file's folder.",

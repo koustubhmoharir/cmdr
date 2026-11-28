@@ -27,7 +27,7 @@ public sealed class RecentPicker<T> : Window
     where T : class
 {
     // The key hint row of the Open file dialog: the dialog's file-list keys (see TableView_KeyDown in the fork's FileDialog).
-    internal const string OpenDialogHints = "Alt+←/→ Back/Forward  ^N New folder  ^R Rename  Del Delete";
+    internal const string OpenDialogHints = OpenFileDialog.KeyHints;
 
     private readonly IApplication _app;
     private readonly RecentFiles? _recent;
@@ -337,22 +337,8 @@ public sealed class RecentPicker<T> : Window
         _list.EnsureSelectedItemVisible();
     }
 
-    // The file dialog for a config file, started in the current directory. Returns the chosen path, or null when cancelled.
-    private static string? ShowOpenDialog(IApplication app, IReadOnlyList<IAllowedType> fileTypes)
-    {
-        using var dialog = new OpenDialog
-        {
-            AllowedTypes = [.. fileTypes],
-            OpenMode = OpenMode.File,
-            AllowsMultipleSelection = false,
-            MustExist = true,
-        };
-        dialog.Style.KeyHints = OpenDialogHints;
-        app.Run(dialog);
-
-        string? path = dialog.FilePaths.FirstOrDefault();
-        return string.IsNullOrWhiteSpace(path) ? null : path;
-    }
+    // The file dialog for a config file, started in the current directory (see OpenFileDialog). Returns the chosen path, or null when cancelled.
+    private static string? ShowOpenDialog(IApplication app, IReadOnlyList<IAllowedType> fileTypes) => OpenFileDialog.Ask(app, fileTypes);
 
     // The digit a key types, or null. Keys with Ctrl or Alt are not digits.
     private static char? DigitOf(Key key)

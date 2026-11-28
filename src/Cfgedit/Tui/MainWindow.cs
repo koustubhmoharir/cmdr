@@ -265,6 +265,17 @@ internal sealed class MainWindow : Window, ISearchHost
             return HandleTableKey(key);
         }
 
+        if (key == Key.K.WithCtrl)
+        {
+            // Ctrl+K opens the schema picker from the tree. In an open field it does nothing, so the field keeps its text.
+            if (!_tree.IsEditing)
+            {
+                OpenSchemaPicker();
+            }
+
+            return true;
+        }
+
         if (_tree.IsEditing && IsLeavingKey(key) && !CommitInline())
         {
             return true;
@@ -689,6 +700,189 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
+    // ----- Schema picker (Ctrl+K) -----
+
+    // The columns the picker's border, scroll bar and margin take: the catalog rows are cut to the rest of the screen's width.
+    private const int PickerChromeColumns = 4;
+
+    private const string PickerTitle = "Schema";
+    private const string ReferenceTitle = "Schema reference";
+
+    /// <summary>
+    /// Ctrl+K in the tree: the schema picker for the file. Its rows are Automatic, None, Choose file…, the catalog entries, the recent schemas and
+    /// URL…, and the file's current pick starts selected. A choice stores the pick (Automatic removes it) and records the schema as recent, and the
+    /// session chooses the schema again at once. For a JSON document, a file or URL choice then asks whether the reference is written into the file,
+    /// with No as the default: Yes writes it as one undoable edit and removes the pick, so that the file's own reference decides from then on.
+    /// </summary>
+    private void OpenSchemaPicker()
+    {
+        string path = _opened.Path;
+        CfgeditSettings settings = _schema.Settings;
+        PickList list = SchemaPickRows.Build(
+            _schema.Automatic(path, _controller.Document),
+            settings.PickFor(path),
+            _schema.CatalogEntries(path),
+            settings.RecentSchemas,
+            Math.Max(1, Ui.Screen.Width - PickerChromeColumns));
+        PickRow? row = SchemaPickDialog.Ask(Ui, PickerTitle, list.Rows, list.Initial);
+        if (row is null)
+        {
+            return;
+        }
+
+        string? reference;
+        switch (row.Kind)
+        {
+            case PickKind.Automatic:
+                FinishSchemaChoice(null, removePick: true, offerReference: false);
+                return;
+            case PickKind.None:
+                FinishSchemaChoice(null, removePick: false, offerReference: false);
+                return;
+            case PickKind.ChooseFile:
+                reference = ChooseSchemaFile();
+                break;
+            case PickKind.Url:
+                reference = AskSchemaUrl();
+                break;
+            default:
+                reference = row.Schema;
+                break;
+        }
+
+        if (reference is not null)
+        {
+            FinishSchemaChoice(reference, removePick: false, offerReference: true);
+        }
+    }
+
+    /// <summary>
+    /// Stores a choice, asks about the reference when it applies, and shows what happened. <paramref name="schema"/> null is None (or Automatic with
+    /// <paramref name="removePick"/>). The title and the marks follow the session's new choice.
+    /// </summary>
+    private void FinishSchemaChoice(string? schema, bool removePick, bool offerReference)
+    {
+        var notes = new List<string>();
+        bool error = false;
+        EditResult? edit = null;
+        bool written = false;
+        if (offerReference && schema is not null && _controller.File.Format is JsonFormat)
+        {
+            string? text = ReferenceTextOf(schema);
+            EditOp? op = text is null ? null : SchemaReference.Write(_controller.Document, text);
+            if (text is null)
+            {
+                notes.Add("the schema reference is not a usable path or URI, so it is not written");
+                error = true;
+            }
+            else if (op is null)
+            {
+                notes.Add("the document's root is not an object, so the reference is not written");
+                error = true;
+            }
+            else if (Confirm.Choose(Ui, ReferenceTitle, $"Write \"$schema\": \"{text}\" into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
+            {
+                edit = _controller.Apply(op, out string? applyError);
+                written = edit is not null;
+                if (!written)
+                {
+                    notes.Add("the reference is not written: " + applyError);
+                    error = true;
+                }
+            }
+        }
+
+        string? settingsError = StoreSchemaChoice(schema, removePick || written);
+        if (settingsError is not null)
+        {
+            notes.Add("not kept in the settings, for this session only: " + settingsError);
+            error = true;
+        }
+
+        Refresh(edit?.Focus ?? _tree.CursorNode?.Path);
+        string head = _schema.SchemaName is { } name ? $"schema: {name}" : NoSchemaMessage;
+        if (written)
+        {
+            head += ", written as $schema";
+        }
+
+        notes.Insert(0, head);
+        ShowMessage(string.Join("; ", notes), error);
+    }
+
+    /// <summary>
+    /// Stores the pick (or removes it), records the schema as recent, and applies the settings to the session. When the settings file cannot be written
+    /// the same change is made in memory, so the choice still applies to this session. Returns the message of the failed write, or null.
+    /// </summary>
+    private string? StoreSchemaChoice(string? schema, bool removePick)
+    {
+        string path = _opened.Path;
+        CfgeditSettings current = _schema.Settings;
+        string? error = removePick ? current.RemovePick(path) : current.SetPick(path, schema);
+        if (error is null && schema is not null)
+        {
+            error = current.AddRecentSchema(schema);
+        }
+
+        CfgeditSettings next;
+        if (error is null && current.FilePath is { } file)
+        {
+            next = CfgeditSettings.Load(file);
+        }
+        else
+        {
+            next = removePick ? current.WithoutPick(path) : current.WithPick(path, schema);
+            if (schema is not null)
+            {
+                next = next.WithRecentSchema(schema);
+            }
+        }
+
+        _schema.UseSettings(next);
+        return error;
+    }
+
+    // The text a document names the schema by, or null when the reference is not a usable path or URI.
+    private string? ReferenceTextOf(string schema)
+    {
+        try
+        {
+            return SchemaReferences.ReferenceFor(schema, _opened.Path);
+        }
+        catch (CfgeditException)
+        {
+            return null;
+        }
+    }
+
+    // The file dialog of Choose file…: the shared Open file dialog (the one Ctrl+O uses), filtered to .json, started in the document's folder.
+    // Returns the full path chosen, or null when the dialog was cancelled.
+    private string? ChooseSchemaFile()
+    {
+        string folder = Path.GetDirectoryName(Path.GetFullPath(_opened.Path)) ?? Path.GetFullPath(".");
+        string? file = OpenFileDialog.Ask(Ui, [new AllowedType("JSON schemas", ".json")], folder);
+        return file is null ? null : Path.GetFullPath(file);
+    }
+
+    // The URL… prompt: the text is valid when it is a URI or a path (see SchemaReferences.ToUri). Returns the reference, or null when cancelled.
+    private string? AskSchemaUrl()
+    {
+        string? reference = null;
+        bool accepted = TextPromptDialog.Ask(Ui, "Schema URL", "URL", string.Empty, text =>
+        {
+            try
+            {
+                reference = SchemaPickRows.StoredText(SchemaReferences.ToUri(text.Trim(), _opened.Path));
+                return null;
+            }
+            catch (CfgeditException ex)
+            {
+                return ex.Message;
+            }
+        });
+        return accepted ? reference : null;
+    }
+
     // ----- Text mode -----
 
     /// <summary>Ctrl+T in the tree: the text of the document, with the cursor at the focused part's place in it.</summary>
@@ -934,6 +1128,12 @@ internal sealed class MainWindow : Window, ISearchHost
         if (key == Key.Enter)
         {
             CommitInline();
+            return true;
+        }
+
+        // Ctrl+K is the schema picker's key, and the field would take it as its own (kill to the end of the line). In a field it does nothing.
+        if (key == Key.K.WithCtrl)
+        {
             return true;
         }
 
@@ -3414,8 +3614,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The check of the typed text, after the debounce. The field's text is applied to a copy of the document, which the controller does not change,
     /// and the copy is checked with the schema: the first diagnostic on the node shows as <c>! message</c> in the detail line's row. A text that does not
-    /// parse as the value's kind shows the edit's own error instead, as Enter would. The session keeps one result, so the document's own is checked
-    /// again afterwards: the marks and the title stay those of the document.
+    /// parse as the value's kind shows the edit's own error instead, as Enter would. The check is a preview (see <see cref="SchemaSession.Preview"/>):
+    /// the session's choice, cache and state stay those of the document, so the marks and the title are not affected.
     /// </summary>
     private void RunLiveCheck()
     {
@@ -3439,17 +3639,9 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        string? warning;
-        try
-        {
-            SchemaValidation validation = _schema.Update(_opened.Path, typed);
-            warning = ProblemMarks.Build(typed, validation).On(node.Path).FirstOrDefault()?.Message;
-        }
-        finally
-        {
-            _schema.Update(_opened.Path, document);
-        }
-
+        // The preview keeps the session's cache, choice and state, so the document's own check is not run again afterwards.
+        SchemaValidation validation = _schema.Preview(_opened.Path, typed);
+        string? warning = ProblemMarks.Build(typed, validation).On(node.Path).FirstOrDefault()?.Message;
         if (warning is not null)
         {
             _detail.ShowMessage("! " + warning, error: false);

@@ -15,7 +15,7 @@ public sealed class SchemaSession
     private const string WarningMark = "!";
 
     private readonly SchemaOptions _options;
-    private readonly CfgeditSettings _settings;
+    private CfgeditSettings _settings;
     private readonly SchemaResolver _resolver;
     private readonly Dictionary<Uri, SchemaCatalog> _catalogs = [];
     private readonly List<string> _problems = [];
@@ -57,6 +57,12 @@ public sealed class SchemaSession
 
     /// <summary>The URI of the current schema, or null when there is none.</summary>
     public Uri? SchemaUri => _choice?.Uri;
+
+    /// <summary>The name of the current schema (see <see cref="SchemaChoice.Name"/>), or null when there is none.</summary>
+    public string? SchemaName => _choice?.Name;
+
+    /// <summary>The settings the choices are made with: the ones given to the constructor, or the last given to <see cref="UseSettings"/>.</summary>
+    public CfgeditSettings Settings => _settings;
 
     /// <summary>For Failed and Unavailable, why. Null otherwise.</summary>
     public string? SchemaMessage => _current?.Message;
@@ -148,6 +154,113 @@ public sealed class SchemaSession
         _validatedPath = path;
         _validation = validation;
         return validation;
+    }
+
+    /// <summary>
+    /// Validates a scratch document (an edit of the current one, not yet applied) with the schema the file would have if the scratch were the
+    /// document. The session keeps its cache, its choice and its state: the document of <see cref="Update"/> is not replaced, and the next
+    /// <see cref="Update"/> for the real document returns the same validation as before. A catalog that is read for the preview is not kept, and
+    /// its problems are not recorded. The schema is the current one when the scratch chooses the same URI, so no schema is loaded again.
+    /// Before any <see cref="Update"/> there is no current schema, and the preview is one with no diagnostics when the scratch chooses none.
+    /// </summary>
+    /// <param name="path">The file's path. A relative path is taken from the current folder.</param>
+    /// <param name="document">The scratch document.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public SchemaValidation Preview(string path, ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(document);
+        SchemaChoice choice = SchemaAssociation.Choose(FullPath(path), document, _options, _settings, PeekCatalog);
+        DocumentSchema schema = _current is not null && SameUri(_choice?.Uri, choice.Uri) ? _current : DocumentSchema.Load(choice, _resolver);
+        return schema.Validate(document);
+    }
+
+    /// <summary>
+    /// The choice the file would get with no pick for it (the rules after the pick: a reference in the file, then the catalogs; the command line's
+    /// options still apply). It is for the picker's "Automatic" row, and changes nothing in the session.
+    /// </summary>
+    /// <param name="path">The file's path.</param>
+    /// <param name="document">The parsed document of the file.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public SchemaChoice Automatic(string path, ConfigDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(document);
+        return SchemaAssociation.Choose(FullPath(path), document, _options, _settings.WithoutPick(path), PeekCatalog);
+    }
+
+    /// <summary>
+    /// The entries of every catalog in the settings, in the order of the settings. A catalog that cannot be read is a problem and gives no entries.
+    /// </summary>
+    /// <param name="documentPath">The file's path: the base of a relative catalog reference when the settings have no file.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="documentPath"/> is null.</exception>
+    public IReadOnlyList<CatalogEntry> CatalogEntries(string documentPath)
+    {
+        ArgumentNullException.ThrowIfNull(documentPath);
+        var entries = new List<CatalogEntry>();
+        foreach (string reference in _settings.Catalogs)
+        {
+            Uri uri;
+            try
+            {
+                uri = SchemaReferences.ToUri(reference, _settings.FilePath ?? documentPath);
+            }
+            catch (CfgeditException ex)
+            {
+                AddProblem(SchemaAssociation.Describe(ex));
+                continue;
+            }
+
+            try
+            {
+                if (LoadCatalog(uri) is { } catalog)
+                {
+                    entries.AddRange(catalog.Entries);
+                }
+            }
+            catch (CfgeditException ex)
+            {
+                AddProblem($"catalog {uri.AbsoluteUri}: {SchemaAssociation.Describe(ex)}");
+            }
+        }
+
+        return entries;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="settings"/> the settings of the session, and chooses the schema again at the next <see cref="Update"/>: this is how a pick
+    /// that was just stored applies. A settings problem is added to <see cref="Problems"/>.
+    /// </summary>
+    /// <param name="settings">The settings.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="settings"/> is null.</exception>
+    public void UseSettings(CfgeditSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        _settings = settings;
+        if (settings.Problem is { } problem)
+        {
+            AddProblem(problem);
+        }
+
+        _validation = null;
+        _validatedDocument = null;
+        _validatedPath = null;
+    }
+
+    // The catalog at a URI, read without keeping it: for Preview, which must not change the session. A catalog kept by an earlier call is used.
+    private SchemaCatalog? PeekCatalog(Uri uri)
+    {
+        if (_catalogs.TryGetValue(uri, out SchemaCatalog? known))
+        {
+            return known;
+        }
+
+        if (uri.IsFile && !File.Exists(uri.LocalPath))
+        {
+            throw new CfgeditException("the file does not exist") { Path = uri.AbsoluteUri };
+        }
+
+        return SchemaCatalog.Parse(_resolver.Load(uri));
     }
 
     // Loads a catalog once per session. A failure is thrown to the association, which records it and goes on to the next rule.

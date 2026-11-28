@@ -177,7 +177,7 @@ public static class SchemaAssociation
 
     private static string WorkingFolder() => Path.GetFullPath(".");
 
-    // The message of an exception with its position, as a problem reads it.
-    private static string Describe(CfgeditException ex) =>
+    // The message of an exception with its position, as a problem reads it. Internal: the session words its catalog problems the same way.
+    internal static string Describe(CfgeditException ex) =>
         ex.Line is int line ? $"{ex.Message} at {line}:{ex.Column ?? 1}" : ex.Message;
 }

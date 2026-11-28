@@ -12,11 +12,9 @@ internal static class CfgeditHints
     // The Open file hint of both pickers: Ctrl+O opens a file through a file dialog. Declared first, as the pickers use it.
     private static Hint OpenFile { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Open file");
 
-    /// <summary>
-    /// The key hints of the main window, with no editor open. The quit key is the right part (see <see cref="Quit"/>), so it stays on
-    /// the row when the left part is cut.
-    /// </summary>
-    public static Hint Tree { get; } = KeyHints.Join(
+    // The tree's hints without the schema picker's: the left part of Tree, before the hints that the schema state adds. Declared before Tree, as the
+    // static initialisers run in order.
+    private static Hint TreeCore { get; } = KeyHints.Join(
         // The left text is cut at its right end on narrow terminals (see HintsLine), so the hints at the end go first. At 80 columns everything
         // up to ^O Open fits, and ^Z Undo is cut.
         KeyHints.Concat(KeyHints.Bound('a', "a"), KeyHints.Plain("/"), KeyHints.Bound('i', "i"), KeyHints.Plain(" Add")),
@@ -32,20 +30,29 @@ internal static class CfgeditHints
         KeyHints.Bound(Key.Delete, "Del Delete"),
         KeyHints.Bound(Key.Enter, "Enter Edit"));
 
-    /// <summary>
-    /// The tree's hints while the document has schema problems: the tree's, then F8 (next problem) at the end of the left part, where it is the
-    /// first cut on a narrow row.
-    /// </summary>
-    public static Hint TreeWithProblems { get; } = KeyHints.Join(Tree, KeyHints.Bound(Key.F8, "F8 Problem"));
+    // Ctrl+K opens the schema picker. It is the last hint of every tree variant, so it is the first one cut on a narrow row.
+    private static Hint Schema { get; } = KeyHints.Bound(Key.K.WithCtrl, "^K Schema");
 
     /// <summary>
-    /// The tree's hints while a schema is Ready and can say what it knows about a place: F1 (help) at the end of the left part, where it is cut
-    /// first on a narrow row.
+    /// The key hints of the main window, with no editor open and no schema problems or help: the tree's, then Ctrl+K. The quit key is the right part
+    /// (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
     /// </summary>
-    public static Hint TreeWithHelp { get; } = KeyHints.Join(Tree, KeyHints.Bound(Key.F1, "F1 Help"));
+    public static Hint Tree { get; } = KeyHints.Join(TreeCore, Schema);
 
-    /// <summary>The tree's hints with both the problems and the help: F8 (problem), then F1 (help), at the end of the left part.</summary>
-    public static Hint TreeWithProblemsAndHelp { get; } = KeyHints.Join(TreeWithProblems, KeyHints.Bound(Key.F1, "F1 Help"));
+    /// <summary>
+    /// The tree's hints while the document has schema problems: the tree's, then F8 (next problem), and Ctrl+K last, where it is the first cut on a
+    /// narrow row.
+    /// </summary>
+    public static Hint TreeWithProblems { get; } = KeyHints.Join(TreeCore, KeyHints.Bound(Key.F8, "F8 Problem"), Schema);
+
+    /// <summary>
+    /// The tree's hints while a schema is Ready and can say what it knows about a place: F1 (help), then Ctrl+K last, where it is cut first on a
+    /// narrow row.
+    /// </summary>
+    public static Hint TreeWithHelp { get; } = KeyHints.Join(TreeCore, KeyHints.Bound(Key.F1, "F1 Help"), Schema);
+
+    /// <summary>The tree's hints with both the problems and the help: F8 (problem), then F1 (help), then Ctrl+K last.</summary>
+    public static Hint TreeWithProblemsAndHelp { get; } = KeyHints.Join(TreeCore, KeyHints.Bound(Key.F8, "F8 Problem"), KeyHints.Bound(Key.F1, "F1 Help"), Schema);
 
     /// <summary>The key hints while the inline editor is open.</summary>
     public static Hint Editing { get; } = KeyHints.Join(
