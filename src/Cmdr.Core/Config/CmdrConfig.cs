@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Shared.Core;
 using Shared.Processes;
 
 namespace Cmdr.Core.Config;
@@ -72,59 +73,70 @@ public class CmdrConfig
 
     /// <summary>
     /// Returns human-readable validation errors. An empty list means the configuration is valid.
-    /// Loading does not validate; callers (the UI) decide when to check.
+    /// Loading does not validate; callers (the UI) decide when to check. The messages are those of <see cref="ValidateProblems"/>, in
+    /// the same order.
     /// </summary>
-    public IReadOnlyList<string> Validate()
+    public IReadOnlyList<string> Validate() => ValidateProblems().Select(p => p.Message).ToList();
+
+    /// <summary>
+    /// Returns the validation errors as problems, in the order <see cref="Validate"/> reports them. Each problem points (as an RFC 6901
+    /// pointer into the configuration's JSON) at the value it is about, or at the item or top-level member when there is no such value.
+    /// A duplicate name points at the later occurrence. An empty list means the configuration is valid.
+    /// </summary>
+    public IReadOnlyList<ConfigCheckProblem> ValidateProblems()
     {
-        var errors = new List<string>();
+        var errors = new List<ConfigCheckProblem>();
 
         if (Base is not null && string.IsNullOrWhiteSpace(Base))
         {
-            errors.Add("base must not be blank.");
+            errors.Add(Problem("base must not be blank.", "/base"));
         }
 
         if (BufferLines <= 0)
         {
-            errors.Add($"bufferLines must be greater than 0 (got {BufferLines}).");
+            errors.Add(Problem($"bufferLines must be greater than 0 (got {BufferLines}).", "/bufferLines"));
         }
 
-        ValidateEnvNoNul(Env, "Top level", errors);
-        ValidateEnvPlaceholders(Env, "Top level", errors);
+        ValidateEnvNoNul(Env, "Top level", "/env", errors);
+        ValidateEnvPlaceholders(Env, "Top level", "/env", errors);
 
         if (EnvScript is not null)
         {
-            ValidateEnvScript(EnvScript, "envScript", errors);
+            ValidateEnvScript(EnvScript, "envScript", "/envScript", errors);
         }
 
         if (BaseEnv is not null)
         {
             if (string.IsNullOrWhiteSpace(Base))
             {
-                errors.Add("baseEnv needs base.");
+                errors.Add(Problem("baseEnv needs base.", "/baseEnv"));
             }
 
-            ValidateEnvNames(BaseEnv, "baseEnv", errors);
+            ValidateEnvNames(BaseEnv, "baseEnv", "/baseEnv", errors);
         }
 
-        ValidateEnvNames(Secret, "secret", errors);
+        ValidateEnvNames(Secret, "secret", "/secret", errors);
 
         for (int g = 0; g < Groups.Count; g++)
         {
             GroupSpec group = Groups[g];
             string label = TopLevelLabel(group, g);
+            string groupPointer = JsonPointers.Append("/groups", g);
 
             if (string.IsNullOrWhiteSpace(group.Name))
             {
-                errors.Add($"{label}: name must not be blank.");
+                errors.Add(Problem($"{label}: name must not be blank.", JsonPointers.Append(groupPointer, "name")));
             }
 
-            ValidateGroupStrings(group, label, errors);
-            ValidateItems(group, label, level: 1, errors);
+            ValidateGroupStrings(group, label, groupPointer, errors);
+            ValidateItems(group, label, groupPointer, level: 1, errors);
         }
 
         foreach (KeyValuePair<string, List<int>> dup in FindDuplicates(Groups.Select(g => g.Name)))
         {
-            errors.Add($"Duplicate group name '{dup.Key}' (groups {FormatPositions(dup.Value)}).");
+            errors.Add(Problem(
+                $"Duplicate group name '{dup.Key}' (groups {FormatPositions(dup.Value)}).",
+                JsonPointers.Append(JsonPointers.Append("/groups", SecondOccurrence(dup.Value)), "name")));
         }
 
         return errors;
@@ -132,20 +144,22 @@ public class CmdrConfig
 
     /// <summary>
     /// Validates the items of <paramref name="parent"/> and, recursively, of its nested groups. <paramref name="parentLabel"/>
-    /// identifies the parent in messages, e.g. <c>Group 'go-apps' › 'nav'</c>. <paramref name="level"/> is the nesting level of
-    /// <paramref name="parent"/> (1 for a top-level group). A nested group deeper than <see cref="MaxGroupDepth"/> is reported
-    /// once and not validated further.
+    /// identifies the parent in messages, e.g. <c>Group 'go-apps' › 'nav'</c>. <paramref name="parentPointer"/> is the pointer of the
+    /// parent group. <paramref name="level"/> is the nesting level of <paramref name="parent"/> (1 for a top-level group). A nested group
+    /// deeper than <see cref="MaxGroupDepth"/> is reported once and not validated further.
     /// </summary>
-    private static void ValidateItems(GroupSpec parent, string parentLabel, int level, List<string> errors)
+    private static void ValidateItems(GroupSpec parent, string parentLabel, string parentPointer, int level, List<ConfigCheckProblem> errors)
     {
+        string itemsPointer = JsonPointers.Append(parentPointer, "items");
         for (int i = 0; i < parent.Items.Count; i++)
         {
             ItemSpec item = parent.Items[i];
             string label = $"{parentLabel} › {DescribeItem(item, i)}";
+            string itemPointer = JsonPointers.Append(itemsPointer, i);
 
             if (string.IsNullOrWhiteSpace(item.Name))
             {
-                errors.Add($"{label}: name must not be blank.");
+                errors.Add(Problem($"{label}: name must not be blank.", JsonPointers.Append(itemPointer, "name")));
             }
 
             switch (item)
@@ -153,33 +167,40 @@ public class CmdrConfig
                 case CommandSpec cmd:
                     if (string.IsNullOrWhiteSpace(cmd.Program))
                     {
-                        errors.Add($"{label}: program must not be blank.");
+                        errors.Add(Problem($"{label}: program must not be blank.", JsonPointers.Append(itemPointer, "program")));
                     }
 
                     if (cmd.Stop.Method == StopMethod.Input && string.IsNullOrEmpty(cmd.Stop.Input))
                     {
-                        errors.Add($"{label}: stop.input must not be empty when stop.method is 'input'.");
+                        // A null input is not written, so its stop member is the nearest value that exists.
+                        string stopPointer = JsonPointers.Append(itemPointer, "stop");
+                        string inputPointer = cmd.Stop.Input is null ? stopPointer : JsonPointers.Append(stopPointer, "input");
+                        errors.Add(Problem($"{label}: stop.input must not be empty when stop.method is 'input'.", inputPointer));
                     }
 
                     if (cmd.Stdin == StdinMode.Console && cmd.Stop.Method == StopMethod.Input)
                     {
-                        errors.Add($"{label}: stop.method 'input' needs stdin 'pipe' (there is nothing to write the stop input to).");
+                        // Neither value is wrong on its own, and no single member is named by the rule, so the command is the subject.
+                        errors.Add(Problem(
+                            $"{label}: stop.method 'input' needs stdin 'pipe' (there is nothing to write the stop input to).",
+                            itemPointer));
                     }
 
+                    string argsPointer = JsonPointers.Append(itemPointer, "args");
                     for (int a = 0; a < cmd.Args.Count; a++)
                     {
                         foreach (string error in Placeholders.Errors(cmd.Args[a]))
                         {
-                            errors.Add($"{label}: argument {a + 1}: {error}");
+                            errors.Add(Problem($"{label}: argument {a + 1}: {error}", JsonPointers.Append(argsPointer, a)));
                         }
                     }
 
-                    ValidateCommandStrings(cmd, label, errors);
-                    ValidateEnvNames(cmd.Secret, $"{label}: secret", errors);
+                    ValidateCommandStrings(cmd, label, itemPointer, errors);
+                    ValidateEnvNames(cmd.Secret, $"{label}: secret", JsonPointers.Append(itemPointer, "secret"), errors);
 
                     if (cmd.Ready is not null)
                     {
-                        ValidateReady(cmd.Ready, label, errors);
+                        ValidateReady(cmd.Ready, label, JsonPointers.Append(itemPointer, "ready"), errors);
                     }
 
                     break;
@@ -187,12 +208,12 @@ public class CmdrConfig
                 case GroupSpec child:
                     if (level + 1 > MaxGroupDepth)
                     {
-                        errors.Add($"{label}: groups can be nested at most {MaxGroupDepth} levels deep.");
+                        errors.Add(Problem($"{label}: groups can be nested at most {MaxGroupDepth} levels deep.", itemPointer));
                     }
                     else
                     {
-                        ValidateGroupStrings(child, label, errors);
-                        ValidateItems(child, label, level + 1, errors);
+                        ValidateGroupStrings(child, label, itemPointer, errors);
+                        ValidateItems(child, label, itemPointer, level + 1, errors);
                     }
 
                     break;
@@ -202,80 +223,84 @@ public class CmdrConfig
         // Commands and groups share one namespace among siblings.
         foreach (KeyValuePair<string, List<int>> dup in FindDuplicates(parent.Items.Select(i => i.Name)))
         {
-            errors.Add($"{parentLabel}: duplicate name '{dup.Key}' (items {FormatPositions(dup.Value)}).");
+            errors.Add(Problem(
+                $"{parentLabel}: duplicate name '{dup.Key}' (items {FormatPositions(dup.Value)}).",
+                JsonPointers.Append(JsonPointers.Append(itemsPointer, SecondOccurrence(dup.Value)), "name")));
         }
     }
 
     /// <summary>
     /// Checks the strings a command hands to the launch for NUL characters: a NUL would silently truncate the Windows command
     /// line and cannot be passed on Linux either. Covers the program, each argument, cwd (see <see cref="ValidateCwd"/>), each env
-    /// name and value, the stop input and the log path. Arguments are numbered from 1.
+    /// name and value, the stop input and the log path. Arguments are numbered from 1. <paramref name="pointer"/> is the command's.
     /// </summary>
-    private static void ValidateCommandStrings(CommandSpec cmd, string label, List<string> errors)
+    private static void ValidateCommandStrings(CommandSpec cmd, string label, string pointer, List<ConfigCheckProblem> errors)
     {
-        ValidateNoNul(cmd.Program, $"{label}: program", errors);
+        ValidateNoNul(cmd.Program, $"{label}: program", JsonPointers.Append(pointer, "program"), errors);
+        string argsPointer = JsonPointers.Append(pointer, "args");
         for (int a = 0; a < cmd.Args.Count; a++)
         {
-            ValidateNoNul(cmd.Args[a], $"{label}: argument {a + 1}", errors);
+            ValidateNoNul(cmd.Args[a], $"{label}: argument {a + 1}", JsonPointers.Append(argsPointer, a), errors);
         }
 
-        ValidateCwd(cmd.Cwd, label, errors);
-        ValidateEnvNoNul(cmd.Env, label, errors);
-        ValidateEnvPlaceholders(cmd.Env, label, errors);
-        ValidateNoNul(cmd.Stop.Input, $"{label}: stop.input", errors);
-        ValidateNoNul(cmd.Log.Path, $"{label}: log.path", errors);
+        ValidateCwd(cmd.Cwd, label, pointer, errors);
+        ValidateEnvNoNul(cmd.Env, label, JsonPointers.Append(pointer, "env"), errors);
+        ValidateEnvPlaceholders(cmd.Env, label, JsonPointers.Append(pointer, "env"), errors);
+        ValidateNoNul(cmd.Stop.Input, $"{label}: stop.input", JsonPointers.Append(JsonPointers.Append(pointer, "stop"), "input"), errors);
+        ValidateNoNul(cmd.Log.Path, $"{label}: log.path", JsonPointers.Append(JsonPointers.Append(pointer, "log"), "path"), errors);
     }
 
     /// <summary>Checks a group's launch strings (cwd and env), which its commands inherit. See <see cref="ValidateCommandStrings"/>.</summary>
-    private static void ValidateGroupStrings(GroupSpec group, string label, List<string> errors)
+    private static void ValidateGroupStrings(GroupSpec group, string label, string pointer, List<ConfigCheckProblem> errors)
     {
-        ValidateCwd(group.Cwd, label, errors);
-        ValidateEnvNoNul(group.Env, label, errors);
-        ValidateEnvPlaceholders(group.Env, label, errors);
+        ValidateCwd(group.Cwd, label, pointer, errors);
+        ValidateEnvNoNul(group.Env, label, JsonPointers.Append(pointer, "env"), errors);
+        ValidateEnvPlaceholders(group.Env, label, JsonPointers.Append(pointer, "env"), errors);
 
         if (group.EnvScript is not null)
         {
-            ValidateEnvScript(group.EnvScript, $"{label}: envScript", errors);
+            ValidateEnvScript(group.EnvScript, $"{label}: envScript", JsonPointers.Append(pointer, "envScript"), errors);
         }
 
-        ValidateEnvNames(group.Secret, $"{label}: secret", errors);
+        ValidateEnvNames(group.Secret, $"{label}: secret", JsonPointers.Append(pointer, "secret"), errors);
     }
 
     /// <summary>
     /// Checks an environment script: the program must not be blank, the program and each argument must not contain NUL, each argument
     /// must be a valid placeholder text (see <see cref="Placeholders.Errors"/>), the cwd must be valid (see <see cref="ValidateCwd"/>), and
-    /// the timeout must be greater than 0 when set. Arguments are numbered from 1.
+    /// the timeout must be greater than 0 when set. Arguments are numbered from 1. <paramref name="pointer"/> is the script's.
     /// </summary>
-    private static void ValidateEnvScript(EnvScriptSpec script, string label, List<string> errors)
+    private static void ValidateEnvScript(EnvScriptSpec script, string label, string pointer, List<ConfigCheckProblem> errors)
     {
         if (string.IsNullOrWhiteSpace(script.Program))
         {
-            errors.Add($"{label}: program must not be blank.");
+            errors.Add(Problem($"{label}: program must not be blank.", JsonPointers.Append(pointer, "program")));
         }
 
-        ValidateNoNul(script.Program, $"{label}: program", errors);
+        ValidateNoNul(script.Program, $"{label}: program", JsonPointers.Append(pointer, "program"), errors);
         List<string> args = script.Args ?? new List<string>();
+        string argsPointer = JsonPointers.Append(pointer, "args");
         for (int a = 0; a < args.Count; a++)
         {
             string? arg = args[a];
             if (arg is null)
             {
-                errors.Add($"{label}: argument {a + 1} must be a string, not null.");
+                errors.Add(Problem($"{label}: argument {a + 1} must be a string, not null.", JsonPointers.Append(argsPointer, a)));
                 continue;
             }
 
-            ValidateNoNul(arg, $"{label}: argument {a + 1}", errors);
+            ValidateNoNul(arg, $"{label}: argument {a + 1}", JsonPointers.Append(argsPointer, a), errors);
             foreach (string error in Placeholders.Errors(arg))
             {
-                errors.Add($"{label}: argument {a + 1}: {error}");
+                errors.Add(Problem($"{label}: argument {a + 1}: {error}", JsonPointers.Append(argsPointer, a)));
             }
         }
 
-        ValidateCwd(script.Cwd, label, errors);
+        ValidateCwd(script.Cwd, label, pointer, errors);
 
         if (script.TimeoutSeconds is { } timeout && timeout <= 0)
         {
-            errors.Add($"{label}: timeoutSeconds must be greater than 0 (got {timeout}).");
+            errors.Add(Problem($"{label}: timeoutSeconds must be greater than 0 (got {timeout}).", JsonPointers.Append(pointer, "timeoutSeconds")));
         }
     }
 
@@ -286,16 +311,17 @@ public class CmdrConfig
     /// </summary>
     public static IReadOnlyList<string> EnvNameErrors(IReadOnlyList<string>? names, string label)
     {
-        var errors = new List<string>();
-        ValidateEnvNames(names, label, errors);
-        return errors;
+        var errors = new List<ConfigCheckProblem>();
+        ValidateEnvNames(names, label, string.Empty, errors);
+        return errors.Select(p => p.Message).ToList();
     }
 
     /// <summary>
     /// Checks a list of environment variable names (<c>baseEnv</c> or <c>secret</c>): each must be a valid name (see
     /// <see cref="Placeholders.IsEnvName"/>), and no name may occur twice. Duplicates are exact (case-sensitive), as on Linux.
+    /// <paramref name="listPointer"/> is the pointer of the list; an element points at its index, a duplicate at its second occurrence.
     /// </summary>
-    private static void ValidateEnvNames(IReadOnlyList<string>? names, string label, List<string> errors)
+    private static void ValidateEnvNames(IReadOnlyList<string>? names, string label, string listPointer, List<ConfigCheckProblem> errors)
     {
         if (names is null)
         {
@@ -309,7 +335,9 @@ public class CmdrConfig
             string? name = names[i];
             if (name is null || !Placeholders.IsEnvName(name))
             {
-                errors.Add($"{label}: name '{(name ?? string.Empty).Replace('\0', '?')}' is not a valid environment variable name.");
+                errors.Add(Problem(
+                    $"{label}: name '{(name ?? string.Empty).Replace('\0', '?')}' is not a valid environment variable name.",
+                    JsonPointers.Append(listPointer, i)));
                 continue;
             }
 
@@ -325,15 +353,17 @@ public class CmdrConfig
 
         foreach (string name in order.Where(n => positions[n].Count > 1))
         {
-            errors.Add($"{label}: duplicate name '{name}' ({FormatPositions(positions[name])}).");
+            errors.Add(Problem(
+                $"{label}: duplicate name '{name}' ({FormatPositions(positions[name])}).",
+                JsonPointers.Append(listPointer, SecondOccurrence(positions[name]))));
         }
     }
 
     /// <summary>
     /// Checks the placeholders of each env value: malformed ones (see <see cref="Placeholders.Errors"/>). Null values (which remove a
-    /// variable) are not checked.
+    /// variable) are not checked. Each problem points at its entry (<paramref name="envPointer"/> plus the name).
     /// </summary>
-    private static void ValidateEnvPlaceholders(Dictionary<string, string?>? env, string label, List<string> errors)
+    private static void ValidateEnvPlaceholders(Dictionary<string, string?>? env, string label, string envPointer, List<ConfigCheckProblem> errors)
     {
         if (env is null)
         {
@@ -350,12 +380,13 @@ public class CmdrConfig
             string name = entry.Key.Replace('\0', '?');
             foreach (string error in Placeholders.Errors(entry.Value))
             {
-                errors.Add($"{label}: env '{name}': {error}");
+                errors.Add(Problem($"{label}: env '{name}': {error}", JsonPointers.Append(envPointer, entry.Key)));
             }
         }
     }
 
-    private static void ValidateEnvNoNul(Dictionary<string, string?>? env, string label, List<string> errors)
+    // A NUL in an env name is reported on the key; a NUL in a value on its entry.
+    private static void ValidateEnvNoNul(Dictionary<string, string?>? env, string label, string envPointer, List<ConfigCheckProblem> errors)
     {
         if (env is null)
         {
@@ -364,8 +395,17 @@ public class CmdrConfig
 
         foreach (KeyValuePair<string, string?> entry in env)
         {
-            ValidateNoNul(entry.Key, $"{label}: env name '{entry.Key.Replace('\0', '?')}'", errors);
-            ValidateNoNul(entry.Value, $"{label}: env '{entry.Key.Replace('\0', '?')}' value", errors);
+            ValidateNoNul(
+                entry.Key,
+                $"{label}: env name '{entry.Key.Replace('\0', '?')}'",
+                JsonPointers.Append(envPointer, entry.Key),
+                errors,
+                onKey: true);
+            ValidateNoNul(
+                entry.Value,
+                $"{label}: env '{entry.Key.Replace('\0', '?')}' value",
+                JsonPointers.Append(envPointer, entry.Key),
+                errors);
         }
     }
 
@@ -373,10 +413,12 @@ public class CmdrConfig
     /// Checks a working directory (of a command, group or environment script): no NUL character, well-formed placeholders (see
     /// <see cref="Placeholders.Errors"/>), and no <c>${cwd}</c> or input placeholder: <c>${cwd}</c> would refer to the directory being
     /// resolved, and inputs are not known when it is. A cwd may use <c>${env:NAME}</c>, <c>${configDir}</c>, <c>${pathsep}</c> and <c>$${</c>.
+    /// <paramref name="pointer"/> is the pointer of the object that has the cwd member.
     /// </summary>
-    private static void ValidateCwd(string? cwd, string label, List<string> errors)
+    private static void ValidateCwd(string? cwd, string label, string pointer, List<ConfigCheckProblem> errors)
     {
-        ValidateNoNul(cwd, $"{label}: cwd", errors);
+        string cwdPointer = JsonPointers.Append(pointer, "cwd");
+        ValidateNoNul(cwd, $"{label}: cwd", cwdPointer, errors);
         if (cwd is null)
         {
             return;
@@ -384,50 +426,52 @@ public class CmdrConfig
 
         foreach (string error in Placeholders.Errors(cwd))
         {
-            errors.Add($"{label}: cwd: {error}");
+            errors.Add(Problem($"{label}: cwd: {error}", cwdPointer));
         }
 
         if (Placeholders.BuiltInNames(cwd).Contains("cwd"))
         {
-            errors.Add($"{label}: cwd: ${{cwd}} is not allowed in cwd");
+            errors.Add(Problem($"{label}: cwd: ${{cwd}} is not allowed in cwd", cwdPointer));
         }
 
         foreach (InputRequest request in Placeholders.Requests(new[] { cwd }))
         {
-            errors.Add($"{label}: cwd: ${{input:{request.Name}}} is not allowed in cwd");
+            errors.Add(Problem($"{label}: cwd: ${{input:{request.Name}}} is not allowed in cwd", cwdPointer));
         }
     }
 
     /// <summary>Adds <c>{subject} contains a NUL character.</c> when <paramref name="value"/> contains one.</summary>
-    private static void ValidateNoNul(string? value, string subject, List<string> errors)
+    private static void ValidateNoNul(string? value, string subject, string pointer, List<ConfigCheckProblem> errors, bool onKey = false)
     {
         if (value is not null && value.Contains('\0'))
         {
-            errors.Add($"{subject} contains a NUL character.");
+            errors.Add(Problem($"{subject} contains a NUL character.", pointer, onKey));
         }
     }
 
     /// <summary>Checks the readiness patterns of a command: each must be a valid, non-blank regular expression.</summary>
-    private static void ValidateReady(ReadySpec ready, string label, List<string> errors)
+    private static void ValidateReady(ReadySpec ready, string label, string readyPointer, List<ConfigCheckProblem> errors)
     {
+        string patternPointer = JsonPointers.Append(readyPointer, "pattern");
         if (string.IsNullOrWhiteSpace(ready.Pattern))
         {
-            errors.Add($"{label}: ready.pattern must not be blank.");
+            errors.Add(Problem($"{label}: ready.pattern must not be blank.", patternPointer));
         }
         else if (!IsValidRegex(ready.Pattern))
         {
-            errors.Add($"{label}: ready.pattern is not a valid regular expression: '{ready.Pattern}'.");
+            errors.Add(Problem($"{label}: ready.pattern is not a valid regular expression: '{ready.Pattern}'.", patternPointer));
         }
 
         if (ready.Busy is not null)
         {
+            string busyPointer = JsonPointers.Append(readyPointer, "busy");
             if (string.IsNullOrWhiteSpace(ready.Busy))
             {
-                errors.Add($"{label}: ready.busy must not be blank (omit it instead).");
+                errors.Add(Problem($"{label}: ready.busy must not be blank (omit it instead).", busyPointer));
             }
             else if (!IsValidRegex(ready.Busy))
             {
-                errors.Add($"{label}: ready.busy is not a valid regular expression: '{ready.Busy}'.");
+                errors.Add(Problem($"{label}: ready.busy is not a valid regular expression: '{ready.Busy}'.", busyPointer));
             }
         }
     }
@@ -475,6 +519,12 @@ public class CmdrConfig
 
     private static string FormatPositions(List<int> positions) =>
         string.Join(", ", positions.Select(p => $"#{p}"));
+
+    // The zero-based index of the second occurrence of a duplicated name, given its 1-based positions (a duplicate is reported at its later occurrence).
+    private static int SecondOccurrence(List<int> positions) => positions[1] - 1;
+
+    private static ConfigCheckProblem Problem(string message, string pointer, bool onKey = false) =>
+        new(ConfigCheckSeverity.Error, message, pointer, onKey);
 
     /// <summary>
     /// Labels a top-level group in messages: <c>Group 'name'</c>, or <c>Group #n</c> when the name is blank, where n is the

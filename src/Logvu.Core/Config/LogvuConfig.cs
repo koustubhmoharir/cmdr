@@ -12,6 +12,12 @@ public sealed class LogvuConfig
     /// <summary>The longest time any configured regular expression may run on one input before the match counts as no match.</summary>
     internal static readonly TimeSpan MatchTimeout = TimeSpan.FromMilliseconds(250);
 
+    /// <summary>
+    /// The URL of logvu's configuration schema (<c>schemas/logvu-config.schema.json</c>, embedded by cfgedit under this URL). The
+    /// <c>$id</c> of that schema is this value.
+    /// </summary>
+    public const string SchemaUri = "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json";
+
     /// <summary>The recent-history capacity used when the configuration does not set one.</summary>
     public const int DefaultRecentCapacity = 20000;
 

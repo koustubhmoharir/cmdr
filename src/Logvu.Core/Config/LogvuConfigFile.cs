@@ -50,8 +50,22 @@ public sealed class LogvuConfigFile
     /// <exception cref="LogvuConfigException">The file cannot be read, is malformed, or a setting is missing, of the wrong type, unknown or invalid.</exception>
     public static LogvuConfigFile Read(string configPath) => Read(configPath, new EnvScriptRunner());
 
+    /// <summary>
+    /// Parses and validates the text of the configuration file at <paramref name="configPath"/>, as if the file held exactly that text
+    /// (its UTF-8 bytes; a leading U+FEFF is a byte-order mark and is skipped). The path is not read; it resolves relative paths and
+    /// names the file in messages. Runs nothing, as <see cref="Read(string)"/> does.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="configPath"/> is <c>null</c> or empty.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <c>null</c>.</exception>
+    /// <exception cref="LogvuConfigException">The text is malformed, or a setting is missing, of the wrong type, unknown or invalid.</exception>
+    public static LogvuConfigFile Read(string configPath, string text) => Read(configPath, text, new EnvScriptRunner());
+
     /// <summary>As <see cref="Read(string)"/>, with the runner that will run the script (a test seam).</summary>
     internal static LogvuConfigFile Read(string configPath, EnvScriptRunner runner) => LogvuConfigLoader.Read(configPath, runner);
+
+    /// <summary>As <see cref="Read(string, string)"/>, with the runner that will run the script (a test seam).</summary>
+    internal static LogvuConfigFile Read(string configPath, string text, EnvScriptRunner runner) =>
+        LogvuConfigLoader.Read(configPath, text, runner);
 
     /// <summary>
     /// Runs the <c>envScript</c>, if the file has one, then expands <c>logsDirectory</c> with the script's values on top of logvu's

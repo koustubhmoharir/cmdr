@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Logvu.Core.Filter;
@@ -35,34 +36,55 @@ internal static class LogvuConfigLoader
     /// <summary>Reads, parses and validates the file at <paramref name="configPath"/>. <paramref name="runner"/> runs its script later.</summary>
     internal static LogvuConfigFile Read(string configPath, EnvScriptRunner runner)
     {
+        string fullPath = FullPath(configPath);
+        return Build(fullPath, ReadBytes(fullPath), runner);
+    }
+
+    /// <summary>
+    /// As <see cref="Read(string, EnvScriptRunner)"/>, but parses <paramref name="text"/> as the file's bytes: its UTF-8 encoding, with a
+    /// leading byte-order mark skipped. The path is not read; it resolves relative paths and names the file in messages.
+    /// </summary>
+    internal static LogvuConfigFile Read(string configPath, string text, EnvScriptRunner runner)
+    {
+        string fullPath = FullPath(configPath);
+        ArgumentNullException.ThrowIfNull(text);
+        return Build(fullPath, Encoding.UTF8.GetBytes(text), runner);
+    }
+
+    private static string FullPath(string configPath)
+    {
         ArgumentException.ThrowIfNullOrEmpty(configPath);
 
-        string fullPath;
         try
         {
-            fullPath = Path.GetFullPath(configPath);
+            return Path.GetFullPath(configPath);
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             throw new LogvuConfigException($"Invalid configuration path '{configPath}': {ex.Message}", ex);
         }
-
-        LogvuConfigDocument document = Deserialize(fullPath);
-        return new Builder(fullPath, runner).Build(document);
     }
 
-    private static LogvuConfigDocument Deserialize(string path)
+    private static byte[] ReadBytes(string path)
     {
-        byte[] bytes;
         try
         {
-            bytes = File.ReadAllBytes(path);
+            return File.ReadAllBytes(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             throw new LogvuConfigException($"Could not read configuration file '{path}': {ex.Message}", ex);
         }
+    }
 
+    private static LogvuConfigFile Build(string fullPath, byte[] bytes, EnvScriptRunner runner)
+    {
+        LogvuConfigDocument document = Deserialize(fullPath, bytes);
+        return new Builder(fullPath, runner).Build(document);
+    }
+
+    private static LogvuConfigDocument Deserialize(string path, byte[] bytes)
+    {
         if (bytes.AsSpan().StartsWith(Utf8Bom))
         {
             bytes = bytes[Utf8Bom.Length..];
@@ -75,15 +97,20 @@ internal static class LogvuConfigLoader
         }
         catch (JsonException ex)
         {
+            string detail = Detail(ex.Message);
             throw new LogvuConfigException(
                 $"Malformed JSON in '{path}' at line {(ex.LineNumber ?? 0) + 1}, position {(ex.BytePositionInLine ?? 0) + 1}: " +
-                $"{Detail(ex.Message)} (path: {ex.Path ?? "$"})",
-                ex);
+                $"{detail} (path: {ex.Path ?? "$"})",
+                detail,
+                ex.Path is null ? null : JsonPointers.FromJsonPath(ex.Path),
+                innerException: ex);
         }
 
         if (document is null)
         {
-            throw new LogvuConfigException($"Configuration file '{path}': $: expected a JSON object, found null");
+            // The whole document is the root value, so its pointer is the empty string.
+            const string nullDetail = "$: expected a JSON object, found null";
+            throw new LogvuConfigException($"Configuration file '{path}': {nullDetail}", nullDetail, string.Empty);
         }
 
         return document;
@@ -240,8 +267,19 @@ internal static class LogvuConfigLoader
             return new EnvScriptSpec(program, args, cwd, TimeSpan.FromSeconds(timeoutSeconds));
         }
 
+        /// <summary>The error about the value at a display path, whose pointer is read from the path.</summary>
         private LogvuConfigException Error(string jsonPath, string problem) =>
-            new($"Configuration file '{_configPath}': {jsonPath}: {problem}");
+            Error(jsonPath, problem, JsonPointers.FromJsonPath(jsonPath));
+
+        /// <summary>
+        /// The error about the value (or, with <paramref name="onKey"/>, the member) at <paramref name="pointer"/>, for a path that cannot be
+        /// read exactly, such as a style name, which may hold any character. The message is as for the display path.
+        /// </summary>
+        private LogvuConfigException Error(string jsonPath, string problem, string? pointer, bool onKey = false)
+        {
+            string detail = $"{jsonPath}: {problem}";
+            return new LogvuConfigException($"Configuration file '{_configPath}': {detail}", detail, pointer, onKey);
+        }
 
         /// <summary>Rejects a NUL character, which a process argument, a program or a path cannot carry.</summary>
         private void RejectNul(string text, string jsonPath)
@@ -275,6 +313,8 @@ internal static class LogvuConfigLoader
         {
             if (value is null)
             {
+                // The pointer names the member, which is absent or null (the model cannot tell them apart). An explicit null is a value
+                // in the document; an absent member is placed by the editor on the nearest value that exists, the object that should hold it.
                 throw Error(jsonPath, "is required");
             }
 
@@ -326,7 +366,7 @@ internal static class LogvuConfigLoader
             var columns = new List<ColumnSpec>(documents.Count);
             for (int i = 0; i < documents.Count; i++)
             {
-                columns.Add(BuildColumn(documents[i], $"columns[{i}]"));
+                columns.Add(BuildColumn(documents[i], $"columns[{i}]", JsonPointers.Append("/columns", i)));
             }
 
             return columns;
@@ -358,21 +398,21 @@ internal static class LogvuConfigLoader
             return paths;
         }
 
-        private ColumnSpec BuildColumn(JsonElement item, string itemPath)
+        private ColumnSpec BuildColumn(JsonElement item, string itemPath, string itemPointer)
         {
             switch (item.ValueKind)
             {
                 case JsonValueKind.String:
                     return new ColumnSpec(ValidPath(item.GetString()!, itemPath));
                 case JsonValueKind.Object:
-                    return BuildColumnObject(item, itemPath);
+                    return BuildColumnObject(item, itemPath, itemPointer);
                 default:
                     throw Error(itemPath, $"must be a string or an object, found {item.ValueKind.ToString().ToLowerInvariant()}");
             }
         }
 
         /// <summary>Validates an object column: its members are checked as they are read, then its required path.</summary>
-        private ColumnSpec BuildColumnObject(JsonElement item, string itemPath)
+        private ColumnSpec BuildColumnObject(JsonElement item, string itemPath, string itemPointer)
         {
             string? path = null;
             string? title = null;
@@ -410,7 +450,12 @@ internal static class LogvuConfigLoader
 
                         break;
                     default:
-                        throw Error(memberPath, $"unknown member '{property.Name}': expected path, title, width or keepEnd");
+                        // The member's name is arbitrary, so the pointer is built from it, not read from memberPath.
+                        throw Error(
+                            memberPath,
+                            $"unknown member '{property.Name}': expected path, title, width or keepEnd",
+                            JsonPointers.Append(itemPointer, property.Name),
+                            onKey: true);
                 }
             }
 
@@ -661,29 +706,32 @@ internal static class LogvuConfigLoader
 
             foreach ((string name, StyleDocument? document) in documents)
             {
+                // A style name may hold any character, so its pointer is built from the name, not read from the display path.
+                // The name errors are about the key; the others are about the style's value.
+                string stylePointer = JsonPointers.Append("/styles", name);
                 if (string.IsNullOrWhiteSpace(name))
                 {
-                    throw Error("styles", "a style name must not be empty");
+                    throw Error("styles", "a style name must not be empty", stylePointer, onKey: true);
                 }
 
                 string path = $"styles.{name}";
                 if (IsBuiltInStyle(name))
                 {
-                    throw Error(path, $"'{name}' is a built-in style name");
+                    throw Error(path, $"'{name}' is a built-in style name", stylePointer, onKey: true);
                 }
 
                 if (styles.ContainsKey(name))
                 {
-                    throw Error(path, $"duplicate style name '{name}' (names are case-insensitive)");
+                    throw Error(path, $"duplicate style name '{name}' (names are case-insensitive)", stylePointer, onKey: true);
                 }
 
                 if (document is null)
                 {
-                    throw Error(path, "must be an object, not null");
+                    throw Error(path, "must be an object, not null", stylePointer);
                 }
 
-                LogColor? foreground = ParseColor(document.Foreground, $"{path}.foreground");
-                LogColor? background = ParseColor(document.Background, $"{path}.background");
+                LogColor? foreground = ParseColor(document.Foreground, $"{path}.foreground", JsonPointers.Append(stylePointer, "foreground"));
+                LogColor? background = ParseColor(document.Background, $"{path}.background", JsonPointers.Append(stylePointer, "background"));
                 styles.Add(name, new StyleSpec(
                     foreground,
                     background,
@@ -723,7 +771,7 @@ internal static class LogvuConfigLoader
             return prefixes;
         }
 
-        private LogColor? ParseColor(string? text, string path)
+        private LogColor? ParseColor(string? text, string path, string pointer)
         {
             if (text is null)
             {
@@ -732,7 +780,7 @@ internal static class LogvuConfigLoader
 
             if (!LogColor.TryParse(text, out LogColor color))
             {
-                throw Error(path, $"invalid color '{text}': expected one of the 16 ANSI names (black to brightWhite) or #rrggbb");
+                throw Error(path, $"invalid color '{text}': expected one of the 16 ANSI names (black to brightWhite) or #rrggbb", pointer);
             }
 
             return color;

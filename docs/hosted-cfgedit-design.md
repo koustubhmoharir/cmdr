@@ -63,8 +63,13 @@ public sealed record ConfigCheckProblem(ConfigCheckSeverity Severity, string Mes
 
 - Input is text, not a cfgedit tree: the apps re-parse with their own loaders, which is what makes the check agree with what
   the app will do. Their configs are small; parsing is cheap.
-- Pointers use the member names **as written** in the document (logvu reads names case-insensitively, so the loader must
-  report `property.Name`, not the canonical spelling).
+- Pointers use the member names as written in the document. Both loaders read member names case-sensitively, so the model's
+  names are the document's; dictionary keys (env names, style names) are the keys as read.
+- A problem about a required member names the member's pointer whether it is absent or null (the models cannot tell them apart);
+  the editor places a pointer that does not resolve on the nearest value that exists (section 3).
+- `JsonPointers` (Shared.Core) is the one place pointers are made: `Escape(segment)` (RFC 6901 `~0` / `~1`), `Append(pointer,
+  segment)`, `Append(pointer, index)`, and `FromJsonPath(path)`, which reads System.Text.Json's exception paths (`$`, `.name`,
+  `[3]`, `['odd name']`) and the loaders' display paths (`schemes[0].name`, no `$`), and returns null for text it cannot read.
 
 ## 2. Structured errors in the app cores (the main work)
 
@@ -75,24 +80,30 @@ changing what the apps print or do (the existing tests stay as they are; new tes
 
 - `ConfigStore` parses from text as well as from a path: `ConfigStore.Parse(string path, string text)` (the path still
   resolves `base` and relative paths). The path overload becomes read + this.
-- `CmdrConfig.Validate()` → `ValidateProblems()` returning `ConfigProblem(string? Pointer, string Message)`; `Validate()`
-  stays as the projection to strings, so messages and order are unchanged. `NormalizeGroup` / `NormalizeCommand` already
-  build `jsonPath` strings: they become pointers.
-- `ConfigException` gets an optional `Pointer` (and keeps the line and position it already computes for JSON syntax errors).
-- `ValidateChain` → also a problem form:
-  - errors in a base file are reported on the opened file's `/base` value, message prefixed with the base's relative path, as
-    today (`../cmdr-kraft.json: group 'x' …`);
-  - a missing base file or a cycle → `/base`;
-  - log path collisions → on the `logs` path of each command of the opened file involved; when all involved commands are in base
-    files, on `/base`.
-- `CmdrConfigCheck` = `Parse(path, text)` → `LoadChain` from that config (base files read from disk) → `ValidateChain` problems.
-  Base files are cached by path, length and last write time, so typing does not re-read them.
+- `CmdrConfig.ValidateProblems()` returns `ConfigCheckProblem`s (all errors); `Validate()` stays as the projection to their
+  messages, so messages and order are unchanged. The validators carry a pointer next to their label. A problem points at the
+  value it is about when there is one (`/groups/0/items/1/program`, `/groups/0/items/1/args/2`, `/groups/0/env/NAME`), else at
+  the item or the top-level member. A duplicate name points at the later occurrence's `name`.
+- `ConfigException` gets `Pointer` (null when there is none) and `Detail` (the message without the `Configuration file '<path>': `
+  prefix, or for malformed JSON the parser's detail). The message is unchanged. `Normalize*` and `RejectLegacy*` already build
+  display paths; JSON exceptions carry `Path`: both go through `JsonPointers.FromJsonPath`.
+- `ValidateChainProblems(chain)` beside `ValidateChain` (which becomes its projection), one problem per message, same order:
+  - errors in a base file → the opened file's `/base`, message prefixed with the base's relative path, as today;
+  - a missing base file or a cycle (thrown by `LoadChain`) → `/base`;
+  - a log path conflict → the first involved command of the opened file (its `/…/log/path` when set, else the command); when
+    every involved command is in a base file, `/base`. One problem per conflict keeps the problems 1:1 with the messages.
+- `CmdrConfigCheck` = `Parse(path, text)` → the chain from that config (an internal `LoadChain` overload that takes the opened
+  config and a base-file reader) → `ValidateChainProblems`. A thrown `ConfigException` is one problem (`Pointer`, `Detail`). Base
+  files are cached by full path, length and last write time (parsed config or the exception), behind a lock, so typing does not
+  re-read them.
 
 ### logvu (Logvu.Core)
 
 - `LogvuConfigLoader.Read(string path, string text, …)` beside the path form; the path form reads and calls it.
-- `LogvuConfigException` gets `Pointer` (the loader's `Error(jsonPath, …)` helper is the single place to fill it), with the
-  message unchanged.
+- `LogvuConfigException` gets `Pointer` and `Detail`, as cmdr's, with the message unchanged. The loader's `Error(jsonPath, …)`
+  helper is the single place to fill them; it converts the display path with `JsonPointers.FromJsonPath`, except for style
+  names, which can hold any character, so the style errors pass their pointer (`/styles/<escaped name>`) explicitly. A style name
+  error (built in, duplicate, empty) is on the key.
 - The loader stops at the first error, so `LogvuConfigCheck` reports at most one problem at a time. That is enough for a first
   version: the schema already reports every per-value error at once, and the check adds the rest one by one. Collecting all errors
   is a separate, larger change to the loader (later, if wanted).
