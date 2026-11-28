@@ -145,6 +145,27 @@ public sealed partial class MainWindowTests
         Assert.Equal(MainWindow.TooLargeToCopy, session.Screens[^1].Text(10));
     }
 
+    [Fact]
+    public void Ctrl_C_in_edit_mode_with_a_selection_writes_the_selected_source_with_OSC_52()
+    {
+        OpenedFile file = Opened("notes.md", Copyable);
+        var written = new List<string>();
+        int bold = Copyable.IndexOf("bold", StringComparison.Ordinal);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.WriteRaw = written.Add,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.Editor.SelectRange(bold, 4),
+            (_, window) => window.NewKeyDownEvent(Key.C.WithCtrl));
+
+        Assert.True(session.Window.InEditMode);
+        Assert.Equal(new[] { Osc52.Build("bold") }, written);
+        Assert.Equal("bold", Decoded(written[0]));
+    }
+
     private static string Decoded(string sequence)
     {
         const string Prefix = "\u001b]52;c;";

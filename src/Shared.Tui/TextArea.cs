@@ -15,6 +15,11 @@ namespace Shared.Tui;
 /// so that those keys reach the application. Tab and Shift+Tab move the focus unless <see cref="TabInserts"/> is set; then Tab inserts
 /// a tab character and Shift+Tab unindents. Ctrl+Z and Ctrl+Y undo and redo, as in the editor.
 /// </para>
+/// <para>
+/// Copies and cuts are also sent to the terminal with OSC 52 (see <see cref="Osc52"/>), so that they reach the system clipboard, which the
+/// application clipboard does not when there is no desktop session. The editor's own handlers still do everything they did, and the text
+/// goes to the terminal only when they report that they ran.
+/// </para>
 /// </summary>
 public class TextArea : Terminal.Gui.Editor.Editor
 {
@@ -34,8 +39,23 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <summary>The full name of the command context payload that Terminal.Gui uses for bracketed paste. The type is internal to Terminal.Gui.</summary>
     private const string PastePayloadTypeName = "Terminal.Gui.Input.PastePayload";
 
+    /// <summary>The name of the view base's field that holds the command implementations. Terminal.Gui keeps it private; see <see cref="GetRegisteredCommand"/>.</summary>
+    private const string CommandImplementationsFieldName = "_commandImplementations";
+
     private string _lineBreak = "\n";
     private bool _tabInserts;
+
+    /// <summary>
+    /// Writes a raw control sequence to the terminal, which is how a copy reaches the system clipboard. When null, the application driver's
+    /// <c>WriteRaw</c> is used. A test sets it to read what would be written.
+    /// </summary>
+    public Action<string>? WriteRaw { get; set; }
+
+    /// <summary>
+    /// Raised instead of sending a copy or cut whose text is over <see cref="Osc52.MaxBytes"/>. The text is not sent, and the editor's
+    /// own handler has already run, so the application clipboard holds the text.
+    /// </summary>
+    public event Action? CopyTooLarge;
 
     /// <summary>
     /// Creates an empty text box. Auto-indent is off, tabs are kept as tab characters, the search keys are unbound, and Tab moves the focus.
@@ -59,6 +79,72 @@ public class TextArea : Terminal.Gui.Editor.Editor
         AddCommand(Command.NewLine, InsertLineBreak);
         AddCommand(Command.Paste, Paste);
         ApplyTabBinding();
+
+        WrapCopy(Command.Copy);
+        WrapCopy(Command.Cut);
+        WrapKill(Command.CutToEndOfLine);
+        WrapKill(Command.CutToStartOfLine);
+    }
+
+    /// <summary>
+    /// Wraps the editor's handler for a copy or a cut, so that the selected text is also sent to the terminal when the handler ran. The text
+    /// is read before the handler runs, because a cut removes it. A cut in a read-only box is not sent: the editor's handler reports that it
+    /// ran but neither removes nor copies the text there, so sending it would put on the system clipboard what the application clipboard lacks.
+    /// </summary>
+    /// <param name="command">The command: <see cref="Command.Copy"/> or <see cref="Command.Cut"/>.</param>
+    private void WrapCopy(Command command)
+    {
+        CommandImplementation original = GetRegisteredCommand(this, command);
+        AddCommand(command, ctx =>
+        {
+            string text = command == Command.Cut && ReadOnly ? string.Empty : SelectedText;
+            bool? result = original(ctx);
+            if (result == true && text.Length > 0)
+            {
+                SendToTerminal(text);
+            }
+
+            return result;
+        });
+    }
+
+    /// <summary>
+    /// Wraps the editor's handler for a kill (cut to the end or the start of the line), so that the clipboard's text is sent to the terminal
+    /// when the handler ran. A kill appends or prepends to the clipboard, so what is sent is the clipboard after the kill. A kill in a
+    /// read-only box is not sent, as a cut is not (see <see cref="WrapCopy"/>).
+    /// </summary>
+    /// <param name="command">The command: <see cref="Command.CutToEndOfLine"/> or <see cref="Command.CutToStartOfLine"/>.</param>
+    private void WrapKill(Command command)
+    {
+        CommandImplementation original = GetRegisteredCommand(this, command);
+        AddCommand(command, ctx =>
+        {
+            bool readOnly = ReadOnly;
+            bool? result = original(ctx);
+            if (result == true && !readOnly && App?.Clipboard is { } clipboard && clipboard.TryGetClipboardData(out string text) && text.Length > 0)
+            {
+                SendToTerminal(text);
+            }
+
+            return result;
+        });
+    }
+
+    /// <summary>
+    /// Sends the text to the terminal as OSC 52, through <see cref="WriteRaw"/> or else the application driver. Text over
+    /// <see cref="Osc52.MaxBytes"/> is not sent; <see cref="CopyTooLarge"/> is raised instead.
+    /// </summary>
+    /// <param name="text">The text to copy.</param>
+    private void SendToTerminal(string text)
+    {
+        if (!Osc52.Fits(text))
+        {
+            CopyTooLarge?.Invoke();
+            return;
+        }
+
+        Action<string> write = WriteRaw ?? (sequence => App?.Driver?.WriteRaw(sequence));
+        write(Osc52.Build(text));
     }
 
     /// <summary>
@@ -210,5 +296,26 @@ public class TextArea : Terminal.Gui.Editor.Editor
         PropertyInfo? property = value.GetType().GetProperty("Text", BindingFlags.Public | BindingFlags.Instance);
         text = property?.GetValue(value) as string;
         return true;
+    }
+
+    /// <summary>
+    /// Reads the handler that a view has registered for a command. The view base keeps its handlers in a private field, which the editor
+    /// fills in its constructor, and no public API gives them back, so the field is read by reflection. The field's name is
+    /// <see cref="CommandImplementationsFieldName"/>; the copy tests fail if Terminal.Gui renames it. A missing field or handler is a broken
+    /// build, so it throws rather than losing the copy silently.
+    /// </summary>
+    /// <param name="view">The view whose handler is read.</param>
+    /// <param name="command">The command.</param>
+    /// <returns>The handler that the view has registered for the command.</returns>
+    /// <exception cref="InvalidOperationException">The field or the handler cannot be found.</exception>
+    private static CommandImplementation GetRegisteredCommand(View view, Command command)
+    {
+        FieldInfo field = typeof(View).GetField(CommandImplementationsFieldName, BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException($"Terminal.Gui no longer has the field '{CommandImplementationsFieldName}' of the view base.");
+        var implementations = field.GetValue(view) as Dictionary<Command, CommandImplementation>
+            ?? throw new InvalidOperationException($"The field '{CommandImplementationsFieldName}' of the view base is not a command dictionary.");
+        return implementations.TryGetValue(command, out CommandImplementation? implementation)
+            ? implementation
+            : throw new InvalidOperationException($"The editor has no handler for {command}, so the text area cannot send its copies to the terminal.");
     }
 }

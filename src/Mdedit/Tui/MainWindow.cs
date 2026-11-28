@@ -216,6 +216,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
         Add(_frame, _search.Bar, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
+        // The editor's copies and cuts go to the terminal too (OSC 52), through the window's WriteRaw, so that a test that replaces it sees them.
+        _editor.WriteRaw = sequence => WriteRaw(sequence);
+        _editor.CopyTooLarge += () => ShowMessage(TooLargeToCopy, error: true);
+
         _view.PositionChanged += ShowStatus;
         _view.KeyPressed += ClearMessage;
         _view.CommandPressed += EndRun;

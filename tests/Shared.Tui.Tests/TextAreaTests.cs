@@ -375,6 +375,175 @@ public sealed class TextAreaTests
             });
     }
 
+    [Fact]
+    public void Ctrl_C_with_a_selection_writes_its_OSC_52_and_puts_it_on_the_application_clipboard()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+                SelectForward(f, 5);
+            },
+            () =>
+            {
+                f.Press(Key.C.WithCtrl);
+                Assert.Equal(new[] { Osc52.Build("world") }, written);
+                Assert.Equal("world", f.Clipboard.GetClipboardData());
+                Assert.Equal("hello world", f.Area.Text);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_C_with_no_selection_writes_nothing()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+            },
+            () =>
+            {
+                f.Press(Key.C.WithCtrl);
+                Assert.Empty(written);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_X_with_a_selection_writes_its_OSC_52_and_removes_it()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+                SelectForward(f, 5);
+            },
+            () =>
+            {
+                f.Press(Key.X.WithCtrl);
+                Assert.Equal(new[] { Osc52.Build("world") }, written);
+                Assert.Equal("hello ", f.Area.Text);
+            });
+    }
+
+    [Fact]
+    public void Invoking_Command_Copy_writes_the_OSC_52_as_the_context_menu_does()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 0;
+                SelectForward(f, 5);
+            },
+            () =>
+            {
+                f.Area.InvokeCommand(Command.Copy);
+                Assert.Equal(new[] { Osc52.Build("hello") }, written);
+            });
+    }
+
+    [Fact]
+    public void A_kill_writes_the_OSC_52_of_the_clipboard_after_the_kill()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+        f.Clipboard.SetClipboardData("old ");
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+            },
+            () =>
+            {
+                f.Area.InvokeCommand(Command.CutToEndOfLine);
+                Assert.Equal("hello ", f.Area.Text);
+                string clipboard = f.Clipboard.GetClipboardData();
+                Assert.Equal(new[] { Osc52.Build(clipboard) }, written);
+                Assert.False(string.IsNullOrEmpty(clipboard));
+            });
+    }
+
+    [Fact]
+    public void Cut_when_read_only_keeps_the_text_and_writes_nothing()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+                SelectForward(f, 5);
+                f.Area.ReadOnly = true;
+            },
+            () =>
+            {
+                f.Press(Key.X.WithCtrl);
+                Assert.Equal("hello world", f.Area.Text);
+                // The editor's cut in a read-only box keeps the text and copies nothing, though it reports that it ran; nothing is sent either.
+                Assert.Equal("world", f.Area.SelectedText);
+                Assert.Equal(string.Empty, f.Clipboard.GetClipboardData());
+                Assert.Empty(written);
+            });
+    }
+
+    [Fact]
+    public void A_copy_over_the_size_limit_raises_CopyTooLarge_and_writes_nothing()
+    {
+        using var f = new Fixture();
+        var written = new List<string>();
+        int tooLarge = 0;
+        f.Area.WriteRaw = written.Add;
+        f.Area.CopyTooLarge += () => tooLarge++;
+        string big = new('a', Osc52.MaxBytes + 1);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = big;
+                f.Area.CaretOffset = 0;
+                f.Area.SelectRange(0, big.Length);
+            },
+            () =>
+            {
+                f.Press(Key.C.WithCtrl);
+                Assert.Equal(1, tooLarge);
+                Assert.Empty(written);
+                Assert.Equal(big, f.Area.Text);
+            });
+    }
+
     /// <summary>Extends the selection forward by a number of characters, with the editor's own Shift+Right.</summary>
     private static void SelectForward(Fixture f, int characters)
     {
