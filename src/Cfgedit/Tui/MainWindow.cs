@@ -58,6 +58,18 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>How often the window checks its file for a change on disk while it runs (see <see cref="CheckExternalChange"/>).</summary>
     internal static readonly TimeSpan ExternalCheckInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>How often the window looks for remote schema work that waited for it to be idle (see <see cref="CheckRemoteSchemas"/>).</summary>
+    internal static readonly TimeSpan RemoteCheckInterval = TimeSpan.FromSeconds(1);
+
+    /// <summary>The title's fragment while a fetch for the current schema runs.</summary>
+    internal const string FetchingTitle = "schema: fetching";
+
+    /// <summary>The end of the message for a host that is not fetched from: the picker is how the user chooses another schema.</summary>
+    internal const string NotAllowedSuffix = " is not allowed (Ctrl+K to choose another schema)";
+
+    /// <summary>The title of the question about fetching a schema from a host.</summary>
+    internal const string FetchQuestionTitle = "Remote schema";
+
     /// <summary>The message of a copy, when the value is the logical value or the path.</summary>
     internal const string CopiedValue = "Copied value";
 
@@ -95,6 +107,11 @@ internal sealed class MainWindow : Window, ISearchHost
     // The timer that calls CheckExternalChange. It runs from the window's start to its stop.
     private object? _externalTimer;
 
+    // The remote schema fetches (null when the window has no fetcher and cache: no remote document is fetched), and the timer that calls
+    // CheckRemoteSchemas. The fetches are cancelled when the window stops.
+    private readonly RemoteSchemas? _remote;
+    private object? _remoteTimer;
+
     // True while a save or close flow runs (see InFlow). The external check waits for it.
     private bool _flowing;
 
@@ -130,13 +147,23 @@ internal sealed class MainWindow : Window, ISearchHost
     /// The schema state of the file: the command line's options and the settings, as the host made them. Null is no options and no settings,
     /// so that only a reference in the file can name a schema.
     /// </param>
+    /// <param name="fetcher">
+    /// Fetches the remote schema documents that are missing from the cache, when the user allows the host. The window does not dispose it.
+    /// Null, or a null <paramref name="cache"/>, means no remote document is fetched and no question is asked.
+    /// </param>
+    /// <param name="cache">
+    /// The cache that <paramref name="schema"/> reads (see <see cref="SchemaSession.DefaultSources"/>): the window writes the fetched documents
+    /// into it, and revalidates the stale entries of the allowed hosts.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
         Func<(PickOutcome Outcome, OpenedFile? File)> pickFile,
         Func<TimeSpan, Action, Action>? schedule = null,
         Action? onFirstSave = null,
-        SchemaSession? schema = null)
+        SchemaSession? schema = null,
+        SchemaFetcher? fetcher = null,
+        SchemaCache? cache = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
@@ -147,6 +174,11 @@ internal sealed class MainWindow : Window, ISearchHost
         _onFirstSave = onFirstSave;
         _controller = new EditController(file.File);
         _schema = schema ?? new SchemaSession(new SchemaOptions(), CfgeditSettings.Defaults());
+        if (fetcher is not null && cache is not null)
+        {
+            _remote = new RemoteSchemas(fetcher, cache, action => App?.Invoke(action), () => _controller.Document);
+            _remote.Settled += OnRemoteSettled;
+        }
 
         // No outer frame: the tree's frame, the detail line and the hints fill the window.
         BorderStyle = LineStyle.None;
@@ -670,7 +702,7 @@ internal sealed class MainWindow : Window, ISearchHost
             ShowHints();
         }
 
-        return _schema.Title;
+        return RemoteFetching() ? FetchingTitle : _schema.Title;
     }
 
     /// <summary>
@@ -688,7 +720,13 @@ internal sealed class MainWindow : Window, ISearchHost
             }
             else if (_schema.State == DocumentSchemaState.Unavailable)
             {
-                texts.Add($"schema {uri.AbsoluteUri} not checked: {message}");
+                // A host the user said no to is named instead of the schema; the schema's own line stays while another host may still be fetched.
+                IReadOnlyList<string> denied = DeniedHosts();
+                texts.AddRange(denied.Select(host => host + NotAllowedSuffix));
+                if (denied.Count == 0 || denied.Count < RemoteHostCount())
+                {
+                    texts.Add($"schema {uri.AbsoluteUri} not checked: {message}");
+                }
             }
         }
 
@@ -716,6 +754,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void OpenSchemaPicker()
     {
+        // Ctrl+K is the retry of a fetch that failed: the failed documents are fetched again when the window is next idle.
+        _remote?.ForgetFailures();
         string path = _opened.Path;
         CfgeditSettings settings = _schema.Settings;
         PickList list = SchemaPickRows.Build(
@@ -3488,15 +3528,23 @@ internal sealed class MainWindow : Window, ISearchHost
         if (newIsRunning)
         {
             _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
+            if (_remote is not null)
+            {
+                _remoteTimer = App?.AddTimeout(RemoteCheckInterval, OnRemoteTick);
+            }
+
             return;
         }
 
         StopExternalTimer();
+        StopRemoteTimer();
     }
 
     protected override void Dispose(bool disposing)
     {
         StopExternalTimer();
+        StopRemoteTimer();
+        _remote?.Dispose();
         base.Dispose(disposing);
     }
 
@@ -3518,6 +3566,207 @@ internal sealed class MainWindow : Window, ISearchHost
             App?.RemoveTimeout(_externalTimer);
             _externalTimer = null;
         }
+    }
+
+    // ----- Remote schemas (S6) -----
+
+    // The remote tick: the work that waits for the window to be idle (see CheckRemoteSchemas) is retried once a second.
+    private bool OnRemoteTick()
+    {
+        if (Stopped)
+        {
+            return false;
+        }
+
+        CheckRemoteSchemas();
+        return true;
+    }
+
+    private void StopRemoteTimer()
+    {
+        if (_remoteTimer is not null)
+        {
+            App?.RemoveTimeout(_remoteTimer);
+            _remoteTimer = null;
+        }
+    }
+
+    /// <summary>
+    /// Runs the remote schema work that the window's idle state allows, and does nothing when it is not idle (an inline editor, a dialog or a
+    /// save or close flow runs), in text mode, or without remote fetching; the remote tick calls it again. In order: a reload that a finished
+    /// fetch asked for; the fetches of the missing documents of allowed hosts; a question for each host with no decision yet (Fetch, Not now,
+    /// Never for this host), one at a time; and the revalidation of a stale cached schema of an allowed host, which does not ask anything.
+    /// </summary>
+    internal void CheckRemoteSchemas()
+    {
+        if (Stopped || _remote is null || _controller.Mode == EditMode.Text || !IsIdle)
+        {
+            return;
+        }
+
+        bool changed = false;
+        if (_remote.TakeReloadPending())
+        {
+            ReloadSchema();
+            changed = true;
+        }
+
+        CheckCurrent();
+        changed |= StartAllowedFetches();
+        while (IsIdle && !Stopped && NextUnansweredHost() is { } host)
+        {
+            AskAboutHost(host);
+            changed = true;
+            changed |= StartAllowedFetches();
+        }
+
+        if (IsIdle && !Stopped && _schema.SchemaUri is { } root && IsRemoteHttp(root) && PolicyOf(root.Host) == HostPolicy.Allow
+            && _remote.FirstStaleCheck(root) && _remote.Cache.TryRead(root) is { IsStale: true } stale)
+        {
+            _remote.StartRevalidation(root, stale);
+        }
+
+        if (changed)
+        {
+            UpdateTitle();
+        }
+    }
+
+    // A reload with the new document, shown on the tree as a refresh is.
+    private void ReloadSchema()
+    {
+        _schema.Reload();
+        CheckCurrent();
+
+        // The "not in the cache" or "fetching" message no longer holds once the schema is in.
+        if (_schema.State == DocumentSchemaState.Ready)
+        {
+            ClearMessage();
+        }
+
+        if (_controller.Mode == EditMode.Tree)
+        {
+            Refresh(InTable ? null : _tree.CursorNode?.Path);
+        }
+    }
+
+    // Starts the fetch of each missing document whose host is allowed and that is not fetched yet. Returns true when one started.
+    private bool StartAllowedFetches()
+    {
+        bool started = false;
+        foreach (Uri uri in _schema.MissingRemote.ToList())
+        {
+            if (IsFetchable(uri) && PolicyOf(uri.Host) == HostPolicy.Allow)
+            {
+                _remote!.StartFetch(uri, _controller.Document);
+                started = true;
+            }
+        }
+
+        return started;
+    }
+
+    // The host of the first missing document that has no decision yet, or null.
+    private string? NextUnansweredHost() =>
+        _schema.MissingRemote.Where(IsFetchable).Select(uri => uri.Host).FirstOrDefault(host => PolicyOf(host) == HostPolicy.Ask);
+
+    // A missing document that may still be fetched: an http or https address, not pending, not started and not failed.
+    private bool IsFetchable(Uri uri) =>
+        IsRemoteHttp(uri) && !_remote!.IsPending(uri) && !_remote.HasStarted(uri) && !_remote.HasFailed(uri);
+
+    private static bool IsRemoteHttp(Uri uri) => uri.Scheme is "http" or "https";
+
+    // The decision for a host: the one the user made in this session, else the settings' remoteHosts entry, else none.
+    private HostPolicy PolicyOf(string host)
+    {
+        if (_remote!.SessionPolicy(host) is { } chosen)
+        {
+            return chosen;
+        }
+
+        if (_schema.Settings.RemoteHosts.TryGetValue(host, out RemoteHostDecision decision))
+        {
+            return decision == RemoteHostDecision.Allow ? HostPolicy.Allow : HostPolicy.Deny;
+        }
+
+        return HostPolicy.Ask;
+    }
+
+    // The hosts of the missing documents that are not allowed, in the order they were asked for. Empty without remote fetching.
+    private IReadOnlyList<string> DeniedHosts()
+    {
+        if (_remote is null)
+        {
+            return [];
+        }
+
+        return _schema.MissingRemote.Where(IsRemoteHttp).Select(uri => uri.Host).Distinct(StringComparer.OrdinalIgnoreCase)
+            .Where(host => PolicyOf(host) == HostPolicy.Deny).ToList();
+    }
+
+    // The number of distinct hosts of the missing remote documents.
+    private int RemoteHostCount() =>
+        _schema.MissingRemote.Where(IsRemoteHttp).Select(uri => uri.Host).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
+    // True while a fetch of a document the current schema is missing runs: the title says so.
+    private bool RemoteFetching() => _remote is not null && _schema.MissingRemote.Any(_remote.IsPending);
+
+    /// <summary>The number of remote fetches and revalidations that run, for the tests.</summary>
+    internal int RemoteFetchesRunning => _remote?.PendingCount ?? 0;
+
+    /// <summary>
+    /// The question for one host: Fetch (the default, since the user opened the file that needs it), Not now (this session only), or Never for
+    /// this host (kept in the settings as deny). Fetch stores allow. Esc is Not now.
+    /// </summary>
+    private void AskAboutHost(string host)
+    {
+        int? answer = Confirm.Choose(Ui, FetchQuestionTitle, $"Fetch the schema from {host}?", "Fetch", "Not now", "Never for this host");
+        if (answer == 0)
+        {
+            _remote!.SetSessionPolicy(host, HostPolicy.Allow);
+            if (StoreRemoteHost(host, RemoteHostDecision.Allow) is { } allowError)
+            {
+                ShowMessage("not kept in the settings, for this session only: " + allowError, error: true);
+            }
+
+            return;
+        }
+
+        _remote!.SetSessionPolicy(host, HostPolicy.Deny);
+        string text = host + NotAllowedSuffix;
+        _announced.Add(text);
+        string? error = answer == 2 ? StoreRemoteHost(host, RemoteHostDecision.Deny) : null;
+        ShowMessage(error is null ? text : $"{text}; not kept in the settings, for this session only: {error}", error is not null);
+    }
+
+    // Stores a host's decision in the settings file, and reads the file back so that the session has it. Returns the message of a failed write, or null.
+    private string? StoreRemoteHost(string host, RemoteHostDecision decision)
+    {
+        CfgeditSettings current = _schema.Settings;
+        string? error = current.SetRemoteHost(host, decision);
+        if (error is null && current.FilePath is { } file)
+        {
+            _schema.UseSettings(CfgeditSettings.Load(file));
+        }
+
+        return error;
+    }
+
+    // Shows the outcome of a remote fetch or revalidation (on the UI thread), then the title; the reload, if one is due, waits for idle.
+    private void OnRemoteSettled(string? message)
+    {
+        if (Stopped)
+        {
+            return;
+        }
+
+        if (message is not null)
+        {
+            ShowMessage(message, error: true);
+        }
+
+        UpdateTitle();
+        CheckRemoteSchemas();
     }
 
     // ----- Quit and switch -----
@@ -3606,6 +3855,8 @@ internal sealed class MainWindow : Window, ISearchHost
     private void Stop()
     {
         Stopped = true;
+        // The fetches that run are cancelled, and their outcomes are not posted: quitting does not wait for the network.
+        _remote?.Cancel();
         App?.RequestStop(this);
     }
 

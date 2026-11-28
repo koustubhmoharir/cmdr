@@ -345,8 +345,12 @@ internal static class CfgeditHost
     {
         bool returnToPicker;
         OpenedFile? next;
-        var session = new SchemaSession(schema, loadSettings is null ? CfgeditSettings.LoadDefault() : loadSettings());
-        using (var window = new MainWindow(file, () => ShowPicker(app, recent), onFirstSave: onFirstSave, schema: session))
+
+        // One cache serves the session's schemas and the window's fetches, so a fetched document is used at once.
+        SchemaCache? cache = SchemaSession.DefaultCache();
+        var session = new SchemaSession(schema, loadSettings is null ? CfgeditSettings.LoadDefault() : loadSettings(), SchemaSession.DefaultSources(cache));
+        using SchemaFetcher? fetcher = cache is null ? null : new SchemaFetcher();
+        using (var window = new MainWindow(file, () => ShowPicker(app, recent), onFirstSave: onFirstSave, schema: session, fetcher: fetcher, cache: cache))
         {
             app.Run(window);
             returnToPicker = window.ReturnToPicker;

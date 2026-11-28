@@ -1762,11 +1762,14 @@ never fetches.
   - unknown: a Confirm `Fetch the schema from <host>?` with `Fetch` (default), `Not now`, `Never for this host`; Fetch
     stores `allow`, Never stores `deny`.
 - Fetches run off the UI thread (`Task.Run` + the fetcher), several in parallel at most 4, each posting its result back to
-  the UI thread (`App.Invoke`) tagged with the document version it was started for; a result for an older version is
-  stored in the cache but does not reload. On completion: write the cache, `SchemaSession.Reload()`, refresh marks and
-  title; a schema that needs more documents (a `$ref` found during compilation) repeats the loop. Failures show once:
-  `schema <uri>: <message>`. While fetching, the title says `schema: fetching`.
+  the UI thread (`App.Invoke`) tagged with the `ConfigDocument` it was started for (the cache is written on the fetch
+  thread). A success reloads against the document shown, whichever it is, so an edit during a fetch never leaves the
+  schema stuck as unavailable; a failure is shown only when its document is still the one shown (else it is dropped and
+  the URI is fetched again for the current document). On completion: `SchemaSession.Reload()`, refresh marks and title,
+  and clear the "not in the cache" message; a schema that needs more documents (a `$ref` found during compilation)
+  repeats the loop. Failures show once: `schema <uri>: <message>`. While fetching, the title says `schema: fetching`.
+  Esc on the question is Not now.
 - A stale cached entry is revalidated in the background for allowed hosts, without a prompt; a changed body reloads the
-  schema quietly.
+  schema quietly; a failed revalidation is silent. Only the schema's root document is revalidated so far.
 - Quitting while fetches run does not wait for them (they are cancelled).
 

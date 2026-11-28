@@ -499,8 +499,9 @@ public sealed partial class EditingWindowTests
 
     // ----- Helpers -----
 
+    // No cache: the sources are the embedded and the local files only, so no test reads the user's schema cache.
     private static SchemaSession Schema(string? schemaOption = null, bool noSchema = false) =>
-        new(new SchemaOptions(schemaOption, noSchema), CfgeditSettings.Defaults());
+        new(new SchemaOptions(schemaOption, noSchema), CfgeditSettings.Defaults(), SchemaSession.DefaultSources(null));
 
     /// <summary>Runs the window with a schema session, as the host does. The steps and the screens are as for <see cref="Run"/>.</summary>
     private static Session RunSchema(OpenedFile file, SchemaSession schema, int width, int height, params Action<IApplication, MainWindow>[] steps)
