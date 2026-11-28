@@ -34,22 +34,30 @@ on Linux (`$XDG_DATA_HOME/mdedit/recent.json` when set).
 ## Screen
 
 ```
-╭┤install.md├──────────────────────────────────────────────╮
-│▾ Install                                                 │
-│                                                          │
-│  Run the installer, then open a new terminal.            │
-│                                                          │
-│▾ Linux                                                   │
-│  • Install with the package manager                      │
-│  • Add the binary to your PATH                           │
-╰──────────────────────────────────────────────────────────╯
-Install › Linux                                          All
+install.md                                     All  8 lines
+1 ▾ Install
+
+3   Run the installer, then open a new terminal.
+
+5 ▾ Linux
+6   • Install with the package manager
+7   • Add the binary to your PATH
+
+Install › Linux
 ^T Source  ^S Save  ^F Find  ^C Copy  Alt+F Fold   ^Q Quit
 ```
 
-The message line shows, on the left, the path of the headings above the top line, and, on the right, the scroll
-position: `Top`, `Bot`, `All` or a percentage. A message (such as `Copied text`) replaces the path for a few seconds
-or until the next key. The last line lists the main keys.
+- **Title bar** (first row): the file name, then ` *` while the text differs from the file as it was read, then ` [edit]`
+  in edit mode. On the right, the scroll position (`Top`, `Bot`, `All` or a percentage; `line:col` of the caret in edit
+  mode) and the number of lines of the document. The count includes the empty line after a final line break, as the
+  line numbers do.
+- **Line numbers** (on at the start): the source line of each row, in a dim column at the left. In view mode a row shows
+  the number of the source line its text starts on, and only on the row where that line's display starts, so a wrapped
+  paragraph's later rows, blank rows between blocks and table borders have none. Alt+L hides or shows them in both modes,
+  for the rest of the session (other files opened with Ctrl+O or by a link included).
+- **Message line**: the path of the headings above the top line. A message (such as `Copied text`) replaces it for a few
+  seconds or until the next key.
+- The last line lists the main keys.
 
 ## Keys
 
@@ -59,7 +67,10 @@ or until the next key. The last line lists the main keys.
 | Ctrl+Left/Right | The start of the previous / next word. Punctuation counts as a word of its own and spaces are skipped; the caret also stops at the end of a paragraph |
 | Home/End | First cell of the line / last cell of the line. On the last line of a paragraph, End goes to the end of the paragraph, after its last character |
 | PgUp/PgDn | Page up / down, with the caret |
+| Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are. Nothing scrolls when the caret would leave the screen |
 | Ctrl+Home/End | First cell of the document / the end of the last paragraph |
+| Ctrl+G | Go to a line (see Go to line) |
+| Alt+L | Hide or show the line numbers, in both modes |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
 | F3 / Shift+F3 | Next / previous match, wrapping at the ends with a message |
@@ -180,6 +191,8 @@ own line ending (a CRLF file gets CRLF).
 |---|---|
 | Ctrl+T, Esc | Back to view mode. The view is rendered again when the text changed. The caret goes to the rendered character of the source caret; when the caret is on markup that is not shown (`**`, `# `), the next visible character. Esc closes an open search first |
 | Alt+Z | Word wrap on / off (on at the start) |
+| Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
+| Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
 | Alt+F | Fold or unfold the section or code block at the caret |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
 | `/` | Types a slash (in view mode it opens the search) |
@@ -190,11 +203,13 @@ own line ending (a CRLF file gets CRLF).
 
 - **One history.** Undo and redo in view mode (Ctrl+Z / Ctrl+Y) undo the same history, and the view is rendered again. The
   caret goes to where the change was: where the removed text was, or after the restored text.
-- **Title.** The file name, then ` *` while the text differs from the file as it was read, then ` [edit]` in edit mode.
+- **Title bar.** The file name, then ` *` while the text differs from the file as it was read, then ` [edit]`; on the right
+  the caret's `line:col` and the number of lines.
+- **Line numbers.** The editor's own line-number column, beside its fold column.
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
   mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `^T Source` and `^S Save` first. Edit mode shows `^T View`, `^S Save`, `^F Find`, `Alt+Z Wrap`, `Alt+F Fold`, `Alt+O Outline` and `^Q Quit`.
+- **Hints.** View mode shows `^T Source` and `^S Save` first. Edit mode shows `^T View`, `^S Save`, `^F Find`, `Alt+Z Wrap`, `Alt+F Fold`, `Alt+O Outline`, `^G Go to line`, `Alt+L Lines` and `^Q Quit`, as many as fit.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
 - **The caret's screen row** is not kept across Ctrl+T: the editor's scroll position cannot be set from outside, so the caret
@@ -385,3 +400,13 @@ heading before it. The list starts on the heading of the section the caret is in
 - **In edit mode**, the caret goes to the start of the heading's line, and the folds that hide the heading are unfolded.
   The outline is that of the text as it is now, including the changes not yet rendered.
 - **No headings**: a document with no heading says "No headings" on the message line, and no list opens.
+
+## Go to line
+
+Ctrl+G, in either mode, opens `Go to line` with the caret's line in its field, selected, so typing replaces it. The range of
+lines is shown above the field. Enter goes to the line; a number past either end goes to the first or last line. Text that
+is not a number says `Type a line number` and keeps the dialog open. Esc closes it and nothing moves.
+
+- **In view mode** the caret goes to the first rendered character of the line, unfolding the section that hides it. A line
+  with no rendered text (a blank line, a code block's closing fence) goes to the next rendered character.
+- **In edit mode** the caret goes to the start of the line, and the folds that hide it are unfolded.

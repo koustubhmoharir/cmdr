@@ -80,23 +80,29 @@ errors exit 2.
 ## Screen
 
 ```
-╭┤README.md├──────────────────────────────────────────────────────────╮
-│ # cmdr                                                              │
-│                                                                     │
-│ A cross-platform TUI for managing a set of non-interactive process  │
-│ trees.                                                              │
-│                                                                     │
-│ ## Install                                                          │
-│  • .NET 10 SDK                                                      │
-│  • the Terminal.Gui submodule                                       │
-╰─────────────────────────────────────────────────────────────────────╯
-## Install                                                     12%
-^T Edit  / Find  o Outline  Tab Link  y Copy  ^O Open  ^Q Quit
+README.md                                              12%  120 lines
+ 1 ▾ cmdr
+
+ 3   A cross-platform TUI for managing a set of non-interactive process
+     trees.
+
+ 6 ▾ Install
+ 7   • .NET 10 SDK
+ 8   • the Terminal.Gui submodule
+
+Install
+^T Source  ^S Save  ^F Find  ^C Copy  Alt+F Fold  Alt+O Outline  ^Q Quit
 ```
 
-- **Title:** the file name; `*` when unsaved; `[edit]` in edit mode.
-- **Message line:** in view mode, the heading the top of the view is under and the scroll position; in edit mode,
-  `line:col`. Messages ("Saved", errors) appear there as in cfgedit.
+- **No pane border:** the document takes every column, and every row between the title bar and the message line.
+- **Title bar** (first row, bar colours): the file name; `*` when unsaved; `[edit]` in edit mode. On the right the scroll
+  position in view mode or `line:col` in edit mode, then the document's line count (`n lines`, the buffer's count).
+- **Line numbers:** on at the start, Alt+L toggles them in both modes for the rest of the run (the host's `DisplayOptions`).
+  Edit mode uses the editor's line-number gutter. View mode has its own gutter left of the view: the source line of each
+  row's first mapped cell, shown on the row that starts that line's display (wrapped continuations and rows with no mapped
+  cell are blank); its width follows the digits of the line count.
+- **Message line:** in view mode, the headings the top of the view is under. Messages ("Saved", errors) appear there as in
+  cfgedit.
 - **Hints line:** from Shared.Tui, per mode.
 
 ## Keys
@@ -106,6 +112,9 @@ errors exit 2.
 | Key | |
 |---|---|
 | PgUp/PgDn, Ctrl+Home/End | Page, first / last line |
+| Ctrl+Up/Down | Scroll one row, keeping the cursor and the selection; no scroll when the cursor would leave the viewport (edit mode too) |
+| Ctrl+G | Go to line: a dialog with the cursor's line; the cursor goes to the line's first rendered character (as the outline goes to a heading), unfolding what hides it (edit mode too: the line's start) |
+| Alt+L | Line numbers on / off, in both modes |
 | Typed characters, Backspace, Delete | Edit the rendered text (see Rendered-view editing) |
 | Tab / Shift+Tab | Next / previous link (in a table, the next / previous cell) |
 | Ctrl+Enter (or Ctrl+J), or Ctrl+click on a link | `#anchor`: scroll to the heading (the view does this). A relative path to a file: open it in mdedit, with the unsaved-changes flow; Alt+Left returns to the previous file and its scroll position. Anything else (http, mailto): copy the URL to the clipboard and say so; mdedit opens nothing outside itself. Enter is not a link key: it edits the text (M6b) |

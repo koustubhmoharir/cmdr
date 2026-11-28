@@ -93,3 +93,14 @@ The first version is M0–M3.
 - [x] M6b: Enter, Backspace at a block's start, Delete at its end. (14f2b36, a3112e0)
 - [x] M6c: typing in table cells, paste as Markdown, deleting a selection across blocks. (3a7a0db, d76ea77, 212f056)
 - [ ] Windows acceptance pass. *(Windows)*
+
+## Feedback: large files, screen and navigation
+
+- [x] Copy from the source view reaches the system clipboard (OSC 52 from the shared `TextArea`). (c152c23)
+- [x] Large documents: the hidden source editor does not wrap (Terminal.Gui.Editor's wrap is quadratic in a line's
+      length), and bulk fold changes reach the editor once (Ctrl+T on 1 MB took minutes). (a442a88, 944f9fe)
+- [x] No pane border; a title bar with the file name, the position and the line count. (1eb8edd)
+- [x] Ctrl+Up / Ctrl+Down scroll one row keeping the cursor, in both modes. (0332bdb)
+- [x] Line numbers in both modes, Alt+L, on by default, kept for the run. (3ecd2a1)
+- [x] Ctrl+G go to line, in both modes. (3f82438)
+- [ ] Windows acceptance pass. *(Windows)*
