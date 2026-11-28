@@ -842,7 +842,7 @@ Syntax in `Cfgedit.Core.Yaml`, the model, tree and edits in `Cfgedit.Core.Model`
 
 ## Read-only TUI (M4)
 
-Projects `src/Cfgedit` (namespace `Cfgedit.Tui`) and `tests/Cfgedit.Tests`. Follow logvu's structure (`LogvuHost`,
+Projects `src/Cfgedit.Tui` (namespace `Cfgedit.Tui`; the executable's `Program.cs` stays in `src/Cfgedit`) and `tests/Cfgedit.Tests`. Follow logvu's structure (`LogvuHost`,
 `MainWindow`, custom `View` drawing as in `DetailView`) and reuse Shared.Tui unchanged: `RecentPicker`, `HintsLine` and
 `KeyHints`, `Confirm`, `TextWidth`, `DisplayWidthSetup`, `Osc52` and `SearchBar`. Copy `tests/Logvu.Tests/TerminalHarness.cs`
 whole into `tests/Cfgedit.Tests`, changing only the namespace.
@@ -1478,7 +1478,7 @@ are shown); a schema that failed prints `path: error: schema <uri>: message`; an
 `path: warning: schema <uri>:line:col: message`. Exit 1
 for a parse error, an error diagnostic or a failed schema; warnings alone exit 0.
 
-### TUI (`Cfgedit/Tui`)
+### TUI (`Cfgedit.Tui`)
 
 - `MainWindow` owns a `SchemaSession`. Every place that reads diagnostics asks it with `_controller.Document`, so edits,
   undo, redo, reloads and text-mode returns are covered without hooks; the title (`UpdateTitle`) appends `Title` after

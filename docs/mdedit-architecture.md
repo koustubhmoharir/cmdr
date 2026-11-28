@@ -282,7 +282,7 @@ an entity, and `PositionOf(OffsetAt(l, c))` returns a cell on line `l` for every
 
 ## Viewer (M2b, Mdedit)
 
-The `mdedit` executable, built like cfgedit's (`src/Cfgedit/Program.cs`, `Tui/CfgeditHost.cs`, `Tui/MainWindow.cs`). UI logic
+The `mdedit` executable, built like cfgedit's (`src/Cfgedit/Program.cs`, `src/Cfgedit.Tui/CfgeditHost.cs`, `MainWindow.cs`). UI logic
 that does not need a terminal stays in pure classes; views draw and route input.
 
 ### Program and host
@@ -349,7 +349,7 @@ A `View` over a `RenderDocument`, a `DocumentLayout` (rebuilt when the width or 
 
 ## Editor (M3, Mdedit)
 
-Patterned on cfgedit's text mode and its save and external-change flows (`src/Cfgedit/Tui/EditController.cs`,
+Patterned on cfgedit's text mode and its save and external-change flows (`src/Cfgedit.Tui/EditController.cs`,
 `MainWindow.cs`: `Save`, `CheckExternalChange`, `InFlow`, `AskUnsaved`, `CloseOrKeep`), with the file layer of
 `Shared.Core.TextFile`.
 

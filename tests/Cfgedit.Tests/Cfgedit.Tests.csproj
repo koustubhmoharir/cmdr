@@ -21,6 +21,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Cfgedit\Cfgedit.csproj" />
+    <ProjectReference Include="..\..\src\Cfgedit.Tui\Cfgedit.Tui.csproj" />
     <!--
       Referenced directly with the same properties as in Cfgedit.csproj. Otherwise the SDK builds it a second time as a
       transitive reference without them, which runs GitVersion and packs and pushes a package into ~/.nuget/packages.

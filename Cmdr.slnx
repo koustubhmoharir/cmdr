@@ -8,6 +8,7 @@
     <Project Path="src/Logvu.Core/Logvu.Core.csproj" />
     <Project Path="src/Logvu/Logvu.csproj" />
     <Project Path="src/Cfgedit.Core/Cfgedit.Core.csproj" />
+    <Project Path="src/Cfgedit.Tui/Cfgedit.Tui.csproj" />
     <Project Path="src/Cfgedit/Cfgedit.csproj" />
     <Project Path="src/Mdedit.Core/Mdedit.Core.csproj" />
     <Project Path="src/Mdedit/Mdedit.csproj" />

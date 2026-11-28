@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Cfgedit.Core\Cfgedit.Core.csproj" />
+    <ProjectReference Include="..\Cfgedit.Tui\Cfgedit.Tui.csproj" />
     <ProjectReference Include="..\Cmdr.Core\Cmdr.Core.csproj" />
     <ProjectReference Include="..\Logvu.Core\Logvu.Core.csproj" />
     <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />

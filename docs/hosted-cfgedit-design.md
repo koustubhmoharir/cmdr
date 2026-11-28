@@ -154,14 +154,14 @@ public static class HostedEditor
 public sealed record HostedEditorOptions(
     string HostName,                      // "cmdr": in the title ("cmdr-sk.json [jsonc] schema: cmdr — cmdr")
     Uri Schema,                           // forced: always used (see below)
-    CheckRegistry Checks);
+    IReadOnlyList<IConfigCheck> Checks);   // the host's checks (H2 runs those whose SchemaId is the schema)
 
 public sealed record HostedEditResult(bool Saved);
 ```
 
 - The window runs nested in the host's `IApplication` (`app.Run(window)`), as the hosts' own pickers and dialogs already do.
   The host's window is untouched underneath and redraws on return.
-- **Leaving**: Esc / Ctrl+Q in the hosted window close the editor (not the host). Unsaved changes get cfgedit's usual question.
+- **Leaving**: Ctrl+Q in the hosted window closes the editor (not the host); Esc keeps its cfgedit meanings (cancel an edit, a search). Unsaved changes get cfgedit's usual question.
   The hints say `^Q Back to cmdr` instead of `^Q Quit`.
 - **Switching files is off**: Ctrl+O and the recent picker are not offered (no `^O` hint); the hosted file is not added to
   cfgedit's recent list (it is in the host's).

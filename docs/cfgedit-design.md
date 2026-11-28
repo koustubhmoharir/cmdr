@@ -33,7 +33,8 @@ Same layout as logvu:
 | Project | Contents |
 |---|---|
 | `src/Cfgedit.Core` | No Terminal.Gui. Source text and encodings, JSON and XML lossless parsers and encoders, the format-neutral document model, edit operations, undo, table detection. |
-| `src/Cfgedit` | The `cfgedit` executable: Program, host, main window, tree and table views, inline editor, dialogs. |
+| `src/Cfgedit.Tui` | The window library (used by `cfgedit` and, hosted, by cmdr and logvu): host, main window, tree and table views, inline editor, dialogs. |
+| `src/Cfgedit` | The `cfgedit` executable: Program (arguments, `--check`, the application checks it registers). |
 | `tests/Cfgedit.Core.Tests`, `tests/Cfgedit.Tests` | Unit tests, a round-trip corpus, key-handling tests with the fake driver. |
 
 Reused unchanged: Shared.Core (AtomicFile, FileIdentity, RecentFiles, DisplayWidth, SearchPattern/SearchHistory) and
