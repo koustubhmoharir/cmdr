@@ -98,4 +98,61 @@ public sealed class SchemaReferenceWriteTests
 
         Assert.Null(SchemaReference.Write(document, "a.json"));
     }
+
+    // ----- YAML: a modeline, as the first line -----
+
+    [Theory]
+    [InlineData("name: web\n", "# yaml-language-server: $schema=app.json\nname: web\n")]
+    [InlineData("# yaml-language-server: $schema=old.json\nname: web\n", "# yaml-language-server: $schema=app.json\nname: web\n")]
+    [InlineData("# my config\nname: web\n", "# yaml-language-server: $schema=app.json\n# my config\nname: web\n")]
+    [InlineData("", "# yaml-language-server: $schema=app.json\n")]
+    [InlineData("name: web\r\n", "# yaml-language-server: $schema=app.json\r\nname: web\r\n")]
+    [InlineData("%YAML 1.2\n---\nname: web\n", "%YAML 1.2\n---\n# yaml-language-server: $schema=app.json\nname: web\n")]
+    [InlineData("---\nname: web\n", "---\n# yaml-language-server: $schema=app.json\nname: web\n")]
+    public void Writing_a_yaml_reference_puts_a_modeline_first_or_replaces_the_one_there(string text, string expected)
+    {
+        ConfigDocument document = ModelTestSupport.Parse(text, EditTestSupport.Yaml);
+
+        EditOp? op = SchemaReference.Write(document, "app.json");
+        string written = document.Apply(op!).Document.Source.Text;
+
+        Assert.Equal(expected, written);
+    }
+
+    [Fact]
+    public void A_yaml_scalar_root_takes_no_modeline_because_there_is_no_collection_to_hold_it()
+    {
+        Assert.Null(SchemaReference.Write(ModelTestSupport.Parse("hello\n", EditTestSupport.Yaml), "app.json"));
+    }
+
+    [Fact]
+    public void A_yaml_modeline_in_the_middle_of_the_file_has_its_text_replaced_where_it_is()
+    {
+        ConfigDocument document = ModelTestSupport.Parse("name: web\n# yaml-language-server: $schema=old.json\nport: 1\n", EditTestSupport.Yaml);
+
+        EditOp? op = SchemaReference.Write(document, "new.json");
+        string written = document.Apply(op!).Document.Source.Text;
+
+        Assert.Equal("name: web\n# yaml-language-server: $schema=new.json\nport: 1\n", written);
+    }
+
+    // ----- TOML: a #:schema line, as the first line -----
+
+    [Theory]
+    [InlineData("name = \"web\"\n", "#:schema app.json\nname = \"web\"\n")]
+    [InlineData("#:schema old.json\nname = \"web\"\n", "#:schema app.json\nname = \"web\"\n")]
+    [InlineData("# hello\nname = \"web\"\n", "#:schema app.json\n# hello\nname = \"web\"\n")]
+    [InlineData("", "#:schema app.json\n")]
+    [InlineData("name = \"web\"\r\n", "#:schema app.json\r\nname = \"web\"\r\n")]
+    [InlineData("[server]\nport = 1\n", "#:schema app.json\n[server]\nport = 1\n")]
+    [InlineData("\"$schema\" = \"old.json\"\nname = \"web\"\n", "#:schema app.json\n\"$schema\" = \"old.json\"\nname = \"web\"\n")]
+    public void Writing_a_toml_reference_puts_a_schema_line_first_or_replaces_the_one_there(string text, string expected)
+    {
+        ConfigDocument document = ModelTestSupport.Parse(text, EditTestSupport.Toml);
+
+        EditOp? op = SchemaReference.Write(document, "app.json");
+        string written = document.Apply(op!).Document.Source.Text;
+
+        Assert.Equal(expected, written);
+    }
 }

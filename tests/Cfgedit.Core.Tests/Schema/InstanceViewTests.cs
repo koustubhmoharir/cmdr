@@ -209,10 +209,10 @@ public sealed class InstanceViewTests
     }
 
     [Fact]
-    public void A_non_json_document_gives_null()
+    public void A_document_in_a_format_with_no_instance_view_gives_null()
     {
+        // XML and .env have no instance view. TOML and YAML have one from S4 (see InstanceViewTomlTests and InstanceViewYamlTests).
         Assert.Null(InstanceView.FromDocument(ModelTestSupport.Parse("<a/>", Formats.FromName("xml")!)));
-        Assert.Null(InstanceView.FromDocument(ModelTestSupport.Parse("a = 1", Formats.FromName("toml")!)));
         Assert.Null(InstanceView.FromDocument(ModelTestSupport.Parse("A=1", Formats.FromName("env")!)));
     }
 

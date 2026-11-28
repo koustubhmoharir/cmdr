@@ -150,35 +150,39 @@ public sealed class DocumentSchema
             return new SchemaValidation([], [], null);
         }
 
-        Instance? root = WithoutReference(InstanceView.FromDocument(document));
+        InstanceViews views = InstanceView.Collect(document);
+        List<SchemaWarning> warnings = ProblemWarnings(views, _set, Choice.Uri ?? throw new InvalidOperationException("A ready schema has a URI; this is a bug."));
         try
         {
-            if (root is null)
+            // Every root is checked on its own. The diagnostics come in document order: the roots are, and each root's are in its own order.
+            var diagnostics = new List<SchemaDiagnostic>();
+            foreach (InstanceRoot root in views.Roots)
             {
-                return new SchemaValidation([], _set.Warnings.ToList(), null);
+                Instance checkedRoot = WithoutReference(root);
+                EvaluationResult result = JsonSchemaEvaluator.Evaluate(_set, checkedRoot);
+                diagnostics.AddRange(SchemaDiagnostics.From(result, checkedRoot));
             }
 
-            EvaluationResult result = JsonSchemaEvaluator.Evaluate(_set, root);
-            return new SchemaValidation(SchemaDiagnostics.From(result, root), _set.Warnings.ToList(), null);
+            return new SchemaValidation(diagnostics, warnings, null);
         }
         catch (SchemaLimitException ex)
         {
             // A limit depends on the document as much as on the schema, so it fails this check only: the next document is checked again.
-            return new SchemaValidation([], _set.Warnings.ToList(), ex);
+            return new SchemaValidation([], warnings, ex);
         }
         catch (CfgeditException ex)
         {
             State = DocumentSchemaState.Failed;
             Message = MessageOf(ex);
             Failure = ex;
-            return new SchemaValidation([], _set.Warnings.ToList(), ex);
+            return new SchemaValidation([], warnings, ex);
         }
     }
 
     /// <summary>
     /// The guide of a document: what the schema says about a place in it (help, the children it suggests, the value an add inserts). Null
-    /// unless the state is Ready and the format has an instance view. The guide reads the document's current instance, so a guide is
-    /// made again after each edit.
+    /// unless the state is Ready and the document has exactly one root that can be viewed (a YAML stream with several documents has one guide
+    /// per document: use <see cref="GuideFor"/>). The guide reads the document's current instance, so a guide is made again after each edit.
     /// </summary>
     /// <param name="document">The document.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
@@ -190,26 +194,84 @@ public sealed class DocumentSchema
             return null;
         }
 
-        Instance? root = WithoutReference(InstanceView.FromDocument(document));
-        return root is null ? null : new SchemaGuide(_set, root);
+        InstanceViews views = InstanceView.Collect(document);
+        if (views.Roots.Count != 1 || views.Problems.Count != 0)
+        {
+            return null;
+        }
+
+        return new SchemaGuide(_set, WithoutReference(views.Roots[0]));
     }
 
     /// <summary>
-    /// The root without its top-level <c>$schema</c> members whose value is a string. Such a member is the file's reference to its schema (the
-    /// VS Code convention), not data, so a schema with <c>additionalProperties: false</c> does not report it.
+    /// The guide of the root that holds a node, and the root value's path, which is the base that the pointers of that guide start below: a pointer
+    /// for the node is its path below that base (<c>/Member(b)</c> below <c>/Item(1)/Item(0)</c> is <c>/b</c>). The root is the one whose
+    /// <see cref="InstanceRoot.DocumentNode"/> is the node or one of its ancestors. A node that is the document's row, above the base, has the root
+    /// pointer's own place: the caller treats a path that is not below the base as the root. Null unless the state is Ready and the node is in a root
+    /// that can be viewed.
     /// </summary>
-    private static Instance? WithoutReference(Instance? root)
+    /// <param name="document">The document.</param>
+    /// <param name="node">The path of a node in the document tree.</param>
+    /// <exception cref="ArgumentNullException">An argument is null.</exception>
+    public (SchemaGuide Guide, NodePath RootPath)? GuideFor(ConfigDocument document, NodePath node)
     {
-        if (root is null || root.Kind != InstanceKind.Object
-            || !root.Members.Any(member => member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(node);
+        if (State != DocumentSchemaState.Ready || _set is null)
         {
-            return root;
+            return null;
         }
 
-        List<InstanceMember> members = root.Members
+        foreach (InstanceRoot root in InstanceView.Roots(document))
+        {
+            if (IsWithin(node, root.DocumentNode))
+            {
+                return (new SchemaGuide(_set, WithoutReference(root)), root.Root.Node!);
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsWithin(NodePath node, NodePath ancestor)
+    {
+        return node.Count >= ancestor.Count && node.Prefix(ancestor.Count) == ancestor;
+    }
+
+    /// <summary>The warnings for the documents that could not be viewed, as schema warnings (the schema's URI, no position).</summary>
+    private static List<SchemaWarning> ProblemWarnings(InstanceViews views, JsonSchemaSet set, Uri schemaUri)
+    {
+        var warnings = set.Warnings.ToList();
+        foreach (string problem in views.Problems)
+        {
+            warnings.Add(new SchemaWarning(schemaUri, null, null, problem));
+        }
+
+        return warnings;
+    }
+
+    // The path of the first document's root row: the root of a JSON or TOML document, or of the first document of a YAML stream.
+    private static readonly NodePath FirstDocumentRoot = NodePath.Empty.Append(new ItemStep(0));
+
+    /// <summary>
+    /// The root without its top-level <c>$schema</c> members whose value is a string. Such a member is the file's reference to its schema (the
+    /// VS Code convention), not data, so a schema with <c>additionalProperties: false</c> does not report it. It applies to the first document
+    /// of a YAML stream (the reference is read there), and to the root of a JSON or TOML document. A later YAML document's <c>$schema</c> is data.
+    /// </summary>
+    private static Instance WithoutReference(InstanceRoot root)
+    {
+        Instance value = root.Root;
+        if (value.Kind != InstanceKind.Object
+            || root.DocumentNode != FirstDocumentRoot
+            || !value.Members.Any(member => member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+        {
+            return value;
+        }
+
+        List<InstanceMember> members = value.Members
             .Where(member => !(member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
             .ToList();
-        return Instance.CreateObject(members, root.Node, root.Start, root.End);
+        return Instance.CreateObject(members, value.Node, value.Start, value.End);
     }
 
     private static DocumentSchema Failed(SchemaChoice choice, CfgeditException failure) =>

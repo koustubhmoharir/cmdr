@@ -43,13 +43,73 @@ public sealed class SchemaReferenceTests
     }
 
     [Theory]
-    [InlineData("yaml", "$schema: s.json\n")]
-    [InlineData("toml", "\"$schema\" = \"s.json\"\n")]
     [InlineData("xml", "<root schema=\"s.json\"/>")]
     [InlineData("env", "SCHEMA_URL=s.json\n")]
-    public void Other_formats_have_no_reference_yet(string format, string text)
+    public void Formats_with_no_reference_give_null(string format, string text)
     {
         Assert.Null(SchemaReference.Find(ModelTestSupport.Parse(text, Formats.FromName(format)!)));
+    }
+
+    [Theory]
+    [InlineData("# yaml-language-server: $schema=./a.json\nname: x\n", "./a.json")]
+    [InlineData("name: x\n# yaml-language-server: $schema=b.json   \n", "b.json")]
+    [InlineData("# yaml-language-server: $schema=first.json\n# yaml-language-server: $schema=second.json\nname: x\n", "first.json")]
+    [InlineData("$schema: s.json\nname: x\n", "s.json")]
+    [InlineData("# yaml-language-server: $schema=m.json\n$schema: s.json\n", "m.json")]
+    [InlineData("name: x\n---\n$schema: s.json\n", null)]
+    [InlineData("# yaml-language-server: schema=x.json\nname: x\n", null)]
+    [InlineData("# $schema=x.json\nname: x\n", null)]
+    [InlineData("nested:\n  $schema: s.json\n", null)]
+    [InlineData("$schema: 5\n", null)]
+    [InlineData("name: x\n", null)]
+    public void Yaml_finds_the_first_modeline_in_the_file_and_then_the_first_documents_top_level_schema(string text, string? expected)
+    {
+        FoundReference? found = SchemaReference.Find(ModelTestSupport.Parse(text, EditTestSupport.Yaml));
+
+        Assert.Equal(expected, found?.Text);
+    }
+
+    [Fact]
+    public void A_yaml_modeline_points_at_its_comment_and_a_schema_key_at_its_member()
+    {
+        ConfigDocument modeline = ModelTestSupport.Parse("# yaml-language-server: $schema=s.json\nname: x\n", EditTestSupport.Yaml);
+        ConfigDocument key = ModelTestSupport.Parse("$schema: s.json\nname: x\n", EditTestSupport.Yaml);
+
+        DocNode comment = Assert.IsType<DocNode>(modeline.Resolve(Assert.IsType<FoundReference>(SchemaReference.Find(modeline)).Node));
+        DocNode member = Assert.IsType<DocNode>(key.Resolve(Assert.IsType<FoundReference>(SchemaReference.Find(key)).Node));
+
+        Assert.Equal(NodeKind.YamlComment, comment.Kind);
+        Assert.Equal(" yaml-language-server: $schema=s.json", comment.Parts.Single(part => part.Kind == PartKind.Comment).Value);
+        Assert.Equal(NodeKind.YamlScalar, member.Kind);
+        Assert.Contains(member.Parts, part => part.Kind == PartKind.Key && part.Value == "$schema");
+    }
+
+    [Theory]
+    [InlineData("#:schema ./a.toml\nname = \"x\"\n", "./a.toml")]
+    [InlineData("# intro\n#:schema ./a.toml\n[server]\nport = 1\n", "./a.toml")]
+    [InlineData("name = \"x\"\n#:schema ./a.toml\n", null)]
+    [InlineData("[server]\n#:schema x.toml\nport = 1\n", null)]
+    [InlineData("\"$schema\" = \"s.json\"\nname = \"x\"\n", "s.json")]
+    [InlineData("#:schema m.toml\n\"$schema\" = \"s.json\"\n", "m.toml")]
+    [InlineData("#: schema x.toml\n", null)]
+    [InlineData("[server]\n\"$schema\" = \"s.json\"\n", null)]
+    [InlineData("name = \"x\"\n", null)]
+    public void Toml_finds_a_schema_directive_before_the_first_key_or_header_and_then_the_top_level_schema(string text, string? expected)
+    {
+        FoundReference? found = SchemaReference.Find(ModelTestSupport.Parse(text, EditTestSupport.Toml));
+
+        Assert.Equal(expected, found?.Text);
+    }
+
+    [Fact]
+    public void A_toml_directive_points_at_its_comment()
+    {
+        ConfigDocument document = ModelTestSupport.Parse("#:schema s.toml\nname = \"x\"\n", EditTestSupport.Toml);
+
+        DocNode comment = Assert.IsType<DocNode>(document.Resolve(Assert.IsType<FoundReference>(SchemaReference.Find(document)).Node));
+
+        Assert.Equal(NodeKind.TomlComment, comment.Kind);
+        Assert.Equal(":schema s.toml", comment.Parts.Single(part => part.Kind == PartKind.Comment).Value);
     }
 
     [SkippableFact]

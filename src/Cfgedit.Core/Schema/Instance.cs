@@ -281,6 +281,16 @@ public sealed class Instance
         return new Instance(InstanceKind.Number, NoMembers, NoItems, null, number, text, false, node, start, end);
     }
 
+    /// <summary>
+    /// Creates a number instance from a value that is already exact, with the source text it was read from (for the draft-04 integer rule and
+    /// for messages). Used for YAML and TOML numbers, whose spellings <see cref="JsonNumber.TryParse"/> does not take (<c>0o17</c>, <c>.inf</c>).
+    /// </summary>
+    internal static Instance CreateNumber(JsonNumber number, string text, NodePath? node = null, int start = 0, int end = 0)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        return new Instance(InstanceKind.Number, NoMembers, NoItems, null, number, text, false, node, start, end);
+    }
+
     /// <summary>Creates a boolean instance.</summary>
     internal static Instance CreateBoolean(bool value, NodePath? node = null, int start = 0, int end = 0)
     {

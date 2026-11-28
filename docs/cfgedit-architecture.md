@@ -1600,10 +1600,10 @@ helper in the TUI starts below the root's NodePath, so `/Item(1)/Item(0)/Member(
   boolean (`true` / `false` as the core schema reads them), integer and float → numbers, string → string. Numbers are
   converted to exact `JsonNumber`s: `0o17` / `0x1F` (core-schema integers) through `BigInteger`, `+12`, `1e3`,
   `.inf` / `-.inf` / `.nan` → the non-finite values ("not a JSON number" as for JSON5). A tagged scalar with a core tag
-  (`!!str`, `!!int`…) follows the tag (the model already resolves it into `YamlKind`); other tags are read as their
-  untagged kind. **Aliases** are expanded: the alias's instance is a copy of the anchored node's instance whose every
+  (`!!str`, `!!int`…) follows the tag (the model already resolves it into `YamlKind`); other tags are read as
+  plain strings (as the YAML model reads them: `!custom 5` is the string "5"). **Aliases** are expanded: the alias's instance is a copy of the anchored node's instance whose every
   `Node` is the alias's own NodePath, so a problem inside an expansion is reported on the alias row. Expansion is capped
-  at 100 000 instance nodes per document ("aliases expand to more than 100000 values" as a schema warning, and the
+  at 100 000 nodes created by expansion per document ("aliases expand to more than 100000 values" as a schema warning, and the
   document is not validated). **Merge keys** (`<<: *a`, `<<: [*a, *b]`): the merged mappings' members are added after the
   mapping's own, earlier sources first, never replacing a key the mapping has or an earlier source gave (YAML 1.1 merge,
   as yaml-language-server does); merged members point at the `<<` member's node. The `<<` member itself is not data.
@@ -1623,7 +1623,8 @@ helper in the TUI starts below the root's NodePath, so `/Item(1)/Item(0)/Member(
 
 The top-level `$schema` key is not data (as for JSON) in both. **Writing the reference** (the picker's question) is
 offered for YAML and TOML too: YAML inserts `# yaml-language-server: $schema=<ref>` as the first line (or replaces an
-existing modeline's reference text); TOML inserts `#:schema <ref>` as the first line (or replaces an existing one). Both
+existing modeline's reference text; the planner adds comments inside the first document, so after a `---` or `%YAML`
+header the modeline follows it, which yaml-language-server accepts; a scalar root takes no modeline); TOML inserts `#:schema <ref>` as the first line (or replaces an existing one). Both
 are text edits planned like comment inserts (`InsertNode` of a comment at the document start, or `SetPart` on the
 comment), one undo step, and keep the file's newline style.
 

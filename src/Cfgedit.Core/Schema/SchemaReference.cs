@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Cfgedit.Core.Model;
 
 namespace Cfgedit.Core.Schema;
@@ -7,20 +8,32 @@ namespace Cfgedit.Core.Schema;
 /// <param name="Node">The node of the member that holds the reference.</param>
 public sealed record FoundReference(string Text, NodePath Node);
 
-/// <summary>Finds the schema that a document names in its own text. Only the JSON family has one so far (S4 and S5 add the others).</summary>
+/// <summary>Finds the schema that a document names in its own text: in YAML and TOML, a comment, else a top-level <c>$schema</c> key.</summary>
 public static class SchemaReference
 {
     private const string MemberName = "$schema";
 
     /// <summary>
-    /// The last top-level <c>$schema</c> member whose value is a string. Other formats, and a JSON document whose root is not an object, have no
-    /// reference and give null.
+    /// The reference of a document. YAML: the first <c>yaml-language-server: $schema=</c> comment in the file, else the top-level <c>$schema</c> string
+    /// of the first document. TOML: the first <c>#:schema</c> line before the first key or header, else the top-level <c>$schema</c> string.
+    /// JSON: the last top-level <c>$schema</c> member whose value is a string. Other formats, and a JSON document whose root is not an object, have
+    /// no reference and give null.
     /// </summary>
     /// <param name="document">The parsed document.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is null.</exception>
     public static FoundReference? Find(ConfigDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
+        switch (document.Format)
+        {
+            case YamlFormat:
+                return FindYaml(document);
+            case TomlFormat:
+                return FindToml(document);
+            case not JsonFormat:
+                return null;
+        }
+
         Instance? root = InstanceView.FromDocument(document);
         if (root is null || root.Kind != InstanceKind.Object)
         {
@@ -51,6 +64,16 @@ public static class SchemaReference
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(reference);
+        switch (document.Format)
+        {
+            case YamlFormat:
+                return WriteYaml(document, reference);
+            case TomlFormat:
+                return WriteToml(document, reference);
+            case not JsonFormat:
+                return null;
+        }
+
         Instance? root = InstanceView.FromDocument(document);
         if (root is null || root.Kind != InstanceKind.Object || root.Node is not { } rootPath)
         {
@@ -72,6 +95,189 @@ public static class SchemaReference
         }
 
         return new InsertNode(rootPath, 0, new NewJsonValue(MemberName, JsonValueKind.String, reference));
+    }
+
+    // ----- YAML -----
+
+    // yaml-language-server's modeline: a comment whose text is `yaml-language-server: $schema=<ref>` (after the '#').
+    private static readonly Regex YamlModeline = new(@"\A\s*yaml-language-server:\s*\$schema=(\S.*?)\s*\z", RegexOptions.CultureInvariant);
+
+    // Taplo's directive: a comment whose text is `:schema <ref>` (after the '#'), before the first key or header.
+    private static readonly Regex TomlDirective = new(@"\A:schema\s+(\S.*?)\s*\z", RegexOptions.CultureInvariant);
+
+    /// <summary>The first modeline in the stream, anywhere in it, and then the top-level <c>$schema</c> string of the first document.</summary>
+    private static FoundReference? FindYaml(ConfigDocument document)
+    {
+        foreach (DocNode node in Walk(document.Root))
+        {
+            if (node.Kind == NodeKind.YamlComment && Modeline(node, YamlModeline) is { } text)
+            {
+                return new FoundReference(text, node.Path);
+            }
+        }
+
+        DocNode? first = FirstYamlValue(document.Root);
+        if (first is not { Kind: NodeKind.YamlMapping })
+        {
+            return null;
+        }
+
+        return LastSchemaMember(first);
+    }
+
+    /// <summary>The modeline that <see cref="FindYaml"/> finds, as a node, for <see cref="WriteYaml"/> to replace.</summary>
+    private static DocNode? YamlModelineNode(ConfigDocument document)
+    {
+        return Walk(document.Root).FirstOrDefault(node => node.Kind == NodeKind.YamlComment && Modeline(node, YamlModeline) is not null);
+    }
+
+    /// <summary>
+    /// The modeline is inserted as the first entry of the first document's root collection: the first line of a file that has no directive or
+    /// <c>---</c>, and the line after them otherwise. The YAML planner refuses a comment at the document level, so a modeline cannot go before
+    /// a directive. A root that is a scalar (or a document with no root) has no collection to hold it, and then nothing is written (null). An
+    /// existing modeline's comment has its text replaced where it is.
+    /// </summary>
+    private static EditOp? WriteYaml(ConfigDocument document, string reference)
+    {
+        string text = " yaml-language-server: $schema=" + reference;
+        if (YamlModelineNode(document) is { } existing)
+        {
+            return new SetPart(existing.Path, PartKind.Comment, -1, text);
+        }
+
+        DocNode? root = FirstYamlValue(document.Root);
+        if (root is not { Kind: NodeKind.YamlMapping or NodeKind.YamlSequence })
+        {
+            return null;
+        }
+
+        return new InsertNode(root.Path, 0, new NewYamlComment(text));
+    }
+
+    // ----- TOML -----
+
+    /// <summary>The first <c>#:schema</c> line that comes before the first key or header, and then the top-level <c>$schema</c> string.</summary>
+    private static FoundReference? FindToml(ConfigDocument document)
+    {
+        DocNode? directive = TomlDirectiveNode(document);
+        if (directive is not null)
+        {
+            return new FoundReference(Modeline(directive, TomlDirective)!, directive.Path);
+        }
+
+        DocNode? table = document.Root.Children.FirstOrDefault(child => child.Kind == NodeKind.TomlTable);
+        return table is null ? null : LastSchemaMember(table);
+    }
+
+    /// <summary>
+    /// The first comment line of the file that is a <c>#:schema</c> line and lies before the first key or header of the document. Only such a line
+    /// counts, as Taplo reads it.
+    /// </summary>
+    private static DocNode? TomlDirectiveNode(ConfigDocument document)
+    {
+        int firstKey = int.MaxValue;
+        foreach (DocNode node in Walk(document.Root))
+        {
+            if (node.Kind is NodeKind.TomlTable or NodeKind.TomlArray or NodeKind.TomlScalar
+                && node.Parts.FirstOrDefault(part => part.Kind == PartKind.Key) is { } key)
+            {
+                firstKey = Math.Min(firstKey, key.Start);
+            }
+        }
+
+        foreach (DocNode node in Walk(document.Root))
+        {
+            if (node.Kind == NodeKind.TomlComment && node.Start < firstKey && Modeline(node, TomlDirective) is not null)
+            {
+                return node;
+            }
+        }
+
+        return null;
+    }
+
+    private static EditOp WriteToml(ConfigDocument document, string reference)
+    {
+        string text = ":schema " + reference;
+        if (TomlDirectiveNode(document) is { } existing)
+        {
+            return new SetPart(existing.Path, PartKind.Comment, -1, text);
+        }
+
+        DocNode table = document.Root.Children.First(child => child.Kind == NodeKind.TomlTable);
+        return new InsertNode(table.Path, 0, new NewTomlComment(text));
+    }
+
+    // ----- Shared helpers -----
+
+    /// <summary>The reference of a comment whose text matches the pattern, or null.</summary>
+    private static string? Modeline(DocNode comment, Regex pattern)
+    {
+        string content = InstanceView.PartOf(comment, PartKind.Comment).Value;
+        Match match = pattern.Match(content);
+        return match.Success ? match.Groups[1].Value : null;
+    }
+
+    /// <summary>The first row of a stream that is a value: the root of a single document, or the first document's root.</summary>
+    private static DocNode? FirstYamlValue(DocNode tree)
+    {
+        foreach (DocNode child in tree.Children)
+        {
+            if (child.Kind == NodeKind.YamlDocument)
+            {
+                return child.Children.FirstOrDefault(IsYamlValue);
+            }
+
+            if (IsYamlValue(child))
+            {
+                return child;
+            }
+        }
+
+        return null;
+    }
+
+    private static bool IsYamlValue(DocNode node)
+    {
+        return node.Kind is NodeKind.YamlMapping or NodeKind.YamlSequence or NodeKind.YamlScalar or NodeKind.YamlAlias;
+    }
+
+    /// <summary>
+    /// The last member of a mapping or table node named <c>$schema</c> whose value is a string (a YAML or TOML scalar of the string kind). Only
+    /// the node's own members count, not the members that a merge key brings in: a merge key is not a member of the tree.
+    /// </summary>
+    private static FoundReference? LastSchemaMember(DocNode table)
+    {
+        FoundReference? found = null;
+        foreach (DocNode child in table.Children)
+        {
+            if (child.Kind is not (NodeKind.YamlScalar or NodeKind.TomlScalar))
+            {
+                continue;
+            }
+
+            DocPart? key = child.Parts.FirstOrDefault(part => part.Kind == PartKind.Key);
+            bool isString = child.YamlKind == YamlValueKind.String || child.TomlKind == TomlValueKind.String;
+            if (key?.Value == MemberName && isString)
+            {
+                found = new FoundReference(InstanceView.PartOf(child, PartKind.Value).Value, child.Path);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The node and every node below it, in document order.</summary>
+    private static IEnumerable<DocNode> Walk(DocNode node)
+    {
+        yield return node;
+        foreach (DocNode child in node.Children)
+        {
+            foreach (DocNode descendant in Walk(child))
+            {
+                yield return descendant;
+            }
+        }
     }
 }
 

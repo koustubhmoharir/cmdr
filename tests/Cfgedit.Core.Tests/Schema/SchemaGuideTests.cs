@@ -941,6 +941,50 @@ public sealed class SchemaGuideTests
         Assert.Null(none.Guide(ModelTestSupport.Parse("{}", StrictJson)));
 
         DocumentSchema ready = DocumentSchema.Load(new SchemaChoice(new Uri(RootUri), SchemaOrigin.File, null, null), new SchemaResolver([new MapSchemaSource(new Dictionary<string, string> { [RootUri] = "{}" }), new EmbeddedSchemaSource()]));
-        Assert.Null(ready.Guide(ModelTestSupport.Parse("a = 1", Formats.FromName("toml")!)));
+        Assert.Null(ready.Guide(ModelTestSupport.Parse("A=1", Formats.FromName("env")!)));
+    }
+
+    [Fact]
+    public void A_yaml_second_document_is_helped_through_its_own_root()
+    {
+        const string schemaText = "{\"type\": \"object\", \"properties\": {\"b\": {\"type\": \"string\", \"description\": \"Bee\"}}}";
+        DocumentSchema schema = DocumentSchema.Load(
+            new SchemaChoice(new Uri(RootUri), SchemaOrigin.File, null, null),
+            new SchemaResolver([new MapSchemaSource(new Dictionary<string, string> { [RootUri] = schemaText }), new EmbeddedSchemaSource()]));
+        ConfigDocument document = ModelTestSupport.Parse("---\na: 1\n---\nb: 2\n", EditTestSupport.Yaml);
+
+        var found = schema.GuideFor(document, new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("b", 0)]));
+
+        Assert.NotNull(found);
+        SchemaHelp help = found.Value.Guide.Help("/b");
+        Assert.Equal("Bee", help.Description);
+        Assert.Equal(new[] { "string" }, help.Types);
+    }
+
+    [Fact]
+    public void A_toml_table_suggests_its_missing_members_with_pointers_below_the_root_table()
+    {
+        const string schemaText = """
+            {
+              "type": "object",
+              "properties": {
+                "server": {
+                  "type": "object",
+                  "properties": { "port": { "type": "integer" }, "host": { "type": "string" } }
+                }
+              }
+            }
+            """;
+        DocumentSchema schema = DocumentSchema.Load(
+            new SchemaChoice(new Uri(RootUri), SchemaOrigin.File, null, null),
+            new SchemaResolver([new MapSchemaSource(new Dictionary<string, string> { [RootUri] = schemaText }), new EmbeddedSchemaSource()]));
+        ConfigDocument document = ModelTestSupport.Parse("[server]\nport = 1\n", EditTestSupport.Toml);
+
+        var found = schema.GuideFor(document, new NodePath([new ItemStep(0), new MemberStep("server", 0)]));
+
+        Assert.NotNull(found);
+        Assert.Equal(new NodePath([new ItemStep(0)]), found.Value.RootPath);
+        ChildSuggestions children = found.Value.Guide.Children("/server");
+        Assert.Equal(new[] { "host" }, children.Suggestions.Select(suggestion => suggestion.Name));
     }
 }

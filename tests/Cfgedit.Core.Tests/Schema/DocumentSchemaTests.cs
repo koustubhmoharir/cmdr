@@ -247,6 +247,116 @@ public sealed class DocumentSchemaTests : IDisposable
         Assert.Equal((2, 1), SchemaValidation.PositionOf(document, only));
     }
 
+    [Fact]
+    public void Every_yaml_document_is_checked_with_the_same_schema_and_its_diagnostics_are_in_document_order()
+    {
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, AppSchema)));
+        ConfigDocument document = ModelTestSupport.Parse("---\nprogram: a\n---\nport: 70000\nname: 5\n", EditTestSupport.Yaml);
+
+        SchemaValidation validation = schema.Validate(document);
+
+        // Diagnostics are ordered by position, then severity, then message: the port error and the missing program share the root row's start.
+        Assert.Equal(
+            new[] { "70000 is above the maximum 65535", "missing required property program", "expected string, found number 5" },
+            validation.Diagnostics.Select(item => item.Message));
+        Assert.Equal(new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("port", 0)]), validation.Diagnostics[0].Node);
+        Assert.Equal(new NodePath([new ItemStep(1), new ItemStep(0)]), validation.Diagnostics[1].Node);
+        Assert.Equal(new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("name", 0)]), validation.Diagnostics[2].Node);
+        Assert.Equal((4, 7), SchemaValidation.PositionOf(document, validation.Diagnostics[0]));
+        Assert.Equal((5, 7), SchemaValidation.PositionOf(document, validation.Diagnostics[2]));
+    }
+
+    [Fact]
+    public void A_yaml_stream_with_one_unviewable_document_still_checks_the_others_and_warns()
+    {
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, AppSchema)));
+        ConfigDocument document = ModelTestSupport.Parse("---\nprogram: a\n---\nprogram: b\nport: 1e1000000001\n", EditTestSupport.Yaml);
+
+        SchemaValidation validation = schema.Validate(document);
+
+        Assert.Empty(validation.Diagnostics);
+        Assert.Equal(
+            new[] { "the number 1e1000000001 is outside the range that schema checks read in ---[1]" },
+            validation.Warnings.Select(item => item.Message));
+    }
+
+    [Fact]
+    public void A_top_level_schema_key_in_the_first_yaml_document_is_not_data()
+    {
+        const string schemaText = "{\"type\": \"object\", \"additionalProperties\": false, \"properties\": {\"name\": {\"type\": \"string\"}}}";
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, schemaText)));
+
+        SchemaValidation first = schema.Validate(ModelTestSupport.Parse("$schema: s.json\nname: a\n", EditTestSupport.Yaml));
+        Assert.Empty(first.Diagnostics);
+
+        // A later document's $schema is data, so the schema reports it.
+        SchemaValidation later = schema.Validate(ModelTestSupport.Parse("name: a\n---\n$schema: s.json\nname: b\n", EditTestSupport.Yaml));
+        Assert.Single(later.Diagnostics);
+        Assert.Equal(new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("$schema", 0)]), later.Diagnostics[0].Node);
+    }
+
+    [Fact]
+    public void A_top_level_schema_key_in_toml_is_not_data()
+    {
+        const string schemaText = "{\"type\": \"object\", \"additionalProperties\": false, \"properties\": {\"name\": {\"type\": \"string\"}}}";
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, schemaText)));
+
+        SchemaValidation validation = schema.Validate(ModelTestSupport.Parse("\"$schema\" = \"s.json\"\nname = \"a\"\n", EditTestSupport.Toml));
+
+        Assert.Empty(validation.Diagnostics);
+    }
+
+    [Fact]
+    public void An_alias_expansion_over_the_cap_is_a_warning_and_the_document_is_not_checked()
+    {
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, "{\"type\": \"object\", \"required\": [\"missing\"]}")));
+        const string text = """
+            a: &a [x, x, x, x, x, x, x, x, x]
+            b: &b [*a, *a, *a, *a, *a, *a, *a, *a, *a]
+            c: &c [*b, *b, *b, *b, *b, *b, *b, *b, *b]
+            d: &d [*c, *c, *c, *c, *c, *c, *c, *c, *c]
+            e: &e [*d, *d, *d, *d, *d, *d, *d, *d, *d]
+            f: *e
+            """;
+
+        SchemaValidation validation = schema.Validate(ModelTestSupport.Parse(text, EditTestSupport.Yaml));
+
+        Assert.Empty(validation.Diagnostics);
+        Assert.Null(validation.Failure);
+        Assert.Equal(new[] { "aliases expand to more than 100000 values" }, validation.Warnings.Select(item => item.Message));
+        Assert.Equal(SchemaUri, validation.Warnings[0].Location.AbsoluteUri);
+    }
+
+    [Fact]
+    public void A_guide_for_a_node_is_the_guide_of_its_yaml_document_with_the_pointer_base_below_the_document_row()
+    {
+        const string schemaText = "{\"type\": \"object\", \"properties\": {\"b\": {\"description\": \"Bee\"}}}";
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, schemaText)));
+        ConfigDocument document = ModelTestSupport.Parse("---\na: 1\n---\nb: 2\n", EditTestSupport.Yaml);
+
+        var found = schema.GuideFor(document, new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("b", 0)]));
+
+        Assert.NotNull(found);
+        Assert.Equal(new NodePath([new ItemStep(1), new ItemStep(0)]), found.Value.RootPath);
+        Assert.Equal("Bee", found.Value.Guide.Help("/b").Description);
+        Assert.Null(schema.Guide(document));
+    }
+
+    [Fact]
+    public void A_single_root_toml_document_has_a_guide_whose_pointers_are_below_the_root_table()
+    {
+        const string schemaText = "{\"type\": \"object\", \"properties\": {\"server\": {\"type\": \"object\", \"properties\": {\"port\": {\"description\": \"Port\"}}}}}";
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, schemaText)));
+        ConfigDocument document = ModelTestSupport.Parse("[server]\nport = 1\n", EditTestSupport.Toml);
+
+        var found = schema.GuideFor(document, new NodePath([new ItemStep(0), new MemberStep("server", 0), new MemberStep("port", 0)]));
+
+        Assert.NotNull(found);
+        Assert.Equal(new NodePath([new ItemStep(0)]), found.Value.RootPath);
+        Assert.Equal("Port", found.Value.Guide.Help("/server/port").Description);
+        Assert.NotNull(schema.Guide(document));
+    }
+
     private string Unique(string name)
     {
         string path = Path.Combine(Path.GetTempPath(), $"cfgedit-doc-{Guid.NewGuid():N}-{name}");
