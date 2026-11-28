@@ -129,8 +129,12 @@ public sealed partial class MainWindowTests
     [Fact]
     public void A_copy_over_the_limit_is_not_written_and_says_so()
     {
-        // One paragraph of a million and a bit characters: its plain text is over Osc52.MaxBytes, so nothing is written.
-        string text = new string('a', Osc52.MaxBytes + 1) + "\n";
+        // A document of ordinary paragraphs, selected whole: its plain text is over Osc52.MaxBytes, so nothing is written. (One giant
+        // paragraph would hit the same limit, but every per-line cost of layout and wrapping is at its worst there, and it is not a
+        // realistic document.)
+        string paragraph = "A paragraph of ordinary prose, long enough to wrap once or twice in a narrow window.";
+        int count = Osc52.MaxBytes / paragraph.Length + 100;
+        string text = string.Concat(Enumerable.Range(0, count).Select(_ => paragraph + "\n\n"));
         OpenedFile file = Opened("big.md", text);
         var written = new List<string>();
 
@@ -139,6 +143,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.WriteRaw = written.Add,
+            (_, window) => window.View.SelectRange(new SourceRange(0, text.Length)),
             (_, window) => window.NewKeyDownEvent(Key.C.WithCtrl));
 
         Assert.Empty(written);
