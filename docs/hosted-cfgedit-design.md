@@ -111,23 +111,26 @@ changing what the apps print or do (the existing tests stay as they are; new tes
 
 ## 3. Running checks in cfgedit (Cfgedit.Core)
 
-- `CheckRegistry`: the list of `IConfigCheck`s, looked up by the `$id` of the schema the document uses (`SchemaSession`'s
-  current choice, after association). No schema, or another schema → no checks.
-- `CheckSession` sits beside `SchemaSession` and has the same shape: `Update(path, ConfigDocument) → CheckResult`, cached per
-  `ConfigDocument` instance (reference equality), so every reader asks it freely and edits / undo / redo / reloads are covered
-  without hooks.
-- Runs only on a document that parses (tree mode). Text mode with a parse error shows the parse error, as today.
-- Pointer → node: through the JSON instance view that schema diagnostics already use (`InstanceView` / `JsonPath`), giving a
-  `NodePath` and `PartKind.Key` or `Value`. A pointer that no longer resolves (the text changed in between) is placed on the
-  deepest existing ancestor; null → the root row.
-- The result is `SchemaDiagnostic`s with `KeywordLocation = "check:<name>"`, merged after the schema diagnostics into the one list
-  every existing reader uses. No reader changes except:
-  - **Duplicates**: a check problem is dropped when a schema error of the same severity is already on the same node, because
-    both sides state many of the same per-value rules (logvu especially).
-  - **Title**: the counts include check problems; `schema: cmdr ✗ 2` stays one fragment.
-  - **Problems list**: check problems show their source (`cmdr: …`), so the user can tell an app rule from a schema rule.
-- **A check that throws** (a bug in it) becomes one warning on the root, `cmdr check failed: <message>`, shown once per
-  document; the editor keeps working.
+- **Inside `SchemaSession`** (revised when H2 was planned: a separate `CheckSession` would duplicate the choice, the cache and the
+  readers). The session takes the checks (`IReadOnlyList<IConfigCheck>`, optional, empty by default). In `Update` and `Preview`,
+  after the schema validation, the checks whose `SchemaId` equals the chosen schema URI (`AbsoluteUri`, ordinal) run on the
+  document's text (`document.Source.Text`), and their problems are merged into the returned `SchemaValidation`. So the existing
+  caching per `ConfigDocument` instance covers the checks, and every reader (gutter, F8, `!`, detail line, title counts, live
+  warning, `--check`) shows them with no change. No schema, another schema → no checks.
+- Only for a JSON-family document (`JsonFormat`): the apps' loaders read JSON. Text mode with a parse error shows the parse error, as
+  today (`Update` needs a parsed document). The checks run whatever the schema's state (they do not depend on it).
+- Pointer → node: resolved on the JSON instance (`InstanceView.FromDocument`), as `SchemaDiagnostics` resolves instance
+  locations: a value → its node, with `PartKind.Value` for a scalar and no part for a container; `OnKey` and the member exists → the
+  member's node with `PartKind.Key`. A pointer that does not resolve (a missing member, or text changed in between) is placed on
+  the deepest existing ancestor (as a value). Null → a diagnostic with no node (the document's start, the root row); "" → the root.
+- The diagnostic: the check's severity, message `<name>: <message>` (so the problems list, the detail line and `--check` show
+  where it comes from), `InstanceLocation` = the pointer (or ""), `KeywordLocation` = `check:<name>`.
+- **Duplicates**: a check problem is dropped when a schema diagnostic of the same severity is already on the same node, because
+  both sides state many of the same per-value rules (logvu especially).
+- **Order**: the merged list is in document order (by `DocumentSchema.PositionOf`, stable, schema diagnostics first at one place).
+- **Title**: the counts include check problems; `schema: cmdr ✗ 2` stays one fragment.
+- **A check that throws** (a bug in it, or an unexpected I/O error) becomes one warning with no node, `cmdr check failed:
+  <message>`; the editor keeps working. Checks are called with `CancellationToken.None`.
 - **Timing**: on the UI thread, after the schema validation, with the same debounce as the live warning. The two checks are
   milliseconds on real configs; if one exceeds a budget (say 200 ms) it is moved to a background task with the remote-schema
   pattern (results posted to the UI thread, dropped if the document changed). Not built until measured.

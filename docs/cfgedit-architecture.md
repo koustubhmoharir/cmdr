@@ -1773,3 +1773,52 @@ never fetches.
   schema quietly; a failed revalidation is silent. Only the schema's root document is revalidated so far.
 - Quitting while fetches run does not wait for them (they are cancelled).
 
+
+## Configuration checks (H2)
+
+The application checks of `IConfigCheck` (Shared.Core; see hosted-cfgedit-design.md, section 1) run inside `SchemaSession`
+and their problems are merged into the schema's diagnostics, so every reader (gutter, F8, `!`, the detail line, the title
+counts, `--check`) shows them without a change.
+
+### Core (`Cfgedit.Core/Schema`)
+
+- **`SchemaSession`** takes `IReadOnlyList<IConfigCheck>? checks` (last, optional; empty by default). In `Update` and in
+  `Preview`, after the schema's validation, the checks whose `SchemaId` equals the chosen URI (`AbsoluteUri`, ordinal) run
+  when the document is JSON-family (`JsonFormat`). They get `(fullPath, document.Source.Text, CancellationToken.None)`,
+  whatever the schema's state. No chosen URI, another schema, or a non-JSON document: no check runs. `Update` caches the
+  merged validation, so a check runs once per document instance; `Preview` runs them for the scratch document and keeps
+  nothing. Warnings and `Failure` are unchanged.
+- **`CheckDiagnostics`** (internal, pure apart from the check call):
+  - `Run(checks, fullPath, document)`: one diagnostic per problem, in the checks' order. The diagnostic is the check's
+    severity (`Error` → `SchemaSeverity.Error`, `Warning` → `Warning`), the message `<name>: <message>`, the
+    `InstanceLocation` the problem's pointer (or `""`), and the `KeywordLocation` `check:<name>`. A check that throws (or
+    returns null) gives one warning with no node, `<name> check failed: <message>`, and its other problems are not added.
+  - `Locate(root, pointer, onKey)`: the instance is `InstanceView.FromDocument`. The pointer is parsed with
+    `SchemaPointer.TryParseTokens` (not a pointer → no node; null → no node; `""` → the root) and walked as
+    `SchemaDiagnostics.ResolvePointer` does (last member for a repeated key). A pointer that resolves gives the value's
+    node: `PartKind.Value` for a scalar, no part for a container. With `onKey` and an existing member, the member's node
+    with `PartKind.Key`. A pointer that does not resolve gives the deepest existing value on its path (a missing member →
+    its parent object).
+  - `Merge(schema, checks, document)`: a check diagnostic is dropped when a schema diagnostic of the same severity is on
+    the same node; a check diagnostic with no node is never dropped. The result is sorted stably by
+    `SchemaValidation.PositionOf` (line, column), with the schema's diagnostics before the checks' at one position.
+- **Session methods**: `SchemaValidation.with { Diagnostics = … }` (a record), applied only when some check applies and
+  reports a problem, so a schema without checks is unchanged.
+
+### Command line (`Cfgedit`)
+
+- `Program` holds one list, `Checks = [new CmdrConfigCheck(), new LogvuConfigCheck()]` (Cmdr.Core and Logvu.Core are
+  project references of the exe; the cores do not depend on any TUI). It is given to `--check`'s session and, through
+  `CfgeditHost.Run`, `RunPicker` and `RunNew` (optional parameters), to every window's session. `--check` prints the
+  check problems in the schema's format and counts their errors in the exit code.
+- `--no-schema` gives no checks, since the checks are bound to the app's schema.
+
+### Tests (H2)
+
+- `Cfgedit.Core.Tests/Schema`: `FakeConfigCheck` (a configurable check: problems, a throw, the call count and last
+  arguments); `CheckDiagnosticsTests` (pointer → node for values, containers, keys, array items, missing members, escaped
+  names, repeated keys, null and unparseable pointers; the diagnostic's fields; throwing checks; the merge's dropping and
+  ordering); `SchemaSessionChecksTests` (the chosen URI selects the checks, the title counts, one run per document instance,
+  Preview, non-JSON documents, throwing checks, merged order).
+- `Cfgedit.Tests/ProgramChecksTests`: `--check` of a cmdr file with duplicate group names (the second name, exit 1), a
+  logvu file with an unknown time zone (one `logvu:` error at the value), a valid cmdr file (no `cmdr:` line).

@@ -32,8 +32,9 @@ internal static class CfgeditHost
     /// <param name="recent">The recent list that the picker uses, or null when there is no store location.</param>
     /// <param name="schema">The command line's schema options for the first window, or null for none.</param>
     /// <param name="loadSettings">Loads the settings for each window's schema. Null reads the user's settings file.</param>
+    /// <param name="checks">The application checks of each window's schema session. Null gives none.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static void Run(OpenedFile file, RecentFiles? recent, SchemaOptions? schema = null, Func<CfgeditSettings>? loadSettings = null)
+    public static void Run(OpenedFile file, RecentFiles? recent, SchemaOptions? schema = null, Func<CfgeditSettings>? loadSettings = null, IReadOnlyList<IConfigCheck>? checks = null)
     {
         ArgumentNullException.ThrowIfNull(file);
 
@@ -41,10 +42,10 @@ internal static class CfgeditHost
         try
         {
             app.Init();
-            OpenedFile? next = RunDocument(app, file, recent, schema ?? new SchemaOptions(), loadSettings);
+            OpenedFile? next = RunDocument(app, file, recent, schema ?? new SchemaOptions(), loadSettings, checks: checks);
             if (next is not null)
             {
-                RunDocuments(next, following => RunDocument(app, following, recent, new SchemaOptions(), loadSettings));
+                RunDocuments(next, following => RunDocument(app, following, recent, new SchemaOptions(), loadSettings, checks: checks));
             }
         }
         finally
@@ -59,7 +60,8 @@ internal static class CfgeditHost
     /// </summary>
     /// <param name="recent">The recent list, or null when there is no store location.</param>
     /// <param name="loadSettings">Loads the settings for each window's schema. Null reads the user's settings file.</param>
-    public static void RunPicker(RecentFiles? recent, Func<CfgeditSettings>? loadSettings = null)
+    /// <param name="checks">The application checks of each window's schema session. Null gives none.</param>
+    public static void RunPicker(RecentFiles? recent, Func<CfgeditSettings>? loadSettings = null, IReadOnlyList<IConfigCheck>? checks = null)
     {
         IApplication app = Application.Create();
         try
@@ -68,7 +70,7 @@ internal static class CfgeditHost
 
             if (StartPicker(app, recent) is { } file)
             {
-                RunDocuments(file, next => RunDocument(app, next, recent, new SchemaOptions(), loadSettings));
+                RunDocuments(file, next => RunDocument(app, next, recent, new SchemaOptions(), loadSettings, checks: checks));
             }
         }
         finally
@@ -98,9 +100,10 @@ internal static class CfgeditHost
     /// <param name="format">The format named on the command line, or null.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
     /// <param name="loadSettings">Loads the settings for the window's schema. Null reads the user's settings file.</param>
+    /// <param name="checks">The application checks of the window's schema session. Null gives none.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     /// <exception cref="CfgeditException">The new document cannot be made from the path.</exception>
-    public static void RunNew(string path, IConfigFormat? format, Func<RecentFiles?> loadRecent, Func<CfgeditSettings>? loadSettings = null)
+    public static void RunNew(string path, IConfigFormat? format, Func<RecentFiles?> loadRecent, Func<CfgeditSettings>? loadSettings = null, IReadOnlyList<IConfigCheck>? checks = null)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(loadRecent);
@@ -109,7 +112,7 @@ internal static class CfgeditHost
         try
         {
             app.Init();
-            NewFileFlow(app, path, format, loadRecent, loadSettings);
+            NewFileFlow(app, path, format, loadRecent, loadSettings, checks);
         }
         finally
         {
@@ -126,7 +129,8 @@ internal static class CfgeditHost
     /// <param name="format">The format named on the command line, or null.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
     /// <param name="loadSettings">Loads the settings for the window's schema. Null reads the user's settings file.</param>
-    internal static void NewFileFlow(IApplication app, string path, IConfigFormat? format, Func<RecentFiles?> loadRecent, Func<CfgeditSettings>? loadSettings = null)
+    /// <param name="checks">The application checks of the window's schema session. Null gives none.</param>
+    internal static void NewFileFlow(IApplication app, string path, IConfigFormat? format, Func<RecentFiles?> loadRecent, Func<CfgeditSettings>? loadSettings = null, IReadOnlyList<IConfigCheck>? checks = null)
     {
         NewFileChoice? choice = AskNewFile(app, path, format);
         if (choice is null)
@@ -135,10 +139,10 @@ internal static class CfgeditHost
         }
 
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, choice.Format, choice.RootName));
-        OpenedFile? next = RunDocument(app, file, loadRecent(), new SchemaOptions(), loadSettings, RecordOnFirstSave(path, loadRecent));
+        OpenedFile? next = RunDocument(app, file, loadRecent(), new SchemaOptions(), loadSettings, RecordOnFirstSave(path, loadRecent), checks: checks);
         if (next is not null)
         {
-            RunDocuments(next, following => RunDocument(app, following, loadRecent(), new SchemaOptions(), loadSettings));
+            RunDocuments(next, following => RunDocument(app, following, loadRecent(), new SchemaOptions(), loadSettings, checks: checks));
         }
     }
 
@@ -334,21 +338,22 @@ internal static class CfgeditHost
 
     // Shows the document's window, and the picker over it when Ctrl+O is pressed. Returns the file chosen with Ctrl+O, or null. When the
     // file was deleted and the window closed (see MainWindow.ReturnToPicker), the recent-files picker is shown as at startup instead.
-    // The window's schema session takes the options and the settings loaded here (the user's settings file by default).
+    // The window's schema session takes the options, the settings loaded here (the user's settings file by default) and the checks.
     private static OpenedFile? RunDocument(
         IApplication app,
         OpenedFile file,
         RecentFiles? recent,
         SchemaOptions schema,
         Func<CfgeditSettings>? loadSettings,
-        Action? onFirstSave = null)
+        Action? onFirstSave = null,
+        IReadOnlyList<IConfigCheck>? checks = null)
     {
         bool returnToPicker;
         OpenedFile? next;
 
         // One cache serves the session's schemas and the window's fetches, so a fetched document is used at once.
         SchemaCache? cache = SchemaSession.DefaultCache();
-        var session = new SchemaSession(schema, loadSettings is null ? CfgeditSettings.LoadDefault() : loadSettings(), SchemaSession.DefaultSources(cache));
+        var session = new SchemaSession(schema, loadSettings is null ? CfgeditSettings.LoadDefault() : loadSettings(), SchemaSession.DefaultSources(cache), checks);
         using SchemaFetcher? fetcher = cache is null ? null : new SchemaFetcher();
         using (var window = new MainWindow(file, () => ShowPicker(app, recent), onFirstSave: onFirstSave, schema: session, fetcher: fetcher, cache: cache))
         {

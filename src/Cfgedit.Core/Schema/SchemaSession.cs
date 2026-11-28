@@ -20,6 +20,7 @@ public sealed class SchemaSession
     private SchemaResolver _resolver;
     private readonly Dictionary<Uri, SchemaCatalog> _catalogs = [];
     private readonly List<string> _problems = [];
+    private readonly IReadOnlyList<IConfigCheck> _checks;
 
     private SchemaChoice? _choice;
     private DocumentSchema? _current;
@@ -35,13 +36,18 @@ public sealed class SchemaSession
     /// Where schema documents come from, asked in order. Null gives <see cref="DefaultSources"/> over the default cache. There is no fetching here:
     /// a remote document that no source has is missing (see <see cref="MissingRemote"/>).
     /// </param>
+    /// <param name="checks">
+    /// The application checks. Those whose <see cref="IConfigCheck.SchemaId"/> is the chosen schema's URI run on a JSON document, and their problems are
+    /// part of the validation (see <see cref="Update"/>). Null gives none.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="settings"/> is null.</exception>
-    public SchemaSession(SchemaOptions options, CfgeditSettings settings, IReadOnlyList<ISchemaSource>? sources = null)
+    public SchemaSession(SchemaOptions options, CfgeditSettings settings, IReadOnlyList<ISchemaSource>? sources = null, IReadOnlyList<IConfigCheck>? checks = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(settings);
         _options = options;
         _settings = settings;
+        _checks = checks ?? [];
         _sources = sources ?? DefaultSources(DefaultCache());
         _resolver = new SchemaResolver(_sources);
         if (settings.Problem is { } settingsProblem)
@@ -219,7 +225,7 @@ public sealed class SchemaSession
         }
 
         _choice = choice;
-        SchemaValidation validation = _current.Validate(document);
+        SchemaValidation validation = WithChecks(_current.Validate(document), document, fullPath, choice.Uri);
         _validatedDocument = document;
         _validatedPath = path;
         _validation = validation;
@@ -240,11 +246,12 @@ public sealed class SchemaSession
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(document);
-        SchemaChoice choice = SchemaAssociation.Choose(FullPath(path), document, _options, _settings, PeekCatalog);
+        string fullPath = FullPath(path);
+        SchemaChoice choice = SchemaAssociation.Choose(fullPath, document, _options, _settings, PeekCatalog);
         DocumentSchema schema = _current is not null && SameChoice(_choice, choice) && _loadedFormat == document.Format.Name
             ? _current
             : DocumentSchema.Load(choice, _resolver, document.Format);
-        return schema.Validate(document);
+        return WithChecks(schema.Validate(document), document, fullPath, choice.Uri);
     }
 
     /// <summary>
@@ -373,6 +380,31 @@ public sealed class SchemaSession
 
         _catalogs.Add(uri, catalog);
         return catalog;
+    }
+
+    // The validation with the checks of the chosen schema added. The checks run for a JSON-family document only (the apps' loaders read JSON), whatever
+    // the schema's state, and only when some check names this schema's URI. A check that throws is one warning (CheckDiagnostics.Run).
+    private SchemaValidation WithChecks(SchemaValidation validation, ConfigDocument document, string fullPath, Uri? uri)
+    {
+        if (uri is null || document.Format is not JsonFormat || _checks.Count == 0)
+        {
+            return validation;
+        }
+
+        string id = uri.AbsoluteUri;
+        List<IConfigCheck> applicable = _checks.Where(check => string.Equals(check.SchemaId, id, StringComparison.Ordinal)).ToList();
+        if (applicable.Count == 0)
+        {
+            return validation;
+        }
+
+        IReadOnlyList<SchemaDiagnostic> found = CheckDiagnostics.Run(applicable, fullPath, document);
+        if (found.Count == 0)
+        {
+            return validation;
+        }
+
+        return validation with { Diagnostics = CheckDiagnostics.Merge(validation.Diagnostics, found, document) };
     }
 
     private void AddProblem(string problem)

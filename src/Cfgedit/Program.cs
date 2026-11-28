@@ -4,12 +4,17 @@ using Cfgedit.Core.Files;
 using Cfgedit.Core.Model;
 using Cfgedit.Core.Schema;
 using Cfgedit.Tui;
+using Cmdr.Core.Config;
+using Logvu.Core.Config;
 using Shared.Core;
 
 namespace Cfgedit;
 
 internal static class Program
 {
+    /// <summary>The application checks of every window and of <c>--check</c>: cmdr's and logvu's own rules for their configuration files.</summary>
+    private static readonly IReadOnlyList<IConfigCheck> Checks = [new CmdrConfigCheck(), new LogvuConfigCheck()];
+
     private static int Main(string[] args) => Run(args, Console.Out, Console.Error);
 
     /// <summary>Runs the command line with the recent-files picker, the main window and the new-file flow. Returns the process exit code.</summary>
@@ -18,10 +23,10 @@ internal static class Program
             args,
             stdout,
             stderr,
-            recent => CfgeditHost.RunPicker(recent),
-            (file, recent, schema) => CfgeditHost.Run(file, recent, schema),
+            recent => CfgeditHost.RunPicker(recent, checks: Checks),
+            (file, recent, schema) => CfgeditHost.Run(file, recent, schema, checks: Checks),
             LoadRecent,
-            (path, format, loadRecent) => CfgeditHost.RunNew(path, format, loadRecent));
+            (path, format, loadRecent) => CfgeditHost.RunNew(path, format, loadRecent, checks: Checks));
 
     /// <summary>
     /// Runs the command line. With no arguments, <paramref name="showPicker"/> is given the recent list (null when there is no store)
@@ -90,7 +95,7 @@ internal static class Program
         {
             try
             {
-                (runNew ?? ((newPath, newFormat, recentLoader) => CfgeditHost.RunNew(newPath, newFormat, recentLoader)))(path!, format, loadRecent);
+                (runNew ?? ((newPath, newFormat, recentLoader) => CfgeditHost.RunNew(newPath, newFormat, recentLoader, checks: Checks)))(path!, format, loadRecent);
             }
             catch (CfgeditException ex)
             {
@@ -119,7 +124,7 @@ internal static class Program
     /// <summary>
     /// The check of <c>--check</c>: loads the file as opening does, without the window. A file that does not load, or whose text does not parse,
     /// prints its error as <c>path:line:col: message</c> (or without the position) and returns 1. A parsed file is validated against its schema
-    /// unless <c>--no-schema</c> is given: each diagnostic prints <c>path:line:col: error: message</c> or <c>…: warning: message</c>, in document
+    /// unless <c>--no-schema</c> is given (the application checks of <see cref="Checks"/> are part of the diagnostics): each diagnostic prints <c>path:line:col: error: message</c> or <c>…: warning: message</c>, in document
     /// order; a failed schema prints <c>path: error: schema uri: message</c>; an unavailable one and the settings or reference problems print
     /// <c>path: warning: …</c>. Returns 1 for an error diagnostic or a failed schema, else 0. Success prints nothing.
     /// </summary>
@@ -149,7 +154,7 @@ internal static class Program
         }
 
         // Cache only: --check never fetches. A remote schema that is not in the cache is reported as not checked.
-        var session = new SchemaSession(schema, loadSettings(), SchemaSession.DefaultSources(loadCache()));
+        var session = new SchemaSession(schema, loadSettings(), SchemaSession.DefaultSources(loadCache()), Checks);
         SchemaValidation validation = session.Update(path, document);
         int code = 0;
         foreach (string problem in session.Problems)

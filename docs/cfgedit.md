@@ -170,6 +170,14 @@ allows first.
 cfgedit asks `Fetch the schema from <host>?` (Fetch, Not now, Never for this host). The answer for the host is kept, and
 downloaded schemas are cached and checked again after a week. Only `https` is used, with redirects only to `https`.
 
+**Application checks.** A cmdr or logvu config file that names its app's schema (the cmdr and logvu schema URLs above) also
+gets the app's own checks: the rules the app enforces when it loads the file and the schema does not state, such as two
+groups with the same name, a log path used by two commands, or an unknown time zone. Their problems appear with the
+schema's, in the same places and the same lists, and their messages start with `cmdr:` or `logvu:`. logvu reports one of
+its problems at a time (the first one it finds). `--check` prints them too (`path:line:col: error: cmdr: …`). They run
+only for a JSON-family file (JSON, JSONC, JSON5) and only when the file's schema is the app's, so `--no-schema` or another
+schema turns them off.
+
 **Settings.** `settings.json`, next to `recent.json`, holds your schema picks, catalogs, recent schemas and the
 per-host answers. cfgedit edits it the way it edits any file, so comments you add there are kept, and it has a schema of
 its own, so opening it in cfgedit gives completion and help.
