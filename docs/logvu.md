@@ -61,6 +61,8 @@ Esc or Ctrl+Q quits. The picker's last row lists these keys, and a click on a ke
 
 Unknown settings are errors, so typos are reported.
 
+**Editing with cfgedit.** A configuration can name its schema with a top-level `"$schema"` member, for example `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"`. cfgedit embeds that schema, so validation, completion and help work offline; VS Code reads the same URL. logvu reads the member and ignores it.
+
 ### Environment script
 
 Some directories differ from one machine to the next, such as a build's artifacts folder. An `envScript` finds them: its

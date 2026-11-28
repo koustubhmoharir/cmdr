@@ -24,6 +24,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Logvu.Core\Logvu.Core.csproj" />
+    <!-- Test only: the schema drift and agreement tests use cfgedit's JSON Schema engine (see LogvuConfigSchemaTests). -->
+    <ProjectReference Include="..\..\src\Cfgedit.Core\Cfgedit.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\schemas\logvu-config.schema.json" Link="logvu-config.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

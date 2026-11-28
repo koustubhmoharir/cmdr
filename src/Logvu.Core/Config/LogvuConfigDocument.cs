@@ -1,10 +1,18 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Logvu.Core.Config;
 
 /// <summary>The JSON shape of a logvu configuration file. Every member is nullable: validation happens after deserialization.</summary>
 internal sealed class LogvuConfigDocument
 {
+    /// <summary>
+    /// The <c>$schema</c> member: the URL of the schema the file refers to, for editors. The loader reads it and otherwise ignores it,
+    /// because logvu never writes its configuration; it is a string like any other, so a non-string value is a type error.
+    /// </summary>
+    [JsonPropertyName("$schema")]
+    public string? Schema { get; set; }
+
     /// <summary>The script whose output adds variables for the logs directory, or null when the file has none.</summary>
     public EnvScriptDocument? EnvScript { get; set; }
 
