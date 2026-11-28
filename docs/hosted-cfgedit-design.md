@@ -1,4 +1,4 @@
-# Hosted cfgedit: editing cmdr and logvu configs in place (design proposal)
+# Hosted cfgedit: editing cmdr and logvu configs in place
 
 Status: implemented (H1–H5, 2026-11-29). Later: cmdr's edit mode is to be replaced by the hosted editor (see Decisions).
 
