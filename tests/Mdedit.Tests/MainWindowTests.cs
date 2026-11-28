@@ -233,8 +233,10 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
+        // Alt+L Lines is the last hint (the lowest priority) and does not fit at 80 columns, so the row cuts it to the mark after the hints that
+        // fit, directly before the quit key.
         string left = "^T Source  ^S Save  ^F Find  ^C Copy  Alt+F Fold  Alt+O Outline  ^O Open";
-        Assert.Equal(left + new string(' ', 80 - left.Length - "^Q Quit".Length) + "^Q Quit", screen.Text(11));
+        Assert.Equal(left + "…" + "^Q Quit", screen.Text(11));
     }
 
     [Fact]
@@ -285,6 +287,10 @@ public sealed partial class MainWindowTests : IDisposable
     }
 
     // ----- Helpers -----
+
+    // The display choices of the windows that the existing tests make: the line numbers are off, so that their screens keep the layout they
+    // assert. The line-number tests (MainWindowTests.LineNumbers.cs) use the default, or the choices they set.
+    private static DisplayOptions NoLineNumbers() => new() { LineNumbers = false };
 
     // A content row of the 40-column window: the text at the left edge (no border), padded to the full width.
     private static string Row(string inner) => inner.PadRight(40);
@@ -337,7 +343,7 @@ public sealed partial class MainWindowTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, pick, schedule);
+        using var window = new MainWindow(file, pick, schedule, display: NoLineNumbers());
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,

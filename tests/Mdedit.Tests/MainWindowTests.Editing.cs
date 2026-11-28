@@ -480,7 +480,7 @@ public sealed partial class MainWindowTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(40, 12);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), (_, _) => () => { }, limit);
+        using var window = new MainWindow(file, () => (PickOutcome.Back, null), (_, _) => () => { }, limit, display: NoLineNumbers());
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,

@@ -56,6 +56,9 @@ internal sealed partial class RenderedView
 
         UpdateCursor();
         SetNeedsDraw();
+
+        // A block pending adds or removes the virtual row, which moves the rows below it; no other event says so when the top is unchanged.
+        RowsChanged?.Invoke();
     }
 
     /// <summary>Whether the document has no block, so that it has no caret stop: its caret is on the empty line the view draws.</summary>

@@ -34,6 +34,11 @@ namespace Mdedit.Tui;
 /// and redo the buffer in view mode; in edit mode the editor's own keys do it.
 /// </para>
 /// <para>
+/// <b>Line numbers.</b> Both modes show the source line numbers at the left of the document: the view has a gutter
+/// (<see cref="LineNumberGutter"/>), and the editor its own line-number gutter (<see cref="SourceEditor.ShowLineNumbers"/>). Alt+L shows or
+/// hides them in either mode, and the choice is kept for the run in the <see cref="DisplayOptions"/> the host gives every window.
+/// </para>
+/// <para>
 /// <b>Messages.</b> A message stays for <see cref="MessageDuration"/> or until the next key, whichever is first. The delay runs through
 /// the scheduler, so tests drive the expiry.
 /// </para>
@@ -95,6 +100,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message after a file changed on disk was reloaded, when there was undo history to go back to.</summary>
     internal const string ReloadedFromDisk = "Reloaded: the file changed on disk";
 
+    /// <summary>
+    /// The key that shows or hides the source line numbers, in both modes (see <see cref="DisplayOptions.LineNumbers"/>). Terminal.Gui.Editor
+    /// does not bind it, so the window takes it after the editor declines it.
+    /// </summary>
+    internal static readonly Key LineNumbersKey = Key.L.WithAlt;
+
     // The title of the question that a large file's view render asks first.
     private const string LargeFileTitle = "Large file";
 
@@ -105,7 +116,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private readonly Action? _onFirstSave;
     private readonly long _largeFileBytes;
     private readonly TitleBar _titleBar;
+    private readonly DisplayOptions _display;
     private readonly View _content;
+    private readonly LineNumberGutter _gutter;
     private readonly RenderedView _view;
     private readonly SourceEditor _editor;
     private readonly MessageLine _message;
@@ -156,6 +169,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <param name="back">The back stack shared with the host for the run of documents. Null gives the window a stack of its own.</param>
     /// <param name="fragment">The fragment of the link that opened the window: the window starts at that heading. Null for none.</param>
     /// <param name="restore">The place a Back returned to: the window starts with its caret and top line. Null for none.</param>
+    /// <param name="display">
+    /// The display choices of the run (see <see cref="DisplayOptions"/>), shared with the other windows of the run. Null gives the window
+    /// choices of its own, with the line numbers on.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
@@ -166,7 +183,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         Func<string, (OpenedFile? Value, string? Error)>? loadFile = null,
         BackStack? back = null,
         string? fragment = null,
-        BackEntry? restore = null)
+        BackEntry? restore = null,
+        DisplayOptions? display = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
@@ -179,6 +197,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _largeFileBytes = largeFileBytes;
         _loadFile = loadFile ?? MdeditHost.TryLoad;
         _back = back ?? new BackStack();
+        _display = display ?? new DisplayOptions();
 
         // No border: the title bar, the document area, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
@@ -191,12 +210,14 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         RenderDocument document = large ? RenderDocument.Parse(string.Empty) : RenderDocument.Parse(file.File.Text.Text, TextMateColorizer.Shared);
         _outline = Outline.Of(document);
-        _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
+        // The line-number gutter is at the left of the view, and the view starts after it (zero columns while the gutter is hidden).
+        _gutter = new LineNumberGutter(SourceLineOfRow) { X = 0, Y = 0, Height = Dim.Fill() };
+        _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { X = Pos.Right(_gutter), Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         // The document area is the rows between the title bar and the search bar (or the message line), and has no border. It can hold the
         // focus, as the frame did: a view cannot be focused while its parent cannot, and the view and the editor are focused through it.
         // It is a tab group, so Tab moves within the view or the editor and does not stop on the area itself.
         _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
-        _content.Add(_view, _editor);
+        _content.Add(_gutter, _view, _editor);
         _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
 
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
@@ -219,6 +240,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _editor.CopyTooLarge += () => ShowMessage(TooLargeToCopy, error: true);
 
         _view.PositionChanged += ShowStatus;
+        _view.PositionChanged += _gutter.Refresh;
+        _view.RowsChanged += _gutter.Refresh;
         _view.KeyPressed += ClearMessage;
         _view.CommandPressed += EndRun;
         _view.ContextMenuRequested += ShowContextMenu;
@@ -254,6 +277,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             _view.SetFocus();
         }
 
+        ApplyLineNumbers();
         ApplyStart(restore, fragment, file.File.Text.Text.Length);
         _dirty = _controller.IsDirty(_editor.Buffer.Text);
         UpdateTitle();
@@ -308,7 +332,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+T switches the mode, in
-    /// both modes, and Alt+O opens the outline (see <see cref="HandleOutlineKey"/>). In edit mode Esc closes an open search or else
+    /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), and Alt+L shows or hides the line numbers (see
+    /// <see cref="ToggleLineNumbers"/>). In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
     /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply.
@@ -348,6 +373,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         if (HandleOutlineKey(key))
         {
+            return true;
+        }
+
+        if (key == LineNumbersKey)
+        {
+            ToggleLineNumbers();
             return true;
         }
 
@@ -635,7 +666,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             _search.Refresh();
         }
 
-        // The line count on the title bar changes with the text, in both modes.
+        // The line count on the title bar changes with the text, in both modes, and so do the digits of the line numbers.
+        ApplyLineNumbers();
         ShowStatus();
     }
 
@@ -651,6 +683,43 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>The key hints of the current mode, with Quit at the right.</summary>
     private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Quit);
+
+    // ----- Line numbers -----
+
+    /// <summary>
+    /// Alt+L: shows or hides the line numbers in both modes. The choice is the run's (see <see cref="DisplayOptions"/>), so the windows
+    /// that follow show it too.
+    /// </summary>
+    private void ToggleLineNumbers()
+    {
+        _display.LineNumbers = !_display.LineNumbers;
+        ApplyLineNumbers();
+    }
+
+    /// <summary>
+    /// Applies the run's line-number choice: the editor's gutter, and the view's gutter with the width of the document's line count. The
+    /// view is laid out again when the gutter's width changes, as it does through its position.
+    /// </summary>
+    private void ApplyLineNumbers()
+    {
+        _editor.ShowLineNumbers = _display.LineNumbers;
+        if (_display.LineNumbers)
+        {
+            _gutter.Show(_editor.Buffer.LineCount);
+        }
+        else
+        {
+            _gutter.Hide();
+        }
+    }
+
+    /// <summary>
+    /// The 1-based source line of a view row, for the view's gutter: the line of the row's first mapped cell, or null for a row with no source
+    /// text (see <see cref="RenderedView.SourceOffsetOfRow"/>). Negative rows are above the viewport.
+    /// </summary>
+    /// <param name="row">The row within the view.</param>
+    private int? SourceLineOfRow(int row) =>
+        _view.SourceOffsetOfRow(row) is { } offset ? _editor.Buffer.GetLocation(offset).Line : null;
 
     // ----- Search and copy -----
 

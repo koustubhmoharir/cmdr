@@ -34,7 +34,8 @@ internal static class MdeditHost
         try
         {
             app.Init();
-            RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back));
+            var display = new DisplayOptions();
+            RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back, display));
         }
         finally
         {
@@ -56,7 +57,8 @@ internal static class MdeditHost
 
             if (StartPicker(app, recent) is { } file)
             {
-                RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back));
+                var display = new DisplayOptions();
+                RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back, display));
             }
         }
         finally
@@ -81,7 +83,7 @@ internal static class MdeditHost
         try
         {
             app.Init();
-            NewFileFlow(app, path, loadRecent);
+            NewFileFlow(app, path, loadRecent, new DisplayOptions());
         }
         finally
         {
@@ -96,7 +98,8 @@ internal static class MdeditHost
     /// <param name="app">The initialised application.</param>
     /// <param name="path">The path of the file to create.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
-    internal static void NewFileFlow(IApplication app, string path, Func<RecentFiles?> loadRecent)
+    /// <param name="display">The display choices of the run, shared by the windows of the run.</param>
+    internal static void NewFileFlow(IApplication app, string path, Func<RecentFiles?> loadRecent, DisplayOptions display)
     {
         if (!AskNewFile(app, path))
         {
@@ -106,7 +109,7 @@ internal static class MdeditHost
         var file = new OpenedFile(path, TextFile.CreateNew(path, SourceText.Create(string.Empty, Utf8WithoutBom, hasBom: false)));
         RunDocuments(
             new Visit(file, OnFirstSave: RecordOnFirstSave(path, loadRecent)),
-            (visit, back) => RunDocument(app, visit, loadRecent(), back));
+            (visit, back) => RunDocument(app, visit, loadRecent(), back, display));
     }
 
     /// <summary>The question for a path that does not exist: "Create &lt;name&gt;?" with Create as the default. True for Create.</summary>
@@ -241,8 +244,9 @@ internal static class MdeditHost
 
     // Shows the document's viewer, and the picker over it when Ctrl+O is pressed. Returns the document to show next, or null: the file chosen
     // with Ctrl+O, or a file followed from a link (with its heading and the place a Back returns to). When the file was deleted and the window
-    // closed (see MainWindow.ReturnToPicker), the recent-files picker is shown as at startup instead, and the back stack is cleared.
-    private static Visit? RunDocument(IApplication app, Visit visit, RecentFiles? recent, BackStack back)
+    // closed (see MainWindow.ReturnToPicker), the recent-files picker is shown as at startup instead, and the back stack is cleared. The
+    // display choices are the run's, so a line-number choice carries over to the next window.
+    private static Visit? RunDocument(IApplication app, Visit visit, RecentFiles? recent, BackStack back, DisplayOptions display)
     {
         bool returnToPicker;
         Visit? next;
@@ -252,7 +256,8 @@ internal static class MdeditHost
             onFirstSave: visit.OnFirstSave,
             back: back,
             fragment: visit.Fragment,
-            restore: visit.Restore))
+            restore: visit.Restore,
+            display: display))
         {
             app.Run(window);
             returnToPicker = window.ReturnToPicker;

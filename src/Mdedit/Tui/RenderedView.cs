@@ -89,6 +89,12 @@ internal sealed partial class RenderedView : View
     /// <summary>Raised after the cursor's source offset or the top line changes, so that the message line can follow.</summary>
     public event Action? PositionChanged;
 
+    /// <summary>
+    /// Raised when the pending insertion changes (see <see cref="SetPending"/>), which can move the rows of the document by the virtual line
+    /// without moving the top line. <see cref="PositionChanged"/> covers the other changes of the rows.
+    /// </summary>
+    public event Action? RowsChanged;
+
     /// <summary>Raised when a key reaches the view, before it is handled, so that the window can clear a transient message.</summary>
     public event Action? KeyPressed;
 
@@ -197,6 +203,38 @@ internal sealed partial class RenderedView : View
     /// 0 before the first layout.
     /// </summary>
     public int TopOffset => _layout is { LineCount: > 0 } layout ? layout.OffsetAt(_top, 0) : 0;
+
+    /// <summary>
+    /// The absolute source offset of the first mapped cell of the display line that a viewport row shows, or null when that row shows no
+    /// source text: a virtual line, a row past the layout's ends, or a display line without a mapped cell (a separator, a synthetic rule).
+    /// The row→line mapping is the one the view draws with, so folds and the virtual line are respected. A negative row is a row above the
+    /// viewport, which the line-number gutter reads to find the source line of the row that starts a display run.
+    /// </summary>
+    /// <param name="row">The row within the viewport, counted from 0 (the top row); negative rows are above it.</param>
+    internal int? SourceOffsetOfRow(int row)
+    {
+        if (_layout is null || (HasVirtualLine && row == VirtualRow))
+        {
+            return null;
+        }
+
+        int line = LineAtRow(row);
+        if (line < 0 || line >= _layout.LineCount)
+        {
+            return null;
+        }
+
+        ImmutableArray<Cell> cells = _layout.Line(line).Cells;
+        for (int cell = 0; cell < cells.Length; cell++)
+        {
+            if (cells[cell].IsMapped)
+            {
+                return _layout.BaseOffset(line) + cells[cell].Offset;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Handles a key on the cursor: the movements of <see cref="HandleKey"/> are the arrows, Home and End (with Ctrl for the document's

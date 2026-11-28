@@ -435,7 +435,8 @@ public sealed partial class MainWindowTests
             loadFile: null,
             back: back,
             fragment: fragment,
-            restore: restore);
+            restore: restore,
+            display: NoLineNumbers());
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,

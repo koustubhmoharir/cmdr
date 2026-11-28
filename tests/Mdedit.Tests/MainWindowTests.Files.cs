@@ -52,7 +52,8 @@ public sealed partial class MainWindowTests
             pick ?? (() => (PickOutcome.Back, null)),
             (_, _) => () => { },
             MainWindow.LargeFileBytes,
-            onFirstSave);
+            onFirstSave,
+            display: NoLineNumbers());
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,

@@ -14,7 +14,7 @@ internal static class MdeditHints
 
     /// <summary>
     /// The key hints of the viewer, the most important first, so that the row keeps them when it is cut: Source, Save, Find, Copy, Fold,
-    /// Outline, Open. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
+    /// Outline, Open, Lines. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
     /// </summary>
     public static Hint View { get; } = KeyHints.Join(
         KeyHints.Bound(Key.T.WithCtrl, "^T Source"),
@@ -23,10 +23,11 @@ internal static class MdeditHints
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
         KeyHints.Bound(RenderedView.ToggleFoldKey, "Alt+F Fold"),
         KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
-        KeyHints.Bound(Key.O.WithCtrl, "^O Open"));
+        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
+        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"));
 
     /// <summary>
-    /// The key hints of edit mode: the view, the save, the find, the word wrap, the fold and the outline, then the quit key at the right.
+    /// The key hints of edit mode: the view, the save, the find, the word wrap, the fold, the outline and the line numbers, then the quit key at the right.
     /// </summary>
     public static Hint Edit { get; } = KeyHints.Join(
         KeyHints.Bound(Key.T.WithCtrl, "^T View"),
@@ -34,7 +35,8 @@ internal static class MdeditHints
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(SourceEditor.WrapKey, "Alt+Z Wrap"),
         KeyHints.Bound(SourceEditor.FoldKey, "Alt+F Fold"),
-        KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"));
+        KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
+        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"));
 
     /// <summary>The quit key, shown at the right edge of the viewer's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");

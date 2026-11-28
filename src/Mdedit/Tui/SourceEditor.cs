@@ -9,7 +9,8 @@ namespace Mdedit.Tui;
 
 /// <summary>
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
-/// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, and the fold gutter. Alt+Z toggles the wrap
+/// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, the fold gutter, and the line numbers when
+/// <see cref="ShowLineNumbers"/> is set. Alt+Z toggles the wrap
 /// (<see cref="Wrap"/>), Alt+F folds or unfolds the unit under the caret, and Ctrl+Up and Ctrl+Down scroll one row keeping the caret
 /// (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
 /// undoes and redoes in either mode.
@@ -87,6 +88,17 @@ internal sealed class SourceEditor : TextArea
             _version++;
             BufferChanged?.Invoke();
         };
+    }
+
+    /// <summary>
+    /// Whether the editor's gutter shows the line numbers, beside the fold gutter (<see cref="GutterOptions.LineNumbers"/> with
+    /// <see cref="GutterOptions.Folding"/>). The editor's own gutter, so the line numbers follow the edits. Off by default; the window sets it
+    /// from the run's <see cref="DisplayOptions"/>.
+    /// </summary>
+    public bool ShowLineNumbers
+    {
+        get => GutterOptions.HasFlag(GutterOptions.LineNumbers);
+        set => GutterOptions = value ? GutterOptions.LineNumbers | GutterOptions.Folding : GutterOptions.Folding;
     }
 
     /// <summary>The source buffer: the editor's document, which holds the text of both modes. It is never null once the editor is constructed.</summary>
