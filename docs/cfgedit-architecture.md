@@ -1718,3 +1718,54 @@ An undeclared element under `processContents="lax"` is a warning on its name, as
   replacing that namespace's pair), plus `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"` when no prefix for it is
   declared; attributes appended after the existing ones, one undo step.
 
+## Schemas: remote schemas (S6)
+
+Decision (user, 2026-11-27): remote schemas are off until allowed per host; the user is asked once per host (Fetch /
+Not now / Never for this host, Fetch the default because the user opened the file); fetched documents are cached; `--check`
+never fetches.
+
+### Core
+
+- **Cache** (`SchemaCache`): `<LocalApplicationData>/cfgedit/schema-cache/`, one entry per document URI: `<sha256 of the
+  URI, hex>.body` (the bytes as served) and `<…>.meta` (JSON: `uri`, `fetched` (UTC), `etag`, `lastModified`). Writes go
+  through `AtomicFile` (body first, then meta; an entry is valid only with both and a matching `uri`). Reading never throws
+  (a broken entry is a miss). An entry older than 7 days is *stale*: still served, and revalidated in the background when
+  the host is allowed.
+- **`CachedSchemaSource : ISchemaSource`**: serves `http` / `https` URIs from the cache only, synchronously, through the
+  same size cap; the resolver lists it after the embedded and file sources. A remote URI that no source has is recorded
+  by the resolver (`SchemaResolver.MissingRemote`, the set of URIs asked for and not found), whether asked for at load or
+  during lazy compilation (a `$ref` or `xs:import`).
+- **`SchemaFetcher`** (no UI): `Task<FetchResult> FetchAsync(Uri uri, CancellationToken)` with an injected
+  `HttpMessageHandler` (tests use a fake): `https` only (plain `http` is refused, except that tests may allow it);
+  redirects followed by hand, at most 5, each to `https`; 20 s timeout; the body streamed with the 10 MB cap; a generic
+  `User-Agent: cfgedit/<version>` and nothing else identifying; `If-None-Match` / `If-Modified-Since` for a stale entry
+  (304 refreshes `fetched`). Results: Fetched, NotModified, Failed (`Message`: status code, timeout, too large, refused
+  redirect, not https). Never throws for network problems.
+- **Settings**: `remoteHosts`, an object from host name to `"allow"` or `"deny"` (`SetRemoteHost(host, decision)`, a
+  lossless write like the picks; the settings schema gains it). Catalog entries in `catalogs` may be `https` URLs (for
+  example SchemaStore's `https://www.schemastore.org/api/json/catalog.json`): they are loaded through the same cache and
+  fetch rules as schemas.
+- **`DocumentSchema` / `SchemaSession`**: a schema whose root or any referenced document is a missing remote URI is
+  `Unavailable` with `MissingRemote` (the URIs) and `Message` "not in the cache" (or "fetching…" while a fetch for it
+  runs). `SchemaSession.Reload()` drops the loaded schema and the per-document cache so the next `Update` loads again
+  (after a fetch).
+- **`--check`**: cache only; an unavailable schema prints `path: warning: schema <uri> not checked: not in the cache
+  (open the file in cfgedit to fetch it)` and does not fail.
+
+### TUI
+
+- When the state is Unavailable with missing remote URIs, each host of them is looked up in `remoteHosts`:
+  - `allow`: the fetch starts at once.
+  - `deny`, or "Not now" earlier in this session: nothing; the title says `schema: unavailable` and the detail-line
+    message (once) says `<host> is not allowed (Ctrl+K to choose another schema)`.
+  - unknown: a Confirm `Fetch the schema from <host>?` with `Fetch` (default), `Not now`, `Never for this host`; Fetch
+    stores `allow`, Never stores `deny`.
+- Fetches run off the UI thread (`Task.Run` + the fetcher), several in parallel at most 4, each posting its result back to
+  the UI thread (`App.Invoke`) tagged with the document version it was started for; a result for an older version is
+  stored in the cache but does not reload. On completion: write the cache, `SchemaSession.Reload()`, refresh marks and
+  title; a schema that needs more documents (a `$ref` found during compilation) repeats the loop. Failures show once:
+  `schema <uri>: <message>`. While fetching, the title says `schema: fetching`.
+- A stale cached entry is revalidated in the background for allowed hosts, without a prompt; a changed body reloads the
+  schema quietly.
+- Quitting while fetches run does not wait for them (they are cancelled).
+

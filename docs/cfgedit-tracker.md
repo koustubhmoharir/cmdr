@@ -239,7 +239,10 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S6. Remote schemas
 
-- [ ] Fetch off the UI thread, cache, per-host prompt, SchemaStore catalog; never in `--check`.
+- [ ] Core: cache, cached source and missing-remote tracking, fetcher (https only, redirects, caps, revalidation), remoteHosts
+      setting, https catalogs, Reload, `--check` cache-only.
+- [ ] TUI: per-host prompt, background fetches posted to the UI thread with the document version, reload, stale
+      revalidation.
 
 ### S7. cmdr and logvu
 
