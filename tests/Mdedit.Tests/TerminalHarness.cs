@@ -134,6 +134,9 @@ internal sealed record TerminalScreen(IReadOnlyList<(string Grapheme, Attribute 
     /// <summary>The text of a row, with trailing spaces trimmed. Columns of the text are the cell indices, for single-column text.</summary>
     public string Text(int row) => string.Concat(Cells[row].Select(cell => cell.Grapheme)).TrimEnd();
 
+    /// <summary>The text of a row with its trailing spaces kept, so that it is the full width of the row.</summary>
+    public string Line(int row) => string.Concat(Cells[row].Select(cell => cell.Grapheme));
+
     /// <summary>The index of the first row whose text contains <paramref name="text"/>. Fails the test when there is none.</summary>
     public int RowOf(string text)
     {

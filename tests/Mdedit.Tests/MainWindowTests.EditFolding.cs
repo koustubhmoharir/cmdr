@@ -191,9 +191,10 @@ public sealed partial class MainWindowTests
         const string text = "# A heading long enough to wrap onto a second visual line of the window\n\nIntro text.\n";
         OpenedFile file = Opened("notes.md", text);
 
+        // At 38 columns the heading wraps where it did with the old border (38 columns of text inside it), and the summary fits on its last row.
         Session session = Run(
             file,
-            40,
+            38,
             14,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
@@ -418,9 +419,9 @@ public sealed partial class MainWindowTests
     // The summary the view draws on the heading line: the text from the ellipsis to the frame's edge.
     private static string SummaryIn(TerminalScreen screen)
     {
+        // The summary runs from the ellipsis to the end of its row: the document area has no border after it.
         string row = Enumerable.Range(0, screen.Cells.Count).Select(screen.Text).First(text => text.Contains(" \u2026 ", StringComparison.Ordinal));
-        string summary = row[row.IndexOf('\u2026', StringComparison.Ordinal)..];
-        return summary[..summary.IndexOf('\u2502', StringComparison.Ordinal)].TrimEnd();
+        return row[row.IndexOf('\u2026', StringComparison.Ordinal)..].TrimEnd();
     }
 
     // A left click on the fold gutter of the editor, on the given row of its viewport. The gutter's folding view is internal to the editor, so

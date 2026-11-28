@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
 
         // Copy text, Copy Markdown, then Fold: the third entry.
-        Assert.Equal(Framed("▸ Title … 6 lines"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(1));
     }
 
     [Fact]
@@ -69,7 +69,7 @@ public sealed partial class MainWindowTests
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
 
-        Assert.Equal(Framed("▾ Title"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
     }
 
     [Fact]

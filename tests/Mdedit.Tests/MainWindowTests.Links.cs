@@ -311,7 +311,8 @@ public sealed partial class MainWindowTests
         var back = new BackStack();
         int link = Index(TallNotes, "other");
 
-        // Follow the link, with the view scrolled down a wheel step so that the top line is not the caret's line.
+        // Follow the link, with the view scrolled down a wheel step so that the top line is not the caret's line. The window is 11 rows, so
+        // that the view (8 rows) is short enough for the top line the link left to be restored as it was.
         Session first = RunLinkedWith(
             MdeditHost.Load(notesPath),
             back: back,
@@ -320,21 +321,23 @@ public sealed partial class MainWindowTests
                 (_, window) => window.View.PlaceCaret(link, null),
                 (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.WheeledDown }),
                 (_, window) => window.NewKeyDownEvent(Key.Enter.WithCtrl),
-            ]);
+            ],
+            height: 11);
         BackEntry entry = back.Peek()!;
         Assert.NotEqual(entry.CaretOffset, entry.TopOffset);
 
         Session second = RunLinkedWith(
             first.Window.SwitchTo!,
             back: back,
-            steps: [(_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt)]);
+            steps: [(_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt)],
+            height: 11);
 
         Assert.True(second.Window.Stopped);
         Assert.Equal(Path.GetFullPath(notesPath), second.Window.SwitchTo!.Path);
         Assert.Same(entry, second.Window.RestoreTo);
         Assert.Equal(0, back.Count);
 
-        Session third = RunLinkedWith(second.Window.SwitchTo!, restore: second.Window.RestoreTo);
+        Session third = RunLinkedWith(second.Window.SwitchTo!, restore: second.Window.RestoreTo, height: 11);
 
         Assert.Equal(entry.CaretOffset, third.Window.View.CursorOffset);
         Assert.Equal(entry.TopOffset, third.Window.View.TopOffset);
@@ -406,7 +409,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(0, back.Count);
     }
 
-    // The window of a link test at 40 by 12, with the steps of the test.
+    // The window of a link test at 40 by 12 (the height can be given), with the steps of the test.
     private static Session RunLinked(OpenedFile file, params Action<IApplication, MainWindow>[] steps) => RunLinkedWith(file, steps: steps);
 
     // The same window, with the picker, the back stack, the fragment and the restore point that the test gives it.
@@ -417,11 +420,12 @@ public sealed partial class MainWindowTests
         string? fragment = null,
         BackEntry? restore = null,
         int width = 40,
-        Action<IApplication, MainWindow>[]? steps = null)
+        Action<IApplication, MainWindow>[]? steps = null,
+        int height = 12)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
-        app.Driver!.SetScreenSize(width, 12);
+        app.Driver!.SetScreenSize(width, height);
         using var window = new MainWindow(
             file,
             pick ?? (() => (PickOutcome.Back, null)),
@@ -436,7 +440,7 @@ public sealed partial class MainWindowTests
             app,
             window,
             width,
-            12,
+            height,
             (steps ?? []).Select(step => (Action)(() => step(app, window))).ToArray());
         return new Session(screens, window);
     }

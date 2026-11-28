@@ -126,7 +126,7 @@ public sealed partial class MainWindowTests
 
         // Nothing is written, and the line is drawn with the space before it.
         Assert.Equal(Prose, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("   Some text."), session.Screens[^1].Text(1));
+        Assert.Equal(Row("   Some text."), session.Screens[^1].Line(1));
     }
 
     [Fact]

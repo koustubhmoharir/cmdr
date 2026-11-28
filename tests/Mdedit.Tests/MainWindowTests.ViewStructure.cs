@@ -33,9 +33,9 @@ public sealed partial class MainWindowTests
 
         // Once the caret moves, the virtual line is gone and the rows are as they were before Enter.
         Assert.Equal(Paragraphs, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("  One."), session.Screens[^1].Text(1));
-        Assert.Equal(Framed(string.Empty), session.Screens[^1].Text(2));
-        Assert.Equal(Framed("  Two."), session.Screens[^1].Text(3));
+        Assert.Equal(Row("  One."), session.Screens[^1].Line(1));
+        Assert.Equal(Row(string.Empty), session.Screens[^1].Line(2));
+        Assert.Equal(Row("  Two."), session.Screens[^1].Line(3));
     }
 
     [Fact]
@@ -69,9 +69,9 @@ public sealed partial class MainWindowTests
 
         // The space before the caret stays in the source, where Markdown ignores it (the rendered text has none).
         Assert.Equal("Some text\n\nXhere.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("  Some text "), session.Screens[2].Text(1));
-        Assert.Equal(Framed("  here."), session.Screens[2].Text(3));
-        Assert.Equal(Framed("  Xhere."), session.Screens[^1].Text(3));
+        Assert.Equal(Row("  Some text "), session.Screens[2].Line(1));
+        Assert.Equal(Row("  here."), session.Screens[2].Line(3));
+        Assert.Equal(Row("  Xhere."), session.Screens[^1].Line(3));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(new Key('x')));
 
         Assert.Equal("- one\n- two\n- x\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("  • x"), session.Screens[^1].Text(3));
+        Assert.Equal(Row("  • x"), session.Screens[^1].Line(3));
     }
 
     [Fact]

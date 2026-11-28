@@ -20,20 +20,76 @@ public sealed partial class MainWindowTests : IDisposable
     private readonly List<string> _folders = [];
 
     [Fact]
-    public void At_40_by_12_the_frame_is_titled_with_the_file_name_and_holds_the_rendered_lines()
+    public void At_40_by_12_the_title_bar_shows_the_file_name_and_the_content_starts_at_row_1_and_column_0_with_no_border()
     {
         OpenedFile file = Opened("notes.md", Small);
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Contains("notes.md", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("\x256D", screen.Cells[0][0].Grapheme);
-        Assert.Equal("\x2570", screen.Cells[9][0].Grapheme);
-        // The frame is 40 columns: a border, 38 columns of text and a border. A heading has its fold glyph before its text.
-        Assert.Equal(Framed("\u25BE Install"), screen.Text(1));
-        Assert.Equal(Framed("  Intro text."), screen.Text(3));
-        Assert.Equal(Framed("\u25BE Linux"), screen.Text(5));
-        Assert.Equal(Framed("  \u2022 step one"), screen.Text(7));
+        Assert.Equal(Status("notes.md", "All  9 lines"), screen.Line(0));
+        // No border anywhere: the content has no rounded corners or vertical rules.
+        Assert.All(
+            Enumerable.Range(0, screen.Cells.Count).SelectMany(row => screen.Cells[row]),
+            cell => Assert.DoesNotContain(cell.Grapheme, new[] { "\u256D", "\u2502", "\u2570", "\u256E", "\u256F" }));
+        // The content is 40 columns wide, from column 0. A heading has its fold glyph before its text.
+        Assert.Equal(Row("\u25BE Install"), screen.Line(1));
+        Assert.Equal(Row("  Intro text."), screen.Line(3));
+        Assert.Equal(Row("\u25BE Linux"), screen.Line(5));
+        Assert.Equal(Row("  \u2022 step one"), screen.Line(7));
+    }
+
+    [Fact]
+    public void The_title_bar_shows_the_star_the_mode_and_the_caret_position_and_the_line_count_and_follows_the_edits()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        List<TerminalScreen> screens = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.View.PlaceCaret(0, null),
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => Type(window, "X"),
+            (_, window) => window.NewKeyDownEvent(Key.Enter),
+            (_, window) => window.NewKeyDownEvent(Key.CursorDown)).Screens;
+
+        // The line count is the buffer's: the empty line after the last newline is one of the 9 lines of the file. The view's caret at the
+        // start is on the heading's text (the "#" is markup), so the editor opens at column 3, and X goes in before "Install".
+        Assert.Equal(Status("notes.md", "All  9 lines"), screens[1].Line(0));
+        Assert.Equal(Status("notes.md [edit]", "1:3  9 lines"), screens[2].Line(0));
+        Assert.Equal(Status("notes.md * [edit]", "1:4  9 lines"), screens[3].Line(0));
+        // Enter adds a line, which the count shows at once, and the caret moves to the start of the new line.
+        Assert.Equal(Status("notes.md * [edit]", "2:1  10 lines"), screens[4].Line(0));
+        Assert.Equal(Status("notes.md * [edit]", "3:1  10 lines"), screens[5].Line(0));
+        // The message line keeps no status in edit mode.
+        Assert.Equal(string.Empty, screens[5].Text(10));
+    }
+
+    [Fact]
+    public void The_title_bar_says_1_line_for_a_one_line_document()
+    {
+        OpenedFile file = Opened("notes.md", "Just text.");
+
+        TerminalScreen screen = Run(file, 40, 12).Screens[0];
+
+        Assert.Equal(Status("notes.md", "All  1 line"), screen.Line(0));
+    }
+
+    [Fact]
+    public void A_narrow_window_cuts_the_title_bar_title_and_keeps_the_position_visible_on_one_row()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        TerminalScreen screen = Run(
+            file,
+            20,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens[^1];
+
+        // The position is 12 columns, the gap 2, so the title has 6 columns: it is cut, not wrapped, and the content keeps its rows below.
+        Assert.Equal("notes…" + "  " + "1:3  9 lines", screen.Line(0));
+        // The window is in edit mode, so the row below shows the heading's source with its fold glyph.
+        Assert.Equal("▾ # Install", screen.Text(1));
     }
 
     [Fact]
@@ -43,7 +99,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Equal(Status("Install", "All"), screen.Text(10));
+        Assert.Equal("Install", screen.Text(10));
+        Assert.Equal(Status("notes.md", "All  9 lines"), screen.Line(0));
     }
 
     [Fact]
@@ -62,21 +119,21 @@ public sealed partial class MainWindowTests : IDisposable
     {
         OpenedFile file = Opened("notes.md", Long);
 
+        // 11 rows: an 8-row view, short enough for the document to scroll three wheel steps.
         List<TerminalScreen> screens = Run(
             file,
             40,
-            12,
+            11,
             (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.WheeledDown }),
             (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.WheeledDown }),
             (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.WheeledDown })).Screens;
 
         // The blank line after the intro belongs to Install, so the path after one wheel is Install alone. The first step (6 lines down)
         // is under Linux, and the Windows heading (9 lines down) replaces Linux, which has the same level.
-        Assert.DoesNotContain("Linux", screens[0].Text(10), StringComparison.Ordinal);
-        Assert.StartsWith("Install ", screens[1].Text(10), StringComparison.Ordinal);
-        Assert.DoesNotContain("Linux", screens[1].Text(10), StringComparison.Ordinal);
-        Assert.StartsWith("Install \u203A Linux", screens[2].Text(10), StringComparison.Ordinal);
-        Assert.StartsWith("Install \u203A Windows", screens[3].Text(10), StringComparison.Ordinal);
+        Assert.DoesNotContain("Linux", screens[0].Text(9), StringComparison.Ordinal);
+        Assert.Equal("Install", screens[1].Text(9));
+        Assert.Equal("Install \u203A Linux", screens[2].Text(9));
+        Assert.Equal("Install \u203A Windows", screens[3].Text(9));
     }
 
     [Fact]
@@ -97,9 +154,10 @@ public sealed partial class MainWindowTests : IDisposable
                 }
             }).Screens;
 
-        Assert.EndsWith("Top", screens[0].Text(10), StringComparison.Ordinal);
-        Assert.EndsWith("%", screens[1].Text(10), StringComparison.Ordinal);
-        Assert.EndsWith("Bot", screens[2].Text(10), StringComparison.Ordinal);
+        // The position is on the title bar, before the line count of the document (18 buffer lines: 17 of text and the empty one after the last newline).
+        Assert.EndsWith("Top  18 lines", screens[0].Text(0), StringComparison.Ordinal);
+        Assert.EndsWith("%  18 lines", screens[1].Text(0), StringComparison.Ordinal);
+        Assert.EndsWith("Bot  18 lines", screens[2].Text(0), StringComparison.Ordinal);
     }
 
     [Theory]
@@ -137,9 +195,12 @@ public sealed partial class MainWindowTests : IDisposable
             (_, window) => window.NewKeyDownEvent(Key.CursorDown)).Screens;
 
         Assert.Equal("Copied text", screens[1].Text(10));
-        Assert.Equal(Status("Install", "All"), screens[2].Text(10));
+        Assert.Equal("Install", screens[2].Text(10));
         Assert.Equal("Too large to copy", screens[3].Text(10));
-        Assert.Equal(Status("Install", "All"), screens[4].Text(10));
+        Assert.Equal("Install", screens[4].Text(10));
+        // The position stays on the title bar while a message shows.
+        Assert.Equal(Status("notes.md", "All  9 lines"), screens[1].Line(0));
+        Assert.Equal(Status("notes.md", "All  9 lines"), screens[4].Line(0));
         Assert.Equal([MainWindow.MessageDuration, MainWindow.MessageDuration], delays);
     }
 
@@ -184,7 +245,8 @@ public sealed partial class MainWindowTests : IDisposable
         Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.Esc));
 
         Assert.False(session.Window.Stopped);
-        Assert.Equal(Status("Install", "All"), session.Screens[^1].Text(10));
+        Assert.Equal("Install", session.Screens[^1].Text(10));
+        Assert.Equal(Status("notes.md", "All  9 lines"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -224,10 +286,10 @@ public sealed partial class MainWindowTests : IDisposable
 
     // ----- Helpers -----
 
-    // A row of the 40-column frame: the border, the text cut or padded to 38 columns, and the border.
-    private static string Framed(string inner) => "\u2502" + inner.PadRight(38) + "\u2502";
+    // A content row of the 40-column window: the text at the left edge (no border), padded to the full width.
+    private static string Row(string inner) => inner.PadRight(40);
 
-    // A message line of the 40-column window: the left text, then the right text at the edge.
+    // A bar row of the 40-column window (the title bar or the hints): the left text, then the right text at the edge.
     private static string Status(string left, string right) => left + new string(' ', 40 - left.Length - right.Length) + right;
 
     private OpenedFile Opened(string name, string text)

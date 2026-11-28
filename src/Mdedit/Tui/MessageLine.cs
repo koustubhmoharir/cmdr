@@ -6,15 +6,13 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The message line above the key hints: the status (the heading path on the left and the scroll position on the right), or a message
-/// in its place while one is shown. A message is drawn bold, in the error colour when it reports an error. It never takes the focus.
+/// The message line above the key hints: the status (the heading path in view mode, or empty in edit mode), or a message in its place while
+/// one is shown. The position of the document is on the title bar (see <see cref="TitleBar"/>), not here. A message is drawn bold, in the
+/// error colour when it reports an error. It never takes the focus.
 /// </summary>
 internal sealed class MessageLine : View
 {
-    private const int Gap = 2;
-
-    private string _left = string.Empty;
-    private string _right = string.Empty;
+    private string _status = string.Empty;
     private string? _message;
     private bool _messageIsError;
 
@@ -27,15 +25,12 @@ internal sealed class MessageLine : View
     /// <summary>True while a message replaces the status.</summary>
     public bool HasMessage => _message is not null;
 
-    /// <summary>Sets the status: the left part is cut at its right end to make room for the right part.</summary>
-    /// <param name="left">The heading path, or empty.</param>
-    /// <param name="right">The scroll position.</param>
-    public void SetStatus(string left, string right)
+    /// <summary>Sets the status, which is cut at its right end to the width of the line.</summary>
+    /// <param name="status">The heading path, or empty.</param>
+    public void SetStatus(string status)
     {
-        ArgumentNullException.ThrowIfNull(left);
-        ArgumentNullException.ThrowIfNull(right);
-        _left = left;
-        _right = right;
+        ArgumentNullException.ThrowIfNull(status);
+        _status = status;
         SetNeedsDraw();
     }
 
@@ -72,30 +67,15 @@ internal sealed class MessageLine : View
         }
 
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
-        string text;
-        string right;
-        Attribute attribute;
-        if (_message is not null)
-        {
-            text = _message;
-            right = string.Empty;
-            attribute = new Attribute(_messageIsError ? MdColors.Error : normal.Foreground, normal.Background, TextStyle.Bold);
-        }
-        else
-        {
-            text = _left;
-            right = _right;
-            attribute = normal;
-        }
+        string text = TextWidth.Truncate(_message ?? _status, width);
+        Attribute attribute = _message is null
+            ? normal
+            : new Attribute(_messageIsError ? MdColors.Error : normal.Foreground, normal.Background, TextStyle.Bold);
 
-        int rightWidth = TextWidth.Columns(right);
-        int leftWidth = right.Length > 0 ? Math.Max(0, width - rightWidth - Gap) : width;
-        string left = TextWidth.Truncate(text, leftWidth);
-        int gap = width - TextWidth.Columns(left) - rightWidth;
-
+        // The row is padded to the width, so a shorter text clears the longer one drawn before it.
         Move(0, 0);
         SetAttribute(attribute);
-        AddStr(left + new string(' ', Math.Max(0, gap)) + right);
+        AddStr(text + new string(' ', Math.Max(0, width - TextWidth.Columns(text))));
         return true;
     }
 }

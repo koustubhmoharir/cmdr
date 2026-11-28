@@ -58,9 +58,11 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.CursorRight));
 
-        // Row 10 is the message line at 40x12: "word" is line 3, column 15; one step right is column 16.
-        Assert.EndsWith("3:15", session.Screens[^2].Text(10).TrimEnd(), StringComparison.Ordinal);
-        Assert.EndsWith("3:16", session.Screens[^1].Text(10).TrimEnd(), StringComparison.Ordinal);
+        // Row 0 is the title bar at 40x12: "word" is line 3, column 15; one step right is column 16. The text has 4 buffer lines.
+        Assert.EndsWith("3:15  4 lines", session.Screens[^2].Text(0), StringComparison.Ordinal);
+        Assert.EndsWith("3:16  4 lines", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        // The message line keeps no status in edit mode.
+        Assert.Equal(string.Empty, session.Screens[^1].Text(MessageRow));
     }
 
     [Fact]
@@ -102,7 +104,7 @@ public sealed partial class MainWindowTests
 
         const string edited = "# Big Title\n\nBody.\n";
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("▾ Big Title"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Big Title"), session.Screens[^1].Line(1));
         Assert.Equal(Index(edited, "Title"), session.Window.View.CursorOffset);
     }
 
@@ -137,7 +139,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
 
         Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
-        Assert.Equal(Framed("▾ Title"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
         Assert.Equal(Index(Sectioned, "First"), session.Window.View.CursorOffset);
     }
 
@@ -176,9 +178,9 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Y.WithCtrl),
             (_, window) => afterUndo.Add(window.View.CursorOffset));
 
-        Assert.Equal(Framed("▾ XTitle"), session.Screens[3].Text(1));
-        Assert.Equal(Framed("▾ Title"), session.Screens[4].Text(1));
-        Assert.Equal(Framed("▾ XTitle"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[3].Line(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[4].Line(1));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[^1].Line(1));
         // Undo puts the caret where the removed X was; redo puts it after the restored X.
         Assert.Equal([2, 3], afterUndo);
     }
@@ -327,8 +329,8 @@ public sealed partial class MainWindowTests
         RenderedView view = session.Window.View;
         Assert.True(view.IsFolded(view.Units[0]));
         Assert.Equal(Index(edited, "# Title"), view.Units[0].Start);
-        Assert.Equal(Framed("  New paragraph."), session.Screens[^1].Text(1));
-        Assert.Equal(Framed("▸ Title … 6 lines"), session.Screens[^1].Text(3));
+        Assert.Equal(Row("  New paragraph."), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(3));
     }
 
     [Fact]
@@ -380,7 +382,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(crlf, opened);
         Assert.Equal("# Title\r\n\r\n\r\nBody.\r\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("▾ Title"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
     }
 
     [Fact]
@@ -403,7 +405,7 @@ public sealed partial class MainWindowTests
         Assert.Contains("[edit]", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.Equal(["Render 0 MB?"], question);
         Assert.False(session.Window.InEditMode);
-        Assert.Equal(Framed("▾ Title"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
     }
 
     [Fact]

@@ -31,8 +31,9 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
             });
 
-        Assert.Equal(Framed("▾ Two"), session.Screens[^1].Text(1));
-        Assert.Equal(Status("Two", "All"), session.Screens[^1].Text(MessageRow));
+        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
+        Assert.Equal("Two", session.Screens[^1].Text(MessageRow));
+        Assert.Equal(Status("notes.md", "All  4 lines"), session.Screens[^1].Line(0));
         Assert.Contains("notes.md", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
@@ -96,7 +97,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
 
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Framed("▾ Two"), session.Screens[^1].Text(1));
+        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
     }
 
     [Fact]

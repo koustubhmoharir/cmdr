@@ -34,7 +34,9 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = session.Screens[1];
         Assert.StartsWith("Find:", screen.Text(BarRow), StringComparison.Ordinal);
-        Assert.Equal("\x2570", screen.Cells[BarRow - 1][0].Grapheme);
+        // The document area ends on the row above the bar, with no border: its first row is the first line at column 0, and its last row is blank.
+        Assert.Equal(Row("  First web."), screen.Line(1));
+        Assert.Equal(Row(string.Empty), screen.Line(BarRow - 1));
         Assert.True(fieldFocus);
     }
 

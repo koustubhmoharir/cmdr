@@ -12,9 +12,9 @@ using Point = System.Drawing.Point;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The borderless main window: the document in a rounded frame whose title is the file name, the message line (the heading path and the
-/// scroll position, or a message in their place), and the key hints on the last row. The frame holds the rendered view, or the source
-/// editor in edit mode; both show the one source buffer.
+/// The borderless main window: the title bar on the first row (the file name on the left, the position on the right), the document, the
+/// message line (the heading path, or a message in its place), and the key hints on the last row. The document area holds the rendered
+/// view, or the source editor in edit mode; both show the one source buffer.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -104,7 +104,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private readonly DocumentController _controller;
     private readonly Action? _onFirstSave;
     private readonly long _largeFileBytes;
-    private readonly FrameView _frame;
+    private readonly TitleBar _titleBar;
+    private readonly View _content;
     private readonly RenderedView _view;
     private readonly SourceEditor _editor;
     private readonly MessageLine _message;
@@ -179,7 +180,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _loadFile = loadFile ?? MdeditHost.TryLoad;
         _back = back ?? new BackStack();
 
-        // No outer frame: the rendered view's frame, the message line and the hints fill the window.
+        // No border: the title bar, the document area, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
 
         // The buffer holds the text from the start. A large file's view is rendered only when the view is first shown.
@@ -191,15 +192,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         RenderDocument document = large ? RenderDocument.Parse(string.Empty) : RenderDocument.Parse(file.File.Text.Text, TextMateColorizer.Shared);
         _outline = Outline.Of(document);
         _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-        _frame = new FrameView
-        {
-            BorderStyle = LineStyle.Rounded,
-            X = 0,
-            Y = 0,
-            Width = Dim.Fill(),
-            Height = Dim.Fill(2),
-        };
-        _frame.Add(_view, _editor);
+        // The document area is the rows between the title bar and the search bar (or the message line), and has no border. It can hold the
+        // focus, as the frame did: a view cannot be focused while its parent cannot, and the view and the editor are focused through it.
+        // It is a tab group, so Tab moves within the view or the editor and does not stop on the area itself.
+        _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
+        _content.Add(_view, _editor);
+        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
 
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
@@ -207,13 +205,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _folds.UpdateRequested += ScheduleFoldUpdate;
         _search = new DocumentSearch(this, new ModeSearchTarget(_view, _editor, _folds, () => _editing));
 
-        // The search bar sits above the message line. It is shown with the frame one row shorter (see ShowSearchBar).
+        // The search bar sits above the message line. It is shown with the document area one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;
         _search.Bar.Y = Pos.AnchorEnd(3);
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
-        Add(_frame, _search.Bar, _message, _hints);
+        Add(_titleBar, _content, _search.Bar, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         // The editor's copies and cuts go to the terminal too (OSC 52), through the window's WriteRaw, so that a test that replaces it sees them.
@@ -302,7 +300,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     internal bool ReturnToPicker { get; private set; }
 
-    /// <summary>The name of the file, as the frame's title shows it.</summary>
+    /// <summary>The name of the file, as the title bar shows it.</summary>
     private string FileName => Path.GetFileName(_opened.Path);
 
     /// <summary>The application, for the questions of edit mode. Only used while the window runs.</summary>
@@ -636,6 +634,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
         {
             _search.Refresh();
         }
+
+        // The line count on the title bar changes with the text, in both modes.
+        ShowStatus();
     }
 
     /// <summary>Recomputes the dirty state from the buffer and the file, and updates the title.</summary>
@@ -645,8 +646,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         UpdateTitle();
     }
 
-    /// <summary>The frame's title: the file name, <c> *</c> when the text differs from the file, and <c> [edit]</c> in edit mode.</summary>
-    private void UpdateTitle() => _frame.Title = FileName + (_dirty ? " *" : string.Empty) + (_editing ? " [edit]" : string.Empty);
+    /// <summary>The title bar's title: the file name, <c> *</c> when the text differs from the file, and <c> [edit]</c> in edit mode.</summary>
+    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + (_editing ? " [edit]" : string.Empty));
 
     /// <summary>The key hints of the current mode, with Quit at the right.</summary>
     private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Quit);
@@ -794,7 +795,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <inheritdoc/>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _frame.Height = Dim.Fill(open ? 3 : 2);
+        _content.Height = Dim.Fill(open ? 3 : 2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -881,18 +882,28 @@ internal sealed partial class MainWindow : Window, ISearchHost
         return $"{top * 100 / max}%";
     }
 
-    // Shows the message line's left part (the caret's link or the heading path) and the scroll position in view mode, and the caret's line and
-    // column in edit mode, unless a message is shown (the message line keeps the message then).
+    // Shows the message line's status (the caret's link or the heading path) in view mode, or nothing in edit mode, and the position on the
+    // title bar: the scroll position in view mode, the caret's line and column in edit mode, then the document's line count. A message
+    // replaces the status only.
     private void ShowStatus()
     {
+        string count = LineCountText(_editor.Buffer.LineCount);
         if (_editing)
         {
-            _message.SetStatus(string.Empty, CaretLocation(_editor));
+            _message.SetStatus(string.Empty);
+            _titleBar.SetPosition(CaretLocation(_editor) + PositionGap + count);
             return;
         }
 
-        _message.SetStatus(LeftStatus(), ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines));
+        _message.SetStatus(LeftStatus());
+        _titleBar.SetPosition(ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines) + PositionGap + count);
     }
+
+    /// <summary>The gap between the parts of the title bar's position: the scroll position or caret location, and the line count.</summary>
+    private const string PositionGap = "  ";
+
+    /// <summary>The line count of the document as the title bar shows it: <c>1 line</c> for one line, else <c>n lines</c>.</summary>
+    internal static string LineCountText(int lines) => lines == 1 ? "1 line" : $"{lines} lines";
 
     /// <summary>The caret's 1-based line and column in the editor's text, as <c>line:col</c>, for the edit-mode status.</summary>
     internal static string CaretLocation(SourceEditor editor)
