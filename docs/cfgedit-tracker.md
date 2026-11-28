@@ -239,8 +239,8 @@ Items marked *(Windows)* can only be verified by the user on Windows. Every item
 
 ### S6. Remote schemas
 
-- [ ] Core: cache, cached source and missing-remote tracking, fetcher (https only, redirects, caps, revalidation), remoteHosts
-      setting, https catalogs, Reload, `--check` cache-only.
+- [x] Core: cache, cached source and missing-remote tracking, fetcher (https only, redirects, caps, revalidation), remoteHosts
+      setting, https catalogs, Reload, `--check` cache-only. (795470d)
 - [ ] TUI: per-host prompt, background fetches posted to the UI thread with the document version, reload, stale
       revalidation.
 
