@@ -334,6 +334,87 @@ public sealed partial class MainWindowTests
         Assert.Contains(Enumerable.Range(0, session.Screens[^1].Cells.Count), row => session.Screens[^1].Text(row).Contains(summary, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public void Entering_edit_mode_makes_the_folds_of_a_document_of_2000_sections()
+    {
+        // Each section is a heading, two lines of prose and a three-line code block: a folding for each section and each code block.
+        string text = string.Concat(Enumerable.Range(1, 2000).Select(i => $"# Section {i}\n\nFirst line {i}.\nSecond line {i}.\n\n```csharp\nint a = {i};\nint b = {i};\nint c = {i};\n```\n\n"));
+        OpenedFile file = Opened("big.md", text);
+
+        bool inEditMode = false;
+        int folds = 0;
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) =>
+            {
+                inEditMode = window.InEditMode;
+                folds = window.Editor.FoldingManager!.AllFoldings.Count();
+            });
+
+        Assert.True(inEditMode);
+        Assert.Equal(4000, folds);
+    }
+
+    [Fact]
+    public void Update_detaches_the_editor_while_the_foldings_change_and_reattaches_it_after_them()
+    {
+        var editor = new SourceEditor();
+        editor.Text = Sections(50);
+        var folds = new EditorFolds(editor, new RenderedView(RenderDocument.Parse(editor.Text)));
+
+        AssertBulkChangeDetachesEditor(editor, folds.Update);
+    }
+
+    [Fact]
+    public void TakeViewState_detaches_the_editor_while_the_foldings_change_and_reattaches_it_after_them()
+    {
+        var editor = new SourceEditor();
+        editor.Text = Sections(50);
+        var view = new RenderedView(RenderDocument.Parse(editor.Text));
+        var folds = new EditorFolds(editor, view);
+        folds.Update();
+
+        // The view folds every section, by the offset of each heading (the unit's start), so taking its state folds each folding: each one
+        // raises a folding change, during which the editor must be detached.
+        view.SetFoldedStarts(Enumerable.Range(1, 50).Select(i => editor.Text.IndexOf($"# Part {i}\n", StringComparison.Ordinal)).ToList());
+
+        AssertBulkChangeDetachesEditor(editor, folds.TakeViewState);
+
+        Assert.All(editor.FoldingManager!.AllFoldings, folding => Assert.True(folding.IsFolded));
+    }
+
+    // A document of many sections: a heading, a paragraph and a list each.
+    private static string Sections(int count) => string.Concat(Enumerable.Range(1, count).Select(i => $"# Part {i}\n\nText {i}.\n\n- item {i}\n\n"));
+
+    // The editor's folding-change handler is private to Terminal.Gui.Editor, so the test finds it in the manager's invocation list. A bulk
+    // change raises the manager's event once per folding; the editor must be detached for every one of those events and attached once after.
+    private static void AssertBulkChangeDetachesEditor(SourceEditor editor, Action change)
+    {
+        FoldingManager manager = editor.FoldingManager!;
+        var attachedDuringEvents = new List<bool>();
+        manager.FoldingChanged += (_, _) => attachedDuringEvents.Add(EditorHandlerCount(editor, manager) > 0);
+
+        change();
+
+        Assert.Equal(50, attachedDuringEvents.Count);
+        Assert.DoesNotContain(true, attachedDuringEvents);
+        Assert.Equal(1, EditorHandlerCount(editor, manager));
+    }
+
+    // The number of subscriptions to the manager's event that are the editor's folding-change handler. An event can be read only inside its
+    // class, so the manager's event field is read by reflection; the test fails if the package renames the field.
+    private static int EditorHandlerCount(SourceEditor editor, FoldingManager manager)
+    {
+        FieldInfo field = typeof(FoldingManager).GetField("FoldingChanged", BindingFlags.NonPublic | BindingFlags.Instance)
+            ?? throw new InvalidOperationException("Terminal.Gui.Editor no longer has the backing field of FoldingManager.FoldingChanged.");
+        var handlers = field.GetValue(manager) as Delegate;
+        return handlers?.GetInvocationList().Count(handler => handler.Target == editor && handler.Method.Name == "OnFoldingChanged") ?? 0;
+    }
+
     // The summary the view draws on the heading line: the text from the ellipsis to the frame's edge.
     private static string SummaryIn(TerminalScreen screen)
     {
