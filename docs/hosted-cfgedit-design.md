@@ -164,12 +164,14 @@ public sealed record HostedEditResult(bool Saved);
 - **Leaving**: Ctrl+Q in the hosted window closes the editor (not the host); Esc keeps its cfgedit meanings (cancel an edit, a search). Unsaved changes get cfgedit's usual question.
   The hints say `^Q Back to cmdr` instead of `^Q Quit`.
 - **Switching files is off**: Ctrl+O and the recent picker are not offered (no `^O` hint); the hosted file is not added to
-  cfgedit's recent list (it is in the host's).
+  cfgedit's recent list (it is in the host's). (Implemented: Ctrl+O does nothing even while an inline field is open; it does not
+  commit the field, which keeps its text.)
 - **Schema: forced.** The hosted editor edits only the app's own config, so the host's schema always applies, with a new origin
   `Host`; settings picks and catalogs are not consulted and the picker (Ctrl+K) is not offered. When the file's `$schema` names
   a different URI, the editor shows one warning on the `$schema` value (`this file names <uri>; cmdr checks it with <host uri>`),
   and validates with the host's schema anyway. A different `$schema` is expected only for a schema version; the warning is how
-  the user learns of a mismatch.
+  the user learns of a mismatch. (Implemented: the URIs are compared with `Uri.Equals`; a `$schema` that is not a URI counts as
+  different and its text is shown as written, in place of `<uri>`; the warning is never merged away. Architecture, "Hosted editor (H3)".)
 - **Settings**: the user's cfgedit settings (remote hosts, catalogs, picks) are shared with standalone cfgedit.
 - **A missing file**: the host does not call `Edit` for a missing file in the first version (cmdr's own new-file flow stays).
 - **Saving with problems** is allowed, as in cfgedit. The host's reload reports what it cannot accept.

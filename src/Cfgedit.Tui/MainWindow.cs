@@ -101,6 +101,9 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly HintsLine _hints;
     private readonly TreeSearch _search;
     private readonly Action? _onFirstSave;
+
+    // The host's name when the window is hosted, else null. A hosted window has no switch to another file and no schema picker.
+    private readonly string? _hostName;
     private Action? _cancelExpiry;
     private string? _shownHints;
 
@@ -155,6 +158,10 @@ internal sealed class MainWindow : Window, ISearchHost
     /// The cache that <paramref name="schema"/> reads (see <see cref="SchemaSession.DefaultSources"/>): the window writes the fetched documents
     /// into it, and revalidates the stale entries of the allowed hosts.
     /// </param>
+    /// <param name="hostName">
+    /// The name of the application that hosts the editor (see <see cref="HostedEditor"/>), or null for the standalone editor. Hosted, the window
+    /// offers no file switch (Ctrl+O) and no schema picker (Ctrl+K), Ctrl+Q says <c>Back to</c> the host, and the title names the host.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
@@ -163,7 +170,8 @@ internal sealed class MainWindow : Window, ISearchHost
         Action? onFirstSave = null,
         SchemaSession? schema = null,
         SchemaFetcher? fetcher = null,
-        SchemaCache? cache = null)
+        SchemaCache? cache = null,
+        string? hostName = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
@@ -172,6 +180,7 @@ internal sealed class MainWindow : Window, ISearchHost
         _pickFile = pickFile;
         _schedule = schedule ?? ScheduleOnApp;
         _onFirstSave = onFirstSave;
+        _hostName = hostName;
         _controller = new EditController(file.File);
         _schema = schema ?? new SchemaSession(new SchemaOptions(), CfgeditSettings.Defaults());
         if (fetcher is not null && cache is not null)
@@ -277,6 +286,15 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     public bool ReturnToPicker { get; private set; }
 
+    /// <summary>
+    /// True once any save succeeded during the window's life: from the save key, the text's save, a save of the external-change question, or the
+    /// save the unsaved-changes question of a quit makes. The hosted editor reports it (see <see cref="HostedEditResult"/>).
+    /// </summary>
+    internal bool Saved { get; private set; }
+
+    /// <summary>True when the window is hosted by an application (see the constructor's <c>hostName</c>).</summary>
+    private bool Hosted => _hostName is not null;
+
     /// <summary>True once the window has stopped because of a quit or a switch that the flows allowed.</summary>
     internal bool Stopped { get; private set; }
 
@@ -299,7 +317,8 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.K.WithCtrl)
         {
-            // Ctrl+K opens the schema picker from the tree. In an open field it does nothing, so the field keeps its text.
+            // Ctrl+K opens the schema picker from the tree. In an open field it does nothing, so the field keeps its text. A hosted window has no
+            // picker (OpenSchemaPicker does nothing there).
             if (!_tree.IsEditing)
             {
                 OpenSchemaPicker();
@@ -333,6 +352,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.O.WithCtrl)
         {
+            // Ctrl+O opens the picker over the document. A hosted window has no picker: the key is taken and does nothing (OpenPicker).
             OpenPicker();
             return true;
         }
@@ -414,9 +434,10 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The keys that leave an open inline field: each commits it first, and when the commit fails the key does nothing. Opening the search
     /// (Ctrl+F, F3 and Shift+F3, which reopens the bar) is one of them, since the bar and the editor are never open together.
+    /// Ctrl+O is one only when the window can switch files: hosted, it does nothing and leaves the field as it is (the field keeps its edit).
     /// </summary>
-    private static bool IsLeavingKey(Key key) =>
-        key == Key.Q.WithCtrl || key == Key.O.WithCtrl || key == Key.S.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl
+    private bool IsLeavingKey(Key key) =>
+        key == Key.Q.WithCtrl || (key == Key.O.WithCtrl && !Hosted) || key == Key.S.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl
         || key == Key.R.WithCtrl || key == Key.T.WithCtrl || key == Key.F.WithCtrl || key == Key.F3 || key == Key.F3.WithShift;
 
     // ----- Search and copy -----
@@ -754,6 +775,12 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void OpenSchemaPicker()
     {
+        // A hosted window's schema is the host's, forced: there is no picker to open.
+        if (Hosted)
+        {
+            return;
+        }
+
         // Ctrl+K is the retry of a fetch that failed: the failed documents are fetched again when the window is next idle.
         _remote?.ForgetFailures();
         string path = _opened.Path;
@@ -3409,6 +3436,7 @@ internal sealed class MainWindow : Window, ISearchHost
         {
             case SaveOutcome.Saved:
                 ShowMode(null);
+                Saved = true;
                 if (wasNew)
                 {
                     _onFirstSave?.Invoke();
@@ -3781,6 +3809,12 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void OpenPicker()
     {
+        // A hosted window never switches files: the host owns the file list, and its picker is not shown here.
+        if (Hosted)
+        {
+            return;
+        }
+
         (PickOutcome outcome, OpenedFile? file) = _pickFile();
         switch (outcome)
         {
@@ -3804,7 +3838,23 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private CloseOutcome CloseOrKeep(string action)
     {
-        CloseResult result = InFlow(() => _controller.CloseFlow(() => AskUnsaved(action), AskExternalChange, ConfirmReload, AskUnparsedSave));
+        // The controller reports a save that closed the file as Closed, the same as a discard, so the choice is noted to tell them apart.
+        bool saveChosen = false;
+        CloseResult result = InFlow(() => _controller.CloseFlow(
+            () =>
+            {
+                UnsavedChoice choice = AskUnsaved(action);
+                saveChosen = choice == UnsavedChoice.Save;
+                return choice;
+            },
+            AskExternalChange,
+            ConfirmReload,
+            AskUnparsedSave));
+        if (result.Outcome == CloseOutcome.Closed && saveChosen)
+        {
+            Saved = true;
+        }
+
         switch (result.Outcome)
         {
             case CloseOutcome.Reloaded:
@@ -3876,7 +3926,8 @@ internal sealed class MainWindow : Window, ISearchHost
         UpdateTitle();
     }
 
-    // The title, with the schema's fragment after the format (app.json* [json] schema: app ✗ 2 ! 1). The fragment is empty in text mode.
+    // The title, with the schema's fragment after the format (app.json* [json] schema: app ✗ 2 ! 1). The fragment is empty in text mode. Hosted, the
+    // host's name is appended after an em dash (app.json [json] schema: cmdr — cmdr).
     private void UpdateTitle()
     {
         string schema = SyncSchema();
@@ -3885,7 +3936,8 @@ internal sealed class MainWindow : Window, ISearchHost
             : _controller.Mode == EditMode.Tree ? string.Empty
             : " [text]";
         string title = $"{FileName}{dirty} [{_controller.File.Format.Name}]{mode}";
-        _frame.Title = schema.Length == 0 ? title : $"{title} {schema}";
+        string full = schema.Length == 0 ? title : $"{title} {schema}";
+        _frame.Title = Hosted ? $"{full} — {_hostName}" : full;
     }
 
     // ----- Messages -----
@@ -3940,7 +3992,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         _shownHints = hint.Text;
-        _hints.Show(hint, CfgeditHints.Quit);
+        _hints.Show(hint, Hosted ? CfgeditHints.HostedQuit(_hostName!) : CfgeditHints.Quit);
     }
 
     // ----- Values of a schema: choices, suggestions, the live warning and help (S3) -----
@@ -4489,6 +4541,11 @@ internal sealed class MainWindow : Window, ISearchHost
     {
         bool problems = CheckCurrent() is { All.Count: > 0 };
         bool help = HelpAvailable();
+        if (Hosted)
+        {
+            return CfgeditHints.Hosted(problems, help);
+        }
+
         if (problems)
         {
             return help ? CfgeditHints.TreeWithProblemsAndHelp : CfgeditHints.TreeWithProblems;

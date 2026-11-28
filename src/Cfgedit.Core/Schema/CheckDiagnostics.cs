@@ -61,8 +61,17 @@ internal static class CheckDiagnostics
         List<SchemaDiagnostic> kept = checks
             .Where(check => check.Node is null || !schema.Any(item => item.Severity == check.Severity && item.Node is not null && item.Node.Equals(check.Node)))
             .ToList();
-        return schema.Concat(kept).OrderBy(item => SchemaValidation.PositionOf(document, item)).ToList();
+        return Place(schema.Concat(kept), document);
     }
+
+    /// <summary>
+    /// The diagnostics in document order, stable: nothing is dropped or merged. Used by <see cref="Merge"/> and for a diagnostic that must stay even
+    /// beside one of the same severity on its node (the host's <c>$schema</c> warning).
+    /// </summary>
+    /// <param name="diagnostics">The diagnostics, in the order they are to keep at one position.</param>
+    /// <param name="document">The document the diagnostics are for.</param>
+    public static IReadOnlyList<SchemaDiagnostic> Place(IEnumerable<SchemaDiagnostic> diagnostics, ConfigDocument document) =>
+        diagnostics.OrderBy(item => SchemaValidation.PositionOf(document, item)).ToList();
 
     /// <summary>
     /// The node and part a pointer names in the instance. A pointer that resolves gives its value (a scalar's value part; a container has no part),

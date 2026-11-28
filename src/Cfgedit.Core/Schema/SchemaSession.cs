@@ -225,7 +225,7 @@ public sealed class SchemaSession
         }
 
         _choice = choice;
-        SchemaValidation validation = WithChecks(_current.Validate(document), document, fullPath, choice.Uri);
+        SchemaValidation validation = WithHostReference(WithChecks(_current.Validate(document), document, fullPath, choice.Uri), document, fullPath, choice);
         _validatedDocument = document;
         _validatedPath = path;
         _validation = validation;
@@ -251,7 +251,7 @@ public sealed class SchemaSession
         DocumentSchema schema = _current is not null && SameChoice(_choice, choice) && _loadedFormat == document.Format.Name
             ? _current
             : DocumentSchema.Load(choice, _resolver, document.Format);
-        return WithChecks(schema.Validate(document), document, fullPath, choice.Uri);
+        return WithHostReference(WithChecks(schema.Validate(document), document, fullPath, choice.Uri), document, fullPath, choice);
     }
 
     /// <summary>
@@ -405,6 +405,51 @@ public sealed class SchemaSession
         }
 
         return validation with { Diagnostics = CheckDiagnostics.Merge(validation.Diagnostics, found, document) };
+    }
+
+    // The warning for a file that names another schema than the host's (origin Host only). The file's top-level $schema is compared with the host URI:
+    // the URIs are equal when Uri.Equals says so; a reference that is not a URI is different, and its text is shown as written. The warning is added
+    // after the checks, so no merge drops it, and nothing is added when the file names the same URI or no schema.
+    private SchemaValidation WithHostReference(SchemaValidation validation, ConfigDocument document, string fullPath, SchemaChoice choice)
+    {
+        if (choice.Origin != SchemaOrigin.Host || choice.Uri is not { } hostUri)
+        {
+            return validation;
+        }
+
+        FoundReference? found = SchemaReference.Find(document);
+        if (found is null)
+        {
+            return validation;
+        }
+
+        Uri? named = null;
+        try
+        {
+            named = SchemaReferences.ToUri(found.Text, fullPath);
+        }
+        catch (CfgeditException)
+        {
+            // Not a URI: different from the host's, whatever it says.
+        }
+
+        if (named is not null && named.Equals(hostUri))
+        {
+            return validation;
+        }
+
+        // The part is the value when the node has one (a member's scalar value, a comment has none and its row is the place).
+        DocNode? node = document.Resolve(found.Node);
+        PartKind? part = node?.Parts.Any(item => item.Kind == PartKind.Value) == true ? PartKind.Value : null;
+        bool json = document.Format is JsonFormat;
+        var warning = new SchemaDiagnostic(
+            found.Node,
+            part,
+            SchemaSeverity.Warning,
+            $"this file names {found.Text}; {_options.HostName ?? "the host"} checks it with {hostUri.AbsoluteUri}",
+            json ? "/$schema" : string.Empty,
+            "host:schema");
+        return validation with { Diagnostics = CheckDiagnostics.Place([.. validation.Diagnostics, warning], document) };
     }
 
     private void AddProblem(string problem)

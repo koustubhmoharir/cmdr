@@ -19,12 +19,23 @@ public enum SchemaOrigin
 
     /// <summary>An entry of a catalog in the settings.</summary>
     Catalog,
+
+    /// <summary>The schema of the application hosting the editor (see <see cref="SchemaOptions.HostSchema"/>). It is forced: no other rule applies.</summary>
+    Host,
 }
 
-/// <summary>The schema options of the command line: <c>--schema</c> and <c>--no-schema</c>, which are mutually exclusive.</summary>
+/// <summary>
+/// The schema options of the command line: <c>--schema</c> and <c>--no-schema</c>, which are mutually exclusive; and, when an application hosts the
+/// editor, its schema, which is forced.
+/// </summary>
 /// <param name="Schema">The reference given to <c>--schema</c>, or null.</param>
 /// <param name="NoSchema">Whether <c>--no-schema</c> was given.</param>
-public sealed record SchemaOptions(string? Schema = null, bool NoSchema = false);
+/// <param name="HostSchema">
+/// The schema of the hosting application, or null. When set, it is the schema of every file, whatever the file names, and the other rules are not
+/// consulted. The file's own <c>$schema</c> is then checked against it by the session (a warning, not a schema change).
+/// </param>
+/// <param name="HostName">The hosting application's name, for messages and the title, or null.</param>
+public sealed record SchemaOptions(string? Schema = null, bool NoSchema = false, Uri? HostSchema = null, string? HostName = null);
 
 /// <summary>The schema a file uses, and where it came from.</summary>
 /// <param name="Uri">The schema's absolute URI, or null when the file has no schema.</param>
@@ -52,7 +63,7 @@ public sealed record SchemaChoice(
 public static class SchemaAssociation
 {
     /// <summary>
-    /// The rules, in order: <c>--no-schema</c> gives None; <c>--schema</c> gives the command line's schema; the user's pick for the file gives its
+    /// The rules, in order: a host schema (<see cref="SchemaOptions.HostSchema"/>) gives the host's schema and ends the search; <c>--no-schema</c> gives None; <c>--schema</c> gives the command line's schema; the user's pick for the file gives its
     /// schema (a null pick gives None); a <c>$schema</c> reference in the file gives its schema; the catalogs of the settings are searched in
     /// order, and the first entry for the file gives its schema; otherwise there is none. A reference that cannot be turned into a URI, and a
     /// catalog that fails to load, are problems: the choice falls through past them, and the problems are kept.
@@ -78,16 +89,21 @@ public static class SchemaAssociation
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(loadCatalog);
 
+        // An XML document asks for schemas by namespace: a schema picked, given or found in a catalog is for the root element's namespace.
+        bool xml = document?.Format is XmlFormat;
+        string? rootNamespace = xml ? SchemaReference.XmlRootNamespace(document!) : null;
+
+        if (options.HostSchema is { } hostSchema)
+        {
+            return Chosen(hostSchema, SchemaOrigin.Host, null, [], rootNamespace);
+        }
+
         if (options.NoSchema)
         {
             return new SchemaChoice(null, SchemaOrigin.None, null, null);
         }
 
         var problems = new List<string>();
-
-        // An XML document asks for schemas by namespace: a schema picked, given or found in a catalog is for the root element's namespace.
-        bool xml = document?.Format is XmlFormat;
-        string? rootNamespace = xml ? SchemaReference.XmlRootNamespace(document!) : null;
 
         if (options.Schema is { } commandLine
             && Try(() => SchemaReferences.ToUriIn(commandLine, WorkingFolder()), problems) is { } fromCommandLine)

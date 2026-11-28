@@ -1822,3 +1822,65 @@ counts, `--check`) shows them without a change.
   Preview, non-JSON documents, throwing checks, merged order).
 - `Cfgedit.Tests/ProgramChecksTests`: `--check` of a cmdr file with duplicate group names (the second name, exit 1), a
   logvu file with an unknown time zone (one `logvu:` error at the value), a valid cmdr file (no `cmdr:` line).
+
+## Hosted editor (H3)
+
+The window code is the library `src/Cfgedit.Tui` (H3a; namespace `Cfgedit.Tui`, internals visible to `cfgedit` and
+`Cfgedit.Tests`). `HostedEditor.Edit(app, path, options)` shows the window for one file nested in the host's running
+`IApplication` (`app.Run`) and returns `HostedEditResult(Saved)` when the user leaves it. The contract is
+hosted-cfgedit-design.md, section 4.
+
+### Core (`Cfgedit.Core/Schema`)
+
+- **`SchemaOrigin.Host`** (appended) and **`SchemaOptions(Schema, NoSchema, HostSchema, HostName)`** (the last two optional).
+  `SchemaAssociation.Choose` returns the host's URI first, before `--no-schema`, `--schema`, the picks, the file and the
+  catalogs: origin `Host`, no problem, the name from the URI (`NameOf`, as the command line's), and the root namespace
+  for an XML document as the command line's choice does.
+- **Mismatch warning** (`SchemaSession`, `WithHostReference`; origin `Host` only). The file's `SchemaReference.Find`
+  reference is turned into a URI with `SchemaReferences.ToUri(text, fullPath)`. The URIs are the same when `Uri.Equals`
+  says so; a reference that is not a URI is different, and its text is shown as written. Otherwise one `Warning` is
+  added: node = the found node, part = `PartKind.Value` when the node has a value part (a JSON member, a YAML or TOML
+  key; a comment or an XML root gives no part), message `this file names <text>; <HostName or "the host"> checks it with
+  <host uri>`, `InstanceLocation` `/$schema` for JSON and `""` otherwise, `KeywordLocation` `host:schema`. It is added
+  after the checks, in `Update` and in `Preview`, and is ordered with `CheckDiagnostics.Place` (a stable sort by position,
+  nothing dropped or merged), so no schema or check diagnostic of the same severity on the node removes it. No warning when
+  the file has no reference or names the same URI.
+- **Checks** run as in H2: the host's `IConfigCheck` whose `SchemaId` is the host URI run on the JSON document.
+
+### TUI (`Cfgedit.Tui`)
+
+- **`MainWindow(…, string? hostName = null)`**: hosted when `hostName` is set (`Hosted`).
+  - Ctrl+O does nothing in every mode: `OpenPicker` returns at once when hosted, and Ctrl+O is not a leaving key there
+    (`IsLeavingKey` is an instance method), so an open inline field is not committed by it and keeps its text.
+  - Ctrl+K does nothing (`OpenSchemaPicker` returns at once when hosted), in the tree; text and table modes do not bind it.
+  - `CfgeditHints`: `TreeCoreFor(hosted)` builds the tree's left part without `^O Open`; `TreeWith(hosted, problems, help)`
+    adds F8 and F1 and `^K Schema` only when not hosted. The standalone variants are built from the same function and
+    are unchanged. `CfgeditHints.Hosted(problems, help)` is the hosted tree hints; `HostedQuit(host)` is `^Q Back to <host>`,
+    bound to Ctrl+Q, which leaves as Quit does (the unsaved-changes question included).
+  - The title is the standalone title with ` — <host>` appended (`UpdateTitle`).
+  - A file deleted and closed in the window stops it with `ReturnToPicker` set; nothing opens a picker, and `HostedEditor`
+    ignores the flag.
+- **`MainWindow.Saved`** (internal): set by a `SaveOutcome.Saved` (the save key, the text's save, the external-change
+  overwrite) and by a quit or switch whose unsaved-changes question was answered Save and closed the file (the controller
+  reports that as `Closed`, the same as a discard, so the window notes the choice).
+- **`HostedEditor`** (public static): `Edit` validates its arguments (`ArgumentNullException`, `ArgumentException` for an
+  empty path or host name and a non-absolute schema), loads the file with `CfgeditHost.Load(path, null)` (the standalone
+  command-line loader: missing, folder and unreadable files throw `CfgeditException` before any window is made; a file that
+  does not parse opens in text mode), makes the session `new SchemaSession(new SchemaOptions(HostSchema, HostName),
+  CfgeditSettings.LoadDefault(), SchemaSession.DefaultSources(SchemaSession.DefaultCache()), checks)` with no fetcher and no
+  cache for the window (no network, no host question), and runs the window with a picker that is cancelled and no recent
+  list. The window is disposed after the run.
+
+### Tests (H3)
+
+- `Cfgedit.Core.Tests/Schema`: `SchemaAssociationHostTests` (the host wins over a pick, a file's reference, a catalog,
+  `--schema` and `--no-schema`; the name; a missing document; the options record); `SchemaSessionHostTests` (the forced
+  schema; one warning on the value with its message, node, part, severity and keyword; none for the same URI or no
+  reference; the raw text of a reference that is not a URI; the Preview; a check warning on the same node is kept; the
+  last reference is the one compared; the title's count).
+- `Cfgedit.Tests/EditingWindowTests.Hosted.cs` (the window in the shared harness): the hosted hints in the tree, table and
+  text modes (`^Q Back to cmdr`, no `^O`, no `^K`, no `Schema`); the title's ` — cmdr`; Ctrl+O and Ctrl+K opening no
+  dialog and no picker (a watch fails on an unexpected dialog); Ctrl+O on an open field leaving its text; `Saved` before and
+  after Ctrl+S; Ctrl+Q stopping a clean window; a host check's problem in the title, the gutter and the detail line; the
+  mismatch warning in the title, the gutter and the detail line; `HostedEditor.Edit` end to end (a timer in the nested run
+  saves and quits, and `Edit` reports `Saved`); `Edit` throwing for a missing file and for bad arguments.
