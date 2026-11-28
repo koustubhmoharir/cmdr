@@ -18,8 +18,8 @@ dotnet publish src/Cfgedit -c Release -r win-x64      # or linux-x64 → cfgedit
 ## Usage
 
 ```sh
-cfgedit <file> [--format xml|json|jsonc|json5|env|toml|yaml]
-cfgedit --check <file> [--format …]
+cfgedit <file> [--format xml|json|jsonc|json5|env|toml|yaml] [--schema <path|url> | --no-schema]
+cfgedit --check <file> [--format …] [--schema <path|url> | --no-schema]
 cfgedit
 cfgedit --version
 ```
@@ -35,8 +35,11 @@ A path that does not exist asks whether to create it; a new XML file asks for th
 whose format is not known from its name asks for the format (`.env`, `.toml` and `.yaml` are among the choices). The file is written
 on the first save.
 
-`cfgedit --check <file>` only parses the file: it prints nothing and exits 0 when the file is valid, and prints
-`path:line:col: message` and exits 1 when it is not.
+`cfgedit --check <file>` parses the file and, when it has a schema (see [Schemas](#schemas)), validates it: it prints
+nothing and exits 0 when all is well, and prints `path:line:col: message` for a parse error, or
+`path:line:col: error: message` / `…: warning: message` for each schema problem. It exits 1 for a parse error, a schema
+error or a schema that cannot be loaded; warnings alone exit 0. `--check` never downloads anything: a remote schema that
+is not in the cache is reported as not checked.
 
 Every file opened is remembered in `%LOCALAPPDATA%\cfgedit\recent.json` on Windows and `~/.local/share/cfgedit/recent.json`
 on Linux (`$XDG_DATA_HOME/cfgedit/recent.json` when set). `cfgedit` without arguments shows that list: Enter opens the
@@ -120,6 +123,56 @@ from the file on disk, even if you undo all your edits. If the file is deleted o
 the document, which then becomes an unsaved new file that Ctrl+S creates again, or to close it.
 Close discards unsaved changes and returns to the recent-files list. The check waits while an inline editor, a dialog or
 the picker is open, and is done as soon as they close.
+
+## Schemas
+
+A file can have a schema: a JSON Schema for JSON, JSONC, JSON5, YAML and TOML files, an XSD schema for XML files. With
+one, cfgedit marks problems, completes keys and values, and shows the schema's help. A schema only advises: it never
+stops an edit, a save or a quit. `.env` files have no schema.
+
+**Which schema.** The first of these that gives one:
+
+1. `--schema <path|url>` or `--no-schema` on the command line.
+2. Your pick for the file, made with Ctrl+K (stored in `settings.json`, see below).
+3. A reference in the file: a top-level `"$schema": "<url or path>"` in JSON; a
+   `# yaml-language-server: $schema=<url or path>` comment or a top-level `$schema` key in YAML; a `#:schema <url or path>`
+   line before the first key or a top-level `$schema` key in TOML; `xsi:noNamespaceSchemaLocation` or `xsi:schemaLocation`
+   on the root element in XML. A relative path is taken from the file's folder. The top-level `$schema` key is not
+   checked as data.
+4. A catalog listed in `settings.json` (SchemaStore's format: `name`, `fileMatch`, `url`, and `xmlNamespace` for XML).
+
+JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12 are supported (a schema without `$schema` is read as draft 7), and XSD 1.0.
+The cmdr and logvu config schemas are built in (their `$schema` URLs work offline).
+
+**Problems.** The title shows the schema and the number of errors (`✗`) and warnings (`!`):
+`app.json [json] schema: app ✗ 2 ! 1`. Rows with a problem have `✗` or `!` in a column on the left (a dim `•` on a folded
+row with a problem inside), and the value or name at fault is drawn in red or yellow. On a row with a problem the line
+under the tree shows the message instead of the path, with `(+n)` when there are more.
+
+| Key | |
+|---|---|
+| F8 / Shift+F8 | Next / previous problem (unfolds what hides it) |
+| `!` | List all problems; Enter goes to one |
+| F1 | Help for the key, value, element or attribute under the cursor: its description, type, allowed values, default, examples and limits |
+| Ctrl+K | Choose the schema: Automatic, None, a file, a catalog entry, a recent one or a URL |
+
+**Completion.** Adding (`a`, `i`, `A`, `I`) to an object that the schema describes lists the keys it allows and the
+object does not have yet, required ones first and marked `*`; `Other key…` adds any key when the schema allows it. The
+chosen key is added with the schema's default (or its first allowed value, or an empty value) and the members it
+requires, as one undo step. Adding to an array whose items can be one of several kinds lists those kinds (for a cmdr
+config: Command or Group). In XML, the list has the elements allowed at that place, in the order the schema wants them,
+and `+` lists the missing attributes. Enter on a value that the schema limits to a set of values lists them, with their
+descriptions; `Edit as text…` types something else. In the value field, Ctrl+Space lists the allowed values, examples and
+the default, and a problem with what you are typing shows under the field as you type. `t` lists the types the schema
+allows first.
+
+**Remote schemas.** A schema at an `https` URL is downloaded only with your consent: the first time a host is needed,
+cfgedit asks `Fetch the schema from <host>?` (Fetch, Not now, Never for this host). The answer for the host is kept, and
+downloaded schemas are cached and checked again after a week. Only `https` is used, with redirects only to `https`.
+
+**Settings.** `settings.json`, next to `recent.json`, holds your schema picks, catalogs, recent schemas and the
+per-host answers. cfgedit edits it the way it edits any file, so comments you add there are kept, and it has a schema of
+its own, so opening it in cfgedit gives completion and help.
 
 ## Table editor
 
