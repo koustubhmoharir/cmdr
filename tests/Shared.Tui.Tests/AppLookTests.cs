@@ -1,0 +1,38 @@
+using Terminal.Gui.Drawing;
+using Attribute = Terminal.Gui.Drawing.Attribute;
+
+namespace Shared.Tui.Tests;
+
+/// <summary>
+/// The values of the dialog look (<see cref="AppLook.DialogScheme"/>) and the stripe colour. <see cref="AppLook.Apply"/> is not called here: it
+/// changes the process-wide scheme and button settings that the other tests share.
+/// </summary>
+public sealed class AppLookTests
+{
+    [Fact]
+    public void The_dialog_scheme_has_the_dark_neutral_colours()
+    {
+        Scheme scheme = AppLook.DialogScheme;
+
+        AssertAttribute(scheme.Normal, 0xD0D0D0, 0x1E1E1E, TextStyle.None);
+        AssertAttribute(scheme.HotNormal, 0xFFFFFF, 0x1E1E1E, TextStyle.Underline);
+        AssertAttribute(scheme.Focus, 0xFFFFFF, 0x264F78, TextStyle.None);
+        AssertAttribute(scheme.HotFocus, 0xFFFFFF, 0x264F78, TextStyle.Underline);
+        AssertAttribute(scheme.Editable, 0xE0E0E0, 0x2D2D2D, TextStyle.None);
+        AssertAttribute(scheme.ReadOnly, 0xA0A0A0, 0x2D2D2D, TextStyle.None);
+        AssertAttribute(scheme.Disabled, 0x707070, 0x1E1E1E, TextStyle.None);
+    }
+
+    [Fact]
+    public void The_stripe_background_is_the_dark_grey_of_the_odd_rows()
+    {
+        Assert.Equal(new Color(0x26, 0x26, 0x26), AppLook.StripeBackground);
+    }
+
+    private static void AssertAttribute(Attribute attribute, int foreground, int background, TextStyle style)
+    {
+        Assert.Equal(new Color(foreground >> 16, (foreground >> 8) & 0xFF, foreground & 0xFF), attribute.Foreground);
+        Assert.Equal(new Color(background >> 16, (background >> 8) & 0xFF, background & 0xFF), attribute.Background);
+        Assert.Equal(style, attribute.Style);
+    }
+}

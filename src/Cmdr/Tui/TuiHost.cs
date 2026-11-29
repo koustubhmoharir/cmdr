@@ -148,6 +148,7 @@ internal static class TuiHost
         try
         {
             app.Init();
+            AppLook.Apply();
             show(app);
         }
         finally

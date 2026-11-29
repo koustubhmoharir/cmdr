@@ -42,6 +42,7 @@ internal static class CfgeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
             OpenedFile? next = RunDocument(app, file, recent, schema ?? new SchemaOptions(), loadSettings, checks: checks);
             if (next is not null)
             {
@@ -67,6 +68,7 @@ internal static class CfgeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
 
             if (StartPicker(app, recent) is { } file)
             {
@@ -112,6 +114,7 @@ internal static class CfgeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
             NewFileFlow(app, path, format, loadRecent, loadSettings, checks);
         }
         finally

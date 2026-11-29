@@ -34,6 +34,7 @@ internal static class MdeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
             var display = new DisplayOptions();
             RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back, display));
         }
@@ -54,6 +55,7 @@ internal static class MdeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
 
             if (StartPicker(app, recent) is { } file)
             {
@@ -83,6 +85,7 @@ internal static class MdeditHost
         try
         {
             app.Init();
+            AppLook.Apply();
             NewFileFlow(app, path, loadRecent, new DisplayOptions());
         }
         finally

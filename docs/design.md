@@ -470,12 +470,22 @@ acting, or captures a snapshot and acts only on that.
 - Terminal.Gui **2.x**, built from the fork in the `Terminal.Gui` submodule (`develop` plus the `cmdr-perf` fixes, and file-dialog
   navigation keys in the file list: Left / Alt+Up parent, Right enters a folder, Alt+Left / Alt+Right back / forward; Up now
   records the folder it leaves, so Back returns to it; FileDialogStyle.KeyHints shows an optional hint line above
-  the buttons, which the shared picker's Open file dialog uses). cmdr builds it with
+  the buttons, which the shared Open file dialog uses; the file dialog's headers keep their colours when the list has
+  focus, a click on a header sorts by it and a double click on a header does nothing; opt-in FileDialogStyle options
+  ShowNavigationButtons, ShowParentEntry, ShowTreeToggle (off puts the type filter at the left of the button row) and
+  AlternateRowBackground). cmdr builds it with
   `TerminalGuiBuildProperties` (root `Directory.Build.props`): GitVersion off with an explicit version, no package. To run
   the fork's own tests, pass the same: `dotnet test --project Tests/UnitTestsParallelizable -c Release
   -p:DisableGitVersionTask=true -p:Version=2.6.0 -p:GeneratePackageOnBuild=false`. Without the version the assembly is
   1.0.0.0 and UICatalog's `Terminal.Gui.Editor` package (built against 2.4.8) fails to load; without the last flag a
   Release build packs and pushes into `~/.nuget/packages`. Instance API: `Application.Create()`, `app.Init()`, `app.Run(win)`.
+- The shared Open file dialog (`OpenFileDialog.Ask`) turns those options on (no navigation buttons, no `..` row, no tree
+  button, striped rows), shows the Modified column in the user's short date and time (`"g"`, column sized to the widest
+  value in the culture), and draws Nerd Font icons when `NerdFontDetector.Detect` says the font has them (`CMDR_NERD_FONT`
+  overrides; Windows Terminal's profile font is read from its settings.json, through the Windows drive mount (`/mnt/c/Users`, or
+  `[automount] root` in /etc/wsl.conf) when the app runs in WSL without LOCALAPPDATA, taking the newest user's file; WezTerm, Ghostty and kitty ship the
+  symbols). `AppLook.Apply`, called after every `app.Init()`, sets the dark neutral "Dialog" scheme and removes button
+  shadows in all dialogs.
   Default quit key is Esc; adding Ctrl+Q does not remove it — the Esc binding must be removed
   (or Esc intercepted in `OnKeyDown`) since Esc must not quit here. The main window swallows unhandled Esc.
 - NuGet sources: the root `nuget.config` is self-contained (`<clear />`, one feed keyed `nuget`, every package mapped to

@@ -64,6 +64,7 @@ internal static class LogvuHost
         try
         {
             app.Init();
+            AppLook.Apply();
             RunSets(config, (next, filter) => RunSet(app, next, filter, recent));
         }
         finally
@@ -83,6 +84,7 @@ internal static class LogvuHost
         try
         {
             app.Init();
+            AppLook.Apply();
 
             LogvuConfig? config;
             using (var picker = CreatePicker(app, recent, "Recent configs", PickerHints))
