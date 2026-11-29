@@ -51,7 +51,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -68,7 +68,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 reloaded = window.Editor.Buffer.Text;
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Changed, reloaded);
@@ -88,13 +88,13 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 File.WriteAllText(file.Path, Changed);
                 window.CheckExternalChange();
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
@@ -113,7 +113,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -155,7 +155,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -170,7 +170,7 @@ public sealed partial class MainWindowTests
                 prompt.Finish();
                 reloaded = window.Editor.Buffer.Text;
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.StartsWith(MainWindow.ReloadedFromDisk, session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
@@ -190,7 +190,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -203,7 +203,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 prompt.Finish();
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Small, session.Window.Editor.Buffer.Text);
@@ -253,7 +253,7 @@ public sealed partial class MainWindowTests
             null,
             (app, window) =>
             {
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 window.Editor.CaretOffset = 0;
                 Type(window, "Z");
                 File.Delete(file.Path);
@@ -279,7 +279,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;

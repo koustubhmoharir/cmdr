@@ -50,9 +50,9 @@ internal static class TuiHost
     internal static readonly Hint PickerHints = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.F2, "F2 Edit"),
-        KeyHints.Bound(Key.F4, "F4 File"),
+        KeyHints.Bound(Key.F4, "F4 Config"),
         KeyHints.Bound(Key.Delete, "Del Remove"),
-        KeyHints.Bound(Key.O.WithCtrl, "^O Open file"),
+        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
         KeyHints.Plain("0-9 Select"),
         KeyHints.Concat(
             KeyHints.Bound(Key.Esc, "Esc"),

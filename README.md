@@ -91,7 +91,7 @@ file starts with an empty list, without asking.
 Every config opened is added to a list of recently used files (the last 20), kept in
 `%LOCALAPPDATA%\cmdr\recent.json` on Windows and `~/.local/share/cmdr/recent.json` on Linux
 (`$XDG_DATA_HOME/cmdr/recent.json` when set). `cmdr` with no arguments shows that list, numbered: type a
-number to select an entry, Enter to open it in run mode, F2 to open it in edit mode, F4 to edit its file in cfgedit (the picker
+number to select an entry, Enter to open it in run mode, F2 to open it in edit mode, F4 to edit its config in cfgedit (the picker
 stays open afterwards; a file that does not exist is an error), Del to remove it from the list, Ctrl+O to open a config through a file dialog (it opens in run mode and is added to the list; its last row lists
 ← Up, Alt+←/→ back/forward, Ctrl+N new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q to quit. The file dialog has no navigation buttons, no `..` row and no tree button; its Modified column shows the date and time in your locale's short format. Its icons are Nerd Font glyphs, drawn when the terminal's font is one: Windows Terminal's profile font is read from its settings (also when the app runs in WSL, through the Windows drive mount), and WezTerm, Ghostty and kitty are taken to have them. Set `CMDR_NERD_FONT=1` to draw the icons, or `CMDR_NERD_FONT=0` to leave them out, whatever the terminal. The selected row
 has a `>` in front and is bold; the directory is grey, and the name of the git
@@ -423,16 +423,16 @@ key brings the layout back.
 
 In run mode, commands act on the marked commands, or the focused command if none is marked. On a group header they
 act on everything in the group. Marks are limited to one group, and switching to edit mode clears them. In the info and
-output panes, Enter, Ctrl+C, F5, L and Del act on the command the panes show (the focused command) alone, ignoring marks; on a
+output panes, Enter, Ctrl+C, F5, Ctrl+L and Del act on the command the panes show (the focused command) alone, ignoring marks; on a
 group header they do nothing there. In edit mode, Enter, F2 and Del in the info pane act on the command it shows.
-On a file row the list's command keys (Ctrl+C, F5, L, Del, Ctrl+R, Space, Ctrl+A, c and Alt+↑↓) do nothing, without a message.
+On a file row the list's command keys (Ctrl+C, F5, Ctrl+L, Del, Ctrl+R, Space, Ctrl+A, c and Alt+↑↓) do nothing, without a message.
 Enter and F2 do nothing in run mode; in edit mode on the opened file's row they edit its top-level settings, and on a base
 file's row they say to edit that file. Ctrl+N and Ctrl+G add a command or a top-level group to the opened file, as they do
 with no row focused.
 
 A key of the other mode does nothing but say which mode it needs (Ctrl+E switches).
 
-The key labels on the bottom row are buttons: a click on one performs its key, as if it were typed, and a click elsewhere on the row does nothing. The bottom row shows only the keys that do something in the focused pane, for the current mode: in run mode Space and L only on a command row of the list, Ctrl+A only in the list on a group or command row, the command keys in the info or output pane only when a command is shown there, and Ctrl+S only when there are unsaved changes.
+The key labels on the bottom row are buttons: a click on one performs its key, as if it were typed, and a click elsewhere on the row does nothing. The bottom row shows only the keys that do something in the focused pane, for the current mode: in run mode Space and Ctrl+L only on a command row of the list, Ctrl+A only in the list on a group or command row, the command keys in the info or output pane only when a command is shown there, and Ctrl+S only when there are unsaved changes.
 
 Both modes:
 
@@ -440,12 +440,15 @@ Both modes:
 |---|---|
 | Ctrl+E | Switch between run mode and edit mode. Switching to edit mode is refused while commands are running or have leftover processes, a sequence runs, a restart is pending, or environment scripts run before a start |
 | F4 | Edit the opened file in cfgedit (on a base file's row, that base file), then reload it. Refused as above, see [Editing with cfgedit](#editing-with-cfgedit) |
-| ← / → | Collapse / expand a file or group |
+| ← / → or h / l | Collapse / expand a file or group |
+| z | Fold / unfold the focused file or group (on a command row, its group) |
+| Alt+0 | Collapse every file and group when any is expanded, otherwise expand them all |
+| ↑ / ↓ or j / k, Home or g, End or G | Move the focus up or down, to the first or last row (in the output pane: the cursor line; End and G resume following) |
 | Click the ▾ / ▸ of a file or group header | Collapse / expand it |
 | Tab / Shift+Tab | Move focus: list → info → output (edit mode: list → info) |
 | c | Copy: the command line, with its directory and environment (list; PowerShell syntax on Windows — see below); the selection, else the command line (info); the selection, else the current line (output). The status line names what c copies |
 | / or Ctrl+F | Search the focused pane (see below) |
-| F3 / Shift+F3 | Next / previous match |
+| F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
 | Ctrl+Q | Quit |
 
@@ -459,7 +462,7 @@ Run mode:
 | Space, Shift+↑/↓, Ctrl+click | Mark commands |
 | Ctrl+A | Mark / unmark all in the group |
 | + / = | Maximize the output pane, or restore the layout (hides the list and the info pane while maximized) |
-| L | Turn the log file on or off for the focused command |
+| Ctrl+L | Turn the log file on or off for the focused command |
 | Ctrl+R | Run the environment scripts again at the next start (see [Environment scripts](#environment-scripts)) |
 | Del | Clear the output (the log file is not affected) |
 
@@ -473,7 +476,7 @@ Edit mode:
 | Del | Delete the focused command or group, with confirmation |
 | Alt+↑ / Alt+↓ | Move a command or group among its siblings |
 
-In the output pane, ↑/↓, PgUp/PgDn and Home move the cursor line, and End goes back to following new
+In the output pane, ↑/↓ (or j/k), PgUp/PgDn and Home (or g) move the cursor line, and End (or G) goes back to following new
 output. The mouse wheel scrolls; at the bottom it moves the cursor down, and following resumes when the
 cursor reaches the last line; Shift+↑/↓ selects lines and Esc clears the selection. Copying uses the terminal's clipboard
 escape (OSC 52); Windows Terminal, iTerm2, kitty and most modern terminals support it (in tmux, enable
@@ -500,13 +503,13 @@ when `.*` is on) and starts at the selected occurrence; the selection stays. Oth
 | Alt+C / Alt+W / Alt+R | Toggle case sensitive (`Aa`), whole word (`Word`) and regular expression (`.*`). The options can also be clicked |
 | F3 / Shift+F3 | Next / previous match; the search wraps at the end and the status line says so |
 | ↑ / ↓ | Previous / next search term of this session; ↓ past the newest brings back the text being typed |
-| Enter, Tab | Back to the pane; the bar and the highlights stay, and F3 / Shift+F3 keep working there |
+| Enter, Tab | Back to the pane; the bar and the highlights stay, and F3 / Shift+F3 (and n / N) keep working there |
 | Esc | Clear the query; with an empty query, close the search |
 
 A term is kept in the history when you leave the field (Enter, Tab), press F3 / Shift+F3, clear it with Esc, or close
 the search (the last 50, without duplicates).
 
-While the bar has the focus it takes every key except Ctrl+Q and Ctrl+S. The mouse wheel still scrolls the panes, and a
+While the bar has the focus it takes every key except Ctrl+Q and Ctrl+S, so letters such as j, n and z are typed into the field. The mouse wheel still scrolls the panes, and a
 click moves the focus to a pane. Moving the focus to another pane moves the search there. Esc in a pane clears its
 selection first and then closes the search. Closing removes the highlights and collapses again the files and groups the search
 expanded, except the ones that hold the focused row. F3 with the bar closed brings back the last search (the last

@@ -289,12 +289,12 @@ internal sealed class DetailsView : View, ISearchTarget
 
         DetailsScroll scroll = Scroll;
         int page = Math.Max(1, scroll.Height);
-        if (key == Key.CursorUp)
+        if (key == Key.CursorUp || MainController.IsPlain(key, 'k'))
         {
             return ScrollTo(scroll.Offset - 1);
         }
 
-        if (key == Key.CursorDown)
+        if (key == Key.CursorDown || MainController.IsPlain(key, 'j'))
         {
             return ScrollTo(scroll.Offset + 1);
         }
@@ -309,12 +309,12 @@ internal sealed class DetailsView : View, ISearchTarget
             return ScrollTo(scroll.Offset + page);
         }
 
-        if (key == Key.Home)
+        if (key == Key.Home || MainController.IsPlain(key, 'g'))
         {
             return ScrollTo(0);
         }
 
-        if (key == Key.End)
+        if (key == Key.End || MainController.IsPlain(key, 'G'))
         {
             return ScrollTo(scroll.Total);
         }

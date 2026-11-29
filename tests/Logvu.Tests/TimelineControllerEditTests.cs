@@ -162,12 +162,12 @@ public sealed class TimelineControllerEditTests : IDisposable
     [Fact]
     public void The_hints_name_F4_edit_config_in_the_timeline_and_in_the_detail()
     {
-        Assert.Contains("F4 edit config", TimelineController.Hints, StringComparison.Ordinal);
-        Assert.Contains("F4 edit config", TimelineController.SelectionHints, StringComparison.Ordinal);
-        Assert.Contains("F4 edit config", TimelineController.DetailHints, StringComparison.Ordinal);
-        Assert.Contains("F4 edit config", TimelineController.DetailSelectionHints, StringComparison.Ordinal);
-        Assert.True(TimelineController.Hints.IndexOf("F4 edit config", StringComparison.Ordinal) < TimelineController.Hints.IndexOf("^O open", StringComparison.Ordinal));
-        Assert.True(TimelineController.DetailHints.IndexOf("F4 edit config", StringComparison.Ordinal) < TimelineController.DetailHints.IndexOf("←/Esc back", StringComparison.Ordinal));
+        Assert.Contains("F4 Edit config", TimelineController.Hints, StringComparison.Ordinal);
+        Assert.Contains("F4 Edit config", TimelineController.SelectionHints, StringComparison.Ordinal);
+        Assert.Contains("F4 Edit config", TimelineController.DetailHints, StringComparison.Ordinal);
+        Assert.Contains("F4 Edit config", TimelineController.DetailSelectionHints, StringComparison.Ordinal);
+        Assert.True(TimelineController.Hints.IndexOf("F4 Edit config", StringComparison.Ordinal) < TimelineController.Hints.IndexOf("^O Open", StringComparison.Ordinal));
+        Assert.True(TimelineController.DetailHints.IndexOf("F4 Edit config", StringComparison.Ordinal) < TimelineController.DetailHints.IndexOf("←/Esc Back", StringComparison.Ordinal));
     }
 
     [Fact]

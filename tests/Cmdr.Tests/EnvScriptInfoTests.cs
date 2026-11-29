@@ -242,7 +242,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Assert.Contains("Del Clear  ^R Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Grp(session, "scripted"));
-            Assert.Contains("Del Clear  ^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.Contains("Del Clear  z Fold  ^R Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Cmd(session, "without"));
             Assert.DoesNotContain("^R Env", HintLeft(controller), StringComparison.Ordinal);

@@ -178,16 +178,19 @@ internal sealed class CommandListView : ListView
         return glyphColumn >= 0 && position.X == glyphColumn ? row : -1;
     }
 
-    /// <summary>Up, Down, PageUp, PageDown, Home and End over the main lines. Returns true when the key was handled.</summary>
+    /// <summary>
+    /// Up, Down, PageUp, PageDown, Home and End over the main lines, with k, j, g and G for Up, Down, Home and End. Returns true
+    /// when the key was handled.
+    /// </summary>
     private bool NavigateKey(Key key)
     {
         int current = SelectedItem ?? -1;
         int target;
-        if (key == Key.CursorUp)
+        if (key == Key.CursorUp || MainController.IsPlain(key, 'k'))
         {
             target = Lines.NextFocusableLine(current, -1);
         }
-        else if (key == Key.CursorDown)
+        else if (key == Key.CursorDown || MainController.IsPlain(key, 'j'))
         {
             target = Lines.NextFocusableLine(current, 1);
         }
@@ -199,11 +202,11 @@ internal sealed class CommandListView : ListView
         {
             target = PageTarget(current, 1);
         }
-        else if (key == Key.Home)
+        else if (key == Key.Home || MainController.IsPlain(key, 'g'))
         {
             target = Lines.FirstFocusableLine;
         }
-        else if (key == Key.End)
+        else if (key == Key.End || MainController.IsPlain(key, 'G'))
         {
             target = Lines.LastFocusableLine;
         }

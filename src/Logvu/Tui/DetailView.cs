@@ -198,9 +198,10 @@ internal sealed class DetailView : View
 
     /// <summary>
     /// Handles a detail key. Returns <c>false</c> for a key the detail does not bind, so it reaches the window. Esc clears a selection
-    /// first and otherwise asks to close; Left and <c>h</c> always ask to close. Enter and Space toggle the node under the cursor; the arrow
-    /// keys and <c>j</c> and <c>k</c> only move the cursor, and Right and <c>l</c> are not bound. Shift with the arrows, Page Up and Page Down
-    /// select lines, and <c>c</c> copies.
+    /// first and otherwise asks to close; Left and <c>h</c> always ask to close. Enter, Space and <c>z</c> toggle the node under the cursor;
+    /// Alt+0 toggles every fold. The arrow keys and <c>j</c> and <c>k</c> only move the cursor, and Right and <c>l</c> are not bound. Home
+    /// and <c>g</c> go to the first line, End and <c>G</c> to the last. Shift with the arrows, Page Up and Page Down select lines, and <c>c</c>
+    /// copies.
     /// </summary>
     /// <param name="key">The key.</param>
     internal bool HandleKey(Key key)
@@ -260,19 +261,19 @@ internal sealed class DetailView : View
         {
             MoveCursor(PageTarget(1), extend: true);
         }
-        else if (key == Key.Home)
+        else if (key == Key.Home || IsPlain(key, 'g'))
         {
             MoveCursor(0);
         }
-        else if (key == Key.End)
+        else if (key == Key.End || IsPlain(key, 'G'))
         {
             MoveCursor(LineCount - 1);
         }
-        else if (key == Key.Enter || key == Key.Space)
+        else if (key == Key.Enter || key == Key.Space || key == Key.Z)
         {
             ToggleCursorNode();
         }
-        else if (key == Key.Z)
+        else if (key == Key.D0.WithAlt)
         {
             Rebuild(_document.ToggleAllFolds(), resetPosition: false);
         }
@@ -675,6 +676,8 @@ internal sealed class DetailView : View
             Rebuild(_document!.Toggle(id), resetPosition: false);
         }
     }
+
+    private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
 
     /// <summary>
     /// Sets the selection and raises <see cref="SelectionChanged"/> when it starts or stops being one. Redraws in any case.

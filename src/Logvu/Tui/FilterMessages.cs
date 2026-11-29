@@ -27,7 +27,7 @@ internal static class FilterMessages
     public const string AnyLevel = "Min level: any";
 
     /// <summary>The notice after <c>f</c> in the detail on a line that is not a field.</summary>
-    public const string NotAField = "f filters on a field line";
+    public const string NotAField = "f Filters on a field line";
 
     /// <summary>The most characters of a filter's description on the status line; longer ones end in an ellipsis.</summary>
     public const int MaxDescriptionLength = 48;

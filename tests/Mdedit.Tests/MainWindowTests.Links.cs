@@ -236,9 +236,9 @@ public sealed partial class MainWindowTests
                 (app, window) =>
                 {
                     using var prompt = new DialogWatch(app, "the unsaved question", IsDialogTitled("Open"), v => question = MessageOf(v), "Cancel");
-                    window.NewKeyDownEvent(Key.T.WithCtrl);
+                    window.NewKeyDownEvent(Key.E.WithCtrl);
                     Type(window, "x");
-                    window.NewKeyDownEvent(Key.T.WithCtrl);
+                    window.NewKeyDownEvent(Key.E.WithCtrl);
                     window.View.PlaceCaret(Index(text, "other"), null);
                     window.NewKeyDownEvent(Key.Enter.WithCtrl);
                     prompt.Finish();

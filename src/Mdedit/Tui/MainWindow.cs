@@ -29,7 +29,7 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>Modes.</b> The window opens in view mode, except for a new file (one that does not exist yet), which opens in edit mode, and a large file
-/// (over <see cref="LargeFileBytes"/> on disk), which opens in edit mode with <see cref="LargeFileOpened"/>. Ctrl+T switches between the modes, and Esc goes from edit mode to view mode. The view is
+/// (over <see cref="LargeFileBytes"/> on disk), which opens in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
 /// rendered from the buffer when the buffer's version moved since its last render (see <see cref="RenderBuffer"/>). Ctrl+Z and Ctrl+Y undo
 /// and redo the buffer in view mode; in edit mode the editor's own keys do it.
 /// </para>
@@ -108,6 +108,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// does not bind it, so the window takes it after the editor declines it.
     /// </summary>
     internal static readonly Key LineNumbersKey = Key.L.WithAlt;
+
+    /// <summary>The key that switches between view mode and edit mode.</summary>
+    internal static readonly Key ModeKey = Key.E.WithCtrl;
 
     // The title of the question that a large file's view render asks first.
     private const string LargeFileTitle = "Large file";
@@ -334,7 +337,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private IApplication Ui => App ?? throw new InvalidOperationException("The window is not running in an application.");
 
     /// <summary>
-    /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+T switches the mode, in
+    /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+E switches the mode, in
     /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>), and
     /// Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
@@ -362,7 +365,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.T.WithCtrl)
+        if (key == ModeKey)
         {
             ToggleMode();
             return true;
@@ -453,7 +456,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The keys of edit mode that the editor does not take. Esc closes an open search, and otherwise returns to view mode. Ctrl+F opens the
-    /// search with the focus in its field; F3 and Shift+F3 go to the next and previous match. <c>/</c>, <c>n</c> and <c>N</c> are text here.
+    /// search with the focus in its field; F3 and Shift+F3 go to the next and previous match; Alt+0 toggles all the folds (see
+    /// <see cref="EditorFolds.ToggleAll"/>). <c>/</c>, <c>n</c> and <c>N</c> are text here.
     /// </summary>
     private bool HandleEditKey(Key key)
     {
@@ -483,10 +487,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == RenderedView.ToggleAllFoldsKey)
+        {
+            _folds.ToggleAll();
+            return true;
+        }
+
         return false;
     }
 
-    /// <summary>Ctrl+T: edit mode from view mode, and view mode from edit mode.</summary>
+    /// <summary>Ctrl+E: edit mode from view mode, and view mode from edit mode.</summary>
     private void ToggleMode()
     {
         if (_editing)

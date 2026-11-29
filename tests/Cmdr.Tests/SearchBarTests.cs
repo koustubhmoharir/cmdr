@@ -171,6 +171,63 @@ public sealed class SearchBarTests
     }
 
     [Fact]
+    public void n_and_N_in_the_output_step_through_the_matches_as_F3_and_Shift_F3_do_and_keep_the_focus_in_the_pane()
+    {
+        using TempSession temp = Session();
+
+        RunLaidOut(temp, Width, Height, (app, controller) =>
+        {
+            SearchBar bar = Field<SearchBar>(controller, "_searchBar");
+            OutputView output = Field<OutputView>(controller, "_output");
+            WriteOutput(temp, "hit one\nhit two\nhit three\n");
+            ShowFirstCommand(app, controller);
+            output.SetFocus();
+            app.LayoutAndDraw();
+            Press(app, (Key)'/');
+            Type(app, "hit");
+            Press(app, Key.Enter);
+            Assert.Equal("1 of 3", bar.Status);
+
+            Press(app, (Key)'n');
+            Assert.Equal("2 of 3", bar.Status);
+            Press(app, Key.N.WithShift);
+            Assert.Equal("1 of 3", bar.Status);
+            Press(app, (Key)'n');
+            Press(app, (Key)'n');
+            Assert.Equal("3 of 3", bar.Status);
+
+            Press(app, (Key)'n');
+
+            Assert.Equal("1 of 3", bar.Status);
+            Assert.Equal("Search wrapped", StatusText(Field<HintsLine>(controller, "_status")));
+            Assert.True(output.HasFocus);
+            Assert.False(bar.HasFieldFocus);
+        });
+    }
+
+    [Fact]
+    public void Letters_typed_in_the_search_field_type_into_it_and_do_not_move_the_pane()
+    {
+        using TempSession temp = Session();
+
+        RunLaidOut(temp, Width, Height, (app, controller) =>
+        {
+            SearchBar bar = Field<SearchBar>(controller, "_searchBar");
+            OutputView output = Field<OutputView>(controller, "_output");
+            WriteOutput(temp, "one\ntwo\nthree\n");
+            ShowFirstCommand(app, controller);
+            output.SetFocus();
+            app.LayoutAndDraw();
+            Press(app, (Key)'/');
+
+            Type(app, "jkgnhlz");
+
+            Assert.True(bar.HasFieldFocus);
+            Assert.Equal("jkgnhlz", bar.Query.Text);
+        });
+    }
+
+    [Fact]
     public void Alt_C_toggles_case_sensitivity_and_Alt_R_with_an_invalid_pattern_shows_invalid_pattern()
     {
         using TempSession temp = Session();

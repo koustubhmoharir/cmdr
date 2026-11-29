@@ -26,13 +26,13 @@ public sealed class FileRowTests
     /// <summary>The keys that a file row takes and does nothing with, in either mode (Ctrl+N and Ctrl+G are not among them).</summary>
     private static readonly Key[] IgnoredKeys =
     {
-        Key.Enter, Key.C.WithCtrl, Key.F5, Key.L, Key.Delete, Key.Space, Key.A.WithCtrl, Key.F2, Key.C, Key.CursorUp.WithAlt, Key.CursorDown.WithAlt,
+        Key.Enter, Key.C.WithCtrl, Key.F5, Key.L.WithCtrl, Key.Delete, Key.Space, Key.A.WithCtrl, Key.F2, Key.C, Key.CursorUp.WithAlt, Key.CursorDown.WithAlt,
     };
 
     /// <summary>The keys a file row takes and does nothing with in edit mode: Enter and F2 edit the opened file, so they are not among them.</summary>
     private static readonly Key[] EditModeIgnoredKeys =
     {
-        Key.C.WithCtrl, Key.F5, Key.L, Key.Delete, Key.Space, Key.A.WithCtrl, Key.C, Key.CursorUp.WithAlt, Key.CursorDown.WithAlt,
+        Key.C.WithCtrl, Key.F5, Key.L.WithCtrl, Key.Delete, Key.Space, Key.A.WithCtrl, Key.C, Key.CursorUp.WithAlt, Key.CursorDown.WithAlt,
     };
 
     [Fact]
@@ -277,7 +277,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit  F4 Edit file", HintLeft(controller));
+        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit file", HintLeft(controller));
+        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]

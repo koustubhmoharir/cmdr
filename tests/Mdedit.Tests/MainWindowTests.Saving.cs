@@ -26,7 +26,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = Index(window.Editor.Buffer.Text, "Body"),
             (_, window) => Type(window, "New "),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
@@ -60,7 +60,7 @@ public sealed partial class MainWindowTests
             12,
             null,
             null,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "x"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
@@ -84,7 +84,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), v => question = MessageOf(v), "Overwrite");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -110,7 +110,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Reload");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -137,7 +137,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Cancel");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -163,7 +163,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Overwrite");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 Type(window, "x");
                 RemoveFolder(folder);
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -193,7 +193,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the unsaved question", IsDialogTitled("Quit"), v => question = MessageOf(v), answer);
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 window.Editor.CaretOffset = 0;
                 Type(window, "x");
                 window.NewKeyDownEvent(Key.Q.WithCtrl);
@@ -221,7 +221,7 @@ public sealed partial class MainWindowTests
             {
                 using var quit = new DialogWatch(app, "the unsaved question", IsDialogTitled("Quit"), null, "Save");
                 using var save = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Overwrite");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 Type(window, "x");
                 RemoveFolder(folder);
                 window.NewKeyDownEvent(Key.Q.WithCtrl);
@@ -252,7 +252,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the unsaved question", IsDialogTitled("Open"), null, answer);
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 window.Editor.CaretOffset = 0;
                 Type(window, "x");
                 window.NewKeyDownEvent(Key.O.WithCtrl);

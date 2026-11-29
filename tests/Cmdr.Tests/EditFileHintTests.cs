@@ -28,7 +28,7 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.Equal("+ Max  ^E Edit  F4 Edit file", row.Substring(0, "+ Max  ^E Edit  F4 Edit file".Length));
+            Assert.Equal("+ Max  ^E Edit  F4 Edit config", row.Substring(0, "+ Max  ^E Edit  F4 Edit config".Length));
             Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
         });
     }
@@ -42,9 +42,37 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit file", row, StringComparison.Ordinal);
+            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config", row, StringComparison.Ordinal);
             Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
         });
+    }
+
+    [Fact]
+    public void Run_mode_bar_on_a_group_row_at_80_columns_shows_z_Fold_after_Del_Clear()
+    {
+        using TempSession temp = TempSession.Open(SessionMode.Run, Group());
+
+        RunLaidOut(temp, (app, controller) =>
+        {
+            string row = ScreenRow(app, Height - 1, Width);
+
+            Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold", row, StringComparison.Ordinal);
+            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+        }, focus: temp.Session.Groups.First());
+    }
+
+    [Fact]
+    public void Edit_mode_bar_on_a_group_row_at_80_columns_shows_z_Fold_after_the_move_keys()
+    {
+        using TempSession temp = TempSession.Open(SessionMode.Edit, Group());
+
+        RunLaidOut(temp, (app, controller) =>
+        {
+            string row = ScreenRow(app, Height - 1, Width);
+
+            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold", row, StringComparison.Ordinal);
+            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+        }, focus: temp.Session.Groups.First());
     }
 
     /// <summary>A group with one command: the list has a file row, a group row and a command row.</summary>
@@ -54,10 +82,10 @@ public sealed class EditFileHintTests
         Items = { new CommandSpec { Name = "build", Program = "sh" } },
     };
 
-    /// <summary>Focuses the opened file's row in the list, as the user would have it. Run before the loop, after Start.</summary>
-    private static void FocusFileRow(MainController controller, TempSession temp)
+    /// <summary>Focuses a row of the list (by default the opened file's row), as the user would have it. Run before the loop, after Start.</summary>
+    private static void FocusRow(MainController controller, object key)
     {
-        typeof(MainController).GetMethod("FocusKey", Members)!.Invoke(controller, new object[] { temp.Session.MainSource });
+        typeof(MainController).GetMethod("FocusKey", Members)!.Invoke(controller, new[] { key });
         ((CommandListView)typeof(MainController).GetField("_list", Members)!.GetValue(controller)!).SetFocus();
     }
 
@@ -78,7 +106,7 @@ public sealed class EditFileHintTests
     }
 
     /// <summary>Builds the controller in an 80 by 24 window and runs the check on the UI loop, as the hint-line tests do.</summary>
-    private static void RunLaidOut(TempSession temp, Action<IApplication, MainController> check)
+    private static void RunLaidOut(TempSession temp, Action<IApplication, MainController> check, object? focus = null)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -86,7 +114,7 @@ public sealed class EditFileHintTests
         using var controller = new MainController(app, temp.Session);
         controller.Build();
         controller.Start();
-        FocusFileRow(controller, temp);
+        FocusRow(controller, focus ?? temp.Session.MainSource);
 
         ExceptionDispatchInfo? failure = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>

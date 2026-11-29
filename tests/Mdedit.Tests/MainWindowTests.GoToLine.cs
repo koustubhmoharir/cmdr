@@ -209,7 +209,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (app, window) =>
             {
                 using var goTo = WatchGoToLine(app, dialog =>
@@ -236,7 +236,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 top = TopFolding(window);
@@ -354,7 +354,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(caret, null),
             (app, window) =>
             {
@@ -381,7 +381,7 @@ public sealed partial class MainWindowTests
             file,
             120,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.Contains("^G Go to line", session.Screens[0].Text(11), StringComparison.Ordinal);
         Assert.Contains("^G Go to line", session.Screens[^1].Text(11), StringComparison.Ordinal);

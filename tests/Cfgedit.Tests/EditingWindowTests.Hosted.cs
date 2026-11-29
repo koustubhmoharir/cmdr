@@ -18,7 +18,7 @@ public sealed partial class EditingWindowTests
 {
     private const string HostName = "cmdr";
     private const string HostedQuitHint = "^Q Back to cmdr";
-    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  y Copy  ^T Text  Tab Next";
+    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next";
     private const string HostedSchemaText = """{ "type": "object", "properties": { "a": { "type": "string" } } }""";
     private const string OtherSchemaUri = "https://example.test/other.schema.json";
 
@@ -96,9 +96,29 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => Keys(w, Key.T.WithCtrl));
+        Session session = RunHosted(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
 
         AssertHostedHints(session.Screens[^1]);
+    }
+
+    [Fact]
+    public void Ctrl_E_in_the_hosted_editor_switches_between_the_tree_and_the_text_and_the_editor_keeps_running()
+    {
+        OpenedFile file = OpenHosted(HostedDoc);
+
+        Session session = RunHosted(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl));
+
+        Assert.Contains("[text]", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[text]", session.Screens[2].Text(0), StringComparison.Ordinal);
+        AssertHostedHints(session.Screens[2]);
+        Assert.False(session.Window.Stopped);
     }
 
     [Fact]
@@ -164,7 +184,7 @@ public sealed partial class EditingWindowTests
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "a dialog", view => view is not MainWindow, null, null);
-                Keys(w, Key.Esc, Key.T.WithCtrl, Key.O.WithCtrl);
+                Keys(w, Key.Esc, Key.E.WithCtrl, Key.O.WithCtrl);
                 dialog.Finish(expectOpened: false);
             });
 

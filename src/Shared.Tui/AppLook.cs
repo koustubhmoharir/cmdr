@@ -21,6 +21,12 @@ public static class AppLook
     public static readonly Color HeaderBackground = new(0x3A, 0x3A, 0x3A);
 
     /// <summary>
+    /// The colour of the file dialog's Modified column for files written within the last day (see
+    /// <see cref="Terminal.Gui.Views.FileDialogStyle.RecentlyModifiedForeground"/>). Yellow, so new files stand out in the list.
+    /// </summary>
+    public static readonly Color RecentlyModified = new(0xFF, 0xFF, 0x00);
+
+    /// <summary>
     /// The scheme named "Dialog": a dark neutral background, a light foreground, and a blue focus. Built once, so it can be read without
     /// changing the process's settings.
     /// </summary>

@@ -98,7 +98,7 @@ public sealed class LogvuHostEditTests : IDisposable
     }
 
     [Fact]
-    public void The_start_picker_bar_has_F4_Edit_and_its_quit_hint_is_visible_at_80_columns()
+    public void The_start_picker_bar_has_F4_Config_and_its_quit_hint_is_visible_at_80_columns()
     {
         string store = Path.Combine(_dir, "recent.json");
         using IApplication app = Application.Create();
@@ -107,12 +107,12 @@ public sealed class LogvuHostEditTests : IDisposable
 
         string bar = TerminalHarness.RunWindow(app, picker, 80, 24)[^1].Text(23);
 
-        Assert.Contains("F4 Edit", bar, StringComparison.Ordinal);
+        Assert.Contains("F4 Config", bar, StringComparison.Ordinal);
         Assert.EndsWith("Esc/^Q Quit", bar.TrimEnd(), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_set_picker_bar_has_F4_Edit_at_80_columns()
+    public void The_set_picker_bar_has_F4_Config_and_its_quit_hint_is_visible_at_80_columns()
     {
         string store = Path.Combine(_dir, "recent.json");
         using IApplication app = Application.Create();
@@ -121,7 +121,8 @@ public sealed class LogvuHostEditTests : IDisposable
 
         string bar = TerminalHarness.RunWindow(app, picker, 80, 24)[^1].Text(23);
 
-        Assert.Contains("F4 Edit", bar, StringComparison.Ordinal);
+        Assert.Contains("F4 Config", bar, StringComparison.Ordinal);
+        Assert.EndsWith("^Q Quit", bar.TrimEnd(), StringComparison.Ordinal);
     }
 
     [Fact]

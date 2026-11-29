@@ -11,33 +11,33 @@ namespace Logvu.Tui;
 internal static class LogvuHints
 {
     /// <summary>The key hints of the timeline with no selection.</summary>
-    public static Hint Timeline { get; } = TimelineWith("c copy event");
+    public static Hint Timeline { get; } = TimelineWith("c Copy event");
 
     /// <summary>The key hints of the timeline while its selected row has a selection, which <c>c</c> copies.</summary>
-    public static Hint TimelineSelection { get; } = TimelineWith("c copy selection");
+    public static Hint TimelineSelection { get; } = TimelineWith("c Copy selection");
 
     /// <summary>The key hints of the detail with no selection.</summary>
-    public static Hint Detail { get; } = DetailWith("c copy line");
+    public static Hint Detail { get; } = DetailWith("c Copy line");
 
     /// <summary>The key hints of the detail while it has a selection, which <c>c</c> copies.</summary>
-    public static Hint DetailSelection { get; } = DetailWith("c copy selection");
+    public static Hint DetailSelection { get; } = DetailWith("c Copy selection");
 
     private static Hint TimelineWith(string copy) => KeyHints.Join(
-        KeyHints.Bound('f', "f filter"),
-        KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" level")),
-        KeyHints.Bound(Key.Space, "Space pause/follow"),
+        KeyHints.Bound('f', "f Filter"),
+        KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" Level")),
+        KeyHints.Bound(Key.Space, "Space Pause/follow"),
         KeyHints.Bound('c', copy),
-        KeyHints.Bound(Key.End, "End newest"),
-        KeyHints.Bound(Key.F4, "F4 edit config"),
-        KeyHints.Bound(Key.O.WithCtrl, "^O open"),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q quit"));
+        KeyHints.Bound(Key.End, "End Newest"),
+        KeyHints.Bound(Key.F4, "F4 Edit config"),
+        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
+        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     private static Hint DetailWith(string copy) => KeyHints.Join(
-        KeyHints.Bound('f', "f filter on value"),
-        KeyHints.Bound(Key.Enter, "Enter toggle"),
-        KeyHints.Bound('z', "z folds"),
-        KeyHints.Bound('r', "r raw"),
+        KeyHints.Bound('f', "f Filter on value"),
+        KeyHints.Bound(Key.Enter, "Enter Toggle"),
+        KeyHints.Bound('z', "z Fold"),
+        KeyHints.Bound('r', "r Raw"),
         KeyHints.Bound('c', copy),
-        KeyHints.Bound(Key.F4, "F4 edit config"),
-        KeyHints.Bound(Key.Esc, "←/Esc back"));
+        KeyHints.Bound(Key.F4, "F4 Edit config"),
+        KeyHints.Bound(Key.Esc, "←/Esc Back"));
 }

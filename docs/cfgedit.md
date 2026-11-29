@@ -62,7 +62,7 @@ selected file, a number selects by position, Del removes an entry, Ctrl+O opens 
 │                   batch="true"/>                                │
 ╰─────────────────────────────────────────────────────────────────╯
 /configuration/appSettings/add[1]/@value  attribute  Production
-a/i Add  d Dup  t Type  / Find  y Copy  ^T Text  Tab Next  ^O Open  ^Z U…^Q Quit
+a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z U…^Q Quit
 ```
 
 Each row has one or more parts: a JSON key and its value, an XML element name and each attribute's name and value, a
@@ -81,8 +81,9 @@ first attribute. A title ending in `*` means there are unsaved changes.
 | Up/Down, k/j | Previous / next row |
 | Left/Right, h/l | Previous / next part on the row; Left on the first part goes to the parent |
 | Home/End, 0/$, PgUp/PgDn, g/G | First / last part, page, first / last row |
-| Space | Fold or unfold; on a leaf, fold its parent |
+| Space, `z` | Fold or unfold; on a leaf, fold its parent |
 | `*` / `-` | Unfold the whole subtree / fold the parent |
+| Alt+0 | Fold every node, so that only the top level shows, when any node is open; otherwise unfold every node |
 | Enter, F2 | Edit the part. On `true`, `false` or `null`, choose the type instead |
 | Tab, Shift+Tab | Next / previous editable part |
 | `a` / `i` | Add after / before. On a container's `{…} (n)` or `[…] (n)`, add inside it (`a` last, `i` first). An empty XML element shows `(0)` after its tag, and `a` / `i` on it add a child. On the `$` marker of a JSON document, add a comment after / before the root. Next to a similar sibling the new entry copies its shape (`<add key="" value=""/>`); otherwise a dialog asks what to add |
@@ -96,9 +97,9 @@ first attribute. A title ending in `*` means there are unsaved changes.
 | `d` | Duplicate the node. The copy goes right after it, with its attached comments, and the cursor moves to the copy. A copied key gets a number: `port` gives `port2`, `server1` gives `server2`, then the next free number |
 | `T` | Open the table editor |
 | `/`, Ctrl+F | Find in keys, names and values; n / F3 next, N / Shift+F3 previous. Enter goes to the next match; Esc closes the search |
-| `y` / `Y` | Copy the value / the path to the clipboard |
-| Ctrl+Z, `u` / Ctrl+Y, Ctrl+R | Undo / redo |
-| Ctrl+T | Switch between the tree and the text |
+| `c` / `Y` | Copy the value / the path to the clipboard |
+| Ctrl+Z, `u` / Ctrl+Y | Undo / redo |
+| Ctrl+E | Switch between the tree and the text |
 | Ctrl+S | Save |
 | Ctrl+O | Open another file |
 | Ctrl+Q | Quit |
@@ -205,7 +206,7 @@ An alias in a cell shows its name (`*b`) and is read-only. Esc returns to the tr
 ## Text mode
 
 A file that does not parse opens as plain text, with the cursor at the error and the error shown under it. Fix it and
-press F5 to see the tree. Ctrl+T switches between the tree and the text at any time, keeping the cursor on the same place.
+press F5 to see the tree. Ctrl+E switches between the tree and the text at any time, keeping the cursor on the same place.
 Ctrl+S on text that does not parse asks before saving it anyway.
 
 Text mode shows the file's text exactly as it is, line endings included, and saving writes back only what you changed.

@@ -21,7 +21,7 @@ public sealed partial class EditingWindowTests : IDisposable
 {
     private const string JsonText = "{\n  \"name\": \"web\",\n  \"port\": 8080\n}";
     // At 80 columns the hints up to ^O Open fit, and ^Z Undo is cut (see HintsAt80 in MainWindowTests).
-    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  y Copy  ^T Text  Tab Next  ^O Open";
+    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next  ^O Open";
     private const string EditingHints = "F4 Multi-line  Tab Next  Esc Cancel  Enter Commit";
     private const string QuitHint = "^Q Quit";
 
@@ -479,7 +479,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         Assert.Equal("{\n  \"cr\": \"a\\rb\"\n}", Text(session));
-        Assert.Equal("this value can only be edited in text mode (Ctrl+T)", session.Screens[^1].Text(22));
+        Assert.Equal("this value can only be edited in text mode (Ctrl+E)", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -818,7 +818,27 @@ public sealed partial class EditingWindowTests : IDisposable
     }
 
     [Fact]
-    public void The_u_key_undoes_and_Ctrl_R_redoes()
+    public void The_u_key_undoes_and_Ctrl_Y_redoes()
+    {
+        OpenedFile file = Open("settings.json", JsonText);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace),
+            (_, w) => Type(w, "gw"),
+            (_, w) => Keys(w, Key.Enter),
+            (_, w) => Keys(w, new Key('u')),
+            (_, w) => Keys(w, Key.Y.WithCtrl));
+
+        Assert.Equal("{\n  \"name\": \"gw\",\n  \"port\": 8080\n}", Text(session));
+    }
+
+    [Fact]
+    public void Ctrl_R_does_not_redo()
     {
         OpenedFile file = Open("settings.json", JsonText);
 
@@ -834,7 +854,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, new Key('u')),
             (_, w) => Keys(w, Key.R.WithCtrl));
 
-        Assert.Equal("{\n  \"name\": \"gw\",\n  \"port\": 8080\n}", Text(session));
+        Assert.Equal("{\n  \"name\": \"web\",\n  \"port\": 8080\n}", Text(session));
     }
 
     [Fact]

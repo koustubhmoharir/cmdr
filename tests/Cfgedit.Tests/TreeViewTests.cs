@@ -450,6 +450,62 @@ public sealed class TreeViewTests
     }
 
     [Fact]
+    public void z_folds_and_unfolds_the_node_under_the_cursor_as_Space_does()
+    {
+        var view = View(JsonSample, "json");
+
+        List<TerminalScreen> screens = Draw(
+            view,
+            v => Press(v, (Key)'z'),
+            v => Press(v, (Key)'z'));
+
+        Assert.Equal("\x25B8 $ {…} (4)", screens[1].Text(0));
+        Assert.Equal(string.Empty, screens[1].Text(1));
+        Assert.Equal(JsonRows, Rows(screens[2], JsonRows.Length));
+    }
+
+    [Fact]
+    public void Alt_0_folds_every_node_to_the_top_level_and_then_unfolds_every_node()
+    {
+        var view = View(JsonSample, "json");
+
+        List<TerminalScreen> screens = Draw(
+            view,
+            v => Press(v, Key.D0.WithAlt),
+            v => Press(v, Key.D0.WithAlt));
+
+        Assert.Equal("\x25B8 $ {…} (4)", screens[1].Text(0));
+        Assert.Equal(string.Empty, screens[1].Text(1));
+        Assert.Equal(JsonRows, Rows(screens[2], JsonRows.Length));
+    }
+
+    [Fact]
+    public void Alt_0_moves_the_cursor_to_the_nearest_visible_ancestor_of_a_hidden_node()
+    {
+        var view = View(JsonSample, "json");
+
+        List<TerminalScreen> screens = Draw(
+            view,
+            v => Press(v, Key.CursorDown, 4),
+            v => Press(v, Key.D0.WithAlt));
+
+        Assert.Equal("\x25B8 $ {…} (4)", screens[2].Text(0));
+        Assert.Equal("{…} (4)", Reversed(screens[2]));
+        Assert.Equal(0, view.CursorRow);
+    }
+
+    [Fact]
+    public void Alt_0_with_no_collapsible_node_does_nothing()
+    {
+        var view = View("1", "json");
+
+        List<TerminalScreen> screens = Draw(view, v => Press(v, Key.D0.WithAlt));
+
+        Assert.Equal(Rows(screens[0], 1), Rows(screens[1], 1));
+        Assert.Equal(0, view.CursorRow);
+    }
+
+    [Fact]
     public void Space_on_an_end_row_collapses_its_element_and_moves_to_the_start_row()
     {
         const string text = "<configuration>\n  <appSettings>\n    <add key=\"Env\" value=\"Prod\" />\n  </appSettings>\n</configuration>";

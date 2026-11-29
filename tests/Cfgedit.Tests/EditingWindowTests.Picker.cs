@@ -450,4 +450,16 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("^K Schema", session.Screens[0].Text(23), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void The_start_picker_row_leads_with_Enter_Open_and_ends_with_the_quit_keys()
+    {
+        Assert.Equal("Enter Open  Del Remove  ^O Open  0-9 Select  Esc/^Q Quit", CfgeditHints.Picker.Text);
+    }
+
+    [Fact]
+    public void The_picker_over_the_main_window_row_has_Esc_Back_and_Ctrl_Q_Quit()
+    {
+        Assert.Equal("Enter Open  Del Remove  ^O Open  0-9 Select  Esc Back  ^Q Quit", CfgeditHints.OpenPicker.Text);
+    }
 }

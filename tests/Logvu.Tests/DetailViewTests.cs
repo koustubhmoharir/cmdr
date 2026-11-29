@@ -132,14 +132,77 @@ public sealed class DetailViewTests
     }
 
     [Fact]
-    public void Z_folds_and_unfolds_every_fold_and_r_shows_the_raw_text_with_the_cursor_on_top()
+    public void Z_toggles_only_the_fold_under_the_cursor_and_Alt_0_toggles_every_fold()
+    {
+        // Two runs of framework frames, with a frame of the application between them.
+        const string text = "ERROR 2026-11-18 10:20:31,007 [Worker 3] SheetKraft.Engine.Runner - Run failed\n"
+            + "System.InvalidOperationException: Sheet not found\n"
+            + "   at System.Threading.Tasks.Task.Execute()\n"
+            + "   at System.Threading.ExecutionContext.RunInternal(ExecutionContext executionContext)\n"
+            + "   at System.Threading.ExecutionContext.Run(ExecutionContext executionContext)\n"
+            + "   at SheetKraft.Engine.Runner.Execute(Int32 id) in C:\\src\\Engine\\Runner.cs:line 88\n"
+            + "   at System.Threading.Tasks.Task.Wait()\n"
+            + "   at System.Threading.Tasks.Task.Dispose()\n"
+            + "   at System.Threading.Tasks.Task.Start()";
+        DetailView view = Loaded(DetailFixtures.Text(text), DetailFixtures.Config());
+
+        List<TerminalScreen> screens = Draw(
+            view,
+            v =>
+            {
+                Assert.Equal(2, v.Document!.Lines.Count(line => line.Kind == LineKind.Fold));
+                MoveTo(v, line => line.Kind == LineKind.Fold);
+            },
+            v => Press(v, Key.Z),
+            v => Press(v, Key.Z),
+            v => Press(v, Key.D0.WithAlt),
+            v => Press(v, Key.D0.WithAlt));
+
+        // Screen 0 is the first draw, with both folds expanded; screen n is the draw after step n (step 0 moves to the first fold).
+        Assert.Contains("RunInternal", string.Join("\n", Rows(screens[0])), StringComparison.Ordinal);
+        Assert.Contains("Task.Wait", string.Join("\n", Rows(screens[0])), StringComparison.Ordinal);
+        Assert.Equal(LineKind.Fold, view.Document!.Lines[view.CursorLine].Kind);
+
+        // Z after step 1 folds the fold under the cursor, the first one, and leaves the second one expanded.
+        Assert.DoesNotContain("RunInternal", string.Join("\n", Rows(screens[2])), StringComparison.Ordinal);
+        Assert.Contains("Task.Wait", string.Join("\n", Rows(screens[2])), StringComparison.Ordinal);
+
+        // The second Z expands it again.
+        Assert.Contains("RunInternal", string.Join("\n", Rows(screens[3])), StringComparison.Ordinal);
+        Assert.Contains("Task.Wait", string.Join("\n", Rows(screens[3])), StringComparison.Ordinal);
+
+        // Alt+0 collapses every fold, since they are all expanded, and the next one expands them all.
+        Assert.DoesNotContain("RunInternal", string.Join("\n", Rows(screens[4])), StringComparison.Ordinal);
+        Assert.DoesNotContain("Task.Wait", string.Join("\n", Rows(screens[4])), StringComparison.Ordinal);
+        Assert.Contains("RunInternal", string.Join("\n", Rows(screens[5])), StringComparison.Ordinal);
+        Assert.Contains("Task.Wait", string.Join("\n", Rows(screens[5])), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void G_and_Home_go_to_the_first_line_and_Shift_G_and_End_to_the_last()
+    {
+        DetailView view = Loaded(DetailFixtures.Text(DetailFixtures.StackEvent), DetailFixtures.Config());
+        int last = view.Document!.Lines.Count - 1;
+
+        Draw(
+            view,
+            v => Press(v, (Key)'G'),
+            v => Assert.Equal(last, v.CursorLine),
+            v => Press(v, (Key)'g'),
+            v => Assert.Equal(0, v.CursorLine),
+            v => Press(v, Key.End),
+            v => Assert.Equal(last, v.CursorLine),
+            v => Press(v, Key.Home),
+            v => Assert.Equal(0, v.CursorLine));
+    }
+
+    [Fact]
+    public void R_shows_the_raw_text_with_the_cursor_on_top()
     {
         DetailView view = Loaded(DetailFixtures.Text(DetailFixtures.StackEvent), DetailFixtures.Config());
 
         List<TerminalScreen> screens = Draw(
             view,
-            v => Press(v, Key.Z),
-            v => Press(v, Key.Z),
             v =>
             {
                 Press(v, Key.CursorDown, 5);
@@ -154,11 +217,9 @@ public sealed class DetailViewTests
             });
 
         // Screen 0 is the first draw; screen n is the draw after step n.
-        Assert.Contains("RunInternal", string.Join("\n", Rows(screens[0])), StringComparison.Ordinal);
-        Assert.DoesNotContain("RunInternal", string.Join("\n", Rows(screens[1])), StringComparison.Ordinal);
-        Assert.Contains("RunInternal", string.Join("\n", Rows(screens[2])), StringComparison.Ordinal);
-        Assert.StartsWith(">ERROR 2026-11-18 10:20:31,007", screens[3].Text(0));
-        Assert.StartsWith(">level: ERROR", screens[4].Text(0));
+        Assert.StartsWith(">level: ERROR", screens[0].Text(0));
+        Assert.StartsWith(">ERROR 2026-11-18 10:20:31,007", screens[1].Text(0));
+        Assert.StartsWith(">level: ERROR", screens[2].Text(0));
     }
 
     [Fact]

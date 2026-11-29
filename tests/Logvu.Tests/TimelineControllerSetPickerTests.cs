@@ -105,8 +105,8 @@ public sealed class TimelineControllerSetPickerTests : IDisposable
     [Fact]
     public void The_status_hints_name_the_open_key()
     {
-        Assert.Contains("  ^O open  ", TimelineController.Hints);
-        Assert.Contains("  ^O open  ", TimelineController.SelectionHints);
+        Assert.Contains("  ^O Open  ", TimelineController.Hints);
+        Assert.Contains("  ^O Open  ", TimelineController.SelectionHints);
     }
 
     public void Dispose()

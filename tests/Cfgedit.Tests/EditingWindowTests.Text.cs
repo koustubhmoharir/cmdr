@@ -9,13 +9,13 @@ using Terminal.Gui.ViewBase;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// Text mode, as drawn and as driven through the window: a file that does not parse opens here, F5 and Ctrl+T reparse, Ctrl+T switches both
+/// Text mode, as drawn and as driven through the window: a file that does not parse opens here, F5 and Ctrl+E reparse, Ctrl+E switches both
 /// ways with the caret mapped, Ctrl+S asks about text that does not parse, Ctrl+Q asks about unsaved text, and Enter and pastes insert the
 /// file's own line breaks, also in files with mixed line endings, which are editable and saved byte for byte.
 /// </summary>
 public sealed partial class EditingWindowTests
 {
-    private const string TextHints = "F5 Parse  ^T Tree  ^S Save";
+    private const string TextHints = "F5 Parse  ^E Tree  ^S Save";
 
     // A broken file with its error at line 2, column 10: the second string, where a colon is expected.
     private const string BrokenText = "{\n  \"name\" \"web\"\n}";
@@ -105,7 +105,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void A_text_edit_that_parses_is_one_undo_step_of_the_tree()
+    public void Ctrl_E_switches_the_tree_to_the_text_and_back_and_Ctrl_T_does_not_switch()
     {
         OpenedFile file = Open("settings.json", JsonText);
 
@@ -116,6 +116,49 @@ public sealed partial class EditingWindowTests
             null,
             null,
             (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl));
+
+        Assert.DoesNotContain("[text]", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("name: web", Drawn(session.Screens[1]), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[2].Text(0), StringComparison.Ordinal);
+        AssertHints(session.Screens[2], TextHints);
+        Assert.DoesNotContain("[text]", session.Screens[3].Text(0), StringComparison.Ordinal);
+        AssertHints(session.Screens[3], TreeHints);
+    }
+
+    [Fact]
+    public void Ctrl_E_in_an_open_field_commits_the_field_and_shows_the_text()
+    {
+        OpenedFile file = Open("settings.json", JsonText);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
+            (_, w) => Type(w, "x"),
+            (_, w) => Keys(w, Key.E.WithCtrl));
+
+        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal("{\n  \"name\": \"webx\",\n  \"port\": 8080\n}", ViewText(session));
+        Assert.Equal(JsonText, OnDisk(file));
+    }
+
+    [Fact]
+    public void A_text_edit_that_parses_is_one_undo_step_of_the_tree()
+    {
+        OpenedFile file = Open("settings.json", JsonText);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.End),
             (_, w) => Type(w, ", \"x\": 1"),
             (_, w) => Keys(w, Key.F5),
@@ -139,7 +182,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.End),
             (_, w) => Type(w, ", \"x\" 1"),
             (_, w) => Keys(w, Key.F5),
@@ -158,7 +201,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", BrokenText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.T.WithCtrl));
+        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
@@ -177,10 +220,10 @@ public sealed partial class EditingWindowTests
             null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown),
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.Home),
             (_, w) => Keys(w, Key.CursorRight, Key.CursorRight, Key.CursorRight),
-            (_, w) => Keys(w, Key.T.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithCtrl));
 
         Assert.StartsWith("$.port", DetailRow(session.Screens[2]), StringComparison.Ordinal);
         Assert.Contains("[text]", session.Screens[3].Text(0), StringComparison.Ordinal);
@@ -202,10 +245,10 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.Home),
             (_, w) => Keys(w, Key.CursorRight, Key.CursorRight, Key.CursorRight),
-            (_, w) => Keys(w, Key.T.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithCtrl));
 
         // Line 2 starts at offset 21 (the first line is 3 characters with its CRLF, the second 18), and column 3 is 3 further on.
         Assert.Equal(24, CaretOffset(session));
@@ -227,10 +270,10 @@ public sealed partial class EditingWindowTests
             null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown),
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Assert.Equal(24, w.TextView.CaretOffset),
             (_, w) => Keys(w, Key.CursorUp, Key.End, Key.CursorLeft, Key.CursorLeft),
-            (_, w) => Keys(w, Key.T.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithCtrl));
 
         // The name's line starts at offset 3 and is 17 characters long, so its end is offset 20, before its CRLF. Two characters before
         // the end, at offset 18, is inside the name's value, after the surrogate pair and the accented letter.
@@ -251,8 +294,8 @@ public sealed partial class EditingWindowTests
             null,
             null,
             (_, w) => Keys(w, Key.CursorDown),
-            (_, w) => Keys(w, Key.T.WithCtrl),
-            (_, w) => Keys(w, Key.T.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl));
 
         Assert.Contains("note", DetailRow(session.Screens[1]), StringComparison.Ordinal);
 
@@ -323,7 +366,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "the quit prompt", IsDialogTitled("Quit"), null, answer);
@@ -351,7 +394,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "no prompt", IsDialogTitled("Quit"), null, "Cancel");
@@ -377,7 +420,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
             (_, w) => Type(w, " "),
             (_, w) => Keys(w, Key.S.WithCtrl));
@@ -400,7 +443,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Assert.Equal(expected, w.Controller.Text!.Text),
@@ -421,7 +464,7 @@ public sealed partial class EditingWindowTests
             24,
             null,
             null,
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
             (app, _) => app.RaisePasteEvent("x\ny"));
 
@@ -438,7 +481,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             "abc",
-            (_, w) => Keys(w, Key.T.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
             (_, w) => Keys(w, Key.V.WithCtrl),
             (app, _) => app.RaisePasteEvent("xyz"));

@@ -34,7 +34,7 @@ internal enum PickOutcome
 /// <remarks>
 /// <para>
 /// <b>Editing.</b> Enter or F2 edits the focused part: a single-line field over it, or the multi-line editor when the text needs it. While
-/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Ctrl+R
+/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Ctrl+E
 /// commit the field first, and when the commit fails they do nothing.
 /// </para>
 /// <para>
@@ -123,6 +123,9 @@ internal sealed class MainWindow : Window, ISearchHost
 
     // The table of the table editor while it is shown, or null in tree and text mode. Its edits go through the controller, as the tree's do.
     private TableModel? _table;
+
+    // The last table the tree's T Table hint found (see HasTable), so moving along a long list does not build its table on every move.
+    private TableModel? _hintTable;
 
     // The validation of the document the controller holds, and the problems placed from it (null while the schema is None: no gutter). Every
     // reader goes through CheckCurrent, which rebuilds them when the document is another instance, so they are never stale.
@@ -222,7 +225,12 @@ internal sealed class MainWindow : Window, ISearchHost
         Add(_frame, _search.Bar, _detail, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
-        _tree.CursorChanged += ShowDetail;
+        // T Table in the hints depends on the cursor's node, so the hints follow the cursor.
+        _tree.CursorChanged += () =>
+        {
+            ShowDetail();
+            ShowHints();
+        };
         _tree.KeyPressed += ClearMessage;
         _tableView.CursorChanged += ShowTableDetail;
         _textView.ContentChanged += (_, _) =>
@@ -332,9 +340,9 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.T.WithCtrl)
+        if (key == Key.E.WithCtrl)
         {
-            EnterTextMode();
+            SwitchToText();
             return true;
         }
 
@@ -369,7 +377,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.Y.WithCtrl || key == Key.R.WithCtrl)
+        if (key == Key.Y.WithCtrl)
         {
             Redo();
             return true;
@@ -438,17 +446,17 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private bool IsLeavingKey(Key key) =>
         key == Key.Q.WithCtrl || (key == Key.O.WithCtrl && !Hosted) || key == Key.S.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl
-        || key == Key.R.WithCtrl || key == Key.T.WithCtrl || key == Key.F.WithCtrl || key == Key.F3 || key == Key.F3.WithShift;
+        || key == Key.F.WithCtrl || key == Key.F3 || key == Key.F3.WithShift;
 
     // ----- Search and copy -----
 
     /// <summary>
     /// The keys of the tree's search and copy: <c>/</c> and Ctrl+F open the bar, <c>n</c> and F3 go to the next match, <c>N</c> and Shift+F3
-    /// to the previous one, <c>y</c> copies the focused value and <c>Y</c> its path. Returns false for a key they do not bind.
+    /// to the previous one, <c>c</c> copies the focused value and <c>Y</c> its path. Returns false for a key they do not bind.
     /// </summary>
     private bool HandleSearchKey(Key key)
     {
-        if (IsPlain(key, 'y'))
+        if (IsPlain(key, 'c'))
         {
             CopyFocused(valueOnly: true);
         }
@@ -488,7 +496,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// <c>y</c> and <c>Y</c>: writes the focused part's logical value, or its path, to the clipboard with OSC 52. The value is copied as it
+    /// <c>c</c> and <c>Y</c>: writes the focused part's logical value, or its path, to the clipboard with OSC 52. The value is copied as it
     /// is, with its control characters. A text over <see cref="Osc52.MaxBytes"/> is not copied.
     /// </summary>
     private void CopyFocused(bool valueOnly)
@@ -527,13 +535,13 @@ internal sealed class MainWindow : Window, ISearchHost
     void ISearchHost.ShowMessage(string text, bool error) => ShowMessage(text, error);
 
     /// <summary>
-    /// The keys in text mode. F5 and Ctrl+T reparse (Ctrl+T also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q and
+    /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q and
     /// Ctrl+O use the unsaved-changes flow, and Esc does nothing. Every other key is the text view's: typing, its own undo and redo.
     /// </summary>
     private bool HandleTextKey(Key key)
     {
         SyncText();
-        if (key == Key.F5 || key == Key.T.WithCtrl)
+        if (key == Key.F5 || key == Key.E.WithCtrl)
         {
             ReparseText();
             return true;
@@ -993,7 +1001,27 @@ internal sealed class MainWindow : Window, ISearchHost
 
     // ----- Text mode -----
 
-    /// <summary>Ctrl+T in the tree: the text of the document, with the cursor at the focused part's place in it.</summary>
+    /// <summary>
+    /// Ctrl+E in the tree, the table and an open field: the text of the document. An open field is committed first, and when the commit fails
+    /// nothing happens. A table is left for the tree first, so the text opens at the cell's node.
+    /// </summary>
+    private void SwitchToText()
+    {
+        bool editing = InTable ? _tableView.IsEditing : _tree.IsEditing;
+        if (editing && !CommitInline())
+        {
+            return;
+        }
+
+        if (InTable)
+        {
+            LeaveTable();
+        }
+
+        EnterTextMode();
+    }
+
+    /// <summary>The text of the document, with the cursor at the focused part's place in it.</summary>
     private void EnterTextMode()
     {
         int offset = _tree.CursorDocPart?.Start ?? _tree.CursorNode?.Start ?? 0;
@@ -1096,7 +1124,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// F5 and Ctrl+T: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
+    /// F5 and Ctrl+E: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
     /// stays in text mode, with the cursor at the error and its message on the message line.
     /// </summary>
     private void ReparseText()
@@ -1239,6 +1267,13 @@ internal sealed class MainWindow : Window, ISearchHost
         if (key == Key.Enter)
         {
             CommitInline();
+            return true;
+        }
+
+        // Ctrl+E is the text switch. The field would take it as its own (end of the line), so the switch is made here, and it commits the field first.
+        if (key == Key.E.WithCtrl)
+        {
+            SwitchToText();
             return true;
         }
 
@@ -2783,16 +2818,12 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        if (_controller.Document.Format is EnvFormat)
-        {
-            ShowMessage("the table editor is not available for .env files", error: false);
-            return;
-        }
-
-        TableModel? model = TableAt(node.Path);
+        TableModel? model = TableFor(node);
         if (model is null)
         {
-            ShowMessage("no table here: " + RefusalOfTable(node), error: false);
+            ShowMessage(
+                _controller.Document.Format is EnvFormat ? "the table editor is not available for .env files" : "no table here: " + RefusalOfTable(node),
+                error: false);
             return;
         }
 
@@ -2804,6 +2835,40 @@ internal sealed class MainWindow : Window, ISearchHost
         _tableView.SetFocus();
         UpdateTitle();
         ShowHints();
+    }
+
+    /// <summary>
+    /// The table that T shows for a node, or null when T has nothing to show: the file is not .env, and the node is a table (see
+    /// <see cref="TableAt"/>). The tree's hints offer T Table exactly when this is not null.
+    /// </summary>
+    private TableModel? TableFor(DocNode node) => _controller.Document.Format is EnvFormat ? null : TableAt(node.Path);
+
+    /// <summary>
+    /// Whether T has a table to show for a node, for the tree's hints, which ask on every cursor move. Building a table reads every row, so the
+    /// last table found is kept: while the document is unchanged (an edit makes a new document) and the node is that table's container or one
+    /// of its rows, the answer is the same without building it again. Moving along a long list therefore builds its table once.
+    /// </summary>
+    private bool HasTable(DocNode node)
+    {
+        ConfigDocument document = _controller.Document;
+        if (document.Format is EnvFormat)
+        {
+            return false;
+        }
+
+        if (_hintTable is { } cached && ReferenceEquals(cached.Document, document)
+            && (cached.Container.Equals(node.Path) || cached.Rows.Contains(node.Path)))
+        {
+            return true;
+        }
+
+        TableModel? table = TableModel.TryCreate(document, node.Path);
+        if (table is not null)
+        {
+            _hintTable = table;
+        }
+
+        return table is not null;
     }
 
     /// <summary>Why a node is not a table, as the message of T says it: the list is empty, it is not a list of objects or values, or an element has no repeats.</summary>
@@ -2821,7 +2886,8 @@ internal sealed class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The table's keys: the table view's cursor keys first, then Enter and F2 (edit), Delete (clear or delete a row), d (duplicate a row), a and i
-    /// (add a row), Alt+Up and Alt+Down (move a row), y and Y (copy), and Esc (leave). The controller's keys (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+Q and Ctrl+O) work as in the tree.
+    /// (add a row), Alt+Up and Alt+Down (move a row), c and Y (copy), and Esc (leave). The controller's keys (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+Q and Ctrl+O)
+    /// work as in the tree, and Ctrl+E leaves the table for the text.
     /// The search keys say they are not available. While the editor is open, the table takes no keys except those.
     /// </summary>
     private bool HandleTableKey(Key key)
@@ -2858,6 +2924,12 @@ internal sealed class MainWindow : Window, ISearchHost
         if (key == Key.Y.WithCtrl)
         {
             Redo();
+            return true;
+        }
+
+        if (key == Key.E.WithCtrl)
+        {
+            SwitchToText();
             return true;
         }
 
@@ -2931,7 +3003,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (IsPlain(key, 'y'))
+        if (IsPlain(key, 'c'))
         {
             CopyTableCell(valueOnly: true);
             return true;
@@ -3374,7 +3446,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// y and Y in the table: the cell's value (a nested cell's display, and nothing for a missing one), or the cell's path. The index column has
+    /// c and Y in the table: the cell's value (a nested cell's display, and nothing for a missing one), or the cell's path. The index column has
     /// neither, so it says to select a cell.
     /// </summary>
     private void CopyTableCell(bool valueOnly)
@@ -4541,17 +4613,8 @@ internal sealed class MainWindow : Window, ISearchHost
     {
         bool problems = CheckCurrent() is { All.Count: > 0 };
         bool help = HelpAvailable();
-        if (Hosted)
-        {
-            return CfgeditHints.Hosted(problems, help);
-        }
-
-        if (problems)
-        {
-            return help ? CfgeditHints.TreeWithProblemsAndHelp : CfgeditHints.TreeWithProblems;
-        }
-
-        return help ? CfgeditHints.TreeWithHelp : CfgeditHints.Tree;
+        bool table = _tree.CursorNode is { } node && HasTable(node);
+        return Hosted ? CfgeditHints.Hosted(problems, help, table) : CfgeditHints.Tree(problems, help, table);
     }
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)

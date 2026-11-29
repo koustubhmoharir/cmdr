@@ -35,7 +35,9 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private static readonly Hint MaxHint = KeyHints.Bound((Key)'+', "+ Max");
     private static readonly Hint ToEditHint = KeyHints.Bound(Key.E.WithCtrl, "^E Edit");
     private static readonly Hint ToRunHint = KeyHints.Bound(Key.E.WithCtrl, "^E Run");
-    private static readonly Hint EditFileHint = KeyHints.Bound(Key.F4, "F4 Edit file");
+    private static readonly Hint EditFileHint = KeyHints.Bound(Key.F4, "F4 Edit config");
+    private static readonly Hint LogHint = KeyHints.Bound(Key.L.WithCtrl, "^L Log");
+    private static readonly Hint FoldHint = KeyHints.Bound(Key.Z, "z Fold");
     private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
     private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
@@ -320,6 +322,17 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return OnFindKey(backward: true);
         }
 
+        // n and N are F3 and Shift+F3 in the panes. In the search bar's field the keys type text, and the field takes them first.
+        if (IsPlain(key, 'n'))
+        {
+            return OnFindKey(backward: false);
+        }
+
+        if (IsPlain(key, 'N'))
+        {
+            return OnFindKey(backward: true);
+        }
+
         return false;
     }
 
@@ -495,7 +508,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// Keys of the command list. Returns true when handled. Esc is always handled, so it never quits, and it does nothing else.
     /// </summary>
     /// <remarks>
-    /// In run mode, Enter, Ctrl+C, F5, L and Del act on the marks or the focused row here (Del clears their output). In edit mode
+    /// In run mode, Enter, Ctrl+C, F5, Ctrl+L and Del act on the marks or the focused row here (Del clears their output). In edit mode
     /// Enter and F2 edit the focused row, Del deletes it, and Ctrl+N, Ctrl+G and Alt+Up/Down add and move. The info and output
     /// panes take the same keys for the shown command alone (<see cref="OnShownCommandKey"/>). Marking, moving, adding and
     /// collapsing are list-only. A file row does nothing with the command keys (see <see cref="IsIgnoredOnFile"/>); Ctrl+N and Ctrl+G
@@ -550,15 +563,27 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return true;
         }
 
-        if (key == Key.CursorLeft)
+        if (key == Key.CursorLeft || IsPlain(key, 'h'))
         {
             CollapseOrFocusHeader(focused);
             return true;
         }
 
-        if (key == Key.CursorRight)
+        if (key == Key.CursorRight || IsPlain(key, 'l'))
         {
             ExpandHeader(focused);
+            return true;
+        }
+
+        if (IsPlain(key, 'z'))
+        {
+            ToggleFold(focused);
+            return true;
+        }
+
+        if (key == Key.D0.WithAlt)
+        {
+            ToggleAllFolds();
             return true;
         }
 
@@ -700,7 +725,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// The keys a file row takes and does nothing with: Del, Space, Ctrl+A, Ctrl+C, c, F5, L, Ctrl+R and Alt+Up/Down. Enter and F2 are not
+    /// The keys a file row takes and does nothing with: Del, Space, Ctrl+A, Ctrl+C, c, F5, Ctrl+L, Ctrl+R and Alt+Up/Down. Enter and F2 are not
     /// among them (in edit mode they edit the opened file's settings, see <see cref="OnListKey"/>), and Ctrl+N and Ctrl+G are not among
     /// them either: they add a command or a group whatever row is focused. Left, Right, Up, Down and Shift+Up/Down are not among them.
     /// </summary>
@@ -744,7 +769,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// The command keys of the info and output panes: Enter starts (edits in edit mode), Ctrl+C stops, F5 restarts, L toggles the
+    /// The command keys of the info and output panes: Enter starts (edits in edit mode), Ctrl+C stops, F5 restarts, Ctrl+L toggles the
     /// log, Ctrl+R runs its environment scripts again at the next start, F2 edits, and Del deletes in edit mode or clears the output in
     /// run mode. They act on the command the panes show (the
     /// focused row, when it is a command) and on that command alone: marks are ignored. A group header shows no command, so these
@@ -815,8 +840,14 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>The target of a key in the info or output pane: the shown command alone, or null when a group header is focused.</summary>
     private ActionTarget? ShownTarget() => ShownRow is CommandRow command ? new CommandsTarget(new[] { command.Entry }) : null;
 
-    /// <summary>L, without Shift, Ctrl or Alt. Both the list and the panes turn the log on or off with it.</summary>
-    private static bool IsLogKey(Key key) => key.NoShift == Key.L && !key.IsCtrl && !key.IsAlt;
+    /// <summary>Ctrl+L. Both the list and the panes turn the log on or off with it.</summary>
+    private static bool IsLogKey(Key key) => key == Key.L.WithCtrl;
+
+    /// <summary>
+    /// The letter <paramref name="ch"/> typed without Ctrl or Alt, shifted or not: 'j' and 'J' are different characters, so the
+    /// case of <paramref name="ch"/> decides which one matches. Vim-style movement and the fold keys use it, as cfgedit does.
+    /// </summary>
+    internal static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
 
     /// <summary>
     /// Tab moves the focus through the list, the details strip and the output, and Shift+Tab backward. Handled here rather
@@ -1237,6 +1268,52 @@ internal sealed class MainController : IDisposable, IListSearchHost
         {
             RebuildRows();
         }
+    }
+
+    /// <summary>
+    /// z: folds or unfolds the header of the focused row, as Left and Right do. A command row folds its group, which is what Left does
+    /// on it. Nothing without a row.
+    /// </summary>
+    private void ToggleFold(ListRow? focused)
+    {
+        object? key = focused switch
+        {
+            CommandRow command => command.Entry.Group,
+            null => null,
+            _ => TreeRows.KeyOf(focused),
+        };
+        if (key is null)
+        {
+            return;
+        }
+
+        if (_collapsed.Remove(key))
+        {
+            RebuildRows();
+        }
+        else
+        {
+            CollapseOrFocusHeader(focused);
+        }
+    }
+
+    /// <summary>
+    /// Alt+0: collapses every group when any of them is expanded; otherwise expands them all. File rows keep their state: collapsing
+    /// a file would hide all its groups. The focus moves to a header when its rows are hidden (see <see cref="RebuildRows"/>).
+    /// </summary>
+    private void ToggleAllFolds()
+    {
+        List<object> headers = _session.AllGroups.Cast<object>().ToList();
+        if (headers.Any(header => !_collapsed.Contains(header)))
+        {
+            _collapsed.UnionWith(headers);
+        }
+        else
+        {
+            _collapsed.ExceptWith(headers);
+        }
+
+        RebuildRows();
     }
 
     /// <summary>The search of the command list. Valid after <see cref="Build"/>.</summary>
@@ -2607,8 +2684,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>
     /// The command keys that the focused pane acts on, in the order the bar shows them, or null when it acts on none of them.
     /// The list on a command row acts on all six. The list on a group row acts on Ctrl+C, F5, Ctrl+A (on the whole group) and Del
-    /// (clears the output of the whole group), not Space or L, which only a command row takes. The list with no row, a file row, and no
-    /// pane focused, act on none. The info and output panes act on Ctrl+C, F5, L and Del for the shown command alone, when a command is
+    /// (clears the output of the whole group), not Space or Ctrl+L, which only a command row takes. The list with no row, a file row, and no
+    /// pane focused, act on none. The info and output panes act on Ctrl+C, F5, Ctrl+L and Del for the shown command alone, when a command is
     /// shown, and never Space or Ctrl+A. Ctrl+R (run the environment scripts again) is shown last, when the row or the shown command has
     /// environment scripts (<paramref name="hasEnvScripts"/>).
     /// </summary>
@@ -2622,7 +2699,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
                 keys.Add(KeyHints.Bound(Key.Space, "Space Mark"));
                 keys.Add(KeyHints.Bound(Key.A.WithCtrl, "^A All"));
-                keys.Add(KeyHints.Bound(Key.L, "L Log"));
+                keys.Add(LogHint);
                 keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
                 break;
             case CopyPane.List when focused is GroupRow:
@@ -2630,11 +2707,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
                 keys.Add(KeyHints.Bound(Key.A.WithCtrl, "^A All"));
                 keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
+                keys.Add(FoldHint);
                 break;
             case CopyPane.Details or CopyPane.Output when focused is CommandRow:
                 keys.Add(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"));
                 keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
-                keys.Add(KeyHints.Bound(Key.L, "L Log"));
+                keys.Add(LogHint);
                 keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
                 break;
             default:
@@ -2676,7 +2754,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// The run-mode hint: "Enter Start" / "Enter Kill" for the current targets, when Enter does something; the command keys of the focused
-    /// pane (see <see cref="CommandKeysOf"/>); the c hint; "^S Save" while there are unsaved changes; "+ Max"; "^E Edit"; and "F4 Edit file".
+    /// pane (see <see cref="CommandKeysOf"/>); the c hint; "^S Save" while there are unsaved changes; "+ Max"; "^E Edit"; and "F4 Edit config".
     /// </summary>
     private Hint RunHintLeft(CopyPane pane, string? copy)
     {
@@ -2760,6 +2838,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         if (onList && canEdit)
         {
             parts.Add(MoveHint);
+        }
+
+        // Only on a group row: a command row's hint is too long for the width of the bar, so z would not show there.
+        if (onList && FocusedRow is GroupRow)
+        {
+            parts.Add(FoldHint);
         }
 
         if (copy is not null)

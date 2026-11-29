@@ -10,7 +10,7 @@ using Point = System.Drawing.Point;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// The folding of the view at 40 columns: Alt+F, Alt+0 to Alt+6, the menu's fold entries, the glyph and summary clicks, the caret that a fold
+/// The folding of the view at 40 columns: Alt+Z, Alt+0 to Alt+6, the menu's fold entries, the glyph and summary clicks, the caret that a fold
 /// moves, the screen row kept above the caret, the fold state across a width change, the search into folded content, and a folded code
 /// block. The summaries count the source lines a fold hides, read from the source text.
 /// </summary>
@@ -36,7 +36,7 @@ public sealed partial class RenderedViewTests
     ];
 
     [Fact]
-    public void Alt_F_on_a_heading_folds_its_section_and_a_second_Alt_F_unfolds_it()
+    public void Alt_Z_on_a_heading_folds_its_section_and_a_second_Alt_Z_unfolds_it()
     {
         Result result = Run(View(Sections), v => v.HandleKey(RenderedView.ToggleFoldKey), v => v.HandleKey(RenderedView.ToggleFoldKey));
 
@@ -46,7 +46,7 @@ public sealed partial class RenderedViewTests
     }
 
     [Fact]
-    public void Alt_F_inside_a_paragraph_folds_its_section_and_moves_the_caret_to_the_heading()
+    public void Alt_Z_inside_a_paragraph_folds_its_section_and_moves_the_caret_to_the_heading()
     {
         RenderedView view = View(Sections);
 
@@ -86,7 +86,7 @@ public sealed partial class RenderedViewTests
         // Sub is the section around "Sub text here.": only Sub folds, and the caret goes to its heading.
         Assert.Equal(Pad(["▾ One", "", "  First section text.", "", "▸ Sub … 2 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[3]));
         Assert.Equal(Offset(Sections, "Sub"), result.Snaps[1].Offset);
-        // Alt+F on the paragraph folds One, which holds the folded Sub; then Unfold all inside on One unfolds One and Sub together.
+        // Alt+Z on the paragraph folds One, which holds the folded Sub; then Unfold all inside on One unfolds One and Sub together.
         Assert.Equal(Pad(["▸ One … 6 lines", "", "▾ Two", "", "  Two text."]), Rows(result.Screens[7]));
         Assert.Equal(Pad(OpenSections()), Rows(result.Screens[9]));
     }
@@ -141,11 +141,11 @@ public sealed partial class RenderedViewTests
     }
 
     [Fact]
-    public void Down_reaches_a_folded_code_header_and_Alt_F_there_unfolds_it()
+    public void Down_reaches_a_folded_code_header_and_Alt_Z_there_unfolds_it()
     {
         const string code = "para\n\n```cs\nvar x = 1;\n```\n\nafter\n";
 
-        // The block is folded first; Down from the paragraph lands on its header, where Alt+F unfolds it.
+        // The block is folded first; Down from the paragraph lands on its header, where Alt+Z unfolds it.
         Result result = Run(View(code), v => v.ToggleFold(v.Units[0]), v => v.HandleKey(Key.CursorDown), v => v.HandleKey(RenderedView.ToggleFoldKey));
 
         Assert.Equal(Offset(code, "```"), result.Snaps[2].Offset);

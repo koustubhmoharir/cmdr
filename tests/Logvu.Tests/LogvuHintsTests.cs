@@ -13,12 +13,12 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_texts_are_the_hints_the_status_line_has_always_shown()
     {
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy event  End newest  F4 edit config  ^O open  ^Q quit", LogvuHints.Timeline.Text);
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy selection  End newest  F4 edit config  ^O open  ^Q quit", LogvuHints.TimelineSelection.Text);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy line  F4 edit config  ←/Esc back", LogvuHints.Detail.Text);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy selection  F4 edit config  ←/Esc back", LogvuHints.DetailSelection.Text);
-        Assert.Equal("n older  N newer", SearchMessages.TimelineKeys.Text);
-        Assert.Equal("n next  N prev", SearchMessages.DetailKeys.Text);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open  ^Q Quit", LogvuHints.Timeline.Text);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open  ^Q Quit", LogvuHints.TimelineSelection.Text);
+        Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy line  F4 Edit config  ←/Esc Back", LogvuHints.Detail.Text);
+        Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy selection  F4 Edit config  ←/Esc Back", LogvuHints.DetailSelection.Text);
+        Assert.Equal("n Older  N Newer", SearchMessages.TimelineKeys.Text);
+        Assert.Equal("n Next  N Prev", SearchMessages.DetailKeys.Text);
     }
 
     [Fact]
@@ -36,18 +36,18 @@ public sealed class LogvuHintsTests
         Hint hint = LogvuHints.Timeline;
 
         Assert.Equal((Key)'-', KeyAt(hint, "-/+"));
-        Assert.Equal((Key)'+', KeyAt(hint, "+ level"));
+        Assert.Equal((Key)'+', KeyAt(hint, "+ Level"));
         Assert.Null(KeyAt(hint, "/+"));
-        Assert.Null(KeyAt(hint, "level"));
+        Assert.Null(KeyAt(hint, "Level"));
     }
 
     [Theory]
-    [InlineData("f filter", "f")]
-    [InlineData("Space pause", "Space")]
-    [InlineData("c copy event", "c")]
-    [InlineData("End newest", "End")]
-    [InlineData("^O open", "^O")]
-    [InlineData("^Q quit", "^Q")]
+    [InlineData("f Filter", "f")]
+    [InlineData("Space Pause", "Space")]
+    [InlineData("c Copy event", "c")]
+    [InlineData("End Newest", "End")]
+    [InlineData("^O Open", "^O")]
+    [InlineData("^Q Quit", "^Q")]
     public void Each_label_performs_its_key(string label, string key)
     {
         Key expected = key switch
@@ -67,22 +67,22 @@ public sealed class LogvuHintsTests
     {
         Hint hint = LogvuHints.Detail;
 
-        Assert.Equal((Key)'f', KeyAt(hint, "f filter on value"));
-        Assert.Equal(Key.Enter, KeyAt(hint, "Enter toggle"));
-        Assert.Equal((Key)'z', KeyAt(hint, "z folds"));
-        Assert.Equal((Key)'r', KeyAt(hint, "r raw"));
-        Assert.Equal((Key)'c', KeyAt(hint, "c copy line"));
-        Assert.Equal(Key.Esc, KeyAt(hint, "←/Esc back"));
+        Assert.Equal((Key)'f', KeyAt(hint, "f Filter on value"));
+        Assert.Equal(Key.Enter, KeyAt(hint, "Enter Toggle"));
+        Assert.Equal((Key)'z', KeyAt(hint, "z Fold"));
+        Assert.Equal((Key)'r', KeyAt(hint, "r Raw"));
+        Assert.Equal((Key)'c', KeyAt(hint, "c Copy line"));
+        Assert.Equal(Key.Esc, KeyAt(hint, "←/Esc Back"));
         Assert.Equal(Key.Esc, KeyAt(hint, "←"));
     }
 
     [Fact]
     public void The_search_hints_perform_n_and_shift_n()
     {
-        Assert.Equal((Key)'n', KeyAt(SearchMessages.TimelineKeys, "n older"));
-        Assert.Equal((Key)'N', KeyAt(SearchMessages.TimelineKeys, "N newer"));
-        Assert.Equal((Key)'n', KeyAt(SearchMessages.DetailKeys, "n next"));
-        Assert.Equal((Key)'N', KeyAt(SearchMessages.DetailKeys, "N prev"));
+        Assert.Equal((Key)'n', KeyAt(SearchMessages.TimelineKeys, "n Older"));
+        Assert.Equal((Key)'N', KeyAt(SearchMessages.TimelineKeys, "N Newer"));
+        Assert.Equal((Key)'n', KeyAt(SearchMessages.DetailKeys, "n Next"));
+        Assert.Equal((Key)'N', KeyAt(SearchMessages.DetailKeys, "N Prev"));
     }
 
     [Fact]
@@ -90,10 +90,10 @@ public sealed class LogvuHintsTests
     {
         Hint joined = KeyHints.Join(SearchMessages.TimelineKeys, LogvuHints.Timeline);
 
-        Assert.Equal("n older  N newer  " + LogvuHints.Timeline.Text, joined.Text);
-        Assert.Equal((Key)'n', KeyAt(joined, "n older"));
-        Assert.Equal((Key)'f', KeyAt(joined, "f filter"));
-        Assert.Equal(Key.Q.WithCtrl, KeyAt(joined, "^Q quit"));
+        Assert.Equal("n Older  N Newer  " + LogvuHints.Timeline.Text, joined.Text);
+        Assert.Equal((Key)'n', KeyAt(joined, "n Older"));
+        Assert.Equal((Key)'f', KeyAt(joined, "f Filter"));
+        Assert.Equal(Key.Q.WithCtrl, KeyAt(joined, "^Q Quit"));
     }
 
     [Fact]

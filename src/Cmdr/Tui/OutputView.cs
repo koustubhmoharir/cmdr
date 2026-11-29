@@ -245,12 +245,12 @@ internal sealed class OutputView : View, ISearchTarget
             return CopySelectionOrCursorLine();
         }
 
-        if (key == Key.CursorUp)
+        if (key == Key.CursorUp || MainController.IsPlain(key, 'k'))
         {
             return MoveCursor(-1, page: false, extend: false);
         }
 
-        if (key == Key.CursorDown)
+        if (key == Key.CursorDown || MainController.IsPlain(key, 'j'))
         {
             return MoveCursor(1, page: false, extend: false);
         }
@@ -285,12 +285,12 @@ internal sealed class OutputView : View, ISearchTarget
             return MoveCursor(1, page: true, extend: true);
         }
 
-        if (key == Key.Home)
+        if (key == Key.Home || MainController.IsPlain(key, 'g'))
         {
             return MoveToFirstLine();
         }
 
-        if (key == Key.End)
+        if (key == Key.End || MainController.IsPlain(key, 'G'))
         {
             return ResumeFollowing();
         }

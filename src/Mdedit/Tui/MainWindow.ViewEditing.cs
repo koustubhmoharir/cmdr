@@ -36,7 +36,7 @@ namespace Mdedit.Tui;
 internal sealed partial class MainWindow
 {
     /// <summary>The message of an edit on the head of a folded unit, which the view does not edit while it is folded.</summary>
-    internal const string FoldedHeadRefusal = "Unfold to edit here; Ctrl+T edits the source";
+    internal const string FoldedHeadRefusal = "Unfold to edit here; Ctrl+E edits the source";
 
     // The kinds of edit that an undo run can hold. Enter is not a run: it is a step of its own, so the kind only marks it.
     private enum RunKind

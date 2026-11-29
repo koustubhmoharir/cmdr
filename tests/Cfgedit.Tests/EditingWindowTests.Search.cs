@@ -408,9 +408,9 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
-            (_, w) => Keys(w, Key.T.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithCtrl));
 
-        // The bar's field takes Ctrl+T, so the focus goes back to the tree first (Enter does that).
+        // The bar's field takes Ctrl+E, so the focus goes back to the tree first (Enter does that).
         Assert.DoesNotContain("Find:", session.Screens[^1].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[^1]));
     }
@@ -443,7 +443,54 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void y_copies_the_focused_value_as_OSC_52_and_says_so()
+    public void c_copies_the_focused_value_as_OSC_52_and_says_so()
+    {
+        OpenedFile file = Open("settings.json", SearchJson);
+        var written = new List<string>();
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown, Key.CursorRight),
+            (_, w) =>
+            {
+                w.WriteRaw = written.Add;
+                Keys(w, new Key('c'));
+            });
+
+        Assert.Equal(new[] { Osc52.Build("web") }, written);
+        Assert.Equal("Copied value", session.Screens[^1].Text(MessageRow));
+    }
+
+    [Fact]
+    public void c_typed_in_an_open_field_is_text_and_does_not_copy()
+    {
+        OpenedFile file = Open("settings.json", SearchJson);
+        var written = new List<string>();
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
+            (_, w) =>
+            {
+                w.WriteRaw = written.Add;
+                Keys(w, new Key('c'));
+            },
+            (_, w) => Keys(w, Key.Enter));
+
+        Assert.Empty(written);
+        Assert.Contains("\"name\": \"webc\"", Text(session), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void y_no_longer_copies_the_focused_value()
     {
         OpenedFile file = Open("settings.json", SearchJson);
         var written = new List<string>();
@@ -461,8 +508,8 @@ public sealed partial class EditingWindowTests
                 Keys(w, new Key('y'));
             });
 
-        Assert.Equal(new[] { Osc52.Build("web") }, written);
-        Assert.Equal("Copied value", session.Screens[^1].Text(MessageRow));
+        Assert.Empty(written);
+        Assert.DoesNotContain("Copied", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -488,7 +535,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void y_copies_the_logical_value_with_its_control_characters_and_not_their_glyphs()
+    public void c_copies_the_logical_value_with_its_control_characters_and_not_their_glyphs()
     {
         OpenedFile file = Open("app.config", "<r>a\tb</r>");
         var written = new List<string>();
@@ -503,7 +550,7 @@ public sealed partial class EditingWindowTests
             (_, w) =>
             {
                 w.WriteRaw = written.Add;
-                Keys(w, new Key('y'));
+                Keys(w, new Key('c'));
             });
 
         Assert.Contains("a\x2192b", Drawn(session.Screens[0]), StringComparison.Ordinal);
@@ -527,7 +574,7 @@ public sealed partial class EditingWindowTests
             (_, w) =>
             {
                 w.WriteRaw = written.Add;
-                Keys(w, new Key('y'));
+                Keys(w, new Key('c'));
             });
 
         Assert.Empty(written);
@@ -542,8 +589,8 @@ public sealed partial class EditingWindowTests
         Session session = Run(file, 100, 24, null, null);
 
         TerminalScreen screen = session.Screens[0];
-        Assert.StartsWith("a/i Add  d Dup  t Type  / Find  y Copy  ", screen.Text(23), StringComparison.Ordinal);
-        Assert.Contains("^T Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
+        Assert.StartsWith("a/i Add  d Dup  t Type  / Find  c Copy  ", screen.Text(23), StringComparison.Ordinal);
+        Assert.Contains("^E Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
         Assert.EndsWith(QuitHint, screen.Text(23), StringComparison.Ordinal);
     }
 }

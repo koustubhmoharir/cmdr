@@ -69,6 +69,10 @@ public sealed class SearchBar : View
         CanFocus = true;
         TabStop = TabBehavior.NoStop;
         _field = new SearchField(HandleFieldKey) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
+
+        // Ctrl+E is the apps' mode switch (cmdr's run/edit, cfgedit's tree/text, mdedit's view/source), so the field does not take it as the
+        // end of its line (End still is): the field declines it and the bar passes it on to the window (see OnKeyDown).
+        _field.KeyBindings.Remove(Key.E.WithCtrl);
         _caseBox = new OptionToggle(" Aa ", CaseWidth);
         _wordBox = new OptionToggle(" Word ", WordWidth);
         _regexBox = new OptionToggle(" .* ", RegexWidth);
@@ -262,10 +266,10 @@ public sealed class SearchBar : View
     }
 
     /// <remarks>
-    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q and Ctrl+S are
-    /// the only keys that pass on to the main window.
+    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S and Ctrl+E (the
+    /// mode switch) are the only keys that pass on to the main window.
     /// </remarks>
-    protected override bool OnKeyDown(Key key) => !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl);
+    protected override bool OnKeyDown(Key key) => !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl);
 
     /// <summary>
     /// Shows a remembered term in the field, with the cursor at its end. A null text (no term that way) leaves the field as it is.

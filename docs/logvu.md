@@ -120,7 +120,7 @@ search first; each key's label is drawn as a button, and a click on it performs 
 | Shift+↑ / Shift+↓ | Scroll the page one event, keeping the selection while it stays visible |
 | PgUp / PgDn | Scroll a page, keeping the selection's position on screen |
 | Space | Pause / follow. Following resumes at the newest event |
-| End | Follow the newest event |
+| End or `G` | Follow the newest event |
 | Enter, → or `l` | Open the selected event in detail |
 | `/` or Ctrl+F | Search; Enter searches toward older events. With a text selection in a row, searches for the selected text |
 | `n` or F3 / `N` or Shift+F3 | Next match toward older / newer events |
@@ -151,12 +151,12 @@ Text events use the same colours as JSON: field names as keys, values as strings
 
 | Detail | |
 |---|---|
-| ↑ / ↓ or `k` / `j`, PgUp / PgDn, Home / End | Move the cursor (the `>` in the left column marks its line) |
+| ↑ / ↓ or `k` / `j`, PgUp / PgDn, Home / End or `g` / `G` | Move the cursor (the `>` in the left column marks its line) |
 | Shift+↑ / Shift+↓, Shift+PgUp / Shift+PgDn | Select whole lines from the cursor |
 | Mouse | A click moves the cursor; dragging selects text, and dragging past the top or bottom scrolls; a click on the ▾ or ▸ of a node, or on a `… N framework frames` marker, toggles it |
 | `c` | Copy the selection, or the cursor line without one, with the indentation the lines share removed |
-| Enter / Space | Expand or collapse the node or fold under the cursor |
-| `z` | Fold or unfold all framework-frame runs |
+| Enter / Space / `z` | Expand or collapse the node or fold under the cursor |
+| Alt+0 | Fold or unfold all framework-frame runs |
 | `r` | Raw text of the event |
 | `f` | Filter the timeline to the value of the field under the cursor |
 | `/`, `n`, `N` | Search within the event; `/` with a one-line selection searches for the selected text |

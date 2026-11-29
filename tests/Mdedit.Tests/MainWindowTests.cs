@@ -49,7 +49,7 @@ public sealed partial class MainWindowTests : IDisposable
             40,
             12,
             (_, window) => window.View.PlaceCaret(0, null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "X"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => window.NewKeyDownEvent(Key.CursorDown)).Screens;
@@ -85,7 +85,7 @@ public sealed partial class MainWindowTests : IDisposable
             file,
             20,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens[^1];
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens[^1];
 
         // The position is 12 columns, the gap 2, so the title has 6 columns: it is cut, not wrapped, and the content keeps its rows below.
         Assert.Equal("notes…" + "  " + "1:3  9 lines", screen.Line(0));
@@ -141,7 +141,7 @@ public sealed partial class MainWindowTests : IDisposable
     {
         OpenedFile file = Opened("notes.md", Small);
 
-        TerminalScreen screen = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens[^1];
+        TerminalScreen screen = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens[^1];
 
         Assert.Equal(string.Empty, screen.Text(10));
         Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusBackground, cell.Attribute.Background));
@@ -155,7 +155,7 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
         // At 40 columns the row is cut inside Copy; the cut hint keeps its first characters and the quit key stays at the right.
-        Assert.Equal(Status("^T Source  ^S Save  ^F Find  ^C …", "^Q Quit"), screen.Text(11));
+        Assert.Equal(Status("^E Source  ^S Save  ^F Find  ^C …", "^Q Quit"), screen.Text(11));
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed partial class MainWindowTests : IDisposable
 
         // Alt+L Lines is the last hint (the lowest priority) and does not fit at 80 columns, so the row cuts it to the mark after the hints that
         // fit, directly before the quit key.
-        string left = "^T Source  ^S Save  ^F Find  ^C Copy  Alt+F Fold  Alt+O Outline  ^O Open";
+        string left = "^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Open";
         Assert.Equal(left + "…" + "^Q Quit", screen.Text(11));
     }
 

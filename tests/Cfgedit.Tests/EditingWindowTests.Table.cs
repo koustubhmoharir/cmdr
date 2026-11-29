@@ -110,6 +110,59 @@ public sealed partial class EditingWindowTests
         Assert.False(session.Window.Grid.Visible);
     }
 
+    [Fact]
+    public void T_Table_is_hinted_only_on_a_node_that_can_be_shown_as_a_table()
+    {
+        OpenedFile file = Open("list.json", TableArray);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown),
+            (_, w) => Keys(w, Key.CursorDown));
+
+        // The root is the array of objects, a table; its first item is one of the table's rows, so T shows the table too. Its name is a value
+        // inside the row, which is not a table.
+        Assert.StartsWith("a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text", session.Screens[0].Text(23), StringComparison.Ordinal);
+        Assert.Equal("a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O O\x2026^Q Quit", session.Screens[1].Text(23));
+        Assert.DoesNotContain("T Table", session.Screens[2].Text(23), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ctrl_E_in_the_table_leaves_it_for_the_text_of_the_document()
+    {
+        OpenedFile file = Open("list.json", TableArray);
+
+        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')), (_, w) => Keys(w, Key.E.WithCtrl));
+
+        TerminalScreen screen = session.Screens[^1];
+        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
+        Assert.False(session.Window.Grid.Visible);
+        Assert.Equal(TableArray, ViewText(session));
+    }
+
+    [Fact]
+    public void Ctrl_E_in_an_open_table_editor_commits_the_cell_and_shows_the_text()
+    {
+        OpenedFile file = Open("list.json", TableArray);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, new Key('T'), Key.Enter, Key.End),
+            (_, w) => Type(w, "x"),
+            (_, w) => Keys(w, Key.E.WithCtrl));
+
+        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal("[\n  {\"name\": \"webx\", \"port\": 8080},\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"}\n]", ViewText(session));
+    }
+
     // ----- Drawing -----
 
     [Fact]
@@ -736,7 +789,7 @@ public sealed partial class EditingWindowTests
     // ----- Keys without a table -----
 
     [Fact]
-    public void y_copies_the_cell_value_and_Y_its_path()
+    public void c_copies_the_cell_value_and_Y_its_path()
     {
         OpenedFile file = Open("list.json", TableArray);
         var written = new List<string>();
@@ -751,7 +804,7 @@ public sealed partial class EditingWindowTests
             (_, w) =>
             {
                 w.WriteRaw = written.Add;
-                Keys(w, new Key('y'));
+                Keys(w, new Key('c'));
             },
             (_, w) => Keys(w, new Key('Y')));
 

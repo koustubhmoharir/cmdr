@@ -11,8 +11,8 @@ namespace Mdedit.Tui;
 /// <summary>
 /// The source editor of edit mode, and the one copy of the document's text: its <see cref="Editor.Document"/> is the source buffer that
 /// both modes show. It is a <see cref="TextArea"/> with Markdown highlighting, word wrap on, the fold gutter, and the line numbers when
-/// <see cref="ShowLineNumbers"/> is set. Alt+Z toggles the wrap
-/// (<see cref="Wrap"/>), Alt+F folds or unfolds the unit under the caret (<see cref="ToggleFoldAtCaret"/>), and Ctrl+Up and Ctrl+Down scroll one
+/// <see cref="ShowLineNumbers"/> is set. Alt+W toggles the wrap
+/// (<see cref="Wrap"/>), Alt+Z folds or unfolds the unit under the caret (<see cref="ToggleFoldAtCaret"/>), and Ctrl+Up and Ctrl+Down scroll one
 /// row keeping the caret (<see cref="ScrollRow"/>). Its undo history is the buffer's, so <see cref="Undo"/>
 /// undoes and redoes in either mode.
 /// </summary>
@@ -28,7 +28,7 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>Folds.</b> The fold gutter (<see cref="GutterOptions.Folding"/>, two columns, as the view's) shows the folds and toggles them on a
-/// click; the folds themselves are <see cref="EditorFolds"/>'s. Alt+F toggles the unit under the caret, the same unit the view's Alt+F
+/// click; the folds themselves are <see cref="EditorFolds"/>'s. Alt+Z toggles the unit under the caret, the same unit the view's Alt+Z
 /// toggles: the folding headed on the caret's line, else the innermost folding around the caret. It is handled here rather than bound to
 /// the editor's own toggle, which folds the outermost folding around the caret (a document's title would fold the whole document). The
 /// editor then moves the caret to the head line of a fold it has folded over.
@@ -47,13 +47,13 @@ internal sealed class SourceEditor : TextArea
     internal const string HighlightingExtension = ".md";
 
     /// <summary>The key that toggles word wrap.</summary>
-    internal static readonly Key WrapKey = Key.Z.WithAlt;
+    internal static readonly Key WrapKey = Key.W.WithAlt;
 
     /// <summary>
     /// The key that folds or unfolds the unit under the caret: the folding headed on the caret's line, else the innermost folding that
     /// contains the caret (the same unit as the view's <c>RenderedView.ToggleFoldKey</c>).
     /// </summary>
-    internal static readonly Key FoldKey = Key.F.WithAlt;
+    internal static readonly Key FoldKey = Key.Z.WithAlt;
 
     /// <summary>The key that scrolls the content up by one row, which moves the top line to the row above and keeps the caret.</summary>
     internal static readonly Key ScrollUpKey = Key.CursorUp.WithCtrl;
@@ -70,7 +70,7 @@ internal sealed class SourceEditor : TextArea
     private bool _wrap = true;
 
     /// <summary>
-    /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+F handled as the fold toggle,
+    /// Creates an empty editor with Tab inserting tabs, word wrap on (while it is shown), the fold gutter, Alt+Z handled as the fold toggle,
     /// and the Markdown highlighting.
     /// </summary>
     /// <exception cref="InvalidOperationException">The built-in Markdown highlighting definition cannot be found.</exception>
@@ -190,8 +190,8 @@ internal sealed class SourceEditor : TextArea
     }
 
     /// <summary>
-    /// Scrolls the content by one row for Ctrl+Up and Ctrl+Down (see <see cref="ScrollRow"/>), toggles <see cref="Wrap"/> for Alt+Z, toggles
-    /// the fold under the caret for Alt+F (see <see cref="ToggleFoldAtCaret"/>), and leaves every other key to the text area. Returns true
+    /// Scrolls the content by one row for Ctrl+Up and Ctrl+Down (see <see cref="ScrollRow"/>), toggles <see cref="Wrap"/> for Alt+W, toggles
+    /// the fold under the caret for Alt+Z (see <see cref="ToggleFoldAtCaret"/>), and leaves every other key to the text area. Returns true
     /// when the key was handled.
     /// </summary>
     /// <inheritdoc/>
@@ -220,7 +220,7 @@ internal sealed class SourceEditor : TextArea
     }
 
     /// <summary>
-    /// Folds or unfolds the unit under the caret, as the view's Alt+F does: the folding that starts on the caret's line (the editor's own
+    /// Folds or unfolds the unit under the caret, as the view's Alt+Z does: the folding that starts on the caret's line (the editor's own
     /// choice when several start there), else the innermost folding that contains the caret, which is the one that starts last (the
     /// smallest one on a tie). Nothing happens without folds. The editor moves the caret to the head line of a fold it folds over.
     /// </summary>

@@ -26,7 +26,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(caret, null),
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey),
             (_, window) => Record(window, tops, carets),
@@ -55,7 +55,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(0, null),
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey),
             (_, window) =>
@@ -80,7 +80,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.NewKeyDownEvent(Key.End.WithCtrl),
             (_, window) =>
             {
@@ -110,7 +110,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.NewKeyDownEvent(Key.End.WithCtrl),
             (_, window) => tops.Add(window.Editor.Viewport.Y),
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey),
@@ -137,7 +137,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(caret, anchor),
             (_, window) => Record(window, tops, carets, anchors),
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey),
@@ -168,7 +168,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(Index(Numbered, "line 7"), null),
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey));
 

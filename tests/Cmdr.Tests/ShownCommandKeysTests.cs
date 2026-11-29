@@ -144,7 +144,7 @@ public sealed class ShownCommandKeysTests
                 pane.SetFocus();
                 Assert.True(pane.NewKeyDownEvent(Key.Enter));
                 Assert.True(pane.NewKeyDownEvent(Key.C.WithCtrl));
-                Assert.True(pane.NewKeyDownEvent(Key.L));
+                Assert.True(pane.NewKeyDownEvent(Key.L.WithCtrl));
             }
 
             // Enter on the header in the list would start b, and Ctrl+C would stop a; neither happens from the panes.

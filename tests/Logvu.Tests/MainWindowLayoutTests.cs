@@ -45,7 +45,7 @@ public sealed class MainWindowLayoutTests : IDisposable
 
         Assert.Equal(_controller.StatusLeft, screen.Text(0));
         Assert.Equal(_controller.StatusHints, screen.Text(Height - 1));
-        Assert.StartsWith("f filter", screen.Text(Height - 1), StringComparison.Ordinal);
+        Assert.StartsWith("f Filter", screen.Text(Height - 1), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public sealed class MainWindowLayoutTests : IDisposable
         TerminalScreen open = screens[1];
 
         Assert.StartsWith("Find:", open.Text(Height - 2), StringComparison.Ordinal);
-        Assert.StartsWith("f filter", open.Text(Height - 1), StringComparison.Ordinal);
+        Assert.StartsWith("f Filter", open.Text(Height - 1), StringComparison.Ordinal);
         Assert.Contains("Message", open.Text(1), StringComparison.Ordinal);
         Assert.Equal(Height - 3, _controller.Timeline.Viewport.Height);
     }
@@ -113,7 +113,7 @@ public sealed class MainWindowLayoutTests : IDisposable
 
         TerminalScreen detail = screens[^1];
         Assert.Equal("DETAIL · app.log", detail.Text(0));
-        Assert.StartsWith("f filter on value", detail.Text(Height - 1), StringComparison.Ordinal);
+        Assert.StartsWith("f Filter on value", detail.Text(Height - 1), StringComparison.Ordinal);
         Assert.Equal(Height - 2, _controller.Detail!.Viewport.Height);
     }
 

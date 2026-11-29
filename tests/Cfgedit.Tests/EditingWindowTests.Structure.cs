@@ -711,7 +711,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.T.WithCtrl), (_, w) => Keys(w, Key.F5));
+        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl), (_, w) => Keys(w, Key.F5));
 
         Assert.Equal(0, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);

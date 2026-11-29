@@ -134,7 +134,7 @@ public sealed class SearchControllerTests : IDisposable
         Assert.False(_controller.Search.IsOpen);
         Assert.Null(_controller.Timeline.Search);
         Assert.True(_controller.Timeline.HasFocus);
-        Assert.DoesNotContain("n older", _controller.StatusHints, StringComparison.Ordinal);
+        Assert.DoesNotContain("n Older", _controller.StatusHints, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class SearchControllerTests : IDisposable
         Send((Key)'/');
         Type("needle");
 
-        Assert.StartsWith("n older  N newer  ", _controller.StatusHints, StringComparison.Ordinal);
+        Assert.StartsWith("n Older  N Newer  ", _controller.StatusHints, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -446,8 +446,8 @@ public sealed class SearchControllerTests : IDisposable
         OpenDetail();
         DetailView detail = _controller.Detail!;
 
-        // Folding every fold hides the first match: its line is not in the document any more.
-        Send(Key.Z);
+        // Folding every fold (Alt+0) hides the first match: its line is not in the document any more.
+        Send(Key.D0.WithAlt);
         Assert.DoesNotContain(detail.Document!.Lines, line => line.Text.Contains("RunInternal", StringComparison.Ordinal));
 
         // Nothing comes before the fold's marker, so N reports the start of the event and does not wrap.
@@ -496,7 +496,7 @@ public sealed class SearchControllerTests : IDisposable
         Assert.True(Bar.Visible);
         Assert.True(_controller.Search.IsOpen);
         Assert.NotNull(_controller.Timeline.Search);
-        Assert.StartsWith("n older  N newer  ", _controller.StatusHints, StringComparison.Ordinal);
+        Assert.StartsWith("n Older  N Newer  ", _controller.StatusHints, StringComparison.Ordinal);
     }
 
     [Fact]

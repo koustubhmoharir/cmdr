@@ -408,7 +408,7 @@ public sealed class FilterControllerTests : IDisposable
 
         Assert.NotNull(_controller.Detail);
         Assert.Null(_controller.Filter);
-        Assert.Contains("f filters on a field line", _controller.StatusLeft, StringComparison.Ordinal);
+        Assert.Contains("f Filters on a field line", _controller.StatusLeft, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -456,10 +456,10 @@ public sealed class FilterControllerTests : IDisposable
     [Fact]
     public void The_timeline_hints_name_the_filter_and_level_keys()
     {
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy event  End newest  F4 edit config  ^O open  ^Q quit", TimelineController.Hints);
-        Assert.Equal("f filter  -/+ level  Space pause/follow  c copy selection  End newest  F4 edit config  ^O open  ^Q quit", TimelineController.SelectionHints);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy line  F4 edit config  ←/Esc back", TimelineController.DetailHints);
-        Assert.Equal("f filter on value  Enter toggle  z folds  r raw  c copy selection  F4 edit config  ←/Esc back", TimelineController.DetailSelectionHints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open  ^Q Quit", TimelineController.Hints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open  ^Q Quit", TimelineController.SelectionHints);
+        Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy line  F4 Edit config  ←/Esc Back", TimelineController.DetailHints);
+        Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy selection  F4 Edit config  ←/Esc Back", TimelineController.DetailSelectionHints);
     }
 
     public void Dispose()

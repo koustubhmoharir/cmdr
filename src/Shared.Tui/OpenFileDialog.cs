@@ -58,6 +58,9 @@ public static class OpenFileDialog
         dialog.Style.ShowTreeToggle = false;
         dialog.Style.AlternateRowBackground = AppLook.StripeBackground;
         dialog.Style.HeaderBackground = AppLook.HeaderBackground;
+        dialog.Style.ColorFilenameOnly = true;
+        dialog.Style.RecentlyModifiedForeground = AppLook.RecentlyModified;
+        dialog.Style.SelectionGutter = true;
         dialog.Style.DateFormat = "g";
         dialog.Style.IconProvider.UseNerdIcons = NerdFontDetector.Detect();
         dialog.Style.TableStyle!.GetOrCreateColumnStyle(ModifiedColumn).MinWidth = ModifiedColumnWidth(CultureInfo.CurrentCulture);

@@ -33,7 +33,7 @@ internal static class EditRules
     public const string CannotEdit = "this part cannot be edited";
 
     /// <summary>The message for a value that neither editor can show, such as one with a CR.</summary>
-    public const string TextModeOnly = "this value can only be edited in text mode (Ctrl+T)";
+    public const string TextModeOnly = "this value can only be edited in text mode (Ctrl+E)";
 
     /// <summary>
     /// True when a single-line field holds the text exactly: setting it and reading it back gives the same text, and it has no line break.

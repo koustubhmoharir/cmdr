@@ -9,7 +9,7 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The line-number gutter of view mode and the editor's line numbers in edit mode: the number of each row, the gutter's width, Alt+L in both
-/// modes, the choice carried across Ctrl+T and across the windows of one run, and the view's coordinates after the gutter.
+/// modes, the choice carried across Ctrl+E and across the windows of one run, and the view's coordinates after the gutter.
 /// </summary>
 public sealed partial class MainWindowTests
 {
@@ -104,7 +104,7 @@ public sealed partial class MainWindowTests
             40,
             30,
             new DisplayOptions(),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => flags.Add(window.Editor.GutterOptions),
             // The editor has the focus in edit mode and gets the key first: it declines Alt+L, so the window takes it.
             (_, window) => editorHandled.Add(window.Editor.NewKeyDownEvent(MainWindow.LineNumbersKey)),
@@ -125,7 +125,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_choice_carries_across_Ctrl_T_in_both_directions()
+    public void The_choice_carries_across_Ctrl_E_in_both_directions()
     {
         OpenedFile file = Opened("guide.md", Blocks);
 
@@ -135,8 +135,8 @@ public sealed partial class MainWindowTests
             30,
             new DisplayOptions(),
             (_, window) => window.NewKeyDownEvent(MainWindow.LineNumbersKey),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens;
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens;
 
         // Hidden in view mode, hidden in edit mode, and hidden again back in view mode.
         Assert.Equal("▾ Guide", screens[1].Text(1));
@@ -173,10 +173,10 @@ public sealed partial class MainWindowTests
             40,
             12,
             new DisplayOptions(),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(Small.Length, null),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl)).Screens;
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens;
 
         Assert.Equal("1 ▾ Install", screens[0].Text(1));
         Assert.EndsWith("10 lines", screens[^1].Text(0), StringComparison.Ordinal);

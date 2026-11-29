@@ -118,15 +118,15 @@ public sealed class CopyHintTests
 
         // The list is focused on a command row.
         Field<CommandListView>(controller, "_list").SetFocus();
-        Assert.Contains("L Log  Del Clear  c Copy command  + Max  ^E Edit", HintLeft(controller));
+        Assert.Contains("^L Log  Del Clear  c Copy command  + Max  ^E Edit", HintLeft(controller));
 
         // The output pane has a line to copy.
         Field<OutputView>(controller, "_output").SetFocus();
-        Assert.Contains("L Log  Del Clear  c Copy line  + Max  ^E Edit", HintLeft(controller));
+        Assert.Contains("^L Log  Del Clear  c Copy line  + Max  ^E Edit", HintLeft(controller));
 
         // The info pane shows the command.
         Field<DetailsView>(controller, "_details").SetFocus();
-        Assert.Contains("L Log  Del Clear  c Copy command  + Max  ^E Edit", HintLeft(controller));
+        Assert.Contains("^L Log  Del Clear  c Copy command  + Max  ^E Edit", HintLeft(controller));
     }
 
     [Fact]
@@ -143,7 +143,7 @@ public sealed class CopyHintTests
         Field<OutputView>(controller, "_output").SetFocus();
         string text = HintLeft(controller);
         Assert.DoesNotContain("c Copy", text);
-        Assert.Contains("L Log  Del Clear  + Max  ^E Edit", text);
+        Assert.Contains("^L Log  Del Clear  + Max  ^E Edit", text);
 
         // No gap is doubled where the hint is left out: the separators are two spaces, never more.
         Assert.DoesNotContain("   ", text);
@@ -163,7 +163,7 @@ public sealed class CopyHintTests
         Field<CommandListView>(controller, "_list").SetFocus();
         string text = HintLeft(controller);
         Assert.DoesNotContain("c Copy", text);
-        Assert.Contains("F5 Restart  ^A All  Del Clear  + Max  ^E Edit", text);
+        Assert.Contains("F5 Restart  ^A All  Del Clear  z Fold  + Max  ^E Edit", text);
     }
 
     private static CommandRow FirstCommandRow(TempSession temp) => temp.Session.BuildRows().OfType<CommandRow>().First();

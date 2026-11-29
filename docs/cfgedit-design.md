@@ -64,7 +64,7 @@ asks for a path.
 **Files that fail to parse open in text mode.** The text mode is a plain multi-line editor (Terminal.Gui TextView) on the
 source. It puts the cursor at the error position and shows `line:col: message` in the detail line. F5 (and Ctrl+S, before
 writing) reparses. When the text parses, the tree view returns, and the text edits become one undo step. Saving text
-that does not parse needs a Confirm (Save is the default). Ctrl+T switches between tree and text at any time on a file
+that does not parse needs a Confirm (Save is the default). Ctrl+E switches between tree and text at any time on a file
 that parses, so the source can be viewed or hand-edited. The cursor maps to the source offset of the focused part and
 back. On the command line, `--check` only prints `path:line:col: message` and exits 1, so the parse can be run from
 scripts.
@@ -219,7 +219,7 @@ Limitations accepted for phase 1:
 │  </configuration>                                                        │
 ╰──────────────────────────────────────────────────────────────────────────╯
 /configuration/appSettings/add[2]/@value   string   "30"
-a/i Add  d Dup  t Type  / Find  y Copy  ^T Text  Tab Next  ^O Open  ^Z Undo  ^S Save  Del Delete  Enter Edit  ^Q Quit
+a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z Undo  ^S Save  Del Delete  Enter Edit  ^Q Quit
 ```
 
 JSON rows: `▾ servers: {4}`, `port: 8080`, `name: web`. **Strings are shown without quotes** and are told apart by colour.
@@ -240,7 +240,8 @@ The cursor is a (row, part) pair. Printable shortcuts apply only in the tree, ne
 | Left/Right, h/l | Previous / next part on the row. Left on the first part goes to the parent row. |
 | Home/End, 0/$ | First / last part of the row |
 | PgUp/PgDn, g/G | Page / top / bottom |
-| Space | Expand / collapse the row's node. On a leaf, toggles its parent. |
+| Space, `z` | Expand / collapse the row's node. On a leaf, toggles its parent. |
+| Alt+0 | Collapse every node to the top level when any node is expanded; otherwise expand every node |
 | `*` / `-` | Expand the whole subtree / collapse to the parent |
 | Enter, F2 | Edit the focused part (inline). Values with newlines, or Ctrl+Enter, open the multi-line editor. |
 | a / i | Add after / before the focused node. On a container's summary (`{…} (n)`, `[…] (n)`, and `(0)` on an empty XML element) add inside it: `a` last, `i` first. On the JSON root marker `$`, add a comment beside the root. On an attribute part this adds an attribute, otherwise a sibling node. |
@@ -251,9 +252,9 @@ The cursor is a (row, part) pair. Printable shortcuts apply only in the tree, ne
 | Alt+Shift+Up/Down | Nest: move the node into the container just above (as its last child) / below (as its first child); at the first / last position, move it out of its parent, before / after it; next to a non-container, an ordinary one-step move. Keys: a member keeps its key, numbered when taken (`port2`); an item entering a keyed container asks for a key; a member entering an array drops its key. The root's own entries do not move out (`already first` / `already last`). (`ConfigDocument.NestBy`, `MoveNodeTo`) |
 | t | Change the JSON value type / convert an XML text-only element to element content |
 | T | Open the table editor for the focused array/element (or its parent) |
-| y / Y | Copy the focused value / path (OSC 52) |
+| c / Y | Copy the focused value / path (OSC 52) |
 | / or Ctrl+F, n/N, F3 | Search keys, names and values. Matches inside collapsed nodes expand them. |
-| Ctrl+Z / Ctrl+Y (u / Ctrl+R) | Undo / redo |
+| Ctrl+Z / Ctrl+Y (u) | Undo / redo |
 | Ctrl+S | Save |
 | Ctrl+Q | Quit. With unsaved changes, Confirm offers Save / Discard / Cancel, with Save as the default. |
 

@@ -422,13 +422,13 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void While_the_field_is_open_the_window_keys_wait_so_Ctrl_T_does_not_switch_the_mode()
+    public void While_the_field_is_open_the_window_keys_wait_so_Ctrl_E_does_not_switch_the_mode()
     {
         Session session = RunTable(
             Opened("notes.md", Plain),
             (_, window) => window.View.PlaceCaret(Index(Plain, "22"), null),
             (_, window) => window.NewKeyDownEvent(Key.F2),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.False(session.Window.InEditMode);
         TerminalScreen screen = session.Screens[^1];
@@ -454,7 +454,7 @@ public sealed partial class MainWindowTests
         Session session = RunTable(
             Opened("notes.md", Plain),
             (_, window) => window.View.PlaceCaret(Index(Plain, "22"), null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => before = window.Editor.Buffer.Text,
             (_, window) => window.NewKeyDownEvent(Key.F2),
             (_, window) => window.NewKeyDownEvent(Key.CursorUp.WithAlt),

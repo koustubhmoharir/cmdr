@@ -8,7 +8,7 @@ namespace Mdedit.Tests;
 /// <summary>
 /// Editing in the view, in view mode: typed characters, Backspace and Delete as edits of the text, a selection replaced or deleted, the pending
 /// space, the undo steps of typing and of Backspace, the refusals, the dirty mark, and the keys that are text in the view now (a letter types,
-/// Alt+F folds, Ctrl+Enter follows a link, Tab moves between cells).
+/// Alt+Z folds, Ctrl+Enter follows a link, Tab moves between cells).
 /// </summary>
 public sealed partial class MainWindowTests
 {
@@ -323,13 +323,48 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Alt_F_folds_the_unit_under_the_caret_in_view_mode()
+    public void Alt_Z_folds_the_unit_under_the_caret_in_view_mode_and_Alt_F_does_not()
     {
         OpenedFile file = Opened("notes.md", Small);
 
-        Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(RenderedView.ToggleFoldKey));
+        Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.Z.WithAlt));
 
         Assert.True(session.Window.View.IsFolded(session.Window.View.Units[0]));
+    }
+
+    [Fact]
+    public void Alt_F_does_not_fold_in_view_mode()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.F.WithAlt));
+
+        Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
+    }
+
+    [Fact]
+    public void Alt_0_folds_every_unit_when_none_is_folded_and_unfolds_them_all_when_one_is()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+        RenderedView view = null!;
+        bool foldedAll = false;
+        bool unfoldedAll = false;
+
+        Run(
+            file,
+            40,
+            12,
+            (_, window) =>
+            {
+                view = window.View;
+                window.NewKeyDownEvent(Key.D0.WithAlt);
+            },
+            (_, window) => foldedAll = view.Units.Count > 0 && view.Units.All(view.IsFolded),
+            (_, window) => window.NewKeyDownEvent(Key.D0.WithAlt),
+            (_, window) => unfoldedAll = view.Units.Count > 0 && view.Units.All(unit => !view.IsFolded(unit)));
+
+        Assert.True(foldedAll);
+        Assert.True(unfoldedAll);
     }
 
     [Fact]

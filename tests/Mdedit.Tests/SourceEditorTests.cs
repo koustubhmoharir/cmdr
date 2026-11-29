@@ -6,7 +6,7 @@ using Terminal.Gui.Input;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// The source editor on its own: the Markdown highlighting it is given, word wrap and Alt+Z, the line breaks, the version and the undo
+/// The source editor on its own: the Markdown highlighting it is given, word wrap and Alt+W, the line breaks, the version and the undo
 /// history of its buffer, the caret and selection placement, and the tracked positions the buffer gives the view.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -23,17 +23,17 @@ public sealed class SourceEditorTests
     }
 
     [Fact]
-    public void Word_wrap_is_on_while_shown_and_Alt_Z_toggles_the_choice()
+    public void Word_wrap_is_on_while_shown_and_Alt_W_toggles_the_choice()
     {
         var editor = new SourceEditor();
         Assert.True(editor.Wrap);
         Assert.True(editor.WordWrap);
 
-        editor.NewKeyDownEvent(Key.Z.WithAlt);
+        editor.NewKeyDownEvent(Key.W.WithAlt);
         Assert.False(editor.Wrap);
         Assert.False(editor.WordWrap);
 
-        editor.NewKeyDownEvent(Key.Z.WithAlt);
+        editor.NewKeyDownEvent(Key.W.WithAlt);
         Assert.True(editor.Wrap);
         Assert.True(editor.WordWrap);
     }
@@ -51,11 +51,11 @@ public sealed class SourceEditorTests
     }
 
     [Fact]
-    public void Alt_Z_while_hidden_toggles_the_choice_and_showing_applies_it()
+    public void Alt_W_while_hidden_toggles_the_choice_and_showing_applies_it()
     {
         var editor = new SourceEditor { Visible = false };
 
-        editor.NewKeyDownEvent(Key.Z.WithAlt);
+        editor.NewKeyDownEvent(Key.W.WithAlt);
         Assert.False(editor.Wrap);
         Assert.False(editor.WordWrap);
 

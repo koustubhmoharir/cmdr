@@ -374,9 +374,13 @@ internal sealed class TreeView : View
         {
             MoveRow(_rows.Count - 1);
         }
-        else if (key == Key.Space)
+        else if (key == Key.Space || IsPlain(key, 'z'))
         {
             ToggleFold();
+        }
+        else if (key == Key.D0.WithAlt)
+        {
+            ToggleAllFolds();
         }
         else if (IsPlain(key, '*'))
         {
@@ -898,6 +902,50 @@ internal sealed class TreeView : View
         _row = Math.Max(0, IndexOf(root, isEnd));
         _part = ClampPart(_row, _part);
         EnsureCursorVisible();
+    }
+
+    /// <summary>
+    /// Alt+0. When any collapsible node is expanded, every collapsible node is collapsed, so that only the top level shows. When none is, every
+    /// node is expanded, as * does on the document. The cursor stays on its node, or moves to the nearest visible ancestor when its node is hidden.
+    /// </summary>
+    private void ToggleAllFolds()
+    {
+        var foldable = new List<NodePath>();
+        CollectFoldable(_document!.Root, foldable);
+        if (foldable.Count == 0)
+        {
+            return;
+        }
+
+        if (foldable.Any(path => !_collapsed.Contains(path)))
+        {
+            _collapsed.UnionWith(foldable);
+        }
+        else
+        {
+            _collapsed.Clear();
+        }
+
+        DocNode node = CursorNode!;
+        bool isEnd = CursorIsEnd;
+        Rebuild();
+        int? row = IndexOf(node.Path, isEnd) is var exact && exact >= 0 ? exact : VisibleRowOf(node);
+        _row = row ?? 0;
+        _part = _rows[_row].Node.Path.Equals(node.Path) ? ClampPart(_row, _part) : PartFor(_row);
+        EnsureCursorVisible();
+    }
+
+    private static void CollectFoldable(DocNode node, List<NodePath> paths)
+    {
+        foreach (DocNode child in node.Children)
+        {
+            if (DocRows.IsCollapsible(child))
+            {
+                paths.Add(child.Path);
+            }
+
+            CollectFoldable(child, paths);
+        }
     }
 
     /// <summary>- collapses the cursor's parent, and the cursor moves to it.</summary>

@@ -1,7 +1,7 @@
 # mdedit
 
 A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
-and links look as they will read, and the source is one key away (Ctrl+T), in the same window with the same undo history.
+and links look as they will read, and the source is one key away (Ctrl+E), in the same window with the same undo history.
 You move a cursor through the rendered text, select, search and copy, and you edit the source. Ctrl+S saves the file, and
 Ctrl+Q and Ctrl+O ask before they leave unsaved changes (see Saving).
 
@@ -44,7 +44,7 @@ install.md                                     All  8 lines
 7   • Add the binary to your PATH
 
 Install › Linux
-^T Source  ^S Save  ^F Find  ^C Copy  Alt+F Fold   ^Q Quit
+^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold   ^Q Quit
 ```
 
 - **Title bar** (first row): the file name, then ` *` while the text differs from the file as it was read, then ` [edit]`
@@ -78,15 +78,15 @@ Install › Linux
 | Ctrl+X | Cut the selection: copy it as Markdown, then delete it, as one undo step. With no selection, says so (see Editing in the view) |
 | Ctrl+V | Paste the application clipboard's text as Markdown source, at the caret or over the selection. Says so when there is no clipboard here, or it holds no text |
 | Terminal paste | The text that the terminal pastes (bracketed paste) is inserted as Markdown source, as Ctrl+V inserts the clipboard's. In edit mode the editor takes it |
-| Alt+F | Fold or unfold the section or code block under the caret (see Folding) |
-| Alt+1–Alt+6 / Alt+0 | Show the headings down to that level, folding the deeper sections; Alt+0 unfolds everything |
+| Alt+Z | Fold or unfold the section or code block under the caret (see Folding) |
+| Alt+1–Alt+6 / Alt+0 | Show the headings down to that level, folding the deeper sections; Alt+0 folds every section and code block, or unfolds them all when one is folded |
 | Letters, digits, punctuation, Space | Type the character at the caret (see Editing in the view). Letters and digits are no longer commands |
 | Enter | Split the block at the caret, or start a new block below or above it, or replace the selection (see Editing in the view). In a table cell, Enter moves the caret down a row, or adds a row below the last one |
 | F2 | In a table cell, open the cell's field (see Tables) |
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
 | Ctrl+Enter | Follow the link under the caret (see Links). Ctrl+J does the same |
 | Shift+F10 | Open the menu at the cursor |
-| Ctrl+T | Edit mode, with the caret on the source character under the view's caret (see Edit mode) |
+| Ctrl+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). Ctrl+T does nothing |
 | Ctrl+S | Save the file (see Saving) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the source, in either mode (see Edit mode) |
 | Esc | Close the search bar |
@@ -182,18 +182,19 @@ line wraps.
 
 ## Edit mode
 
-Ctrl+T switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
+Ctrl+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
 A selection in the view is the selection in the editor, and it comes back the same way. The editor is a plain text box with
 the usual keys: typing, the arrows and Shift+arrows, Home and End, Tab inserts a tab, and Enter and paste write the file's
 own line ending (a CRLF file gets CRLF).
 
 | Key | |
 |---|---|
-| Ctrl+T, Esc | Back to view mode. The view is rendered again when the text changed. The caret goes to the rendered character of the source caret; when the caret is on markup that is not shown (`**`, `# `), the next visible character. Esc closes an open search first |
-| Alt+Z | Word wrap on / off (on at the start) |
+| Ctrl+E, Esc | Back to view mode. The view is rendered again when the text changed. The caret goes to the rendered character of the source caret; when the caret is on markup that is not shown (`**`, `# `), the next visible character. Esc closes an open search first |
+| Alt+W | Word wrap on / off (on at the start) |
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
 | Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
-| Alt+F | Fold or unfold the section or code block at the caret |
+| Alt+Z | Fold or unfold the section or code block at the caret |
+| Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
 | `/` | Types a slash (in view mode it opens the search) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the editor's history |
@@ -209,12 +210,12 @@ own line ending (a CRLF file gets CRLF).
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
   mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `^T Source` and `^S Save` first. Edit mode shows `^T View`, `^S Save`, `^F Find`, `Alt+Z Wrap`, `Alt+F Fold`, `Alt+O Outline`, `^G Go to line`, `Alt+L Lines` and `^Q Quit`, as many as fit.
+- **Hints.** View mode shows `^E Source` and `^S Save` first. Edit mode shows `^E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line`, `Alt+L Lines` and `^Q Quit`, as many as fit.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
-- **The caret's screen row** is not kept across Ctrl+T: the editor's scroll position cannot be set from outside, so the caret
+- **The caret's screen row** is not kept across Ctrl+E: the editor's scroll position cannot be set from outside, so the caret
   is kept on screen instead.
-- **Large files.** A file over 2 MB on disk opens in edit mode, with `Large file: opened as text`. Ctrl+T to view mode asks
+- **Large files.** A file over 2 MB on disk opens in edit mode, with `Large file: opened as text`. Ctrl+E to view mode asks
   `Render <n> MB?` (Render is the default) when the view has to be rendered: rendering the whole text takes time. Cancel
   stays in edit mode.
 
@@ -299,7 +300,7 @@ The rendered view is editable, and the view shows each change as it is made. Wha
 - An edit that the view cannot write as it reads is refused with a message, and nothing changes. Typing on the heading of a
   folded section or code block is refused (unfold it first).
 
-Some edits are still refused with a message, and Ctrl+T edits the source for them, in the same window and with the same
+Some edits are still refused with a message, and Ctrl+E edits the source for them, in the same window and with the same
 undo history:
 
 - A join or unwrap next to a code block, a table, an HTML block, or a block nested differently is refused.
@@ -326,9 +327,9 @@ column.
 
 | Key | |
 |---|---|
-| Alt+F | Fold or unfold the section or code block whose heading or header line the caret is on. Elsewhere, the innermost section (or code block) around the caret. A caret inside what folds moves to the heading |
+| Alt+Z | Fold or unfold the section or code block whose heading or header line the caret is on. Elsewhere, the innermost section (or code block) around the caret. A caret inside what folds moves to the heading |
 | Alt+1–Alt+6 | Fold every section whose heading is deeper than the digit and unfold the others, so that the headings down to that level show. Code blocks keep their state |
-| Alt+0 | Unfold everything |
+| Alt+0 | Fold every section and code block when none is folded; unfold everything when one is folded. In edit mode it does the same to the editor's folds |
 
 The right-click menu also has Unfold all inside, which unfolds the unit at the mouse and every unit inside it, and Fold section,
 which folds the innermost section around the caret.
@@ -337,7 +338,7 @@ Folding keeps the caret's row on the screen when the fold is above it. Search un
 the match, and the search still finds text in folded content. Folds stay when the window is resized.
 
 **Edit mode.** The editor shows the same folds, in a fold gutter of its own: a folded section shows its heading line with
-`▸` and `… n lines`, and a folded code block its fence line. Alt+F folds or unfolds the section or code block at the caret,
+`▸` and `… n lines`, and a folded code block its fence line. Alt+Z folds or unfolds the section or code block at the caret,
 and a click on a `▾` or `▸` in the gutter does the same. Folds made in either mode carry over to the
 other. Typing keeps a fold while its heading or fence line keeps its start, as in view
 mode. The editor's folds are brought up to date a moment after a change that is not only letters (a space, a marker, a

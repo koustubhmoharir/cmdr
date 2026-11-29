@@ -8,8 +8,8 @@ using Terminal.Gui.Views;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// Edit mode in the window: Ctrl+T in both directions with the caret and the selection carried, Esc, typing and the re-rendering on the way
-/// back, undo and redo in view mode, the title's dirty mark and mode, the hints per mode, Alt+Z, the keys edit mode leaves alone, folds and
+/// Edit mode in the window: Ctrl+E in both directions with the caret and the selection carried, Esc, typing and the re-rendering on the way
+/// back, undo and redo in view mode, the title's dirty mark and mode, the hints per mode, Alt+W, the keys edit mode leaves alone, folds and
 /// table scroll offsets that survive an edit, CRLF text, and a large file that opens in edit mode and asks before it renders.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -25,7 +25,7 @@ public sealed partial class MainWindowTests
         "| Abcdefghijklmnopqrst | Bcdefghijklmnopqrstu | Cdefghijklmnopqrstuv |\n|---|---|---|\n| one | two | three |\n\nAfter the table.\n";
 
     [Fact]
-    public void Ctrl_T_from_view_puts_the_editor_caret_on_the_source_offset_of_the_view_caret()
+    public void Ctrl_E_from_view_puts_the_editor_caret_on_the_source_offset_of_the_view_caret()
     {
         const string text = "Intro line.\n\nSome **bold** word here.\n";
         OpenedFile file = Opened("notes.md", text);
@@ -36,7 +36,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.PlaceCaret(Index(text, "word"), null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => caret = window.Editor.CaretOffset);
 
         Assert.True(session.Window.InEditMode);
@@ -55,7 +55,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.PlaceCaret(Index(text, "word"), null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.CursorRight));
 
         // Row 0 is the title bar at 40x12: "word" is line 3, column 15; one step right is column 16. The text has 4 buffer lines.
@@ -80,7 +80,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.PlaceCaret(start + 4, start),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => inEditor = (window.Editor.SelectionStart, window.Editor.SelectionEnd, window.Editor.CaretOffset),
             (_, window) => window.NewKeyDownEvent(Key.Esc),
             (_, window) => inView = (window.View.SelectionAnchor, window.View.SelectionRange, window.View.CursorOffset));
@@ -90,7 +90,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Typing_in_edit_mode_then_Ctrl_T_shows_the_new_text_rendered_with_the_caret_after_it()
+    public void Typing_in_edit_mode_then_Ctrl_E_shows_the_new_text_rendered_with_the_caret_after_it()
     {
         OpenedFile file = Opened("notes.md", Heading);
 
@@ -98,9 +98,9 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "Big "),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         const string edited = "# Big Title\n\nBody.\n";
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
@@ -117,9 +117,9 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = Index(Emphasis, "**"),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.Equal(Index(Emphasis, "bold"), session.Window.View.CursorOffset);
     }
@@ -134,9 +134,9 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = Index(Sectioned, "First"),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
         Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
@@ -152,7 +152,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Esc));
 
         Assert.False(session.Window.InEditMode);
@@ -170,9 +170,9 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "X"),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl),
             (_, window) => afterUndo.Add(window.View.CursorOffset),
             (_, window) => window.NewKeyDownEvent(Key.Y.WithCtrl),
@@ -205,9 +205,9 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "X"),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Contains("notes.md * [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
@@ -226,15 +226,15 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
-        Assert.Equal(Status("^T View  ^S Save  ^F Find  Alt+Z\u2026", "^Q Quit"), session.Screens[1].Text(11));
-        Assert.Equal(Status("^T Source  ^S Save  ^F Find  ^C …", "^Q Quit"), session.Screens[^1].Text(11));
+        Assert.Equal(Status("^E View  ^S Save  ^F Find  Alt+W\u2026", "^Q Quit"), session.Screens[1].Text(11));
+        Assert.Equal(Status("^E Source  ^S Save  ^F Find  ^C …", "^Q Quit"), session.Screens[^1].Text(11));
     }
 
     [Fact]
-    public void Alt_Z_in_edit_mode_toggles_word_wrap_and_types_nothing()
+    public void Alt_W_in_edit_mode_toggles_word_wrap_and_types_nothing()
     {
         OpenedFile file = Opened("notes.md", Small);
         var wrap = new List<bool>();
@@ -243,10 +243,10 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
-            (_, window) => window.NewKeyDownEvent(Key.Z.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.W.WithAlt),
             (_, window) => wrap.Add(window.Editor.WordWrap),
-            (_, window) => window.NewKeyDownEvent(Key.Z.WithAlt),
+            (_, window) => window.NewKeyDownEvent(Key.W.WithAlt),
             (_, window) => wrap.Add(window.Editor.WordWrap));
 
         Assert.Equal([false, true], wrap);
@@ -264,7 +264,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => wrap.Add(window.Editor.WordWrap),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => wrap.Add(window.Editor.WordWrap));
 
         Assert.Equal([false, true], wrap);
@@ -280,7 +280,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(new Key('/')),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => state = (window.Editor.Buffer.Text, window.Search.IsOpen, window.Search.Bar.HasFieldFocus));
@@ -297,7 +297,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "X"),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
@@ -315,7 +315,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = 0,
             (_, window) =>
             {
@@ -323,7 +323,7 @@ public sealed partial class MainWindowTests
                 window.NewKeyDownEvent(Key.Enter);
                 window.NewKeyDownEvent(Key.Enter);
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         const string edited = "New paragraph.\n\n" + Sectioned;
         RenderedView view = session.Window.View;
@@ -344,7 +344,7 @@ public sealed partial class MainWindowTests
             12,
             (_, window) => window.View.PlaceCaret(Index(Wide, "Bcdefghij"), null),
             (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.WheeledDown | MouseFlags.Shift, Position = new System.Drawing.Point(0, 0) }),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = 0,
             (_, window) =>
             {
@@ -355,7 +355,7 @@ public sealed partial class MainWindowTests
                 // The caret goes after the table: a caret on its first cell would scroll it into view.
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         string before = session.Screens[2].Text(session.Screens[2].RowOf("◂"));
         string after = session.Screens[^1].Text(session.Screens[^1].RowOf("◂"));
@@ -375,10 +375,10 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => opened = window.Editor.Buffer.Text,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = 7,
             (_, window) => window.NewKeyDownEvent(Key.Enter),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.Equal(crlf, opened);
         Assert.Equal("# Title\r\n\r\n\r\nBody.\r\n", session.Window.Editor.Buffer.Text);
@@ -386,7 +386,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void A_large_file_opens_in_edit_mode_with_the_message_and_Ctrl_T_asks_before_it_renders()
+    public void A_large_file_opens_in_edit_mode_with_the_message_and_Ctrl_E_asks_before_it_renders()
     {
         OpenedFile file = Opened("big.md", Heading);
         var question = new List<string>();
@@ -397,7 +397,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the large-file question", IsDialogTitled("Large file"), v => question.Add(MessageOf(v)), "Render");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 prompt.Finish();
             });
 
@@ -419,7 +419,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the large-file question", IsDialogTitled("Large file"), null, "Cancel");
-                window.NewKeyDownEvent(Key.T.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithCtrl);
                 prompt.Finish();
             });
 
@@ -428,7 +428,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void A_caret_far_below_the_top_is_on_screen_after_Ctrl_T_and_after_the_way_back()
+    public void A_caret_far_below_the_top_is_on_screen_after_Ctrl_E_and_after_the_way_back()
     {
         OpenedFile file = Opened("notes.md", Long);
 
@@ -437,9 +437,9 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.PlaceCaret(Index(Long, "item f"), null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = Index(Long, "item a"),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         // The editor scrolls to the caret when it is set, so the caret's line is drawn; the view shows the caret again after the way back.
         Assert.Contains("item f", Body(session.Screens[2]), StringComparison.Ordinal);

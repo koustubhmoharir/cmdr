@@ -13,7 +13,7 @@ namespace Mdedit.Tui;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Target.</b> Alt+F, a click on a head's glyph and the menu act on the <i>target</i> of a line: the unit whose head is on the
+/// <b>Target.</b> Alt+Z, a click on a head's glyph and the menu act on the <i>target</i> of a line: the unit whose head is on the
 /// line, else the innermost unit around the line's block (a section, or a code block the line is in). The menu's "Fold section" takes
 /// the innermost section around the caret.
 /// </para>
@@ -124,15 +124,18 @@ internal sealed partial class RenderedView
         return found;
     }
 
-    /// <summary>The key that toggles the caret's target: Alt+F, as the editor's fold key.</summary>
-    internal static readonly Key ToggleFoldKey = Key.F.WithAlt;
+    /// <summary>The key that toggles the caret's target: Alt+Z, as the editor's fold key.</summary>
+    internal static readonly Key ToggleFoldKey = Key.Z.WithAlt;
+
+    /// <summary>The key that folds every fold unit when none is folded, and unfolds them all when one is folded (see <see cref="FoldKey"/>).</summary>
+    internal static readonly Key ToggleAllFoldsKey = Key.D0.WithAlt;
 
     // The keys that show the headings down to a level: Alt+1 is level 1, and so on to Alt+6.
     private static readonly Key[] LevelKeys = [Key.D1.WithAlt, Key.D2.WithAlt, Key.D3.WithAlt, Key.D4.WithAlt, Key.D5.WithAlt, Key.D6.WithAlt];
 
     /// <summary>
-    /// The keys of the fold state: Alt+F toggles the target, Alt+1 to Alt+6 show the headings down to that level, and Alt+0 unfolds everything.
-    /// Returns false for any other key, and for a key with no target.
+    /// The keys of the fold state: Alt+Z toggles the target, Alt+1 to Alt+6 show the headings down to that level, and Alt+0 toggles all the
+    /// folds (see <see cref="ToggleAllFolds"/>). Returns false for any other key, and for a key with no target.
     /// </summary>
     /// <param name="key">The key.</param>
     private bool FoldKey(Key key)
@@ -142,14 +145,9 @@ internal sealed partial class RenderedView
             return ToggleTarget();
         }
 
-        if (key == Key.D0.WithAlt)
+        if (key == ToggleAllFoldsKey)
         {
-            if (_folded.Count == 0)
-            {
-                return true;
-            }
-
-            ChangeFolds(() => _folded.Clear());
+            ToggleAllFolds();
             return true;
         }
 
@@ -173,6 +171,26 @@ internal sealed partial class RenderedView
 
         ToggleFold(unit);
         return true;
+    }
+
+    /// <summary>
+    /// Alt+0: unfolds everything when a unit is folded, else folds every fold unit of the document (sections and code blocks). The layout is
+    /// rebuilt and the caret keeps its row.
+    /// </summary>
+    private void ToggleAllFolds()
+    {
+        bool unfold = _folded.Count > 0;
+        ChangeFolds(() =>
+        {
+            _folded.Clear();
+            if (!unfold)
+            {
+                foreach (FoldUnit unit in _document.FoldUnits)
+                {
+                    _folded.Add(unit.Start);
+                }
+            }
+        });
     }
 
     /// <summary>

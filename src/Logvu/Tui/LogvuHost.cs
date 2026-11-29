@@ -19,10 +19,10 @@ namespace Logvu.Tui;
 internal static class LogvuHost
 {
     // The Open file hint of both pickers: Ctrl+O opens a config through a file dialog.
-    private static readonly Hint OpenFileHint = KeyHints.Bound(Key.O.WithCtrl, "^O Open file");
+    private static readonly Hint OpenFileHint = KeyHints.Bound(Key.O.WithCtrl, "^O Open");
 
-    // The Edit hint of both pickers: F4 edits the selected config in cfgedit, and the picker stays.
-    private static readonly Hint EditHint = KeyHints.Bound(Key.F4, "F4 Edit");
+    // The Config hint of both pickers: F4 edits the selected config in cfgedit, and the picker stays.
+    private static readonly Hint EditHint = KeyHints.Bound(Key.F4, "F4 Config");
 
     /// <summary>Added to the message of a config that does not load when its file exists: F4 is the way to fix it.</summary>
     internal const string EditConfigHint = " Press F4 to edit it.";
@@ -36,15 +36,15 @@ internal static class LogvuHost
         KeyHints.Plain("0-9 Select"),
         KeyHints.Concat(KeyHints.Bound(Key.Esc, "Esc"), KeyHints.Plain("/"), KeyHints.Bound(Key.Q.WithCtrl, "^Q"), KeyHints.Plain(" Quit")));
 
-    // The key hints of the picker opened from the main window: Esc goes back to the set, Ctrl+Q quits logvu.
+    // The key hints of the picker opened from the main window: Esc goes back to the set, Ctrl+Q quits logvu. Open file is enabled there too.
     internal static readonly Hint SetPickerHints = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         EditHint,
         KeyHints.Bound(Key.Delete, "Del Remove"),
         OpenFileHint,
         KeyHints.Plain("0-9 Select"),
-        KeyHints.Bound(Key.Esc, "Esc back"),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q quit"));
+        KeyHints.Bound(Key.Esc, "Esc Back"),
+        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     /// <summary>What a run of a set returns to the loop: the config to switch to, and the filter carried to it (null for none).</summary>
     internal sealed record SetSwitch(LogvuConfig Config, TimelineController.CarriedFilter? Filter);

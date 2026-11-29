@@ -304,6 +304,41 @@ public sealed class TextAreaTests
     }
 
     [Fact]
+    public void Ctrl_Y_redoes_and_Ctrl_R_does_not()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello";
+                f.Area.CaretOffset = 5;
+                Assert.Empty(f.Area.KeyBindings.GetCommands(Key.R.WithCtrl));
+            },
+            () =>
+            {
+                f.Press(Key.Enter);
+                Assert.Equal("hello\n", f.Area.Text);
+            },
+            () =>
+            {
+                f.Press(Key.Z.WithCtrl);
+                Assert.Equal("hello", f.Area.Text);
+            },
+            () =>
+            {
+                f.Press(Key.R.WithCtrl);
+                Assert.Equal("hello", f.Area.Text);
+            },
+            () =>
+            {
+                f.Press(Key.Y.WithCtrl);
+                Assert.Equal("hello\n", f.Area.Text);
+            });
+    }
+
+    [Fact]
     public void Tab_moves_the_focus_when_TabInserts_is_false()
     {
         using var f = new Fixture();

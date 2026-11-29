@@ -162,7 +162,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.WriteRaw = written.Add,
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.SelectRange(bold, 4),
             (_, window) => window.NewKeyDownEvent(Key.C.WithCtrl));
 

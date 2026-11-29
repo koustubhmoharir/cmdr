@@ -312,7 +312,7 @@ internal sealed class TimelineView : View
             return TimelineCommand.PageDown;
         }
 
-        if (key == Key.End)
+        if (key == Key.End || IsPlain(key, 'G'))
         {
             return TimelineCommand.End;
         }
@@ -324,6 +324,8 @@ internal sealed class TimelineView : View
 
         return null;
     }
+
+    private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
 
     /// <inheritdoc/>
     protected override void OnViewportChanged(DrawEventArgs e)

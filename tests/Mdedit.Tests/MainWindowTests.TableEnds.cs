@@ -6,7 +6,7 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The end stop of a table cell and a selection over styled text, through the window: Right reaches the stop after a cell's text, and typing or
-/// Backspace there edits the cell, in an aligned and in a minimal table; Tab still lands on the next cell's first stop; Ctrl+T maps the stop both
+/// Backspace there edits the cell, in an aligned and in a minimal table; Tab still lands on the next cell's first stop; Ctrl+E maps the stop both
 /// ways; and a double-click on a bold word, then Backspace or typing, removes or replaces the word with its markers.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -104,7 +104,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_T_maps_the_end_stop_of_a_cell_to_the_source_both_ways()
+    public void Ctrl_E_maps_the_end_stop_of_a_cell_to_the_source_both_ways()
     {
         OpenedFile file = Opened("notes.md", Wide);
         int stop = Index(Wide, "one") + 3;
@@ -116,13 +116,13 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.PlaceCaret(stop, null),
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
                 source = window.Editor.CaretOffset;
                 window.Editor.CaretOffset = stop;
             },
-            (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => view = window.View.CursorOffset);
 
         Assert.Equal(stop, source);

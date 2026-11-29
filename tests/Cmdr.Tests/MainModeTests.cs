@@ -161,11 +161,11 @@ public sealed class MainModeTests
 
         Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
         Tick(controller);
-        Assert.EndsWith("^S Save  + Max  ^E Edit  F4 Edit file  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("^S Save  + Max  ^E Edit  F4 Edit config  ^Q Quit", Bar(controller), StringComparison.Ordinal);
 
         temp.Session.Save();
         Tick(controller);
-        Assert.EndsWith("+ Max  ^E Edit  F4 Edit file  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("+ Max  ^E Edit  F4 Edit config  ^Q Quit", Bar(controller), StringComparison.Ordinal);
         Assert.DoesNotContain("^S Save", Bar(controller), StringComparison.Ordinal);
     }
 
@@ -215,7 +215,7 @@ public sealed class MainModeTests
         Focus(controller, first);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L })
+        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L.WithCtrl })
         {
             ClearMessage(controller);
             Assert.True(controller.OnListKey(key), $"{key} in the list");
@@ -224,7 +224,7 @@ public sealed class MainModeTests
 
         DetailsView details = Field<DetailsView>(controller, "_details");
         details.SetFocus();
-        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L })
+        foreach (Key key in new[] { Key.C.WithCtrl, Key.F5, Key.L.WithCtrl })
         {
             ClearMessage(controller);
             Assert.True(details.NewKeyDownEvent(key), $"{key} in the info pane");

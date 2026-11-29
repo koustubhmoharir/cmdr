@@ -146,6 +146,23 @@ internal sealed class EditorFolds
         }
     }
 
+    /// <summary>
+    /// Alt+0 in edit mode: unfolds every folding when one is folded, else folds every folding, and gives the view the new state. The batch
+    /// keeps the view from hearing each change, so it is told once at the end.
+    /// </summary>
+    public void ToggleAll()
+    {
+        bool unfold = _manager.AllFoldings.Any(folding => folding.IsFolded);
+        Batch(() =>
+        {
+            foreach (FoldingSection folding in _manager.AllFoldings)
+            {
+                folding.IsFolded = !unfold;
+            }
+        });
+        GiveViewState();
+    }
+
     /// <summary>The number of lines the view hides for a folding's unit, or 0 when the folding has no recorded count.</summary>
     /// <param name="folding">A folding of the editor.</param>
     private int HiddenLines(FoldingSection folding) =>

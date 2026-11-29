@@ -57,7 +57,7 @@ public sealed class HintsLineClickTests : IDisposable
     public void Clicking_f_filter_opens_the_filter_editor_and_keeps_the_focus_on_the_timeline()
     {
         Run(
-            () => Click("f filter"),
+            () => Click("f Filter"),
             () =>
             {
                 Assert.Equal(1, _editCalls);
@@ -71,7 +71,7 @@ public sealed class HintsLineClickTests : IDisposable
         Run(
             () => Assert.True(_controller.Timeline.HandleKey(Key.Space)),
             () => Assert.Equal(TimelineMode.Paused, _controller.Model.Mode),
-            () => Click("End newest"),
+            () => Click("End Newest"),
             () =>
             {
                 Assert.Equal(TimelineMode.Follow, _controller.Model.Mode);
@@ -97,7 +97,7 @@ public sealed class HintsLineClickTests : IDisposable
             () => Select(fromX: 1, toX: 6, y: 3),
             () => Assert.True(_controller.Timeline.HasFocus),
             () => Assert.True(_controller.Timeline.HasSelection),
-            () => Click("level", offset: 1),
+            () => Click("Level", offset: 1),
             () => Click("-/+", offset: 1),
             () => ClickColumn(Width - 1),
             () =>
@@ -115,7 +115,7 @@ public sealed class HintsLineClickTests : IDisposable
     public void Clicking_c_copy_event_copies_the_selected_event_through_the_terminal_seam()
     {
         Run(
-            () => Click("c copy event"),
+            () => Click("c Copy event"),
             () => _posted.PumpUntil(() => _written.Count == 1, "the copy"));
 
         Assert.Single(_written);
@@ -205,14 +205,14 @@ public sealed class HintsLineDetailClickTests : IDisposable
             () => _posted.PumpUntil(() => _controller.Detail?.Document is not null, "the detail"),
             () => MoveCursorTo("Properties"),
             () => open = _controller.Detail!.Document!.Lines.Count,
-            () => Click("Enter toggle"),
+            () => Click("Enter Toggle"),
             () =>
             {
                 folded = _controller.Detail!.Document!.Lines.Count;
                 Assert.True(folded < open);
                 Assert.True(_controller.Detail!.HasFocus);
             },
-            () => Click("Enter toggle"),
+            () => Click("Enter Toggle"),
             () => Assert.Equal(open, _controller.Detail!.Document!.Lines.Count));
     }
 
@@ -222,7 +222,7 @@ public sealed class HintsLineDetailClickTests : IDisposable
         Run(
             () => _controller.Timeline.HandleKey(Key.Enter),
             () => _posted.PumpUntil(() => _controller.Detail?.Document is not null, "the detail"),
-            () => Click("c copy line"),
+            () => Click("c Copy line"),
             () => _posted.PumpUntil(() => _written.Count == 1, "the copy"));
 
         Assert.Single(_written);
@@ -234,7 +234,7 @@ public sealed class HintsLineDetailClickTests : IDisposable
         Run(
             () => _controller.Timeline.HandleKey(Key.Enter),
             () => _posted.PumpUntil(() => _controller.Detail?.Document is not null, "the detail"),
-            () => Click("←/Esc back"),
+            () => Click("←/Esc Back"),
             () =>
             {
                 Assert.Null(_controller.Detail);
@@ -249,7 +249,7 @@ public sealed class HintsLineDetailClickTests : IDisposable
             () => _controller.Timeline.HandleKey(Key.Enter),
             () => _posted.PumpUntil(() => _controller.Detail?.Document is not null, "the detail"),
             () => MoveCursorTo("Properties"),
-            () => Click("f filter on value"),
+            () => Click("f Filter on value"),
             () =>
             {
                 Assert.NotNull(_controller.Detail);

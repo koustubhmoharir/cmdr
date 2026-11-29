@@ -183,6 +183,21 @@ public sealed class TimelineViewTests
     }
 
     [Fact]
+    public void Shift_G_resumes_follow_and_selects_the_newest_row_as_End_does_and_lower_g_is_not_bound()
+    {
+        TimelineModel model = Model(Store(100));
+        model.Start(3);
+        var view = new TimelineView(model, TimeZoneInfo.Utc);
+        view.HandleKey(Key.CursorUp);
+
+        Assert.True(view.HandleKey((Key)'G'));
+
+        Assert.Equal(TimelineMode.Follow, model.Mode);
+        Assert.Equal("r99", model.SelectedRow!.Preview);
+        Assert.False(view.HandleKey((Key)'g'));
+    }
+
+    [Fact]
     public void Space_pauses_follow_and_resumes_it()
     {
         TimelineModel model = Model(Store(100));
