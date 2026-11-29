@@ -126,21 +126,15 @@ internal static class ValueRows
     }
 
     /// <summary>
-    /// A row of a list: the value as the tree shows it, then <c>(default)</c> for the default, then two spaces and the description when there is
-    /// one, cut to the width with an ellipsis.
+    /// A row of a value list: the value as the tree shows it, then <c>(default)</c> for the default. The value's description goes to the row's
+    /// <see cref="ListRow.Description"/>, which the detail pane shows.
     /// </summary>
     /// <param name="choice">The value.</param>
-    /// <param name="width">The width the row is cut to, in columns.</param>
-    public static ListRow Row(ValueChoice choice, int width)
+    public static ListRow Row(ValueChoice choice)
     {
         ArgumentNullException.ThrowIfNull(choice);
         string text = choice.Display + (choice.IsDefault ? " (default)" : string.Empty);
-        if (!string.IsNullOrEmpty(choice.Description))
-        {
-            text += "  " + string.Join(' ', choice.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        }
-
-        return new ListRow(TextWidth.Truncate(text, Math.Max(0, width)), Dim: false);
+        return new ListRow(text, Dim: false, Description: choice.Description);
     }
 
     /// <summary>The value of a JSON text as the tree shows it (a string unquoted, an empty string as <c>""</c>), or the text itself when it is not JSON.</summary>

@@ -84,10 +84,12 @@ public sealed partial class EditingWindowTests
         Assert.Equal("$", title);
         Assert.NotNull(shown);
         string drawn = Drawn(shown);
-        // The names are padded to "defaults", the widest, so the marks and the descriptions line up.
-        Assert.Contains("port      * The port.", drawn, StringComparison.Ordinal);
-        Assert.Contains("label       A label.", drawn, StringComparison.Ordinal);
-        Assert.Contains("stop        How to stop.", drawn, StringComparison.Ordinal);
+        // The names are padded to "defaults", the widest, so the required mark lines up. The descriptions are in the detail pane, which describes
+        // the highlighted row (the first: port).
+        Assert.Contains("port      *", drawn, StringComparison.Ordinal);
+        Assert.Contains("label", drawn, StringComparison.Ordinal);
+        Assert.Contains("stop", drawn, StringComparison.Ordinal);
+        Assert.Contains("The port.", drawn, StringComparison.Ordinal);
         Assert.Contains("Other key…", drawn, StringComparison.Ordinal);
         Assert.True(StyleOf(shown, "old").HasFlag(TextStyle.Faint));
         Assert.False(StyleOf(shown, "port").HasFlag(TextStyle.Faint));

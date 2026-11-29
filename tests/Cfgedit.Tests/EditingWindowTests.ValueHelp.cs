@@ -170,6 +170,8 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenValues(ValueDocument);
         TerminalScreen? shown = null;
+        TerminalScreen? onFast = null;
+        TerminalScreen? onAuto = null;
         int? selected = null;
 
         Session session = RunValues(
@@ -188,6 +190,11 @@ public sealed partial class EditingWindowTests
                     {
                         shown = TerminalHarness.Snapshot(app, view, 80, 24);
                         selected = ((ListRowsDialog)view).List.SelectedItem;
+                        view.NewKeyDownEvent(Key.CursorUp);
+                        onFast = TerminalHarness.Snapshot(app, view, 80, 24);
+                        view.NewKeyDownEvent(Key.CursorDown);
+                        view.NewKeyDownEvent(Key.CursorDown);
+                        onAuto = TerminalHarness.Snapshot(app, view, 80, 24);
                         view.NewKeyDownEvent(Key.Esc);
                     },
                     null);
@@ -196,12 +203,18 @@ public sealed partial class EditingWindowTests
                 list.Finish();
             });
 
+        // The rows are the values; each value's description is in the detail pane when its row is the highlighted one.
         Assert.NotNull(shown);
+        Assert.NotNull(onFast);
+        Assert.NotNull(onAuto);
         Assert.Equal(1, selected);
         string drawn = Lines(shown);
-        Assert.Contains("fast  Quick.", drawn, StringComparison.Ordinal);
-        Assert.Contains("slow  Careful.", drawn, StringComparison.Ordinal);
-        Assert.Contains("auto  Chooses for you.", drawn, StringComparison.Ordinal);
+        Assert.Contains("slow", drawn, StringComparison.Ordinal);
+        Assert.Contains("Careful.", drawn, StringComparison.Ordinal);
+        Assert.Contains("fast", Lines(onFast), StringComparison.Ordinal);
+        Assert.Contains("Quick.", Lines(onFast), StringComparison.Ordinal);
+        Assert.Contains("auto", Lines(onAuto), StringComparison.Ordinal);
+        Assert.Contains("Chooses for you.", Lines(onAuto), StringComparison.Ordinal);
         Assert.Contains("Edit as text…", drawn, StringComparison.Ordinal);
         Assert.Equal(ValueDocument, ValueText(session));
     }

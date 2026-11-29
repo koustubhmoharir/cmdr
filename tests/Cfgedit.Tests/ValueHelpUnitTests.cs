@@ -79,13 +79,27 @@ public sealed class ValueHelpUnitTests
     }
 
     [Fact]
-    public void A_row_shows_the_default_marker_then_the_description_cut_to_the_width()
+    public void A_row_shows_the_value_and_the_default_marker_and_its_description_is_for_the_pane()
     {
         var choice = new ValueChoice(JsonValueKind.Number, "8080", "8080", "8080", "The port number.", IsDefault: true);
 
-        Assert.Equal("8080 (default)  The port number.", ValueRows.Row(choice, 80).Text);
-        // Eight columns: seven characters and the ellipsis.
-        Assert.Equal("8080 (d…", ValueRows.Row(choice, 8).Text);
+        ListRow row = ValueRows.Row(choice);
+
+        Assert.Equal("8080 (default)", row.Text);
+        Assert.Equal("The port number.", row.Description);
+        Assert.Null(row.Help);
+        Assert.False(row.Extra);
+    }
+
+    [Fact]
+    public void A_value_without_a_description_has_no_description_for_the_pane()
+    {
+        var choice = new ValueChoice(JsonValueKind.String, "\"web\"", "web", "web", null, IsDefault: false);
+
+        ListRow row = ValueRows.Row(choice);
+
+        Assert.Equal("web", row.Text);
+        Assert.Null(row.Description);
     }
 
     [Fact]
@@ -173,4 +187,155 @@ public sealed class ValueHelpUnitTests
         Assert.Null(HelpContent.FirstSentence(null));
         Assert.Null(HelpContent.FirstSentence("  \n "));
     }
+
+    [Fact]
+    public void The_pane_is_the_description_wrapped_then_a_blank_line_then_the_type_the_default_required_and_the_deprecation()
+    {
+        var help = new SchemaHelp
+        {
+            Description = "The port the server listens on, for every client that connects to it.",
+            Types = ["integer"],
+            Default = "8080",
+            Required = true,
+            Deprecated = "deprecated",
+        };
+
+        IReadOnlyList<string> lines = HelpContent.Pane(help, 32);
+
+        Assert.Equal(
+            new[] { "The port the server listens on,", "for every client that connects", "to it.", string.Empty, "Type: integer", "Default: 8080", "Required.", "Deprecated." },
+            lines);
+    }
+
+    [Fact]
+    public void The_pane_collapses_the_white_space_of_the_description_and_has_no_blank_line_without_one()
+    {
+        Assert.Equal(new[] { "First line", string.Empty, "Type: any" }, HelpContent.Pane(new SchemaHelp { Description = "First\n   line" }, 80));
+        Assert.Equal(new[] { "Type: any" }, HelpContent.Pane(new SchemaHelp(), 80));
+    }
+
+    [Fact]
+    public void The_pane_shows_a_deprecation_message_and_an_empty_string_default_as_two_quotes_and_wraps_every_line_to_the_width()
+    {
+        var help = new SchemaHelp { Types = ["string"], Default = "\"\"", Deprecated = "use b" };
+
+        IReadOnlyList<string> lines = HelpContent.Pane(help, 12);
+
+        Assert.Equal(new[] { "Type: string", "Default: \"\"", "Deprecated:", "use b." }, lines);
+        Assert.All(lines, line => Assert.True(TextWidth.Columns(line) <= 12, line));
+    }
+
+    [Fact]
+    public void The_detail_of_a_row_is_its_help_first_then_its_description_and_a_row_with_neither_has_none()
+    {
+        var both = new ListRow("x", Dim: false, Help: new SchemaHelp { Description = "Help text." }, Description: "Other text.");
+
+        Assert.Equal("Help text.", ListRowsLayout.DetailLines(both, 40, 5)[0]);
+        Assert.Equal(["Other text."], ListRowsLayout.DetailLines(new ListRow("x", Dim: false, Description: "Other text."), 40, 5));
+        Assert.Empty(ListRowsLayout.DetailLines(new ListRow("x", Dim: false), 40, 5));
+        Assert.Empty(ListRowsLayout.DetailLines(null, 40, 5));
+
+        // An extra row, such as Other key…, has no detail even when it has help.
+        Assert.Empty(ListRowsLayout.DetailLines(new ListRow("Other key…", Dim: false, Help: new SchemaHelp { Description = "x." }, Extra: true), 40, 5));
+    }
+
+    [Fact]
+    public void A_detail_that_does_not_fit_is_cut_and_its_last_line_ends_with_an_ellipsis()
+    {
+        var row = new ListRow("x", Dim: false, Description: "one two three four five six seven");
+
+        Assert.Equal(new[] { "one two", "three four…" }, ListRowsLayout.DetailLines(row, 12, 2));
+        // The last line fills its width exactly: it is still cut so that the ellipsis shows.
+        Assert.Equal(new[] { "one tw…" }, ListRowsLayout.DetailLines(row, 7, 1));
+    }
+
+    [Fact]
+    public void A_detail_that_fits_is_shown_whole_without_an_ellipsis()
+    {
+        var row = new ListRow("x", Dim: false, Description: "one two");
+
+        Assert.Equal(new[] { "one two" }, ListRowsLayout.DetailLines(row, 12, 2));
+    }
+
+    [Fact]
+    public void At_80_by_24_a_list_of_six_is_side_by_side_with_a_rule_and_a_pane_of_the_rest()
+    {
+        IReadOnlyList<ListRow> rows = Named(6);
+
+        ListRowsLayout layout = ListRowsLayout.Compute(80, 24, rows, hasPane: true, "$");
+
+        Assert.True(layout.HasPane);
+        Assert.True(layout.SideBySide);
+        Assert.Equal(80, layout.DialogWidth);
+        Assert.Equal(12, layout.DialogHeight);
+        Assert.Equal(new LayoutRegion(0, 1, 12, 8), layout.List);
+        Assert.Equal(new LayoutRegion(12, 1, 1, 8), layout.Separator);
+        // The frame is 80 wide: 77 columns of content (the borders and the shadow column take three), the list 12, the rule 1, the pane 64.
+        Assert.Equal(new LayoutRegion(13, 1, 64, 8), layout.Pane);
+    }
+
+    [Fact]
+    public void At_50_by_20_the_pane_is_stacked_under_the_list_after_a_rule_and_is_four_rows()
+    {
+        ListRowsLayout layout = ListRowsLayout.Compute(50, 20, Named(6), hasPane: true, "$");
+
+        Assert.True(layout.HasPane);
+        Assert.False(layout.SideBySide);
+        Assert.Equal(new LayoutRegion(0, 1, 47, 3), layout.List);
+        Assert.Equal(new LayoutRegion(0, 4, 47, 1), layout.Separator);
+        Assert.Equal(new LayoutRegion(0, 5, 47, 4), layout.Pane);
+    }
+
+    [Fact]
+    public void A_stacked_pane_is_dropped_when_fewer_than_three_list_rows_would_remain()
+    {
+        // Ten rows tall: the body is six rows, a pane of four and a rule would leave one list row.
+        ListRowsLayout layout = ListRowsLayout.Compute(40, 10, Named(6), hasPane: true, "");
+
+        Assert.False(layout.HasPane);
+        Assert.Equal(10, layout.DialogHeight);
+        Assert.Equal(new LayoutRegion(0, 1, 6, 6), layout.List);
+    }
+
+    [Fact]
+    public void A_plain_list_is_as_wide_as_its_widest_row_and_the_scroll_bar_and_at_least_the_title()
+    {
+        IReadOnlyList<ListRow> rows = [new ListRow("alpha", Dim: false), new ListRow("be", Dim: false)];
+
+        ListRowsLayout layout = ListRowsLayout.Compute(80, 24, rows, hasPane: false, "Props");
+
+        // Five columns of row, three of border and shadow and one of scroll bar: nine. The title "Props" needs eleven with its brackets.
+        Assert.False(layout.HasPane);
+        Assert.Equal(11, layout.DialogWidth);
+        Assert.Equal(6, layout.DialogHeight);
+        Assert.Equal(new LayoutRegion(0, 1, 8, 2), layout.List);
+    }
+
+    [Fact]
+    public void Sixty_rows_at_80_by_24_are_capped_to_the_screen_and_the_list_scrolls_within_it()
+    {
+        ListRowsLayout withPane = ListRowsLayout.Compute(80, 24, Named(60), hasPane: true, "$");
+        ListRowsLayout plain = ListRowsLayout.Compute(80, 24, Named(60), hasPane: false, "$");
+
+        Assert.Equal(24, withPane.DialogHeight);
+        Assert.Equal(20, withPane.List.Height);
+        Assert.Equal(24, plain.DialogHeight);
+        Assert.Equal(20, plain.List.Height);
+    }
+
+    [Fact]
+    public void Widths_are_display_columns_so_twenty_wide_characters_make_a_wide_list_column()
+    {
+        // Twenty characters of two columns each: forty columns, so the side list is at its widest of 32 (21 would be the count of characters).
+        var rows = new List<ListRow> { new(new string('名', 20), Dim: false, Help: new SchemaHelp()) };
+
+        ListRowsLayout layout = ListRowsLayout.Compute(80, 24, rows, hasPane: true, "$");
+
+        Assert.Equal(32, layout.List.Width);
+        Assert.Equal(32, layout.Separator.X);
+    }
+
+    // Rows named name0, name1, ... that have help, so that they have a pane.
+    private static IReadOnlyList<ListRow> Named(int count) =>
+        Enumerable.Range(0, count).Select(index => new ListRow("name" + index, Dim: false, Help: new SchemaHelp())).ToList();
 }

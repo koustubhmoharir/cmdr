@@ -22,8 +22,10 @@ public sealed partial class EditingWindowTests
     [Fact]
     public void The_property_list_shows_its_rows_with_the_deprecated_one_dim_and_enter_picks_the_row()
     {
-        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(PropertySuggestions(), DialogWidth);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(PropertySuggestions());
         TerminalScreen? shown = null;
+        TerminalScreen? onPort = null;
+        TerminalScreen? atEnd = null;
         int? chosen;
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -36,6 +38,10 @@ public sealed partial class EditingWindowTests
                    {
                        shown = TerminalHarness.Snapshot(app, view, DialogWidth, DialogHeight);
                        ((ListRowsDialog)view).List.SelectedItem = 1;
+                       onPort = TerminalHarness.Snapshot(app, view, DialogWidth, DialogHeight);
+                       view.NewKeyDownEvent(Key.End);
+                       atEnd = TerminalHarness.Snapshot(app, view, DialogWidth, DialogHeight);
+                       ((ListRowsDialog)view).List.SelectedItem = 1;
                        view.NewKeyDownEvent(Key.Enter);
                    },
                    null))
@@ -46,9 +52,17 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(1, chosen);
         Assert.NotNull(shown);
+        Assert.NotNull(onPort);
+        Assert.NotNull(atEnd);
         Assert.Contains("$.servers[0]", Drawn(shown), StringComparison.Ordinal);
-        Assert.Contains("port  * Port of the server", shown.Text(shown.RowOf("port  *")), StringComparison.Ordinal);
-        Assert.Contains("Other key…", shown.Text(shown.RowOf("Other key")), StringComparison.Ordinal);
+
+        // The names are the rows; the description of the highlighted row (name first) is in the pane, and port's is there once port is highlighted.
+        Assert.Contains("port  *", onPort.Text(onPort.RowOf("port  *")), StringComparison.Ordinal);
+        Assert.Contains("The name.", Drawn(shown), StringComparison.Ordinal);
+        Assert.Contains("Port of the server.", Drawn(onPort), StringComparison.Ordinal);
+
+        // Twelve rows high with a pane, the list shows three rows: End scrolls the last row ("Other key…") into view.
+        Assert.Contains("Other key…", Drawn(atEnd), StringComparison.Ordinal);
         Assert.False(StyleOf(shown, "name").HasFlag(TextStyle.Faint));
         Assert.True(StyleOf(shown, "old").HasFlag(TextStyle.Faint));
     }
@@ -56,7 +70,7 @@ public sealed partial class EditingWindowTests
     [Fact]
     public void Esc_closes_the_property_list_and_chooses_nothing()
     {
-        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(PropertySuggestions(), DialogWidth);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(PropertySuggestions());
         int? chosen;
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -245,7 +259,7 @@ public sealed partial class EditingWindowTests
         new(
             [
                 new Suggestion("name", new SchemaHelp { Description = "The name." }, Required: false),
-                new Suggestion("port", new SchemaHelp { Description = "Port of the server." }, Required: true),
+                new Suggestion("port", new SchemaHelp { Description = "Port of the server.", Required = true }, Required: true),
                 new Suggestion("old", new SchemaHelp { Description = "x", Deprecated = "use name" }, Required: false),
             ],
             [],

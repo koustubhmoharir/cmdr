@@ -1742,7 +1742,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         bool element = parent.Kind == NodeKind.XmlElement;
         IReadOnlyList<XmlElementSuggestion> suggestions = guide.Elements(parent.Path, index);
-        IReadOnlyList<ListRow> rows = SuggestionRows.Elements(suggestions, element, Ui.Screen.Width);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Elements(suggestions, element);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
         if (picked is not int chosen)
         {
@@ -1817,7 +1817,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(children, Ui.Screen.Width);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(children);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
         if (picked is not int chosen)
         {
@@ -1844,7 +1844,7 @@ internal sealed class MainWindow : Window, ISearchHost
         string itemPointer = pointer + "/" + parent.Children.Count(child => !IsCommentNode(child)).ToString(CultureInfo.InvariantCulture);
         if (children.Variants.Count > 0)
         {
-            IReadOnlyList<ListRow> rows = SuggestionRows.Variants(children, Ui.Screen.Width);
+            IReadOnlyList<ListRow> rows = SuggestionRows.Variants(children);
             int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
             if (picked is not int chosen)
             {
@@ -2217,7 +2217,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        IReadOnlyList<ListRow> rows = SuggestionRows.Attributes(suggestions, Ui.Screen.Width);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Attributes(suggestions);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, element, null), rows);
         if (picked is not int chosen)
         {
@@ -4213,9 +4213,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void ChooseValue(DocNode node, DocPart part, IReadOnlyList<ValueChoice> choices, Action<ValueChoice> commit, Action editAsText)
     {
-        int width = Ui.Screen.Width;
-        var rows = choices.Select(choice => ValueRows.Row(choice, width)).ToList();
-        rows.Add(new ListRow(ValueRows.EditAsText, Dim: false));
+        var rows = choices.Select(choice => ValueRows.Row(choice)).ToList();
+        rows.Add(new ListRow(ValueRows.EditAsText, Dim: false, Extra: true));
         int current = ValueRows.IndexOf(choices, ChoiceKindOf(node, part), part.Value);
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current));
         if (picked is not int chosen)
@@ -4455,8 +4454,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        int width = Ui.Screen.Width;
-        var rows = suggestions.Select(choice => ValueRows.Row(choice, width)).ToList();
+        var rows = suggestions.Select(choice => ValueRows.Row(choice)).ToList();
         int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, current.Node, current.Part), rows);
         if (picked is int chosen)
         {

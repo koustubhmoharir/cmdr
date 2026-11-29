@@ -336,8 +336,10 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.NotNull(drawn);
-        // The names are padded to "footer", the widest; neither is required at this place.
-        Assert.Contains("item      An item of the site.", drawn, StringComparison.Ordinal);
+        // The names are padded to "footer", the widest; neither is required at this place. The first row (item) is highlighted, so its
+        // description is in the detail pane.
+        Assert.Contains("item", drawn, StringComparison.Ordinal);
+        Assert.Contains("An item of the site.", drawn, StringComparison.Ordinal);
         Assert.Contains("footer", drawn, StringComparison.Ordinal);
         Assert.Contains("Other element…", drawn, StringComparison.Ordinal);
         Assert.Contains("Text…", drawn, StringComparison.Ordinal);
@@ -373,7 +375,9 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.NotNull(drawn);
-        Assert.Contains("header  * The page header.", drawn, StringComparison.Ordinal);
+        // The required header is the first row, with its mark; its description is in the detail pane, which describes the highlighted row.
+        Assert.Contains("header  *", drawn, StringComparison.Ordinal);
+        Assert.Contains("The page header.", drawn, StringComparison.Ordinal);
         Assert.DoesNotContain("An item of the site.", drawn, StringComparison.Ordinal);
     }
 
@@ -569,7 +573,9 @@ public sealed partial class EditingWindowTests
             (_, w) => editing = w.Tree.IsEditing);
 
         Assert.NotNull(drawn);
-        Assert.Contains("name  * The item's name.", drawn, StringComparison.Ordinal);
+        // The required name is the first row, with its mark; its description is in the detail pane, which describes the highlighted row.
+        Assert.Contains("name  *", drawn, StringComparison.Ordinal);
+        Assert.Contains("The item's name.", drawn, StringComparison.Ordinal);
         Assert.Contains("port", drawn, StringComparison.Ordinal);
         Assert.True(editing);
         Assert.Equal(AttrInsertedDoc, Text(session));
@@ -580,6 +586,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenSite(SiteDoc);
         string? drawn = null;
+        string? drawnSlow = null;
 
         Session session = RunSchema(
             file,
@@ -597,6 +604,7 @@ public sealed partial class EditingWindowTests
                     {
                         drawn = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
                         ((ListRowsDialog)view).List.SelectedItem = 1;
+                        drawnSlow = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
                         view.NewKeyDownEvent(Key.Enter);
                     },
                     null);
@@ -604,9 +612,13 @@ public sealed partial class EditingWindowTests
                 list.Finish();
             });
 
+        // The rows show the values and the default mark; each description is in the detail pane when its row is the highlighted one.
         Assert.NotNull(drawn);
-        Assert.Contains("fast  Runs at once.", drawn, StringComparison.Ordinal);
-        Assert.Contains("slow  Waits its turn.", drawn, StringComparison.Ordinal);
+        Assert.NotNull(drawnSlow);
+        Assert.Contains("fast", drawn, StringComparison.Ordinal);
+        Assert.Contains("Runs at once.", drawn, StringComparison.Ordinal);
+        Assert.Contains("slow", drawnSlow, StringComparison.Ordinal);
+        Assert.Contains("Waits its turn.", drawnSlow, StringComparison.Ordinal);
         Assert.Contains("Edit as text…", drawn, StringComparison.Ordinal);
         Assert.Equal(EnumChosenDoc, Text(session));
     }
@@ -659,7 +671,9 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.NotNull(drawn);
-        Assert.Contains("fast (default)  Runs at once.", drawn, StringComparison.Ordinal);
+        // The row shows the value and its default mark; the description is in the detail pane, which describes the highlighted row.
+        Assert.Contains("fast (default)", drawn, StringComparison.Ordinal);
+        Assert.Contains("Runs at once.", drawn, StringComparison.Ordinal);
         Assert.Equal("slow", field);
         Assert.Equal(SiteDoc, Text(session));
     }

@@ -146,16 +146,4 @@ internal sealed class SchemaPickDialog : Dialog<bool>
         Result = false;
         _app.RequestStop(this);
     }
-
-    /// <summary>The filter line: a text field that reports each change of its text.</summary>
-    private sealed class FilterField : TextField
-    {
-        public event EventHandler? Changed;
-
-        protected override void OnTextChanged()
-        {
-            base.OnTextChanged();
-            Changed?.Invoke(this, EventArgs.Empty);
-        }
-    }
 }

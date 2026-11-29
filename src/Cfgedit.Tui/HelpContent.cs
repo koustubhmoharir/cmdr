@@ -96,7 +96,7 @@ internal static class HelpContent
 
         if (help.Deprecated is { } deprecated)
         {
-            flags.AddRange(Wrapped(deprecated == "deprecated" ? "Deprecated." : "Deprecated: " + deprecated.TrimEnd('.') + ".", columns));
+            flags.AddRange(Wrapped(DeprecatedText(deprecated), columns));
         }
 
         if (help.ReadOnly)
@@ -129,6 +129,45 @@ internal static class HelpContent
     }
 
     /// <summary>
+    /// The lines of the detail pane of a place: the description wrapped to the width (its white space collapsed), then a blank line, then the
+    /// type, the default when there is one, <c>Required.</c> when it is required, and the deprecation. Without a description there is no blank
+    /// line. Pure: the pane takes these lines as they are; the cutting to its height is the caller's.
+    /// </summary>
+    /// <param name="help">The help of the place.</param>
+    /// <param name="width">The width in columns each line is wrapped to. Less than one gives one column.</param>
+    public static IReadOnlyList<string> Pane(SchemaHelp help, int width)
+    {
+        ArgumentNullException.ThrowIfNull(help);
+        int columns = Math.Max(1, width);
+        var lines = new List<string>();
+
+        string description = Collapsed(help.Description);
+        if (description.Length > 0)
+        {
+            lines.AddRange(Wrapped(description, columns));
+            lines.Add(string.Empty);
+        }
+
+        lines.AddRange(Wrapped("Type: " + TypeText(help), columns));
+        if (help.Default is { } defaultJson)
+        {
+            lines.AddRange(Wrapped("Default: " + ValueRows.Display(defaultJson), columns));
+        }
+
+        if (help.Required)
+        {
+            lines.AddRange(Wrapped("Required.", columns));
+        }
+
+        if (help.Deprecated is { } deprecated)
+        {
+            lines.AddRange(Wrapped(DeprecatedText(deprecated), columns));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
     /// The first sentence of a description, for the detail line: the text on one line (its white space collapsed), up to and including the first
     /// <c>". "</c>, or all of it. Null when there is no text.
     /// </summary>
@@ -149,6 +188,15 @@ internal static class HelpContent
         int end = text.IndexOf(". ", StringComparison.Ordinal);
         return end < 0 ? text : text[..(end + 1)];
     }
+
+    // The text of a deprecation: the plain word when the schema gives no message, else the message with its full stop.
+    private static string DeprecatedText(string deprecated) =>
+        deprecated == "deprecated" ? "Deprecated." : "Deprecated: " + deprecated.TrimEnd('.') + ".";
+
+    /// <summary>The text with its white space collapsed to single spaces, or empty when there is none.</summary>
+    /// <param name="text">The text, or null.</param>
+    internal static string Collapsed(string? text) =>
+        text is null ? string.Empty : string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string TypeText(SchemaHelp help)
     {

@@ -78,38 +78,41 @@ public sealed class SuggestionUnitTests : IDisposable
     // ----- Rows of the lists -----
 
     [Fact]
-    public void A_property_row_is_name_the_required_mark_and_the_description_on_one_line_and_the_other_names_row_last()
+    public void A_property_row_is_the_name_and_the_required_mark_and_its_help_is_for_the_pane_and_the_other_names_row_is_extra_and_last()
     {
+        var nameHelp = new SchemaHelp { Description = "The name." };
+        var portHelp = new SchemaHelp { Description = "Port\n  of  the\nserver" };
+        var oldHelp = new SchemaHelp { Description = "x", Deprecated = "use name" };
         var suggestions = new ChildSuggestions(
             [
-                new Suggestion("name", new SchemaHelp { Description = "The name." }, Required: false),
-                new Suggestion("port", new SchemaHelp { Description = "Port\n  of  the\nserver" }, Required: true),
-                new Suggestion("old", new SchemaHelp { Description = "x", Deprecated = "use name" }, Required: false),
+                new Suggestion("name", nameHelp, Required: false),
+                new Suggestion("port", portHelp, Required: true),
+                new Suggestion("old", oldHelp, Required: false),
             ],
             [],
             OtherNames: true,
             null,
             []);
 
-        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(suggestions, 80);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(suggestions);
 
-        // The description starts in the same column on every row: the marker is "*" or a space.
-        Assert.Equal(
-            [
-                new ListRow("name    The name.", Dim: false),
-                new ListRow("port  * Port of the server", Dim: false),
-                new ListRow("old     x", Dim: true),
-                new ListRow("Other key…", Dim: false),
-            ],
-            rows);
+        // The names are padded to the widest, so the marks line up; the descriptions are in the pane, not the row.
+        Assert.Equal(new[] { "name", "port  *", "old", "Other key…" }, rows.Select(row => row.Text).ToArray());
+        Assert.Equal(new[] { false, false, true, false }, rows.Select(row => row.Dim).ToArray());
+        Assert.Equal(new[] { false, false, false, true }, rows.Select(row => row.Extra).ToArray());
+        Assert.Same(nameHelp, rows[0].Help);
+        Assert.Same(portHelp, rows[1].Help);
+        Assert.Same(oldHelp, rows[2].Help);
+        Assert.Null(rows[3].Help);
+        Assert.All(rows, row => Assert.Null(row.Description));
     }
 
     [Fact]
-    public void A_property_row_is_cut_by_display_width_with_an_ellipsis_and_a_row_without_a_description_ends_at_the_mark()
+    public void A_long_name_is_shown_whole_and_the_short_names_pad_to_the_name_column_limit()
     {
         var suggestions = new ChildSuggestions(
             [
-                new Suggestion("port", new SchemaHelp { Description = "Port of the server" }, Required: true),
+                new Suggestion("a_very_long_property_name_over_twenty_four", new SchemaHelp(), Required: true),
                 new Suggestion("id", new SchemaHelp(), Required: true),
             ],
             [],
@@ -117,36 +120,63 @@ public sealed class SuggestionUnitTests : IDisposable
             null,
             []);
 
-        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(suggestions, 16);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(suggestions);
 
-        Assert.Equal("port  * Port of…", rows[0].Text);
-        Assert.Equal(16, TextWidth.Columns(rows[0].Text));
-        Assert.Equal("id    *", rows[1].Text);
+        // The name column is at most 24 columns: the long name is not cut, and the short one is padded to the column, then the mark.
+        Assert.Equal("a_very_long_property_name_over_twenty_four  *", rows[0].Text);
+        Assert.Equal("id".PadRight(24) + "  *", rows[1].Text);
         Assert.Equal(2, rows.Count);
+    }
+
+    [Fact]
+    public void A_wide_name_is_padded_by_display_width_not_by_characters()
+    {
+        var suggestions = new ChildSuggestions(
+            [
+                new Suggestion("名前", new SchemaHelp(), Required: true),
+                new Suggestion("ab", new SchemaHelp(), Required: true),
+            ],
+            [],
+            OtherNames: false,
+            null,
+            []);
+
+        IReadOnlyList<ListRow> rows = SuggestionRows.Properties(suggestions);
+
+        // "名前" is four columns and two characters: the column is four columns wide, so "ab" pads to four columns, not to two.
+        Assert.Equal("名前  *", rows[0].Text);
+        Assert.Equal("ab    *", rows[1].Text);
+        Assert.Equal(7, TextWidth.Columns(rows[1].Text));
+        Assert.Equal(7, TextWidth.Columns(rows[0].Text));
     }
 
     [Fact]
     public void No_suggestions_and_no_other_names_give_no_rows()
     {
-        Assert.Empty(SuggestionRows.Properties(ChildSuggestions.Empty, 80));
+        Assert.Empty(SuggestionRows.Properties(ChildSuggestions.Empty));
     }
 
     [Fact]
-    public void A_variant_row_is_the_title_and_the_description_and_a_variant_without_one_is_the_title_alone()
+    public void A_variant_row_is_the_title_and_its_help_is_for_the_pane()
     {
+        var commandHelp = new SchemaHelp { Description = "Runs a program." };
+        var groupHelp = new SchemaHelp();
         var suggestions = new ChildSuggestions(
             [],
             [],
             false,
             null,
             [
-                new ArrayVariant("Command", new SchemaHelp { Description = "Runs a program." }, []),
-                new ArrayVariant("Group", new SchemaHelp(), []),
+                new ArrayVariant("Command", commandHelp, []),
+                new ArrayVariant("Group", groupHelp, []),
             ]);
 
-        IReadOnlyList<ListRow> rows = SuggestionRows.Variants(suggestions, 80);
+        IReadOnlyList<ListRow> rows = SuggestionRows.Variants(suggestions);
 
-        Assert.Equal([new ListRow("Command  Runs a program.", Dim: false), new ListRow("Group", Dim: false)], rows);
+        Assert.Equal(new[] { "Command", "Group" }, rows.Select(row => row.Text).ToArray());
+        Assert.Same(commandHelp, rows[0].Help);
+        Assert.Same(groupHelp, rows[1].Help);
+        Assert.All(rows, row => Assert.False(row.Extra || row.Dim));
     }
 
     // ----- Skeleton edits -----

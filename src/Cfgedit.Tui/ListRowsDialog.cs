@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.Collections;
+using Cfgedit.Core.Schema;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -10,53 +11,123 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Cfgedit.Tui;
 
-/// <summary>One row of <see cref="ListRowsDialog"/>: its text, and whether it is drawn dim (a deprecated suggestion).</summary>
-/// <param name="Text">The text, as one line. It is cut to the width the row has, with an ellipsis.</param>
-/// <param name="Dim">True to draw the row in the dim (faint) style, with the selection colours kept.</param>
-internal sealed record ListRow(string Text, bool Dim);
+/// <summary>
+/// One row of <see cref="ListRowsDialog"/>: the short text the list shows, and what the detail pane says about the row.
+/// </summary>
+/// <param name="Text">The short text of the row, as one line (a name, a title, a value). It is cut to the width the list has, with an ellipsis.</param>
+/// <param name="Dim">True to draw the row in the dim (faint) style, with the selection colours kept. A deprecated name is dim.</param>
+/// <param name="Help">The help of the row. The pane shows it (see <see cref="HelpContent.Pane"/>). Preferred over <paramref name="Description"/>.</param>
+/// <param name="Description">A description for the pane, when there is no help. Its white space is collapsed and it is wrapped to the pane.</param>
+/// <param name="Extra">True for a row that is always shown, whatever the filter (such as <c>Other key…</c>), and that has no detail.</param>
+internal sealed record ListRow(string Text, bool Dim, SchemaHelp? Help = null, string? Description = null, bool Extra = false);
 
 /// <summary>
-/// A list of rows, as the property list and the variant list show them. Enter picks the highlighted row (the dialog returns its index) and Esc
-/// cancels. The dialog is as wide as the screen and as tall as its rows, up to the screen; the title names the container.
+/// A list of rows with a filter line on top and, when the rows have help or descriptions, a pane that describes the highlighted row. Typing
+/// filters the list to the rows whose text contains what is typed (ignoring case), and the extra rows stay. Up, Down, Page Up, Page Down, Home
+/// and End move in the list from the filter line. Enter picks the highlighted row (the dialog returns its index in the rows given) and Esc
+/// cancels. The dialog is sized by <see cref="ListRowsLayout"/>, so it never hides a row under its border or button row.
 /// </summary>
 internal sealed class ListRowsDialog : Dialog<bool>
 {
-    // The rows the dialog takes beyond its items: the two borders, and the row Terminal.Gui keeps for the button area even with no buttons.
-    private const int ChromeRows = 3;
-
-    // The two border columns.
-    private const int ChromeColumns = 2;
+    // The text the filter line shows while it is empty. It is dim.
+    private const string FilterHint = "Type to filter";
 
     private readonly IApplication _app;
+    private readonly string _title;
+    private readonly IReadOnlyList<ListRow> _rows;
+    private readonly bool _hasDetail;
+
+    // The indices into the rows that the list shows now, in its order: the matching rows, then the extra rows.
+    private readonly List<int> _visible = [];
+    private readonly FilterField _filter;
+    private readonly HintView _hint;
     private readonly ListView _list;
+    private readonly DetailView _detail;
+    private readonly RuleView _rule;
+    private ListRowsLayout? _layout;
+    private int _layoutWidth;
+    private int _layoutHeight;
     private int? _chosen;
 
     private ListRowsDialog(IApplication app, string title, IReadOnlyList<ListRow> rows, int initial)
     {
         _app = app;
+        _title = title;
+        _rows = rows;
+        _hasDetail = ListRowsLayout.HasDetail(rows);
         Title = title;
 
-        // Sized from the screen at every layout.
-        Width = Dim.Func(_ => Math.Max(1, _app.Screen.Width));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(rows.Count + ChromeRows, _app.Screen.Height)));
+        // Sized and placed from the screen at every layout.
+        X = Pos.Center();
+        Y = Pos.Center();
+        Width = Dim.Func(_ => Current().DialogWidth);
+        Height = Dim.Func(_ => Current().DialogHeight);
 
-        _list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-        _list.Source = new RowsSource(rows);
-        _list.SelectedItem = Math.Clamp(initial, 0, rows.Count - 1);
+        _filter = new FilterField { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        _filter.Changed += (_, _) => ApplyFilter();
+        _filter.Accepting += (_, e) =>
+        {
+            e.Handled = true;
+            Choose();
+        };
+
+        _hint = new HintView { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Hint = FilterHint };
+
+        _list = new ListView
+        {
+            X = 0,
+            Y = ListRowsLayout.FilterRows,
+            Width = Dim.Func(_ => Current().List.Width),
+            Height = Dim.Func(_ => Current().List.Height),
+        };
+        _list.ViewportSettings |= ViewportSettingsFlags.HasVerticalScrollBar;
         _list.Accepting += (_, e) =>
         {
             e.Handled = true;
             Choose();
         };
-        Add(_list);
-        _list.SetFocus();
+        _list.ValueChanged += (_, _) => ShowDetail();
+
+        // The filter line is a text field, which takes these keys for its caret. The list moves for them instead, and the filter keeps the focus.
+        // The list gets the key before it is marked handled: a handled key is not processed.
+        _filter.KeyDown += (_, key) =>
+        {
+            if (key is { } listKey && IsListKey(listKey))
+            {
+                _list.NewKeyDownEvent(listKey);
+                listKey.Handled = true;
+            }
+        };
+
+        _detail = new DetailView
+        {
+            X = Pos.Func(_ => Current().Pane.X),
+            Y = Pos.Func(_ => Current().Pane.Y),
+            Width = Dim.Func(_ => Current().Pane.Width),
+            Height = Dim.Func(_ => Current().Pane.Height),
+        };
+
+        _rule = new RuleView
+        {
+            X = Pos.Func(_ => Current().Separator.X),
+            Y = Pos.Func(_ => Current().Separator.Y),
+            Width = Dim.Func(_ => Current().Separator.Width),
+            Height = Dim.Func(_ => Current().Separator.Height),
+        };
+
+        Add(_filter, _hint, _list, _detail, _rule);
+        ShowRows(string.Empty, Math.Clamp(initial, 0, rows.Count - 1));
+        _filter.SetFocus();
     }
 
     /// <summary>The list, for the tests.</summary>
     internal ListView List => _list;
 
+    /// <summary>The short texts of the rows the list shows now, in order (after the filter), for the tests.</summary>
+    internal IReadOnlyList<string> VisibleTexts => _visible.Select(index => _rows[index].Text).ToList();
+
     /// <summary>
-    /// Shows the rows and returns the index of the row Enter picked, or null when Esc closed the dialog.
+    /// Shows the rows and returns the index, in the rows given, of the row Enter picked, or null when Esc closed the dialog.
     /// </summary>
     /// <param name="app">The application.</param>
     /// <param name="title">The title, such as the path of the container.</param>
@@ -89,9 +160,70 @@ internal sealed class ListRowsDialog : Dialog<bool>
         return base.OnKeyDown(key);
     }
 
+    // The layout at the screen's size. It is computed once per size: the parts ask for it at every layout.
+    private ListRowsLayout Current()
+    {
+        int width = Math.Max(1, _app.Screen.Width);
+        int height = Math.Max(1, _app.Screen.Height);
+        if (_layout is null || width != _layoutWidth || height != _layoutHeight)
+        {
+            _layout = ListRowsLayout.Compute(width, height, _rows, _hasDetail, _title);
+            _layoutWidth = width;
+            _layoutHeight = height;
+        }
+
+        return _layout;
+    }
+
+    // The keys the list takes from the filter line.
+    private static bool IsListKey(Key key) =>
+        key == Key.CursorUp || key == Key.CursorDown || key == Key.PageUp || key == Key.PageDown || key == Key.Home || key == Key.End;
+
+    // The original index of the highlighted row, or null when the list shows none.
+    private int? Selected() => _list.SelectedItem is int position && position >= 0 && position < _visible.Count ? _visible[position] : null;
+
+    // Shows the rows that the filter keeps, and selects the row at the original index selected (the first shown row when it is not among them).
+    private void ShowRows(string filter, int selected)
+    {
+        _visible.Clear();
+        for (int index = 0; index < _rows.Count; index++)
+        {
+            if (!_rows[index].Extra && (filter.Length == 0 || _rows[index].Text.Contains(filter, StringComparison.OrdinalIgnoreCase)))
+            {
+                _visible.Add(index);
+            }
+        }
+
+        for (int index = 0; index < _rows.Count; index++)
+        {
+            if (_rows[index].Extra)
+            {
+                _visible.Add(index);
+            }
+        }
+
+        int position = _visible.IndexOf(selected);
+        _list.Source = new RowsSource(_visible.Select(index => _rows[index]).ToList());
+        _list.SelectedItem = _visible.Count == 0 ? null : position < 0 ? 0 : position;
+        _hint.Visible = filter.Length == 0;
+        ShowDetail();
+    }
+
+    private void ApplyFilter()
+    {
+        int selected = Selected() ?? -1;
+        ShowRows(_filter.Text ?? string.Empty, selected);
+    }
+
+    // The pane describes the highlighted row, or shows nothing when there is none.
+    private void ShowDetail()
+    {
+        _detail.Row = Selected() is { } index ? _rows[index] : null;
+    }
+
     private void Choose()
     {
-        if (_list.SelectedItem is not int index)
+        if (Selected() is not { } index)
         {
             return;
         }
@@ -109,8 +241,8 @@ internal sealed class ListRowsDialog : Dialog<bool>
     }
 
     /// <summary>
-    /// The rows. Each is drawn fitted to the list's width with the list's own colours, and a dim row adds the faint style. The rows never
-    /// change, so no change is raised. UI thread only.
+    /// The rows the list shows. Each is drawn fitted to the list's width with the list's own colours, and a dim row adds the faint style. The
+    /// rows never change, so no change is raised. UI thread only.
     /// </summary>
     private sealed class RowsSource : IListDataSource
     {
@@ -171,6 +303,87 @@ internal sealed class ListRowsDialog : Dialog<bool>
 
         public void Dispose()
         {
+        }
+    }
+
+    /// <summary>
+    /// The detail pane: the lines <see cref="ListRowsLayout.DetailLines"/> gives for the row, fitted to the pane's size and drawn over
+    /// the whole pane, so no text of an earlier row stays.
+    /// </summary>
+    private sealed class DetailView : View
+    {
+        private ListRow? _row;
+
+        /// <summary>The row the pane describes, or null for an empty pane. Setting it redraws the pane.</summary>
+        public ListRow? Row
+        {
+            get => _row;
+            set
+            {
+                _row = value;
+                SetNeedsDraw();
+            }
+        }
+
+        /// <inheritdoc/>
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            int width = Viewport.Width;
+            IReadOnlyList<string> lines = ListRowsLayout.DetailLines(_row, width, Viewport.Height);
+            SetAttribute(GetAttributeForRole(VisualRole.Normal));
+            for (int row = 0; row < Viewport.Height; row++)
+            {
+                Move(0, row);
+                AddStr(row < lines.Count ? TextWidth.Fit(lines[row], width) : new string(' ', width));
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The rule between the list and the pane: a vertical line when it is one column wide (side by side), else a horizontal line.
+    /// </summary>
+    private sealed class RuleView : View
+    {
+        /// <inheritdoc/>
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            if (Viewport.Width <= 1)
+            {
+                for (int row = 0; row < Viewport.Height; row++)
+                {
+                    Move(0, row);
+                    AddStr("│");
+                }
+            }
+            else
+            {
+                Move(0, 0);
+                AddStr(new string('─', Viewport.Width));
+            }
+
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The hint of the filter line: the text of <see cref="ListRowsDialog"/>'s filter when it is empty, drawn dim over the field. It takes no focus
+    /// and no keys.
+    /// </summary>
+    private sealed class HintView : View
+    {
+        /// <summary>The text drawn, cut to the width.</summary>
+        public string Hint { get; init; } = string.Empty;
+
+        /// <inheritdoc/>
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            Attribute normal = GetAttributeForRole(VisualRole.Normal);
+            SetAttribute(new Attribute(normal.Foreground, normal.Background, TextStyle.Faint));
+            Move(0, 0);
+            AddStr(TextWidth.Fit(Hint, Viewport.Width));
+            return true;
         }
     }
 }
