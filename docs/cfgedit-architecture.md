@@ -1513,13 +1513,17 @@ answers are computed from the current instance and never throw; a schema problem
   member or item that does not exist yet). The walk starts at the root resource and alternates two steps:
   - *expand in place* (repeat until nothing new): `$ref`, `$dynamicRef` / `$recursiveRef` (resolved statically),
     `allOf` (every branch), `anyOf` / `oneOf` (the branches the current value does not contradict: evaluating the branch
-    on the value gives no `type`, `const` or one-value `enum` error at the value or one of its direct members; when none
-    is left, all branches; when the value does not exist yet, all branches), `if` (evaluated on the value: `then` when it
+    on the value gives no `type`, `const` or one-value `enum` error at the value or one of its direct members, no `not`
+    failure at the value itself, and no `additionalProperties` / `unevaluatedProperties` failure at the value that names a
+    member the value has; missing required names do not contradict; when none is left, all branches; when the value does
+    not exist yet, all branches), `if` (evaluated on the value: `then` when it
     passes, `else` when it fails, both when the value does not exist), `dependentSchemas` / schema `dependencies` whose
     trigger is present. `not` adds nothing. Boolean `true` adds nothing; `false` marks the place as not allowed.
   - *descend* to member `k`: `properties[k]` and every matching `patternProperties`; `additionalProperties` only when
     neither matched; `unevaluatedProperties` only when nothing else evaluated it. To item `i`: `prefixItems[i]` /
-    array-form `items[i]`, else `items` / `additionalItems`, else `unevaluatedItems`.
+    array-form `items[i]`, else `items` / `additionalItems`, else `unevaluatedItems`. The child is `NotAllowed` when the
+    parent's own schemas forbid it, or when every branch of one of the parent's groups forbids it (each branch descended on
+    its own); a member one alternative allows is allowed.
   Cycles are cut by a visited set of (location, pointer); the walk shares the evaluator's step budget.
 - **`SchemaHelp Help(string pointer)`**: merged over the applicable schemas: `Title` and `Description` (first found;
   `markdownDescription` preferred and converted by `MarkdownText.ToPlain`, which keeps paragraphs, list markers and code,
@@ -1554,7 +1558,9 @@ answers are computed from the current instance and never throw; a schema problem
   such as `Other key…` always stay; the result is the original row index), and a pane with the highlighted row's help
   (`HelpContent.Pane`: description, type, default, flags) beside the list, or under it when the inner width is below 60.
   `ListRowsLayout` computes the sizes (pure). Enter on a property inserts it at once when the help allows one kind (the skeleton, the cursor on its
-  value, and the inline editor opened for a scalar, as an add opens it today); with several kinds it opens the existing
+  value, and the inline editor opened for a scalar, as an add opens it today). Null does not count beside another kind (`MainWindow.HasOneKind`:
+  true and false are one kind; null alone is one kind), so `[X, null]` inserts at once with X's empty value, or null when its default is
+  null; with two or more non-null kinds it opens the existing
   Add dialog with the key filled in, the kinds limited to the allowed ones and the skeleton's kind chosen. `Other key…`
   opens the existing Add dialog. Without suggestions, the add is as today.
 - **Add in an array with variants**: a list of the variants first (titles; the branch's own description in the pane); the chosen variant's skeleton

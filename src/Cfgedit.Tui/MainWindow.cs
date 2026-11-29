@@ -1906,9 +1906,19 @@ internal sealed class MainWindow : Window, ISearchHost
         AskSkeletonAdd(parent, index, key, help, skeleton, source, title);
     }
 
-    // One kind, where true and false count as one (a boolean is one kind: its skeleton is false).
-    private static bool HasOneKind(IEnumerable<JsonValueKind> kinds) =>
-        kinds.Select(kind => kind is JsonValueKind.True or JsonValueKind.False ? JsonValueKind.True : kind).Distinct().Count() == 1;
+    // One kind to insert at once. True and false count as one (a boolean is one kind: its skeleton is false). Null does not count beside
+    // another kind: a [X, null] place is one kind, and its skeleton is X's empty value (null only when its default is null, which the skeleton
+    // keeps). Null alone is one kind.
+    private static bool HasOneKind(IEnumerable<JsonValueKind> kinds)
+    {
+        List<JsonValueKind> list = kinds.ToList();
+        int others = list
+            .Where(kind => kind != JsonValueKind.Null)
+            .Select(kind => kind is JsonValueKind.True or JsonValueKind.False ? JsonValueKind.True : kind)
+            .Distinct()
+            .Count();
+        return others == 1 || (others == 0 && list.Contains(JsonValueKind.Null));
+    }
 
     /// <summary>
     /// The Add dialog with the kinds limited to the allowed JSON kinds (in the dialog's order), the key filled in and the skeleton's kind chosen.

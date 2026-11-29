@@ -175,6 +175,9 @@ for the screen scrolls, with a scroll bar.
 object does not have yet, required ones first; `Other key…` adds any key when the schema allows it. The chosen key is
 added with the schema's default (or its first allowed value, or an empty value) and the members it requires, as one undo
 step; the required members come in the order the schema declares them (a cmdr command's `name`, then its `program`).
+A key whose schema allows one kind is inserted at once, its value in the editor; `null` does not count beside another
+kind, so a `["string", "null"]` key (a cmdr command's `description`) is inserted at once as `""`, and `t` changes its
+kind afterwards. A key with two or more non-null kinds opens the Add dialog with the kinds limited.
 Adding to an array whose items can be one of several kinds lists those kinds (for a cmdr config: Command or Group). In
 XML, the list has the elements allowed at that place, in the order the schema wants them, and `+` lists the missing
 attributes. Enter on a value that the schema limits to a set of values lists them, each with its description in the pane;

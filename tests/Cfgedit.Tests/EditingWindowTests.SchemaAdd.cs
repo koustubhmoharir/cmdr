@@ -498,6 +498,126 @@ public sealed partial class EditingWindowTests
 
     private static string SchemaPath(OpenedFile file) => Path.Combine(Path.GetDirectoryName(file.Path)!, AddSchemaName);
 
+    // A property that allows a string or null is one kind to the add: it inserts at once, as a string property does. The other properties:
+    // [string, number] has two kinds and keeps the Add dialog; a null default makes the skeleton null, which the add inserts as it is.
+    private const string NullableSchema = """
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "type": "object",
+          "properties": {
+            "note": { "type": ["string", "null"], "description": "A note." },
+            "pair": { "type": ["string", "number"], "description": "A string or a number." },
+            "nothing": { "type": ["string", "null"], "default": null, "description": "Null by default." }
+          }
+        }
+        """;
+
+    private const string CmdrCommandDocument = """
+        {
+          "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json",
+          "groups": [
+            {
+              "name": "g",
+              "items": [
+                {
+                  "name": "a",
+                  "program": "x"
+                }
+              ]
+            }
+          ]
+        }
+        """;
+
+    [Fact]
+    public void Adding_a_string_or_null_description_to_a_cmdr_command_inserts_it_at_once_with_the_editor_open_and_no_add_dialog()
+    {
+        OpenedFile file = OpenSchema(CmdrCommandDocument);
+        string? inserted = null;
+        bool editing = false;
+
+        Session session = RunSchema(
+            file,
+            Schema(),
+            80,
+            24,
+            (app, w) =>
+            {
+                using var add = new DialogWatch(app, "the add dialog", view => view is AddDialog, view => view.NewKeyDownEvent(Key.Esc), null);
+                // Down to items, z expands it, Down to items[0], z expands the Command, Down to its name: a on the name lists the Command's
+                // missing names, description first.
+                PickRow(app, w, 0, [.. Enumerable.Repeat(Key.CursorDown, 5), new Key('z'), Key.CursorDown, new Key('z'), Key.CursorDown, new Key('a')]);
+                add.Finish(expectOpened: false);
+            },
+            (_, w) =>
+            {
+                inserted = DocumentText(w);
+                editing = w.Tree.IsEditing;
+            },
+            (_, w) => Keys(w, Key.Esc),
+            (_, w) => Keys(w, Key.Z.WithCtrl));
+
+        Assert.True(editing);
+        Assert.Equal(
+            "{\n  \"$schema\": \"https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json\",\n  \"groups\": [\n    {\n      \"name\": \"g\",\n      \"items\": [\n        {\n          \"name\": \"a\",\n          \"description\": \"\",\n          \"program\": \"x\"\n        }\n      ]\n    }\n  ]\n}",
+            inserted);
+        Assert.Equal(CmdrCommandDocument, Text(session));
+    }
+
+    [Fact]
+    public void A_string_or_number_property_still_opens_the_add_dialog_with_its_kinds()
+    {
+        OpenedFile file = OpenSchema(WithName, (AddSchemaName, NullableSchema));
+        string? name = null;
+
+        RunSchema(
+            file,
+            Schema(schemaOption: SchemaPath(file)),
+            80,
+            24,
+            (app, w) =>
+            {
+                using var dialog = new DialogWatch(
+                    app,
+                    "the add dialog",
+                    view => view is AddDialog,
+                    view =>
+                    {
+                        name = ((AddDialog)view).NameField.Text;
+                        view.NewKeyDownEvent(Key.Esc);
+                    },
+                    null);
+                PickRow(app, w, 1, Key.CursorDown, new Key('a'));
+                dialog.Finish();
+            });
+
+        Assert.Equal("pair", name);
+    }
+
+    [Fact]
+    public void A_string_or_null_property_with_a_null_default_inserts_null_at_once_with_no_add_dialog()
+    {
+        OpenedFile file = OpenSchema(WithName, (AddSchemaName, NullableSchema));
+        string? inserted = null;
+
+        Session session = RunSchema(
+            file,
+            Schema(schemaOption: SchemaPath(file)),
+            80,
+            24,
+            (app, w) =>
+            {
+                using var add = new DialogWatch(app, "the add dialog", view => view is AddDialog, view => view.NewKeyDownEvent(Key.Esc), null);
+                PickRow(app, w, 2, Key.CursorDown, new Key('a'));
+                add.Finish(expectOpened: false);
+            },
+            (_, w) => inserted = DocumentText(w),
+            (_, w) => Keys(w, Key.Z.WithCtrl));
+
+        Assert.Equal("{\n  \"name\": \"web\",\n  \"nothing\": null\n}\n", inserted);
+        Assert.Equal(WithName, Text(session));
+    }
+
     private static string DocumentText(MainWindow window) => Encoding.UTF8.GetString(window.Tree.Document!.Source.Encode());
 
     // Opens the property list (or the list the keys open), picks the row and returns when the list has closed.

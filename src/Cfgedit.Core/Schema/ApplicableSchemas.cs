@@ -39,7 +39,9 @@ internal sealed class Place
     /// <summary>Every object schema of the place: <see cref="Schemas"/> and those of every group's branches.</summary>
     public IReadOnlyList<SchemaLocation> All { get; }
 
-    /// <summary>True when a boolean <c>false</c> schema applies: no value is allowed here.</summary>
+    /// <summary>
+    /// True when no value is allowed here: a boolean <c>false</c> schema applies, or every branch of a group is not allowed here.
+    /// </summary>
     public bool NotAllowed { get; }
 
     /// <summary>The <c>anyOf</c> and <c>oneOf</c> keywords that were expanded here, in the order met.</summary>
@@ -89,16 +91,42 @@ internal sealed class ApplicableSchemas
     /// The place of one member or item of <paramref name="parent"/>. When the parent does not exist, its kind is not known, so both the
     /// member rules and the item rules apply to a token that could be either. <paramref name="selection"/> chooses one branch of an
     /// <c>anyOf</c> / <c>oneOf</c> keyword (by <see cref="SelectionKey"/>) and is used by the variants of an array.
+    /// The child is not allowed only when the parent's own schemas forbid it, or when every branch of one of the parent's groups forbids it:
+    /// a member that one alternative allows is allowed, whichever other alternatives forbid it.
     /// </summary>
     public Place Descend(Place parent, string token, IReadOnlyDictionary<string, int>? selection)
     {
         Instance? parentValue = parent.Value;
+        Instance? childValue = ChildValue(parentValue, token, ParseIndex(token));
+        Place merged = Expand(SeedsOf(parent.All, parentValue, token), childValue, selection);
+        if (parent.Groups.Count == 0)
+        {
+            return merged;
+        }
+
+        bool forbidden = Expand(SeedsOf(parent.Schemas, parentValue, token), childValue, selection).NotAllowed;
+        foreach (IReadOnlyList<Place> group in parent.Groups)
+        {
+            if (group.All(branch => Descend(branch, token, selection).NotAllowed))
+            {
+                forbidden = true;
+            }
+        }
+
+        return forbidden == merged.NotAllowed
+            ? merged
+            : new Place(childValue, merged.Schemas, forbidden, merged.Combinators, merged.Groups);
+    }
+
+    // The schemas a member or an item token descends to, from each of the given schema places, for a parent whose kind is the given value's.
+    private List<SchemaLocation> SeedsOf(IEnumerable<SchemaLocation> locations, Instance? parentValue, string token)
+    {
         bool unknown = parentValue is null;
         bool isObject = parentValue?.Kind == InstanceKind.Object;
         bool isArray = parentValue?.Kind == InstanceKind.Array;
         int? index = ParseIndex(token);
         var seeds = new List<SchemaLocation>();
-        foreach (SchemaLocation location in parent.All)
+        foreach (SchemaLocation location in locations)
         {
             if (unknown || isObject)
             {
@@ -111,7 +139,7 @@ internal sealed class ApplicableSchemas
             }
         }
 
-        return Expand(seeds, ChildValue(parentValue, token, index), selection);
+        return seeds;
     }
 
     /// <summary>
@@ -233,7 +261,9 @@ internal sealed class ApplicableSchemas
             EnqueueDependent(location, json, value, queue);
         }
 
-        return new Place(value, schemas, notAllowed, combinators, groups);
+        // A group forbids the value only when every one of its branches does: one branch that allows it is the one that applies.
+        bool forbiddenByGroup = groups.Any(group => group.All(branch => branch.NotAllowed));
+        return new Place(value, schemas, notAllowed || forbiddenByGroup, combinators, groups);
     }
 
     // $dynamicRef and $recursiveRef (resolved statically: the walk has no dynamic scope), and allOf (every branch).
@@ -313,8 +343,9 @@ internal sealed class ApplicableSchemas
         }
     }
 
-    // A branch is dropped when its evaluation on the value fails at the value or at one of its direct members with a type, const or
-    // one-value enum error: the value's discriminator says it is another branch. When every branch is dropped, all of them apply.
+    // A branch is dropped when its evaluation on the value contradicts the value, in a way that says the value belongs to another branch (see
+    // IsContradiction). Missing required names do not drop a branch: the value may still be being written. When every branch is dropped, all
+    // of them apply.
     private List<SchemaLocation> Viable(IReadOnlyList<SchemaLocation> branches, Instance value)
     {
         var kept = new List<SchemaLocation>();
@@ -322,7 +353,7 @@ internal sealed class ApplicableSchemas
         {
             var errors = new List<SchemaError>();
             Evaluate(branch, value, errors);
-            if (!errors.Any(IsDiscriminatorError))
+            if (!errors.Any(IsContradiction))
             {
                 kept.Add(branch);
             }
@@ -331,16 +362,31 @@ internal sealed class ApplicableSchemas
         return kept.Count == 0 ? new List<SchemaLocation>(branches) : kept;
     }
 
-    private static bool IsDiscriminatorError(SchemaError error)
+    // A contradiction is a failure that the value's own shape causes: a type, const or one-value enum error at the value or at one of its direct
+    // members; a not failure at the value itself (the value passes the not's subschema, so the branch excludes it); and an additionalProperties
+    // or unevaluatedProperties false that names a member the value has (the branch does not allow a name the value has).
+    private static bool IsContradiction(SchemaError error)
     {
         string location = error.InstanceLocation;
-        bool atValueOrMember = location.Length == 0 || (location[0] == '/' && location.IndexOf('/', 1) < 0);
+        bool atValue = location.Length == 0;
+        bool atValueOrMember = atValue || (location[0] == '/' && location.IndexOf('/', 1) < 0);
         if (!atValueOrMember)
         {
             return false;
         }
 
-        return error.Keyword is "type" or "const" || (error.Keyword == "enum" && error.Detail.Allowed.Count == 1);
+        if (error.Keyword is "type" or "const" || (error.Keyword == "enum" && error.Detail.Allowed.Count == 1))
+        {
+            return true;
+        }
+
+        if (!atValue)
+        {
+            return false;
+        }
+
+        return error.Keyword == "not"
+            || (error.Keyword is "additionalProperties" or "unevaluatedProperties" && error.Detail.Names.Count > 0);
     }
 
     // if: evaluated on the value. Without a value the condition is unknown, so the branches are alternatives, and a missing branch is no

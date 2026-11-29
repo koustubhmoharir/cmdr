@@ -1074,4 +1074,72 @@ public sealed class SchemaGuideTests
         ChildSuggestions children = found.Value.Guide.Children("/server");
         Assert.Equal(new[] { "host" }, children.Suggestions.Select(suggestion => suggestion.Name));
     }
+
+    [Fact]
+    public void A_branch_whose_not_the_value_meets_at_the_value_itself_is_dropped()
+    {
+        // The value has a, which the second branch's not forbids: that branch is the wrong one, so its false property a does not apply.
+        const string schema = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "oneOf": [
+                { "title": "Has a", "required": [ "a" ], "properties": { "a": { "type": "string", "description": "A text." } } },
+                { "title": "Not a", "not": { "required": [ "a" ] }, "properties": { "a": false } }
+              ]
+            }
+            """;
+        SchemaHelp help = Guide(schema, """{"a": "x"}""").Help("/a");
+
+        Assert.False(help.NotAllowed);
+        Assert.Equal(new[] { "string" }, help.Types);
+        Assert.Equal("A text.", help.Description);
+    }
+
+    [Fact]
+    public void A_branch_that_forbids_a_member_the_value_has_by_additionalProperties_false_is_dropped()
+    {
+        const string schema = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "oneOf": [
+                { "title": "Plain", "properties": { "a": { "type": "string", "description": "A text." } }, "additionalProperties": false },
+                { "title": "Other", "required": [ "b" ], "properties": { "b": { "type": "string" } }, "additionalProperties": false }
+              ]
+            }
+            """;
+        SchemaGuide guide = Guide(schema, """{"a": "x"}""");
+
+        // Other is dropped: the value has a, which Other does not name and so forbids. Only Plain applies, and it forbids b.
+        SchemaHelp a = guide.Help("/a");
+        Assert.False(a.NotAllowed);
+        Assert.Equal(new[] { "string" }, a.Types);
+        Assert.Equal("A text.", a.Description);
+        Assert.True(guide.Help("/b").NotAllowed);
+    }
+
+    [Fact]
+    public void A_member_one_alternative_allows_is_allowed_even_when_another_alternative_forbids_it()
+    {
+        // Both branches are kept: the value {} contradicts neither. Closed allows c; Open forbids it (additionalProperties false).
+        const string schema = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "object",
+              "oneOf": [
+                { "title": "Closed", "required": [ "c" ], "properties": { "c": { "type": "string", "description": "A C." } }, "additionalProperties": false },
+                { "title": "Open", "required": [ "o" ], "properties": { "o": { "type": "string" } }, "additionalProperties": false }
+              ]
+            }
+            """;
+        SchemaGuide guide = Guide(schema, "{}");
+
+        SchemaHelp c = guide.Help("/c");
+        Assert.False(c.NotAllowed);
+        Assert.Equal(new[] { "string" }, c.Types);
+        Assert.Equal("A C.", c.Description);
+
+        // No branch allows x, so it is not allowed.
+        Assert.True(guide.Help("/x").NotAllowed);
+    }
 }

@@ -78,4 +78,52 @@ public sealed class CmdrSchemaGuideTests
 
         Assert.Contains("$schema", children.Suggestions.Select(suggestion => suggestion.Name));
     }
+
+    // A document whose only group has one item: the item's JSON text replaces ITEM.
+    private static SchemaGuide ItemGuide(string item) =>
+        Guide(ItemDocument.Replace("ITEM", item));
+
+    private const string ItemDocument = """
+        {
+          "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json",
+          "groups": [ { "name": "g", "items": [ ITEM ] } ]
+        }
+        """;
+
+    [Theory]
+    [InlineData("""{ "name": "", "program": "" }""")]
+    [InlineData("""{ "name": "a", "program": "x" }""")]
+    public void A_command_item_program_is_helped_as_the_program_and_is_allowed(string item)
+    {
+        SchemaHelp help = ItemGuide(item).Help("/groups/0/items/0/program");
+
+        // The Command branch allows program; the Group branch forbids it, and that branch is dropped (the value's program contradicts it).
+        Assert.False(help.NotAllowed);
+        Assert.Equal(new[] { "string" }, help.Types);
+        Assert.Equal(new[] { JsonValueKind.String }, help.Kinds);
+    }
+
+    [Fact]
+    public void A_group_item_has_the_items_array_help_and_program_is_not_allowed_in_it()
+    {
+        SchemaGuide guide = ItemGuide("""{ "name": "", "items": [] }""");
+
+        // The Command branch is dropped: its additionalProperties is false and the value has items, which Command does not have.
+        // The items schema of a group is type array or null.
+        Assert.Equal(new[] { "array", "null" }, guide.Help("/groups/0/items/0/items").Types);
+        Assert.False(guide.Help("/groups/0/items/0/items").NotAllowed);
+        Assert.True(guide.Help("/groups/0/items/0/program").NotAllowed);
+        Assert.Empty(guide.Help("/groups/0/items/0/program").Types);
+    }
+
+    [Fact]
+    public void An_item_with_only_a_name_allows_program_because_the_Command_branch_allows_it()
+    {
+        // The item at index 1 has only a name, so no branch is dropped: both are kept. The Group branch forbids program, the Command allows it.
+        SchemaGuide guide = Guide(ItemDocument.Replace("ITEM", """{ "name": "a", "program": "x" }, { "name": "" }"""));
+
+        SchemaHelp program = guide.Help("/groups/0/items/1/program");
+        Assert.False(program.NotAllowed);
+        Assert.Equal(new[] { "string" }, program.Types);
+    }
 }

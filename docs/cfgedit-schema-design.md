@@ -162,8 +162,12 @@ subschemas that apply at a location, and their annotations.
 **Applicable schemas.** For completion and help at a location, the engine walks from the root along the instance path,
 collecting subschemas through `properties`, `patternProperties`, `additionalProperties`, `items` / `prefixItems`, `$ref`,
 `allOf`, `if` / `then` / `else` and `dependentSchemas`. For `anyOf` / `oneOf` it keeps the branches the current value does
-not contradict (a branch that fails only because properties are missing still applies); when none is left, it keeps all.
-Suggestions are the union over the applicable schemas.
+not contradict. A branch is dropped when its evaluation on the value gives a `type`, `const` or one-value `enum` failure at
+the value or at one of its direct members, a `not` failure at the value itself, or an `additionalProperties` /
+`unevaluatedProperties` failure at the value that names a member the value has. A branch that fails only because required
+properties are missing still applies, since the value may still be being written. When every branch is dropped, all of
+them apply. A place reached through several kept branches is not allowed only when every branch forbids it: a member one
+branch allows is allowed. Suggestions are the union over the applicable schemas.
 
 ### XSD engine
 
@@ -219,7 +223,10 @@ keys). No filter line and no highlight. `?` opens the same dialog as F1 wherever
 schema allows and the object does not have yet, required ones first and marked `*`, deprecated ones last and dim; the
 rows are the names, and the pane beside the list shows the highlighted key's description, type, default and flags. Typing
 filters the names. `Other key…` is shown, whatever the filter, when other keys are allowed. Choosing one goes to the type step
-with only the allowed kinds offered and the schema's kind preselected (no type step when only one kind is allowed), and the value starts at the schema's `default`.
+with only the allowed kinds offered and the schema's kind preselected, and the value starts at the schema's `default`. A
+place with one kind inserts at once instead, and null does not count as a kind beside another: `type: ["string", "null"]`
+is one kind (its skeleton is `""`, or `null` when the default is `null`), so the add inserts it at once and `t` changes the
+kind afterwards. Two or more non-null kinds keep the dialog.
 A new object whose schema has required properties is inserted with them, each at its default or the empty value of its
 kind, as one undo step. The required members come in the order the schema declares them, not the order of the
 `required` lists: a required name that some applicable schema declares in its `properties` is placed in the order of
