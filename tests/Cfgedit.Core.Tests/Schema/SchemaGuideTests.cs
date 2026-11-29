@@ -253,6 +253,74 @@ public sealed class SchemaGuideTests
         Assert.Equal(new[] { "object" }, children.Variants[1].Help.Types);
     }
 
+    // A root that lists $schema among its properties, as the cmdr and logvu schemas do.
+    private const string SchemaKeyProperties = """
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "$schema": { "type": "string" },
+            "name": { "type": "string" }
+          }
+        }
+        """;
+
+    [Fact]
+    public void A_root_schema_key_the_file_has_is_not_suggested()
+    {
+        ChildSuggestions children = Guide(SchemaKeyProperties, """{"$schema": "https://example.test/app.json"}""").Children(string.Empty);
+
+        Assert.Equal(new[] { "name" }, children.Suggestions.Select(suggestion => suggestion.Name));
+    }
+
+    [Fact]
+    public void A_root_schema_key_the_file_lacks_is_suggested()
+    {
+        ChildSuggestions children = Guide(SchemaKeyProperties, "{}").Children(string.Empty);
+
+        Assert.Equal(new[] { "$schema", "name" }, children.Suggestions.Select(suggestion => suggestion.Name));
+    }
+
+    [Fact]
+    public void A_required_root_schema_key_the_file_has_is_not_missing()
+    {
+        const string schema = """{"type": "object", "required": ["$schema"], "properties": {"$schema": {"type": "string"}}}""";
+
+        Assert.Empty(Guide(schema, """{"$schema": "https://example.test/app.json"}""").Children(string.Empty).MissingRequired);
+        Assert.Equal(new[] { "$schema" }, Guide(schema, "{}").Children(string.Empty).MissingRequired);
+    }
+
+    // The item of a list is an enclosing schema with a description, and a oneOf whose branches have their own title and description.
+    private const string BranchTextSchema = """
+        {
+          "type": "object",
+          "properties": {
+            "list": {
+              "type": "array",
+              "items": {
+                "description": "An entry of a list.",
+                "oneOf": [
+                  { "title": "Command", "description": "Runs a program.", "type": "object", "required": ["run"], "properties": { "run": { "type": "string" } } },
+                  { "title": "Group", "markdownDescription": "Holds **items**.", "type": "object", "required": ["items"], "properties": { "items": { "type": "array" } } }
+                ]
+              }
+            }
+          }
+        }
+        """;
+
+    [Fact]
+    public void A_variant_has_the_description_and_title_of_its_own_branch_and_the_item_keeps_the_enclosing_one()
+    {
+        ChildSuggestions children = Guide(BranchTextSchema, """{"list": []}""").Children("/list");
+
+        Assert.Equal("An entry of a list.", children.Item!.Description);
+        Assert.Equal("Runs a program.", children.Variants[0].Help.Description);
+        Assert.Equal("Command", children.Variants[0].Help.Title);
+        Assert.Equal("Holds items.", children.Variants[1].Help.Description);
+        Assert.Equal("Group", children.Variants[1].Help.Title);
+    }
+
     [Fact]
     public void An_object_inside_an_array_lists_only_its_own_missing_names()
     {

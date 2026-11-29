@@ -255,7 +255,7 @@ public sealed class DocumentSchema
             var diagnostics = new List<SchemaDiagnostic>();
             foreach (InstanceRoot root in views.Roots)
             {
-                Instance checkedRoot = WithoutReference(root);
+                (Instance checkedRoot, _) = WithoutReference(root);
                 EvaluationResult result = JsonSchemaEvaluator.Evaluate(_set, checkedRoot);
                 diagnostics.AddRange(SchemaDiagnostics.From(result, checkedRoot));
             }
@@ -327,7 +327,7 @@ public sealed class DocumentSchema
             return null;
         }
 
-        return new SchemaGuide(_set, WithoutReference(views.Roots[0]));
+        return GuideOf(_set, views.Roots[0]);
     }
 
     /// <summary>
@@ -371,7 +371,7 @@ public sealed class DocumentSchema
         {
             if (IsWithin(node, root.DocumentNode))
             {
-                return (new SchemaGuide(_set, WithoutReference(root)), root.Root.Node!);
+                return (GuideOf(_set, root), root.Root.Node!);
             }
         }
 
@@ -399,24 +399,37 @@ public sealed class DocumentSchema
     private static readonly NodePath FirstDocumentRoot = NodePath.Empty.Append(new ItemStep(0));
 
     /// <summary>
-    /// The root without its top-level <c>$schema</c> members whose value is a string. Such a member is the file's reference to its schema (the
-    /// VS Code convention), not data, so a schema with <c>additionalProperties: false</c> does not report it. It applies to the first document
-    /// of a YAML stream (the reference is read there), and to the root of a JSON or TOML document. A later YAML document's <c>$schema</c> is data.
+    /// The root without its top-level <c>$schema</c> members whose value is a string, and the names that were taken out (<c>$schema</c>, or none).
+    /// Such a member is the file's reference to its schema (the VS Code convention), not data, so a schema with <c>additionalProperties: false</c>
+    /// does not report it. It applies to the first document of a YAML stream (the reference is read there), and to the root of a JSON or TOML
+    /// document. A later YAML document's <c>$schema</c> is data, and nothing is taken out of it.
     /// </summary>
-    private static Instance WithoutReference(InstanceRoot root)
+    private static (Instance Value, IReadOnlyCollection<string> ReferenceNames) WithoutReference(InstanceRoot root)
     {
         Instance value = root.Root;
         if (value.Kind != InstanceKind.Object
             || root.DocumentNode != FirstDocumentRoot
-            || !value.Members.Any(member => member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+            || !value.Members.Any(member => member.Key == ReferenceName && member.Value.Kind == InstanceKind.String))
         {
-            return value;
+            return (value, []);
         }
 
         List<InstanceMember> members = value.Members
-            .Where(member => !(member.Key == "$schema" && member.Value.Kind == InstanceKind.String))
+            .Where(member => !(member.Key == ReferenceName && member.Value.Kind == InstanceKind.String))
             .ToList();
-        return Instance.CreateObject(members, value.Node, value.Start, value.End);
+        return (Instance.CreateObject(members, value.Node, value.Start, value.End), [ReferenceName]);
+    }
+
+    // The member name of the reference to the schema, which WithoutReference takes out of a root.
+    private const string ReferenceName = "$schema";
+
+    /// <summary>The guide of a root, made from the root without its reference members, which the guide counts as present.</summary>
+    /// <param name="set">The compiled schemas.</param>
+    /// <param name="root">The root.</param>
+    private static SchemaGuide GuideOf(JsonSchemaSet set, InstanceRoot root)
+    {
+        (Instance value, IReadOnlyCollection<string> references) = WithoutReference(root);
+        return new SchemaGuide(set, value, references);
     }
 
     private static DocumentSchema Failed(SchemaChoice choice, CfgeditException failure) =>

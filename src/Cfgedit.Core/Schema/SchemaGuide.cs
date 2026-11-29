@@ -20,10 +20,19 @@ public sealed class SchemaGuide
     private readonly JsonSchemaSet _set;
     private readonly Instance _root;
 
-    internal SchemaGuide(JsonSchemaSet set, Instance root)
+    // The names of the root's members that the document's schema reference took out before the guide was made (its $schema). They count as
+    // present in the root, so they are not suggested or reported missing. Empty when nothing was taken out.
+    private readonly IReadOnlyCollection<string> _rootReferenceNames;
+
+    /// <summary>Creates the guide of a root instance.</summary>
+    /// <param name="set">The compiled schemas.</param>
+    /// <param name="root">The root instance, without the members the reference took out.</param>
+    /// <param name="rootReferenceNames">The names taken out of the root, or none.</param>
+    internal SchemaGuide(JsonSchemaSet set, Instance root, IReadOnlyCollection<string> rootReferenceNames)
     {
         _set = set;
         _root = root;
+        _rootReferenceNames = rootReferenceNames;
     }
 
     /// <summary>
@@ -79,7 +88,7 @@ public sealed class SchemaGuide
             Place container = walk.WalkTo(tokens);
             return container.Value?.Kind switch
             {
-                InstanceKind.Object => ObjectChildren(walk, container),
+                InstanceKind.Object => ObjectChildren(walk, container, tokens.Count == 0 ? _rootReferenceNames : []),
                 InstanceKind.Array => ArrayChildren(walk, container),
                 _ => ChildSuggestions.Empty,
             };
@@ -149,11 +158,13 @@ public sealed class SchemaGuide
         return HelpBuilder.PreferredOrder;
     }
 
-    private static ChildSuggestions ObjectChildren(ApplicableSchemas walk, Place container)
+    // The suggestions of an object. The names in references are present too: they were taken out of the root (its $schema) and are in the file.
+    private static ChildSuggestions ObjectChildren(ApplicableSchemas walk, Place container, IReadOnlyCollection<string> references)
     {
         Instance value = container.Value!;
         IReadOnlyList<string> required = walk.RequiredNames(container);
         var present = new HashSet<string>(value.Keys, StringComparer.Ordinal);
+        present.UnionWith(references);
         var names = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var excluded = new HashSet<string>(StringComparer.Ordinal);
@@ -220,11 +231,25 @@ public sealed class SchemaGuide
                 var selection = new Dictionary<string, int>(StringComparer.Ordinal) { [ApplicableSchemas.SelectionKey(first)] = index };
                 Place variant = walk.Descend(container, count, selection);
                 string title = StringOf(first.Branches[index].Json, "title") ?? $"variant {index + 1}";
-                variants.Add(new ArrayVariant(title, HelpBuilder.Describe(variant, required: false), walk.RequiredNames(variant)));
+                variants.Add(new ArrayVariant(title, BranchHelp(HelpBuilder.Describe(variant, required: false), first.Branches[index].Json), walk.RequiredNames(variant)));
             }
         }
 
         return new ChildSuggestions([], [], false, HelpBuilder.Describe(item, required: false), variants);
+    }
+
+    // The help of a variant: the merged help of its places, with the branch's own title and description where the branch has them. The
+    // description is the markdownDescription as plain text, as HelpBuilder takes it, else the description. The merged help is kept otherwise.
+    private static SchemaHelp BranchHelp(SchemaHelp merged, Instance branch)
+    {
+        string? description = StringOf(branch, "markdownDescription") is { } markdown
+            ? MarkdownText.ToPlain(markdown)
+            : StringOf(branch, "description");
+        return merged with
+        {
+            Title = StringOf(branch, "title") ?? merged.Title,
+            Description = description ?? merged.Description,
+        };
     }
 
     // An object may have names beyond its schema unless a schema closes it (additionalProperties or unevaluatedProperties false) and none of

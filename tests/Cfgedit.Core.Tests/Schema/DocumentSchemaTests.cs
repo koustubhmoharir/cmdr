@@ -310,6 +310,32 @@ public sealed class DocumentSchemaTests : IDisposable
     }
 
     [Fact]
+    public void A_yaml_stream_suggests_the_first_documents_root_without_its_schema_key_and_treats_a_later_one_as_data()
+    {
+        const string schemaText = """
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "$schema": { "type": "string" },
+                "name": { "type": "string" },
+                "port": { "type": "integer" }
+              }
+            }
+            """;
+        DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, schemaText)));
+        ConfigDocument document = ModelTestSupport.Parse("$schema: s.json\nname: a\n---\n$schema: s.json\nport: 2\n", EditTestSupport.Yaml);
+
+        var first = schema.GuideFor(document, new NodePath([new ItemStep(0), new ItemStep(0), new MemberStep("name", 0)]));
+        var second = schema.GuideFor(document, new NodePath([new ItemStep(1), new ItemStep(0), new MemberStep("port", 0)]));
+
+        Assert.NotNull(first);
+        Assert.NotNull(second);
+        Assert.Equal(new[] { "port" }, first.Value.Guide.Children(string.Empty).Suggestions.Select(suggestion => suggestion.Name));
+        Assert.Equal(new[] { "name" }, second.Value.Guide.Children(string.Empty).Suggestions.Select(suggestion => suggestion.Name));
+    }
+
+    [Fact]
     public void An_alias_expansion_over_the_cap_is_a_warning_and_the_document_is_not_checked()
     {
         DocumentSchema schema = DocumentSchema.Load(Choice(SchemaUri), Resolver((SchemaUri, "{\"type\": \"object\", \"required\": [\"missing\"]}")));
