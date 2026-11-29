@@ -830,6 +830,25 @@ public sealed class SchemaGuideTests
     }
 
     [Fact]
+    public void A_skeleton_puts_a_required_member_in_the_order_its_schema_declares_it_not_the_order_of_the_required_lists()
+    {
+        // The first schema of the allOf requires port, and the second requires host and declares host before port. The skeleton follows the
+        // declaration, so host comes first, although the required lists meet port first.
+        const string schema = """
+            { "type": "object", "required": ["server"], "properties": {
+                "server": { "allOf": [
+                  { "required": ["port"] },
+                  { "type": "object", "required": ["host"], "properties": {
+                      "host": { "type": "string" }, "port": { "type": "integer", "default": 8080 } } } ] } } }
+            """;
+        SchemaGuide guide = Guide(schema, "{}");
+
+        NewValue root = guide.Skeleton(string.Empty, guide.Help(string.Empty))!;
+
+        Assert.Equal("Object{server:Object{host:String(\"\"),port:Number(8080)}}", Dump(root));
+    }
+
+    [Fact]
     public void A_skeleton_of_a_place_nothing_is_allowed_at_is_null()
     {
         SchemaGuide guide = Guide(CmdrSchema, CmdrDocument);

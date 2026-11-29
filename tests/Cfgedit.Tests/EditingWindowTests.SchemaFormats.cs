@@ -66,7 +66,7 @@ public sealed partial class EditingWindowTests
             (app, w) =>
             {
                 // F1 on the second document's port: its schema help comes from that document's own root.
-                using var dialog = new DialogWatch(app, "the help", view => view is ListRowsDialog, view =>
+                using var dialog = new DialogWatch(app, "the help", view => view is HelpDialog, view =>
                 {
                     help = Drawn(TerminalHarness.Snapshot(app, view, 80, 24));
                     view.NewKeyDownEvent(Key.Esc);
@@ -122,7 +122,7 @@ public sealed partial class EditingWindowTests
             24,
             (app, w) =>
             {
-                using var help = new DialogWatch(app, "the help", view => view is ListRowsDialog, view =>
+                using var help = new DialogWatch(app, "the help", view => view is HelpDialog, view =>
                 {
                     shown = Drawn(TerminalHarness.Snapshot(app, view, 80, 24));
                     view.NewKeyDownEvent(Key.Esc);

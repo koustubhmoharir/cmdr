@@ -183,7 +183,7 @@ public sealed partial class EditingWindowTests
     // ----- F1 -----
 
     [Fact]
-    public void F1_on_an_attribute_value_lists_its_allowed_values_with_their_documentation()
+    public void F1_on_an_attribute_value_with_its_own_documentation_shows_the_value_and_that_documentation()
     {
         OpenedFile file = OpenSite(SiteDoc);
         string? shown = null;
@@ -195,11 +195,53 @@ public sealed partial class EditingWindowTests
             24,
             (app, w) =>
             {
+                // The mode of item a is "fast", which the XSD documents: its help is the value and its documentation, not the attribute's.
                 GoToPart(w, ItemRow, ModeValuePart);
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
+                    view =>
+                    {
+                        shown = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
+                        view.NewKeyDownEvent(Key.Esc);
+                    },
+                    null);
+                Keys(w, Key.F1);
+                help.Finish();
+            });
+
+        Assert.NotNull(shown);
+        Assert.DoesNotContain("How the item runs.", shown, StringComparison.Ordinal);
+        Assert.DoesNotContain("Allowed values:", shown, StringComparison.Ordinal);
+
+        // The screen holds the document too, so the documentation's row is found by its text, and the value is the second row above it: the
+        // help's first line is the value, then a blank row, then the documentation.
+        string[] rows = shown.Split('\n');
+        int documentation = Array.FindIndex(rows, row => row.Contains("Runs at once.", StringComparison.Ordinal));
+        Assert.True(documentation >= 2, shown);
+        Assert.Contains("fast", rows[documentation - 2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void F1_on_an_attribute_value_that_is_not_allowed_lists_the_attributes_allowed_values_with_their_documentation()
+    {
+        OpenedFile file = OpenSite(SiteDoc);
+        string? shown = null;
+
+        RunSchema(
+            file,
+            Schema(),
+            110,
+            24,
+            (app, w) =>
+            {
+                // The mode of item b is "turbo", which is not allowed: no value's documentation applies, so the attribute's help is shown.
+                GoToPart(w, 3, ModeValuePart);
+                using var help = new DialogWatch(
+                    app,
+                    "the help",
+                    view => view is HelpDialog,
                     view =>
                     {
                         shown = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
@@ -235,7 +277,7 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
                         shown = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
@@ -270,7 +312,7 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
                         onElement = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));
@@ -287,7 +329,7 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
                         onName = Drawn(TerminalHarness.Snapshot(app, view, 110, 24));

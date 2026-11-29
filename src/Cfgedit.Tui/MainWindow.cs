@@ -422,7 +422,8 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (!_tree.IsEditing && key == Key.F1)
+        // F1 and ? (typed as a plain key) show the help. An open field takes ? as its text, so the key is not taken while one is open.
+        if (!_tree.IsEditing && (key == Key.F1 || IsPlain(key, '?')))
         {
             ShowHelp();
             return true;
@@ -1186,15 +1187,25 @@ internal sealed class MainWindow : Window, ISearchHost
         DocNode? node = _tree.CursorNode;
         DocPart? part = _tree.CursorDocPart;
         (string? problem, int more) = ProblemFor(node, part);
-        string? sentence = problem is null && node is not null ? FirstSentenceOf(node.Path, part) : null;
-        _detail.Show(_tree.Document, node, part, problem, more, sentence);
+        string? description = problem is null && node is not null ? DescriptionOf(node, part) : null;
+        _detail.Show(_tree.Document, node, part, problem, more, description);
     }
 
     /// <summary>
-    /// The first sentence of the schema's description of a place's part (an XML attribute's own, for its name or value), for the detail line; null
-    /// when the schema says nothing.
+    /// The description of a focused part for the detail line and the help: the value's own description when the value is an allowed value that has
+    /// one (see <see cref="ValueChoiceOf"/>), else the schema's help of the place (an XML attribute's own, for its name or value). Null when the
+    /// schema says nothing.
     /// </summary>
-    private string? FirstSentenceOf(NodePath path, DocPart? part) => HelpOfPart(path, part) is { } help ? HelpContent.FirstSentence(help.Description) : null;
+    private string? DescriptionOf(DocNode node, DocPart? part) =>
+        ValueChoiceOf(node, part)?.Description ?? HelpOfPart(node.Path, part)?.Description;
+
+    /// <summary>
+    /// The allowed value that a focused part's value is, when the schema describes that value: the value of a scalar, or an XML attribute's or
+    /// text's value with an XSD enumeration. Null for any other part, when the value is none of the allowed values, or when that value has no
+    /// description.
+    /// </summary>
+    private ValueChoice? ValueChoiceOf(DocNode? node, DocPart? part) =>
+        node is not null && part is not null ? ValueRows.Described(ScalarChoicesOf(node, part), ChoiceKindOf(node, part), part.Value) : null;
 
     // ----- Editing -----
 
@@ -2949,7 +2960,8 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.F1)
+        // F1 and ? (typed as a plain key) show the help; an open field is handled above, so ? goes into it.
+        if (key == Key.F1 || IsPlain(key, '?'))
         {
             ShowHelp();
             return true;
@@ -4555,8 +4567,9 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// F1: the help of the focused place (in the table, of the focused cell, or of the row on the index column): the schema's title and description,
-    /// type, allowed values with their descriptions, default, examples, constraints and flags, and where the schema says it. The list is closed by Esc.
+    /// F1 and <c>?</c>: the help of the focused place (in the table, of the focused cell, or of the row on the index column), in <see cref="HelpDialog"/>.
+    /// The help of a value the schema describes (see <see cref="ValueChoiceOf"/>) is the value and its description; any other place's is the schema's
+    /// title and description, type, allowed values with their descriptions, default, examples, constraints and flags, and where the schema says it.
     /// With no schema, the message is <c>no schema</c>; with no help for the place, <c>the schema says nothing about this</c>.
     /// </summary>
     private void ShowHelp()
@@ -4569,18 +4582,28 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         NodePath? path = InTable ? CursorCellPath() : _tree.CursorNode?.Path;
-        SchemaHelp? help = path is null ? null : HelpOfPart(path, FocusedPart());
-        if (path is null || help is null || HelpContent.IsEmpty(help))
+        if (path is null)
         {
             ShowMessage(NothingToSay, error: false);
             return;
         }
 
-        // The border takes two columns and the list's scroll bar one, so a wrapped line is never cut by the list.
-        int width = Math.Max(1, Ui.Screen.Width - 3);
-        var rows = HelpContent.Lines(help, width).Select(line => new ListRow(line, Dim: false)).ToList();
         string title = _controller.Document.Resolve(path) is { } node ? PathText.Format(_controller.Document, node, null) : "Help";
-        ListRowsDialog.Ask(Ui, title, rows);
+        (DocNode? focusedNode, DocPart? part) = FocusedPlace();
+        if (ValueChoiceOf(focusedNode, part) is { } choice && choice.Description is { } description)
+        {
+            HelpDialog.Show(Ui, title, width => HelpContent.ValueLines(choice.Display, description, width));
+            return;
+        }
+
+        SchemaHelp? help = HelpOfPart(path, part);
+        if (help is null || HelpContent.IsEmpty(help))
+        {
+            ShowMessage(NothingToSay, error: false);
+            return;
+        }
+
+        HelpDialog.Show(Ui, title, width => HelpContent.Lines(help, width));
     }
 
     /// <summary>True while F1 has something to show: a Ready schema with a guide (a JSON document, or an XML document with an XSD).</summary>
@@ -4592,18 +4615,24 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The part the cursor is on: the tree's cursor part, or in the table the focused cell's part (null on the row's index column, where the
-    /// focus is the row).
+    /// The node and part the cursor is on: the tree's cursor node and part, or in the table the focused cell's node and part. Both are null on the
+    /// row's index column, where the focus is the row, and for a missing cell.
     /// </summary>
-    private DocPart? FocusedPart()
+    private (DocNode? Node, DocPart? Part) FocusedPlace()
     {
         if (!InTable)
         {
-            return _tree.CursorDocPart;
+            return (_tree.CursorNode, _tree.CursorDocPart);
         }
 
         int column = _tableView.CursorColumn;
-        return _table is null || column < 0 ? null : _table.Cell(_tableView.CursorRow, column).Part;
+        if (_table is null || column < 0)
+        {
+            return (null, null);
+        }
+
+        TableCell cell = _table.Cell(_tableView.CursorRow, column);
+        return (cell.Node, cell.Part);
     }
 
     /// <summary>The tree's hints: the problems' F8 and the help's F1, each at the end of the left part when it applies.</summary>

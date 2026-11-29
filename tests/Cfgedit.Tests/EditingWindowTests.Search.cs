@@ -69,8 +69,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, new Key('n')));
 
-        Assert.Equal("$.name  string  web", session.Screens[3].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string  web", session.Screens[4].Text(MessageRow));
+        Assert.Equal("$.name  string", session.Screens[3].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
         Assert.EndsWith(BarHint, session.Screens[4].Text(BarRow), StringComparison.Ordinal);
     }
 
@@ -97,13 +97,13 @@ public sealed partial class EditingWindowTests
 
         // Screens: 0 the start, 1 after "/", 2 after the query, 3 after Enter, then n, n, n (the third wraps), N, N, N (the first wraps, the
         // third wraps again after the first match).
-        Assert.Equal("$.name  string  web", session.Screens[3].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string  web", session.Screens[4].Text(MessageRow));
-        Assert.Equal("$.hosts[2]  string  web2", session.Screens[5].Text(MessageRow));
+        Assert.Equal("$.name  string", session.Screens[3].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
+        Assert.Equal("$.hosts[2]  string", session.Screens[5].Text(MessageRow));
         Assert.Equal("Search wrapped", session.Screens[6].Text(MessageRow));
         Assert.Equal("Search wrapped", session.Screens[7].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string  web", session.Screens[8].Text(MessageRow));
-        Assert.Equal("$.name  string  web", session.Screens[9].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", session.Screens[8].Text(MessageRow));
+        Assert.Equal("$.name  string", session.Screens[9].Text(MessageRow));
     }
 
     [Fact]
@@ -123,8 +123,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.F3),
             (_, w) => Keys(w, Key.F3.WithShift));
 
-        Assert.Equal("$.hosts[0]  string  web", session.Screens[4].Text(MessageRow));
-        Assert.Equal("$.name  string  web", session.Screens[5].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
+        Assert.Equal("$.name  string", session.Screens[5].Text(MessageRow));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed partial class EditingWindowTests
         Assert.StartsWith("Find: ", session.Screens[3].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[3]));
         Assert.Equal("\x2570", session.Screens[4].Cells[BarRow][0].Grapheme);
-        Assert.Equal("$.name  string  web", session.Screens[5].Text(MessageRow));
+        Assert.Equal("$.name  string", session.Screens[5].Text(MessageRow));
         Assert.StartsWith("Find: web", session.Screens[5].Text(BarRow), StringComparison.Ordinal);
     }
 
@@ -242,7 +242,7 @@ public sealed partial class EditingWindowTests
 
         Assert.DoesNotContain("target", Drawn(session.Screens[0]), StringComparison.Ordinal);
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("$.a.b.c.d.target  string  needle", screen.Text(MessageRow));
+        Assert.Equal("$.a.b.c.d.target  string", screen.Text(MessageRow));
         Assert.Contains("target: needle", Drawn(screen), StringComparison.Ordinal);
         Assert.Equal("needle", Highlighted(screen));
     }
@@ -437,9 +437,9 @@ public sealed partial class EditingWindowTests
 
         // Screens: 3 after Enter, 4 after the first n (hosts[0]), 5 after d, 6 after n, 7 after the undo, 8 after the last n.
         Assert.Equal("webweb", Highlighted(session.Screens[5]));
-        Assert.Equal("$.hosts[1]  string  web2", session.Screens[6].Text(MessageRow));
+        Assert.Equal("$.hosts[1]  string", session.Screens[6].Text(MessageRow));
         Assert.Equal("webwebweb", Highlighted(session.Screens[7]));
-        Assert.Equal("$.hosts[0]  string  web", session.Screens[8].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", session.Screens[8].Text(MessageRow));
     }
 
     [Fact]

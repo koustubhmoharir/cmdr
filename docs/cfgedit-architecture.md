@@ -1549,12 +1549,15 @@ answers are computed from the current instance and never throw; a schema problem
 ### TUI
 
 - **Add (`a` / `i` / `A` / `I`) in a JSON object with suggestions** (or `OtherNames` false): a list dialog first —
-  `name  * description` rows (required marked `*`, deprecated dim, the description cut to the width), then `Other key…`
-  when `OtherNames`. Enter on a property inserts it at once when the help allows one kind (the skeleton, the cursor on its
+  `name  *` rows (required marked `*`, deprecated dim), then `Other key…` when `OtherNames`. All schema lists and value
+  choice lists are `ListRowsDialog`: short rows, a filter line (typing keeps the rows containing the text; `Extra` rows
+  such as `Other key…` always stay; the result is the original row index), and a pane with the highlighted row's help
+  (`HelpContent.Pane`: description, type, default, flags) beside the list, or under it when the inner width is below 60.
+  `ListRowsLayout` computes the sizes (pure). Enter on a property inserts it at once when the help allows one kind (the skeleton, the cursor on its
   value, and the inline editor opened for a scalar, as an add opens it today); with several kinds it opens the existing
   Add dialog with the key filled in, the kinds limited to the allowed ones and the skeleton's kind chosen. `Other key…`
   opens the existing Add dialog. Without suggestions, the add is as today.
-- **Add in an array with variants**: a list of the variants first (`title  description`); the chosen variant's skeleton
+- **Add in an array with variants**: a list of the variants first (titles; the branch's own description in the pane); the chosen variant's skeleton
   is inserted. One allowed item kind: inserted at once; otherwise the Add dialog with the allowed kinds.
 - **Value editor.** Enter / F2 on a scalar whose help has `Allowed` values opens a choice list (each value with its
   description, the current one selected) plus `Edit as text…`, which opens the inline editor as today; choosing a value
@@ -1563,12 +1566,16 @@ answers are computed from the current instance and never throw; a schema problem
   committing. While typing, a schema problem with the typed text (checked by validating the document with the text
   applied, debounced to 150 ms) shows under the field as `! message`; Enter still commits.
 - **Type menu (`t`).** The allowed kinds first, in the menu's usual order, then a separator row, then the others.
-- **F1 help.** A dialog with the focused part's help: title, description (wrapped by display width), kind, allowed values
-  with descriptions, default, examples, constraints, required / deprecated / read-only, and the schema location of the
-  first applicable schema. Sized from the screen at every layout; scrolls; Esc closes. With no schema: the message
-  `no schema`; with no help for the place: `the schema says nothing about this`.
+- **F1 / `?` help.** `HelpDialog` (centred, at most 80 wide, read-only, scrolls; Esc, Enter, F1, `?` and `q` close)
+  with the focused part's help: title, description (wrapped by display width), kind, allowed values with descriptions,
+  default, examples, constraints, required / deprecated / read-only, and the schema location of the first applicable
+  schema. On a value that is an allowed value with its own description (`ValueRows.Described`, matched as the choice list
+  matches the current value), the help is that value and its description instead (`HelpContent.ValueLines`). `?` is not
+  taken while a field is open. With no schema: the message `no schema`; with no help for the place: `the schema says
+  nothing about this`.
 - **Table.** The columns also include the item schema's required properties that no row has, after the others.
-- **Detail line.** Without a problem, the description line ends with the help's first sentence when it fits.
+- **Detail line.** Without a problem: `path  kind — description`, no value (a table cell keeps its value), the
+  description on one line and cut at the width; the description follows the F1 rule (the value's own, else the place's).
 
 ### Schema picker (Ctrl+K) and settings writes
 

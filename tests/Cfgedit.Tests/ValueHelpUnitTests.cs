@@ -7,8 +7,8 @@ namespace Cfgedit.Tests;
 
 /// <summary>
 /// The pure parts of the value helps: the rows of the value choice list and of the Ctrl+Space suggestions (their values, descriptions, the default
-/// marker, deduplication by JSON text), the index of the current value, the F1 text (its groups, wrapping and the empty test), and the first
-/// sentence of a description for the detail line. No terminal.
+/// marker, deduplication by JSON text), the index of the current value and its description, the F1 text (its groups, wrapping and the empty test),
+/// the help of one value, and the detail pane of a row. No terminal.
 /// </summary>
 public sealed class ValueHelpUnitTests
 {
@@ -170,22 +170,83 @@ public sealed class ValueHelpUnitTests
         Assert.Contains("Deprecated: use b.", message);
     }
 
-    [Theory]
-    [InlineData("The port. It is listed.", "The port.")]
-    [InlineData("Only one sentence", "Only one sentence")]
-    [InlineData("Ends with a period.", "Ends with a period.")]
-    [InlineData("First line\nsecond. Third", "First line second.")]
-    [InlineData("No space.after", "No space.after")]
-    public void The_first_sentence_ends_at_the_first_period_and_space(string description, string expected)
+    [Fact]
+    public void The_value_help_is_the_value_then_a_blank_line_then_its_description_wrapped()
     {
-        Assert.Equal(expected, HelpContent.FirstSentence(description));
+        Assert.Equal(["x", string.Empty, "one two", "three", "four"], HelpContent.ValueLines("x", "one two three four", 9));
     }
 
     [Fact]
-    public void A_description_with_no_text_has_no_first_sentence()
+    public void The_value_help_collapses_the_white_space_of_the_description_and_wraps_a_long_value_too()
     {
-        Assert.Null(HelpContent.FirstSentence(null));
-        Assert.Null(HelpContent.FirstSentence("  \n "));
+        Assert.Equal(["v", string.Empty, "A b c"], HelpContent.ValueLines("v", "A\n  b   c", 40));
+        Assert.Equal(["alpha", "beta", string.Empty, "d"], HelpContent.ValueLines("alpha beta", "d", 5));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  \n ")]
+    public void A_value_with_no_description_is_its_value_alone(string? description)
+    {
+        Assert.Equal(["8080"], HelpContent.ValueLines("8080", description, 40));
+    }
+
+    [Fact]
+    public void A_value_description_is_the_one_of_the_allowed_value_the_current_value_is()
+    {
+        var choices = new List<ValueChoice>
+        {
+            new(JsonValueKind.String, "\"fast\"", "fast", "fast", "Quick.", IsDefault: false),
+            new(JsonValueKind.String, "\"slow\"", "slow", "slow", null, IsDefault: false),
+            new(JsonValueKind.Number, "1", "1", "1", "One.", IsDefault: false),
+        };
+
+        Assert.Equal("Quick.", ValueRows.Described(choices, JsonValueKind.String, "fast")?.Description);
+        Assert.Null(ValueRows.Described(choices, JsonValueKind.String, "slow"));
+        Assert.Null(ValueRows.Described(choices, JsonValueKind.String, "auto"));
+        Assert.Null(ValueRows.Described(choices, JsonValueKind.Number, "fast"));
+        Assert.Equal("One.", ValueRows.Described(choices, JsonValueKind.Number, "1")?.Description);
+    }
+
+    [Fact]
+    public void The_detail_line_is_the_path_the_kind_and_the_description_with_no_value()
+    {
+        Assert.Equal("$.port  number — The port.", DetailLine.Line("$.port", "number", "The port.", 80));
+        Assert.Equal("$.port  number", DetailLine.Line("$.port", "number", null, 80));
+        Assert.Equal("$.port  number", DetailLine.Line("$.port", "number", "  \n ", 80));
+    }
+
+    [Fact]
+    public void The_detail_line_collapses_the_white_space_of_the_description_onto_one_line()
+    {
+        Assert.Equal("$.a  string — A b c", DetailLine.Line("$.a", "string", "A\n  b   c", 80));
+    }
+
+    [Fact]
+    public void The_detail_line_is_cut_with_an_ellipsis_at_the_width_so_the_description_is_cut_first()
+    {
+        // "$.port  number — " is 17 columns; the 19 columns kept are the path, the kind and "Th", and the last column is the ellipsis.
+        Assert.Equal("$.port  number — Th…", DetailLine.Line("$.port", "number", "The port and more text here", 20));
+    }
+
+    [Fact]
+    public void The_detail_line_cuts_by_display_columns_so_a_wide_character_is_never_split()
+    {
+        // The three wide characters of the path are two columns each. The kept text is 11 columns (the path, two spaces, x and the dash, where
+        // the next space would make 12); the twelfth column is the ellipsis.
+        string line = DetailLine.Line("日本語", "x", "説明です", 12);
+
+        Assert.Equal("日本語  x —…", line);
+        Assert.Equal(12, TextWidth.Columns(line));
+    }
+
+    [Fact]
+    public void A_wide_path_cut_at_a_width_keeps_whole_characters_only()
+    {
+        string line = DetailLine.Line("名前", "string", "x", 9);
+
+        Assert.Equal("名前  st…", line);
+        Assert.Equal(9, TextWidth.Columns(line));
     }
 
     [Fact]

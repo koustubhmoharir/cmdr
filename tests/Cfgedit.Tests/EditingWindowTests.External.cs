@@ -39,7 +39,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal(ChangedJson, Text(session));
         Assert.Contains("settings.json [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         // Quiet: the detail line shows the focused key, as it did before the reload.
-        Assert.Equal("$.name  key  name", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  key", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -228,7 +228,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(ChangedJson, Text(session));
         // The cursor was on the value, so the value is focused again after the reload.
-        Assert.Equal("$.name  string  api", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
     }
 
     [Fact]

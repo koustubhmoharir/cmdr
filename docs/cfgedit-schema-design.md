@@ -191,8 +191,20 @@ Nothing here changes behaviour when a file has no schema.
 failing part is drawn in the error or warning style. A collapsed node with problems inside shows a dim mark, so collapsing
 never hides them. The title shows the count: `schema: cmdr config ✗ 2 ! 1`.
 
-**Detail line.** The focused part's problem comes first. Otherwise it shows the help one-liner after the path and type:
-`$.groups[0].items[2].stop.method   string   ctrlC | kill | input   How cmdr stops the process.`
+**Detail line.** The focused part's problem comes first (replacing the rest of the line; `(+n)` counts the others). Otherwise
+the line is the path, two spaces and the kind, then `—` and the description on one line (its white space collapsed),
+cut with an ellipsis at the width: `$.groups[0].items[2].stop.method  string — How cmdr stops the process.` Without a
+description the line ends after the kind. The value is not on the line (the tree shows it, `c` copies it). The
+description is the value's own when the value is one of the schema's allowed values and that value has a description
+(`enumDescriptions`, or the XSD documentation of the enumeration); otherwise it is the help's description of the place
+(for an XML attribute, the attribute's own). A table cell's line keeps the path, the kind and the cell's value, cut at
+the width. The rule is one helper (`ValueRows.Described`) that the detail line and F1 both use.
+
+**Help (F1, `?`).** A dialog titled with the path, 80 columns wide or the screen's width when narrower, as tall as its
+text up to the screen. The text is read-only and wrapped; when it is taller than the screen allows it scrolls, with a
+scroll bar in the column the text leaves. The help of an allowed value with a description is the value as the tree shows
+it, a blank line, then the description (`HelpContent.ValueLines`). Otherwise it is the place's help (see the table of
+keys). No filter line and no highlight. `?` opens the same dialog as F1 wherever F1 does, and is text in an open field.
 
 **Keys** (the exact keys are checked against the existing map and the hints line with the pty driver):
 
@@ -200,19 +212,34 @@ never hides them. The title shows the count: `schema: cmdr config ✗ 2 ! 1`.
 |---|---|
 | F8 / Shift+F8 | Next / previous problem, in document order, expanding collapsed nodes as search does |
 | `!` | Problems list: every diagnostic with its path and message; Enter jumps to it |
-| F1 | Help popup for the focused part: title, description, type, allowed values with their descriptions, default, examples, required, deprecated, schema location |
+| F1, `?` | Help dialog for the focused part (see Help above): title, description, type, allowed values with their descriptions, default, examples, required, deprecated, schema location. Up/Down, Page Up/Page Down, Home/End scroll it; Esc, Enter, F1, `?` and `q` close it |
 | Ctrl+K | Schema picker |
 
-**Add dialog.** With a schema, the key step becomes a list: the properties the schema allows and the object does not have
-yet, required ones first and marked `*`, deprecated ones last and dim, each with its one-line description; then
-`Other key…` when other keys are allowed. Choosing one goes to the type step with only the allowed kinds offered and the
-schema's kind preselected (no type step when only one kind is allowed), and the value starts at the schema's `default`.
+**Add dialog.** With a schema, the key step becomes a list (the shared list dialog, see Value editor): the properties the
+schema allows and the object does not have yet, required ones first and marked `*`, deprecated ones last and dim; the
+rows are the names, and the pane beside the list shows the highlighted key's description, type, default and flags. Typing
+filters the names. `Other key…` is shown, whatever the filter, when other keys are allowed. Choosing one goes to the type step
+with only the allowed kinds offered and the schema's kind preselected (no type step when only one kind is allowed), and the value starts at the schema's `default`.
 A new object whose schema has required properties is inserted with them, each at its default or the empty value of its
-kind, as one undo step. For an array whose items are `oneOf` / `anyOf` variants (cmdr's command and group), the dialog
+kind, as one undo step. The required members come in the order the schema declares them, not the order of the
+`required` lists: a required name that some applicable schema declares in its `properties` is placed in the order of
+its first declaration (the schemas in location order, each in the order of its properties), and the other required
+names follow in the order of the `required` lists. So cmdr's command is inserted as `name`, then `program`. For an array whose items are `oneOf` / `anyOf` variants (cmdr's command and group), the dialog
 asks which variant, by each branch's `title`. For XML, the lists are the elements valid at the insert position and the
 attributes not present yet.
 
-**Value editor.** An enum, a const or a boolean is a choice list, as booleans are today, with each value's description.
+**Lists.** Every list a schema gives is one dialog (`ListRowsDialog`): a filter line on top (`Type to filter` while it is
+empty; typing keeps the rows whose text contains it, ignoring case), then the rows, then a pane for the highlighted row.
+Each row is short (a name, with `*` after a required one; a variant's title; a value, with `(default)`), so the dialog
+stays narrow; the pane holds the description, and for a key or an element its type, default and flags. Side by side
+when the dialog is at least 63 columns wide (the pane takes the rest of 90 at most), otherwise the pane is four rows
+under the list, and it is dropped when fewer than three list rows would remain. `Other key…`, `Edit as text…` and the
+like are extra rows: always shown, never filtered, and not in the pane. The dialog is sized for all the rows, so typing
+does not resize it, and the list scrolls with a scroll bar when the rows overflow. Up/Down, Page Up/Page Down, Home and
+End move in the list from the filter line; Enter picks; Esc cancels.
+
+**Value editor.** An enum, a const or a boolean is a choice list, as booleans are today, with each value's description
+in the pane (a value the schema gives no description has none).
 A string with `examples` or a `default` offers them in a suggestion list (Down or Ctrl+Space opens it; typing filters it).
 A schema problem with the typed value shows under the field as a warning while typing, but Enter still commits:
 the schema advises, it does not refuse (decision 4). Format errors (a bad number) still refuse, as today.

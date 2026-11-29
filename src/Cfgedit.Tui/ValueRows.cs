@@ -126,6 +126,19 @@ internal static class ValueRows
     }
 
     /// <summary>
+    /// The choice that the current value of a node is, when that choice has a description: the value's own help (F1 on the value, and the detail
+    /// line's description). Null when the value is none of the choices, or the choice it is has no description.
+    /// </summary>
+    /// <param name="choices">The choices of the place (see <see cref="Scalars"/> and <see cref="XmlScalars"/>).</param>
+    /// <param name="kind">The node's JSON kind (see <see cref="IndexOf"/>).</param>
+    /// <param name="text">The node's value text, as the tree shows it.</param>
+    public static ValueChoice? Described(IReadOnlyList<ValueChoice> choices, JsonValueKind? kind, string text)
+    {
+        int index = IndexOf(choices, kind, text);
+        return index >= 0 && choices[index].Description is not null ? choices[index] : null;
+    }
+
+    /// <summary>
     /// A row of a value list: the value as the tree shows it, then <c>(default)</c> for the default. The value's description goes to the row's
     /// <see cref="ListRow.Description"/>, which the detail pane shows.
     /// </summary>

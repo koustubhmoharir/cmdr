@@ -399,7 +399,7 @@ public sealed class SchemaGuide
                 inner.Add(Key(location));
             }
 
-            foreach (string name in walk.RequiredNames(place))
+            foreach (string name in SkeletonOrder(walk, place))
             {
                 Place child = walk.Descend(place, name, selection: null);
                 bool recursive = child.All.Any(location => inner.Contains(Key(location)));
@@ -412,6 +412,43 @@ public sealed class SchemaGuide
         }
 
         return new NewValue(JsonValueKind.Object, null, members);
+    }
+
+    // The order of the required members of a skeleton object: the required names that some applicable schema declares in its properties come first,
+    // in the order they are first declared (the schemas in location order, each in the order of its properties); the other required names follow in
+    // the order RequiredNames gives. So a branch's required name is placed as the schema that declares it places it, not after the names of the branch.
+    private static IReadOnlyList<string> SkeletonOrder(ApplicableSchemas walk, Place place)
+    {
+        IReadOnlyList<string> required = walk.RequiredNames(place);
+        var ordered = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (SchemaLocation location in place.All)
+        {
+            if (!ApplicableSchemas.Has(location, "properties")
+                || !location.Json.TryGetMember("properties", out Instance? properties)
+                || properties.Kind != InstanceKind.Object)
+            {
+                continue;
+            }
+
+            foreach (string name in properties.Keys)
+            {
+                if (required.Contains(name) && seen.Add(name))
+                {
+                    ordered.Add(name);
+                }
+            }
+        }
+
+        foreach (string name in required)
+        {
+            if (seen.Add(name))
+            {
+                ordered.Add(name);
+            }
+        }
+
+        return ordered;
     }
 
     private static Instance? DefaultOf(IReadOnlyList<SchemaLocation> schemas)

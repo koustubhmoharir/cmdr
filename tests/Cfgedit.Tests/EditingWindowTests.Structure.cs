@@ -342,7 +342,7 @@ public sealed partial class EditingWindowTests
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight));
 
         Assert.Equal(PartKind.Summary, session.Window.Tree.CursorDocPart!.Kind);
-        Assert.StartsWith("/configuration/a  element  0", session.Screens[^1].Text(22), StringComparison.Ordinal);
+        Assert.Equal("/configuration/a  element", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -579,7 +579,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(0, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("$  object  0", session.Screens[^1].Text(22));
+        Assert.Equal("$  object", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -715,7 +715,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(0, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("$  object  2", session.Screens[^1].Text(22));
+        Assert.Equal("$  object", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -740,7 +740,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal("{\n  \"port\": 8080\n}", Text(session));
         // The cursor keeps its part (the key), so the detail line describes the key of port.
-        Assert.Equal("$.port  key  port", session.Screens[^1].Text(22));
+        Assert.Equal("$.port  key", session.Screens[^1].Text(22));
     }
 
     [Fact]

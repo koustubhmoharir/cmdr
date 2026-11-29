@@ -5,7 +5,7 @@ using Shared.Tui;
 namespace Cfgedit.Tui;
 
 /// <summary>
-/// The text of the F1 help of a place, and the first sentence of a description for the detail line. Pure: no Terminal.Gui types. The help is
+/// The text of the F1 help of a place, of one value, and the lines of the detail pane of a place. Pure: no Terminal.Gui types. The help is
 /// written as lines, one group of lines per topic, with a blank line between the groups; each line is wrapped by display width.
 /// </summary>
 internal static class HelpContent
@@ -168,25 +168,26 @@ internal static class HelpContent
     }
 
     /// <summary>
-    /// The first sentence of a description, for the detail line: the text on one line (its white space collapsed), up to and including the first
-    /// <c>". "</c>, or all of it. Null when there is no text.
+    /// The lines of the help of one value that a schema describes (its own description, shown by F1 on the value): the value as the tree shows it
+    /// on the first line, then a blank line, then the description wrapped to the width (its white space collapsed). Without a description there is
+    /// no blank line and no description, so the value alone is the help.
     /// </summary>
-    /// <param name="description">The description, or null.</param>
-    public static string? FirstSentence(string? description)
+    /// <param name="display">The value as the tree shows it.</param>
+    /// <param name="description">The value's description, or null or blank.</param>
+    /// <param name="width">The width in columns each line is wrapped to. Less than one gives one column.</param>
+    public static IReadOnlyList<string> ValueLines(string display, string? description, int width)
     {
-        if (description is null)
+        ArgumentNullException.ThrowIfNull(display);
+        int columns = Math.Max(1, width);
+        var lines = new List<string>(Wrapped(display, columns));
+        string text = Collapsed(description);
+        if (text.Length > 0)
         {
-            return null;
+            lines.Add(string.Empty);
+            lines.AddRange(Wrapped(text, columns));
         }
 
-        string text = string.Join(' ', description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (text.Length == 0)
-        {
-            return null;
-        }
-
-        int end = text.IndexOf(". ", StringComparison.Ordinal);
-        return end < 0 ? text : text[..(end + 1)];
+        return lines;
     }
 
     // The text of a deprecation: the plain word when the schema gives no message, else the message with its full stop.

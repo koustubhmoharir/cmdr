@@ -67,8 +67,13 @@ a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z 
 
 Each row has one or more parts: a JSON key and its value, an XML element name and each attribute's name and value, a
 text value, a comment. The cursor is on one part at a time, drawn in reverse video. The line under the tree shows the
-part's path (`$.Servers[1].port` for JSON, an XPath-like path for XML), its kind and its full value; messages such as
-"Saved" or an error appear there too. The last line lists the main keys.
+part's path (`$.Servers[1].port` for JSON, an XPath-like path for XML), its kind and, when the schema describes it, its
+description on one line (`$.port  number — The port the server listens on.`). The value is not on this line: it is in
+the tree, and `c` copies it. The description is the value's own when the value is one of the schema's allowed values
+that has a description (the `enumDescriptions` or the XSD documentation of that value), and otherwise the description
+of the key or element. In a table, the line shows the focused cell's value as well. The line is cut at the width with
+an ellipsis. Messages such as "Saved" or an error appear there too, and a problem with the row replaces the
+description. The last line lists the main keys.
 
 Values are shown as they are, without quotes or escapes: a line break shows as `⏎`, a tab as `→`, other control
 characters as `·`. An empty JSON string shows as a dim `""`. XML attributes that do not fit on the line wrap under the
@@ -154,18 +159,27 @@ under the tree shows the message instead of the path, with `(+n)` when there are
 |---|---|
 | F8 / Shift+F8 | Next / previous problem (unfolds what hides it) |
 | `!` | List all problems; Enter goes to one |
-| F1 | Help for the key, value, element or attribute under the cursor: its description, type, allowed values, default, examples and limits |
+| F1, `?` | Help for the key, value, element or attribute under the cursor, in a dialog: its description, type, allowed values with their descriptions, default, examples, limits and where the schema says it. On an allowed value that has a description, the value and that description. Up/Down, PgUp/PgDn, Home/End scroll a long help; Esc, Enter, F1, `?` or `q` close it. `?` is text while a field is open |
 | Ctrl+K | Choose the schema: Automatic, None, a file, a catalog entry, a recent one or a URL |
 
+**Lists.** The lists that a schema gives (the keys to add, the kinds of item, the XML elements and attributes, the allowed
+values of a value) are dialogs with one short row for each choice: the name (a required name is marked `*`), a variant's
+title, or a value. A pane beside the list shows the highlighted row's description; for a key or an element it also shows
+the type, the default and the flags. The pane goes under the list when the screen is narrower than 63 columns, and the
+dialog is at most 90 columns wide. Typing filters the list to the rows
+whose text contains what you type, ignoring case. `Other key…`, `Edit as text…` and the like are always shown, whatever
+the filter. Up/Down, Page Up/Page Down, Home and End move in the list, Enter picks a row and Esc cancels. A list too long
+for the screen scrolls, with a scroll bar.
+
 **Completion.** Adding (`a`, `i`, `A`, `I`) to an object that the schema describes lists the keys it allows and the
-object does not have yet, required ones first and marked `*`; `Other key…` adds any key when the schema allows it. The
-chosen key is added with the schema's default (or its first allowed value, or an empty value) and the members it
-requires, as one undo step. Adding to an array whose items can be one of several kinds lists those kinds (for a cmdr
-config: Command or Group). In XML, the list has the elements allowed at that place, in the order the schema wants them,
-and `+` lists the missing attributes. Enter on a value that the schema limits to a set of values lists them, with their
-descriptions; `Edit as text…` types something else. In the value field, Ctrl+Space lists the allowed values, examples and
-the default, and a problem with what you are typing shows under the field as you type. `t` lists the types the schema
-allows first.
+object does not have yet, required ones first; `Other key…` adds any key when the schema allows it. The chosen key is
+added with the schema's default (or its first allowed value, or an empty value) and the members it requires, as one undo
+step; the required members come in the order the schema declares them (a cmdr command's `name`, then its `program`).
+Adding to an array whose items can be one of several kinds lists those kinds (for a cmdr config: Command or Group). In
+XML, the list has the elements allowed at that place, in the order the schema wants them, and `+` lists the missing
+attributes. Enter on a value that the schema limits to a set of values lists them, each with its description in the pane;
+`Edit as text…` types something else. In the value field, Ctrl+Space lists the allowed values, examples and the default,
+and a problem with what you are typing shows under the field as you type. `t` lists the types the schema allows first.
 
 **Remote schemas.** A schema at an `https` URL is downloaded only with your consent: the first time a host is needed,
 cfgedit asks `Fetch the schema from <host>?` (Fetch, Not now, Never for this host). The answer for the host is kept, and

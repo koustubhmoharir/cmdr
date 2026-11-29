@@ -422,7 +422,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
-        Assert.Equal("$.port  number  8080", session.Screens[4].Text(22));
+        // The port's schema has no description: the line is the path and the kind, and the value is not on it.
+        Assert.Equal("$.port  number", session.Screens[4].Text(22));
         Assert.Equal("✗ 70000 is above the maximum 65535", session.Screens[5].Text(22));
     }
 

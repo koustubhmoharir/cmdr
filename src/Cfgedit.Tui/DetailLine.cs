@@ -7,8 +7,8 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Cfgedit.Tui;
 
 /// <summary>
-/// The detail line above the key hints: the path of the focused part, its kind, and its full logical value, cut with an ellipsis at
-/// the width. It never takes the focus.
+/// The detail line above the key hints: the path of the focused part, its kind, and the description of the place (its help, or the value's own
+/// description), on one line and cut with an ellipsis at the width. A table cell shows its logical value instead. It never takes the focus.
 /// </summary>
 internal sealed class DetailLine : View
 {
@@ -27,8 +27,8 @@ internal sealed class DetailLine : View
     private string? _problem;
     private int _problemMore;
 
-    // The first sentence of the schema's description of the node, appended to the line when the whole line still fits (see Describe).
-    private string? _sentence;
+    // The description of the place (the value's own, or the node's help), appended to the line after a dash (see Describe).
+    private string? _description;
 
     /// <summary>Creates the line. It shows nothing until <see cref="Show"/> is called.</summary>
     public DetailLine()
@@ -38,17 +38,17 @@ internal sealed class DetailLine : View
 
     /// <summary>
     /// Shows the focused part of a node. The part is null for a node with no part of its own. When <paramref name="problem"/> is given, the
-    /// line shows it in place of the path, kind and value: the marker and the message, then <c> (+n)</c> when <paramref name="more"/> is
-    /// more than zero. The problem is cut at the width before the count, so the count stays visible. Without a problem, the line ends with
-    /// <c> — </c> and <paramref name="sentence"/> when the whole line still fits the width; otherwise the line is as it is without it.
+    /// line shows it in place of the path and kind: the marker and the message, then <c> (+n)</c> when <paramref name="more"/> is more than zero.
+    /// The problem is cut at the width before the count, so the count stays visible. Without a problem, the line is the path, the kind and, when
+    /// there is one, <c> — </c> and the description (see <see cref="Describe"/>).
     /// </summary>
     /// <param name="document">The document the node belongs to, or null to show nothing.</param>
     /// <param name="node">The node.</param>
     /// <param name="part">The focused part.</param>
     /// <param name="problem">The problem's text, such as <c>✗ message</c>, or null for the description.</param>
     /// <param name="more">How many other problems the node or part has.</param>
-    /// <param name="sentence">The first sentence of the node's description from its schema, or null.</param>
-    public void Show(ConfigDocument? document, DocNode? node, DocPart? part, string? problem = null, int more = 0, string? sentence = null)
+    /// <param name="description">The description of the place from its schema (one value's own, or the node's), or null.</param>
+    public void Show(ConfigDocument? document, DocNode? node, DocPart? part, string? problem = null, int more = 0, string? description = null)
     {
         _document = document;
         _node = node;
@@ -56,27 +56,8 @@ internal sealed class DetailLine : View
         _cellPath = null;
         _problem = problem;
         _problemMore = more;
-        _sentence = sentence;
+        _description = description;
         SetNeedsDraw();
-    }
-
-    /// <summary>
-    /// The line with the first sentence of the description appended (<c> — sentence</c>) when the whole line, uncut, still fits the width; null when
-    /// it does not fit, so the line stays as it is.
-    /// </summary>
-    /// <param name="document">The document.</param>
-    /// <param name="node">The node.</param>
-    /// <param name="part">The focused part, or null.</param>
-    /// <param name="sentence">The first sentence of the description.</param>
-    /// <param name="width">The width in columns.</param>
-    public static string? WithSentence(ConfigDocument document, DocNode node, DocPart? part, string sentence, int width)
-    {
-        ArgumentNullException.ThrowIfNull(document);
-        ArgumentNullException.ThrowIfNull(node);
-        ArgumentNullException.ThrowIfNull(sentence);
-        const int uncut = int.MaxValue / 4;
-        string whole = Describe(document, node, part, uncut) + " — " + sentence;
-        return TextWidth.Columns(whole) <= width ? whole : null;
     }
 
     /// <summary>The problem's text at a width: the text cut with an ellipsis, then the count, as <c> (+n)</c> when there are more.</summary>
@@ -111,14 +92,42 @@ internal sealed class DetailLine : View
         SetNeedsDraw();
     }
 
-    /// <summary>The text the line shows at a width: the path, two spaces, the kind, two spaces and the value, cut at the width.</summary>
+    /// <summary>
+    /// The text the line shows at a width: the path, two spaces and the kind, then <c> — </c> and the description when there is one. The description
+    /// is on one line (its white space collapsed). The whole is cut at the width with an ellipsis. The value is not shown: a table cell's is, by
+    /// <see cref="ShowCell"/>.
+    /// </summary>
     /// <param name="document">The document.</param>
     /// <param name="node">The node.</param>
     /// <param name="part">The focused part, or null.</param>
+    /// <param name="description">The description, or null for none.</param>
     /// <param name="width">The width in columns.</param>
-    public static string Describe(ConfigDocument document, DocNode node, DocPart? part, int width)
+    public static string Describe(ConfigDocument document, DocNode node, DocPart? part, string? description, int width)
     {
-        return Compose(PathText.Format(document, node, part), PathText.KindName(node, part), ValueOf(node, part, width), width);
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(node);
+        return Line(PathText.Format(document, node, part), PathText.KindName(node, part), description, width);
+    }
+
+    /// <summary>
+    /// The detail line's text from its parts: the path, two spaces, the kind, then <c> — </c> and the description (white space collapsed) when there
+    /// is one, cut at the width with an ellipsis. Pure: the parts are given as text.
+    /// </summary>
+    /// <param name="path">The path of the place, as the line shows it.</param>
+    /// <param name="kind">The kind of the part, such as <c>number</c>.</param>
+    /// <param name="description">The description, or null or blank for none.</param>
+    /// <param name="width">The width in columns.</param>
+    internal static string Line(string path, string kind, string? description, int width)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(kind);
+        string text = path + "  " + kind;
+        if (HelpContent.Collapsed(description) is { Length: > 0 } one)
+        {
+            text += " — " + one;
+        }
+
+        return TextWidth.Truncate(text, width);
     }
 
     /// <summary>The path, the kind and the value, separated by two spaces, cut at the width.</summary>
@@ -177,36 +186,11 @@ internal sealed class DetailLine : View
             ? Compose(_cellPath, _cellKind!, RowLayout.DisplayValue(_cellValue!, width), width)
             : _problem is not null ? ProblemText(_problem, _problemMore, width)
             : _document is null || _node is null ? string.Empty
-            : (_sentence is null ? null : WithSentence(_document, _node, _part, _sentence, width)) ?? Describe(_document, _node, _part, width);
+            : Describe(_document, _node, _part, _description, width);
         Move(0, 0);
         SetAttribute(normal);
         AddStr(TextWidth.Fit(text, width));
         return true;
     }
 
-    // The value of the part as the rows show it, with an empty JSON string or .env value as "". Nothing for a node without a part.
-    private static string ValueOf(DocNode node, DocPart? part, int width)
-    {
-        // The root marker has no value to show: its kind already says root.
-        if (part is null || part.Kind == PartKind.Root)
-        {
-            return string.Empty;
-        }
-
-        bool stringValue = node.JsonKind == JsonValueKind.String || node.Kind == NodeKind.EnvEntry
-            || (node.Kind == NodeKind.TomlScalar && node.TomlKind == TomlValueKind.String)
-            || (node.Kind == NodeKind.YamlScalar && node.YamlKind == YamlValueKind.String);
-        if (part.Kind == PartKind.Value && stringValue && part.Value.Length == 0)
-        {
-            return "\"\"";
-        }
-
-        // A YAML null with no text is shown as null, as the row shows it.
-        if (part.Kind == PartKind.Value && node.Kind == NodeKind.YamlScalar && node.YamlKind == YamlValueKind.Null && part.Value.Length == 0)
-        {
-            return "null";
-        }
-
-        return RowLayout.DisplayValue(part.Value, width);
-    }
 }

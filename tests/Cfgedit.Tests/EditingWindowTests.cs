@@ -213,7 +213,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.Equal(1, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
         Assert.Equal("    name: gateway", Inside(session.Screens[^1], 2));
-        Assert.Equal("$.name  string  gateway", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -535,7 +535,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.NotNull(shown);
         Assert.Contains("Edit string $.name", shown!.Text(0), StringComparison.Ordinal);
         Assert.Equal("{\n  \"name\": \"a\\nb\",\n  \"port\": 8080\n}", Text(session));
-        Assert.Equal("$.name  string  a\x23CEb", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
     }
 
     [Fact]
@@ -812,7 +812,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Enter, Key.CursorUp, Key.Z.WithCtrl),
             (_, w) => Keys(w, Key.Y.WithCtrl));
 
-        Assert.Equal("$.port  number  8080", session.Screens[3].Text(22));
+        Assert.Equal("$.port  number", session.Screens[3].Text(22));
         Assert.Equal("{\n  \"name\": \"web\",\n  \"port\": 9999\n}", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
     }
@@ -1219,7 +1219,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Z.WithCtrl), (_, w) => Keys(w, Key.CursorDown));
 
         Assert.Equal("Nothing to undo", session.Screens[1].Text(22));
-        Assert.Equal("$.name  key  name", session.Screens[2].Text(22));
+        Assert.Equal("$.name  key", session.Screens[2].Text(22));
     }
 
     [Fact]
@@ -1243,7 +1243,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, _) => expiries[^1]());
 
         Assert.Equal("Nothing to undo", session.Screens[1].Text(22));
-        Assert.Equal("$  object  2", session.Screens[2].Text(22));
+        Assert.Equal("$  object", session.Screens[2].Text(22));
         AssertHints(session.Screens[2], TreeHints);
     }
 
@@ -1268,7 +1268,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Enter),
             (_, _) => expiries[^1]());
 
-        Assert.Equal("$.port  number  8080", session.Screens[^1].Text(22));
+        Assert.Equal("$.port  number", session.Screens[^1].Text(22));
         AssertHints(session.Screens[^1], EditingHints);
     }
 

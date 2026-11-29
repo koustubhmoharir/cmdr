@@ -10,7 +10,7 @@ namespace Cfgedit.Tests;
 
 /// <summary>
 /// The value helps of the schema (S3): the value choice list (Enter on a scalar with allowed values), Ctrl+Space suggestions in the inline field,
-/// the live warning while typing, F1 help, the first sentence of a description on the detail line, and the hints that announce them. The schema
+/// the live warning while typing, F1 help, the description on the detail line, and the hints that announce them. The schema
 /// and the document are written beside each other in a temp folder.
 /// </summary>
 public sealed partial class EditingWindowTests
@@ -806,10 +806,10 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
-                        title = ((ListRowsDialog)view).Title;
+                        title = ((HelpDialog)view).Title;
                         shown = TerminalHarness.Snapshot(app, view, 80, 24);
                         view.NewKeyDownEvent(Key.Esc);
                     },
@@ -847,15 +847,16 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
                         shown = TerminalHarness.Snapshot(app, view, 80, 24);
                         view.NewKeyDownEvent(Key.Esc);
                     },
                     null);
+                // On the key, not the value: the value "slow" has a description of its own, which F1 on the value shows instead.
                 GoTo(w, ModeRow);
-                Keys(w, Key.F1);
+                Keys(w, Key.CursorLeft, Key.F1);
                 help.Finish();
             });
 
@@ -882,14 +883,14 @@ public sealed partial class EditingWindowTests
             24,
             (app, w) =>
             {
-                using var help = new DialogWatch(app, "the help", view => view is ListRowsDialog, view => AddAndClose(app, view, shownText), null);
+                using var help = new DialogWatch(app, "the help", view => view is HelpDialog, view => AddAndClose(app, view, shownText), null);
                 GoTo(w, 2);
                 Keys(w, Key.F1);
                 help.Finish();
             },
             (app, w) =>
             {
-                using var help = new DialogWatch(app, "the help", view => view is ListRowsDialog, view => AddAndClose(app, view, shownText), null);
+                using var help = new DialogWatch(app, "the help", view => view is HelpDialog, view => AddAndClose(app, view, shownText), null);
                 GoTo(w, 3);
                 Keys(w, Key.F1);
                 help.Finish();
@@ -917,10 +918,10 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
-                        title = ((ListRowsDialog)view).Title;
+                        title = ((HelpDialog)view).Title;
                         shown = TerminalHarness.Snapshot(app, view, 80, 24);
                         view.NewKeyDownEvent(Key.Esc);
                     },
@@ -953,10 +954,10 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
-                        title = ((ListRowsDialog)view).Title;
+                        title = ((HelpDialog)view).Title;
                         view.NewKeyDownEvent(Key.Esc);
                     },
                     null);
@@ -985,7 +986,7 @@ public sealed partial class EditingWindowTests
                 using var help = new DialogWatch(
                     app,
                     "the help",
-                    view => view is ListRowsDialog,
+                    view => view is HelpDialog,
                     view =>
                     {
                         shown = TerminalHarness.Snapshot(app, view, 80, 24);
@@ -1041,50 +1042,10 @@ public sealed partial class EditingWindowTests
         Assert.Equal("the schema says nothing about this", session.Screens[^1].Text(DetailLineRow).TrimEnd());
     }
 
-    [Fact]
-    public void F1_at_40_by_12_leaves_the_last_line_visible_above_the_dialog_border()
-    {
-        OpenedFile file = OpenValues(ValueDocument);
-        TerminalScreen? shown = null;
-
-        RunValues(
-            file,
-            ValueSession(file),
-            new PendingTimers().Schedule,
-            40,
-            12,
-            (app, w) =>
-            {
-                using var help = new DialogWatch(
-                    app,
-                    "the help",
-                    view => view is ListRowsDialog,
-                    view =>
-                    {
-                        view.NewKeyDownEvent(Key.End);
-                        shown = TerminalHarness.Snapshot(app, view, 40, 12);
-                        view.NewKeyDownEvent(Key.Esc);
-                    },
-                    null);
-                GoTo(w, PortRow);
-                Keys(w, Key.F1);
-                help.Finish();
-            });
-
-        Assert.NotNull(shown);
-        string drawn = Lines(shown);
-        // Scrolled to its end, the list shows the help's last line (the schema's location, wrapped: its tail is the "port" on the row above the
-        // border). The dialog has no buttons: its border is drawn on row 10, and row 11 is the row Terminal.Gui keeps below a dialog.
-        Assert.Equal(12, shown.Cells.Count);
-        Assert.True(shown.RowOf("Schema:") < 10, drawn);
-        Assert.True(shown.Text(10).Contains('┛', StringComparison.Ordinal), drawn);
-        Assert.Contains("port", shown.Text(9), StringComparison.Ordinal);
-    }
-
     // ----- The detail line's description -----
 
     [Fact]
-    public void The_detail_line_ends_with_the_first_sentence_of_the_description_when_the_line_fits()
+    public void The_detail_line_is_the_path_kind_and_the_whole_description_with_no_value()
     {
         OpenedFile file = OpenValues(ValueDocument);
 
@@ -1096,11 +1057,11 @@ public sealed partial class EditingWindowTests
             24,
             (_, w) => GoTo(w, PortRow));
 
-        Assert.Equal("$.port  number  8000 — The port.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("$.port  number — The port. It is listed in the file.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
     }
 
     [Fact]
-    public void The_detail_line_leaves_the_description_out_when_the_whole_line_does_not_fit()
+    public void The_detail_line_cuts_the_description_with_an_ellipsis_when_the_line_is_too_long()
     {
         OpenedFile file = OpenValues(ValueDocument);
 
@@ -1112,9 +1073,83 @@ public sealed partial class EditingWindowTests
             24,
             (_, w) => GoTo(w, PortRow));
 
-        string line = session.Screens[^1].Text(DetailLineRow).TrimEnd();
-        Assert.Equal("$.port  number  8000", line);
-        Assert.DoesNotContain("—", line, StringComparison.Ordinal);
+        // Thirty columns: the path, the kind and the dash take 17, and the 12 columns after them hold the description's first 12 and the ellipsis.
+        Assert.Equal("$.port  number — The port. It…", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+    }
+
+    [Fact]
+    public void The_detail_line_of_an_allowed_value_with_a_description_is_that_value_s_description()
+    {
+        OpenedFile file = OpenValues(ValueDocument);
+
+        Session session = RunValues(
+            file,
+            ValueSession(file),
+            new PendingTimers().Schedule,
+            80,
+            24,
+            (_, w) => GoTo(w, ModeRow));
+
+        // The mode is "slow": its own description, not the property's.
+        Assert.Equal("$.mode  string — Careful.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+    }
+
+    [Fact]
+    public void The_detail_line_of_a_value_with_no_description_of_its_own_is_the_property_s_description()
+    {
+        OpenedFile file = OpenValues(ValueDocument);
+
+        Session session = RunValues(
+            file,
+            ValueSession(file),
+            new PendingTimers().Schedule,
+            80,
+            24,
+            (_, w) => GoTo(w, LevelRow));
+
+        // The level is "a", which its enum does not describe: the property's description is shown.
+        Assert.Equal("$.level  string — A level.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+    }
+
+    [Fact]
+    public void F1_on_an_allowed_value_with_a_description_shows_the_value_and_then_its_description()
+    {
+        OpenedFile file = OpenValues(ValueDocument);
+        TerminalScreen? shown = null;
+        string? title = null;
+
+        RunValues(
+            file,
+            ValueSession(file),
+            new PendingTimers().Schedule,
+            80,
+            24,
+            (app, w) =>
+            {
+                using var help = new DialogWatch(
+                    app,
+                    "the help",
+                    view => view is HelpDialog,
+                    view =>
+                    {
+                        title = ((HelpDialog)view).Title;
+                        shown = TerminalHarness.Snapshot(app, view, 80, 24);
+                        view.NewKeyDownEvent(Key.Esc);
+                    },
+                    null);
+                GoTo(w, ModeRow);
+                Keys(w, Key.F1);
+                help.Finish();
+            });
+
+        Assert.Equal("$.mode", title);
+        Assert.NotNull(shown);
+        // The value as the tree shows it, a blank row, then the value's description; the property's own description is not shown. The
+        // description's row is found first: the tree behind the dialog also shows "slow".
+        int description = shown.RowOf("Careful.");
+        Assert.Equal("slow", shown.Text(description - 2).Trim('│', '┃', ' '));
+        Assert.Equal(string.Empty, shown.Text(description - 1).Trim('│', '┃', ' '));
+        Assert.DoesNotContain("How it runs", Lines(shown), StringComparison.Ordinal);
     }
 
     // ----- Hints -----

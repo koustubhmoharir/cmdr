@@ -47,8 +47,9 @@ public sealed class CmdrSchemaGuideTests
 
         Assert.NotNull(command);
         Assert.NotNull(group);
-        Assert.Equal(new[] { "name", "program" }, command.Members.Select(member => member.Key).OrderBy(key => key, StringComparer.Ordinal));
-        Assert.Equal(new[] { "items", "name" }, group.Members.Select(member => member.Key).OrderBy(key => key, StringComparer.Ordinal));
+        // In the order the schema declares them: the Command's program is declared after its name, although its branch requires it.
+        Assert.Equal(new[] { "name", "program" }, command.Members.Select(member => member.Key));
+        Assert.Equal(new[] { "name", "items" }, group.Members.Select(member => member.Key));
     }
 
     [Fact]

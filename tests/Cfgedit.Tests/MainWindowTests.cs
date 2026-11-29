@@ -37,24 +37,25 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal("\x256D", screen.Cells[0][0].Grapheme);
         Assert.Equal("\x2570", screen.Cells[21][0].Grapheme);
         Assert.StartsWith("\x2502\x25BE $ {…} (2)", screen.Text(1), StringComparison.Ordinal);
-        Assert.Equal("$  object  2", screen.Text(22));
+        // The detail line has the path and the kind; the value is in the tree, not on the line.
+        Assert.Equal("$  object", screen.Text(22));
         Assert.Equal(HintsAt80, screen.Text(23));
     }
 
     [Fact]
-    public void At_40_by_12_the_hints_fit_and_the_detail_line_is_cut_at_the_width()
+    public void At_40_by_12_the_hints_fit_and_the_detail_line_shows_the_path_and_the_kind()
     {
         OpenedFile file = Opened("settings.json", JsonText);
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
         Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("$  object  2", screen.Text(10));
+        Assert.Equal("$  object", screen.Text(10));
         Assert.Equal(HintsAt40, screen.Text(11));
     }
 
     [Fact]
-    public void The_detail_line_shows_the_path_kind_and_value_of_a_json_key_and_then_its_value()
+    public void The_detail_line_shows_the_path_and_kind_of_a_json_key_and_then_of_its_value_without_the_value()
     {
         OpenedFile file = Opened("settings.json", JsonText);
 
@@ -65,8 +66,8 @@ public sealed class MainWindowTests : IDisposable
             (_, window) => window.NewKeyDownEvent(Key.CursorDown),
             (_, window) => window.NewKeyDownEvent(Key.CursorRight)).Screens;
 
-        Assert.Equal("$.name  key  name", screens[1].Text(22));
-        Assert.Equal("$.name  string  web", screens[2].Text(22));
+        Assert.Equal("$.name  key", screens[1].Text(22));
+        Assert.Equal("$.name  string", screens[2].Text(22));
     }
 
     [Fact]
@@ -84,10 +85,10 @@ public sealed class MainWindowTests : IDisposable
             (_, window) => window.NewKeyDownEvent(Key.End),
             (_, window) => window.NewKeyDownEvent(Key.CursorLeft)).Screens;
 
-        Assert.Equal("/configuration/appSettings/add[2]  element  add", screens[3].Text(22));
+        Assert.Equal("/configuration/appSettings/add[2]  element", screens[3].Text(22));
         // End goes to the empty element's summary, the last part; Left goes back to the last attribute value.
-        Assert.Equal("/configuration/appSettings/add[2]  element  0", screens[4].Text(22));
-        Assert.Equal("/configuration/appSettings/add[2]/@value  attribute  2", screens[5].Text(22));
+        Assert.Equal("/configuration/appSettings/add[2]  element", screens[4].Text(22));
+        Assert.Equal("/configuration/appSettings/add[2]/@value  attribute", screens[5].Text(22));
         Assert.Contains("app.config [xml]", screens[5].Text(0), StringComparison.Ordinal);
     }
 
@@ -128,7 +129,7 @@ public sealed class MainWindowTests : IDisposable
 
         Assert.Equal(1, pickers);
         Assert.Null(session.Window.SwitchTo);
-        Assert.Equal("$  object  2", session.Screens[^1].Text(22));
+        Assert.Equal("$  object", session.Screens[^1].Text(22));
     }
 
     [Fact]
