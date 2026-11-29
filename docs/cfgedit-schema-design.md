@@ -149,7 +149,11 @@ subschemas that apply at a location, and their annotations.
   `patternProperties`, since it cannot know which names are covered).
 - **Editor annotations** that schema authors use for VS Code are read: `markdownDescription`, `enumDescriptions`,
   `markdownEnumDescriptions`, `deprecationMessage`, `errorMessage` and `doNotSuggest`. Markdown is shown as plain text
-  with its structure kept (paragraphs, lists, code).
+  with its structure kept (paragraphs, lists, code). In draft-04 to draft-07 a `$ref` ignores its siblings for validation,
+  but their annotations still describe the place, as VS Code shows them: a `title`, `description`, `markdownDescription`
+  or `deprecationMessage` beside the `$ref` overrides the referenced schema's for the help (the cmdr and logvu schemas put
+  property descriptions this way). Nothing else beside a legacy `$ref` counts: not its `type`, `enum`, `default` or
+  `examples`. From 2019-09 the siblings apply, so they are ordinary schemas.
 - **Messages** are plain and name the value: `port: 70000 is above the maximum 65535`,
   `mode: "paralel" is not one of parallel, sequence`, `missing required property program`.
 - **`oneOf` / `anyOf` failures** report the errors of the best-matching branch, not "matches none of 2 schemas": a branch

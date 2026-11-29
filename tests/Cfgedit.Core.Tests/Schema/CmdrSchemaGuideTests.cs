@@ -101,6 +101,30 @@ public sealed class CmdrSchemaGuideTests
         Assert.False(help.NotAllowed);
         Assert.Equal(new[] { "string" }, help.Types);
         Assert.Equal(new[] { JsonValueKind.String }, help.Kinds);
+        // The description sits beside program's $ref in the Command's properties: draft-07 ignores it for validation, not for the help.
+        Assert.Equal("The executable to run. Required; it must not be blank. On Windows, .cmd and .bat shims such as pnpm work.", help.Description);
+    }
+
+    [Fact]
+    public void A_command_item_name_is_helped_with_the_description_beside_its_ref()
+    {
+        SchemaHelp name = ItemGuide("""{ "name": "a", "program": "x" }""").Help("/groups/0/items/0/name");
+
+        Assert.Equal("The display name. Required; it must not be blank. Must be unique among its siblings (case-insensitive).", name.Description);
+        Assert.Equal(new[] { "string" }, name.Types);
+    }
+
+    // The logvu schema: a column's Column-with-options branch has columnObject, whose path has a description beside its $ref.
+    [Fact]
+    public void A_logvu_column_path_is_helped_with_the_description_beside_its_ref()
+    {
+        const string logvuUri = "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json";
+        var resolver = new SchemaResolver([new EmbeddedSchemaSource()]);
+        DocumentSchema loaded = DocumentSchema.Load(new SchemaChoice(new Uri(logvuUri), SchemaOrigin.File, null, null), resolver);
+        SchemaGuide guide = loaded.Guide(ModelTestSupport.Parse("""{ "columns": [ { "path": "msg" } ] }""", Formats.FromName("json")!))
+            ?? throw new InvalidOperationException("the logvu schema has no guide");
+
+        Assert.Equal("A JSON path for JSON events, or a field name for text events. Required.", guide.Help("/columns/0/path").Description);
     }
 
     [Fact]

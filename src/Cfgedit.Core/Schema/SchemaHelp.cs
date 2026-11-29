@@ -111,24 +111,21 @@ internal static class HelpBuilder
         string? deprecationMessage = null;
         var examples = new List<string>();
         var constraints = new List<string>();
-        foreach (SchemaLocation location in place.All)
+
+        // The title, description and deprecation message come from the first schema met that has them, the annotation-only schemas of legacy
+        // $ref siblings included: as VS Code shows them, a referencing schema's title and description override the referenced schema's.
+        foreach (SchemaLocation location in place.AllDescribed)
         {
             Instance json = location.Json;
             title ??= StringOf(json, "title");
-            if (description is null)
-            {
-                if (StringOf(json, "markdownDescription") is { } markdown)
-                {
-                    description = MarkdownText.ToPlain(markdown);
-                }
-                else
-                {
-                    description = StringOf(json, "description");
-                }
-            }
-
-            readOnly |= json.TryGetMember("readOnly", out Instance? readOnlyValue) && readOnlyValue.Kind == InstanceKind.Boolean && readOnlyValue.Boolean;
+            description ??= DescriptionOf(json);
             deprecationMessage ??= StringOf(json, "deprecationMessage");
+        }
+
+        foreach (SchemaLocation location in place.All)
+        {
+            Instance json = location.Json;
+            readOnly |= json.TryGetMember("readOnly", out Instance? readOnlyValue) && readOnlyValue.Kind == InstanceKind.Boolean && readOnlyValue.Boolean;
             flaggedDeprecated |= IsFlaggedDeprecated(location);
             AddExamples(json, examples);
             AddConstraints(location, constraints);
@@ -662,6 +659,10 @@ internal static class HelpBuilder
 
     private static string? StringOf(Instance json, string keyword) =>
         json.TryGetMember(keyword, out Instance? value) && value.Kind == InstanceKind.String ? value.String : null;
+
+    // The description of one schema: its markdownDescription as plain text, else its description. Null when it has neither.
+    private static string? DescriptionOf(Instance json) =>
+        StringOf(json, "markdownDescription") is { } markdown ? MarkdownText.ToPlain(markdown) : StringOf(json, "description");
 
     /// <summary>The JSON text of a value, or null when JSON cannot write it (a non-finite number).</summary>
     public static string? JsonText(Instance value)

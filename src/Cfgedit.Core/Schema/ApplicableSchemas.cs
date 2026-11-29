@@ -17,14 +17,17 @@ internal sealed class Place
         IReadOnlyList<SchemaLocation> schemas,
         bool notAllowed,
         IReadOnlyList<Combinator> combinators,
-        IReadOnlyList<IReadOnlyList<Place>> groups)
+        IReadOnlyList<IReadOnlyList<Place>> groups,
+        IReadOnlyList<SchemaLocation> described)
     {
         Value = value;
         Schemas = schemas;
         NotAllowed = notAllowed;
         Combinators = combinators;
         Groups = groups;
+        Described = described;
         All = [.. schemas, .. groups.SelectMany(group => group.SelectMany(branch => branch.All))];
+        AllDescribed = [.. described, .. groups.SelectMany(group => group.SelectMany(branch => branch.AllDescribed))];
     }
 
     /// <summary>The value at the place, or null when it does not exist.</summary>
@@ -38,6 +41,17 @@ internal sealed class Place
 
     /// <summary>Every object schema of the place: <see cref="Schemas"/> and those of every group's branches.</summary>
     public IReadOnlyList<SchemaLocation> All { get; }
+
+    /// <summary>
+    /// The schemas that describe the place, in the order met: every schema of <see cref="Schemas"/>, and the annotation-only ones, a legacy
+    /// (draft-04 to draft-07) schema object whose <c>$ref</c> ignores its siblings for validation while its annotations (title, description,
+    /// deprecation) still describe the place. A referencing schema comes before the schema it refers to. Only the help reads this list: the
+    /// annotation-only schemas take no part in validation, the names, the kinds or the skeleton.
+    /// </summary>
+    public IReadOnlyList<SchemaLocation> Described { get; }
+
+    /// <summary><see cref="Described"/> and that of every group's branches, the place's own first.</summary>
+    public IReadOnlyList<SchemaLocation> AllDescribed { get; }
 
     /// <summary>
     /// True when no value is allowed here: a boolean <c>false</c> schema applies, or every branch of a group is not allowed here.
@@ -115,7 +129,7 @@ internal sealed class ApplicableSchemas
 
         return forbidden == merged.NotAllowed
             ? merged
-            : new Place(childValue, merged.Schemas, forbidden, merged.Combinators, merged.Groups);
+            : new Place(childValue, merged.Schemas, forbidden, merged.Combinators, merged.Groups, merged.Described);
     }
 
     // The schemas a member or an item token descends to, from each of the given schema places, for a parent whose kind is the given value's.
@@ -218,6 +232,7 @@ internal sealed class ApplicableSchemas
         var schemas = new List<SchemaLocation>();
         var combinators = new List<Combinator>();
         var groups = new List<IReadOnlyList<Place>>();
+        var described = new List<SchemaLocation>();
         var queue = new Queue<SchemaLocation>(seeds);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         bool notAllowed = false;
@@ -249,6 +264,9 @@ internal sealed class ApplicableSchemas
                 queue.Enqueue(_set.Resolve(location, reference.String!, "$ref"));
             }
 
+            // Every schema met describes the place. A legacy $ref ignores its siblings for validation; they stay as annotations for the help
+            // (the referenced schema follows them).
+            described.Add(location);
             if (legacy && hasReferenceKey)
             {
                 continue;
@@ -263,7 +281,7 @@ internal sealed class ApplicableSchemas
 
         // A group forbids the value only when every one of its branches does: one branch that allows it is the one that applies.
         bool forbiddenByGroup = groups.Any(group => group.All(branch => branch.NotAllowed));
-        return new Place(value, schemas, notAllowed || forbiddenByGroup, combinators, groups);
+        return new Place(value, schemas, notAllowed || forbiddenByGroup, combinators, groups, described);
     }
 
     // $dynamicRef and $recursiveRef (resolved statically: the walk has no dynamic scope), and allOf (every branch).

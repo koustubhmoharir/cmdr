@@ -386,7 +386,7 @@ public sealed class SchemaGuideTests
     }
 
     [Fact]
-    public void A_draft_07_reference_ignores_its_siblings_and_a_2019_reference_keeps_them()
+    public void A_draft_07_reference_ignores_its_siblings_for_validation_but_their_annotations_describe_it_and_a_2019_reference_keeps_them()
     {
         const string draft7 = """
             { "$schema": "http://json-schema.org/draft-07/schema#", "type": "object",
@@ -399,8 +399,9 @@ public sealed class SchemaGuideTests
               "definitions": { "t": { "description": "Target.", "type": "integer" } } }
             """;
 
+        // The sibling's description is an annotation: it overrides the target's for the help, while its type and the target's stay validation only.
         SchemaHelp legacy = Guide(draft7, "{}").Help("/ref");
-        Assert.Equal("Target.", legacy.Description);
+        Assert.Equal("Sibling ignored.", legacy.Description);
         Assert.Equal(new[] { "integer" }, legacy.Types);
 
         SchemaHelp modern = Guide(draft2019, "{}").Help("/ref");
@@ -1073,6 +1074,76 @@ public sealed class SchemaGuideTests
         Assert.Equal(new NodePath([new ItemStep(0)]), found.Value.RootPath);
         ChildSuggestions children = found.Value.Guide.Children("/server");
         Assert.Equal(new[] { "host" }, children.Suggestions.Select(suggestion => suggestion.Name));
+    }
+
+    [Fact]
+    public void A_draft_07_ref_sibling_description_overrides_the_referenced_description_for_the_help()
+    {
+        const string schema = """
+            {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": { "p": { "$ref": "#/definitions/t", "description": "Sibling." } },
+              "definitions": { "t": { "type": "string", "description": "Target." } }
+            }
+            """;
+        SchemaHelp help = Guide(schema, """{"p": "x"}""").Help("/p");
+
+        Assert.Equal("Sibling.", help.Description);
+        Assert.Equal(new[] { "string" }, help.Types);
+    }
+
+    [Fact]
+    public void A_place_s_own_description_wins_over_a_draft_07_ref_sibling_met_later_in_its_allOf()
+    {
+        const string schema = """
+            {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": {
+                "p": { "description": "Outer.", "allOf": [ { "$ref": "#/definitions/t", "description": "Inner sibling." } ] }
+              },
+              "definitions": { "t": { "type": "string", "description": "Target." } }
+            }
+            """;
+        SchemaHelp help = Guide(schema, """{"p": "x"}""").Help("/p");
+
+        Assert.Equal("Outer.", help.Description);
+        Assert.Equal(new[] { "string" }, help.Types);
+    }
+
+    [Fact]
+    public void A_draft_07_ref_sibling_type_does_not_change_the_kinds_of_the_referenced_schema()
+    {
+        const string schema = """
+            {
+              "$schema": "http://json-schema.org/draft-07/schema#",
+              "type": "object",
+              "properties": { "p": { "$ref": "#/definitions/t", "type": "string" } },
+              "definitions": { "t": { "type": "integer" } }
+            }
+            """;
+        SchemaHelp help = Guide(schema, """{"p": 1}""").Help("/p");
+
+        Assert.Equal(new[] { "integer" }, help.Types);
+        Assert.False(help.NotAllowed);
+    }
+
+    [Fact]
+    public void A_2019_09_ref_sibling_type_still_applies_beside_its_ref()
+    {
+        // From 2019-09 the siblings of $ref apply: the string and the integer restrictions meet in nothing.
+        const string schema = """
+            {
+              "$schema": "https://json-schema.org/draft/2019-09/schema",
+              "type": "object",
+              "properties": { "p": { "$ref": "#/$defs/t", "type": "string" } },
+              "$defs": { "t": { "type": "integer" } }
+            }
+            """;
+        SchemaHelp help = Guide(schema, """{"p": 1}""").Help("/p");
+
+        Assert.Empty(help.Types);
     }
 
     [Fact]

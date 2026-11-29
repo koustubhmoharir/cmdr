@@ -1166,4 +1166,30 @@ public sealed partial class EditingWindowTests
         Assert.Contains("F1 Help", withSchema.Screens[0].Text(HintsLineRow), StringComparison.Ordinal);
         Assert.DoesNotContain("F1 Help", without.Screens[0].Text(HintsLineRow), StringComparison.Ordinal);
     }
+
+    // The cmdr group's name is a $ref with its description beside it: legacy draft-07 ignores that for validation, but the detail line shows it.
+    [Fact]
+    public void The_detail_line_of_a_cmdr_name_key_shows_the_description_beside_its_ref()
+    {
+        const string cmdrDocument = """
+            {
+              "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json",
+              "groups": [ { "name": "g" } ]
+            }
+            """;
+        OpenedFile file = OpenSchema(cmdrDocument);
+
+        Session session = RunValues(
+            file,
+            Schema(),
+            new PendingTimers().Schedule,
+            160,
+            24,
+            (_, w) => GoTo(w, 4));
+
+        Assert.Contains(
+            "— The display name. Required; it must not be blank. Must be unique among its siblings (case-insensitive).",
+            session.Screens[^1].Text(DetailLineRow),
+            StringComparison.Ordinal);
+    }
 }

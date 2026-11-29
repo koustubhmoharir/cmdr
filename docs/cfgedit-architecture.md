@@ -1525,7 +1525,12 @@ answers are computed from the current instance and never throw; a schema problem
     parent's own schemas forbid it, or when every branch of one of the parent's groups forbids it (each branch descended on
     its own); a member one alternative allows is allowed.
   Cycles are cut by a visited set of (location, pointer); the walk shares the evaluator's step budget.
-- **`SchemaHelp Help(string pointer)`**: merged over the applicable schemas: `Title` and `Description` (first found;
+- **`SchemaHelp Help(string pointer)`**: merged over the applicable schemas. `Title`, `Description` and `Deprecated` (the
+  `deprecationMessage`) are read from `Place.AllDescribed`, every schema in the order the walk met it, including the
+  annotation-only ones (the object of a legacy draft-04 to draft-07 `$ref` with its siblings, which the walk does not treat
+  as a schema); the nearest wins, so a referencing schema overrides the referenced one and a place's own description
+  overrides a sibling met deeper in its `allOf`. Annotation-only schemas never take part in validation, `Kinds`, names or
+  skeletons. `Title` and `Description` (first found;
   `markdownDescription` preferred and converted by `MarkdownText.ToPlain`, which keeps paragraphs, list markers and code,
   drops emphasis markers, and writes links as `text (url)`), `Kinds` (the allowed JSON kinds: schemas that all apply
   intersect, and a group of alternatives (the kept branches of one `anyOf` / `oneOf`, or `then` + `else`) contributes
