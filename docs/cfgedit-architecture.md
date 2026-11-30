@@ -1874,7 +1874,9 @@ hosted-cfgedit-design.md, section 4.
   - `CfgeditHints`: `TreeCoreFor(hosted)` builds the tree's left part without `^O Open`; `TreeWith(hosted, problems, help)`
     adds F8 and F1 and `^K Schema` only when not hosted. The standalone variants are built from the same function and
     are unchanged. `CfgeditHints.Hosted(problems, help)` is the hosted tree hints; `HostedQuit(host)` is `^Q Back to <host>`,
-    bound to Ctrl+Q, which leaves as Quit does (the unsaved-changes question included).
+    bound to Ctrl+Q, which leaves as Quit does (the unsaved-changes question included). With no field open the right part is
+    `HostedRight(host)`: `^F1 Commands` before it. The palette's lists (`TreeCommands`, `TableCommands`, `TextCommands`) take
+    the host name: hosted, they have no Schema or Open file, and their quit command is `Back to <host>`.
   - The title is the standalone title with ` — <host>` appended (`UpdateTitle`).
   - A file deleted and closed in the window stops it with `ReturnToPicker` set; nothing opens a picker, and `HostedEditor`
     ignores the flag.

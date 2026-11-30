@@ -18,7 +18,8 @@ public sealed partial class EditingWindowTests
 {
     private const string HostName = "cmdr";
     private const string HostedQuitHint = "^Q Back to cmdr";
-    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next";
+    // At 80 columns the hosted left part is cut after its first characters: the palette's key and Back to the host take the right part.
+    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  T\x2026";
     private const string HostedSchemaText = """{ "type": "object", "properties": { "a": { "type": "string" } } }""";
     private const string OtherSchemaUri = "https://example.test/other.schema.json";
 

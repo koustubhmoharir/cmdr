@@ -62,7 +62,7 @@ selected file, a number selects by position, Del removes an entry, Ctrl+O opens 
 │                   batch="true"/>                                │
 ╰─────────────────────────────────────────────────────────────────╯
 /configuration/appSettings/add[1]/@value  attribute  Production
-a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z U…^Q Quit
+a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next …^F1 Commands  ^Q Quit
 ```
 
 Each row has one or more parts: a JSON key and its value, an XML element name and each attribute's name and value, a
@@ -73,7 +73,7 @@ the tree, and `c` copies it. The description is the value's own when the value i
 that has a description (the `enumDescriptions` or the XSD documentation of that value), and otherwise the description
 of the key or element. In a table, the line shows the focused cell's value as well. The line is cut at the width with
 an ellipsis. Messages such as "Saved" or an error appear there too, and a problem with the row replaces the
-description. The last line lists the main keys.
+description. The last line lists the main keys; `^F1 Commands` and `^Q Quit` stay at its right edge (only `^Q Quit` while a field is open).
 
 Values are shown as they are, without quotes or escapes: a line break shows as `⏎`, a tab as `→`, other control
 characters as `·`. An empty JSON string shows as a dim `""`. XML attributes that do not fit on the line wrap under the
@@ -98,6 +98,7 @@ first attribute. A title ending in `*` means there are unsaved changes.
 | Alt+Up/Down, K/J | Move the node among its siblings, with its comments |
 | Alt+Shift+Up/Down | Move the node into the object, array or element just above it (as its last child) / just below it (as its first child). When the node is first / last in its parent, it moves out, before / after the parent. Next to a value that holds nothing, it moves one step, like Alt+Up/Down. An array item going into an object asks for its key; a member going into an array loses its key; a key already taken there gets the next number (`port2`) |
 | Alt+Left/Right | Move the attribute |
+| Ctrl+F1 | Open the command palette (see Command palette). Not while a field is open |
 | Shift+F1 | Show the file's paths in a File path dialog: relative to the outermost git repository that holds the file (named, as `Relative to repository cmdr`), or else to the current directory when the file is inside it; the absolute path (with `/`); and the file name. Up/Down choose a row, Enter copies it (OSC 52) and says `Copied …`, Esc closes. A click on the clickable part of the title (the file name, its unsaved `*` and the `▾` glyph after them, in the top border) does the same; the `[format]`, the schema and the position are not clickable |
 | `t` | Change a JSON value's type. Changing to array wraps the value: `"a": 1` becomes `"a": [1]` (a null becomes `[]`). A one-element array changed to its element's type unwraps: `"a": [1]` becomes `"a": 1` |
 | `d` | Duplicate the node. The copy goes right after it, with its attached comments, and the cursor moves to the copy. A copied key gets a number: `port` gives `port2`, `server1` gives `server2`, then the next free number |
@@ -200,6 +201,21 @@ schema turns them off.
 **Settings.** `settings.json`, next to `recent.json`, holds your schema picks, catalogs, recent schemas and the
 per-host answers. cfgedit edits it the way it edits any file, so comments you add there are kept, and it has a schema of
 its own, so opening it in cfgedit gives completion and help.
+
+## Command palette
+
+Ctrl+F1 opens the command palette over the tree, the table editor or the text: the commands of that mode, each with its
+key at the right, under a filter field. A click on `^F1 Commands` at the right of the hints row opens it too. The tree's
+list follows the place and the document: Show as table where `T` applies, the problem commands while there are
+problems, Help where F1 has something to say, and the attribute commands in XML. A hosted editor lists no Schema or Open
+file, and its last command goes back to the host. The palette is not offered while a field is open.
+
+| Key | |
+|---|---|
+| Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
+| Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
+| Enter, or a double-click | Run the selected command, as its key would |
+| Esc, or Ctrl+F1 | Close the palette |
 
 ## Table editor
 

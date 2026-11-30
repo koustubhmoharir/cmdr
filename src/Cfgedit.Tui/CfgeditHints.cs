@@ -141,9 +141,19 @@ internal static class CfgeditHints
     /// <summary>The quit key, shown at the right edge of the main window's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
 
+    /// <summary>
+    /// The right part of the hints while no field is open: the palette's key, then the quit key. While a field is open the palette is not
+    /// available, and the right part is <see cref="Quit"/> alone.
+    /// </summary>
+    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, Quit);
+
     /// <summary>The quit key of a hosted editor: it leaves the editor for the host, which is named (Ctrl+Q does the same as Quit).</summary>
     /// <param name="host">The host's name, as the title shows it.</param>
     public static Hint HostedQuit(string host) => KeyHints.Bound(Key.Q.WithCtrl, $"^Q Back to {host}");
+
+    /// <summary>The right part of a hosted editor's hints while no field is open: the palette's key, then the quit key that goes back to the host.</summary>
+    /// <param name="host">The host's name, as the title shows it.</param>
+    public static Hint HostedRight(string host) => KeyHints.Join(CommandPalette.Hint, HostedQuit(host));
 
     /// <summary>The key hints of the picker at startup. Esc and Ctrl+Q quit.</summary>
     public static Hint Picker { get; } = KeyHints.Join(
@@ -161,4 +171,153 @@ internal static class CfgeditHints
         KeyHints.Plain("0-9 Select"),
         KeyHints.Bound(Key.Esc, "Esc Back"),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    /// <summary>
+    /// The commands of the palette in the tree, in the order they are listed. Each is one of the keys of the tree (see <see cref="TreeView"/> and
+    /// <see cref="MainWindow"/>), with its key's text as the hints show it. A flag adds its commands: <paramref name="problems"/> the problem commands,
+    /// <paramref name="help"/> Help, <paramref name="table"/> Show as table, and <paramref name="xml"/> the attribute commands. A standalone tree has
+    /// Schema and Open file (<paramref name="host"/> null); a hosted one has neither, and its quit command goes back to the host.
+    /// </summary>
+    /// <param name="host">The host's name when the editor is hosted, else null.</param>
+    /// <param name="problems">The document has schema problems.</param>
+    /// <param name="help">The schema can say what it knows about the place.</param>
+    /// <param name="table">The cursor's node can be shown as a table.</param>
+    /// <param name="xml">The document is XML.</param>
+    public static IReadOnlyList<PaletteCommand> TreeCommands(string? host, bool problems, bool help, bool table, bool xml)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Edit", Key.Enter, "Enter"),
+            new("Edit multi-line", Key.Enter.WithCtrl, "^Enter"),
+            new("Add after", (Key)'a', "a"),
+            new("Insert before", (Key)'i', "i"),
+            new("Add child at end", (Key)'A', "A"),
+            new("Add child at start", (Key)'I', "I"),
+        };
+        if (xml)
+        {
+            commands.Add(new PaletteCommand("Add attribute", (Key)'+', "+"));
+        }
+
+        commands.Add(new PaletteCommand("Duplicate", (Key)'d', "d"));
+        commands.Add(new PaletteCommand("Delete", Key.Delete, "Del"));
+        commands.Add(new PaletteCommand("Change type", (Key)'t', "t"));
+        if (table)
+        {
+            commands.Add(new PaletteCommand("Show as table", (Key)'T', "T"));
+        }
+
+        commands.Add(new PaletteCommand("Move up", Key.CursorUp.WithAlt, "Alt+↑"));
+        commands.Add(new PaletteCommand("Move down", Key.CursorDown.WithAlt, "Alt+↓"));
+        commands.Add(new PaletteCommand("Move up into or out of a container", Key.CursorUp.WithAlt.WithShift, "Alt+⇧↑"));
+        commands.Add(new PaletteCommand("Move down into or out of a container", Key.CursorDown.WithAlt.WithShift, "Alt+⇧↓"));
+        if (xml)
+        {
+            commands.Add(new PaletteCommand("Move attribute left", Key.CursorLeft.WithAlt, "Alt+←"));
+            commands.Add(new PaletteCommand("Move attribute right", Key.CursorRight.WithAlt, "Alt+→"));
+        }
+
+        commands.Add(new PaletteCommand("Next editable", Key.Tab, "Tab"));
+        commands.Add(new PaletteCommand("Previous editable", Key.Tab.WithShift, "⇧Tab"));
+        commands.Add(new PaletteCommand("Toggle fold", Key.Space, "Space"));
+        commands.Add(new PaletteCommand("Expand all below", (Key)'*', "*"));
+        commands.Add(new PaletteCommand("Collapse parent", (Key)'-', "-"));
+        commands.Add(new PaletteCommand("Toggle all folds", Key.D0.WithAlt, "Alt+0"));
+        commands.Add(new PaletteCommand("Find", (Key)'/', "/"));
+        commands.Add(new PaletteCommand("Find next", Key.F3, "F3"));
+        commands.Add(new PaletteCommand("Find previous", Key.F3.WithShift, "⇧F3"));
+        commands.Add(new PaletteCommand("Copy value", (Key)'c', "c"));
+        commands.Add(new PaletteCommand("Copy path", (Key)'Y', "Y"));
+        if (problems)
+        {
+            commands.Add(new PaletteCommand("Next problem", Key.F8, "F8"));
+            commands.Add(new PaletteCommand("Previous problem", Key.F8.WithShift, "⇧F8"));
+            commands.Add(new PaletteCommand("List problems", (Key)'!', "!"));
+        }
+
+        if (help)
+        {
+            commands.Add(new PaletteCommand("Help", Key.F1, "F1"));
+        }
+
+        commands.Add(new PaletteCommand("Undo", Key.Z.WithCtrl, "^Z"));
+        commands.Add(new PaletteCommand("Redo", Key.Y.WithCtrl, "^Y"));
+        commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
+        commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
+        if (host is null)
+        {
+            commands.Add(new PaletteCommand("Schema", Key.K.WithCtrl, "^K"));
+            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        }
+
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(QuitCommand(host));
+        return commands;
+    }
+
+    /// <summary>
+    /// The commands of the palette in the table editor, in the order they are listed: the rows and cells, then Help when <paramref name="help"/>,
+    /// Back to tree, and the window's commands. A standalone table has Open file (<paramref name="host"/> null).
+    /// </summary>
+    /// <param name="help">The schema can say what it knows about the place (see the tree's Help).</param>
+    /// <param name="host">The host's name when the editor is hosted, else null.</param>
+    public static IReadOnlyList<PaletteCommand> TableCommands(bool help, string? host)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Edit", Key.Enter, "Enter"),
+            new("Edit multi-line", Key.Enter.WithCtrl, "^Enter"),
+            new("Add row after", (Key)'a', "a"),
+            new("Insert row before", (Key)'i', "i"),
+            new("Duplicate row", (Key)'d', "d"),
+            new("Clear cell or delete row", Key.Delete, "Del"),
+            new("Move row up", Key.CursorUp.WithAlt, "Alt+↑"),
+            new("Move row down", Key.CursorDown.WithAlt, "Alt+↓"),
+            new("Copy value", (Key)'c', "c"),
+            new("Copy path", (Key)'Y', "Y"),
+        };
+        if (help)
+        {
+            commands.Add(new PaletteCommand("Help", Key.F1, "F1"));
+        }
+
+        commands.Add(new PaletteCommand("Back to tree", Key.Esc, "Esc"));
+        commands.Add(new PaletteCommand("Undo", Key.Z.WithCtrl, "^Z"));
+        commands.Add(new PaletteCommand("Redo", Key.Y.WithCtrl, "^Y"));
+        commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
+        commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
+        if (host is null)
+        {
+            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        }
+
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(QuitCommand(host));
+        return commands;
+    }
+
+    /// <summary>The commands of the palette in text mode, in the order they are listed. A standalone text view has Open file (<paramref name="host"/> null).</summary>
+    /// <param name="host">The host's name when the editor is hosted, else null.</param>
+    public static IReadOnlyList<PaletteCommand> TextCommands(string? host)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Parse", Key.F5, "F5"),
+            new("Tree", Key.E.WithCtrl, "^E"),
+            new("Save", Key.S.WithCtrl, "^S"),
+        };
+        if (host is null)
+        {
+            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        }
+
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(QuitCommand(host));
+        return commands;
+    }
+
+    // The last command of every list: Quit, or Back to the host when the editor is hosted (the key is Ctrl+Q either way).
+    private static PaletteCommand QuitCommand(string? host) => host is null
+        ? new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q")
+        : new PaletteCommand($"Back to {host}", Key.Q.WithCtrl, "^Q");
 }

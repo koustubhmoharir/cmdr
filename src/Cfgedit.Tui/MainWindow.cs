@@ -332,6 +332,14 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == CommandPalette.OpenKey && !FieldOpen)
+        {
+            // Ctrl+F1 opens the command palette in every mode, before the mode's keys see the key. An open field keeps the key, as it keeps
+            // Shift+F1: the palette is not offered while a field is open.
+            ShowPalette();
+            return true;
+        }
+
         if (_controller.Mode == EditMode.Text)
         {
             return HandleTextKey(key);
@@ -4156,13 +4164,18 @@ internal sealed class MainWindow : Window, ISearchHost
                 ? (_tableView.IsEditing ? (SuggestionsAvailable() ? CfgeditHints.TableEditingWithSuggestions : CfgeditHints.TableEditing) : CfgeditHints.Table)
                 : _tree.IsEditing ? (SuggestionsAvailable() ? CfgeditHints.EditingWithSuggestions : CfgeditHints.Editing)
                 : TreeHint();
-        if (hint.Text == _shownHints)
+        // The right part is the palette's key and the quit key, or the quit key alone while a field is open (the palette is not available then).
+        Hint right = FieldOpen
+            ? Hosted ? CfgeditHints.HostedQuit(_hostName!) : CfgeditHints.Quit
+            : Hosted ? CfgeditHints.HostedRight(_hostName!) : CfgeditHints.Right;
+        string shown = $"{hint.Text}\n{right.Text}";
+        if (shown == _shownHints)
         {
             return;
         }
 
-        _shownHints = hint.Text;
-        _hints.Show(hint, Hosted ? CfgeditHints.HostedQuit(_hostName!) : CfgeditHints.Quit);
+        _shownHints = shown;
+        _hints.Show(hint, right);
     }
 
     // ----- Values of a schema: choices, suggestions, the live warning and help (S3) -----
@@ -4724,11 +4737,44 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The tree's hints: the problems' F8 and the help's F1, each at the end of the left part when it applies.</summary>
     private Hint TreeHint()
     {
+        (bool problems, bool help, bool table) = TreeFlags();
+        return Hosted ? CfgeditHints.Hosted(problems, help, table) : CfgeditHints.Tree(problems, help, table);
+    }
+
+    /// <summary>
+    /// What the tree's hints and palette depend on: the document has schema problems, the schema can say what it knows about the place (Help),
+    /// and the cursor's node can be shown as a table.
+    /// </summary>
+    private (bool Problems, bool Help, bool Table) TreeFlags()
+    {
         bool problems = CheckCurrent() is { All.Count: > 0 };
         bool help = HelpAvailable();
         bool table = _tree.CursorNode is { } node && HasTable(node);
-        return Hosted ? CfgeditHints.Hosted(problems, help, table) : CfgeditHints.Tree(problems, help, table);
+        return (problems, help, table);
     }
+
+    /// <summary>
+    /// The commands the palette lists now: those of text mode, of the table editor, or of the tree with the flags of its hints (see
+    /// <see cref="TreeFlags"/>). The one chosen runs as its key does, once the palette has closed.
+    /// </summary>
+    private IReadOnlyList<PaletteCommand> PaletteCommands()
+    {
+        if (_controller.Mode == EditMode.Text)
+        {
+            return CfgeditHints.TextCommands(_hostName);
+        }
+
+        if (InTable)
+        {
+            return CfgeditHints.TableCommands(HelpAvailable(), _hostName);
+        }
+
+        (bool problems, bool help, bool table) = TreeFlags();
+        return CfgeditHints.TreeCommands(_hostName, problems, help, table, xml: _controller.Document.Format is XmlFormat);
+    }
+
+    /// <summary>Ctrl+F1: shows the command palette over the window, and runs the command chosen.</summary>
+    private void ShowPalette() => CommandPalette.Show(Ui, PaletteCommands());
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)
     {

@@ -20,8 +20,9 @@ namespace Cfgedit.Tests;
 public sealed partial class EditingWindowTests : IDisposable
 {
     private const string JsonText = "{\n  \"name\": \"web\",\n  \"port\": 8080\n}";
-    // At 80 columns the hints up to ^O Open fit, and ^Z Undo is cut (see HintsAt80 in MainWindowTests).
-    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next  ^O Open";
+    // The tree's hints at 80 columns, as far as the row shows them: the palette's key and the quit key take the right part, so the left part is cut
+    // after Tab Next (see HintsAt80 in MainWindowTests).
+    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next";
     private const string EditingHints = "F4 Multi-line  Tab Next  Esc Cancel  Enter Commit";
     private const string QuitHint = "^Q Quit";
 
@@ -1301,7 +1302,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 40, 12, null, null);
 
         string row = session.Screens[0].Text(11);
-        Assert.Equal("a/i Add  d Dup  t Type  / Find  \x2026^Q Quit", row);
+        Assert.Equal("a/i Add  d Dup  t \x2026^F1 Commands  ^Q Quit", row);
     }
 
     // ----- Helpers -----

@@ -19,10 +19,10 @@ public sealed class MainWindowTests : IDisposable
     private const string XmlText =
         "<configuration>\n  <appSettings>\n    <add key=\"a\" value=\"1\"/>\n    <add key=\"b\" value=\"2\"/>\n  </appSettings>\n</configuration>";
 
-    // The tree's hints on the left, and the quit key at the right edge. At 80 columns the left part is cut with an ellipsis, so the
-    // last hint (/ Find) shows only its first column; at 100 columns all of them show.
-    private const string HintsAt80 = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z U\x2026" + "^Q Quit";
-    private const string HintsAt40 = "a/i Add  d Dup  t Type  / Find  \x2026^Q Quit";
+    // The tree's hints on the left, and the palette's key and the quit key at the right edge. At 80 columns the left part is cut with an ellipsis
+    // after Tab Next, and at 40 columns after its first few characters, since the right part takes the room.
+    private const string HintsAt80 = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next \x2026" + "^F1 Commands  ^Q Quit";
+    private const string HintsAt40 = "a/i Add  d Dup  t \x2026" + "^F1 Commands  ^Q Quit";
 
     private readonly List<string> _folders = [];
 
