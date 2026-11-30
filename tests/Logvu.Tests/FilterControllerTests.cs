@@ -456,8 +456,8 @@ public sealed class FilterControllerTests : IDisposable
     [Fact]
     public void The_timeline_hints_name_the_filter_and_level_keys()
     {
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open  ^Q Quit", TimelineController.Hints);
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open  ^Q Quit", TimelineController.SelectionHints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open", TimelineController.Hints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open", TimelineController.SelectionHints);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy line  F4 Edit config  ←/Esc Back", TimelineController.DetailHints);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy selection  F4 Edit config  ←/Esc Back", TimelineController.DetailSelectionHints);
     }

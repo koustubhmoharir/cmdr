@@ -112,7 +112,9 @@ When a page spans more than one day every row shows the date.
 
 The status bar on the first row shows Follow or Paused, the number of new events while paused, the active filter, search progress,
 read problems and notices such as a copy. The last row lists the keys that work where the cursor is, with the keys of an active
-search first; each key's label is drawn as a button, and a click on it performs the key (a click elsewhere on that row does nothing). While the search bar is open it sits on the row above those keys.
+search first; each key's label is drawn as a button, and a click on it performs the key (a click elsewhere on that row does nothing). `^F1 Commands` and `^Q Quit` stay at its right edge. While the search bar is open it sits on the row above those keys.
+
+Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc or Ctrl+F1 closes it.
 
 | Timeline | |
 |---|---|
@@ -131,6 +133,7 @@ search first; each key's label is drawn as a button, and a click on it performs 
 | Ctrl+O | Open another log set from the recent configs (Esc returns, ^Q quits) |
 | F4 | Edit the config in cfgedit; after a save, reopen the set with the active filter (see Editing the config) |
 | Esc | Clears a selection; without one, cancels a running scan |
+| Ctrl+F1 | Open the command palette |
 | Ctrl+Q | Quit |
 
 The `>` in the left column marks the selected event. A text selection stays in the row it was made in, and is cleared when that
@@ -163,6 +166,7 @@ Text events use the same colours as JSON: field names as keys, values as strings
 | F4 | Edit the config in cfgedit, as in the timeline (see Editing the config) |
 | Esc | Clears the selection; without one, back to the timeline, at the same position |
 | ← or `h` | Back to the timeline, at the same position |
+| Ctrl+F1 | Open the command palette (the detail's commands) |
 
 **Search** matches the full text of events (all lines, JSON names and values, stack frames, and Serilog's rendered message),
 case-insensitively by default; the bar's toggles switch on case sensitivity, whole words and regular expressions. Only events

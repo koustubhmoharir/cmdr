@@ -44,7 +44,8 @@ public sealed class MainWindowLayoutTests : IDisposable
         TerminalScreen screen = Run()[0];
 
         Assert.Equal(_controller.StatusLeft, screen.Text(0));
-        Assert.Equal(_controller.StatusHints, screen.Text(Height - 1));
+        Assert.StartsWith(_controller.StatusHints, screen.Text(Height - 1), StringComparison.Ordinal);
+        Assert.EndsWith(LogvuHints.Right.Text, screen.Text(Height - 1), StringComparison.Ordinal);
         Assert.StartsWith("f Filter", screen.Text(Height - 1), StringComparison.Ordinal);
     }
 
@@ -67,7 +68,8 @@ public sealed class MainWindowLayoutTests : IDisposable
 
         Assert.Equal(BarColors.Background, screen.Cells[0][0].Attribute.Background);
         Assert.Equal(BarColors.Text, screen.Cells[0][0].Attribute.Foreground);
-        Assert.Equal(BarColors.Background, screen.Cells[Height - 1][119].Attribute.Background);
+        // The last cell is the end of ^Q Quit, which is a click target (the right part of the hints), so it is drawn as a button.
+        Assert.Equal(BarColors.TargetBackground, screen.Cells[Height - 1][119].Attribute.Background);
         Assert.Equal(BarColors.TargetBackground, screen.Cells[Height - 1][0].Attribute.Background);
         Assert.Equal(BarColors.TargetText, screen.Cells[Height - 1][0].Attribute.Foreground);
     }
@@ -99,7 +101,7 @@ public sealed class MainWindowLayoutTests : IDisposable
         TerminalScreen copied = screens[^1];
         Assert.Contains("Copied", copied.Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("Copied", copied.Text(Height - 1), StringComparison.Ordinal);
-        Assert.Equal(_controller.StatusHints, copied.Text(Height - 1));
+        Assert.StartsWith(_controller.StatusHints, copied.Text(Height - 1), StringComparison.Ordinal);
     }
 
     [Fact]

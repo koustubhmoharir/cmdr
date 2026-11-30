@@ -233,7 +233,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>The status text on the status bar at the top of the window as last shown.</summary>
     internal string StatusLeft => _statusLeft;
 
-    /// <summary>The key hints on the last row of the window as last shown, as text: the hints of an active search first, then the keys.</summary>
+    /// <summary>
+    /// The left part of the key hints on the last row of the window as last shown, as text: the hints of an active search first, then the
+    /// keys. The row ends with <see cref="LogvuHints.Right"/>, which is not in this text.
+    /// </summary>
     internal string StatusHints => _statusHints;
 
     /// <summary>The search of the timeline and the detail. Its bar is the window's search bar.</summary>
@@ -487,12 +490,19 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     }
 
     /// <summary>
-    /// The keys the window routes when no focused view took them. In the timeline <c>f</c> opens the filter editor, <c>F</c> clears the
-    /// filter, <c>=</c> or <c>+</c> raises the minimum level one step and <c>-</c> or <c>_</c> lowers it; the search's keys come after them.
-    /// The detail handles its own <c>f</c>, so only the search's keys reach here while it is open.
+    /// The keys the window routes when no focused view took them. Ctrl+F1 opens the command palette of the timeline or of the detail. In the
+    /// timeline <c>f</c> opens the filter editor, <c>F</c> clears the filter, <c>=</c> or <c>+</c> raises the minimum level one step and
+    /// <c>-</c> or <c>_</c> lowers it; the search's keys come after them. The detail handles its own <c>f</c>, so only the search's keys reach
+    /// here while it is open.
     /// </summary>
     private bool HandleShortcut(Key key)
     {
+        if (key == CommandPalette.OpenKey)
+        {
+            CommandPalette.Show(_app, PaletteCommands());
+            return true;
+        }
+
         if (key == Key.O.WithCtrl && _pickSet is not null)
         {
             OpenSetPicker();
@@ -851,8 +861,13 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         Hint hints = _search.KeyHint(inDetail) is { } search ? KeyHints.Join(search, keys) : keys;
         _statusHints = hints.Text;
         _statusLine.Show(_statusLeft, message: false);
-        _hintsLine.Show(hints);
+        _hintsLine.Show(hints, LogvuHints.Right);
     }
+
+    /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
+    private IReadOnlyList<PaletteCommand> PaletteCommands() => _detail is { } session
+        ? LogvuHints.DetailCommands(session.View.HasSelection)
+        : LogvuHints.TimelineCommands(_view.HasSelection, canPickSet: _pickSet is not null);
 
     DetailView? ISearchHost.Detail => _detail?.View;
 

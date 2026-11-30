@@ -22,6 +22,67 @@ internal static class LogvuHints
     /// <summary>The key hints of the detail while it has a selection, which <c>c</c> copies.</summary>
     public static Hint DetailSelection { get; } = DetailWith("c Copy selection");
 
+    /// <summary>
+    /// The right part of the hints of the timeline and the detail: the palette's key, then the quit key. Ctrl+Q quits in both, as the window
+    /// handles it first.
+    /// </summary>
+    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    /// <summary>
+    /// The commands of the timeline, for the command palette, in the order they are shown. <c>selection</c> names the copy as
+    /// <c>Copy selection</c> (and <c>c</c> copies the selection). <c>canPickSet</c> adds Open (Ctrl+O), which opens the set picker.
+    /// </summary>
+    /// <param name="selection">The selected row has a selection, which <c>c</c> copies.</param>
+    /// <param name="canPickSet">The window can open another set (Ctrl+O).</param>
+    public static IReadOnlyList<PaletteCommand> TimelineCommands(bool selection, bool canPickSet)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Open event", Key.Enter, "Enter"),
+            new("Filter", (Key)'f', "f"),
+            new("Clear filter", (Key)'F', "F"),
+            new("Raise minimum level", (Key)'+', "+"),
+            new("Lower minimum level", (Key)'-', "-"),
+            new("Pause / follow", Key.Space, "Space"),
+            new("Newest", Key.End, "End"),
+            new(selection ? "Copy selection" : "Copy event", (Key)'c', "c"),
+            new("Find", (Key)'/', "/"),
+            new("Find next older", (Key)'n', "n"),
+            new("Find next newer", (Key)'N', "N"),
+            new("Edit config", Key.F4, "F4"),
+        };
+
+        if (canPickSet)
+        {
+            commands.Add(new PaletteCommand("Open", Key.O.WithCtrl, "^O"));
+        }
+
+        commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
+        return commands;
+    }
+
+    /// <summary>
+    /// The commands of the detail, for the command palette, in the order they are shown. <c>selection</c> names the copy as
+    /// <c>Copy selection</c> (and <c>c</c> copies the selection).
+    /// </summary>
+    /// <param name="selection">The detail has a selection, which <c>c</c> copies.</param>
+    public static IReadOnlyList<PaletteCommand> DetailCommands(bool selection) =>
+    [
+        new("Toggle fold", Key.Enter, "Enter/z"),
+        new("Toggle all folds", Key.D0.WithAlt, "Alt+0"),
+        new("Toggle raw text", (Key)'r', "r"),
+        new("Filter on value", (Key)'f', "f"),
+        new(selection ? "Copy selection" : "Copy line", (Key)'c', "c"),
+        new("Find", (Key)'/', "/"),
+        new("Find next", (Key)'n', "n"),
+        new("Find previous", (Key)'N', "N"),
+        new("First line", Key.Home, "Home"),
+        new("Last line", Key.End, "End"),
+        new("Edit config", Key.F4, "F4"),
+        new("Back", Key.Esc, "←/Esc"),
+        new("Quit", Key.Q.WithCtrl, "^Q"),
+    ];
+
     private static Hint TimelineWith(string copy) => KeyHints.Join(
         KeyHints.Bound('f', "f Filter"),
         KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" Level")),
@@ -29,8 +90,7 @@ internal static class LogvuHints
         KeyHints.Bound('c', copy),
         KeyHints.Bound(Key.End, "End Newest"),
         KeyHints.Bound(Key.F4, "F4 Edit config"),
-        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        KeyHints.Bound(Key.O.WithCtrl, "^O Open"));
 
     private static Hint DetailWith(string copy) => KeyHints.Join(
         KeyHints.Bound('f', "f Filter on value"),
