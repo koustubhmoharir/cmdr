@@ -368,6 +368,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == CommandPalette.OpenKey)
+        {
+            // Ctrl+F1 in both modes: the view and the editor do not take it, so it reaches here (see MainWindow.Palette.cs).
+            ShowPalette();
+            return true;
+        }
+
         if (key == FilePathKey)
         {
             // Shift+F1 in both modes. The editor does not bind it, so it reaches here in edit mode too.
@@ -718,8 +725,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : string.Empty);
 
-    /// <summary>The key hints of the current mode, with Quit at the right.</summary>
-    private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Quit);
+    /// <summary>The key hints of the current mode, with the palette's key and Quit at the right.</summary>
+    private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Right);
 
     // ----- Line numbers -----
 

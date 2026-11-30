@@ -473,7 +473,11 @@ means "edit").
   pushed per followed file link. Alt+Left with an empty stack: "No previous file". Else the unsaved-changes flow, then the
   previous file is loaded again (from disk) and its window opens with the caret and top line at the saved offsets (clamped).
   A load error: the message line, and the entry is dropped. Ctrl+O and the picker clear the stack.
-- **Outline dialog** (Alt+O in both modes): a dialog with a filter field over a list of `Outline.Of`
+- **Command palette** (Ctrl+F1 in both modes, not while the table cell field is open): `Shared.Tui.CommandPalette` over
+  `MdeditHints.ViewCommands(onLink, inTable, canGoBack)` or `MdeditHints.EditCommands()` (`MainWindow.Palette.cs`). The chosen
+  command runs by raising its key once the palette has closed, so it goes through `OnKeyDown` as the key press would. The
+  hints' right part is `MdeditHints.Right`: `^F1 Commands  ^Q Quit`, never cut.
+- **Outline dialog** (Alt+O in both modes): a `Shared.Tui.FilterListDialog` (shared with the palette) with a filter field over a list of `Outline.Of`
   entries, two spaces of indent per level below 1. Typing filters (case-insensitive substring of the text; the indent is
   kept); Up/Down/PgUp/PgDn move in the list while the field has the focus; Enter or a double-click goes to the selected
   heading; Esc cancels. The initial selection is the heading of the section the caret is in. Going to a heading: in view

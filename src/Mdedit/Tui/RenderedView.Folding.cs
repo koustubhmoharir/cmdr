@@ -130,8 +130,8 @@ internal sealed partial class RenderedView
     /// <summary>The key that folds every fold unit when none is folded, and unfolds them all when one is folded (see <see cref="FoldKey"/>).</summary>
     internal static readonly Key ToggleAllFoldsKey = Key.D0.WithAlt;
 
-    // The keys that show the headings down to a level: Alt+1 is level 1, and so on to Alt+6.
-    private static readonly Key[] LevelKeys = [Key.D1.WithAlt, Key.D2.WithAlt, Key.D3.WithAlt, Key.D4.WithAlt, Key.D5.WithAlt, Key.D6.WithAlt];
+    /// <summary>The keys that show the headings down to a level: Alt+1 is level 1, and so on to Alt+6.</summary>
+    internal static readonly Key[] LevelKeys = [Key.D1.WithAlt, Key.D2.WithAlt, Key.D3.WithAlt, Key.D4.WithAlt, Key.D5.WithAlt, Key.D6.WithAlt];
 
     /// <summary>
     /// The keys of the fold state: Alt+Z toggles the target, Alt+1 to Alt+6 show the headings down to that level, and Alt+0 toggles all the

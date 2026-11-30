@@ -229,8 +229,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
-        Assert.Equal(Status("^E View  ^S Save  ^F Find  Alt+W\u2026", "^Q Quit"), session.Screens[1].Text(11));
-        Assert.Equal(Status("^E Source  ^S Save  ^F Find  ^C …", "^Q Quit"), session.Screens[^1].Text(11));
+        Assert.Equal(Status("^E View  ^S Save  \u2026", "^F1 Commands  ^Q Quit"), session.Screens[1].Text(11));
+        Assert.Equal(Status("^E Source  ^S Save…", "^F1 Commands  ^Q Quit"), session.Screens[^1].Text(11));
     }
 
     [Fact]

@@ -2,10 +2,11 @@ using Mdedit.Core.Render;
 
 namespace Mdedit.Tui;
 
-/// <summary>A row of the outline list: the heading's start in the document, and the label the list shows.</summary>
+/// <summary>A row of the outline list: the heading's index in the outline, its start in the document, and the label the list shows.</summary>
+/// <param name="Index">The heading's index in the outline's entries.</param>
 /// <param name="Start">The heading's start offset in the document.</param>
 /// <param name="Label">The row's text: the heading's indent, then its text.</param>
-internal sealed record OutlineRow(int Start, string Label);
+internal sealed record OutlineRow(int Index, int Start, string Label);
 
 /// <summary>
 /// The rows of the outline dialog, as pure data: the headings of <see cref="Outline.Of"/> that match the text typed in the filter, and the
@@ -29,8 +30,9 @@ internal static class OutlineFilter
         ArgumentNullException.ThrowIfNull(filter);
 
         return entries
-            .Where(entry => entry.Text.Contains(filter, StringComparison.OrdinalIgnoreCase))
-            .Select(entry => new OutlineRow(entry.Start, Label(entry)))
+            .Select((entry, index) => (entry, index))
+            .Where(pair => pair.entry.Text.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            .Select(pair => new OutlineRow(pair.index, pair.entry.Start, Label(pair.entry)))
             .ToList();
     }
 

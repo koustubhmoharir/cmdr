@@ -71,6 +71,7 @@ Install › Linux
 | Ctrl+Home/End | First cell of the document / the end of the last paragraph |
 | Ctrl+G | Go to a line (see Go to line) |
 | Alt+L | Hide or show the line numbers, in both modes |
+| Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
 | Shift+F1 | Show the file's paths in the File path dialog, in both modes: relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Enter copies the chosen row (to the terminal and the clipboard) and says `Copied …`; Esc closes. The title shows the name with its ` *` mark and the `▾` glyph (`notes.md * ▾ [edit]`) |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
@@ -198,6 +199,7 @@ own line ending (a CRLF file gets CRLF).
 | Alt+Z | Fold or unfold the section or code block at the caret |
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
+| Ctrl+F1 | Open the command palette (see Command palette) |
 | Shift+F1 | Show the file's paths in the File path dialog (see the Keys table in view mode) |
 | `/` | Types a slash (in view mode it opens the search) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the editor's history |
@@ -213,7 +215,7 @@ own line ending (a CRLF file gets CRLF).
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
   mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `^E Source` and `^S Save` first. Edit mode shows `^E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line`, `Alt+L Lines` and `^Q Quit`, as many as fit.
+- **Hints.** View mode shows `^E Source` and `^S Save` first. Edit mode shows `^E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
 - **The caret's screen row** is not kept across Ctrl+E: the editor's scroll position cannot be set from outside, so the caret
@@ -381,6 +383,22 @@ the last of them, with the caret and the top line where they were. The unsaved-c
 a followed link. Going back takes the place off the list, so Alt+Left again goes to the one before, and with none left it says
 "No previous file". Ctrl+O, when a file is chosen, clears the list. A file that cannot be read any more is reported, and its
 place is dropped from the list.
+
+## Command palette
+
+Ctrl+F1, in either mode, opens the command palette: every command of the mode, with its key at the right, under a filter
+field. A click on `^F1 Commands` at the right of the hints row opens it too. In view mode the list follows the caret: Follow
+link on a link; in a table cell the cell and table commands, which take the place of Next / Previous link and Back.
+
+| Key | |
+|---|---|
+| Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
+| Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
+| Enter, or a double-click | Run the selected command, as its key would |
+| Esc, or Ctrl+F1 | Close the palette |
+
+Some terminals take Ctrl+F1 for themselves (macOS uses it for keyboard access unless that shortcut is turned off); the hint
+can always be clicked.
 
 ## Outline
 

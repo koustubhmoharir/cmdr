@@ -1,5 +1,6 @@
 using Shared.Tui;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 
 namespace Mdedit.Tui;
 
@@ -46,6 +47,9 @@ internal static class MdeditHints
     /// <summary>The quit key, shown at the right edge of the viewer's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
 
+    /// <summary>The right part of the window's hints in both modes: the palette's key, then the quit key.</summary>
+    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, Quit);
+
     /// <summary>The key hints of the picker at startup. Esc and Ctrl+Q quit.</summary>
     public static Hint Picker { get; } = KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
@@ -62,4 +66,101 @@ internal static class MdeditHints
         KeyHints.Plain("0-9 Select"),
         KeyHints.Bound(Key.Esc, "Esc Back"),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    /// <summary>
+    /// The commands of the palette in view mode, in the order they are listed. In a table cell, Next and Previous cell (Tab and Shift+Tab) take
+    /// the place of Next and Previous link, and the table commands are listed; Back is listed only outside a table cell, where Alt+Left goes back.
+    /// Follow link is listed on a link.
+    /// </summary>
+    /// <param name="onLink">Whether the caret is on a link.</param>
+    /// <param name="inTable">Whether the caret is in a table cell.</param>
+    /// <param name="canGoBack">Whether the back stack has a file to go back to.</param>
+    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, bool canGoBack)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Edit source", MainWindow.ModeKey, "^E"),
+            new("Save", Key.S.WithCtrl, "^S"),
+            new("Find", Key.F.WithCtrl, "^F"),
+            new("Find next", Key.F3, "F3"),
+            new("Find previous", Key.F3.WithShift, "⇧F3"),
+            new("Copy text", Key.C.WithCtrl, "^C"),
+            new("Copy Markdown", Key.C.WithAlt, "Alt+C"),
+            new("Cut", Key.X.WithCtrl, "^X"),
+            new("Paste", Key.V.WithCtrl, "^V"),
+            new("Undo", Key.Z.WithCtrl, "^Z"),
+            new("Redo", Key.Y.WithCtrl, "^Y"),
+            new("Toggle fold", RenderedView.ToggleFoldKey, "Alt+Z"),
+            new("Toggle all folds", RenderedView.ToggleAllFoldsKey, "Alt+0"),
+        };
+
+        for (int level = 1; level <= RenderedView.LevelKeys.Length; level++)
+        {
+            commands.Add(new PaletteCommand($"Show headings to level {level}", RenderedView.LevelKeys[level - 1], $"Alt+{level}"));
+        }
+
+        commands.Add(new PaletteCommand("Outline", MainWindow.OutlineKey, "Alt+O"));
+        commands.Add(new PaletteCommand("Go to line", MainWindow.GoToLineKey, "^G"));
+        commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
+
+        if (inTable)
+        {
+            commands.Add(new PaletteCommand("Edit cell", Key.F2, "F2"));
+            commands.Add(new PaletteCommand("Next cell", Key.Tab, "Tab"));
+            commands.Add(new PaletteCommand("Previous cell", Key.Tab.WithShift, "⇧Tab"));
+        }
+        else
+        {
+            commands.Add(new PaletteCommand("Next link", Key.Tab, "Tab"));
+            commands.Add(new PaletteCommand("Previous link", Key.Tab.WithShift, "⇧Tab"));
+        }
+
+        if (onLink)
+        {
+            commands.Add(new PaletteCommand("Follow link", Key.Enter.WithCtrl, "^Enter"));
+        }
+
+        if (inTable)
+        {
+            commands.Add(new PaletteCommand("Table menu", MainWindow.TableMenuKey, "Alt+T"));
+            commands.Add(new PaletteCommand("Move row up", Key.CursorUp.WithAlt, "Alt+↑"));
+            commands.Add(new PaletteCommand("Move row down", Key.CursorDown.WithAlt, "Alt+↓"));
+            commands.Add(new PaletteCommand("Move column left", Key.CursorLeft.WithAlt, "Alt+←"));
+            commands.Add(new PaletteCommand("Move column right", Key.CursorRight.WithAlt, "Alt+→"));
+        }
+        else if (canGoBack)
+        {
+            commands.Add(new PaletteCommand("Back", Key.CursorLeft.WithAlt, "Alt+←"));
+        }
+
+        commands.Add(new PaletteCommand("Context menu", PopoverMenu.DefaultKey, "⇧F10"));
+        commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
+        return commands;
+    }
+
+    /// <summary>
+    /// The commands of the palette in edit mode, in the order they are listed. Undo and Redo are the editor's own keys (Ctrl+Z and Ctrl+Y, bound
+    /// by the text area), so the palette raises them into the editor.
+    /// </summary>
+    public static IReadOnlyList<PaletteCommand> EditCommands() =>
+    [
+        new("View", MainWindow.ModeKey, "^E"),
+        new("Save", Key.S.WithCtrl, "^S"),
+        new("Find", Key.F.WithCtrl, "^F"),
+        new("Find next", Key.F3, "F3"),
+        new("Find previous", Key.F3.WithShift, "⇧F3"),
+        new("Undo", Key.Z.WithCtrl, "^Z"),
+        new("Redo", Key.Y.WithCtrl, "^Y"),
+        new("Word wrap", SourceEditor.WrapKey, "Alt+W"),
+        new("Toggle fold", SourceEditor.FoldKey, "Alt+Z"),
+        new("Toggle all folds", RenderedView.ToggleAllFoldsKey, "Alt+0"),
+        new("Outline", MainWindow.OutlineKey, "Alt+O"),
+        new("Go to line", MainWindow.GoToLineKey, "^G"),
+        new("Line numbers", MainWindow.LineNumbersKey, "Alt+L"),
+        new("Open file", Key.O.WithCtrl, "^O"),
+        new("File path", MainWindow.FilePathKey, "⇧F1"),
+        new("Quit", Key.Q.WithCtrl, "^Q"),
+    ];
 }

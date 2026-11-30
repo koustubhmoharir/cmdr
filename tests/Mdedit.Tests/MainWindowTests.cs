@@ -154,8 +154,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        // At 40 columns the row is cut inside Copy; the cut hint keeps its first characters and the quit key stays at the right.
-        Assert.Equal(Status("^E Source  ^S Save  ^F Find  ^C …", "^Q Quit"), screen.Text(11));
+        // At 40 columns the palette's key and the quit key take 21 columns, so the row is cut inside Save; the cut keeps its first characters.
+        Assert.Equal(Status("^E Source  ^S Save…", "^F1 Commands  ^Q Quit"), screen.Text(11));
     }
 
     [Fact]
@@ -277,10 +277,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
-        // Alt+L Lines is the last hint (the lowest priority) and does not fit at 80 columns, so the row cuts it to the mark after the hints that
-        // fit, directly before the quit key.
-        string left = "^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Open";
-        Assert.Equal(left + "…" + "^Q Quit", screen.Text(11));
+        // The palette's key and the quit key take 21 of the 80 columns, so the left part has 59 with its mark: Outline is cut inside its name.
+        Assert.Equal("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Ou…" + "^F1 Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]
