@@ -171,6 +171,26 @@ public sealed class ValueHelpUnitTests
     }
 
     [Fact]
+    public void A_pattern_with_escapes_left_gets_a_group_after_the_constraints_naming_them_in_one_column()
+    {
+        var help = new SchemaHelp
+        {
+            Constraints = ["pattern [^\\t\\n\\v\\f\\r\\u0085\\u00a0]"],
+            PatternEscapes = [(@"\v", "vertical tab"), ("\\u0085", "next line (NEL)"), ("\\u00a0", "no-break space")],
+        };
+
+        List<string> lines = HelpContent.Lines(help, 80).ToList();
+
+        int heading = lines.IndexOf("In the pattern:");
+        Assert.True(heading > 0);
+        Assert.Equal(string.Empty, lines[heading - 1]);
+        Assert.Equal("Constraints: pattern [^\\t\\n\\v\\f\\r\\u0085\\u00a0]", lines[heading - 2]);
+        Assert.Equal(@"  \v      vertical tab", lines[heading + 1]);
+        Assert.Equal("  \\u0085  next line (NEL)", lines[heading + 2]);
+        Assert.Equal("  \\u00a0  no-break space", lines[heading + 3]);
+    }
+
+    [Fact]
     public void The_value_help_is_the_value_then_a_blank_line_then_its_description_wrapped()
     {
         Assert.Equal(["x", string.Empty, "one two", "three", "four"], HelpContent.ValueLines("x", "one two three four", 9));

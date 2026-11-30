@@ -730,6 +730,16 @@ public sealed class SchemaGuideTests
     }
 
     [Fact]
+    public void A_pattern_shows_its_visible_characters_written_out_and_names_the_escapes_that_remain()
+    {
+        // The JSON text "^[^\\u0000]*$" is the pattern ^[^\u0000]*$, whose NUL shows as \0 and is the only escape left to name.
+        SchemaHelp help = Guide("{ \"pattern\": \"^[^\\\\u0000]*$\\\\u0041\" }", "null").Help(string.Empty);
+
+        Assert.Equal(new[] { @"pattern ^[^\0]*$A" }, help.Constraints);
+        Assert.Equal(new[] { (Escape: @"\0", Name: "null") }, help.PatternEscapes);
+    }
+
+    [Fact]
     public void Draft_04_exclusive_minimum_is_a_flag_beside_minimum()
     {
         SchemaHelp help = Guide("{" + Draft4 + "\"minimum\": 1, \"exclusiveMinimum\": true, \"maximum\": 5}", "null").Help(string.Empty);

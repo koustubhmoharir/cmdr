@@ -49,6 +49,12 @@ public sealed record SchemaHelp
     /// <summary>Short texts of the constraints, such as <c>1–65535</c>, <c>≥ 0</c>, <c>pattern ^[a-z]+$</c>, <c>format date</c>, <c>3–20 characters</c> and <c>unique items</c>.</summary>
     public IReadOnlyList<string> Constraints { get; init; } = [];
 
+    /// <summary>
+    /// The character escapes that the shown <c>pattern</c> constraints still contain after the visible characters are written out (see
+    /// <see cref="PatternText"/>): the escape as written and the name of its character, each character once. Empty when no pattern has one.
+    /// </summary>
+    public IReadOnlyList<(string Escape, string Name)> PatternEscapes { get; init; } = [];
+
     /// <summary>True when the parent's schemas require the name (or a triggered <c>dependentRequired</c> does).</summary>
     public bool Required { get; init; }
 
@@ -111,6 +117,7 @@ internal static class HelpBuilder
         string? deprecationMessage = null;
         var examples = new List<string>();
         var constraints = new List<string>();
+        var patternEscapes = new List<(string Escape, string Name)>();
 
         // The title, description and deprecation message come from the first schema met that has them, the annotation-only schemas of legacy
         // $ref siblings included: as VS Code shows them, a referencing schema's title and description override the referenced schema's.
@@ -128,7 +135,7 @@ internal static class HelpBuilder
             readOnly |= json.TryGetMember("readOnly", out Instance? readOnlyValue) && readOnlyValue.Kind == InstanceKind.Boolean && readOnlyValue.Boolean;
             flaggedDeprecated |= IsFlaggedDeprecated(location);
             AddExamples(json, examples);
-            AddConstraints(location, constraints);
+            AddConstraints(location, constraints, patternEscapes);
         }
 
         string? deprecated = deprecationMessage ?? (flaggedDeprecated ? "deprecated" : null);
@@ -142,6 +149,7 @@ internal static class HelpBuilder
             Default = DefaultOf(place.All) is { } defaultValue ? JsonText(defaultValue) : null,
             Examples = examples,
             Constraints = constraints,
+            PatternEscapes = patternEscapes,
             Required = required,
             Deprecated = deprecated,
             ReadOnly = readOnly,
@@ -496,7 +504,7 @@ internal static class HelpBuilder
         && flag.Boolean;
 
     // The constraints one schema puts on the place, in a fixed order: bounds, multipleOf, lengths and counts, pattern, format, uniqueItems.
-    private static void AddConstraints(SchemaLocation location, List<string> constraints)
+    private static void AddConstraints(SchemaLocation location, List<string> constraints, List<(string Escape, string Name)> patternEscapes)
     {
         Instance json = location.Json;
         bool draft4 = location.Dialect == SchemaDialect.Draft4;
@@ -555,7 +563,15 @@ internal static class HelpBuilder
 
         if (ApplicableSchemas.Has(location, "pattern") && StringOf(json, "pattern") is { } pattern)
         {
-            Add(constraints, "pattern " + pattern);
+            string readable = PatternText.Readable(pattern);
+            Add(constraints, "pattern " + readable);
+            foreach ((string escape, string name) in PatternText.InvisibleEscapes(readable))
+            {
+                if (!patternEscapes.Any(listed => listed.Name == name))
+                {
+                    patternEscapes.Add((escape, name));
+                }
+            }
         }
 
         if (ApplicableSchemas.Has(location, "format") && StringOf(json, "format") is { } format)

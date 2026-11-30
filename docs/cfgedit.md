@@ -159,7 +159,7 @@ under the tree shows the message instead of the path, with `(+n)` when there are
 |---|---|
 | F8 / Shift+F8 | Next / previous problem (unfolds what hides it) |
 | `!` | List all problems; Enter goes to one |
-| F1, `?` | Help for the key, value, element or attribute under the cursor, in a dialog: its description, type, allowed values with their descriptions, default, examples, limits and where the schema says it. On an allowed value that has a description, the value and that description. Up/Down, PgUp/PgDn, Home/End scroll a long help; Esc, Enter, F1, `?` or `q` close it. `?` is text while a field is open |
+| F1, `?` | Help for the key, value, element or attribute under the cursor, in a dialog: its description, type, allowed values with their descriptions, default, examples, limits and where the schema says it. A `pattern` shows its visible characters written out, and an "In the pattern:" list names the escapes that remain (such as `\u00a0  no-break space`). On an allowed value that has a description, the value and that description. Up/Down, PgUp/PgDn, Home/End scroll a long help; Esc, Enter, F1, `?` or `q` close it. `?` is text while a field is open |
 | Ctrl+K | Choose the schema: Automatic, None, a file, a catalog entry, a recent one or a URL |
 
 **Lists.** The lists that a schema gives (the keys to add, the kinds of item, the XML elements and attributes, the allowed

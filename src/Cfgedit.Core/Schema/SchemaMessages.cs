@@ -49,7 +49,7 @@ public static class SchemaMessages
             "maxItems" => CountText(error, "item", "items", minimum: false),
             "minProperties" => CountText(error, "property", "properties", minimum: true),
             "maxProperties" => CountText(error, "property", "properties", minimum: false),
-            "pattern" => PatternText(error),
+            "pattern" => PatternMessage(error),
             "format" => FormatText(error),
             "multipleOf" => MultipleOfText(error),
             "additionalItems" => AdditionalItemsText(error),
@@ -192,8 +192,8 @@ public static class SchemaMessages
             : has + ", more than the maximum " + limit;
     }
 
-    private static string? PatternText(SchemaError error) =>
-        error.Detail.Limit is { } pattern ? Value(error.Instance) + " does not match the pattern " + pattern : null;
+    private static string? PatternMessage(SchemaError error) =>
+        error.Detail.Limit is { } pattern ? Value(error.Instance) + " does not match the pattern " + PatternText.Readable(pattern) : null;
 
     private static string? FormatText(SchemaError error) =>
         error.Detail.Format is { } format ? Value(error.Instance) + " is not a valid " + FormatName(format) : null;

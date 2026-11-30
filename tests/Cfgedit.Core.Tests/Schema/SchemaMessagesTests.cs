@@ -94,6 +94,8 @@ public sealed class SchemaMessagesTests
 
         // pattern, format, multipleOf
         yield return [@"{""pattern"": ""^\\S+$""}", @"""a b""", @"""a b"" does not match the pattern ^\S+$"];
+        yield return [@"{""pattern"": ""^[\\u0041]+$""}", @"""b""", @"""b"" does not match the pattern ^[A]+$"];
+        yield return ["{\"pattern\": \"^[^\\\\u0000]+$\"}", "\"\"", "\"\" does not match the pattern ^[^\\0]+$"];
         yield return [@"{""format"": ""date""}", @"""2026-13-01""", @"""2026-13-01"" is not a valid date"];
         yield return [@"{""format"": ""email""}", @"""nope""", @"""nope"" is not a valid email address"];
         yield return [@"{""multipleOf"": 0.5}", "1.2", "1.2 is not a multiple of 0.5"];

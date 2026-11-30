@@ -21,7 +21,7 @@ internal static class HelpContent
         ArgumentNullException.ThrowIfNull(help);
         return help.Title is null && help.Description is null && !help.NotAllowed && help.Types.Count == 0
             && TypeNames(help.Kinds).Count >= JsonTypeNames && help.Allowed.Count == 0 && help.Default is null
-            && help.Examples.Count == 0 && help.Constraints.Count == 0 && !help.Required && help.Deprecated is null && !help.ReadOnly;
+            && help.Examples.Count == 0 && help.Constraints.Count == 0 && help.PatternEscapes.Count == 0 && !help.Required && help.Deprecated is null && !help.ReadOnly;
     }
 
     /// <summary>
@@ -86,6 +86,11 @@ internal static class HelpContent
         if (help.Constraints.Count > 0)
         {
             groups.Add(Wrapped("Constraints: " + string.Join(", ", help.Constraints), columns).ToList());
+        }
+
+        if (help.PatternEscapes.Count > 0)
+        {
+            groups.Add(PatternEscapeLines(help.PatternEscapes, columns));
         }
 
         var flags = new List<string>();
@@ -185,6 +190,19 @@ internal static class HelpContent
         {
             lines.Add(string.Empty);
             lines.AddRange(Wrapped(text, columns));
+        }
+
+        return lines;
+    }
+
+    // The group that names the escapes a pattern still shows: the heading, then one line per escape with the names in one column.
+    private static List<string> PatternEscapeLines(IReadOnlyList<(string Escape, string Name)> escapes, int columns)
+    {
+        int widest = escapes.Max(escape => escape.Escape.Length);
+        var lines = new List<string> { "In the pattern:" };
+        foreach ((string escape, string name) in escapes)
+        {
+            lines.AddRange(Wrapped("  " + escape.PadRight(widest) + "  " + name, columns));
         }
 
         return lines;

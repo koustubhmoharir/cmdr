@@ -214,6 +214,14 @@ scroll bar in the column the text leaves. The help of an allowed value with a de
 it, a blank line, then the description (`HelpContent.ValueLines`). Otherwise it is the place's help (see the table of
 keys). No filter line and no highlight. `?` opens the same dialog as F1 wherever F1 does, and is text in an open field.
 
+**Patterns (display only).** A `pattern` is shown with its visible characters written out (`A` as `A`, `.` as
+`\.`, a syntax character escaped), the tab, line feed, vertical tab, form feed and carriage return as their letter
+escapes, and NUL as `\0` unless a digit follows. The escapes of invisible characters stay as written, and the help lists
+each one under "In the pattern:" with its Unicode name (`PatternText`). A rewrite is used only when parsing it gives the
+same tree as the original (`\1` followed by `0` is not rewritten to `\10`), and an unparsable pattern is shown as
+written. Messages (`does not match the pattern`) use the same text. Validation, the saved file and the XSD help keep the
+schema's pattern text as it is. XSD regexes are a different dialect and are not rewritten.
+
 **Keys** (the exact keys are checked against the existing map and the hints line with the pty driver):
 
 | Key | Behaviour |
