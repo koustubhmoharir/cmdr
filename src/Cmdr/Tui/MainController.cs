@@ -27,32 +27,13 @@ namespace Cmdr.Tui;
 internal sealed class MainController : IDisposable, IListSearchHost
 {
     private static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(5);
-    // The hint bar shows the keys that act on the focused pane and row, for the session's mode (see HintLeftHint).
-    // "^Q Quit" stays visible at the right edge when the bar is narrow.
-    // While the search bar's find field has the focus, the search keys replace all parts (see SearchHint).
-    // Each label is a click target that performs its key (see KeyHints).
-    private static readonly Hint SaveHint = KeyHints.Bound(Key.S.WithCtrl, "^S Save");
-    private static readonly Hint MaxHint = KeyHints.Bound((Key)'+', "+ Max");
-    private static readonly Hint ToEditHint = KeyHints.Bound(Key.E.WithCtrl, "^E Edit");
-    private static readonly Hint ToRunHint = KeyHints.Bound(Key.E.WithCtrl, "^E Run");
-    private static readonly Hint EditFileHint = KeyHints.Bound(Key.F4, "F4 Edit config");
-    private static readonly Hint LogHint = KeyHints.Bound(Key.L.WithCtrl, "^L Log");
-    private static readonly Hint FoldHint = KeyHints.Bound(Key.Z, "z Fold");
+    // The hint bar's texts and the command palette's commands are built by PaletteCommands from one ActionState (see CurrentActionState).
     private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
     private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
     private const string PreparingReason = "environment scripts are running.";
     private const string PreparingRefusal = "Cannot switch to edit mode: " + PreparingReason;
     private const string StartCancelledMessage = "Start cancelled";
-    private static readonly Hint NewCommandHint = KeyHints.Bound(Key.N.WithCtrl, "^N Command");
-    private static readonly Hint NewGroupHint = KeyHints.Bound(Key.G.WithCtrl, "^G Group");
-    private static readonly Hint MoveHint = KeyHints.Concat(
-        KeyHints.Bound(Key.CursorUp.WithAlt, "Alt+↑"),
-        KeyHints.Bound(Key.CursorDown.WithAlt, "↓"),
-        KeyHints.Plain(" Move"));
-    private static readonly Hint HintsRight = KeyHints.Concat(
-        KeyHints.Plain(KeyHints.Separator),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
     private const int TopRowMinHeight = 5;
     private const int TopRowMaxPercent = 60;
 
@@ -279,6 +260,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         if (key == Key.Q.WithCtrl)
         {
             RequestQuit();
+            return true;
+        }
+
+        if (key == CommandPalette.OpenKey)
+        {
+            ShowPalette();
             return true;
         }
 
@@ -2663,7 +2650,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         _shownHints = left.Text;
-        _status.Show(left, HintsRight);
+        _status.Show(left, PaletteCommands.HintRight);
     }
 
     /// <summary>
@@ -2681,52 +2668,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>The text of <see cref="HintLeftHint"/>.</summary>
     private string HintLeft() => HintLeftHint().Text;
 
-    /// <summary>
-    /// The command keys that the focused pane acts on, in the order the bar shows them, or null when it acts on none of them.
-    /// The list on a command row acts on all six. The list on a group row acts on Ctrl+C, F5, Ctrl+A (on the whole group) and Del
-    /// (clears the output of the whole group), not Space or Ctrl+L, which only a command row takes. The list with no row, a file row, and no
-    /// pane focused, act on none. The info and output panes act on Ctrl+C, F5, Ctrl+L and Del for the shown command alone, when a command is
-    /// shown, and never Space or Ctrl+A. Ctrl+R (run the environment scripts again) is shown last, when the row or the shown command has
-    /// environment scripts (<paramref name="hasEnvScripts"/>).
-    /// </summary>
-    private static Hint? CommandKeysOf(CopyPane pane, ListRow? focused, bool hasEnvScripts)
-    {
-        var keys = new List<Hint>();
-        switch (pane)
-        {
-            case CopyPane.List when focused is CommandRow:
-                keys.Add(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"));
-                keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
-                keys.Add(KeyHints.Bound(Key.Space, "Space Mark"));
-                keys.Add(KeyHints.Bound(Key.A.WithCtrl, "^A All"));
-                keys.Add(LogHint);
-                keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
-                break;
-            case CopyPane.List when focused is GroupRow:
-                keys.Add(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"));
-                keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
-                keys.Add(KeyHints.Bound(Key.A.WithCtrl, "^A All"));
-                keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
-                keys.Add(FoldHint);
-                break;
-            case CopyPane.Details or CopyPane.Output when focused is CommandRow:
-                keys.Add(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"));
-                keys.Add(KeyHints.Bound(Key.F5, "F5 Restart"));
-                keys.Add(LogHint);
-                keys.Add(KeyHints.Bound(Key.Delete, "Del Clear"));
-                break;
-            default:
-                return null;
-        }
-
-        if (hasEnvScripts)
-        {
-            keys.Add(KeyHints.Bound(Key.R.WithCtrl, "^R Env"));
-        }
-
-        return KeyHints.Join([.. keys]);
-    }
-
     /// <summary>True when an environment script applies to the row: a group or a command row with one (see <see cref="Session.EnvScriptOwnersOf"/>).</summary>
     private bool EnvScriptsApplyTo(ListRow? row) => row switch
     {
@@ -2736,28 +2677,14 @@ internal sealed class MainController : IDisposable, IListSearchHost
     };
 
     /// <summary>
-    /// The hint left of "^Q Quit", with its click targets. While the find field has the focus, the search keys (see <see cref="SearchHint"/>).
-    /// Otherwise the parts that apply to the focused pane and row, joined by the separator, for the session's mode (see <see cref="RunHintLeft"/>
-    /// and <see cref="EditHintLeft"/>).
+    /// The state that the hint bar and the command palette are computed from, for the focused pane and row, in the session's mode. Computed
+    /// once per call, so the two always agree (see <see cref="PaletteCommands"/>). The target and the labels are those the keys act on:
+    /// the list's target (the marks, or the focused row) with the list focused, and the shown command with the info or output pane focused.
     /// </summary>
-    private Hint HintLeftHint()
+    private ActionState CurrentActionState()
     {
-        if (_searchBar.HasFieldFocus)
-        {
-            return SearchHint.Build(_searchBar.Query.Text.Length > 0);
-        }
-
         CopyPane pane = FocusedCopyPane();
-        string? copy = CopyHint.Describe(pane, hasSelection: SelectionToCopy(), hasCommand: ShownRow is not null, hasLine: _output.HasLines);
-        return IsEditMode ? EditHintLeft(pane, copy) : RunHintLeft(pane, copy);
-    }
-
-    /// <summary>
-    /// The run-mode hint: "Enter Start" / "Enter Kill" for the current targets, when Enter does something; the command keys of the focused
-    /// pane (see <see cref="CommandKeysOf"/>); the c hint; "^S Save" while there are unsaved changes; "+ Max"; "^E Edit"; and "F4 Edit config".
-    /// </summary>
-    private Hint RunHintLeft(CopyPane pane, string? copy)
-    {
+        ListRow? focused = FocusedRow;
         ActionTarget? target = HintTarget();
         IReadOnlyList<CommandEntry> targets = target is null ? Array.Empty<CommandEntry>() : CommandsOf(target);
         var enterTargets = targets
@@ -2771,90 +2698,49 @@ internal sealed class MainController : IDisposable, IListSearchHost
         };
         bool sequenceRunning = hintGroup is { Mode: GroupMode.Sequential, IsSequenceRunning: true };
 
-        string? enter = EnterHint.Describe(enterTargets, sequenceRunning);
-        bool envScripts = EnvScriptsApplyTo(pane == CopyPane.List ? FocusedRow : ShownRow);
-        Hint? commands = CommandKeysOf(pane, FocusedRow, envScripts);
-        var parts = new List<Hint>();
-        if (enter is not null)
-        {
-            parts.Add(KeyHints.Bound(Key.Enter, "Enter " + enter));
-        }
+        return new ActionState(
+            EditMode: IsEditMode,
+            Pane: pane,
+            Row: RowKindOf(focused),
+            EnterLabel: EnterHint.Describe(enterTargets, sequenceRunning),
+            EnvScripts: EnvScriptsApplyTo(pane == CopyPane.List ? focused : ShownRow),
+            CopyLabel: CopyHint.Describe(pane, hasSelection: SelectionToCopy(), hasCommand: ShownRow is not null, hasLine: _output.HasLines),
+            Dirty: _session.IsDirty,
+            EditsFile: focused is FileRow { Source.IsBase: false });
+    }
 
-        if (commands is not null)
-        {
-            parts.Add(commands);
-        }
+    private static RowKind RowKindOf(ListRow? row) => row switch
+    {
+        CommandRow => RowKind.Command,
+        GroupRow => RowKind.Group,
+        FileRow => RowKind.File,
+        _ => RowKind.None,
+    };
 
-        if (copy is not null)
-        {
-            parts.Add(KeyHints.Bound(Key.C, copy));
-        }
-
-        if (_session.IsDirty)
-        {
-            parts.Add(SaveHint);
-        }
-
-        parts.Add(MaxHint);
-        parts.Add(ToEditHint);
-        parts.Add(EditFileHint);
-        return KeyHints.Join([.. parts]);
+    /// <summary>
+    /// Ctrl+F1: the command palette, with the commands that the focus and the row allow (see <see cref="PaletteCommands"/>). While the
+    /// search field has the focus, only the mode-wide commands are listed: the pane keys would type into the field.
+    /// </summary>
+    private void ShowPalette()
+    {
+        IReadOnlyList<PaletteCommand> commands = _searchBar.HasFieldFocus
+            ? PaletteCommands.ForSearchField(IsEditMode, _session.IsDirty)
+            : PaletteCommands.Build(CurrentActionState());
+        CommandPalette.Show(_app, commands);
     }
 
     /// <summary>
-    /// The edit-mode hint: "Enter Edit" and "Del Delete" when the focused group or command row (the list) or the shown command (the info
-    /// pane) can be edited; in the list, "^N Command", "^G Group" and, with a group or command row focused, "Alt+↑↓ Move"; the c hint;
-    /// "^S Save"; and "^E Run". A file row has no row hints, except "Enter Edit" when it is the opened file's row (its settings), not a
-    /// base file's.
+    /// The hint left of "^Q Quit", with its click targets (see <see cref="PaletteCommands.HintLeft"/>). While the find field has the focus,
+    /// the search keys (see <see cref="SearchHint"/>).
     /// </summary>
-    private Hint EditHintLeft(CopyPane pane, string? copy)
+    private Hint HintLeftHint()
     {
-        bool onList = pane == CopyPane.List;
-        bool canEdit = pane switch
+        if (_searchBar.HasFieldFocus)
         {
-            CopyPane.List => FocusedRow is GroupRow or CommandRow,
-            CopyPane.Details or CopyPane.Output => ShownRow is not null,
-            _ => false,
-        };
-        bool editsFile = onList && FocusedRow is FileRow { Source.IsBase: false };
-
-        var parts = new List<Hint>();
-        if (canEdit || editsFile)
-        {
-            parts.Add(KeyHints.Bound(Key.Enter, "Enter Edit"));
+            return SearchHint.Build(_searchBar.Query.Text.Length > 0);
         }
 
-        if (onList)
-        {
-            parts.Add(NewCommandHint);
-            parts.Add(NewGroupHint);
-        }
-
-        if (canEdit)
-        {
-            parts.Add(KeyHints.Bound(Key.Delete, "Del Delete"));
-        }
-
-        if (onList && canEdit)
-        {
-            parts.Add(MoveHint);
-        }
-
-        // Only on a group row: a command row's hint is too long for the width of the bar, so z would not show there.
-        if (onList && FocusedRow is GroupRow)
-        {
-            parts.Add(FoldHint);
-        }
-
-        if (copy is not null)
-        {
-            parts.Add(KeyHints.Bound(Key.C, copy));
-        }
-
-        parts.Add(SaveHint);
-        parts.Add(ToRunHint);
-        parts.Add(EditFileHint);
-        return KeyHints.Join([.. parts]);
+        return PaletteCommands.HintLeft(CurrentActionState());
     }
 
     /// <summary>

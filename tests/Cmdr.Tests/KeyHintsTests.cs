@@ -61,7 +61,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Start  ^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  ^E Edit  F4 Edit config  ^Q Quit",
+            "Enter Start  ^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -90,7 +90,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  c Copy command  ^S Save  ^E Run  F4 Edit config  ^Q Quit",
+            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  c Copy command  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -99,7 +99,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold  ^S Save  ^E Run  F4 Edit config  ^Q Quit",
+            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -107,14 +107,14 @@ public sealed class KeyHintsTests
         Focus(controller, first);
         Field<DetailsView>(controller, "_details").SetFocus();
         Tick(controller);
-        Assert.Equal("Enter Edit  Del Delete  c Copy command  ^S Save  ^E Run  F4 Edit config  ^Q Quit", Bar(controller));
+        Assert.Equal("Enter Edit  Del Delete  c Copy command  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
         // The info pane on a group header: nothing to edit there.
         Focus(controller, temp.Session.Groups.First());
         Field<DetailsView>(controller, "_details").SetFocus();
         Tick(controller);
-        Assert.Equal("^S Save  ^E Run  F4 Edit config  ^Q Quit", Bar(controller));
+        Assert.Equal("^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
 
-        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config  ^Q Quit", Bar(controller));
+        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class KeyHintsTests
         Assert.True(bar.HasFieldFocus);
         Tick(controller);
         Assert.Equal(
-            "F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane  Esc Clear  ^Q Quit",
+            "F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane  Esc Clear  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
     }
@@ -198,6 +198,7 @@ public sealed class KeyHintsTests
             ("Del Delete", Key.Delete),
             ("Alt+↑", Key.CursorUp.WithAlt),
             ("↓", Key.CursorDown.WithAlt),
+            ("^F1 Commands", CommandPalette.OpenKey),
             ("^Q Quit", Key.Q.WithCtrl),
             ("F3 Next", Key.F3),
             ("⇧F3 Prev", Key.F3.WithShift),

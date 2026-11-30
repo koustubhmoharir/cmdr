@@ -161,11 +161,11 @@ public sealed class MainModeTests
 
         Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
         Tick(controller);
-        Assert.EndsWith("^S Save  + Max  ^E Edit  F4 Edit config  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("^S Save  + Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
 
         temp.Session.Save();
         Tick(controller);
-        Assert.EndsWith("+ Max  ^E Edit  F4 Edit config  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("+ Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
         Assert.DoesNotContain("^S Save", Bar(controller), StringComparison.Ordinal);
     }
 

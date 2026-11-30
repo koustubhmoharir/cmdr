@@ -196,7 +196,7 @@ public sealed class HintsLineClickTests
     {
         using TempSession temp = Session();
 
-        RunLaidOut(temp, (app, controller) =>
+        RunLaidOut(temp, 150, (app, controller) =>
         {
             FocusCommand(app, controller);
             Hint shown = Field<HintsLine>(controller, "_status").Shown;

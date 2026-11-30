@@ -24,7 +24,7 @@ and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files
 ── Output — following ────────────────────────────────────────────────────────
 > web@1.0.0 start
 Frontend server listening on :8090
-Enter Start  ^C Stop  F5 Restart  …  + Max  ^Q Quit
+Enter Start  ^C Stop  F5 Restart  …  ^F1 Commands  ^Q Quit
 ```
 
 - [Install](#install)
@@ -450,6 +450,7 @@ Both modes:
 | / or Ctrl+F | Search the focused pane (see below) |
 | F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
+| Ctrl+F1 | Open the command palette: the commands of the focused pane and row (as the bottom row shows them, and more), with their keys, under a filter field. Typing filters (every word typed must occur in a name or key), Enter or a double-click runs the selected command as its key would, Esc or Ctrl+F1 closes it. While the search field has the focus it lists the mode-wide commands only. The `^F1 Commands` button at the right of the bottom row opens it too |
 | Ctrl+Q | Quit |
 
 Run mode:

@@ -8,9 +8,9 @@ using Terminal.Gui.App;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// The F4 hint on the main window's bar, drawn on an 80-column screen in both modes. The bar is drawn as the terminal shows it: F4 comes
-/// right after the mode key, and ^Q Quit stays at the right edge. The states are the opened file's row, which leaves room for the whole
-/// bar at 80 columns; with a command focused the left part is cut at the right edge, as the bar always cuts it.
+/// The F4 hint on the main window's bar, drawn on an 80-column screen in both modes. The bar is drawn as the terminal shows it: the right part
+/// "^F1 Commands  ^Q Quit" stays at the right edge, 23 columns. The states are the opened file's row, which leaves room for the bar's left part
+/// up to F4 in run mode; in edit mode, and on a group row, the left part is cut at the right part's edge, as the bar always cuts it.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class EditFileHintTests
@@ -29,12 +29,12 @@ public sealed class EditFileHintTests
             string row = ScreenRow(app, Height - 1, Width);
 
             Assert.Equal("+ Max  ^E Edit  F4 Edit config", row.Substring(0, "+ Max  ^E Edit  F4 Edit config".Length));
-            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         });
     }
 
     [Fact]
-    public void Edit_mode_bar_at_80_columns_shows_F4_after_the_mode_key_and_Quit_at_the_right()
+    public void Edit_mode_bar_at_80_columns_shows_the_mode_key_and_the_palette_and_Quit_at_the_right()
     {
         using TempSession temp = TempSession.Open(SessionMode.Edit, Group());
 
@@ -42,13 +42,13 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config", row, StringComparison.Ordinal);
-            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run", row, StringComparison.Ordinal);
+            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         });
     }
 
     [Fact]
-    public void Run_mode_bar_on_a_group_row_at_80_columns_shows_z_Fold_after_Del_Clear()
+    public void Run_mode_bar_on_a_group_row_at_80_columns_is_cut_after_Del_Clear()
     {
         using TempSession temp = TempSession.Open(SessionMode.Run, Group());
 
@@ -56,13 +56,13 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold", row, StringComparison.Ordinal);
-            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+            Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear", row, StringComparison.Ordinal);
+            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         }, focus: temp.Session.Groups.First());
     }
 
     [Fact]
-    public void Edit_mode_bar_on_a_group_row_at_80_columns_shows_z_Fold_after_the_move_keys()
+    public void Edit_mode_bar_on_a_group_row_at_80_columns_is_cut_inside_the_move_label()
     {
         using TempSession temp = TempSession.Open(SessionMode.Edit, Group());
 
@@ -70,8 +70,8 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold", row, StringComparison.Ordinal);
-            Assert.Equal("^Q Quit", row.Substring(Width - "^Q Quit".Length));
+            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Mov", row, StringComparison.Ordinal);
+            Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         }, focus: temp.Session.Groups.First());
     }
 
