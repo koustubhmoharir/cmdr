@@ -2719,15 +2719,10 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// Ctrl+F1: the command palette, with the commands that the focus and the row allow (see <see cref="PaletteCommands"/>). While the
-    /// search field has the focus, only the mode-wide commands are listed: the pane keys would type into the field.
+    /// search field has the focus, the focus first moves to the pane the search acts on, so the commands are those of that pane and a
+    /// chosen key reaches it rather than typing into the field. Cancelling the palette gives the focus back to the field.
     /// </summary>
-    private void ShowPalette()
-    {
-        IReadOnlyList<PaletteCommand> commands = _searchBar.HasFieldFocus
-            ? PaletteCommands.ForSearchField(IsEditMode, _session.IsDirty)
-            : PaletteCommands.Build(CurrentActionState());
-        CommandPalette.Show(_app, commands);
-    }
+    private void ShowPalette() => CommandPalette.Show(_app, _searchBar, FocusSearchPane, () => PaletteCommands.Build(CurrentActionState()));
 
     /// <summary>
     /// The hint left of "^Q Quit", with its click targets (see <see cref="PaletteCommands.HintLeft"/>). While the find field has the focus,

@@ -246,22 +246,6 @@ public sealed class PaletteCommandsTests
         Assert.Contains("Run mode", Names(PaletteCommands.Build(new ActionState(true, CopyPane.None, RowKind.None, null, false, null, false, false))));
     }
 
-    [Fact]
-    public void The_search_field_palette_lists_only_the_mode_wide_commands()
-    {
-        IReadOnlyList<string> names = Names(PaletteCommands.ForSearchField(editMode: false, dirty: true));
-
-        Assert.Equal(new[] { "Save", "Edit mode", "Edit config", "Find next", "Find previous", "Quit" }, names);
-    }
-
-    [Fact]
-    public void The_search_field_palette_lists_Run_mode_in_edit_mode_and_no_Save_when_clean()
-    {
-        IReadOnlyList<string> names = Names(PaletteCommands.ForSearchField(editMode: true, dirty: false));
-
-        Assert.Equal(new[] { "Run mode", "Edit config", "Find next", "Find previous", "Quit" }, names);
-    }
-
     private static IEnumerable<Key> KeysOf(Hint hint) => hint.Targets.Select(target => target.Key);
 
     private static bool HasKey(IEnumerable<PaletteCommand> commands, Key key) => commands.Any(command => command.Key == key);

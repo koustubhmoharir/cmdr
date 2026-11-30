@@ -4773,8 +4773,12 @@ internal sealed class MainWindow : Window, ISearchHost
         return CfgeditHints.TreeCommands(_hostName, problems, help, table, xml: _controller.Document.Format is XmlFormat);
     }
 
-    /// <summary>Ctrl+F1: shows the command palette over the window, and runs the command chosen.</summary>
-    private void ShowPalette() => CommandPalette.Show(Ui, PaletteCommands());
+    /// <summary>
+    /// Ctrl+F1: shows the command palette over the window, and runs the command chosen. While the search field has the focus, the focus first
+    /// goes to the tree (the search runs only in the tree), so the commands are the tree's and the chosen key does not type into the field;
+    /// cancelling gives the focus back to the field.
+    /// </summary>
+    private void ShowPalette() => CommandPalette.Show(Ui, _search.Bar, ((ISearchHost)this).FocusTree, PaletteCommands);
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)
     {

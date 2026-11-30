@@ -14,6 +14,10 @@ internal sealed partial class MainWindow
         ? MdeditHints.EditCommands()
         : MdeditHints.ViewCommands(onLink: _view.CaretLink is not null, inTable: _view.TableCellAtCaret() is not null, canGoBack: _back.Peek() is not null);
 
-    /// <summary>Ctrl+F1: shows the palette over the window, and runs the command chosen.</summary>
-    private void ShowPalette() => CommandPalette.Show(Ui, PaletteCommands());
+    /// <summary>
+    /// Ctrl+F1: shows the palette over the window, and runs the command chosen. While the search field has the focus, the focus first goes
+    /// to the document, so the commands are the document's and the chosen key does not type into the field; cancelling gives the focus back
+    /// to the field (see <see cref="CommandPalette.Show(Terminal.Gui.App.IApplication, SearchBar, Action, Func{IReadOnlyList{PaletteCommand}})"/>).
+    /// </summary>
+    private void ShowPalette() => CommandPalette.Show(Ui, _search.Bar, ((ISearchHost)this).FocusDocument, PaletteCommands);
 }

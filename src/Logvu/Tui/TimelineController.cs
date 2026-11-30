@@ -499,7 +499,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     {
         if (key == CommandPalette.OpenKey)
         {
-            CommandPalette.Show(_app, PaletteCommands());
+            ShowPalette();
             return true;
         }
 
@@ -863,6 +863,13 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _statusLine.Show(_statusLeft, message: false);
         _hintsLine.Show(hints, LogvuHints.Right);
     }
+
+    /// <summary>
+    /// Ctrl+F1: shows the palette, and runs the command chosen. While the search field has the focus, the focus first goes to the content (the
+    /// open detail, or else the timeline), so the commands are the content's and the chosen key does not type into the field; cancelling gives
+    /// the focus back to the field.
+    /// </summary>
+    private void ShowPalette() => CommandPalette.Show(_app, _search.Bar, ((ISearchHost)this).FocusContent, PaletteCommands);
 
     /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands() => _detail is { } session

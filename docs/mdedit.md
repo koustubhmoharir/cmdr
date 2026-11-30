@@ -398,7 +398,7 @@ link on a link; in a table cell the cell and table commands, which take the plac
 | Esc, or Ctrl+F1 | Close the palette |
 
 Some terminals take Ctrl+F1 for themselves (macOS uses it for keyboard access unless that shortcut is turned off); the hint
-can always be clicked.
+can always be clicked. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 ## Outline
 

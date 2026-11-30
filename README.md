@@ -450,7 +450,7 @@ Both modes:
 | / or Ctrl+F | Search the focused pane (see below) |
 | F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
-| Ctrl+F1 | Open the command palette: the commands of the focused pane and row (as the bottom row shows them, and more), with their keys, under a filter field. Typing filters (every word typed must occur in a name or key), Enter or a double-click runs the selected command as its key would, Esc or Ctrl+F1 closes it. While the search field has the focus it lists the mode-wide commands only. The `^F1 Commands` button at the right of the bottom row opens it too |
+| Ctrl+F1 | Open the command palette: the commands of the focused pane and row (as the bottom row shows them, and more), with their keys, under a filter field. Typing filters (every word typed must occur in a name or key), Enter or a double-click runs the selected command as its key would, Esc or Ctrl+F1 closes it. Opened from the search field, it lists the commands of the pane the search acts on and runs the chosen one there; Esc gives the focus back to the field. The `^F1 Commands` button at the right of the bottom row opens it too |
 | Ctrl+Q | Quit |
 
 Run mode:

@@ -114,7 +114,7 @@ The status bar on the first row shows Follow or Paused, the number of new events
 read problems and notices such as a copy. The last row lists the keys that work where the cursor is, with the keys of an active
 search first; each key's label is drawn as a button, and a click on it performs the key (a click elsewhere on that row does nothing). `^F1 Commands` and `^Q Quit` stay at its right edge. While the search bar is open it sits on the row above those keys.
 
-Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc or Ctrl+F1 closes it.
+Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc or Ctrl+F1 closes it. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 | Timeline | |
 |---|---|

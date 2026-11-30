@@ -69,7 +69,92 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(MdeditHints.EditCommands().Count, labels.Count);
         Assert.Contains(labels, label => label.StartsWith("Word wrap", StringComparison.Ordinal) && label.EndsWith("Alt+W", StringComparison.Ordinal));
-        Assert.DoesNotContain(labels, label => label.StartsWith("Next link", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_view_and_lists_its_commands()
+    {
+        OpenedFile file = Opened("notes.md", PaletteNotes);
+        bool viewFocusWhileOpen = false;
+        List<string> labels = [];
+
+        Run(
+            file,
+            80,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "abc"),
+            (app, window) =>
+            {
+                using var palette = WatchPalette(app, dialog =>
+                {
+                    viewFocusWhileOpen = window.View.HasFocus;
+                    labels.AddRange(dialog.Rows.Select(row => row.Label));
+                });
+                app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                palette.Finish();
+            });
+
+        Assert.True(viewFocusWhileOpen);
+        Assert.Contains(labels, label => label.StartsWith("Line numbers", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Choosing_Line_numbers_from_the_palette_opened_in_the_search_field_types_nothing_into_the_field()
+    {
+        OpenedFile file = Opened("notes.md", PaletteNotes);
+        Session session = Run(
+            file,
+            80,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "abc"),
+            (app, window) =>
+            {
+                using var palette = WatchPalette(app, dialog =>
+                {
+                    dialog.Filter.Text = "line numbers";
+                    app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                });
+                app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                palette.Finish();
+            });
+
+        Assert.StartsWith("1 ▾ Notes", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.Equal("abc", session.Window.Search.Bar.Query.Text);
+        Assert.True(session.Window.Search.IsOpen);
+    }
+
+    [Fact]
+    public void Esc_in_the_palette_opened_from_the_search_field_gives_the_focus_back_to_the_field()
+    {
+        OpenedFile file = Opened("notes.md", PaletteNotes);
+
+        // The focus is read in the step after the palette's, so that it is the state of the window's loop and not of its teardown.
+        bool fieldFocus = false;
+        string? text = null;
+
+        Session session = Run(
+            file,
+            80,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => Type(window, "abc"),
+            (app, window) =>
+            {
+                using var palette = WatchPalette(app, _ => { });
+                app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                palette.Finish();
+            },
+            (_, window) =>
+            {
+                fieldFocus = window.Search.Bar.HasFieldFocus;
+                text = window.Search.Bar.Query.Text;
+            });
+
+        Assert.True(fieldFocus);
+        Assert.Equal("abc", text);
+        Assert.True(session.Window.Search.IsOpen);
     }
 
     [Fact]

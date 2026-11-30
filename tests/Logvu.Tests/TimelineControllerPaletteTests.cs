@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using Logvu.Core.Store;
 using Logvu.Tui;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -101,6 +102,62 @@ public sealed class TimelineControllerPaletteTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_timeline_and_lists_its_commands()
+    {
+        string drawn = string.Empty;
+        bool timelineFocusWhileOpen = false;
+
+        Run(
+            () => OpenSearchWithText("abc"),
+            () =>
+            {
+                using var watch = new PaletteWatch(_app, (_, text) =>
+                {
+                    timelineFocusWhileOpen = _controller.Timeline.HasFocus;
+                    drawn = text();
+                });
+                _app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                watch.Finish();
+            });
+
+        Assert.True(timelineFocusWhileOpen);
+        Assert.Contains("Raise minimum level", drawn, StringComparison.Ordinal);
+        Assert.Contains("Clear filter", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Choosing_Raise_minimum_level_from_the_palette_opened_in_the_search_field_types_nothing_into_the_field()
+    {
+        Assert.Null(_controller.Filter);
+
+        Run(
+            () => OpenSearchWithText("abc"),
+            () => ChooseInPalette("raise minimum"));
+
+        Assert.NotNull(_controller.Filter);
+        Assert.Equal(FilterForm.StepMinLevel(null, 1), _controller.Filter.MinLevel);
+        Assert.Equal("abc", _controller.Search.Bar.Query.Text);
+        Assert.True(_controller.Search.Bar.Visible);
+    }
+
+    [Fact]
+    public void Esc_in_the_palette_opened_from_the_search_field_gives_the_focus_back_to_the_field()
+    {
+        Run(
+            () => OpenSearchWithText("abc"),
+            () =>
+            {
+                using var watch = new PaletteWatch(_app, (_, _) => _app.Keyboard.RaiseKeyDownEvent(Key.Esc));
+                _app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                watch.Finish();
+            });
+
+        Assert.True(_controller.Search.Bar.HasFieldFocus);
+        Assert.Equal("abc", _controller.Search.Bar.Query.Text);
+        Assert.True(_controller.Search.Bar.Visible);
+    }
+
+    [Fact]
     public void Choosing_Back_in_the_detail_closes_the_detail()
     {
         Run(
@@ -169,6 +226,14 @@ public sealed class TimelineControllerPaletteTests : IDisposable
 
     /// <summary>Runs the window in the application's loop, with the steps run in order on the application's thread, and returns the screens.</summary>
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _controller.Window, Width, Height, steps);
+
+    /// <summary>Opens the search bar with Ctrl+F, and puts <paramref name="text"/> in its field, which keeps the focus.</summary>
+    private void OpenSearchWithText(string text)
+    {
+        Assert.True(_controller.Window.NewKeyDownEvent(Key.F.WithCtrl));
+        _controller.Search.Bar.SetQuery(new SearchQuery(text, CaseSensitive: false, WholeWord: false, Regex: false));
+        Assert.True(_controller.Search.Bar.HasFieldFocus);
+    }
 
     /// <summary>
     /// Opens the palette, types <paramref name="filter"/> into it and chooses the first command, as the user does. The palette is closed when

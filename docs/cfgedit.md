@@ -208,7 +208,7 @@ Ctrl+F1 opens the command palette over the tree, the table editor or the text: t
 key at the right, under a filter field. A click on `^F1 Commands` at the right of the hints row opens it too. The tree's
 list follows the place and the document: Show as table where `T` applies, the problem commands while there are
 problems, Help where F1 has something to say, and the attribute commands in XML. A hosted editor lists no Schema or Open
-file, and its last command goes back to the host. The palette is not offered while a field is open.
+file, and its last command goes back to the host. The palette is not offered while a field is open. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 | Key | |
 |---|---|

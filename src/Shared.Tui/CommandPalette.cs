@@ -55,6 +55,39 @@ public static class CommandPalette
         return true;
     }
 
+    /// <summary>
+    /// Shows the palette from a window with a search bar. While the bar's field has the focus, the focus first goes to the content the search
+    /// acts on, so the commands are the content's and the chosen key reaches it instead of typing into the field; when the palette is
+    /// cancelled the focus goes back to the field, with its caret where it was. The commands are made after that focus change.
+    /// </summary>
+    /// <param name="app">The application.</param>
+    /// <param name="searchBar">The window's search bar.</param>
+    /// <param name="focusContent">Gives the focus to the content the search acts on.</param>
+    /// <param name="commands">Makes the commands of the focused content, in the order they are shown.</param>
+    /// <returns>True when a command was chosen and its key raised.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    public static bool Show(IApplication app, SearchBar searchBar, Action focusContent, Func<IReadOnlyList<PaletteCommand>> commands)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(searchBar);
+        ArgumentNullException.ThrowIfNull(focusContent);
+        ArgumentNullException.ThrowIfNull(commands);
+
+        bool fromField = searchBar.HasFieldFocus;
+        if (fromField)
+        {
+            focusContent();
+        }
+
+        bool chosen = Show(app, commands());
+        if (!chosen && fromField)
+        {
+            searchBar.FocusField(selectAll: false);
+        }
+
+        return chosen;
+    }
+
     // Runs the palette and returns the index of the command chosen, or null when it was cancelled. The dialog is disposed before this returns.
     private static int? Choose(IApplication app, IReadOnlyList<PaletteCommand> commands)
     {

@@ -124,14 +124,22 @@ public sealed class SearchBar : View
     /// </summary>
     public void RememberQuery() => _history.Add(_field.Text ?? string.Empty);
 
-    /// <summary>Focuses the field, and selects all its text when <paramref name="selectAll"/> is true.</summary>
+    /// <summary>
+    /// Focuses the field, and selects all its text when <paramref name="selectAll"/> is true. Otherwise the field keeps its caret and has no
+    /// selection (a text field selects all its text when it gains the focus from the keyboard, so that selection is cleared).
+    /// </summary>
     public void FocusField(bool selectAll)
     {
+        int caret = _field.InsertionPoint;
         _field.SetFocus();
         if (selectAll)
         {
             _field.SelectAll();
+            return;
         }
+
+        _field.ClearAllSelection();
+        _field.InsertionPoint = caret;
     }
 
     /// <summary>Shows the status text. The bar redraws only when the text changes.</summary>
@@ -266,10 +274,11 @@ public sealed class SearchBar : View
     }
 
     /// <remarks>
-    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S and Ctrl+E (the
-    /// mode switch) are the only keys that pass on to the main window.
+    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S, Ctrl+E (the
+    /// mode switch) and Ctrl+F1 (the command palette, see <see cref="CommandPalette"/>) are the only keys that pass on to the main window.
     /// </remarks>
-    protected override bool OnKeyDown(Key key) => !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl);
+    protected override bool OnKeyDown(Key key) =>
+        !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl || key == CommandPalette.OpenKey);
 
     /// <summary>
     /// Shows a remembered term in the field, with the cursor at its end. A null text (no term that way) leaves the field as it is.

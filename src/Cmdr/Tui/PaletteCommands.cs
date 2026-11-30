@@ -129,28 +129,6 @@ internal static class PaletteCommands
         return commands;
     }
 
-    /// <summary>
-    /// The palette while the search field has the focus: only the mode-wide commands. The keys of the panes would type into the field, so
-    /// they are not listed.
-    /// </summary>
-    /// <param name="editMode">The session is in edit mode.</param>
-    /// <param name="dirty">The session has unsaved changes.</param>
-    public static IReadOnlyList<PaletteCommand> ForSearchField(bool editMode, bool dirty)
-    {
-        var commands = new List<PaletteCommand>();
-        if (dirty)
-        {
-            commands.Add(SavePart.Commands[0]);
-        }
-
-        commands.Add((editMode ? ToRunPart : ToEditPart).Commands[0]);
-        commands.Add(EditFilePart.Commands[0]);
-        commands.Add(FindNextCommand);
-        commands.Add(FindPreviousCommand);
-        commands.Add(QuitCommand);
-        return commands;
-    }
-
     private static IReadOnlyList<Part> Parts(ActionState state) => state.EditMode ? EditParts(state) : RunParts(state);
 
     private static List<Part> RunParts(ActionState state)

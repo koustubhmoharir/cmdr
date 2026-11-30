@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using Cmdr.Core.Session;
 using Cmdr.Tui;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -97,7 +98,7 @@ public sealed class MainPaletteTests
     }
 
     [Fact]
-    public void Ctrl_F1_with_the_search_field_focused_is_taken_by_the_field_and_opens_no_palette()
+    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_pane_and_lists_its_commands()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -105,22 +106,64 @@ public sealed class MainPaletteTests
         using var controller = Build(app, temp);
         Focus(controller, temp.Session.AllEntries.First());
         Field<CommandListView>(controller, "_list").SetFocus();
-        Assert.True(controller.OnListKey((Key)'/'));
-        SearchBar bar = Field<SearchBar>(controller, "_searchBar");
-        Assert.True(bar.HasFieldFocus);
-        bool opened = false;
+        SearchBar bar = OpenSearchWithText(controller, "abc");
+        string drawn = string.Empty;
+        bool listHadFocus = false;
 
-        // The search bar takes every key its field declines (see SearchBar.OnKeyDown), so Ctrl+F1 never reaches the window.
+        Run(app, controller, () =>
+        {
+            using var watch = new PaletteWatch(app, (_, text) =>
+            {
+                listHadFocus = !bar.HasFieldFocus;
+                drawn = text();
+            });
+            app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+            watch.Finish();
+        });
+
+        Assert.True(listHadFocus);
+        Assert.Contains("Stop", drawn, StringComparison.Ordinal);
+        Assert.Contains("Restart", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Choosing_a_plain_key_command_from_the_palette_opened_in_the_search_field_types_nothing_into_the_field()
+    {
+        using TempSession temp = TempSession.Sample();
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var controller = Build(app, temp);
+        Focus(controller, temp.Session.AllEntries.First());
+        Field<CommandListView>(controller, "_list").SetFocus();
+        SearchBar bar = OpenSearchWithText(controller, "abc");
+
+        Run(app, controller, () => ChooseInPalette(app, "Maximize output"));
+
+        Assert.Equal("abc", bar.Query.Text);
+        Assert.True(bar.Visible);
+    }
+
+    [Fact]
+    public void Esc_in_the_palette_opened_from_the_search_field_gives_the_focus_back_to_the_field()
+    {
+        using TempSession temp = TempSession.Sample();
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var controller = Build(app, temp);
+        Focus(controller, temp.Session.AllEntries.First());
+        Field<CommandListView>(controller, "_list").SetFocus();
+        SearchBar bar = OpenSearchWithText(controller, "abc");
+
         Run(app, controller, () =>
         {
             using var watch = new PaletteWatch(app, (_, _) => { });
             app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
-            watch.Dispose();
-            opened = watch.Opened;
+            watch.Finish();
         });
 
-        Assert.False(opened);
         Assert.True(bar.HasFieldFocus);
+        Assert.Equal("abc", bar.Query.Text);
+        Assert.True(bar.Visible);
     }
 
     [Fact]
@@ -279,6 +322,16 @@ public sealed class MainPaletteTests
         });
         app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
         watch.Finish();
+    }
+
+    /// <summary>Opens the search bar from the list as '/' does, puts <paramref name="text"/> in its field, and returns the bar with the field focused.</summary>
+    private static SearchBar OpenSearchWithText(MainController controller, string text)
+    {
+        Assert.True(controller.OnListKey((Key)'/'));
+        SearchBar bar = Field<SearchBar>(controller, "_searchBar");
+        bar.SetQuery(new SearchQuery(text, CaseSensitive: false, WholeWord: false, Regex: false));
+        Assert.True(bar.HasFieldFocus);
+        return bar;
     }
 
     private static MainController Build(IApplication app, TempSession temp)

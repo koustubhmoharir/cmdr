@@ -179,6 +179,78 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
+    public void Ctrl_F1_with_the_search_field_focused_moves_the_focus_to_the_tree_and_lists_the_tree_commands()
+    {
+        OpenedFile file = Open("app.json", PathDocument);
+        string? addRow = null;
+        bool treeFocusWhileOpen = false;
+
+        Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
+        {
+            using var palette = WatchPalette(app, top =>
+            {
+                treeFocusWhileOpen = w.Tree.HasFocus;
+                addRow = PaletteRow(TerminalHarness.Snapshot(app, top, 100, 24), "Add after");
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            });
+            app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+            palette.Finish();
+        });
+
+        Assert.True(treeFocusWhileOpen);
+        Assert.NotNull(addRow);
+    }
+
+    [Fact]
+    public void Choosing_Duplicate_from_the_palette_opened_in_the_search_field_duplicates_the_node_and_types_nothing_into_the_field()
+    {
+        OpenedFile file = Open("app.json", PathDocument);
+
+        Session viaKey = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
+        Session viaPalette = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
+        {
+            using var palette = WatchPalette(app, _ =>
+            {
+                TypeFilter(app, "duplicate");
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            });
+            app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+            palette.Finish();
+        });
+
+        Assert.NotEqual(Text(viaKey), PathDocument);
+        Assert.Equal(Text(viaKey), Text(viaPalette));
+        Assert.StartsWith("Find: abc", viaPalette.Screens[^1].Text(BarRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Esc_in_the_palette_opened_from_the_search_field_gives_the_focus_back_to_the_field()
+    {
+        OpenedFile file = Open("app.json", PathDocument);
+
+        // The field takes the focus with its text selected, so End first leaves the caret at the end; then a typed character is the field's.
+        Session session = Run(
+            file,
+            100,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.CursorDown, new Key('/')),
+            (_, w) => Type(w, "abc"),
+            (app, w) =>
+            {
+                using var palette = WatchPalette(app, _ => app.Keyboard.RaiseKeyDownEvent(Key.Esc));
+                app.Keyboard.RaiseKeyDownEvent(CommandPalette.OpenKey);
+                palette.Finish();
+            },
+            (_, w) => Keys(w, Key.End),
+            (_, w) => Type(w, "z"));
+
+        Assert.Equal(PathDocument, Text(session));
+        Assert.StartsWith("Find: abcz", session.Screens[^1].Text(BarRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Ctrl_F1_with_an_inline_field_open_opens_no_palette_and_the_field_keeps_its_text()
     {
         OpenedFile file = Open("app.json", PathDocument);
