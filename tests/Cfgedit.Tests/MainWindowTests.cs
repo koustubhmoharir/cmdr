@@ -33,7 +33,7 @@ public sealed class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 80, 24).Screens[0];
 
-        Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal("\x256D", screen.Cells[0][0].Grapheme);
         Assert.Equal("\x2570", screen.Cells[21][0].Grapheme);
         Assert.StartsWith("\x2502\x25BE $ {…} (2)", screen.Text(1), StringComparison.Ordinal);
@@ -49,7 +49,7 @@ public sealed class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal("$  object", screen.Text(10));
         Assert.Equal(HintsAt40, screen.Text(11));
     }
@@ -89,7 +89,7 @@ public sealed class MainWindowTests : IDisposable
         // End goes to the empty element's summary, the last part; Left goes back to the last attribute value.
         Assert.Equal("/configuration/appSettings/add[2]  element", screens[4].Text(22));
         Assert.Equal("/configuration/appSettings/add[2]/@value  attribute", screens[5].Text(22));
-        Assert.Contains("app.config [xml]", screens[5].Text(0), StringComparison.Ordinal);
+        Assert.Contains("app.config ▾ [xml]", screens[5].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

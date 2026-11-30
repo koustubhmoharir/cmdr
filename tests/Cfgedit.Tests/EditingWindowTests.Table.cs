@@ -47,7 +47,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal("#  name  port  tags", Inside(screen, 1));
         Assert.Equal("0  web   8080  \x00B7", Inside(screen, 2));
         Assert.Equal("1  db    5432  x", Inside(screen, 3));
-        Assert.Contains("list.json [jsonc] [table $]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("list.json ▾ [jsonc] [table $]", screen.Text(0), StringComparison.Ordinal);
         Assert.False(session.Window.Tree.Visible);
         Assert.True(session.Window.Grid.Visible);
         Assert.Equal("$[0].name  string  web", screen.Text(MessageRow));

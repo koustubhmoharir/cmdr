@@ -37,7 +37,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(ChangedJson, Text(session));
-        Assert.Contains("settings.json [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         // Quiet: the detail line shows the focused key, as it did before the reload.
         Assert.Equal("$.name  key", session.Screens[^1].Text(22));
     }
@@ -72,7 +72,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal(ReloadedMessage, session.Screens[2].Text(22));
         Assert.Equal(ChangedJson, reloaded);
         Assert.Equal(EditedJson, Text(session));
-        Assert.Contains("settings.json* [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -265,7 +265,7 @@ public sealed partial class EditingWindowTests
         Assert.Contains("settings.json was deleted or moved on disk.", question, StringComparison.Ordinal);
         Assert.DoesNotContain("discards", question, StringComparison.Ordinal);
         Assert.Equal("The file was deleted on disk", session.Screens[1].Text(22));
-        Assert.Contains("settings.json* [jsonc]", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[1].Text(0), StringComparison.Ordinal);
         Assert.Equal("Saved", session.Screens[^1].Text(22));
         Assert.Equal(JsonText, File.ReadAllText(file.Path));
     }

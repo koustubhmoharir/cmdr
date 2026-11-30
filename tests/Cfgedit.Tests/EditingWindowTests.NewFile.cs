@@ -146,8 +146,8 @@ public sealed partial class EditingWindowTests
         Session session = RunWith(file, 80, 24, null, (_, w) => Keys(w, Key.S.WithCtrl));
 
         // The title carries the star until the first save, and the file is written with the exact bytes of the initial text.
-        Assert.Contains("new.json* [json]", session.Screens[0].Text(0), StringComparison.Ordinal);
-        Assert.Contains("new.json [json]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("new.json* ▾ [json]", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("new.json ▾ [json]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.Equal(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes("{}" + Environment.NewLine), File.ReadAllBytes(path));
         Assert.Equal("Saved", session.Screens[^1].Text(22));
     }

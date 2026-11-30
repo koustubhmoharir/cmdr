@@ -69,7 +69,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(FetchQuestion, question);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.Equal(RemoteHostDecision.Allow, CfgeditSettings.Load(env.SettingsPath).RemoteHosts[RemoteHost]);
 
         // The "not in the cache" message from before the fetch is gone once the schema is in.
@@ -106,7 +106,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Contains(FetchingTitle, session.Screens[1].Text(0), StringComparison.Ordinal);
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { RemoteSchemaUri, portUri }, handler.Requests);
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Contains("port: 1", Drawn(session.Screens[^1]), StringComparison.Ordinal);
-        Assert.Contains("config.json* [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json* ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
         Assert.NotNull(env.Cache.TryRead(new Uri(RemoteSchemaUri)));
@@ -415,7 +415,7 @@ public sealed partial class EditingWindowTests
 
         Assert.False(session.Screens.Any(screen => Drawn(screen).Contains("HTTP 404", StringComparison.Ordinal)), "The failure for the old document was shown.");
         Assert.Equal(new[] { RemoteSchemaUri, RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json* [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json* ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
@@ -474,10 +474,10 @@ public sealed partial class EditingWindowTests
             });
 
         // The stale entry was served first (its schema had no maximum, so no mark), then the changed body reloaded it with the maximum.
-        Assert.Contains("config.json [jsonc] schema: app", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("✗", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.False(env.Cache.TryRead(new Uri(RemoteSchemaUri))!.IsStale);
     }
 
@@ -509,7 +509,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal("\"v1\"", conditional);
         Assert.False(env.Cache.TryRead(new Uri(RemoteSchemaUri))!.IsStale);
-        Assert.Contains("config.json [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 

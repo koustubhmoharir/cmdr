@@ -49,7 +49,11 @@ internal static class CfgeditHints
     // Ctrl+K opens the schema picker. It is the last hint of every tree variant, so it is the first one cut on a narrow row.
     private static Hint Schema { get; } = KeyHints.Bound(Key.K.WithCtrl, "^K Schema");
 
-    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K last. A hosted editor has no picker, so no Ctrl+K.
+    // Shift+F1 shows the file's path (the File path dialog). It is the rarest key of the row, so it is declared with the schema hint and is the last
+    // hint of every tree variant: a narrow row cuts it first, before Ctrl+K and the problem and help hints.
+    private static Hint FilePath { get; } = KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path");
+
+    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K, then Shift+F1 last. A hosted editor has no picker, so no Ctrl+K.
     private static Hint TreeWith(bool hosted, bool problems, bool help, bool table)
     {
         var hints = new List<Hint> { TreeCoreFor(hosted, table) };
@@ -68,6 +72,7 @@ internal static class CfgeditHints
             hints.Add(Schema);
         }
 
+        hints.Add(FilePath);
         return KeyHints.Join([.. hints]);
     }
 

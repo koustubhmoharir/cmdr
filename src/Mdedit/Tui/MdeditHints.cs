@@ -25,11 +25,12 @@ internal static class MdeditHints
         KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
         KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
         KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
-        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"));
+        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
+        KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
 
     /// <summary>
     /// The key hints of edit mode: the view, the save, the find, the word wrap, the fold, the outline, go to line and the line numbers, then the
-    /// quit key at the right.
+    /// file path (the rarest, so it is cut first), then the quit key at the right.
     /// </summary>
     public static Hint Edit { get; } = KeyHints.Join(
         KeyHints.Bound(MainWindow.ModeKey, "^E View"),
@@ -39,7 +40,8 @@ internal static class MdeditHints
         KeyHints.Bound(SourceEditor.FoldKey, "Alt+Z Fold"),
         KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
         KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
-        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"));
+        KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
+        KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
 
     /// <summary>The quit key, shown at the right edge of the viewer's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");

@@ -21,7 +21,7 @@ public sealed partial class MainWindowTests
 
         Assert.True(session.Window.InEditMode);
         Assert.Equal(string.Empty, session.Window.Editor.Buffer.Text);
-        Assert.Contains("new.md * [edit]", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("new.md * ▾ [edit]", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.False(File.Exists(path));
     }
 
@@ -47,7 +47,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(Bytes(expected), File.ReadAllBytes(path));
         Assert.Equal(1, firstSaves);
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("new.md [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("new.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed partial class MainWindowTests
         Assert.False(File.Exists(path));
         Assert.Empty(RecentFiles.Load(store).Files);
         Assert.Contains("does not exist", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("new.md * [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("new.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

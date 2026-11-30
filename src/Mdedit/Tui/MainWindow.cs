@@ -73,6 +73,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
+    /// <summary>Shift+F1, in both modes: shows the File path dialog for the file (see <see cref="ShowFilePath"/>).</summary>
+    internal static readonly Key FilePathKey = Key.F1.WithShift;
+
+    /// <summary>The message of a path copied from the File path dialog: <c>Copied</c> and the path.</summary>
+    /// <param name="text">The path that was copied.</param>
+    internal static string CopiedFile(string text) => $"Copied {text}";
+
     /// <summary>The size, in bytes on disk, above which a file opens in edit mode, and a view render asks first.</summary>
     internal const long LargeFileBytes = 2 * 1024 * 1024;
 
@@ -225,6 +232,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
         _content.Add(_gutter, _view, _editor);
         _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        _titleBar.FileNameClicked += (_, _) => ShowFilePath();
 
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
@@ -339,7 +347,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>
     /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+E switches the mode, in
     /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>), and
-    /// Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). In edit mode Esc closes an open search or else
+    /// Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>), and Shift+F1 shows the file's path (see <see cref="ShowFilePath"/>).
+    /// In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
     /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply.
@@ -356,6 +365,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (_cellField is not null)
         {
             // The inline field has the keys that it does not take (see HandleTableKey): none of the window's other keys run under it.
+            return true;
+        }
+
+        if (key == FilePathKey)
+        {
+            // Shift+F1 in both modes. The editor does not bind it, so it reaches here in edit mode too.
+            ShowFilePath();
             return true;
         }
 
@@ -696,8 +712,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
         UpdateTitle();
     }
 
-    /// <summary>The title bar's title: the file name, <c> *</c> when the text differs from the file, and <c> [edit]</c> in edit mode.</summary>
-    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + (_editing ? " [edit]" : string.Empty));
+    /// <summary>
+    /// The title bar's title: the file name, <c> *</c> when the text differs from the file, and the down-arrow glyph <c> ▾</c> that marks the name
+    /// as clickable (the clickable part, see <see cref="TitleBar.SetTitle"/>), then <c> [edit]</c> in edit mode.
+    /// </summary>
+    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : string.Empty);
 
     /// <summary>The key hints of the current mode, with Quit at the right.</summary>
     private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Quit);
@@ -806,6 +825,30 @@ internal sealed partial class MainWindow : Window, ISearchHost
         WriteRaw(Osc52.Build(text));
         WriteApplicationClipboard(text);
         ShowMessage(markdown ? CopiedMarkdown : CopiedText, error: false);
+    }
+
+    /// <summary>
+    /// Shift+F1 and a click on the clickable part of the title (the name, its mark and the glyph): the File path dialog for the file. The row the user chooses is written to the clipboard (OSC 52, and the
+    /// application clipboard as <see cref="CopyView"/> does) and the message says what was copied. Escape copies nothing. A path over
+    /// <see cref="Osc52.MaxBytes"/> is not copied.
+    /// </summary>
+    internal void ShowFilePath()
+    {
+        string? text = FilePathDialog.Ask(Ui, FilePaths.Describe(_opened.Path, Environment.CurrentDirectory, RepoRoot.HasGitEntry));
+        if (text is null)
+        {
+            return;
+        }
+
+        if (!Osc52.Fits(text))
+        {
+            ShowMessage(TooLargeToCopy, error: true);
+            return;
+        }
+
+        WriteRaw(Osc52.Build(text));
+        WriteApplicationClipboard(text);
+        ShowMessage(CopiedFile(text), error: false);
     }
 
     /// <summary>

@@ -234,7 +234,7 @@ public sealed partial class EditingWindowTests : IDisposable
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(JsonText, Text(session));
         Assert.Equal("    name: web", Inside(screen, 2));
-        Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         AssertHints(screen, TreeHints);
     }
 
@@ -878,7 +878,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("Saved", screen.Text(22));
-        Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal(JsonText, File.ReadAllText(file.Path));
     }
 
@@ -899,7 +899,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("Saved", screen.Text(22));
-        Assert.Contains("settings.json [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal("{\n  \"name\": \"gw\",\n  \"port\": 8080\n}", File.ReadAllText(file.Path));
         Assert.Equal(screen.Normal.Foreground, screen.At("Saved").Foreground);
     }
@@ -921,9 +921,9 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Z.WithCtrl),
             (_, w) => Keys(w, Key.S.WithCtrl));
 
-        Assert.Contains("settings.json* [jsonc]", session.Screens[3].Text(0), StringComparison.Ordinal);
-        Assert.Contains("settings.json [jsonc]", session.Screens[4].Text(0), StringComparison.Ordinal);
-        Assert.Contains("settings.json [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[3].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", session.Screens[4].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -996,7 +996,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.Equal("{\"changed\": true}", Text(session));
         Assert.Equal("{\"changed\": true}", File.ReadAllText(file.Path));
         Assert.Equal("Reloaded", session.Screens[^1].Text(22));
-        Assert.Contains("settings.json [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1024,7 +1024,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         Assert.Equal("{\"changed\": true}", File.ReadAllText(file.Path));
         Assert.Contains("\"gw\"", Text(session), StringComparison.Ordinal);
-        Assert.Contains("settings.json* [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1049,7 +1049,7 @@ public sealed partial class EditingWindowTests : IDisposable
             });
 
         Assert.Equal("{\"changed\": true}", File.ReadAllText(file.Path));
-        Assert.Contains("settings.json* [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

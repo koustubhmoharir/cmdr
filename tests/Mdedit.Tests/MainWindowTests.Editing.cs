@@ -41,7 +41,7 @@ public sealed partial class MainWindowTests
 
         Assert.True(session.Window.InEditMode);
         Assert.Equal(Index(text, "word"), caret);
-        Assert.Contains("notes.md [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -210,7 +210,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
-        Assert.Contains("notes.md * [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md * ▾ [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
         Assert.Contains("notes.md *", session.Screens[3].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("[edit]", session.Screens[3].Text(0), StringComparison.Ordinal);
         Assert.Contains("notes.md", session.Screens[^1].Text(0), StringComparison.Ordinal);
@@ -302,7 +302,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Heading, session.Window.Editor.Buffer.Text);
-        Assert.Contains("notes.md [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

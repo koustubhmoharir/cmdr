@@ -128,7 +128,7 @@ public sealed partial class EditingWindowTests
 
         Session session = RunHosted(file, 80, 24, null, null, (_, w) => { });
 
-        Assert.Contains("config.json [jsonc] schema: app — cmdr", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app — cmdr", session.Screens[0].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]

@@ -79,6 +79,13 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
+    /// <summary>Shift+F1: shows the File path dialog for the file (see <see cref="ShowFilePath"/>).</summary>
+    internal static readonly Key FilePathKey = Key.F1.WithShift;
+
+    /// <summary>The message of a path copied from the File path dialog: <c>Copied</c> and the path.</summary>
+    /// <param name="text">The path that was copied.</param>
+    internal static string CopiedFile(string text) => $"Copied {text}";
+
     /// <summary>The message of F8 and <c>!</c> when the document has no schema problems.</summary>
     internal const string NoProblems = "no problems";
 
@@ -208,6 +215,10 @@ internal sealed class MainWindow : Window, ISearchHost
         };
         _frame.Add(_tree, _textView, _tableView);
 
+        // A click on the file name in the frame's top border opens the File path dialog. The border is an adornment: its mouse events are its own
+        // (see OnFrameBorderMouse), so the handler is on its view.
+        _frame.Border.GetOrCreateView().MouseEvent += OnFrameBorderMouse;
+
         _detail = new DetailLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _search = new TreeSearch(this, _tree, _controller);
@@ -313,6 +324,14 @@ internal sealed class MainWindow : Window, ISearchHost
     protected override bool OnKeyDown(Key key)
     {
         ClearMessage();
+        if (key == FilePathKey && !FieldOpen)
+        {
+            // Shift+F1 shows the file's path. It is not F1 (the help), which tests the key without the shift. An open field keeps the key as it
+            // keeps the other window keys (the key falls through, as ? does).
+            ShowFilePath();
+            return true;
+        }
+
         if (_controller.Mode == EditMode.Text)
         {
             return HandleTextKey(key);
@@ -521,6 +540,64 @@ internal sealed class MainWindow : Window, ISearchHost
 
         WriteRaw(Osc52.Build(text));
         ShowMessage(valueOnly ? CopiedValue : CopiedPath, error: false);
+    }
+
+    /// <summary>True while an inline field is open: the tree's, or the table's when the table is shown.</summary>
+    private bool FieldOpen => InTable ? _tableView.IsEditing : _tree.IsEditing;
+
+    /// <summary>
+    /// Shift+F1 and a click on the clickable title (the name, its star and the glyph): the File path dialog for the file. The row the user chooses is copied with OSC 52 and the message says
+    /// what was copied. Escape copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied.
+    /// </summary>
+    private void ShowFilePath()
+    {
+        string? text = FilePathDialog.Ask(Ui, FilePaths.Describe(_opened.Path, Environment.CurrentDirectory, RepoRoot.HasGitEntry));
+        if (text is null)
+        {
+            return;
+        }
+
+        if (!Osc52.Fits(text))
+        {
+            ShowMessage(TooLargeToCopy, error: true);
+            return;
+        }
+
+        WriteRaw(Osc52.Build(text));
+        ShowMessage(CopiedFile(text), error: false);
+    }
+
+    // A mouse event on the frame's top border. A left click on the file name, which the title shows at the start of the border's top row, opens the
+    // File path dialog. Clicks while a field is open do nothing, as the keys do not.
+    private void OnFrameBorderMouse(object? sender, Mouse mouse)
+    {
+        // The click only, not the release before it: the terminal sends both, and the dialog would open again when it closes.
+        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)
+            || mouse.Position is not { } position
+            || position.Y != 0
+            || FileNameColumns(_frame.Frame.Width) is not { } columns
+            || position.X < columns.Start
+            || position.X >= columns.End
+            || FieldOpen)
+        {
+            return;
+        }
+
+        mouse.Handled = true;
+        ShowFilePath();
+    }
+
+    // The title's clickable start: the file name, its unsaved star and the down-arrow glyph that says the name is a menu, as the title shows them
+    // (cmdr.json* ▾). The [format], the mode and the schema after it are not clickable.
+    private string NameText => $"{FileName}{(_controller.IsDirty ? "*" : string.Empty)} ▾";
+
+    // The columns of the clickable start in the frame's top border, as the border draws its title: the title starts two columns in, and is cut to the
+    // frame's width less the border's four columns (see BorderView's title). Null when no column of it is drawn.
+    private (int Start, int End)? FileNameColumns(int frameWidth)
+    {
+        const int start = 2;
+        int width = Math.Min(TextWidth.Columns(NameText), Math.Max(0, frameWidth - 4));
+        return width == 0 ? null : (start, start + width);
     }
 
     /// <summary>The search bar's row and the frame's height: the frame gives the bar one row while it is open.</summary>
@@ -4025,11 +4102,10 @@ internal sealed class MainWindow : Window, ISearchHost
     private void UpdateTitle()
     {
         string schema = SyncSchema();
-        string dirty = _controller.IsDirty ? "*" : string.Empty;
         string mode = _table is not null ? $" [table {TablePath()}]"
             : _controller.Mode == EditMode.Tree ? string.Empty
             : " [text]";
-        string title = $"{FileName}{dirty} [{_controller.File.Format.Name}]{mode}";
+        string title = $"{NameText} [{_controller.File.Format.Name}]{mode}";
         string full = schema.Length == 0 ? title : $"{title} {schema}";
         _frame.Title = Hosted ? $"{full} — {_hostName}" : full;
     }

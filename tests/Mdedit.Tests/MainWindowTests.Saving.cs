@@ -34,7 +34,7 @@ public sealed partial class MainWindowTests
         byte[] expected = [0xEF, 0xBB, 0xBF, .. "# Title\r\n\r\nNew Body.\r\n"u8.ToArray()];
         Assert.Equal(expected, File.ReadAllBytes(file.Path));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
@@ -64,8 +64,8 @@ public sealed partial class MainWindowTests
             (_, window) => Type(window, "x"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
-        Assert.Contains("notes.md * [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
-        Assert.Contains("notes.md [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md * ▾ [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
@@ -145,7 +145,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal("# Someone else\n", File.ReadAllText(file.Path));
-        Assert.Contains("notes.md * [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -171,7 +171,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Contains("does not exist", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md * [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("notes.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.False(session.Window.Stopped);
     }
 

@@ -27,7 +27,7 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Equal(Status("notes.md", "All  9 lines"), screen.Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), screen.Line(0));
         // No border anywhere: the content has no rounded corners or vertical rules.
         Assert.All(
             Enumerable.Range(0, screen.Cells.Count).SelectMany(row => screen.Cells[row]),
@@ -56,12 +56,12 @@ public sealed partial class MainWindowTests : IDisposable
 
         // The line count is the buffer's: the empty line after the last newline is one of the 9 lines of the file. The view's caret at the
         // start is on the heading's text (the "#" is markup), so the editor opens at column 3, and X goes in before "Install".
-        Assert.Equal(Status("notes.md", "All  9 lines"), screens[1].Line(0));
-        Assert.Equal(Status("notes.md [edit]", "1:3  9 lines"), screens[2].Line(0));
-        Assert.Equal(Status("notes.md * [edit]", "1:4  9 lines"), screens[3].Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), screens[1].Line(0));
+        Assert.Equal(Status("notes.md ▾ [edit]", "1:3  9 lines"), screens[2].Line(0));
+        Assert.Equal(Status("notes.md * ▾ [edit]", "1:4  9 lines"), screens[3].Line(0));
         // Enter adds a line, which the count shows at once, and the caret moves to the start of the new line.
-        Assert.Equal(Status("notes.md * [edit]", "2:1  10 lines"), screens[4].Line(0));
-        Assert.Equal(Status("notes.md * [edit]", "3:1  10 lines"), screens[5].Line(0));
+        Assert.Equal(Status("notes.md * ▾ [edit]", "2:1  10 lines"), screens[4].Line(0));
+        Assert.Equal(Status("notes.md * ▾ [edit]", "3:1  10 lines"), screens[5].Line(0));
         // The message line keeps no status in edit mode.
         Assert.Equal(string.Empty, screens[5].Text(10));
     }
@@ -73,7 +73,7 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        Assert.Equal(Status("notes.md", "All  1 line"), screen.Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  1 line"), screen.Line(0));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
         Assert.Equal("§ Install", screen.Text(10));
-        Assert.Equal(Status("notes.md", "All  9 lines"), screen.Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), screen.Line(0));
     }
 
     [Fact]
@@ -243,8 +243,8 @@ public sealed partial class MainWindowTests : IDisposable
         Assert.Equal("Too large to copy", screens[3].Text(10));
         Assert.Equal("§ Install", screens[4].Text(10));
         // The position stays on the title bar while a message shows.
-        Assert.Equal(Status("notes.md", "All  9 lines"), screens[1].Line(0));
-        Assert.Equal(Status("notes.md", "All  9 lines"), screens[4].Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), screens[1].Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), screens[4].Line(0));
         Assert.Equal([MainWindow.MessageDuration, MainWindow.MessageDuration], delays);
     }
 
@@ -292,7 +292,7 @@ public sealed partial class MainWindowTests : IDisposable
 
         Assert.False(session.Window.Stopped);
         Assert.Equal("§ Install", session.Screens[^1].Text(10));
-        Assert.Equal(Status("notes.md", "All  9 lines"), session.Screens[^1].Line(0));
+        Assert.Equal(Status("notes.md ▾", "All  9 lines"), session.Screens[^1].Line(0));
     }
 
     [Fact]

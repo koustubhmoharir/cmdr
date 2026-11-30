@@ -119,7 +119,7 @@ public sealed partial class MainWindowTests
         // declined key typed nothing: the title has no star.
         Assert.Equal(" 1 ▾ # Guide", screens[1].Text(1));
         Assert.Equal(" 1 ▾ # Guide", screens[3].Text(1));
-        Assert.Equal("guide.md [edit]", screens[4].Text(0).Split("  ")[0]);
+        Assert.Equal("guide.md ▾ [edit]", screens[4].Text(0).Split("  ")[0]);
         Assert.Equal("▾ # Guide", screens[4].Text(1));
         Assert.Equal(" 1 ▾ # Guide", screens[6].Text(1));
     }

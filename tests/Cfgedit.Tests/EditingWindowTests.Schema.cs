@@ -41,7 +41,7 @@ public sealed partial class EditingWindowTests
 
         Session session = RunSchema(file, Schema(), 80, 24);
 
-        Assert.Contains("config.json [jsonc] schema: app ✗ 2 ! 1", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 2 ! 1", session.Screens[0].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -115,7 +115,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(schemaOption: schema), 80, 24).Screens[0];
 
-        Assert.Contains("config.json [jsonc] schema: app ✗ 1", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", screen.Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -369,7 +369,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         TerminalScreen fixedScreen = session.Screens[4];
-        Assert.Contains("config.json* [jsonc] schema: app ✗ 1 ! 1", fixedScreen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("config.json* ▾ [jsonc] schema: app ✗ 1 ! 1", fixedScreen.Text(0), StringComparison.Ordinal);
         Assert.Equal(" ", fixedScreen.Cells[fixedScreen.RowOf("port: 1000")][1].Grapheme);
 
         TerminalScreen undone = session.Screens[^1];
