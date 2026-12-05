@@ -1,5 +1,8 @@
 using Dbx.Core.Execution;
+using Shared.Tui;
+using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
+using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
@@ -11,6 +14,12 @@ namespace Dbx.Tui;
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
 /// click selects the cell. The grid does not take the focus: its pane does, and passes it the keys.
 /// </summary>
+/// <remarks>
+/// The rows are striped as the timeline of logvu is: every second row below the header, by its position on the screen, gets the
+/// <see cref="RowStripe"/> background. A striped row is drawn in full, its row number and the gaps and the padding to the right edge
+/// included; the header is not striped, and a cell with a background of its own (the cursor's) keeps it. The shade is redrawn when the
+/// terminal reports its default colors.
+/// </remarks>
 internal sealed class ResultGrid : View
 {
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
@@ -21,11 +30,15 @@ internal sealed class ResultGrid : View
     private const int WheelRows = 3;
 
     private ResultSetData? _set;
+    private IDriver? _subscribedDriver;
 
     /// <summary>Creates the grid, showing nothing until it is given a result set.</summary>
     public ResultGrid()
     {
         CanFocus = false;
+
+        // The driver, and so the terminal's default colors, is known once the view is initialized in the application.
+        Initialized += (_, _) => Subscribe();
     }
 
     /// <summary>Raised when a left click selects a cell, so that the pane takes the focus.</summary>
@@ -145,10 +158,13 @@ internal sealed class ResultGrid : View
         int width = Viewport.Width;
         int height = Viewport.Height;
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
+        Color stripe = RowStripe.For(normal, App?.Driver?.DefaultAttribute);
+        Attribute striped = RowStripe.Apply(normal, normal.Background, stripe);
         for (int y = 0; y < height; y++)
         {
+            // The whole line is filled first, so the gaps between the cells and the padding to the right edge are striped too.
             Move(0, y);
-            SetAttribute(normal);
+            SetAttribute(IsStriped(y) ? striped : normal);
             AddStr(new string(' ', width));
         }
 
@@ -173,12 +189,19 @@ internal sealed class ResultGrid : View
                 break;
             }
 
+            // A cell that has the normal background takes the stripe; a cell with a background of its own keeps it.
+            bool shaded = IsStriped(y);
             foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width))
             {
                 Attribute attribute = segment.Column < 0 ? dim
                     : row == position.Row && segment.Column == position.Column ? cursor
                     : layout.IsNull(row, segment.Column) ? dim
                     : normal;
+                if (shaded)
+                {
+                    attribute = RowStripe.Apply(attribute, normal.Background, stripe);
+                }
+
                 Move(segment.X, y);
                 SetAttribute(attribute);
                 AddStr(segment.Text);
@@ -187,6 +210,49 @@ internal sealed class ResultGrid : View
 
         return true;
     }
+
+    // Whether a screen row is striped: the rows below the header are numbered from 0, and the odd-numbered ones are striped, so the rows
+    // 2, 4, … of the screen. The header (row 0) is not.
+    private static bool IsStriped(int y) => y > 0 && y % 2 == 0;
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            Unsubscribe();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// Redraws when the driver's default attribute changes. The terminal reports its default colors a moment after startup, so the stripe
+    /// starts from the fallback shade and switches to the terminal's shade when the reply arrives.
+    /// </summary>
+    private void Subscribe()
+    {
+        IDriver? driver = App?.Driver;
+        if (driver is null || ReferenceEquals(driver, _subscribedDriver))
+        {
+            return;
+        }
+
+        Unsubscribe();
+        driver.DefaultAttributeChanged += OnDefaultAttributeChanged;
+        _subscribedDriver = driver;
+    }
+
+    private void Unsubscribe()
+    {
+        if (_subscribedDriver is { } driver)
+        {
+            driver.DefaultAttributeChanged -= OnDefaultAttributeChanged;
+            _subscribedDriver = null;
+        }
+    }
+
+    private void OnDefaultAttributeChanged(object? sender, ValueChangedEventArgs<Attribute?> e) => SetNeedsDraw();
 
     // Draws the segments of a line, all in one attribute.
     private void DrawSegments(int y, IReadOnlyList<GridSegment> segments, Attribute attribute)

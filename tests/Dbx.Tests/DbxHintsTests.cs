@@ -1,5 +1,6 @@
 using Dbx.Tui;
 using Shared.Tui;
+using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 
 namespace Dbx.Tests;
@@ -114,8 +115,8 @@ public sealed class DbxHintsTests
         Assert.Equal(
             ["Connections", "New query", "Close query", "Close connection", "Open query", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"],
             Names(commands));
-        Assert.Equal(new PaletteCommand("Previous query", Key.PageUp.WithCtrl, "^PgUp"), commands[5]);
-        Assert.Equal(new PaletteCommand("Next connection", Key.PageDown.WithAlt, "Alt+PgDn"), commands[8]);
+        Assert.Equal(new PaletteCommand("Previous query", new Key('[').WithCtrl, "^["), commands[5]);
+        Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
     }
 
     [Fact]
@@ -174,11 +175,11 @@ public sealed class DbxHintsTests
     }
 
     [Fact]
-    public void Every_command_key_is_different_so_one_key_runs_one_command()
+    public void Every_command_key_and_alternate_is_different_so_one_key_runs_one_command()
     {
-        IEnumerable<Key> keys = DbxHints.Commands.Select(command => command.Key);
+        IEnumerable<Key> keys = DbxHints.Commands.SelectMany(command => new[] { command.Key }.Concat(command.Alternates ?? []));
 
-        Assert.Equal(DbxHints.Commands.Count, keys.Distinct().Count());
+        Assert.Equal(keys.Count(), keys.Distinct().Count());
     }
 
     [Fact]
@@ -189,6 +190,94 @@ public sealed class DbxHintsTests
         Assert.Equal(DbxAction.Save, DbxHints.Find(Key.S.WithCtrl)?.Action);
         Assert.Equal(DbxAction.SaveAs, DbxHints.Find(Key.S.WithAlt)?.Action);
         Assert.Null(DbxHints.Find(Key.Z.WithCtrl));
+    }
+
+    [Fact]
+    public void The_tab_keys_are_the_canonical_keys_and_the_paging_keys_are_alternates()
+    {
+        Assert.Equal(DbxAction.PreviousQuery, DbxHints.Find(new Key('[').WithCtrl)?.Action);
+        Assert.Equal(DbxAction.NextQuery, DbxHints.Find(new Key(']').WithCtrl)?.Action);
+        Assert.Equal(DbxAction.PreviousConnection, DbxHints.Find(new Key('[').WithCtrl.WithShift)?.Action);
+        Assert.Equal(DbxAction.NextConnection, DbxHints.Find(new Key(']').WithCtrl.WithShift)?.Action);
+
+        // The paging keys still work, as alternates of the same commands.
+        Assert.Equal(DbxAction.PreviousQuery, DbxHints.Find(Key.PageUp.WithCtrl)?.Action);
+        Assert.Equal(DbxAction.NextQuery, DbxHints.Find(Key.PageDown.WithCtrl)?.Action);
+        Assert.Equal(DbxAction.PreviousConnection, DbxHints.Find(Key.PageUp.WithAlt)?.Action);
+        Assert.Equal(DbxAction.NextConnection, DbxHints.Find(Key.PageDown.WithAlt)?.Action);
+    }
+
+    [Fact]
+    public void Only_the_canonical_tab_keys_are_in_the_palette()
+    {
+        IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(new CommandState(true, true, true, true));
+
+        Assert.DoesNotContain(palette, command => command.Key == Key.PageUp.WithCtrl || command.Key == Key.PageDown.WithAlt);
+        Assert.DoesNotContain(palette, command => command.KeyText.Contains("PgUp", StringComparison.Ordinal) || command.KeyText.Contains("PgDn", StringComparison.Ordinal));
+    }
+
+    // The key a terminal sends for a kitty keyboard protocol sequence, as the fork's parser reads it (the same parser a terminal's input goes through).
+    private static Key? Kitty(string sequence) => new AnsiKeyboardParser().IsKeyboard(sequence)?.GetKey(sequence);
+
+    [Theory]
+    [InlineData("\u001b[91;5u", "PreviousQuery")]
+    [InlineData("\u001b[93;5u", "NextQuery")]
+    [InlineData("\u001b[91;6u", "PreviousConnection")]
+    [InlineData("\u001b[93;6u", "NextConnection")]
+    [InlineData("\u001b[91:123;6u", "PreviousConnection")]
+    [InlineData("\u001b[93:125;6u", "NextConnection")]
+    [InlineData("\u001b[91:123;5u", "PreviousQuery")]
+    [InlineData("\u001b[93:125;5u", "NextQuery")]
+    [InlineData("\u001b[123;6u", "PreviousConnection")]
+    [InlineData("\u001b[125;6u", "NextConnection")]
+    [InlineData("\u001b[123;5u", "PreviousConnection")]
+    [InlineData("\u001b[125;5u", "NextConnection")]
+    public void Every_kitty_form_of_a_tab_chord_is_read_as_its_canonical_key(string sequence, string action)
+    {
+        Key key = Kitty(sequence) ?? throw new InvalidOperationException($"no key for {sequence}");
+
+        Assert.Equal(action, DbxHints.Find(DbxHints.Canonical(key) ?? key)?.Action.ToString());
+    }
+
+    [Fact]
+    public void Ctrl_plus_left_bracket_with_the_shift_flag_is_the_canonical_previous_connection_key()
+    {
+        // The probe's values: Ctrl+[ is 91 with the control bit, and Ctrl+Shift+[ adds the shift bit.
+        Assert.Equal(new Key('[').WithCtrl, Kitty("\u001b[91;5u"));
+        Assert.Equal(new Key('[').WithCtrl.WithShift, Kitty("\u001b[91;6u"));
+        Assert.Equal(new Key('{').WithCtrl.WithShift, Kitty("\u001b[123;6u"));
+        Assert.Equal(new Key('[').WithCtrl, DbxHints.Canonical(new Key('[').WithCtrl));
+        Assert.Equal(new Key('[').WithCtrl.WithShift, DbxHints.Canonical(new Key('{').WithCtrl.WithShift));
+    }
+
+    [Fact]
+    public void The_legacy_byte_of_ctrl_right_bracket_is_read_as_the_next_query_key()
+    {
+        // A legacy terminal sends Ctrl+] and Ctrl+Shift+] as the byte 0x1D, which the driver reads as Ctrl+5.
+        Assert.Equal(new Key(']').WithCtrl, DbxHints.Canonical(Key.D5.WithCtrl));
+        Assert.Equal(DbxAction.NextQuery, DbxHints.Find(DbxHints.Canonical(Key.D5.WithCtrl)!)?.Action);
+    }
+
+    [Fact]
+    public void Escape_is_not_a_tab_chord_and_maps_to_nothing()
+    {
+        // Ctrl+[ is the Escape byte on a legacy terminal, so Escape must never switch tabs.
+        Assert.Null(DbxHints.Canonical(Key.Esc));
+        Assert.Null(DbxHints.Find(Key.Esc));
+        Assert.Null(DbxHints.Canonical(Key.Esc.WithCtrl));
+        Assert.Null(DbxHints.Canonical(Key.Esc.WithShift));
+    }
+
+    [Fact]
+    public void Plain_brackets_and_chords_with_alt_or_other_keys_are_not_tab_chords()
+    {
+        Assert.Null(DbxHints.Canonical(new Key('[')));
+        Assert.Null(DbxHints.Canonical(new Key(']')));
+        Assert.Null(DbxHints.Canonical(new Key('[').WithAlt));
+        Assert.Null(DbxHints.Canonical(new Key('[').WithCtrl.WithAlt));
+        Assert.Null(DbxHints.Canonical(Key.D5.WithCtrl.WithShift));
+        Assert.Null(DbxHints.Canonical(Key.D5));
+        Assert.Null(DbxHints.Canonical(Key.Z.WithCtrl));
     }
 
     [Fact]

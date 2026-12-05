@@ -6,6 +6,7 @@ using Dbx.Core.Connections;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
 using Terminal.Gui.ViewBase;
@@ -316,6 +317,60 @@ public sealed class MainWindowTests : IDisposable
             () => Press(Key.PageUp.WithAlt),
             () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
     }
+
+    [Fact]
+    public void The_tab_chords_move_between_query_tabs_and_connections_in_the_form_the_terminal_sends()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Press(new Key('[').WithCtrl.WithShift),
+            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title),
+            () => Press(Kitty("\u001b[93;6u")),
+            () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => Press(new Key('[').WithCtrl),
+            () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(Kitty("\u001b[93;5u")),
+            () => Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(Kitty("\u001b[91;5u")),
+            () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(new Key(']').WithCtrl),
+            () => Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title));
+    }
+
+    [Fact]
+    public void The_legacy_byte_of_Ctrl_right_bracket_moves_to_the_next_query_tab_and_Escape_never_switches()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.Esc),
+            () => Assert.True(_window.Workspace.SelectedQueryTab!.Title == "Query 3", "Escape does not switch tabs"),
+            () => Press(Key.D5.WithCtrl),
+            () => Assert.True(_window.Workspace.SelectedQueryTab!.Title == "Query 1", "the legacy byte 0x1D wraps to Query 1"),
+            () => Press(Key.PageUp.WithCtrl),
+            () => Assert.True(_window.Workspace.SelectedQueryTab!.Title == "Query 3", "the paging key still works as an alternate"));
+    }
+
+    [Fact]
+    public void Choosing_Previous_query_and_Next_connection_in_the_palette_runs_their_canonical_keys()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => ChooseInPalette("previous query"),
+            () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => ChooseInPalette("next connection"),
+            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title));
+    }
+
+    // The key a terminal sends for a kitty keyboard protocol sequence, as the fork's parser reads it.
+    private static Key Kitty(string sequence) => new AnsiKeyboardParser().IsKeyboard(sequence)!.GetKey(sequence)!;
 
     [Fact]
     public void F6_moves_the_focus_between_the_editor_and_the_results_pane()

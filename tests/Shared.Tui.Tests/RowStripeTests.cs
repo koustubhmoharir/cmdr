@@ -1,8 +1,8 @@
-using Logvu.Tui;
+using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Logvu.Tests;
+namespace Shared.Tui.Tests;
 
 /// <summary>The alternate-row stripe's colour: the order of the colours it is blended from, and the blend itself.</summary>
 public sealed class RowStripeTests

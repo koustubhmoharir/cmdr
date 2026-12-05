@@ -159,6 +159,7 @@ internal sealed partial class MainWindow : Window
         _results.SelectionChanged += Refresh;
         _results.CopyRequested += CopyText;
         _results.HasFocusChanged += (_, _) => RefreshHints();
+        _results.EditorRequested += () => _shown?.SetFocus();
 
         Refresh();
     }
@@ -248,8 +249,17 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
+        // Tab and Shift+Tab from the editor move the focus to the results pane. The window sees a key only after the focused view has declined
+        // it, so a view that takes Tab itself keeps it; the pane takes Tab in its own OnKeyDown (see ResultsPane).
+        if ((key == Key.Tab || key == Key.Tab.WithShift) && _shown is { HasFocus: true })
+        {
+            _results.FocusFromEditor(backward: key == Key.Tab.WithShift);
+            return true;
+        }
+
+        // A tab chord comes in the form the terminal sent it (see DbxHints.Canonical); every other key is found as it is.
         // The results commands belong to the results pane, which takes their keys when it has the focus; the window does not take them.
-        DbxCommand? command = DbxHints.Find(key);
+        DbxCommand? command = DbxHints.Find(DbxHints.Canonical(key) ?? key);
         if (command is null || command.ResultsOnly)
         {
             return base.OnKeyDown(key);

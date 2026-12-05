@@ -1,11 +1,12 @@
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Logvu.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The background of the alternate rows of the timeline: a subtle shade of the normal background, toward the normal foreground. Pure: no
-/// views or drivers involved, the terminal's defaults are passed in.
+/// The background of the alternate rows of a grid of rows: a subtle shade of the normal background, toward the normal foreground. Used by
+/// the timeline of logvu and the result grid of dbx, so that the two read alike. Pure: no views or drivers involved, the terminal's defaults
+/// are passed in.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -20,7 +21,7 @@ namespace Logvu.Tui;
 /// which reads well on the usual dark terminals.
 /// </para>
 /// </remarks>
-internal static class RowStripe
+public static class RowStripe
 {
     /// <summary>How far the shade is from the background toward the foreground, in percent.</summary>
     public const int Percent = 15;

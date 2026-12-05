@@ -3,6 +3,7 @@ using Dbx.Core.Execution;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
 using Terminal.Gui.ViewBase;
@@ -528,6 +529,144 @@ public sealed class QueryRunTests : IDisposable
 
         Assert.Equal(" Results " + new string('─', 71), screen.Text(DividerRow));
         Assert.Equal("No results yet.", screen.Text(ResultsTop));
+    }
+
+    [Fact]
+    public void Tab_and_Shift_Tab_cycle_the_editor_the_result_sets_and_Messages_and_the_remembered_result_set_comes_back()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1; select 2",
+            () => Press(Key.F5),
+            () => FinishTwoResultSets(),
+            () => Assert.True(Editor().HasFocus),
+            () => Press(Key.Tab),
+            () => Assert.True(_window.ResultsView.HasFocus, "Tab from the editor focuses the pane"),
+            () => Assert.Equal(0, _window.ResultsOf(Query())!.SelectedTab),
+            () => Press(Key.CursorRight.WithAlt),
+            () => Press(Key.Tab),
+            () => Assert.True(_window.ResultsOf(Query())!.MessagesSelected, "Tab on a result set selects Messages"),
+            () => Assert.True(_window.ResultsView.HasFocus, "and keeps the focus in the pane"),
+            () => Press(Key.Tab),
+            () => Assert.True(Editor().HasFocus, "Tab on Messages goes to the editor"),
+            () => Press(Key.Tab),
+            () => Assert.True(_window.ResultsOf(Query())!.SelectedTab == 1, "Tab goes back to Result 2, which Messages kept"),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(Editor().HasFocus, "Shift+Tab on a result set goes to the editor"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(_window.ResultsOf(Query())!.MessagesSelected, "Shift+Tab from the editor selects Messages"),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(_window.ResultsOf(Query())!.SelectedTab == 1, "Shift+Tab from Messages goes back to the last result set"),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(Editor().HasFocus, "and Shift+Tab from a result set goes to the editor"));
+
+        // The divider shows Result 2 as the selected tab, bold, after the cycle.
+        Assert.True(screens[^1].At("Result 2").Style.HasFlag(TextStyle.Bold));
+        Assert.False(screens[^1].At("Result 1").Style.HasFlag(TextStyle.Bold));
+    }
+
+    [Fact]
+    public void Tab_with_only_Messages_goes_from_the_editor_to_Messages_and_back_to_the_editor()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "delete from t",
+            () => Press(Key.F5),
+            () =>
+            {
+                Only().Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+                Only().End();
+            },
+            () => Press(Key.Tab),
+            () => Assert.True(_window.ResultsOf(Query())!.MessagesSelected && _window.ResultsView.HasFocus, "Tab from the editor is Messages"),
+            () => Press(Key.Tab),
+            () => Assert.True(Editor().HasFocus, "Tab on Messages goes to the editor"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(_window.ResultsOf(Query())!.MessagesSelected && _window.ResultsView.HasFocus, "Shift+Tab from the editor is Messages"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(Editor().HasFocus, "Shift+Tab from Messages with no result sets goes to the editor"));
+    }
+
+    [Fact]
+    public void Before_a_run_Tab_shows_the_placeholder_and_Tab_and_Shift_Tab_go_between_it_and_the_editor()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Press(Key.Tab),
+            () => Assert.True(_window.ResultsView.HasFocus, "Tab from the editor focuses the placeholder"),
+            () => Assert.Null(_window.ResultsOf(Query())),
+            () => Press(Key.Tab),
+            () => Assert.True(Editor().HasFocus, "Tab on the placeholder goes to the editor"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(_window.ResultsView.HasFocus, "Shift+Tab from the editor focuses the placeholder"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(Editor().HasFocus, "Shift+Tab on the placeholder goes to the editor"));
+
+        Assert.Equal("No results yet.", screens[^1].Text(ResultsTop));
+    }
+
+    [Fact]
+    public void Result_rows_are_striped_by_screen_row_and_the_header_is_not_and_the_cursor_cell_keeps_its_own_background()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select id, name",
+            () => Press(Key.F5),
+            () =>
+            {
+                FakeRun run = Only();
+                run.Sink.ResultSetStarted(0, Columns());
+                run.Sink.RowsAdded(0, [[1, "one"], [2, null], [3, "three"], [4, "four"]]);
+                run.Sink.ResultSetEnded(0, 4, false);
+                run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+                run.End();
+            },
+            () => Press(Key.F6),
+            () => Press(Key.CursorDown));
+        TerminalScreen screen = screens[^1];
+
+        // The header is on the first results row; the data rows are the rows below it, and the second and the fourth of them are striped.
+        Color normal = screen.Cells[ResultsTop + 1][Width - 1].Attribute.Background;
+        Color stripe = screen.Cells[ResultsTop + 2][Width - 1].Attribute.Background;
+        Assert.NotEqual(normal, stripe);
+        Assert.All(screen.Cells[ResultsTop], cell => Assert.Equal(normal, cell.Attribute.Background));
+        Assert.All(screen.Cells[ResultsTop + 1], cell => Assert.Equal(normal, cell.Attribute.Background));
+        Assert.All(screen.Cells[ResultsTop + 3], cell => Assert.Equal(normal, cell.Attribute.Background));
+        Assert.Equal(stripe, screen.Cells[ResultsTop + 4][Width - 1].Attribute.Background);
+
+        // The cursor is on the second row: its id cell keeps the cursor's background, and the rest of the row is the stripe. The row number
+        // in the gutter, the separator and the NULL cell are striped too, and the NULL keeps its dim foreground.
+        int cursorRow = ResultsTop + 2;
+        // The id is right-aligned in its column, so its digit is found in the row text after the gutter.
+        int id = screen.Text(cursorRow).IndexOf("2", 1, StringComparison.Ordinal);
+        Assert.Equal("2", screen.Cells[cursorRow][id].Grapheme);
+        Assert.Equal(new Color(0x26, 0x4F, 0x78), screen.Cells[cursorRow][id].Attribute.Background);
+        // The cursor's column is the id and its padding; every other cell of the row, the gutter included, is striped, and so is the gap
+        // from the separator to the right edge.
+        int separator = screen.Text(cursorRow).IndexOf("│", StringComparison.Ordinal);
+        Assert.All(
+            Enumerable.Range(0, Width).Where(column => column < 2 || column >= separator),
+            column => Assert.Equal(stripe, screen.Cells[cursorRow][column].Attribute.Background));
+        Assert.Equal(stripe, screen.Cells[cursorRow][separator].Attribute.Background);
+        int nullAt = screen.Text(cursorRow).IndexOf("NULL", StringComparison.Ordinal);
+        Assert.Equal(new Color(0x80, 0x80, 0x80), screen.Cells[cursorRow][nullAt].Attribute.Foreground);
+        Assert.Equal(stripe, screen.Cells[cursorRow][nullAt].Attribute.Background);
+    }
+
+    // Finishes the run of the test's query with two result sets: the first is selected, and the run has ended.
+    private void FinishTwoResultSets()
+    {
+        FakeRun run = Only();
+        run.Sink.ResultSetStarted(0, Columns());
+        run.Sink.ResultSetEnded(0, 0, false);
+        run.Sink.ResultSetStarted(1, [new ResultColumn("other", "text", typeof(string))]);
+        run.Sink.RowsAdded(1, [["second"]]);
+        run.Sink.ResultSetEnded(1, 1, false);
+        run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+        run.End();
     }
 
     /// <summary>The columns of the sample result set: an integer id and a text name.</summary>

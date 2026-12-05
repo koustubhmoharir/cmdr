@@ -95,8 +95,8 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 ## The window
 
 ```
- sk-dev* │ mssql │                              ← connections (Alt+PgUp / Alt+PgDn)
- Query 1* │ Tables │ Users by type │            ← query tabs of the selected connection (Ctrl+PgUp / Ctrl+PgDn)
+ sk-dev* │ mssql │                              ← connections (Ctrl+Shift+[ / Ctrl+Shift+])
+ Query 1* │ Tables │ Users by type │            ← query tabs of the selected connection (Ctrl+[ / Ctrl+])
  select * from {{.schema}}.{{users}}            ← the editor
  Result 1 │ Result 2 │ Messages ──── 12 rows · 0.04 s
  …                                              ← the results
@@ -113,10 +113,22 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 | Alt+S | Save as… |
 | Ctrl+W | Close the query tab |
 | Alt+W | Close the connection |
+| Ctrl+[ / Ctrl+] | Previous / next query tab (Ctrl+PgUp / Ctrl+PgDn work too) |
+| Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |
+| Tab / Shift+Tab | Move between the editor, the results and Messages (see below) |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
 | Ctrl+F1 | The command palette: every command available now |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
+
+The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
+protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which never switches tabs, and sends Ctrl+] and
+Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available. The PgUp and
+PgDn keys always work.
+
+Tab moves the focus from the editor to the results: to the result set shown last, or to Messages when the run has no
+result sets (before a run, to the placeholder). From a result set Tab goes to Messages, and from Messages back to the
+editor. Shift+Tab goes the other way, from the editor to Messages and from Messages to the last result set.
 
 In the results: arrows, PgUp/PgDn, Home/End and Ctrl+Home/Ctrl+End move the selected cell; Enter shows the whole value;
 Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets and Messages. NULL is

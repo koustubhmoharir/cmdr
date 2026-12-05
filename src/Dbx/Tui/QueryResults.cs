@@ -164,6 +164,12 @@ internal sealed class QueryResults
     /// <summary>Whether the Messages tab is selected.</summary>
     public bool MessagesSelected => HasRun && _messagesSelected;
 
+    /// <summary>
+    /// The result set that was selected last. It stays the one remembered while Messages is selected, so that Tab returns to it; -1 when the
+    /// latest run has no result sets.
+    /// </summary>
+    public int LastResultTab => _selectedResult;
+
     /// <summary>Starts a run: the previous results and messages are cleared, and Messages is selected.</summary>
     /// <param name="startedAt">When the run started, on the window's clock.</param>
     public void Start(TimeSpan startedAt)

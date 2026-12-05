@@ -1,4 +1,5 @@
 using Shared.Tui;
+using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 
 namespace Dbx.Tui;
@@ -72,16 +73,17 @@ internal readonly record struct CommandState(
 
 /// <summary>
 /// One command of the window: its action, its name in the command palette, its key and the key's text, the text of its key hint (null when it is
-/// not on the hints row), when it is available, and whether it belongs to the results pane (the pane takes its key when it has the focus, and the
-/// window does not take it).
+/// not on the hints row), when it is available, whether it belongs to the results pane (the pane takes its key when it has the focus, and the
+/// window does not take it), and its alternate keys, which also run it but are not shown in the palette.
 /// </summary>
 /// <param name="Action">The action.</param>
 /// <param name="Name">The name in the command palette.</param>
-/// <param name="Key">The key that runs the command.</param>
+/// <param name="Key">The key that runs the command, and that the palette raises.</param>
 /// <param name="KeyText">The key's text, as the palette shows it.</param>
 /// <param name="Hint">The hint's text on the hints row, or null.</param>
 /// <param name="Available">Whether the command is available in a state.</param>
 /// <param name="ResultsOnly">True for a command of the results pane.</param>
+/// <param name="Alternates">Other keys that run the command, or null for none.</param>
 internal sealed record DbxCommand(
     DbxAction Action,
     string Name,
@@ -89,7 +91,8 @@ internal sealed record DbxCommand(
     string KeyText,
     string? Hint,
     Func<CommandState, bool> Available,
-    bool ResultsOnly = false);
+    bool ResultsOnly = false,
+    IReadOnlyList<Key>? Alternates = null);
 
 /// <summary>
 /// The key hints and the command palette of the window, as data from one table: a command's hint is on the hints row exactly when the
@@ -102,6 +105,13 @@ internal sealed record DbxCommand(
 /// </remarks>
 internal static class DbxHints
 {
+    // The keys of the tab commands. A terminal may send a chord in more than one form (see Canonical), so these are the canonical keys the
+    // commands are found by. They are declared before Commands, which is built from them.
+    private static readonly Key PreviousQueryKey = new Key('[').WithCtrl;
+    private static readonly Key NextQueryKey = new Key(']').WithCtrl;
+    private static readonly Key PreviousConnectionKey = new Key('[').WithCtrl.WithShift;
+    private static readonly Key NextConnectionKey = new Key(']').WithCtrl.WithShift;
+
     /// <summary>The window's commands, in the order the hints row and the palette show them.</summary>
     public static IReadOnlyList<DbxCommand> Commands { get; } =
     [
@@ -112,10 +122,10 @@ internal static class DbxHints
         new(DbxAction.OpenQuery, "Open query", Key.P.WithCtrl, "^P", "^P Queries", state => state.Query),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),
         new(DbxAction.SaveAs, "Save as…", Key.S.WithAlt, "Alt+S", null, state => state.Query && state.HasText),
-        new(DbxAction.PreviousQuery, "Previous query", Key.PageUp.WithCtrl, "^PgUp", null, state => state.MoreQueries),
-        new(DbxAction.NextQuery, "Next query", Key.PageDown.WithCtrl, "^PgDn", null, state => state.MoreQueries),
-        new(DbxAction.PreviousConnection, "Previous connection", Key.PageUp.WithAlt, "Alt+PgUp", null, state => state.MoreConnections),
-        new(DbxAction.NextConnection, "Next connection", Key.PageDown.WithAlt, "Alt+PgDn", null, state => state.MoreConnections),
+        new(DbxAction.PreviousQuery, "Previous query", PreviousQueryKey, "^[", null, state => state.MoreQueries, Alternates: [Key.PageUp.WithCtrl]),
+        new(DbxAction.NextQuery, "Next query", NextQueryKey, "^]", null, state => state.MoreQueries, Alternates: [Key.PageDown.WithCtrl]),
+        new(DbxAction.PreviousConnection, "Previous connection", PreviousConnectionKey, "^Shift+[", null, state => state.MoreConnections, Alternates: [Key.PageUp.WithAlt]),
+        new(DbxAction.NextConnection, "Next connection", NextConnectionKey, "^Shift+]", null, state => state.MoreConnections, Alternates: [Key.PageDown.WithAlt]),
         new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", null, state => state.Connection),
         new(DbxAction.EditConfig, "Edit config", Key.F4, "F4", null, _ => true),
         new(DbxAction.Run, "Run", Key.F5, "F5", "F5 Run", state => state.Query && !state.Running),
@@ -149,7 +159,39 @@ internal static class DbxHints
         .Select(command => new PaletteCommand(command.Name, command.Key, command.KeyText))
         .ToList();
 
-    /// <summary>The command that a key runs, or null when no command has the key.</summary>
-    /// <param name="key">The key.</param>
-    public static DbxCommand? Find(Key key) => Commands.FirstOrDefault(command => command.Key == key);
+    /// <summary>The command that a key runs, by its key or one of its alternate keys, or null when no command has the key.</summary>
+    /// <param name="key">The key, in its canonical form (see <see cref="Canonical"/>).</param>
+    public static DbxCommand? Find(Key key) => Commands.FirstOrDefault(command => command.Key == key || command.Alternates?.Contains(key) == true);
+
+    /// <summary>
+    /// The canonical key of a tab chord, in the form a terminal sends it, or null when the key is not one of the four chords: Ctrl+[ and Ctrl+]
+    /// (previous and next query tab), and Ctrl+Shift+[ and Ctrl+Shift+] (previous and next connection). Pure.
+    /// </summary>
+    /// <remarks>
+    /// The forms that are read as a chord: Ctrl+[ with the shift flag (Ctrl+Shift+[), and Ctrl+{ or Ctrl+} whether or not the shift flag is
+    /// reported, since a terminal that reports the shifted character sends the chord that way. The legacy byte 0x1D is Ctrl+] (and Ctrl+Shift+]),
+    /// which the driver reads as Ctrl+5 without the shift flag; it is read as Ctrl+] here, so on a legacy terminal Ctrl+Shift+] moves to the next
+    /// query tab. Ctrl+[ is the Escape byte on a legacy terminal, so it cannot be told from Escape there: Escape is not a chord and never switches
+    /// tabs. A key with Alt is not a chord.
+    /// </remarks>
+    /// <param name="key">The key the terminal sent.</param>
+    /// <returns>The canonical key, or null when the key is not a chord.</returns>
+    public static Key? Canonical(Key key)
+    {
+        if (!key.IsCtrl || key.IsAlt)
+        {
+            return null;
+        }
+
+        bool shift = key.IsShift;
+        return (key.KeyCode & KeyCode.CharMask) switch
+        {
+            (KeyCode)'[' => shift ? PreviousConnectionKey : PreviousQueryKey,
+            (KeyCode)'{' => PreviousConnectionKey,
+            (KeyCode)']' => shift ? NextConnectionKey : NextQueryKey,
+            (KeyCode)'}' => NextConnectionKey,
+            (KeyCode)'5' when !shift => NextQueryKey,
+            _ => null,
+        };
+    }
 }

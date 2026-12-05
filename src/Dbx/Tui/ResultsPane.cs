@@ -13,6 +13,12 @@ namespace Dbx.Tui;
 /// (Alt+Left and Alt+Right, previous and next, wrapping), Enter opens the value viewer on the cursor's cell or message line, Ctrl+C copies
 /// the cursor's text, and the cursor keys move the cursor of the grid or the messages. Other keys pass on to the window.
 /// </summary>
+/// <remarks>
+/// Tab moves through the tabs of the cycle editor, result set, Messages, editor: from a result set to Messages, and from Messages or before a run
+/// to the editor (<see cref="EditorRequested"/>). Shift+Tab goes back: from Messages to the last result set, and from a result set or before a
+/// run to the editor. The editor's Tab into the pane is <see cref="FocusFromEditor"/>, which the window calls. The pane takes Tab itself, so a
+/// view that takes Tab in a later version (a search field) keeps it: the focused view is asked before the pane.
+/// </remarks>
 internal sealed class ResultsPane : View
 {
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
@@ -49,8 +55,28 @@ internal sealed class ResultsPane : View
     /// <summary>Raised when the pane changes the selected sub-tab, with the keys, so that the window shows the new tab.</summary>
     public event Action? SelectionChanged;
 
+    /// <summary>Raised when Tab, or Shift+Tab from the start of the cycle, leaves the pane for the editor. The window gives the editor the focus.</summary>
+    public event Action? EditorRequested;
+
     /// <summary>Raised when the pane copies text (Ctrl+C), with the text, so that the window copies it to the terminal's clipboard.</summary>
     public event Action<string>? CopyRequested;
+
+    /// <summary>
+    /// Moves the focus from the editor into the pane, on the tab the cycle gives: from Tab, the last selected result set, or Messages when the run
+    /// has none; from Shift+Tab, Messages. Before a run there is no tab to select, and the pane shows its placeholder.
+    /// </summary>
+    /// <param name="backward">True for Shift+Tab.</param>
+    public void FocusFromEditor(bool backward)
+    {
+        if (_results is { HasRun: true } results)
+        {
+            bool messages = backward || results.LastResultTab < 0;
+            results.SelectTab(messages ? results.MessagesTab : results.LastResultTab);
+        }
+
+        SetFocus();
+        SelectionChanged?.Invoke();
+    }
 
     /// <summary>The results shown, or null.</summary>
     public QueryResults? Results => _results;
@@ -102,6 +128,34 @@ internal sealed class ResultsPane : View
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        if (key == Key.Tab)
+        {
+            // A result set goes to Messages; Messages (and the placeholder) go on to the editor.
+            if (_results is { HasRun: true } shown && !shown.MessagesSelected)
+            {
+                shown.SelectTab(shown.MessagesTab);
+                SelectionChanged?.Invoke();
+                return true;
+            }
+
+            EditorRequested?.Invoke();
+            return true;
+        }
+
+        if (key == Key.Tab.WithShift)
+        {
+            // Messages goes back to the last result set, when there is one; a result set and the placeholder go on to the editor.
+            if (_results is { HasRun: true } shown && shown.MessagesSelected && shown.LastResultTab >= 0)
+            {
+                shown.SelectTab(shown.LastResultTab);
+                SelectionChanged?.Invoke();
+                return true;
+            }
+
+            EditorRequested?.Invoke();
+            return true;
+        }
+
         if (_results is not { HasRun: true } results)
         {
             return base.OnKeyDown(key);
