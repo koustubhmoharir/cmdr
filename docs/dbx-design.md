@@ -166,6 +166,10 @@ session. Values are converted to the declared type and sent as parameters, never
 - **Query tabs.** Each has its own `DbConnection`, opened on its first run and closed with the tab. Run executes the
   selection, or all text when there is none. Cancel stops the running command. Saving a saved query writes it back;
   a new or built-in one is saved under a name. A modified tab is marked `*`; closing it or quitting asks.
+- **Error lines.** An error's line is mapped back to the editor (the line of the run's first selected line is added).
+  SQL Server reports the line within the batch. PostgreSQL reports a position within the failing statement only, so in
+  a text with several statements the line can be too small; a single statement is exact. (Known limitation; dbx may
+  later split statements itself.)
 - **Results.** One sub-tab per result set and a Messages tab (rows affected, `PRINT` / notices, errors with line
   numbers). Rows stream into the grid up to a row cap, with a notice. NULL has its own style, binary shows as `0x…`,
   a long value opens in full. Widths go through `DisplayWidth`.
