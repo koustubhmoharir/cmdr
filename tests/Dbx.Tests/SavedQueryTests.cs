@@ -578,7 +578,7 @@ public sealed class SavedQueryTests : IDisposable
                 prompt.Field.Text = "Column list";
                 Choose(prompt, "OK");
             })),
-            () => Press(Key.W.WithCtrl),
+            () => Press(Key.F4.WithCtrl),
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
             {
                 dialog.FilterBox.Text = "Column list";

@@ -282,6 +282,13 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
             return true;
         }
 
+        // Esc keeps Terminal.Gui's default Quit binding so that dialogs can be cancelled with it. In the main window an Esc that no view
+        // took does nothing; it is taken here, as otherwise it would quit dbx without the quit flow's prompt.
+        if (key == Key.Esc)
+        {
+            return true;
+        }
+
         if (key == CommandPalette.OpenKey)
         {
             // From the search bar the palette's commands are the results pane's, and the chosen key goes to the pane (the field would type it).
@@ -390,7 +397,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         }
     }
 
-    // Ctrl+W: the selected query tab closes; a modified one is confirmed first, with Close as the default.
+    // Ctrl+F4: the selected query tab closes; a modified one is confirmed first, with Close as the default.
     private void CloseQuery()
     {
         SyncEditors();

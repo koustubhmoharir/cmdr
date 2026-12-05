@@ -304,6 +304,30 @@ public sealed class TextAreaTests
     }
 
     [Fact]
+    public void Ctrl_W_deletes_the_word_before_the_caret_as_Ctrl_Backspace_does()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "select name from";
+                f.Area.CaretOffset = 16;
+            },
+            () =>
+            {
+                f.Press(Key.W.WithCtrl);
+                Assert.Equal("select name ", f.Area.Text);
+            },
+            () =>
+            {
+                f.Press(Key.Backspace.WithCtrl);
+                Assert.Equal("select ", f.Area.Text);
+            });
+    }
+
+    [Fact]
     public void Ctrl_Y_redoes_and_Ctrl_R_does_not()
     {
         using var f = new Fixture();

@@ -109,7 +109,7 @@ internal sealed record DbxCommand(
 /// </summary>
 /// <remarks>
 /// The hints row is kept whole at 80 columns, with the right part: the commands of the query tab that are used most (new, queries, save, run)
-/// are on it; the connections key stays. The pane switch (F6), the config edit (F4) and the close of a query tab (^W) are in the palette only,
+/// are on it; the connections key stays. The pane switch (F6), the config edit (F4) and the close of a query tab (^F4) are in the palette only,
 /// which lists them with their keys. Their keys work as before.
 /// </remarks>
 internal static class DbxHints
@@ -126,7 +126,7 @@ internal static class DbxHints
     [
         new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connections", _ => true),
         new(DbxAction.NewQuery, "New query", Key.N.WithCtrl, "^N", "^N New", state => state.Connection),
-        new(DbxAction.CloseQuery, "Close query", Key.W.WithCtrl, "^W", null, state => state.Query),
+        new(DbxAction.CloseQuery, "Close query", Key.F4.WithCtrl, "^F4", null, state => state.Query),
         new(DbxAction.CloseConnection, "Close connection", Key.W.WithAlt, "Alt+W", null, state => state.Connection),
         new(DbxAction.OpenQuery, "Open query", Key.P.WithCtrl, "^P", "^P Queries", state => state.Query),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),

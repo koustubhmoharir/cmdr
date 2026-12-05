@@ -109,7 +109,7 @@ public sealed class MainWindowTests : IDisposable
     {
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
-            () => Press(Key.W.WithCtrl));
+            () => Press(Key.F4.WithCtrl));
 
         TerminalScreen screen = screens[^1];
         Assert.Equal(string.Empty, screen.Text(1));
@@ -177,7 +177,25 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_W_closes_an_empty_query_without_asking_and_selects_the_one_to_its_right()
+    public void Esc_in_the_editor_and_in_the_results_is_taken_and_does_not_quit()
+    {
+        bool editorTaken = false;
+        bool resultsTaken = false;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => editorTaken = _app.Keyboard.RaiseKeyDownEvent(Key.Esc),
+            () => Press(Key.Tab),
+            () => resultsTaken = _app.Keyboard.RaiseKeyDownEvent(Key.Esc),
+            () => Assert.False(_window.StopRequested));
+
+        Assert.True(editorTaken);
+        Assert.True(resultsTaken);
+        Assert.False(_window.QuitRequested);
+    }
+
+    [Fact]
+    public void Ctrl_F4_closes_an_empty_query_without_asking_and_selects_the_one_to_its_right()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
@@ -187,7 +205,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close query", "Close");
-                Press(Key.W.WithCtrl);
+                Press(Key.F4.WithCtrl);
                 Assert.False(watch.Opened);
             });
 
@@ -197,7 +215,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_W_on_a_modified_query_asks_with_its_title_and_Cancel_keeps_it()
+    public void Ctrl_F4_on_a_modified_query_asks_with_its_title_and_Cancel_keeps_it()
     {
         string? message = null;
         string? defaultButton = null;
@@ -207,7 +225,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close query", "Cancel");
-                Press(Key.W.WithCtrl);
+                Press(Key.F4.WithCtrl);
                 watch.Finish();
                 message = watch.Message;
                 defaultButton = watch.DefaultButton;
@@ -220,7 +238,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_W_on_a_modified_query_closes_it_when_Close_is_chosen()
+    public void Ctrl_F4_on_a_modified_query_closes_it_when_Close_is_chosen()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
@@ -228,7 +246,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close query", "Close");
-                Press(Key.W.WithCtrl);
+                Press(Key.F4.WithCtrl);
                 watch.Finish();
             });
 

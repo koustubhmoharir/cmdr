@@ -13,7 +13,8 @@ namespace Shared.Tui;
 /// <para>
 /// The control does not handle the keys of the search and replace commands (Find, Find next, Find previous, Replace and Collapse),
 /// so that those keys reach the application. Tab and Shift+Tab move the focus unless <see cref="TabInserts"/> is set; then Tab inserts
-/// a tab character and Shift+Tab unindents. Ctrl+Z and Ctrl+Y undo and redo, as in the editor.
+/// a tab character and Shift+Tab unindents. Ctrl+Z and Ctrl+Y undo and redo, as in the editor. Ctrl+W deletes the word before the caret,
+/// as Ctrl+Backspace does (the editor leaves Ctrl+W unbound; shells and readline use it for that).
 /// </para>
 /// <para>
 /// Copies and cuts are also sent to the terminal with OSC 52 (see <see cref="Osc52"/>), so that they reach the system clipboard, which the
@@ -75,6 +76,8 @@ public class TextArea : Terminal.Gui.Editor.Editor
                 KeyBindings.Remove(key);
             }
         }
+
+        KeyBindings.Add(Key.W.WithCtrl, Command.KillWordLeft);
 
         AddCommand(Command.NewLine, InsertLineBreak);
         AddCommand(Command.Paste, Paste);

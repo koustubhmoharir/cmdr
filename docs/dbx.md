@@ -111,7 +111,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 | Shift+F5 | Cancel the running query |
 | Ctrl+S | Save the query (a new or built-in one asks for a name) |
 | Alt+S | Save as… |
-| Ctrl+W | Close the query tab |
+| Ctrl+F4 | Close the query tab |
 | Alt+W | Close the connection |
 | Ctrl+[ / Ctrl+] | Previous / next query tab (Ctrl+PgUp / Ctrl+PgDn work too) |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |

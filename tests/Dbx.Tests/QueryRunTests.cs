@@ -322,7 +322,7 @@ public sealed class QueryRunTests : IDisposable
             {
                 _tab = Query();
                 using var watch = new DialogWatch(_app, "Close query", "Close");
-                Press(Key.W.WithCtrl);
+                Press(Key.F4.WithCtrl);
                 watch.Finish();
                 Assert.Equal("A query is running in 'Query 1'. Cancel it and close the tab?", watch.Message);
                 Assert.Equal("Close", watch.DefaultButton);
@@ -352,7 +352,7 @@ public sealed class QueryRunTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close query", "Keep");
-                Press(Key.W.WithCtrl);
+                Press(Key.F4.WithCtrl);
                 watch.Finish();
             },
             () =>
