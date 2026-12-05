@@ -185,7 +185,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void A_key_finds_its_command_and_an_unknown_key_finds_none()
     {
-        Assert.Equal(DbxAction.CloseConnection, DbxHints.Find(Key.W.WithAlt)?.Action);
+        Assert.Equal(DbxAction.CloseConnection, DbxHints.Find(Key.F4.WithCtrl.WithShift)?.Action);
         Assert.Equal(DbxAction.OpenQuery, DbxHints.Find(Key.P.WithCtrl)?.Action);
         Assert.Equal(DbxAction.Save, DbxHints.Find(Key.S.WithCtrl)?.Action);
         Assert.Equal(DbxAction.SaveAs, DbxHints.Find(Key.S.WithAlt)?.Action);

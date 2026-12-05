@@ -363,7 +363,7 @@ public sealed class QueryRunTests : IDisposable
     }
 
     [Fact]
-    public void Alt_W_with_a_running_query_names_it_and_Keep_keeps_the_connection()
+    public void Ctrl_Shift_F4_with_a_running_query_names_it_and_Keep_keeps_the_connection()
     {
         Run(
             () => Open(),
@@ -372,7 +372,7 @@ public sealed class QueryRunTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close connection", "Keep");
-                Press(Key.W.WithAlt);
+                Press(Key.F4.WithCtrl.WithShift);
                 watch.Finish();
                 Assert.Equal("alpha has 1 query running and 1 query tab with changes that are not saved. Cancel it and close the connection anyway?", watch.Message);
                 Assert.Equal("Close", watch.DefaultButton);

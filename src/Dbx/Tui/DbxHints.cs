@@ -127,7 +127,7 @@ internal static class DbxHints
         new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connections", _ => true),
         new(DbxAction.NewQuery, "New query", Key.N.WithCtrl, "^N", "^N New", state => state.Connection),
         new(DbxAction.CloseQuery, "Close query", Key.F4.WithCtrl, "^F4", null, state => state.Query),
-        new(DbxAction.CloseConnection, "Close connection", Key.W.WithAlt, "Alt+W", null, state => state.Connection),
+        new(DbxAction.CloseConnection, "Close connection", Key.F4.WithCtrl.WithShift, "^Shift+F4", null, state => state.Connection),
         new(DbxAction.OpenQuery, "Open query", Key.P.WithCtrl, "^P", "^P Queries", state => state.Query),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),
         new(DbxAction.SaveAs, "Save as…", Key.S.WithAlt, "Alt+S", null, state => state.Query && state.HasText),

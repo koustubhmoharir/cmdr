@@ -424,7 +424,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         Refresh();
     }
 
-    // Alt+W: the selected connection closes with its query tabs; the dialog says how many of them have a running query or changes that are not saved.
+    // Ctrl+Shift+F4: the selected connection closes with its query tabs; the dialog says how many of them have a running query or changes that are not saved.
     private void CloseConnection()
     {
         SyncEditors();

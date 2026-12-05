@@ -254,7 +254,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Alt_W_closes_a_connection_with_no_modified_query_without_asking()
+    public void Ctrl_Shift_F4_closes_a_connection_with_no_modified_query_without_asking()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
@@ -262,7 +262,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close connection", "Close");
-                Press(Key.W.WithAlt);
+                Press(Key.F4.WithCtrl.WithShift);
                 Assert.False(watch.Opened);
             });
 
@@ -270,7 +270,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Alt_W_with_modified_queries_names_how_many_and_Cancel_keeps_the_connection()
+    public void Ctrl_Shift_F4_with_modified_queries_names_how_many_and_Cancel_keeps_the_connection()
     {
         string? message = null;
         Run(
@@ -281,7 +281,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close connection", "Cancel");
-                Press(Key.W.WithAlt);
+                Press(Key.F4.WithCtrl.WithShift);
                 watch.Finish();
                 message = watch.Message;
             });
@@ -291,7 +291,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Alt_W_with_one_modified_query_says_query_tab_in_the_singular_and_Close_closes_the_connection()
+    public void Ctrl_Shift_F4_with_one_modified_query_says_query_tab_in_the_singular_and_Close_closes_the_connection()
     {
         string? message = null;
         Run(
@@ -300,7 +300,7 @@ public sealed class MainWindowTests : IDisposable
             () =>
             {
                 using var watch = new DialogWatch(_app, "Close connection", "Close");
-                Press(Key.W.WithAlt);
+                Press(Key.F4.WithCtrl.WithShift);
                 watch.Finish();
                 message = watch.Message;
             });
@@ -707,12 +707,12 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Alt_W_closes_the_selected_connection_and_keeps_the_others()
+    public void Ctrl_Shift_F4_closes_the_selected_connection_and_keeps_the_others()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Press(Key.W.WithAlt));
+            () => Press(Key.F4.WithCtrl.WithShift));
 
         Assert.Equal(["alpha"], _window.Workspace.ConnectionTabs.Select(tab => tab.Title));
     }
