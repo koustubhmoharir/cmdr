@@ -349,7 +349,7 @@ public sealed class WorkspaceTests
     [Fact]
     public void A_query_is_modified_when_its_text_is_not_empty_and_it_was_never_saved()
     {
-        var query = new QueryTab("Query 1", string.Empty, null);
+        var query = new QueryTab("Query 1", string.Empty, null, null);
         Assert.False(query.IsModified);
 
         query.Text = " ";
@@ -360,7 +360,7 @@ public sealed class WorkspaceTests
     [Fact]
     public void A_saved_query_is_modified_when_its_text_differs_from_the_saved_text()
     {
-        var query = new QueryTab("Users", "select 1", "select 1");
+        var query = new QueryTab("Users", "select 1", new QuerySource.Saved("Users"), "select 1");
         Assert.False(query.IsModified);
 
         query.Text = "select 2";

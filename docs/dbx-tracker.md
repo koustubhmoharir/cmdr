@@ -44,4 +44,4 @@ independent; M3 needs both, because the config check reports malformed templates
 
 ## M7. Saved and built-in queries
 
-- [ ] Built-in queries per dialect; saved queries per connection; parameters dialog; save / save as.
+- [x] Built-in queries per dialect; saved queries per connection; parameters dialog; save / save as.

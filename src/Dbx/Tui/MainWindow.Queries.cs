@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Execution;
+using Dbx.Core.Templates;
 using Shared.Tui;
 
 namespace Dbx.Tui;
@@ -28,6 +29,12 @@ internal sealed class QueryRun
 
     /// <summary>Cancels the running query, or null when none runs.</summary>
     public CancellationTokenSource? Cancel { get; set; }
+
+    /// <summary>
+    /// The parameter values the tab's last parameters dialog was given, by name, for the next dialog of the tab to start with. Kept for the
+    /// session with the tab.
+    /// </summary>
+    public IReadOnlyDictionary<string, ParameterEntry> Parameters { get; set; } = new Dictionary<string, ParameterEntry>();
 }
 
 /// <summary>
@@ -103,18 +110,44 @@ internal sealed partial class MainWindow
             return;
         }
 
+        // A text with parameters asks for their values first; Cancel in the dialog runs nothing.
+        ParameterValues? values = null;
+        QueryRun run = RunOf(query);
+        IReadOnlyList<ParameterField> fields = QueryParameters.Fields(text, connection.Spec, DeclaredParameters(query, connection.Spec));
+        if (fields.Count > 0)
+        {
+            ParameterAnswer? answer = ParametersDialog.Ask(
+                _app,
+                fields,
+                run.Parameters,
+                entries => QueryParameters.Values(text, connection.Spec, entries));
+            if (answer is null)
+            {
+                return;
+            }
+
+            values = answer.Values;
+            run.Parameters = answer.Entered;
+        }
+
+        StartRun(run, query, connection.Spec, text, firstLine, values);
+    }
+
+    // The run state of a query tab, made on its first run.
+    private QueryRun RunOf(QueryTab query)
+    {
         if (!_runs.TryGetValue(query, out QueryRun? run))
         {
             run = new QueryRun(new QueryResults());
             _runs[query] = run;
         }
 
-        StartRun(run, query, connection.Spec, text, firstLine);
+        return run;
     }
 
     // Starts a run: the results are cleared and the sink is given the run's number. A runner that cannot start the run reports its error as the
     // run's own error, so the results show it.
-    private void StartRun(QueryRun run, QueryTab query, ConnectionSpec spec, string text, int firstLine)
+    private void StartRun(QueryRun run, QueryTab query, ConnectionSpec spec, string text, int firstLine, ParameterValues? values)
     {
         run.Results.Start(_clock());
         var cancel = new CancellationTokenSource();
@@ -123,7 +156,7 @@ internal sealed partial class MainWindow
         try
         {
             run.Runner ??= _runnerFactory.Create(spec);
-            _ = run.Runner.RunAsync(text, firstLine, sink, cancel.Token);
+            _ = run.Runner.RunAsync(text, firstLine, values, sink, cancel.Token);
         }
         catch (DbxException ex)
         {

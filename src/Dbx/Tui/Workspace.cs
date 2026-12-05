@@ -3,36 +3,82 @@ using Dbx.Core.Config;
 namespace Dbx.Tui;
 
 /// <summary>
-/// A query tab: a query's title and text, and the text it was last saved with. A tab that was never saved has no saved text, and it is
-/// modified once its text is not empty. Pure.
+/// Where the text of a query tab came from: a query saved in its connection, a built-in query of the connection's provider, or, for a tab
+/// with no source (an ad hoc query), nothing (null wherever a source is held).
+/// </summary>
+public abstract record QuerySource
+{
+    /// <summary>A query saved in the connection, by its name.</summary>
+    /// <param name="Name">The saved query's name.</param>
+    public sealed record Saved(string Name) : QuerySource;
+
+    /// <summary>A built-in query of the connection's provider, by its name.</summary>
+    /// <param name="Name">The built-in query's name.</param>
+    public sealed record BuiltIn(string Name) : QuerySource;
+}
+
+/// <summary>
+/// A query tab: a title, the text, the source the text came from and the text that source holds. An ad hoc tab (no source) has no saved
+/// text, and it is modified once its text is not empty; a tab with a source is modified when its text differs from its saved text. Pure.
 /// </summary>
 public sealed class QueryTab
 {
     /// <summary>Creates a query tab.</summary>
-    /// <param name="title">The title, such as <c>Query 1</c>.</param>
+    /// <param name="title">The title, such as <c>Query 1</c> or the name of the query it came from.</param>
     /// <param name="text">The text of the query.</param>
-    /// <param name="savedText">The text the query was last saved with, or null when it was never saved.</param>
-    internal QueryTab(string title, string text, string? savedText)
+    /// <param name="source">Where the text came from, or null for an ad hoc tab.</param>
+    /// <param name="savedText">The text the source holds, or null for an ad hoc tab. Set exactly when <paramref name="source"/> is.</param>
+    /// <exception cref="ArgumentException">A source is given without its saved text, or the saved text without a source.</exception>
+    internal QueryTab(string title, string text, QuerySource? source, string? savedText)
     {
         Title = title;
         Text = text;
+        Source = source;
         SavedText = savedText;
+        CheckSource(source, savedText);
     }
 
     /// <summary>The title of the tab, as shown in the query tab row.</summary>
-    public string Title { get; }
+    public string Title { get; private set; }
 
     /// <summary>The text of the query as the tab holds it, including the changes not yet saved.</summary>
     public string Text { get; internal set; }
 
-    /// <summary>The text the query was last saved with, or null when it was never saved.</summary>
-    public string? SavedText { get; }
+    /// <summary>Where the text came from: a saved or a built-in query. Null for an ad hoc tab.</summary>
+    public QuerySource? Source { get; private set; }
+
+    /// <summary>The text the source holds (the saved SQL, or the built-in SQL), or null for an ad hoc tab.</summary>
+    public string? SavedText { get; private set; }
 
     /// <summary>
-    /// Whether the tab has changes that are not saved: its text differs from the saved text, or, for a tab that was never saved, its text
-    /// is not empty.
+    /// Whether the tab has changes that are not saved: for a tab with a source, its text differs from the saved text; for an ad hoc tab,
+    /// its text is not empty.
     /// </summary>
-    public bool IsModified => SavedText is null ? Text.Length > 0 : Text != SavedText;
+    public bool IsModified => Source is null ? Text.Length > 0 : Text != SavedText;
+
+    /// <summary>
+    /// Makes the tab hold another source: its title, the source and the text it holds. The text of the tab does not change.
+    /// </summary>
+    /// <param name="source">The new source, or null to make the tab ad hoc.</param>
+    /// <param name="title">The new title.</param>
+    /// <param name="savedText">The text the new source holds, or null with no source.</param>
+    /// <exception cref="ArgumentException">A source is given without its saved text, or the saved text without a source.</exception>
+    internal void ChangeSource(QuerySource? source, string title, string? savedText)
+    {
+        CheckSource(source, savedText);
+        Source = source;
+        Title = title;
+        SavedText = savedText;
+    }
+
+    // A tab has a source exactly when it has the saved text of that source.
+    private static void CheckSource(QuerySource? source, string? savedText)
+    {
+        if ((source is null) != (savedText is null))
+        {
+            throw new ArgumentException("A query tab has a source exactly when it has the text of that source.");
+        }
+    }
 }
 
 /// <summary>
@@ -110,7 +156,7 @@ public sealed class Workspace
         ArgumentNullException.ThrowIfNull(spec);
 
         var connection = new ConnectionTab(ConnectionTitle(spec.Name), spec);
-        connection.Queries.Add(new QueryTab(FirstQueryTitle, string.Empty, null));
+        connection.Queries.Add(new QueryTab(FirstQueryTitle, string.Empty, null, null));
         connection.SelectedQuery = 0;
         _connections.Add(connection);
         SelectedConnection = _connections.Count - 1;
@@ -135,11 +181,48 @@ public sealed class Workspace
             number++;
         }
 
-        var query = new QueryTab("Query " + number, string.Empty, null);
+        var query = new QueryTab("Query " + number, string.Empty, null, null);
         int position = connection.SelectedQuery + 1;
         connection.Queries.Insert(position, query);
         connection.SelectedQuery = position;
         return query;
+    }
+
+    /// <summary>
+    /// Opens a query tab for a saved or built-in query after the selected query tab of the selected connection, and selects it. Its text is
+    /// the query's SQL, and the saved text is the same SQL. Does nothing when no connection is selected.
+    /// </summary>
+    /// <param name="source">The query's source.</param>
+    /// <param name="title">The title of the tab: the query's name.</param>
+    /// <param name="sql">The query's SQL.</param>
+    /// <returns>The new query tab, or null when no connection is selected.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    public QueryTab? OpenQuery(QuerySource source, string title, string sql)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(sql);
+        if (SelectedConnectionTab is not { } connection)
+        {
+            return null;
+        }
+
+        var query = new QueryTab(title, sql, source, sql);
+        int position = connection.SelectedQuery + 1;
+        connection.Queries.Insert(position, query);
+        connection.SelectedQuery = position;
+        return query;
+    }
+
+    /// <summary>
+    /// The index in the selected connection's query tabs of the tab with the source, or -1 when no tab of it is open (or no connection is
+    /// selected).
+    /// </summary>
+    /// <param name="source">The source to find.</param>
+    public int FindQuery(QuerySource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        return SelectedConnectionTab is { } connection ? connection.QueryTabs.ToList().FindIndex(query => source.Equals(query.Source)) : -1;
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using Dbx.Core.Config;
 using Dbx.Core.Execution;
+using Dbx.Core.Templates;
 using Dbx.Tui;
 
 namespace Dbx.Tests;
@@ -13,12 +14,14 @@ internal sealed class FakeRun
     /// <summary>Creates the record of a run.</summary>
     /// <param name="text">The text asked to run.</param>
     /// <param name="firstLine">The first line asked for.</param>
+    /// <param name="values">The parameter values asked for, or null.</param>
     /// <param name="sink">The sink of the run.</param>
     /// <param name="token">The token of the run.</param>
-    public FakeRun(string text, int firstLine, IExecutionSink sink, CancellationToken token)
+    public FakeRun(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token)
     {
         Text = text;
         FirstLine = firstLine;
+        Values = values;
         Sink = sink;
         Token = token;
         Gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -29,6 +32,9 @@ internal sealed class FakeRun
 
     /// <summary>The first line the run was asked to report from.</summary>
     public int FirstLine { get; }
+
+    /// <summary>The parameter values the run was given, or null for a text without parameters.</summary>
+    public ParameterValues? Values { get; }
 
     /// <summary>The sink the test reports the run through.</summary>
     public IExecutionSink Sink { get; }
@@ -59,9 +65,9 @@ internal sealed class FakeQueryRunner : IQueryRunner
     public Task Disposing => _disposed.Task;
 
     /// <inheritdoc/>
-    public Task RunAsync(string text, int firstLine, IExecutionSink sink, CancellationToken token)
+    public Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token)
     {
-        var run = new FakeRun(text, firstLine, sink, token);
+        var run = new FakeRun(text, firstLine, values, sink, token);
         _runs.Add(run);
         return run.Gate.Task;
     }

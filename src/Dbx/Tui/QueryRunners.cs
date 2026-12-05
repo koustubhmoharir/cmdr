@@ -1,6 +1,7 @@
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Execution;
+using Dbx.Core.Templates;
 
 namespace Dbx.Tui;
 
@@ -13,10 +14,11 @@ internal interface IQueryRunner : IAsyncDisposable
     /// <summary>Runs the text and reports the run to the sink. Errors are reported to the sink, not thrown.</summary>
     /// <param name="text">The text to run.</param>
     /// <param name="firstLine">The editor line of the first line of <paramref name="text"/>, one-based.</param>
+    /// <param name="values">The values of the text's parameters, or null for a text without parameters.</param>
     /// <param name="sink">Receives the run. Its calls may come on any thread.</param>
     /// <param name="token">Cancels the run.</param>
     /// <returns>A task that completes when the run has ended.</returns>
-    Task RunAsync(string text, int firstLine, IExecutionSink sink, CancellationToken token);
+    Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token);
 }
 
 /// <summary>Makes the runner of a query tab for a connection. The window calls it on the tab's first run.</summary>
@@ -41,8 +43,8 @@ internal sealed class SessionQueryRunner : IQueryRunner
     }
 
     /// <inheritdoc/>
-    public Task RunAsync(string text, int firstLine, IExecutionSink sink, CancellationToken token) =>
-        _session.RunAsync(text, firstLine, sink, token);
+    public Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token) =>
+        _session.RunAsync(text, firstLine, values, sink, token);
 
     /// <inheritdoc/>
     public ValueTask DisposeAsync() => _session.DisposeAsync();

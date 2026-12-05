@@ -311,6 +311,15 @@ internal sealed partial class MainWindow : Window
             case DbxAction.Quit:
                 Quit();
                 break;
+            case DbxAction.OpenQuery:
+                ShowOpenQuery();
+                break;
+            case DbxAction.Save:
+                SaveSelectedQuery();
+                break;
+            case DbxAction.SaveAs:
+                SaveAsSelectedQuery();
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, "The command is not handled.");
         }

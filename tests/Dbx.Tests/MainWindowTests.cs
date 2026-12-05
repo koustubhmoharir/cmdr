@@ -73,7 +73,8 @@ public sealed class MainWindowTests : IDisposable
         TerminalScreen screen = Run()[0];
 
         string hints = screen.Text(HintsRow);
-        Assert.StartsWith("^O Connections  F4 Config", hints, StringComparison.Ordinal);
+        Assert.Equal("^O Connections", hints.Substring(0, "^O Connections".Length));
+        Assert.DoesNotContain("F4 Config", hints, StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", hints, StringComparison.Ordinal);
     }
 
@@ -87,7 +88,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" Query 1 │", screen.Text(1));
         Assert.Equal(" Results " + new string('─', Width - " Results ".Length), screen.Text(DividerRow));
         Assert.Equal("No results yet.", screen.Text(ResultsRow));
-        Assert.StartsWith("^O Connections  ^N New  ^W Close  F6 Pane  F4 Config", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connections  ^N New  ^P Queries  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
@@ -113,7 +114,8 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(string.Empty, screen.Text(1));
         int row = screen.RowOf("No query open. Ctrl+N opens one.");
         Assert.InRange(row, 2, DividerRow - 1);
-        Assert.StartsWith("^O Connections  ^N New  F6 Pane  F4 Config", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connections  ^N New", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.DoesNotContain("Queries", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -486,7 +488,7 @@ public sealed class MainWindowTests : IDisposable
             });
 
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"], expected);
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -621,7 +623,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.StartsWith("Configuration file 'dbx.json': broken (and 1 more problem)", screens[1].Text(HintsRow), StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
         Assert.Same(original, _window.Config);
-        Assert.StartsWith("^O Connections  F4 Config", screens[2].Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connections", screens[2].Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Fact]
