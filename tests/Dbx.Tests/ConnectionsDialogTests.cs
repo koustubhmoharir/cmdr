@@ -360,7 +360,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 edit.NameField.Text = "gamma";
                 edit.ProviderChoice.Value = 1;
                 edit.ConnectionField.Text = "Host=gamma;Database=g";
-                Choose(edit, "Test");
+                Choose(edit, "^T Test");
             }),
             PlayerStep.On<ConnectingDialog>(
                 _ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "g", TimeSpan.FromMilliseconds(250))),
@@ -554,7 +554,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             {
                 edit.NameField.Text = "dbx_tests";
                 edit.ConnectionField.Text = "Host=h;Database=a__b";
-                Choose(edit, "Test");
+                Choose(edit, "^T Test");
             }),
             PlayerStep.On<ConnectingDialog>(
                 _ =>
@@ -649,6 +649,146 @@ public sealed class ConnectionsDialogTests : IDisposable
         _app.Driver!.SetScreenSize(Width, Height);
     }
 
+    [Fact]
+    public void A_password_pasted_into_the_connection_string_moves_to_the_password_field_and_is_not_drawn()
+    {
+        const string password = "Pasted-1";
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                Paste(d, "Server=sql;Database=g;Password=" + password);
+                Assert.Equal("Server=sql;Database=g", d.ConnectionField.Text);
+                Assert.Equal(0, d.ModeChoice.Value);
+                Assert.Equal(password, d.PasswordField.Text);
+                Assert.Equal(string.Empty, d.Message);
+                Assert.DoesNotContain(password, ScreenReader.AllText(ScreenReader.Read(_app, Width, Height)), StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(edit.Result);
+    }
+
+    [Fact]
+    public void A_secret_reference_pasted_into_the_connection_string_moves_to_the_reference_mode()
+    {
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                Paste(d, "Server=sql;Database=g;Password=${aws-secret:dev/db#password}");
+                Assert.Equal("Server=sql;Database=g", d.ConnectionField.Text);
+                Assert.Equal(1, d.ModeChoice.Value);
+                Assert.Equal("dev/db#password", d.PasswordField.Text);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Typing_keeps_the_password_in_the_connection_string_until_the_field_loses_the_focus()
+    {
+        const string typed = "Server=sql;Password=Typed-2";
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                d.ConnectionField.SetFocus();
+                foreach (char letter in typed)
+                {
+                    Press(new Key(letter));
+                }
+
+                Assert.Equal(typed, d.ConnectionField.Text);
+                Assert.Equal(string.Empty, d.PasswordField.Text);
+
+                d.PasswordField.SetFocus();
+                Assert.Equal("Server=sql", d.ConnectionField.Text);
+                Assert.Equal(0, d.ModeChoice.Value);
+                Assert.Equal("Typed-2", d.PasswordField.Text);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void A_password_left_in_the_connection_string_moves_to_the_password_field_when_the_field_loses_the_focus()
+    {
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                d.ConnectionField.SetFocus();
+                d.ConnectionField.Text = "Server=sql;Database=g;PWD=Left-1;Password=Left-2";
+                d.PasswordField.SetFocus();
+                Assert.Equal("Server=sql;Database=g", d.ConnectionField.Text);
+                Assert.Equal(0, d.ModeChoice.Value);
+                Assert.Equal("Left-2", d.PasswordField.Text);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Test_after_a_paste_writes_the_password_back_under_the_keyword_it_was_pasted_with()
+    {
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                Paste(d, "Server=sql;PWD=Pasted-3");
+                Choose(d, "^T Test");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                Assert.Equal("Server=sql;PWD=Pasted-3", _tester.LastSpec.ConnectionString);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Ctrl_T_tests_from_the_name_field_as_the_test_button_does()
+    {
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+
+        DialogPlayer.Run(
+            _app,
+            edit,
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                d.NameField.Text = "gamma";
+                d.ConnectionField.Text = "Host=gamma;Database=g";
+                d.NameField.SetFocus();
+                Assert.True(d.NameField.HasFocus);
+                Press(Key.T.WithCtrl);
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionEditDialog>(d =>
+            {
+                Assert.Equal("Connected to postgres/g: 16.2 (0.25 s)", d.Message);
+                Assert.Equal("gamma", _tester.LastSpec.Name);
+                Assert.Equal("Host=gamma;Database=g", _tester.LastSpec.ConnectionString);
+                Press(Key.Esc);
+            }));
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -681,4 +821,24 @@ public sealed class ConnectionsDialogTests : IDisposable
 
     /// <summary>The label of the default button of a dialog, without its mnemonic.</summary>
     private static string? DefaultButton(Dialog dialog) => dialog.Buttons.FirstOrDefault(button => button.IsDefault)?.Text.TrimStart('_');
+
+    /// <summary>Pastes a text into the connection string field, as the terminal does: the field's paste command with the text on the clipboard.</summary>
+    private void Paste(ConnectionEditDialog edit, string text)
+    {
+        _app.Driver!.Clipboard = new TextClipboard(text);
+        edit.ConnectionField.SetFocus();
+        edit.ConnectionField.InvokeCommand(Command.Paste);
+    }
+
+    /// <summary>A clipboard that holds a fixed text, so that a paste takes it.</summary>
+    private sealed class TextClipboard(string text) : ClipboardBase
+    {
+        public override bool IsSupported => true;
+
+        protected override string GetClipboardDataImpl() => text;
+
+        protected override void SetClipboardDataImpl(string value)
+        {
+        }
+    }
 }

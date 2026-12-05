@@ -203,7 +203,8 @@ internal sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// At startup: shows the connections dialog once, when no connection is open. Called on the UI thread once the window runs. Later calls do nothing.
+    /// At startup: shows the connections dialog once, when no connection is open. When the configuration has no connections at all, the add
+    /// dialog is shown instead. Called on the UI thread once the window runs. Later calls do nothing.
     /// </summary>
     public void OpenConnectionsAtStartup()
     {
@@ -213,6 +214,12 @@ internal sealed partial class MainWindow : Window
         }
 
         _startupShown = true;
+        if (Config.Connections.Count == 0)
+        {
+            AddFirstConnection();
+            return;
+        }
+
         ShowConnections();
     }
 
@@ -442,11 +449,35 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    // Ctrl+O and the palette: the connections dialog. A connection it returns is opened as a new tab; a saved change replaces the window's config,
-    // and the open tabs keep the specs they were opened with.
-    private void ShowConnections()
+    // Startup with no connection in the configuration: the add dialog. A saved connection is tested as Enter tests it in the connections dialog: a
+    // success opens it. A failure or a cancel shows the connections dialog with the connection selected and the outcome in its status row.
+    private void AddFirstConnection()
     {
-        var dialog = new ConnectionsDialog(_app, Config, _testers);
+        ConnectionEditResult? saved = ConnectionEditDialog.Ask(_app, Config, null, _testers(Config));
+        if (saved is null)
+        {
+            return;
+        }
+
+        ReplaceConfig(saved.Config);
+        ConnectionSpec spec = saved.Config.Connections.First(connection => connection.Name == saved.Name);
+        IConnectionTester tester = _testers(saved.Config);
+        ConnectingOutcome outcome = ConnectingDialog.Run(_app, spec.Name, token => tester.TestAsync(spec, token));
+        if (outcome.Result is not null)
+        {
+            OpenConnection(spec);
+            return;
+        }
+
+        // The configuration had no connections, so the saved one is the first row.
+        ShowConnections(initialSelection: 0, initialStatus: ConnectionsDialog.OutcomeText(outcome));
+    }
+
+    // Ctrl+O and the palette: the connections dialog. A connection it returns is opened as a new tab; a saved change replaces the window's config,
+    // and the open tabs keep the specs they were opened with. The dialog starts with the given row selected and the given status text.
+    private void ShowConnections(int initialSelection = 0, string? initialStatus = null)
+    {
+        var dialog = new ConnectionsDialog(_app, Config, _testers, initialSelection, initialStatus);
         dialog.ConfigChanged += ReplaceConfig;
 
         ConnectionSpec? spec;

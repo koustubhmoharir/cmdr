@@ -26,7 +26,8 @@ dbx --version
 
 The default config file is `%APPDATA%\dbx\dbx.json` on Windows and `~/.config/dbx/dbx.json` on Linux
 (`$XDG_CONFIG_HOME/dbx/dbx.json` when set). It does not have to exist: dbx starts with no connections and creates the file
-on the first change. A config that does not load is reported with the offending member, and dbx exits with status 1;
+on the first change. With no connections in it, dbx opens the add connection dialog at startup (see
+[Connections](#connections)). A config that does not load is reported with the offending member, and dbx exits with status 1;
 fix it with `cfgedit <path>`.
 
 ## Configuration
@@ -131,7 +132,17 @@ The connections dialog lists name, provider and the connection string with passw
 selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins adds one, F2 edits, Del
 removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
 `********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
-(`dev/db#password` becomes `${aws-secret:dev/db#password}`). Test tries the connection without saving.
+(`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
+same from any field.
+
+A password written in the connection string is moved to the Password field when the string is pasted into it, or when
+the field loses the focus: every `Password=` or `PWD=` pair (the provider's password keywords) is taken out of the string,
+and the value of the last one becomes the password. A placeholder such as `${aws-secret:dev/db#password}` moves as a secret
+reference. On OK the password is written back under the keyword it came with. Typing does not move it.
+
+When the configuration has no connections at startup, the edit dialog for a new connection opens first. A connection that
+is saved and connects opens at once. If it does not connect, the connections dialog opens with the new connection selected
+and the result of the attempt in its status row. Cancelling the dialog leaves dbx with no connection open.
 
 ### Queries
 

@@ -46,8 +46,15 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
     /// <param name="app">The running application: the dialogs it opens run on it.</param>
     /// <param name="config">The configuration whose connections are listed.</param>
     /// <param name="testerFor">Makes the tester for a configuration. Called with the configuration at the start and after each change.</param>
+    /// <param name="initialSelection">The index of the row selected at the start, clamped to the list. Zero for the first row.</param>
+    /// <param name="initialStatus">The status row at the start, or <c>null</c> for an empty one. Used for the outcome of an attempt that came before the dialog.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public ConnectionsDialog(IApplication app, DbxConfig config, Func<DbxConfig, IConnectionTester> testerFor)
+    public ConnectionsDialog(
+        IApplication app,
+        DbxConfig config,
+        Func<DbxConfig, IConnectionTester> testerFor,
+        int initialSelection = 0,
+        string? initialStatus = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -79,7 +86,11 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         _hints.Show(HintsText, message: false);
 
         Add(_list, _status, _hints);
-        RebuildRows(0);
+        RebuildRows(initialSelection);
+        if (initialStatus is not null)
+        {
+            SetStatus(initialStatus);
+        }
     }
 
     /// <summary>Raised after a change has been saved, with the configuration as saved. The owner replaces its configuration with it.</summary>
@@ -227,13 +238,18 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         return ConnectingDialog.Run(_app, spec.Name, token => tester.TestAsync(spec, token));
     }
 
-    // The status row for an attempt that did not open the connection.
-    private void ShowOutcome(ConnectingOutcome outcome)
-    {
-        SetStatus(outcome.Result is { } result
+    /// <summary>
+    /// The status text of an attempt: the description of its result, <c>Cancelled.</c> for a cancel, or the error. Shared by the status row and
+    /// by the windows that show an attempt before this dialog.
+    /// </summary>
+    /// <param name="outcome">The outcome of the attempt.</param>
+    internal static string OutcomeText(ConnectingOutcome outcome) =>
+        outcome.Result is { } result
             ? ConnectingDialog.Describe(result)
-            : outcome.IsCancelled ? "Cancelled." : outcome.Error!);
-    }
+            : outcome.IsCancelled ? "Cancelled." : outcome.Error!;
+
+    // The status row for an attempt that did not open the connection.
+    private void ShowOutcome(ConnectingOutcome outcome) => SetStatus(OutcomeText(outcome));
 
     // Sets the status text and draws it.
     private void SetStatus(string text)

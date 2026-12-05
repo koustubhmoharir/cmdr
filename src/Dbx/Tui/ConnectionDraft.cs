@@ -1,3 +1,4 @@
+using System.Text;
 using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Providers;
@@ -56,8 +57,16 @@ internal static class ConnectionDraft
     /// <param name="edited">The connection string field as the user left it (the masked text for an edit).</param>
     /// <param name="mode">How the password field is read.</param>
     /// <param name="password">The password field: a password, a secret reference, or empty for no change.</param>
+    /// <param name="passwordKeyword">The keyword a password was taken out of the string with (see <see cref="ExtractPassword"/>), or <c>null</c>. Used
+    /// for the password when the string has no password keyword; ignored when the provider does not have it.</param>
     /// <returns>The result. A problem is reported in <see cref="DraftResult.Error"/>; nothing is saved.</returns>
-    public static DraftResult Compute(ProviderInfo provider, string? stored, string edited, PasswordMode mode, string password)
+    public static DraftResult Compute(
+        ProviderInfo provider,
+        string? stored,
+        string edited,
+        PasswordMode mode,
+        string password,
+        string? passwordKeyword = null)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(edited);
@@ -73,7 +82,7 @@ internal static class ConnectionDraft
             if (password.Length > 0)
             {
                 string value = mode == PasswordMode.Password ? password : SecretPlaceholder(password);
-                text = ConnectionStringMask.WithValue(text, PasswordKeyword(provider, text), value);
+                text = ConnectionStringMask.WithValue(text, PasswordKeyword(provider, text, passwordKeyword), value);
             }
 
             return new DraftResult(text, null, HasNewPlainText(provider, stored, text));
@@ -99,23 +108,104 @@ internal static class ConnectionDraft
         return placeholder;
     }
 
-    // The keyword the string already uses for the provider's password (the first such entry, as written), else the provider's first one.
-    private static string PasswordKeyword(ProviderInfo provider, string text)
+    /// <summary>
+    /// Takes the password out of a connection string that was pasted into the connection string field, or that the field lost the focus with.
+    /// Every pair whose keyword is one of the provider's password keywords is removed, and the other pairs stay as written. The password is the
+    /// value of the last such pair, which is the one the builder reads. An empty value removes the pair and gives no password.
+    /// </summary>
+    /// <remarks>
+    /// Nothing is extracted when the text does not parse, when there is no password keyword, or when a password keyword holds the hidden value
+    /// of a masked password: that value is needed by <see cref="ConnectionStringMask.Unmask"/>, so the text is left alone.
+    /// </remarks>
+    /// <param name="provider">The provider whose password keywords apply.</param>
+    /// <param name="text">The text of the connection string field.</param>
+    /// <returns>
+    /// The text without the password pairs, the password (or <c>null</c> when its value is empty), and the keyword of the last pair as written
+    /// (or <c>null</c> without a password). <c>null</c> when nothing is extracted. Neither the password nor the text is put in a message.
+    /// </returns>
+    public static (string Text, string? Password, string? Keyword)? ExtractPassword(ProviderInfo provider, string text)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(text);
+        ConnectionStringText? parsed = ConnectionStringText.TryParse(text);
+        if (parsed is null)
+        {
+            return null;
+        }
+
+        List<ConnectionStringEntry> passwords = parsed.Entries.Where(entry => IsPasswordKeyword(provider, entry.Keyword)).ToList();
+        if (passwords.Count == 0 || passwords.Any(entry => entry.Value == ConnectionStringMask.Hidden))
+        {
+            return null;
+        }
+
+        // A removed pair goes with the ';' that ends it. The characters are marked rather than cut by span, so that the pairs of a run
+        // are removed in one pass.
+        var removed = new bool[text.Length];
+        foreach (ConnectionStringEntry entry in passwords)
+        {
+            int end = Math.Min(entry.PairEnd + 1, text.Length);
+            for (int i = entry.KeywordSpan.Start; i < end; i++)
+            {
+                removed[i] = true;
+            }
+        }
+
+        var kept = new StringBuilder(text.Length);
+        for (int i = 0; i < text.Length; i++)
+        {
+            if (!removed[i])
+            {
+                kept.Append(text[i]);
+            }
+        }
+
+        // The last pair of the text has no ';' of its own, so when it went, the ';' that separated it from the pairs before it is left at the
+        // end: that one goes too. The rest must then read back as it was, which is checked below.
+        string rest = kept.ToString();
+        if (passwords.Any(entry => entry.PairEnd >= text.Length))
+        {
+            rest = rest.TrimEnd();
+            if (rest.EndsWith(';'))
+            {
+                rest = rest[..^1];
+            }
+        }
+
+        var before = parsed.Entries.Where(entry => !IsPasswordKeyword(provider, entry.Keyword)).Select(entry => (entry.Key, entry.Value)).ToList();
+        var after = ConnectionStringText.TryParse(rest)?.Entries.Select(entry => (entry.Key, entry.Value)).ToList();
+        if (after is null || !before.SequenceEqual(after))
+        {
+            return null;
+        }
+
+        ConnectionStringEntry last = passwords[^1];
+        string? password = last.Value.Length == 0 ? null : last.Value;
+        return (rest, password, password is null ? null : last.Keyword);
+    }
+
+    // The keyword the password is written under: the keyword the string already uses for the provider's password (the first such entry, as
+    // written); else the keyword the password was taken out with, when the provider has it; else the provider's first one.
+    private static string PasswordKeyword(ProviderInfo provider, string text, string? taken)
     {
         ConnectionStringText? parsed = ConnectionStringText.TryParse(text);
         if (parsed is not null)
         {
             foreach (ConnectionStringEntry entry in parsed.Entries)
             {
-                if (provider.PasswordKeywords.Any(keyword => string.Equals(keyword.Trim(), entry.Keyword.Trim(), StringComparison.OrdinalIgnoreCase)))
+                if (IsPasswordKeyword(provider, entry.Keyword))
                 {
                     return entry.Keyword;
                 }
             }
         }
 
-        return provider.PasswordKeywords[0];
+        return taken is not null && IsPasswordKeyword(provider, taken) ? taken : provider.PasswordKeywords[0];
     }
+
+    // True when a keyword of a string is one of the provider's password keywords: compared trimmed and ignoring case.
+    private static bool IsPasswordKeyword(ProviderInfo provider, string keyword) =>
+        provider.PasswordKeywords.Any(password => string.Equals(password.Trim(), keyword.Trim(), StringComparison.OrdinalIgnoreCase));
 
     // True when a sensitive keyword holds plain text in the new string and its value differs from the stored one (or the string is new).
     private static bool HasNewPlainText(ProviderInfo provider, string? stored, string text)

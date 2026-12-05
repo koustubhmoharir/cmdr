@@ -1,6 +1,7 @@
 using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Providers;
+using Dbx.Core.Secrets;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -16,8 +17,9 @@ internal sealed record ConnectionEditResult(DbxConfig Config, string Name);
 
 /// <summary>
 /// The add and edit dialog of a connection: Name, Provider, Connection string, and the password typed or as a secret reference. <b>Test</b>
-/// runs the connection through <see cref="ConnectingDialog"/> without saving. <b>OK</b> (also Enter in a field) saves through the configuration
-/// editor; an error stays in the message line and the dialog stays open. Esc and <b>Cancel</b> end without a result.
+/// (also Ctrl+T, whichever field has the focus) runs the connection through <see cref="ConnectingDialog"/> without saving. <b>OK</b> (also Enter
+/// in a field) saves through the configuration editor; an error stays in the message line and the dialog stays open. Esc and <b>Cancel</b> end
+/// without a result. A password pasted into the connection string, or left in it when that field loses the focus, moves to the password field.
 /// </summary>
 /// <remarks>
 /// The form is computed by <see cref="ConnectionDraft"/>. The connection string of an edit starts as its masked text, so a hidden password stays
@@ -44,6 +46,9 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     private readonly Label _message;
     private readonly Button _testButton;
     private readonly Button _okButton;
+
+    // The keyword a password was taken out of the connection string with; the password is written back under it. Null for none.
+    private string? _passwordKeyword;
 
     /// <summary>Creates the dialog for a new connection, or for an edit of <paramref name="existing"/>. It is shown when it is run.</summary>
     /// <param name="app">The running application: the dialogs it opens run on it.</param>
@@ -84,6 +89,17 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
 
         _mode.ValueChanged += (_, _) => ModeChanged();
 
+        // A password that is pasted into the connection string, or that the field keeps when it loses the focus, moves to the password field.
+        // Typing does not: a password is taken only when the text arrives whole.
+        _connection.Pasted += (_, _) => TakePassword();
+        _connection.HasFocusChanged += (_, _) =>
+        {
+            if (!_connection.HasFocus)
+            {
+                TakePassword();
+            }
+        };
+
         // No letter is a hotkey here: the dialog and its selectors assign none, so a letter typed in a field reaches the field.
         AssignHotKeys = false;
         _provider.AssignHotKeys = false;
@@ -93,7 +109,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
             Caption("Password as", 3), _mode, _passwordCaption, _password, explanation, _message);
 
         // Buttons in the order Test, Cancel, OK. They have no mnemonic: a letter typed in a field must reach the field, not a button.
-        _testButton = new Button { Text = "Test" };
+        _testButton = new Button { Text = "^T Test" };
         var cancel = new Button { Text = "Cancel" };
         _okButton = new Button { Text = "OK" };
         _testButton.Accepting += (_, e) =>
@@ -149,13 +165,20 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     }
 
     /// <summary>
-    /// Esc cancels as Cancel does. Enter in a field reaches OnAccepting, which saves as OK does.
+    /// Esc cancels as Cancel does. Ctrl+T tests as Test does. Enter in a field reaches OnAccepting, which saves as OK does. The keys come here
+    /// after the focused field has had them: a text field binds no Ctrl+T, so it reaches the dialog.
     /// </summary>
     protected override bool OnKeyDown(Key key)
     {
         if (key == Key.Esc)
         {
             Cancel();
+            return true;
+        }
+
+        if (key == Key.T.WithCtrl)
+        {
+            RunTest();
             return true;
         }
 
@@ -266,16 +289,51 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
         }
     }
 
+    // Takes a password out of the connection string field into the password field, when the text has one. The password is a secret reference when
+    // it is one placeholder, which goes to the reference mode without its prefix and closing brace; otherwise it is a typed password. The mode is
+    // set first, since a change of mode clears the password field.
+    private void TakePassword()
+    {
+        ProviderInfo provider = KnownProviders.All[Math.Clamp(_provider.Value ?? 0, 0, KnownProviders.All.Count - 1)];
+        (string Text, string? Password, string? Keyword)? taken = ConnectionDraft.ExtractPassword(provider, _connection.Text);
+        if (taken is not { } extracted)
+        {
+            return;
+        }
+
+        _connection.Text = extracted.Text;
+        _message.Text = string.Empty;
+        if (extracted.Password is not { } password)
+        {
+            return;
+        }
+
+        _passwordKeyword = extracted.Keyword;
+        bool reference = AwsSecretPlaceholders.IsSinglePlaceholder(password);
+        _mode.Value = reference ? 1 : 0;
+        _password.Text = reference
+            ? password.Substring(AwsSecretPlaceholders.Prefix.Length, password.Length - AwsSecretPlaceholders.Prefix.Length - 1)
+            : password;
+    }
+
     // The draft of the fields. Returns false, with the problem in the draft, when the connection string or the password is wrong.
     private bool ComputeDraft(out DraftResult draft, out ProviderInfo provider)
     {
         provider = KnownProviders.All[Math.Clamp(_provider.Value ?? 0, 0, KnownProviders.All.Count - 1)];
+
+        // A keyword taken with a password is forgotten when the provider no longer has it (the provider was changed after the paste).
+        if (_passwordKeyword is not null && !provider.PasswordKeywords.Contains(_passwordKeyword, StringComparer.OrdinalIgnoreCase))
+        {
+            _passwordKeyword = null;
+        }
+
         draft = ConnectionDraft.Compute(
             provider,
             _existing?.ConnectionString,
             _connection.Text,
             _mode.Value == 1 ? PasswordMode.SecretReference : PasswordMode.Password,
-            _password.Text);
+            _password.Text,
+            _passwordKeyword);
         return draft.Error is null;
     }
 

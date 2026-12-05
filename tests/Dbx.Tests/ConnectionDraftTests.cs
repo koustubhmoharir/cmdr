@@ -200,4 +200,140 @@ public sealed class ConnectionDraftTests
     {
         Assert.Null(ConnectionDraft.NameError("sk-dev"));
     }
+
+    [Fact]
+    public void A_password_pair_is_taken_out_and_its_value_is_the_password()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.SqlServer, "Server=sql;Database=x;Password=S3cr3t");
+
+        Assert.Equal("Server=sql;Database=x", taken.Text);
+        Assert.Equal("S3cr3t", taken.Password);
+        Assert.Equal("Password", taken.Keyword);
+    }
+
+    [Fact]
+    public void A_keyword_matches_ignoring_case_and_the_other_pairs_stay_as_written()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.PostgreSql, "Host=\"a;b\";PWD=abc;Database=x");
+
+        Assert.Equal("Host=\"a;b\";Database=x", taken.Text);
+        Assert.Equal("abc", taken.Password);
+        Assert.Equal("PWD", taken.Keyword);
+        Assert.Equal("Host=db", ExtractedText(KnownProviders.PostgreSql, "Host=db;PASSWORD=abc"));
+    }
+
+    [Fact]
+    public void Every_password_pair_is_removed_and_the_last_value_is_the_password()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.SqlServer, "Server=sql;Password=first;Database=x;PWD=last");
+
+        Assert.Equal("Server=sql;Database=x", taken.Text);
+        Assert.Equal("last", taken.Password);
+        Assert.Equal("PWD", taken.Keyword);
+    }
+
+    [Theory]
+    [InlineData("Password=abc;Server=sql", "Server=sql")]
+    [InlineData("Server=sql;Password=abc", "Server=sql")]
+    [InlineData("Server=sql; Password=abc;Database=x", "Server=sql; Database=x")]
+    public void The_pair_goes_with_its_separator_wherever_it_is(string text, string expected)
+    {
+        Assert.Equal(expected, ExtractedText(KnownProviders.SqlServer, text));
+    }
+
+    [Fact]
+    public void A_masked_password_extracts_nothing_so_the_masked_text_is_kept()
+    {
+        Assert.Null(ConnectionDraft.ExtractPassword(KnownProviders.SqlServer, "Server=sql;Password=********"));
+        Assert.Null(ConnectionDraft.ExtractPassword(KnownProviders.SqlServer, "Server=sql;Password=first;PWD=********"));
+    }
+
+    [Fact]
+    public void A_text_that_does_not_parse_extracts_nothing()
+    {
+        Assert.Null(ConnectionDraft.ExtractPassword(KnownProviders.SqlServer, "Server=sql\u0001;Password=abc"));
+    }
+
+    [Fact]
+    public void A_text_without_a_password_keyword_extracts_nothing()
+    {
+        Assert.Null(ConnectionDraft.ExtractPassword(KnownProviders.SqlServer, "Server=sql;Database=x"));
+    }
+
+    [Fact]
+    public void A_secret_placeholder_is_taken_out_as_the_password()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.PostgreSql, "Host=db;Password=${aws-secret:dev/db#password}");
+
+        Assert.Equal("Host=db", taken.Text);
+        Assert.Equal("${aws-secret:dev/db#password}", taken.Password);
+        Assert.Equal("Password", taken.Keyword);
+    }
+
+    [Fact]
+    public void An_empty_password_pair_is_removed_and_gives_no_password()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.SqlServer, "Server=sql;Password=;Database=x");
+
+        Assert.Equal("Server=sql;Database=x", taken.Text);
+        Assert.Null(taken.Password);
+        Assert.Null(taken.Keyword);
+    }
+
+    [Fact]
+    public void A_pasted_password_is_written_back_under_its_keyword_when_the_string_has_no_password_keyword()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.SqlServer, "Server=sql;PWD=abc");
+
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, taken.Text, PasswordMode.Password, taken.Password!, taken.Keyword);
+
+        Assert.Equal("Server=sql;PWD=abc", draft.ConnectionString);
+        Assert.True(draft.NewPlainTextPassword);
+    }
+
+    [Fact]
+    public void Without_a_remembered_keyword_the_password_is_written_under_the_provider_first_keyword()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, "Server=sql", PasswordMode.Password, "abc");
+
+        Assert.Equal("Server=sql;Password=abc", draft.ConnectionString);
+    }
+
+    [Fact]
+    public void A_remembered_keyword_the_provider_does_not_have_falls_back_to_the_provider_first_keyword()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, "Server=sql", PasswordMode.Password, "abc", "Token");
+
+        Assert.Equal("Server=sql;Password=abc", draft.ConnectionString);
+    }
+
+    [Fact]
+    public void A_string_that_still_has_a_password_keyword_keeps_its_own_keyword_over_the_remembered_one()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, "Server=sql;PWD=old", PasswordMode.Password, "new", "Password");
+
+        Assert.Equal("Server=sql;PWD=new", draft.ConnectionString);
+    }
+
+    [Fact]
+    public void A_pasted_secret_reference_is_written_back_as_the_placeholder_under_its_keyword()
+    {
+        (string Text, string? Password, string? Keyword) taken = Extracted(KnownProviders.PostgreSql, "Host=db;Password=${aws-secret:dev/db#password}");
+
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.PostgreSql, null, taken.Text, PasswordMode.SecretReference, "dev/db#password", taken.Keyword);
+
+        Assert.Equal("Host=db;Password=${aws-secret:dev/db#password}", draft.ConnectionString);
+        Assert.False(draft.NewPlainTextPassword);
+    }
+
+    // The extraction of a text, which must extract something.
+    private static (string Text, string? Password, string? Keyword) Extracted(ProviderInfo provider, string text)
+    {
+        var taken = ConnectionDraft.ExtractPassword(provider, text);
+        Assert.NotNull(taken);
+        return taken.Value;
+    }
+
+    // The text left by an extraction of a text, which must extract something.
+    private static string ExtractedText(ProviderInfo provider, string text) => Extracted(provider, text).Text;
 }

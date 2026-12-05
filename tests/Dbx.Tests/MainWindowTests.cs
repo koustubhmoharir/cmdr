@@ -401,6 +401,86 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void At_startup_with_no_connection_in_the_config_the_add_dialog_opens_and_a_saved_connection_that_connects_is_opened()
+    {
+        File.WriteAllText(_path, "{ \"connections\": {} }");
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionEditDialog>(edit =>
+                {
+                    Assert.Equal("Add connection", edit.Title);
+                    edit.NameField.Text = "gamma";
+                    edit.ConnectionField.Text = "Host=gamma;Database=g";
+                    Choose(edit, "OK");
+                }),
+                PlayerStep.On<ConnectingDialog>(
+                    _ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "g", TimeSpan.FromMilliseconds(250))),
+                    () => _tester.Started > 0),
+            ]);
+        player.Start();
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        Assert.Equal("gamma", window.Config.Connections.Single().Name);
+        Assert.Equal("gamma", Assert.Single(window.Workspace.ConnectionTabs).Title);
+    }
+
+    [Fact]
+    public void At_startup_a_saved_connection_whose_attempt_fails_shows_the_connections_dialog_with_it_selected_and_the_outcome()
+    {
+        File.WriteAllText(_path, "{ \"connections\": {} }");
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        const string error = "connection 'gamma': login failed for user 'dev'";
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionEditDialog>(edit =>
+                {
+                    edit.NameField.Text = "gamma";
+                    edit.ConnectionField.Text = "Host=gamma;Database=g";
+                    Choose(edit, "OK");
+                }),
+                PlayerStep.On<ConnectingDialog>(_ => _tester.Fail(error), () => _tester.Started > 0),
+                PlayerStep.On<ConnectionsDialog>(dialog =>
+                {
+                    Assert.Equal(0, dialog.Selection);
+                    Assert.Equal(error, dialog.Status);
+                    Assert.Equal("gamma", dialog.Config.Connections.Single().Name);
+                    Press(Key.Esc);
+                }),
+            ]);
+        player.Start();
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        Assert.Empty(window.Workspace.ConnectionTabs);
+    }
+
+    [Fact]
+    public void At_startup_a_cancelled_add_opens_nothing_and_leaves_the_file_unchanged()
+    {
+        const string text = "{ \"connections\": {} }";
+        File.WriteAllText(_path, text);
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        using var player = new DialogPlayer(_app, null, [PlayerStep.On<ConnectionEditDialog>(_ => Press(Key.Esc))]);
+        player.Start();
+
+        // No connections dialog follows: the player fails the test when a dialog is open after its steps.
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        Assert.Empty(window.Config.Connections);
+        Assert.Empty(window.Workspace.ConnectionTabs);
+        Assert.Equal(text, File.ReadAllText(_path));
+    }
+
+    [Fact]
     public void Ctrl_Q_quits_when_no_query_is_modified()
     {
         Run(
@@ -675,6 +755,10 @@ public sealed class MainWindowTests : IDisposable
 
     /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
     private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    /// <summary>Presses the button of a dialog with a result with the label, as the user does.</summary>
+    private static void Choose<T>(Dialog<T> dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
 
     /// <summary>The titles of the query tabs of the selected connection.</summary>
     private List<string> Titles() => _window.Workspace.SelectedConnectionTab!.QueryTabs.Select(query => query.Title).ToList();
