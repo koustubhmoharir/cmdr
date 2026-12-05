@@ -1,0 +1,105 @@
+using System.Text;
+using Shared.Tui;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Attribute = Terminal.Gui.Drawing.Attribute;
+
+namespace Dbx.Tui;
+
+/// <summary>
+/// A row of tabs: the titles of the connections or of the queries, the selected one highlighted, and a modified tab marked with <c>*</c>. The
+/// row is laid out by <see cref="TabBarLayout"/> and drawn on the bar colours (<see cref="BarColors"/>); the selected tab is drawn in reverse.
+/// </summary>
+/// <remarks>
+/// A left click (a click, not a press) on a tab's title raises <see cref="TabSelected"/> with the tab's index. The row cannot take the focus.
+/// Clicks on the separators and the scroll marks do nothing.
+/// </remarks>
+public sealed class TabBar : View
+{
+    private static readonly Attribute Normal = new(BarColors.Text, BarColors.Background);
+    private static readonly Attribute Selected = new(BarColors.Background, BarColors.Text, TextStyle.Bold);
+
+    private IReadOnlyList<TabBarItem> _tabs = [];
+    private int _selected = -1;
+
+    /// <summary>Creates an empty row. It shows no tabs until <see cref="Show"/> is called.</summary>
+    public TabBar()
+    {
+        CanFocus = false;
+    }
+
+    /// <summary>Raised when a left click lands on a tab's title, with the index of the tab.</summary>
+    public event Action<int>? TabSelected;
+
+    /// <summary>Shows the tabs, replacing the ones shown.</summary>
+    /// <param name="tabs">The tabs, in order.</param>
+    /// <param name="selected">The index of the selected tab, or -1 for none.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="tabs"/> is <c>null</c>.</exception>
+    public void Show(IReadOnlyList<TabBarItem> tabs, int selected)
+    {
+        ArgumentNullException.ThrowIfNull(tabs);
+        _tabs = tabs;
+        _selected = selected;
+        SetNeedsDraw();
+    }
+
+    /// <summary>The layout of the row at a width, as it is drawn. Used by the drawing and by the clicks.</summary>
+    /// <param name="width">The width of the row in columns.</param>
+    internal TabBarLayoutResult LayoutAt(int width) => TabBarLayout.Layout(_tabs, width, _selected);
+
+    /// <inheritdoc/>
+    protected override bool OnDrawingContent(DrawContext? context)
+    {
+        // The cells of a run share one attribute: a run is the consecutive cells of the selected tab, or of the others.
+        var run = new StringBuilder();
+        bool? runSelected = null;
+        Move(0, 0);
+        foreach (TabBarCell cell in LayoutAt(Viewport.Width).Cells)
+        {
+            bool selected = cell.Tab >= 0 && cell.Tab == _selected;
+            if (runSelected is { } previous && previous != selected)
+            {
+                DrawRun(run, previous);
+            }
+
+            runSelected = selected;
+            run.Append(cell.Text);
+        }
+
+        if (runSelected is { } last)
+        {
+            DrawRun(run, last);
+        }
+
+        return true;
+    }
+
+    /// <summary>Draws a run of cells in the selected or the normal attribute, at the cursor, and clears the run.</summary>
+    private void DrawRun(StringBuilder run, bool selected)
+    {
+        SetAttribute(selected ? Selected : Normal);
+        AddStr(run.ToString());
+        run.Clear();
+    }
+
+    /// <inheritdoc/>
+    protected override bool OnMouseEvent(Mouse mouse)
+    {
+        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Position is not { } position)
+        {
+            return base.OnMouseEvent(mouse);
+        }
+
+        foreach (TabBarRange range in LayoutAt(Viewport.Width).Ranges)
+        {
+            if (position.X >= range.Start && position.X < range.End)
+            {
+                TabSelected?.Invoke(range.Tab);
+                break;
+            }
+        }
+
+        return true;
+    }
+}

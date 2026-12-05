@@ -1,0 +1,874 @@
+using System.Runtime.ExceptionServices;
+using System.Text;
+using Cfgedit.Tui;
+using Dbx.Core.Config;
+using Dbx.Tui;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Testing;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Dbx.Tests;
+
+/// <summary>
+/// The main window at 80 by 24 with the fake driver: the rows as drawn, the empty states, each key and its effect, the clicks on the tabs and
+/// the hints, the confirmations (answered by <see cref="DialogWatch"/>), the palette, and F4 with fake editors.
+/// </summary>
+[Collection("Terminal GUI")]
+public sealed class MainWindowTests : IDisposable
+{
+    private const int Width = 80;
+    private const int Height = 24;
+
+    // The hints row and the first and last rows of the editor and results panes at this size: the editor has 8 rows, then the divider.
+    private const int HintsRow = Height - 1;
+    private const int DividerRow = 10;
+    private const int ResultsRow = 11;
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _path;
+    private readonly IApplication _app;
+    private readonly List<string> _edited = [];
+    private readonly List<string> _reloaded = [];
+    private HostedEditResult _editResult = new(false);
+    private (DbxConfig? Value, string? Error) _reloadResult;
+    private readonly MainWindow _window;
+    private bool _disposed;
+
+    public MainWindowTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _path = Path.Combine(_folder, "dbx.json");
+        File.WriteAllText(_path, "{}");
+
+        _app = Application.Create();
+        _app.Init("ansi");
+        _app.Driver!.SetScreenSize(Width, Height);
+        DbxConfig config = ConfigFixtures.At(_path, "alpha", "beta");
+        _reloadResult = (config, null);
+        _window = new MainWindow(_app, config, EditFile, Reload);
+    }
+
+    [Fact]
+    public void With_no_connection_the_tab_rows_are_empty_and_the_centred_text_is_in_the_area_below_them()
+    {
+        TerminalScreen screen = Run()[0];
+
+        Assert.Equal(string.Empty, screen.Text(0));
+        Assert.Equal(string.Empty, screen.Text(1));
+        int row = screen.RowOf("No connection open. Ctrl+O opens one.");
+        Assert.InRange(row, 2, Height - 2);
+        string text = screen.Text(row);
+        Assert.Equal((Width - "No connection open. Ctrl+O opens one.".Length) / 2, text.IndexOf("No connection", StringComparison.Ordinal));
+        Assert.DoesNotContain("Results", string.Concat(Enumerable.Range(0, Height).Select(screen.Text)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void With_no_connection_the_hints_row_shows_only_connections_and_config_and_the_right_part()
+    {
+        TerminalScreen screen = Run()[0];
+
+        string hints = screen.Text(HintsRow);
+        Assert.StartsWith("^O Connections  F4 Config", hints, StringComparison.Ordinal);
+        Assert.EndsWith("^F1 Commands  ^Q Quit", hints, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void With_a_connection_the_tab_rows_list_the_tabs_and_the_divider_and_results_rows_are_drawn()
+    {
+        List<TerminalScreen> screens = Run(() => _window.OpenConnection(WorkspaceTests.Spec("alpha")));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(" alpha │", screen.Text(0));
+        Assert.Equal(" Query 1 │", screen.Text(1));
+        Assert.Equal(" Results " + new string('─', Width - " Results ".Length), screen.Text(DividerRow));
+        Assert.Equal("No results yet.", screen.Text(ResultsRow));
+        Assert.StartsWith("^O Connections  ^N New  ^W Close  F6 Pane  F4 Config", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.EndsWith("^F1 Commands  ^Q Quit", screen.Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_connections_are_listed_in_tab_order_and_the_selected_query_row_is_the_selected_connections()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")));
+
+        Assert.Equal(" alpha │ beta │", screens[^1].Text(0));
+        Assert.Equal(" Query 1 │", screens[^1].Text(1));
+    }
+
+    [Fact]
+    public void A_connection_with_no_query_says_how_to_open_one_in_the_editor_pane_and_shows_the_hints_without_close()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.W.WithCtrl));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(string.Empty, screen.Text(1));
+        int row = screen.RowOf("No query open. Ctrl+N opens one.");
+        Assert.InRange(row, 2, DividerRow - 1);
+        Assert.StartsWith("^O Connections  ^N New  F6 Pane  F4 Config", screen.Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Text_typed_in_a_query_is_shown_in_the_editor_pane_and_the_tab_is_starred_while_it_is_modified()
+    {
+        QueryTab? query = null;
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () =>
+            {
+                query = _window.Workspace.SelectedQueryTab!;
+                _window.EditorFor(query)!.Text = "select 1";
+            });
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal("select 1", screen.Text(2));
+        Assert.Equal(" Query 1* │", screen.Text(1));
+        Assert.Equal("select 1", query!.Text);
+        Assert.True(query.IsModified);
+    }
+
+    [Fact]
+    public void Every_editor_has_word_wrap_off()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl));
+
+        foreach (QueryTab query in _window.Workspace.ConnectionTabs.SelectMany(connection => connection.QueryTabs))
+        {
+            Assert.False(_window.EditorFor(query)!.WordWrap);
+        }
+    }
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    [InlineData(10, 4)]
+    [InlineData(21, 8)]
+    [InlineData(-1, 0)]
+    public void The_editor_gets_40_percent_of_the_rows_and_at_least_three(int area, int editor)
+    {
+        Assert.Equal(editor, MainWindow.EditorRows(area));
+    }
+
+    [Fact]
+    public void Ctrl_N_adds_a_query_after_the_selected_one_selects_it_and_focuses_its_editor()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl));
+
+        Assert.Equal(["Query 1", "Query 2"], Titles());
+        Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title);
+        Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+        Assert.Equal(" Query 1 │ Query 2 │", screens[^1].Text(1));
+    }
+
+    [Fact]
+    public void Ctrl_W_closes_an_empty_query_without_asking_and_selects_the_one_to_its_right()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.PageUp.WithCtrl),
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close query", "Close");
+                Press(Key.W.WithCtrl);
+                Assert.False(watch.Opened);
+            });
+
+        // Query 2 closed: the tab to its right, Query 3, is selected.
+        Assert.Equal(["Query 1", "Query 3"], Titles());
+        Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title);
+    }
+
+    [Fact]
+    public void Ctrl_W_on_a_modified_query_asks_with_its_title_and_Cancel_keeps_it()
+    {
+        string? message = null;
+        string? defaultButton = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "select 1",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close query", "Cancel");
+                Press(Key.W.WithCtrl);
+                watch.Finish();
+                message = watch.Message;
+                defaultButton = watch.DefaultButton;
+            });
+
+        Assert.Contains("\"Query 1\" has changes that are not saved", message, StringComparison.Ordinal);
+        Assert.Equal("Close", defaultButton);
+        Assert.Equal(["Query 1"], Titles());
+        Assert.Equal("select 1", _window.Workspace.SelectedQueryTab!.Text);
+    }
+
+    [Fact]
+    public void Ctrl_W_on_a_modified_query_closes_it_when_Close_is_chosen()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "select 1",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close query", "Close");
+                Press(Key.W.WithCtrl);
+                watch.Finish();
+            });
+
+        Assert.Empty(_window.Workspace.SelectedConnectionTab!.QueryTabs);
+    }
+
+    [Fact]
+    public void Alt_W_closes_a_connection_with_no_modified_query_without_asking()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close connection", "Close");
+                Press(Key.W.WithAlt);
+                Assert.False(watch.Opened);
+            });
+
+        Assert.Equal(["alpha"], _window.Workspace.ConnectionTabs.Select(tab => tab.Title));
+    }
+
+    [Fact]
+    public void Alt_W_with_modified_queries_names_how_many_and_Cancel_keeps_the_connection()
+    {
+        string? message = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedConnectionTab!.QueryTabs[0])!.Text = "a",
+            () => _window.EditorFor(_window.Workspace.SelectedConnectionTab!.QueryTabs[1])!.Text = "b",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close connection", "Cancel");
+                Press(Key.W.WithAlt);
+                watch.Finish();
+                message = watch.Message;
+            });
+
+        Assert.Contains("alpha has 2 query tabs with changes that are not saved", message, StringComparison.Ordinal);
+        Assert.Single(_window.Workspace.ConnectionTabs);
+    }
+
+    [Fact]
+    public void Alt_W_with_one_modified_query_says_query_tab_in_the_singular_and_Close_closes_the_connection()
+    {
+        string? message = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "a",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Close connection", "Close");
+                Press(Key.W.WithAlt);
+                watch.Finish();
+                message = watch.Message;
+            });
+
+        Assert.Contains("alpha has 1 query tab with changes", message, StringComparison.Ordinal);
+        Assert.Empty(_window.Workspace.ConnectionTabs);
+    }
+
+    [Fact]
+    public void Ctrl_PageDown_and_Ctrl_PageUp_move_between_query_tabs_and_wrap()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.PageDown.WithCtrl),
+            () => Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(Key.PageUp.WithCtrl),
+            () => Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title));
+
+        Assert.Equal(" Query 1 │ Query 2 │ Query 3 │", screens[^1].Text(1));
+    }
+
+    [Fact]
+    public void Alt_PageDown_and_Alt_PageUp_move_between_connections_and_wrap()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Press(Key.PageDown.WithAlt),
+            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title),
+            () => Press(Key.PageUp.WithAlt),
+            () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
+    }
+
+    [Fact]
+    public void F6_moves_the_focus_between_the_editor_and_the_results_pane()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () =>
+            {
+                Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+                Press(Key.F6);
+            },
+            () =>
+            {
+                Assert.True(_window.ResultsPane.HasFocus);
+                Assert.False(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+                Press(Key.F6);
+            },
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus));
+    }
+
+    [Fact]
+    public void Ctrl_O_raises_the_connections_request_and_the_host_answers_with_a_message()
+    {
+        var host = DbxHost.CreateWindow(_app, ConfigFixtures.At(_path, "alpha"));
+        using (host)
+        {
+            List<TerminalScreen> screens = TerminalHarness.RunWindow(
+                _app,
+                host,
+                Width,
+                Height,
+                () => Press(Key.O.WithCtrl),
+                () => Press(Key.F6));
+
+            Assert.StartsWith("Connections dialog: not implemented yet", screens[1].Text(HintsRow), StringComparison.Ordinal);
+            Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
+            Assert.StartsWith("^O Connections  F4 Config", screens[2].Text(HintsRow), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_O_raises_the_connections_request_event()
+    {
+        int raised = 0;
+        _window.ConnectionsRequested += () => raised++;
+
+        Run(() => Press(Key.O.WithCtrl));
+
+        Assert.Equal(1, raised);
+    }
+
+    [Fact]
+    public void Ctrl_Q_quits_when_no_query_is_modified()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Quit", "Cancel");
+                Press(Key.Q.WithCtrl);
+                Assert.False(watch.Opened);
+            });
+
+        Assert.True(_window.QuitRequested);
+    }
+
+    [Fact]
+    public void Ctrl_Q_with_a_modified_query_asks_with_Quit_as_the_default_and_Cancel_keeps_running()
+    {
+        string? defaultButton = null;
+        string? message = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "select 1",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Quit", "Cancel");
+                Press(Key.Q.WithCtrl);
+                watch.Finish();
+                defaultButton = watch.DefaultButton;
+                message = watch.Message;
+            });
+
+        Assert.False(_window.QuitRequested);
+        Assert.Equal("Quit", defaultButton);
+        Assert.Contains("1 query tab has changes that are not saved", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ctrl_Q_with_a_modified_query_quits_when_Quit_is_chosen()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "select 1",
+            () =>
+            {
+                using var watch = new DialogWatch(_app, "Quit", "Quit");
+                Press(Key.Q.WithCtrl);
+                watch.Finish();
+            });
+
+        Assert.True(_window.QuitRequested);
+    }
+
+    [Fact]
+    public void Ctrl_F1_opens_the_palette_with_the_commands_of_the_state_and_no_others()
+    {
+        string drawn = string.Empty;
+        Run(() =>
+        {
+            using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
+            Press(CommandPalette.OpenKey);
+            watch.Finish();
+        });
+
+        Assert.Contains("Connections", drawn, StringComparison.Ordinal);
+        Assert.Contains("Edit config", drawn, StringComparison.Ordinal);
+        Assert.Contains("Quit", drawn, StringComparison.Ordinal);
+        Assert.DoesNotContain("New query", drawn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Switch pane", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_palette_with_a_connection_and_two_queries_lists_exactly_the_available_commands()
+    {
+        string drawn = string.Empty;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () =>
+            {
+                using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
+                Press(CommandPalette.OpenKey);
+                watch.Finish();
+            });
+
+        IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false)).Select(command => command.Name).ToList();
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Previous connection", "Next connection", "Switch pane", "Edit config", "Quit"], expected);
+        foreach (string name in expected)
+        {
+            Assert.Contains(name, drawn, StringComparison.Ordinal);
+        }
+
+        Assert.DoesNotContain("Previous query", drawn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Next query", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Choosing_New_query_in_the_palette_runs_its_key()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => ChooseInPalette("new query"));
+
+        Assert.Equal(["Query 1", "Query 2"], Titles());
+    }
+
+    [Fact]
+    public void Clicking_a_connection_tab_selects_it()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Click(1, 0),
+            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title));
+    }
+
+    [Fact]
+    public void Clicking_a_query_tab_selects_it_and_focuses_its_editor()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Click(1, 1),
+            () =>
+            {
+                Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
+                Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+            });
+    }
+
+    [Fact]
+    public void Clicking_the_separator_or_past_the_tabs_does_nothing()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Click(7, 0),
+            () => Click(40, 0),
+            () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
+    }
+
+    [Fact]
+    public void Clicking_the_New_hint_runs_the_new_query_command_as_the_key_does()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => ClickHint("^N New"));
+
+        Assert.Equal(["Query 1", "Query 2"], Titles());
+    }
+
+    [Fact]
+    public void Alt_W_closes_the_selected_connection_and_keeps_the_others()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Press(Key.W.WithAlt));
+
+        Assert.Equal(["alpha"], _window.Workspace.ConnectionTabs.Select(tab => tab.Title));
+    }
+
+    [Fact]
+    public void F4_without_a_save_does_not_reload_and_edits_the_config_with_the_dbx_schema_and_check()
+    {
+        string? name = null;
+        Uri? schema = null;
+        int checks = 0;
+        var window = new MainWindow(
+            _app,
+            ConfigFixtures.At(_path, "alpha"),
+            (_, path, options) =>
+            {
+                name = options.HostName;
+                schema = options.Schema;
+                checks = options.Checks.Count;
+                _edited.Add(path);
+                return new HostedEditResult(false);
+            },
+            Reload);
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => Press(Key.F4));
+
+        Assert.Equal([_path], _edited);
+        Assert.Empty(_reloaded);
+        Assert.Equal("dbx", name);
+        Assert.Equal(new Uri(DbxConfig.SchemaUri), schema);
+        Assert.Equal(1, checks);
+    }
+
+    [Fact]
+    public void F4_after_a_save_loads_the_config_again_and_keeps_the_open_tabs()
+    {
+        DbxConfig reloaded = ConfigFixtures.At(_path, "alpha", "gamma");
+        _editResult = new HostedEditResult(true);
+        _reloadResult = (reloaded, null);
+
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.F4));
+
+        Assert.Equal([_path], _reloaded);
+        Assert.Same(reloaded, _window.Config);
+        Assert.Equal(["Query 1", "Query 2"], Titles());
+    }
+
+    [Fact]
+    public void F4_after_a_save_that_does_not_load_shows_its_message_in_the_hints_until_the_next_key()
+    {
+        _editResult = new HostedEditResult(true);
+        DbxConfig original = _window.Config;
+        _reloadResult = (null, "Configuration file 'dbx.json': broken (and 1 more problem)");
+
+        List<TerminalScreen> screens = Run(
+            () => Press(Key.F4),
+            () => Press(Key.F6));
+
+        Assert.StartsWith("Configuration file 'dbx.json': broken (and 1 more problem)", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.Same(original, _window.Config);
+        Assert.StartsWith("^O Connections  F4 Config", screens[2].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void F4_on_a_config_file_that_does_not_exist_says_so_and_opens_nothing()
+    {
+        File.Delete(_path);
+
+        List<TerminalScreen> screens = Run(() => Press(Key.F4));
+
+        Assert.Empty(_edited);
+        Assert.StartsWith("dbx.json does not exist.", screens[1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Quitting_with_the_editor_focused_is_still_handled_by_the_window()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus),
+            () => Press(Key.Q.WithCtrl));
+
+        Assert.True(_window.QuitRequested);
+    }
+
+    /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
+    private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
+
+    /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
+    private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    /// <summary>The titles of the query tabs of the selected connection.</summary>
+    private List<string> Titles() => _window.Workspace.SelectedConnectionTab!.QueryTabs.Select(query => query.Title).ToList();
+
+    /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
+    private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));
+
+    /// <summary>Clicks the first character of a hint on the hints row.</summary>
+    private void ClickHint(string label)
+    {
+        int column = TerminalScreenText().IndexOf(label, StringComparison.Ordinal);
+        Assert.True(column >= 0, $"'{label}' is not on the hints row");
+        Click(column, HintsRow);
+    }
+
+    /// <summary>The text of the hints row as drawn now.</summary>
+    private string TerminalScreenText()
+    {
+        _app.LayoutAndDraw();
+        var driver = _app.Driver!;
+        var text = new StringBuilder();
+        for (int c = 0; c < Width; c++)
+        {
+            text.Append(driver.Contents![HintsRow, c].Grapheme);
+        }
+
+        return text.ToString();
+    }
+
+    /// <summary>Opens the palette, types the filter into it and chooses the first command, as the user does.</summary>
+    private void ChooseInPalette(string filter)
+    {
+        using var watch = new PaletteWatch(_app, (dialog, _) =>
+        {
+            FindTextField(dialog)!.Text = filter;
+            Press(Key.Enter);
+        });
+        Press(CommandPalette.OpenKey);
+        watch.Finish();
+    }
+
+    /// <summary>The first text field under the view, the palette's filter field.</summary>
+    private static TextField? FindTextField(View view)
+    {
+        foreach (View child in view.SubViews)
+        {
+            if (child is TextField field)
+            {
+                return field;
+            }
+
+            if (FindTextField(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
+    }
+
+    private HostedEditResult EditFile(IApplication app, string path, HostedEditorOptions options)
+    {
+        _edited.Add(path);
+        return _editResult;
+    }
+
+    private (DbxConfig? Value, string? Error) Reload(string path)
+    {
+        _reloaded.Add(path);
+        return _reloadResult;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _window.Dispose();
+        _app.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    /// <summary>
+    /// Answers a message box: when a dialog with the title opens, it records the message and the default button, presses the button named
+    /// <paramref name="answer"/> and the dialog closes. <see cref="Finish"/> fails the test when no such dialog opened.
+    /// </summary>
+    private sealed class DialogWatch : IDisposable
+    {
+        private readonly IApplication _app;
+        private readonly string _title;
+        private readonly object? _timer;
+        private ExceptionDispatchInfo? _failure;
+
+        /// <summary>Creates the watch and starts it. It runs until it has seen a dialog with the title, or it is disposed.</summary>
+        /// <param name="app">The application the dialog runs in.</param>
+        /// <param name="title">The title of the dialog.</param>
+        /// <param name="answer">The button to press, by its text without the mnemonic.</param>
+        public DialogWatch(IApplication app, string title, string answer)
+        {
+            _app = app;
+            _title = title;
+            _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (Opened || app.TopRunnableView is not Dialog dialog || dialog.Title != title)
+                {
+                    return !Opened;
+                }
+
+                Opened = true;
+                try
+                {
+                    Message = dialog.Text;
+                    DefaultButton = dialog.Buttons.FirstOrDefault(button => button.IsDefault)?.Text.TrimStart('_');
+                    dialog.Buttons.Single(button => button.Text.TrimStart('_') == answer).InvokeCommand(Command.Accept);
+                }
+                catch (Exception ex)
+                {
+                    _failure = ExceptionDispatchInfo.Capture(ex);
+                }
+
+                return false;
+            });
+        }
+
+        /// <summary>Whether the dialog opened.</summary>
+        public bool Opened { get; private set; }
+
+        /// <summary>The text of the dialog's labels: its message.</summary>
+        public string? Message { get; private set; }
+
+        /// <summary>The text of the dialog's default button, without the mnemonic.</summary>
+        public string? DefaultButton { get; private set; }
+
+        /// <summary>Stops the watch, rethrows what it failed with, and asserts that the dialog opened.</summary>
+        public void Finish()
+        {
+            Dispose();
+            _failure?.Throw();
+            Assert.True(Opened, $"the dialog '{_title}' did not open");
+        }
+
+        /// <inheritdoc/>
+        public void Dispose()
+        {
+            if (_timer is not null)
+            {
+                _app.RemoveTimeout(_timer);
+            }
+        }
+
+        private static IEnumerable<string> LabelTexts(View view)
+        {
+            foreach (View child in view.SubViews)
+            {
+                if (child is Label label)
+                {
+                    yield return label.Text;
+                }
+
+                foreach (string text in LabelTexts(child))
+                {
+                    yield return text;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Watches for the command palette. When it opens, the action runs with the dialog and a reader of the drawn text. Then Esc closes it, unless
+    /// the action has closed it already. <see cref="Finish"/> rethrows what the action failed with, and fails the test when the palette did not
+    /// open or is still open.
+    /// </summary>
+    private sealed class PaletteWatch : IDisposable
+    {
+        private readonly IApplication _app;
+        private readonly object? _timer;
+        private bool _opened;
+        private ExceptionDispatchInfo? _failure;
+
+        public PaletteWatch(IApplication app, Action<Dialog<int?>, Func<string>> whileOpen)
+        {
+            _app = app;
+            _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (_opened || app.TopRunnableView is not Dialog<int?> dialog || dialog.Title != "Commands")
+                {
+                    return true;
+                }
+
+                _opened = true;
+                try
+                {
+                    whileOpen(dialog, () => DrawnText(app));
+                }
+                catch (Exception ex)
+                {
+                    _failure = ExceptionDispatchInfo.Capture(ex);
+                }
+                finally
+                {
+                    if (app.TopRunnableView == dialog)
+                    {
+                        app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                    }
+
+                    if (app.TopRunnableView == dialog)
+                    {
+                        app.RequestStop(dialog);
+                    }
+                }
+
+                return false;
+            });
+        }
+
+        /// <summary>Stops the watch, rethrows what it failed with, and asserts that the palette opened and is closed.</summary>
+        public void Finish()
+        {
+            Dispose();
+            _failure?.Throw();
+            Assert.True(_opened, "the command palette did not open");
+            Assert.False(_app.TopRunnableView is Dialog<int?> { Title: "Commands" }, "the command palette was left open");
+        }
+
+        public void Dispose()
+        {
+            if (_timer is not null)
+            {
+                _app.RemoveTimeout(_timer);
+            }
+        }
+
+        // The text the driver draws, row by row, after a layout and a draw.
+        private static string DrawnText(IApplication app)
+        {
+            app.LayoutAndDraw();
+            var driver = app.Driver!;
+            var text = new StringBuilder();
+            for (int r = 0; r < Height; r++)
+            {
+                for (int c = 0; c < Width; c++)
+                {
+                    text.Append(driver.Contents![r, c].Grapheme);
+                }
+
+                text.Append('\n');
+            }
+
+            return text.ToString();
+        }
+    }
+}
