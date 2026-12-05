@@ -1,3 +1,4 @@
+using Microsoft.Data.SqlClient;
 using Dbx.Core.Config;
 using Dbx.Core.Providers;
 
@@ -157,7 +158,7 @@ public class ConnectionStringMaskTests
     public void The_provider_list_adds_its_own_password_keywords_to_the_name_rule()
     {
         // The known providers' keywords all match the name rule too, so a keyword that the rule does not match shows the list's effect.
-        var provider = new ProviderInfo("Test.Provider", "Test", ["Account Code"], null);
+        var provider = new ProviderInfo("Test.Provider", "Test", ["Account Code"], null, SqlClientFactory.Instance);
 
         Assert.True(ConnectionStringMask.IsSensitiveKeyword(provider, " account code "));
         Assert.False(ConnectionStringMask.IsSensitiveKeyword(null, "Account Code"));

@@ -1,4 +1,6 @@
 using Dbx.Core.Templates;
+using Microsoft.Data.SqlClient;
+using Npgsql;
 
 namespace Dbx.Core.Providers;
 
@@ -13,7 +15,8 @@ public static class KnownProviders
         "Microsoft.Data.SqlClient",
         "SQL Server",
         ["Password", "PWD"],
-        SqlServerDialect.Instance);
+        SqlServerDialect.Instance,
+        SqlClientFactory.Instance);
 
     /// <summary>
     /// PostgreSQL through <c>Npgsql</c>. <c>PWD</c> is a synonym of <c>Password</c> in the Npgsql builder too (found by the tests, which
@@ -23,7 +26,8 @@ public static class KnownProviders
         "Npgsql",
         "PostgreSQL",
         ["Password", "PWD"],
-        PostgresDialect.Instance);
+        PostgresDialect.Instance,
+        NpgsqlFactory.Instance);
 
     /// <summary>Every known provider, in the order the messages list them.</summary>
     public static readonly IReadOnlyList<ProviderInfo> All = [SqlServer, PostgreSql];

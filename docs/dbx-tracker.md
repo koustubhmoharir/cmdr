@@ -29,9 +29,9 @@ independent; M3 needs both, because the config check reports malformed templates
 
 ## M4. Providers and connections (Dbx.Core)
 
-- [ ] Provider registry (SqlClient, Npgsql): factory, password keywords, login-failure test, dialect.
-- [ ] Test and open with cancellation and the login retry.
-- [ ] Test databases script (`tools/dbx`) and integration tests.
+- [x] Provider registry (SqlClient, Npgsql): factory, password keywords, login-failure test, dialect.
+- [x] Test and open with cancellation and the login retry.
+- [x] Test databases script (`tools/dbx`) and integration tests.
 
 ## M5. TUI shell (Dbx)
 
