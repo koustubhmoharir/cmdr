@@ -24,7 +24,7 @@ independent; M3 needs both, because the config check reports malformed templates
 - [x] `schemas/dbx-config.schema.json` and the schema agreement test.
 - [x] `DbxConfigCheck : IConfigCheck`, including the plain-text password warning.
 - [x] Connection string masking.
-- [ ] Edits through `Cfgedit.Core`: add / change / rename / remove connection, save / rename / remove query; disk-change
+- [x] Edits through `Cfgedit.Core`: add / change / rename / remove connection, save / rename / remove query; disk-change
       handling.
 
 ## M4. Providers and connections (Dbx.Core)
