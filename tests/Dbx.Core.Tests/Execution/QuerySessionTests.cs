@@ -69,9 +69,7 @@ public sealed class QuerySessionTests
 
         await session.RunAsync("select {{@a}} + 1", 1, sink, CancellationToken.None);
 
-        Assert.Equal(
-            "this query has parameters ({{@name}}); entering parameter values is not available yet",
-            sink.Summary!.Error);
+        Assert.Equal("the query has parameters that have no values: a", sink.Summary!.Error);
         Assert.Null(session.OpenConnection);
     }
 

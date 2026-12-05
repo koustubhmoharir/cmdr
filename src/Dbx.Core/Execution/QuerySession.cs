@@ -78,7 +78,7 @@ public sealed class QuerySession : IAsyncDisposable
     internal DbConnection? OpenConnection => _opened?.Connection;
 
     /// <summary>
-    /// Runs the text. The sink receives the run's results, messages and a final summary.
+    /// Runs the text without parameter values. A text with parameters fails with a message naming them; use the overload with values.
     /// </summary>
     /// <param name="text">The query text, a template when the provider has a dialect.</param>
     /// <param name="firstLine">The editor line of the first line of <paramref name="text"/>, one-based.</param>
@@ -91,16 +91,24 @@ public sealed class QuerySession : IAsyncDisposable
         RunAsync(text, firstLine, null, sink, token);
 
     /// <summary>
-    /// Runs the text with parameter values. A query with parameters runs only through this overload; the public run reports that
-    /// parameters are not available yet. The values must be made for this text: their SQL names must match the rendered names.
+    /// Runs the text with parameter values. The values are bound to the parameters of the rendered text, in the order of the SQL
+    /// parameters; they must have been made for this text (<see cref="SqlRender.Parameters"/> of the same template, variables and
+    /// dialect), or the run fails with "the parameter values were made for another query".
     /// </summary>
-    /// <param name="text">The query text.</param>
+    /// <param name="text">The query text, a template when the provider has a dialect.</param>
     /// <param name="firstLine">The editor line of the first line of <paramref name="text"/>, one-based.</param>
-    /// <param name="values">The values, made with the render's parameters; null for a query without parameters.</param>
+    /// <param name="values">
+    /// The values of the text's parameters, or null for a text without parameters. A text with parameters and null values fails
+    /// with a message naming the parameters that have no values.
+    /// </param>
     /// <param name="sink">Receives the run.</param>
-    /// <param name="token">Cancels the run.</param>
-    /// <returns>A task that completes when the run has finished.</returns>
-    internal Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token)
+    /// <param name="token">Cancels the run; the command is cancelled on the server.</param>
+    /// <returns>A task that completes when the run has finished and the sink has its summary. Errors are reported to the sink, not thrown.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="sink"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="firstLine"/> is less than 1.</exception>
+    /// <exception cref="InvalidOperationException">Another run of this session is active.</exception>
+    /// <exception cref="ObjectDisposedException">The session has been disposed.</exception>
+    public Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(sink);
@@ -213,7 +221,9 @@ public sealed class QuerySession : IAsyncDisposable
 
             if (render.Parameters.Names.Count > 0 && values is null)
             {
-                return Outcome.Fail("this query has parameters ({{@name}}); entering parameter values is not available yet", null);
+                return Outcome.Fail(
+                    "the query has parameters that have no values: " + string.Join(", ", render.Parameters.Names),
+                    null);
             }
 
             if (values is not null)
