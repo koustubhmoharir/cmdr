@@ -27,6 +27,11 @@ internal enum DbxAction
     OpenQuery,
     Save,
     SaveAs,
+    Find,
+    FindNext,
+    FindPrevious,
+    SelectColumn,
+    SelectAllColumns,
 }
 
 /// <summary>
@@ -42,6 +47,7 @@ internal enum DbxAction
 /// <param name="Results">The results pane has the focus.</param>
 /// <param name="Savable">The selected query tab can be saved: it has changes that are not saved, or it is a built-in query (saved as a copy).</param>
 /// <param name="HasText">The selected query tab's text is not empty.</param>
+/// <param name="Grid">The results pane has the focus and shows a result set (not Messages, not the placeholder): the grid's commands are available.</param>
 internal readonly record struct CommandState(
     bool Connection,
     bool Query,
@@ -50,7 +56,8 @@ internal readonly record struct CommandState(
     bool Running = false,
     bool Results = false,
     bool Savable = false,
-    bool HasText = false)
+    bool HasText = false,
+    bool Grid = false)
 {
     /// <summary>The state of a workspace, with no query running and the results pane not focused.</summary>
     /// <param name="workspace">The workspace.</param>
@@ -60,7 +67,8 @@ internal readonly record struct CommandState(
     /// <param name="workspace">The workspace.</param>
     /// <param name="running">Whether the selected query tab has a query running.</param>
     /// <param name="results">Whether the results pane has the focus.</param>
-    public static CommandState Of(Workspace workspace, bool running, bool results) => new(
+    /// <param name="grid">Whether the results pane shows a result set. It counts only with the focus on the pane.</param>
+    public static CommandState Of(Workspace workspace, bool running, bool results, bool grid = false) => new(
         workspace.SelectedConnectionTab is not null,
         workspace.SelectedQueryTab is not null,
         workspace.ConnectionTabs.Count > 1,
@@ -68,7 +76,8 @@ internal readonly record struct CommandState(
         running,
         results,
         workspace.SelectedQueryTab is { } query && (query.IsModified || query.Source is QuerySource.BuiltIn),
-        workspace.SelectedQueryTab is { } text && text.Text.Length > 0);
+        workspace.SelectedQueryTab is { } text && text.Text.Length > 0,
+        results && grid);
 }
 
 /// <summary>
@@ -132,6 +141,11 @@ internal static class DbxHints
         new(DbxAction.Cancel, "Cancel", Key.F5.WithShift, "Shift+F5", "⇧F5 Cancel", state => state.Query && state.Running),
         new(DbxAction.Value, "Value", Key.Enter, "Enter", "Enter Value", state => state.Results, ResultsOnly: true),
         new(DbxAction.Copy, "Copy", Key.C.WithCtrl, "^C", "^C Copy", state => state.Results, ResultsOnly: true),
+        new(DbxAction.Find, "Find", Key.F.WithCtrl, "^F", "^F Find", state => state.Grid, ResultsOnly: true),
+        new(DbxAction.FindNext, "Find next", Key.F3, "F3", null, state => state.Grid, ResultsOnly: true),
+        new(DbxAction.FindPrevious, "Find previous", Key.F3.WithShift, "Shift+F3", null, state => state.Grid, ResultsOnly: true),
+        new(DbxAction.SelectColumn, "Select column", Key.Space.WithCtrl, "^Space", null, state => state.Grid, ResultsOnly: true),
+        new(DbxAction.SelectAllColumns, "Select all columns", Key.A.WithCtrl, "^A", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.PreviousResult, "Previous result", Key.CursorLeft.WithAlt, "Alt+Left", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.NextResult, "Next result", Key.CursorRight.WithAlt, "Alt+Right", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.Quit, "Quit", Key.Q.WithCtrl, "^Q", null, _ => true),

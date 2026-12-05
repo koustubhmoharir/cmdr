@@ -24,7 +24,7 @@ namespace Dbx.Tui;
 /// example a config that does not load) replaces the left part of the hints row until the next key. F4 edits the config file in cfgedit and,
 /// after a save, loads it again: the open tabs stay as they are.
 /// </remarks>
-internal sealed partial class MainWindow : Window
+internal sealed partial class MainWindow : Window, IResultSearchHost
 {
     /// <summary>The rows of the connection tabs and the query tabs, at the top of the window.</summary>
     private const int TabRows = 2;
@@ -42,6 +42,7 @@ internal sealed partial class MainWindow : Window
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
+    private readonly ResultSearch _search;
     private readonly CenteredText _noConnection = new("No connection open. Ctrl+O opens one.");
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
@@ -83,6 +84,7 @@ internal sealed partial class MainWindow : Window
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
+        _search = new ResultSearch(this, _results);
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -145,6 +147,15 @@ internal sealed partial class MainWindow : Window
         _noConnection.Height = Dim.Fill(1);
         Add(_noConnection);
 
+        // The search bar sits on the row above the hints. It is hidden until a search opens, and the panes give it their last row while it is open
+        // (see ShowSearchBar).
+        _search.Bar.X = 0;
+        _search.Bar.Y = Pos.AnchorEnd(2);
+        _search.Bar.Width = Dim.Fill();
+        _search.Bar.Height = 1;
+        _search.Bar.Visible = false;
+        Add(_search.Bar);
+
         _hints.X = 0;
         _hints.Y = Pos.AnchorEnd(1);
         _hints.Width = Dim.Fill();
@@ -160,6 +171,8 @@ internal sealed partial class MainWindow : Window
         _results.CopyRequested += CopyText;
         _results.HasFocusChanged += (_, _) => RefreshHints();
         _results.EditorRequested += () => _shown?.SetFocus();
+        _results.FindRequested += () => _search.Open(focusBar: true);
+        _results.FindNextRequested += backward => _search.Find(next: !backward);
 
         Refresh();
     }
@@ -189,6 +202,9 @@ internal sealed partial class MainWindow : Window
 
     /// <summary>The results pane, which F6 moves the focus to.</summary>
     internal View ResultsView => _results;
+
+    /// <summary>The search of the shown result set: its bar and its state.</summary>
+    internal ResultSearch Search => _search;
 
     /// <summary>
     /// Opens a connection as a new connection tab, selects it and shows its first query tab. The next step's connections dialog calls this.
@@ -234,6 +250,22 @@ internal sealed partial class MainWindow : Window
         RefreshHints();
     }
 
+    /// <summary>Shows or hides the search bar's row. The panes give it their last row while it is open, so the editor and the results shrink by one row.</summary>
+    /// <param name="open">True to show the bar.</param>
+    void IResultSearchHost.ShowSearchBar(bool open)
+    {
+        _search.Bar.Visible = open;
+        _panes.Height = Dim.Fill(open ? 2 : 1);
+        SetNeedsLayout();
+    }
+
+    /// <summary>Gives the focus back to the results pane.</summary>
+    void IResultSearchHost.FocusResults() => _results.SetFocus();
+
+    /// <summary>Shows a message in place of the hints, until the next key.</summary>
+    /// <param name="text">The message.</param>
+    void IResultSearchHost.ShowMessage(string text) => ShowMessage(text);
+
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
@@ -243,9 +275,25 @@ internal sealed partial class MainWindow : Window
             RefreshHints();
         }
 
+        // Esc in the results pane closes an open search. In the bar, Esc is the bar's own: it clears the field, and then closes the bar.
+        if (key == Key.Esc && _search.IsOpen && _results.HasFocus)
+        {
+            _search.Close();
+            return true;
+        }
+
         if (key == CommandPalette.OpenKey)
         {
-            CommandPalette.Show(_app, DbxHints.PaletteCommands(State()));
+            // From the search bar the palette's commands are the results pane's, and the chosen key goes to the pane (the field would type it).
+            if (_search.Bar.HasFieldFocus)
+            {
+                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), () => DbxHints.PaletteCommands(State()));
+            }
+            else
+            {
+                CommandPalette.Show(_app, DbxHints.PaletteCommands(State()));
+            }
+
             return true;
         }
 
@@ -626,6 +674,12 @@ internal sealed partial class MainWindow : Window
         _noConnection.Visible = !connected;
         _noQuery.Visible = connected && selected is null;
 
+        // Without a connection there is no grid to search: an open search closes, so that its bar does not stay over the empty window.
+        if (!connected)
+        {
+            _search.Close();
+        }
+
         if (!ReferenceEquals(shown, _shown))
         {
             _shown = shown;
@@ -656,8 +710,9 @@ internal sealed partial class MainWindow : Window
         _hints.Show(DbxHints.Left(State()), DbxHints.Right);
     }
 
-    // The state the commands depend on: the workspace, whether the selected query tab runs a query, and whether the results pane has the focus.
-    private CommandState State() => CommandState.Of(Workspace, RunningSelected, _results.HasFocus);
+    // The state the commands depend on: the workspace, whether the selected query tab runs a query, whether the results pane has the focus, and
+    // whether it shows a result set.
+    private CommandState State() => CommandState.Of(Workspace, RunningSelected, _results.HasFocus, _results.ShownSet is not null);
 
     // The editor of a query tab: a multi-line text box with word wrap off (the editor's wrap is quadratic, and a hidden editor needs none),
     // whose content changes keep the query tab's text in step.

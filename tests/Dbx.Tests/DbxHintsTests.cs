@@ -308,6 +308,57 @@ public sealed class DbxHintsTests
         Assert.True(CommandState.Of(workspace).HasText);
     }
 
+    [Fact]
+    public void With_a_result_set_shown_in_the_focused_pane_the_find_hint_is_on_the_row_and_the_other_grid_commands_are_not()
+    {
+        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
+
+        Assert.Contains("^F Find", DbxHints.Left(grid).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("F3", DbxHints.Left(grid).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("^Space", DbxHints.Left(grid).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("^F Find", DbxHints.Left(new CommandState(true, true, false, false, Results: true)).Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_workspace_shows_a_grid_only_with_the_results_pane_focused_and_a_result_set_shown()
+    {
+        var workspace = new Dbx.Tui.Workspace();
+        workspace.OpenConnection(WorkspaceTests.Spec("alpha"));
+        workspace.NewQuery();
+
+        Assert.False(CommandState.Of(workspace, running: false, results: true, grid: false).Grid);
+        Assert.False(CommandState.Of(workspace, running: false, results: false, grid: true).Grid);
+        Assert.True(CommandState.Of(workspace, running: false, results: true, grid: true).Grid);
+    }
+
+    [Fact]
+    public void The_grid_commands_are_in_the_palette_with_their_keys_only_when_a_result_set_is_shown_in_the_focused_pane()
+    {
+        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
+        var messages = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true);
+
+        Assert.Contains(new PaletteCommand("Find", Key.F.WithCtrl, "^F"), DbxHints.PaletteCommands(grid));
+        Assert.Contains(new PaletteCommand("Find next", Key.F3, "F3"), DbxHints.PaletteCommands(grid));
+        Assert.Contains(new PaletteCommand("Find previous", Key.F3.WithShift, "Shift+F3"), DbxHints.PaletteCommands(grid));
+        Assert.Contains(new PaletteCommand("Select column", Key.Space.WithCtrl, "^Space"), DbxHints.PaletteCommands(grid));
+        Assert.Contains(new PaletteCommand("Select all columns", Key.A.WithCtrl, "^A"), DbxHints.PaletteCommands(grid));
+        Assert.DoesNotContain("Find", Names(DbxHints.PaletteCommands(messages)));
+        Assert.DoesNotContain("Select column", Names(DbxHints.PaletteCommands(messages)));
+    }
+
+    [Fact]
+    public void The_grid_commands_have_keys_no_other_command_has_and_only_the_find_key_is_hinted()
+    {
+        IReadOnlyList<DbxCommand> grid = DbxHints.Commands.Where(command => command.Action is DbxAction.Find or DbxAction.FindNext
+            or DbxAction.FindPrevious or DbxAction.SelectColumn or DbxAction.SelectAllColumns).ToList();
+
+        Assert.Equal(5, grid.Count);
+        Assert.All(grid, command => Assert.True(command.ResultsOnly));
+        Assert.Equal(["^F Find"], grid.Where(command => command.Hint is not null).Select(command => command.Hint!));
+        Assert.Equal(5, grid.Select(command => command.Key).Distinct().Count());
+        Assert.All(grid, command => Assert.Single(DbxHints.Commands.Where(other => other.Key == command.Key)));
+    }
+
     // The state of the bits of a number: the six flags of the first version of the states, and the two of the saved queries.
     private static CommandState StateOf(int bits) => new(
         Connection: (bits & 1) != 0,

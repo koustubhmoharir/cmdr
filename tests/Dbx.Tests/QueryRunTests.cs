@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Text;
 using Dbx.Core.Execution;
 using Dbx.Tui;
 using Shared.Tui;
@@ -8,6 +9,7 @@ using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Dbx.Tests;
 
@@ -654,6 +656,544 @@ public sealed class QueryRunTests : IDisposable
         int nullAt = screen.Text(cursorRow).IndexOf("NULL", StringComparison.Ordinal);
         Assert.Equal(new Color(0x80, 0x80, 0x80), screen.Cells[cursorRow][nullAt].Attribute.Foreground);
         Assert.Equal(stripe, screen.Cells[cursorRow][nullAt].Attribute.Background);
+    }
+
+    [Fact]
+    public void Ctrl_Space_selects_the_cursor_column_and_Ctrl_A_selects_every_column_and_then_clears_them()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.Space.WithCtrl),
+            () => Assert.Equal([0], Selected()),
+            () => Press(Key.CursorRight),
+            () => Press(Key.Space.WithCtrl),
+            () => Assert.Equal([0, 1], Selected()),
+            () => Assert.True(Set().AllColumnsSelected),
+
+            // Every column is selected already, so Ctrl+A clears the selection; the next Ctrl+A selects them all again.
+            () => Press(Key.A.WithCtrl),
+            () => Assert.Empty(Selected()),
+            () => Press(Key.A.WithCtrl),
+            () => Assert.True(Set().AllColumnsSelected));
+    }
+
+    [Fact]
+    public void A_click_on_a_column_header_selects_that_column_and_focuses_the_pane_and_does_not_move_the_cursor()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () =>
+            {
+                Assert.False(_window.ResultsView.HasFocus);
+                Click(DrawnRow(ResultsTop).IndexOf("name", StringComparison.Ordinal), ResultsTop);
+            },
+            () =>
+            {
+                Assert.True(_window.ResultsView.HasFocus, "a click on the header gives the pane the focus");
+                Assert.Equal([1], Selected());
+                Assert.Equal(0, Set().Position.Row);
+                Assert.Equal(0, Set().Position.Column);
+            });
+    }
+
+    [Fact]
+    public void A_click_on_the_gutter_header_selects_every_column_and_Ctrl_A_then_clears_them()
+    {
+        // One click only: a second click within the double-click time is a double click, which the grid does not take as a click.
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Click(0, ResultsTop),
+            () => Assert.True(Set().AllColumnsSelected),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Press(Key.A.WithCtrl),
+            () => Assert.Empty(Selected()));
+    }
+
+    [Fact]
+    public void A_selected_column_header_is_drawn_in_the_cursor_colours_bold_and_the_others_are_not()
+    {
+        var cursorBackground = new Color(0x26, 0x4F, 0x78);
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.Space.WithCtrl));
+        TerminalScreen screen = screens[^1];
+        int id = screen.Text(ResultsTop).IndexOf("id", StringComparison.Ordinal);
+        int name = screen.Text(ResultsTop).IndexOf("name", StringComparison.Ordinal);
+
+        Assert.Equal(cursorBackground, screen.Cells[ResultsTop][id].Attribute.Background);
+        Assert.Equal(new Color(0xFF, 0xFF, 0xFF), screen.Cells[ResultsTop][id].Attribute.Foreground);
+        Assert.True((screen.Cells[ResultsTop][id].Attribute.Style & TextStyle.Bold) != 0);
+        Assert.NotEqual(cursorBackground, screen.Cells[ResultsTop][name].Attribute.Background);
+
+        // Only some columns are selected, so the gutter's header keeps its own colours.
+        Assert.NotEqual(cursorBackground, screen.Cells[ResultsTop][0].Attribute.Background);
+    }
+
+    [Fact]
+    public void The_gutter_header_is_drawn_in_the_cursor_colours_when_every_column_is_selected()
+    {
+        var cursorBackground = new Color(0x26, 0x4F, 0x78);
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.A.WithCtrl));
+
+        Assert.Equal(cursorBackground, screens[^1].Cells[ResultsTop][0].Attribute.Background);
+    }
+
+    [Fact]
+    public void Ctrl_F_opens_the_bar_above_the_hints_row_with_its_field_focused_and_the_panes_give_it_a_row()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Assert.Contains("^F Find", DrawnRow(HintsRow), StringComparison.Ordinal),
+            () => Press(Key.F.WithCtrl),
+            () =>
+            {
+                Assert.True(_window.Search.IsOpen);
+                Assert.True(_window.Search.Bar.Visible);
+                Assert.True(_window.Search.Bar.HasFieldFocus, "the field has the focus");
+            });
+
+        // The bar is the row above the hints.
+        Assert.StartsWith("Find:", screens[^1].Text(HintsRow - 1), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ctrl_F_on_Messages_or_with_no_result_set_does_nothing()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => FinishWithoutResultSets(),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Assert.False(_window.Search.IsOpen, "Messages has no search"));
+    }
+
+    [Fact]
+    public void Typing_in_the_bar_highlights_the_visible_matches_as_whole_cells_and_Tab_goes_to_the_pane_and_finds_the_next_match()
+    {
+        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () =>
+            {
+                Assert.Equal("ta", _window.Search.Bar.Query.Text);
+                Assert.True(_window.Search.Bar.HasFieldFocus, "the keys typed go to the field");
+            });
+        TerminalScreen screen = screens[^1];
+
+        // The visible matches: "beta" and "delta" are drawn in the match colours, the whole cell; the others keep their own.
+        Assert.Equal(yellow, BackgroundOf(screen, ResultsTop + 2, "beta"));
+        Assert.Equal(yellow, BackgroundOf(screen, ResultsTop + 5, "delta"));
+        Assert.NotEqual(yellow, BackgroundOf(screen, ResultsTop + 4, "gamma a"));
+        Assert.NotEqual(yellow, BackgroundOf(screen, ResultsTop + 1, "alpha"));
+
+    }
+
+    [Fact]
+    public void Tab_in_the_bar_goes_to_the_pane_and_finds_the_next_match_and_does_not_start_the_tab_cycle()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Tab),
+            () =>
+            {
+                Assert.True(_window.ResultsView.HasFocus, "Tab in the bar gives the focus to the pane");
+                Assert.False(Editor().HasFocus);
+                Assert.False(_window.ResultsOf(Query())!.MessagesSelected, "Tab does not move on to Messages");
+                Assert.Equal(new GridCell(1, 1), Cursor());
+            });
+    }
+
+    [Fact]
+    public void Enter_in_the_bar_finds_the_next_match_and_F3_and_Shift_F3_move_both_ways_and_wrapping_is_said()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Enter),
+            () => Assert.Equal(new GridCell(1, 1), Cursor()),
+            () => Press(Key.F3),
+            () => Assert.Equal(new GridCell(4, 1), Cursor()),
+            () => Press(Key.F3),
+            // The next after the last match wraps to the first.
+            () => Assert.Equal(new GridCell(1, 1), Cursor()),
+            () => Assert.Contains("Search wrapped", DrawnRow(HintsRow), StringComparison.Ordinal),
+            () => Press(Key.F3.WithShift),
+            // The previous before the first wraps to the last.
+            () => Assert.Equal(new GridCell(4, 1), Cursor()));
+
+        Assert.Contains("Search wrapped", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_search_with_no_match_says_so_and_leaves_the_cursor_where_it_is()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("zz"),
+            () => Press(Key.Enter),
+            () => Assert.Contains("No matches", DrawnRow(HintsRow), StringComparison.Ordinal),
+            () => Assert.Equal(new GridCell(0, 0), Cursor()));
+    }
+
+    [Fact]
+    public void Esc_in_the_pane_closes_the_search_and_clears_its_highlights_and_keeps_the_focus_in_the_pane()
+    {
+        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Enter),
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.False(_window.Search.IsOpen);
+                Assert.False(_window.Search.Bar.Visible);
+                Assert.True(_window.ResultsView.HasFocus, "the focus stays in the pane");
+            });
+
+        // "delta" is not the cursor's cell after the Enter, so only the highlight could have coloured it.
+        Assert.NotEqual(yellow, BackgroundOf(screens[^1], ResultsTop + 5, "delta"));
+    }
+
+    [Fact]
+    public void F3_after_the_search_was_closed_reopens_the_bar_with_its_query_without_focusing_it_and_moves_to_the_next_match()
+    {
+        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Enter),
+            () => Press(Key.Esc),
+            () => Press(Key.F3),
+            () =>
+            {
+                Assert.True(_window.Search.IsOpen, "F3 reopens the bar with the last query");
+                Assert.False(_window.Search.Bar.HasFieldFocus, "and does not focus it");
+                Assert.Equal("ta", _window.Search.Bar.Query.Text);
+                Assert.Equal(new GridCell(4, 1), Cursor());
+            });
+
+        // The cursor is now on "delta", so "beta" is a plain match again.
+        Assert.Equal(yellow, BackgroundOf(screens[^1], ResultsTop + 2, "beta"));
+    }
+
+    [Fact]
+    public void Esc_in_the_bar_clears_the_text_first_and_then_closes_the_bar_and_gives_the_focus_back_to_the_pane()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.True(_window.Search.IsOpen, "the first Esc clears the field and leaves the bar open");
+                Assert.Equal(string.Empty, _window.Search.Bar.Query.Text);
+                Assert.True(_window.Search.Bar.HasFieldFocus);
+            },
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.False(_window.Search.IsOpen);
+                Assert.True(_window.ResultsView.HasFocus, "closing the bar that had the focus gives it to the pane");
+            });
+    }
+
+    [Fact]
+    public void The_search_covers_only_the_selected_columns_when_some_are_selected()
+    {
+        // Row 1's id is 1 and row 2's name is "1", and row 3's name is "1" too. Only the name column is searched, so the id is not a match.
+        var rows = new object?[][] { [5, "x"], [1, "y"], [2, "1"], [3, "1"] };
+        var yellow = SearchColors.Match(new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0, 0, 0), TextStyle.None)).Background;
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(rows),
+            () => Press(Key.F6),
+            () => Press(Key.CursorRight),
+            () => Press(Key.Space.WithCtrl),
+            () => Press(Key.CursorLeft),
+            () => Press(Key.F.WithCtrl),
+            () => Type("1"),
+            () => Press(Key.Enter),
+            // The id column's 1 of row 1 is out of the scope, so the next match is the name's 1 of row 2.
+            () => Assert.Equal(new GridCell(2, 1), Cursor()));
+
+        // The name "1" of row 3 is a match drawn in the match colours; the id "1" of row 1 is not, though it matches the text.
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(yellow, screen.Cells[ResultsTop + 4][DrawnIndexOfLast(screen, ResultsTop + 4, '1')].Attribute.Background);
+        Assert.NotEqual(yellow, screen.Cells[ResultsTop + 2][screen.Text(ResultsTop + 2).IndexOf('1')].Attribute.Background);
+    }
+
+    [Fact]
+    public void The_search_stays_open_when_the_sub_tab_changes_and_then_applies_to_the_grid_shown()
+    {
+        // Result 1 is empty and result 2 holds "delta": after the change to result 2, F3 finds it there.
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => FinishWithEmptyAndDeltaResultSets(),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Tab),
+            () => Press(Key.CursorRight.WithAlt),
+            () =>
+            {
+                Assert.True(_window.Search.IsOpen, "the search stays open when the result set changes");
+                Assert.Equal(1, _window.ResultsOf(Query())!.SelectedTab);
+            },
+            () => Press(Key.F3),
+            () =>
+            {
+                Assert.Equal(1, _window.ResultsOf(Query())!.ResultSets[1].Position.Row);
+                Assert.Equal(1, _window.ResultsOf(Query())!.ResultSets[1].Position.Column);
+                Assert.False(_window.Search.Bar.HasFieldFocus);
+            });
+    }
+
+    [Fact]
+    public void Choosing_Find_in_the_palette_from_the_pane_opens_the_bar_with_its_field_focused()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => ChooseInPalette("Find"),
+            () =>
+            {
+                Assert.True(_window.Search.IsOpen);
+                Assert.True(_window.Search.Bar.HasFieldFocus);
+            });
+    }
+
+    [Fact]
+    public void Choosing_Find_next_and_Select_column_in_the_palette_from_the_bar_runs_them_on_the_pane_and_types_nothing()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => Press(Key.F.WithCtrl),
+            () => Type("ta"),
+            () => ChooseInPalette("Find next"),
+            () =>
+            {
+                Assert.Equal(new GridCell(1, 1), Cursor());
+                // The command did not type into the field.
+                Assert.Equal("ta", _window.Search.Bar.Query.Text);
+                Assert.True(_window.ResultsView.HasFocus);
+            },
+            () => Press(Key.CursorLeft),
+            () => ChooseInPalette("Select column"),
+            () => Assert.Equal([0], Selected()));
+    }
+
+    [Fact]
+    public void Choosing_Select_all_columns_in_the_palette_selects_every_column()
+    {
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunRows(SearchRows),
+            () => Press(Key.F6),
+            () => ChooseInPalette("Select all columns"),
+            () => Assert.True(Set().AllColumnsSelected));
+    }
+
+    // Finishes the run of the test's query with a run that has no result set: its Messages tab is the only one.
+    private void FinishWithoutResultSets()
+    {
+        FakeRun run = Only();
+        run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+        run.End();
+    }
+
+    // Finishes the run of the test's query with two result sets of the sample columns: the first has no rows, the second has "delta" in its second row.
+    private void FinishWithEmptyAndDeltaResultSets()
+    {
+        FakeRun run = Only();
+        run.Sink.ResultSetStarted(0, Columns());
+        run.Sink.ResultSetEnded(0, 0, false);
+        run.Sink.ResultSetStarted(1, Columns());
+        run.Sink.RowsAdded(1, [[1, "alpha"], [2, "delta"]]);
+        run.Sink.ResultSetEnded(1, 2, false);
+        run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+        run.End();
+    }
+
+    // Finishes the run of the test's query with one result set of the sample columns and the rows.
+    private void RunRows(object?[][] rows)
+    {
+        FakeRun run = Only();
+        run.Sink.ResultSetStarted(0, Columns());
+        run.Sink.RowsAdded(0, rows);
+        run.Sink.ResultSetEnded(0, rows.Length, false);
+        run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+        run.End();
+    }
+
+    /// <summary>The rows of the search tests: an id and a name, the third name NULL.</summary>
+    private static object?[][] SearchRows => [[1, "alpha"], [2, "beta"], [3, null], [4, "gamma a"], [5, "delta"]];
+
+    // The result set shown by the test's query, which is the first one.
+    private ResultSetData Set() => _window.ResultsOf(Query())!.ResultSets[0];
+
+    // The cursor of the shown result set, as a cell.
+    private GridCell Cursor() => new(Set().Position.Row, Set().Position.Column);
+
+    // The indexes of the selected columns of the shown result set, in order.
+    private List<int> Selected() => Set().SelectedColumns.Order().ToList();
+
+    // The text of a row of the screen as drawn now, after a layout and a draw. Used in a step, where no screen is captured.
+    private string DrawnRow(int row)
+    {
+        _app.LayoutAndDraw();
+        var text = new StringBuilder();
+        for (int c = 0; c < Width; c++)
+        {
+            text.Append(_app.Driver!.Contents![row, c].Grapheme);
+        }
+
+        return text.ToString();
+    }
+
+    // The background of the first character of a text on a row of the screen.
+    private static Color BackgroundOf(TerminalScreen screen, int row, string text)
+    {
+        int column = screen.Text(row).IndexOf(text, StringComparison.Ordinal);
+        Assert.True(column >= 0, $"'{text}' is not on row {row}");
+        return screen.Cells[row][column].Attribute.Background;
+    }
+
+    // The column of the last occurrence of a character on a row of the screen.
+    private static int DrawnIndexOfLast(TerminalScreen screen, int row, char character) => screen.Text(row).LastIndexOf(character);
+
+    // Types text into the focused field, one key at a time, as the user does.
+    private void Type(string text)
+    {
+        foreach (char character in text)
+        {
+            Press(new Key(character));
+        }
+    }
+
+    // Opens the palette, types the filter into it and chooses the first command, as the user does. The palette runs the command's key once it
+    // closes, so the key reaches the view that had the focus before the palette.
+    private void ChooseInPalette(string filter)
+    {
+        bool opened = false;
+        object? timer = _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (opened || _app.TopRunnableView is not Dialog<int?> { Title: "Commands" } dialog)
+            {
+                return !opened;
+            }
+
+            opened = true;
+            FindTextField(dialog)!.Text = filter;
+            _app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            return false;
+        });
+        try
+        {
+            Press(CommandPalette.OpenKey);
+        }
+        finally
+        {
+            _app.RemoveTimeout(timer!);
+        }
+
+        Assert.True(opened, "the command palette did not open");
+        Assert.False(_app.TopRunnableView is Dialog<int?> { Title: "Commands" }, "the command palette was left open");
+    }
+
+    // The first text field under a view: the palette's filter field.
+    private static TextField? FindTextField(View view)
+    {
+        foreach (View child in view.SubViews)
+        {
+            if (child is TextField field)
+            {
+                return field;
+            }
+
+            if (FindTextField(child) is { } nested)
+            {
+                return nested;
+            }
+        }
+
+        return null;
     }
 
     // Finishes the run of the test's query with two result sets: the first is selected, and the run has ended.

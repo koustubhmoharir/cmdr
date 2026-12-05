@@ -11,7 +11,8 @@ namespace Dbx.Tui;
 /// The results pane: the grid or the messages of the selected sub-tab of the shown query tab, and before its first run the text
 /// <c>No results yet.</c>. The pane takes the focus, so F6 reaches it, and it handles the keys while it has the focus: the sub-tabs
 /// (Alt+Left and Alt+Right, previous and next, wrapping), Enter opens the value viewer on the cursor's cell or message line, Ctrl+C copies
-/// the cursor's text, and the cursor keys move the cursor of the grid or the messages. Other keys pass on to the window.
+/// the cursor's text, and the cursor keys move the cursor of the grid or the messages. On a result set Ctrl+Space and Ctrl+A select columns, and
+/// Ctrl+F, F3 and Shift+F3 raise the search (see <see cref="FindRequested"/>). Other keys pass on to the window, Esc among them.
 /// </summary>
 /// <remarks>
 /// Tab moves through the tabs of the cycle editor, result set, Messages, editor: from a result set to Messages, and from Messages or before a run
@@ -60,6 +61,25 @@ internal sealed class ResultsPane : View
 
     /// <summary>Raised when the pane copies text (Ctrl+C), with the text, so that the window copies it to the terminal's clipboard.</summary>
     public event Action<string>? CopyRequested;
+
+    /// <summary>Raised by Ctrl+F on a shown result set: the search opens, with its field focused.</summary>
+    public event Action? FindRequested;
+
+    /// <summary>Raised by F3 (false) and Shift+F3 (true) on a shown result set: the next (or previous) match is wanted.</summary>
+    public event Action<bool>? FindNextRequested;
+
+    /// <summary>The result set the grid shows, or null when Messages or the placeholder is shown.</summary>
+    public ResultSetData? ShownSet => _grid.Set;
+
+    /// <summary>
+    /// Sets the cells the grid draws as search matches (see <see cref="ResultGrid.SetHighlight"/>). Null draws none. The window's search sets it while
+    /// its bar is open.
+    /// </summary>
+    /// <param name="match">The function that says whether the visible cell at a row and a column matches, or null.</param>
+    public void SetHighlights(Func<int, int, bool>? match) => _grid.SetHighlight(match);
+
+    /// <summary>Draws the grid again, after its cursor was moved by the search.</summary>
+    public void RedrawGrid() => _grid.Redraw();
 
     /// <summary>
     /// Moves the focus from the editor into the pane, on the tab the cycle gives: from Tab, the last selected result set, or Messages when the run
@@ -190,6 +210,31 @@ internal sealed class ResultsPane : View
             }
 
             return _messages.HandleKey(key) || base.OnKeyDown(key);
+        }
+
+        // The result set's own keys: the column selection, and the search, whose bar the window shows and drives (see ResultSearch).
+        if (key == Key.Space.WithCtrl)
+        {
+            _grid.ToggleCursorColumn();
+            return true;
+        }
+
+        if (key == Key.A.WithCtrl)
+        {
+            _grid.ToggleAllColumns();
+            return true;
+        }
+
+        if (key == Key.F.WithCtrl)
+        {
+            FindRequested?.Invoke();
+            return true;
+        }
+
+        if (key == Key.F3 || key == Key.F3.WithShift)
+        {
+            FindNextRequested?.Invoke(key == Key.F3.WithShift);
+            return true;
         }
 
         if (key == Key.Enter && _grid.CurrentValue() is { } value)

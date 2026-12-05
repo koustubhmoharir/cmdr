@@ -134,6 +134,21 @@ In the results: arrows, PgUp/PgDn, Home/End and Ctrl+Home/Ctrl+End move the sele
 Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets and Messages. NULL is
 shown as `NULL` in a dim style. At most 10 000 rows of a result set are kept; the status then says how many there were.
 
+Columns can be selected in a result set (for the search below): Ctrl+Space selects or clears the cursor's column, and
+Ctrl+A selects every column, or clears the selection when all are selected. A left click on a column's header does the
+same for that column, and a click on the header above the row numbers does it for all of them; the cursor does not
+move. A selected header is drawn in the cursor's colours, and so is the row-number header when every column is selected.
+With no column selected, the search covers every column.
+
+Ctrl+F opens the search bar above the hints row, with its field focused. Its text is matched against the whole value of
+each cell of the scope (the selected columns, or all of them), and NULL never matches. The matches on the screen are
+highlighted as the text is typed. Enter, Tab and Shift+Tab go back to the results and find the next match, F3 finds the
+next one and Shift+F3 the previous one, both in the bar and in the results; the search goes from the cursor in row order
+and wraps at the end with "Search wrapped" (and says "No matches" when there is none). Esc in the bar clears its text
+and then closes it; Esc in the results closes it too. Closing keeps the query: F3 and Shift+F3 with the bar closed
+reopen it with the last query, without focusing it. The search stays open when the result set or the query tab
+changes, and then covers the grid shown; on Messages it does nothing.
+
 Each query tab has its own session: temp tables, `SET` options and transactions belong to the tab, and closing the tab
 ends the session (an open transaction is rolled back). Errors appear in Messages with the editor line they refer to.
 (PostgreSQL reports positions within a statement, so in a text with several statements the line can be too small.)

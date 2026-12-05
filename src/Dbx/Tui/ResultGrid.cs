@@ -12,7 +12,9 @@ namespace Dbx.Tui;
 /// <summary>
 /// The grid of a result set: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, NULL dimmed.
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
-/// click selects the cell. The grid does not take the focus: its pane does, and passes it the keys.
+/// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. The
+/// grid does not take the focus: its pane does, and passes it the keys. Selected columns are drawn in the header, and the search's matches
+/// are drawn in the cells (see <see cref="SetHighlight"/>).
 /// </summary>
 /// <remarks>
 /// The rows are striped as the timeline of logvu is: every second row below the header, by its position on the screen, gets the
@@ -30,6 +32,7 @@ internal sealed class ResultGrid : View
     private const int WheelRows = 3;
 
     private ResultSetData? _set;
+    private Func<int, int, bool>? _highlight;
     private IDriver? _subscribedDriver;
 
     /// <summary>Creates the grid, showing nothing until it is given a result set.</summary>
@@ -54,6 +57,44 @@ internal sealed class ResultGrid : View
         _set = set;
         SetNeedsDraw();
     }
+
+    /// <summary>
+    /// Sets the cells drawn as matches of a search: the visible cell at a row and a column is a match when the function says so. Null draws no
+    /// matches. The function is asked only for the cells on the screen.
+    /// </summary>
+    /// <param name="match">The function, or null.</param>
+    public void SetHighlight(Func<int, int, bool>? match)
+    {
+        _highlight = match;
+        SetNeedsDraw();
+    }
+
+    /// <summary>Selects the cursor's column, or clears its selection when it is selected. Does nothing without a result set.</summary>
+    public void ToggleCursorColumn()
+    {
+        if (_set is null || _set.Columns.Count == 0)
+        {
+            return;
+        }
+
+        _set.ToggleColumn(_set.Position.Column);
+        SetNeedsDraw();
+    }
+
+    /// <summary>Selects every column, or clears the selection when all are selected. Does nothing without a result set.</summary>
+    public void ToggleAllColumns()
+    {
+        if (_set is null)
+        {
+            return;
+        }
+
+        _set.ToggleAllColumns();
+        SetNeedsDraw();
+    }
+
+    /// <summary>Draws the grid again, for a change made by its owner: the cursor moved by a search, for example.</summary>
+    public void Redraw() => SetNeedsDraw();
 
     /// <summary>
     /// The column name and the full text of the cursor's value, for the value viewer and the copy: the full text of a value, or <c>NULL</c>.
@@ -177,10 +218,20 @@ internal sealed class ResultGrid : View
         GridPosition position = _set.Position;
         layout.ScrollToCursor(position, width, height);
         var header = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
+        var selectedHeader = new Attribute(CursorText, CursorBackground, TextStyle.Bold);
         var dim = new Attribute(DimText, normal.Background);
         var cursor = new Attribute(CursorText, CursorBackground);
 
-        DrawSegments(0, layout.Segments(null, position.FirstColumn, width), header);
+        // A selected column's header takes the cursor's colours, and so does the gutter's header when every column is selected. The gutter is
+        // the first segment of a line; the separators are the other segments of no column.
+        foreach (GridSegment segment in layout.Segments(null, position.FirstColumn, width))
+        {
+            bool selected = segment.Column >= 0 ? _set.SelectedColumns.Contains(segment.Column) : segment.X == 0 && _set.AllColumnsSelected;
+            Move(segment.X, 0);
+            SetAttribute(selected ? selectedHeader : header);
+            AddStr(segment.Text);
+        }
+
         for (int y = 1; y < height; y++)
         {
             int row = position.FirstRow + y - 1;
@@ -193,10 +244,18 @@ internal sealed class ResultGrid : View
             bool shaded = IsStriped(y);
             foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width))
             {
+                bool isCursor = row == position.Row && segment.Column == position.Column;
                 Attribute attribute = segment.Column < 0 ? dim
-                    : row == position.Row && segment.Column == position.Column ? cursor
+                    : isCursor ? cursor
                     : layout.IsNull(row, segment.Column) ? dim
                     : normal;
+
+                // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours.
+                if (!isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true)
+                {
+                    attribute = SearchColors.Match(attribute);
+                }
+
                 if (shaded)
                 {
                     attribute = RowStripe.Apply(attribute, normal.Background, stripe);
@@ -254,17 +313,6 @@ internal sealed class ResultGrid : View
 
     private void OnDefaultAttributeChanged(object? sender, ValueChangedEventArgs<Attribute?> e) => SetNeedsDraw();
 
-    // Draws the segments of a line, all in one attribute.
-    private void DrawSegments(int y, IReadOnlyList<GridSegment> segments, Attribute attribute)
-    {
-        foreach (GridSegment segment in segments)
-        {
-            Move(segment.X, y);
-            SetAttribute(attribute);
-            AddStr(segment.Text);
-        }
-    }
-
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)
     {
@@ -285,16 +333,38 @@ internal sealed class ResultGrid : View
             return true;
         }
 
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Position is not { } position)
+        // A quick second (or third) click arrives as a double (or triple) click; on the header it toggles again, as a single click does.
+        bool repeated = mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) || mouse.Flags.HasFlag(MouseFlags.LeftButtonTripleClicked);
+        bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || (repeated && mouse.Position is { Y: 0 });
+        if (!clicked || mouse.Position is not { } position)
         {
             return base.OnMouseEvent(mouse);
         }
 
-        // The header takes the first row; a click there selects nothing.
         GridLayout layout = _set.Layout;
         GridPosition cursor = _set.Position;
+
+        // A click on the header selects the column whose name it is on, and a click on the gutter's header every column. The cursor does not
+        // move, but the pane takes the focus, as it does for a click on a cell.
+        if (position.Y == 0)
+        {
+            if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width) is { } headed)
+            {
+                _set.ToggleColumn(headed);
+            }
+            else if (position.X < layout.GutterWidth + 1)
+            {
+                _set.ToggleAllColumns();
+            }
+
+            SetNeedsDraw();
+            Clicked?.Invoke();
+            return true;
+        }
+
+        // A click on a row moves the cursor to its cell. A click below the last row selects nothing.
         int row = cursor.FirstRow + position.Y - 1;
-        if (position.Y < 1 || row >= layout.RowCount)
+        if (row >= layout.RowCount)
         {
             return true;
         }

@@ -9,6 +9,7 @@ namespace Dbx.Tests;
 public sealed class QueryResultsTests
 {
     private static readonly ResultColumn Id = new("id", "int4", typeof(int));
+    private static readonly ResultColumn Name = new("name", "text", typeof(string));
 
     [Fact]
     public void Before_any_run_there_are_no_tabs_and_nothing_is_selected()
@@ -249,5 +250,71 @@ public sealed class QueryResultsTests
 
         Assert.Equal(expectedText, runText);
         Assert.Equal(expectedLine, firstLine);
+    }
+
+    [Fact]
+    public void A_result_set_starts_with_no_column_selected_and_its_search_covers_every_column()
+    {
+        var set = new ResultSetData([Id, Name]);
+
+        Assert.Empty(set.SelectedColumns);
+        Assert.False(set.AllColumnsSelected);
+        Assert.Equal([0, 1], set.SearchColumns);
+        Assert.True(set.InSearchScope(1));
+    }
+
+    [Fact]
+    public void Toggling_a_column_selects_it_and_toggling_it_again_clears_it()
+    {
+        var set = new ResultSetData([Id, Name]);
+
+        set.ToggleColumn(1);
+
+        Assert.Equal([1], set.SelectedColumns.Order().ToList());
+        Assert.Equal([1], set.SearchColumns);
+        Assert.False(set.InSearchScope(0));
+        Assert.True(set.InSearchScope(1));
+
+        set.ToggleColumn(1);
+
+        Assert.Empty(set.SelectedColumns);
+        Assert.Equal([0, 1], set.SearchColumns);
+    }
+
+    [Fact]
+    public void Toggling_all_columns_selects_every_column_unless_all_are_selected_and_then_clears_them()
+    {
+        var set = new ResultSetData([Id, Name]);
+        set.ToggleColumn(0);
+
+        set.ToggleAllColumns();
+
+        Assert.True(set.AllColumnsSelected);
+        Assert.Equal([0, 1], set.SearchColumns);
+
+        set.ToggleAllColumns();
+
+        Assert.Empty(set.SelectedColumns);
+        Assert.False(set.AllColumnsSelected);
+    }
+
+    [Fact]
+    public void A_column_that_does_not_exist_cannot_be_toggled()
+    {
+        var set = new ResultSetData([Id, Name]);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => set.ToggleColumn(2));
+        Assert.Throws<ArgumentOutOfRangeException>(() => set.ToggleColumn(-1));
+    }
+
+    [Fact]
+    public void A_result_set_with_no_columns_is_never_all_selected()
+    {
+        var set = new ResultSetData([]);
+
+        set.ToggleAllColumns();
+
+        Assert.False(set.AllColumnsSelected);
+        Assert.Empty(set.SelectedColumns);
     }
 }
