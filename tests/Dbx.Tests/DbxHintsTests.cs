@@ -23,7 +23,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void With_a_connection_and_a_query_the_hints_are_the_main_keys()
     {
-        Assert.Equal("^O Connections  ^N New  ^W Close  F6 Pane  F4 Config", DbxHints.Left(WithQuery).Text);
+        Assert.Equal("^O Connections  ^N New  ^W Close  F6 Pane  F4 Config  F5 Run", DbxHints.Left(WithQuery).Text);
     }
 
     [Fact]
@@ -43,8 +43,8 @@ public sealed class DbxHintsTests
     {
         Hint left = DbxHints.Left(WithQuery);
 
-        // The separators are plain text, so the targets are the five keys in order.
-        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.W.WithCtrl, Key.F6, Key.F4], left.Targets.Select(target => target.Key));
+        // The separators are plain text, so the targets are the keys in order.
+        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.W.WithCtrl, Key.F6, Key.F4, Key.F5], left.Targets.Select(target => target.Key));
     }
 
     [Fact]
@@ -57,7 +57,7 @@ public sealed class DbxHintsTests
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Switch pane", "Edit config", "Quit"],
+            ["Connections", "New query", "Close query", "Close connection", "Switch pane", "Edit config", "Run", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -69,7 +69,7 @@ public sealed class DbxHintsTests
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Quit"],
+            ["Connections", "New query", "Close query", "Close connection", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"],
             Names(commands));
         Assert.Equal(new PaletteCommand("Previous query", Key.PageUp.WithCtrl, "^PgUp"), commands[4]);
         Assert.Equal(new PaletteCommand("Next connection", Key.PageDown.WithAlt, "Alt+PgDn"), commands[7]);
@@ -78,13 +78,15 @@ public sealed class DbxHintsTests
     [Fact]
     public void Every_hinted_key_is_a_palette_command_in_every_state()
     {
-        for (int bits = 0; bits < 16; bits++)
+        for (int bits = 0; bits < 64; bits++)
         {
             var state = new CommandState(
                 Connection: (bits & 1) != 0,
                 Query: (bits & 2) != 0,
                 MoreConnections: (bits & 4) != 0,
-                MoreQueries: (bits & 8) != 0);
+                MoreQueries: (bits & 8) != 0,
+                Running: (bits & 16) != 0,
+                Results: (bits & 32) != 0);
             IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(state);
 
             foreach (HintTarget target in DbxHints.Left(state).Targets)
@@ -97,13 +99,15 @@ public sealed class DbxHintsTests
     [Fact]
     public void A_hinted_command_is_available_exactly_when_its_hint_is_shown()
     {
-        for (int bits = 0; bits < 16; bits++)
+        for (int bits = 0; bits < 64; bits++)
         {
             var state = new CommandState(
                 Connection: (bits & 1) != 0,
                 Query: (bits & 2) != 0,
                 MoreConnections: (bits & 4) != 0,
-                MoreQueries: (bits & 8) != 0);
+                MoreQueries: (bits & 8) != 0,
+                Running: (bits & 16) != 0,
+                Results: (bits & 32) != 0);
             string hints = DbxHints.Left(state).Text;
 
             foreach (DbxCommand command in DbxHints.Commands.Where(command => command.Hint is not null))
@@ -111,6 +115,31 @@ public sealed class DbxHintsTests
                 Assert.Equal(command.Available(state), hints.Contains(command.Hint!, StringComparison.Ordinal));
             }
         }
+    }
+
+    [Fact]
+    public void While_a_query_runs_the_hint_is_Cancel_and_otherwise_it_is_Run()
+    {
+        var running = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Running: true);
+        var idle = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false);
+
+        Assert.Contains("⇧F5 Cancel", DbxHints.Left(running).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
+        Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Switch pane", "Edit config", "Cancel", "Quit"], Names(DbxHints.PaletteCommands(running)));
+    }
+
+    [Fact]
+    public void With_the_results_pane_focused_its_hints_come_first_and_its_commands_are_in_the_palette()
+    {
+        var state = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true);
+
+        Assert.StartsWith("Enter Value  ^C Copy  ^O Connections", DbxHints.Left(state).Text, StringComparison.Ordinal);
+        Assert.Contains("Value", Names(DbxHints.PaletteCommands(state)));
+        Assert.Contains("Copy", Names(DbxHints.PaletteCommands(state)));
+        Assert.Contains("Previous result", Names(DbxHints.PaletteCommands(state)));
+        Assert.DoesNotContain("Value", Names(DbxHints.PaletteCommands(new CommandState(true, true, false, false))));
     }
 
     [Fact]

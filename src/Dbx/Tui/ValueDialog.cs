@@ -1,0 +1,68 @@
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Dbx.Tui;
+
+/// <summary>
+/// The value viewer: the full text of a cell or of a message in a read-only text box, with its line breaks, and no word wrap. Esc closes it;
+/// Ctrl+C copies all of the text through <paramref name="copy"/>. The text is not edited.
+/// </summary>
+internal sealed class ValueDialog : Dialog<bool>
+{
+    private readonly string _text;
+    private readonly Action<string> _copy;
+
+    /// <summary>Creates the viewer. It is shown when it is run.</summary>
+    /// <param name="app">The running application: the viewer is sized to its screen.</param>
+    /// <param name="title">The title, such as the column name.</param>
+    /// <param name="text">The full text to show.</param>
+    /// <param name="copy">Receives the text when Ctrl+C is pressed.</param>
+    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    public ValueDialog(IApplication app, string title, string text, Action<string> copy)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(copy);
+        _text = text;
+        _copy = copy;
+
+        Title = title;
+        Width = Dim.Func(_ => Math.Max(1, app.Screen.Width - 4));
+        Height = Dim.Func(_ => Math.Max(1, app.Screen.Height - 2));
+
+        var area = new TextArea
+        {
+            X = 0,
+            Y = 0,
+            Width = Dim.Fill(),
+            Height = Dim.Fill(1),
+            WordWrap = false,
+            ReadOnly = true,
+            Text = text,
+        };
+
+        // Ctrl+C is the viewer's own copy of all the text, not the editor's copy of a selection.
+        area.KeyBindings.Remove(Key.C.WithCtrl);
+        Add(area);
+
+        var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        hints.Show("Esc Close  ^C Copy", message: false);
+        Add(hints);
+    }
+
+    /// <inheritdoc/>
+    protected override bool OnKeyDown(Key key)
+    {
+        if (key == Key.C.WithCtrl)
+        {
+            _copy(_text);
+            return true;
+        }
+
+        return base.OnKeyDown(key);
+    }
+}

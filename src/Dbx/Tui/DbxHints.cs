@@ -9,6 +9,8 @@ internal enum DbxAction
     Connections,
     NewQuery,
     CloseQuery,
+    Run,
+    Cancel,
     CloseConnection,
     PreviousQuery,
     NextQuery,
@@ -16,28 +18,46 @@ internal enum DbxAction
     NextConnection,
     SwitchPane,
     EditConfig,
+    Value,
+    Copy,
+    PreviousResult,
+    NextResult,
     Quit,
 }
 
-/// <summary>What the commands depend on: whether a connection and a query tab are selected, and whether there is more than one of each to move between.</summary>
+/// <summary>
+/// What the commands depend on: whether a connection and a query tab are selected, whether there is more than one of each to move between,
+/// whether the selected query tab's query runs, and whether the results pane has the focus.
+/// </summary>
 /// <param name="Connection">A connection is selected.</param>
 /// <param name="Query">A query tab of the selected connection is selected.</param>
 /// <param name="MoreConnections">More than one connection is open.</param>
 /// <param name="MoreQueries">The selected connection has more than one query tab.</param>
-internal readonly record struct CommandState(bool Connection, bool Query, bool MoreConnections, bool MoreQueries)
+/// <param name="Running">The selected query tab has a query running.</param>
+/// <param name="Results">The results pane has the focus.</param>
+internal readonly record struct CommandState(bool Connection, bool Query, bool MoreConnections, bool MoreQueries, bool Running = false, bool Results = false)
 {
+    /// <summary>The state of a workspace, with no query running and the results pane not focused.</summary>
+    /// <param name="workspace">The workspace.</param>
+    public static CommandState Of(Workspace workspace) => Of(workspace, running: false, results: false);
+
     /// <summary>The state of a workspace.</summary>
     /// <param name="workspace">The workspace.</param>
-    public static CommandState Of(Workspace workspace) => new(
+    /// <param name="running">Whether the selected query tab has a query running.</param>
+    /// <param name="results">Whether the results pane has the focus.</param>
+    public static CommandState Of(Workspace workspace, bool running, bool results) => new(
         workspace.SelectedConnectionTab is not null,
         workspace.SelectedQueryTab is not null,
         workspace.ConnectionTabs.Count > 1,
-        workspace.SelectedConnectionTab is { } connection && connection.QueryTabs.Count > 1);
+        workspace.SelectedConnectionTab is { } connection && connection.QueryTabs.Count > 1,
+        running,
+        results);
 }
 
 /// <summary>
 /// One command of the window: its action, its name in the command palette, its key and the key's text, the text of its key hint (null when it is
-/// not on the hints row), and when it is available.
+/// not on the hints row), when it is available, and whether it belongs to the results pane (the pane takes its key when it has the focus, and the
+/// window does not take it).
 /// </summary>
 /// <param name="Action">The action.</param>
 /// <param name="Name">The name in the command palette.</param>
@@ -45,13 +65,15 @@ internal readonly record struct CommandState(bool Connection, bool Query, bool M
 /// <param name="KeyText">The key's text, as the palette shows it.</param>
 /// <param name="Hint">The hint's text on the hints row, or null.</param>
 /// <param name="Available">Whether the command is available in a state.</param>
+/// <param name="ResultsOnly">True for a command of the results pane.</param>
 internal sealed record DbxCommand(
     DbxAction Action,
     string Name,
     Key Key,
     string KeyText,
     string? Hint,
-    Func<CommandState, bool> Available);
+    Func<CommandState, bool> Available,
+    bool ResultsOnly = false);
 
 /// <summary>
 /// The key hints and the command palette of the window, as data from one table: a command's hint is on the hints row exactly when the
@@ -72,17 +94,27 @@ internal static class DbxHints
         new(DbxAction.NextConnection, "Next connection", Key.PageDown.WithAlt, "Alt+PgDn", null, state => state.MoreConnections),
         new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", "F6 Pane", state => state.Connection),
         new(DbxAction.EditConfig, "Edit config", Key.F4, "F4", "F4 Config", _ => true),
+        new(DbxAction.Run, "Run", Key.F5, "F5", "F5 Run", state => state.Query && !state.Running),
+        new(DbxAction.Cancel, "Cancel", Key.F5.WithShift, "Shift+F5", "⇧F5 Cancel", state => state.Query && state.Running),
+        new(DbxAction.Value, "Value", Key.Enter, "Enter", "Enter Value", state => state.Results, ResultsOnly: true),
+        new(DbxAction.Copy, "Copy", Key.C.WithCtrl, "^C", "^C Copy", state => state.Results, ResultsOnly: true),
+        new(DbxAction.PreviousResult, "Previous result", Key.CursorLeft.WithAlt, "Alt+Left", null, state => state.Results, ResultsOnly: true),
+        new(DbxAction.NextResult, "Next result", Key.CursorRight.WithAlt, "Alt+Right", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.Quit, "Quit", Key.Q.WithCtrl, "^Q", null, _ => true),
     ];
 
     /// <summary>The right part of the hints row, which stays at the right edge: the palette's key, then the quit key.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
-    /// <summary>The left part of the hints row in a state: the hints of the available commands, in order.</summary>
+    /// <summary>
+    /// The left part of the hints row in a state: the hints of the available commands, in order. When the results pane has the focus, its
+    /// commands come first, so that they stay on the row when the row is too narrow for all of them.
+    /// </summary>
     /// <param name="state">The state.</param>
     public static Hint Left(CommandState state) => KeyHints.Join(
         Commands
             .Where(command => command.Hint is not null && command.Available(state))
+            .OrderBy(command => command.ResultsOnly ? 0 : 1)
             .Select(command => KeyHints.Bound(command.Key, command.Hint!))
             .ToArray());
 

@@ -40,7 +40,7 @@ independent; M3 needs both, because the config check reports malformed templates
 
 ## M6. Execution
 
-- [ ] One session per query tab; run selection or all; cancel; result sets; messages; row cap; value display.
+- [x] One session per query tab; run selection or all; cancel; result sets; messages; row cap; value display.
 
 ## M7. Saved and built-in queries
 

@@ -2,6 +2,7 @@ using Cfgedit.Core;
 using Cfgedit.Tui;
 using Dbx.Core;
 using Dbx.Core.Config;
+using Dbx.Core.Connections;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -23,7 +24,7 @@ namespace Dbx.Tui;
 /// example a config that does not load) replaces the left part of the hints row until the next key. F4 edits the config file in cfgedit and,
 /// after a save, loads it again: the open tabs stay as they are.
 /// </remarks>
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
     /// <summary>The rows of the connection tabs and the query tabs, at the top of the window.</summary>
     private const int TabRows = 2;
@@ -32,13 +33,15 @@ internal sealed class MainWindow : Window
     private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
     private readonly Func<string, (DbxConfig? Value, string? Error)> _reload;
     private readonly Func<DbxConfig, IConnectionTester> _testers;
+    private readonly Func<DbxConfig, IQueryRunnerFactory> _runnerFactories;
+    private readonly Func<TimeSpan> _clock;
     private readonly HostedEditorOptions _editOptions;
     private readonly TabBar _connectionBar = new();
     private readonly TabBar _queryBar = new();
     private readonly View _panes = new();
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
-    private readonly ResultsPlaceholder _results = new();
+    private readonly ResultsPane _results;
     private readonly CenteredText _noConnection = new("No connection open. Ctrl+O opens one.");
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
@@ -53,13 +56,19 @@ internal sealed class MainWindow : Window
     /// <param name="editFile">Edits a file in cfgedit (F4), or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
     /// <param name="reload">Loads the config file again after a save: the config, or the message when it does not load. Null for the file loader.</param>
     /// <param name="testers">Makes the tester of a configuration for the connections dialog, each time it is shown. Null for <see cref="ConnectionTester"/>.</param>
+    /// <param name="runners">Makes the runners of the query tabs for a configuration: each reload or save of the config makes a new one, and a tab's first run uses the current one. Null for <see cref="SessionQueryRunnerFactory"/>.</param>
+    /// <param name="clock">The clock of the runs, for the elapsed time while a run runs. Null for the process's own clock.</param>
+    /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
         DbxConfig config,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
         Func<string, (DbxConfig? Value, string? Error)>? reload = null,
-        Func<DbxConfig, IConnectionTester>? testers = null)
+        Func<DbxConfig, IConnectionTester>? testers = null,
+        Func<DbxConfig, IQueryRunnerFactory>? runners = null,
+        Func<TimeSpan>? clock = null,
+        Action<string>? writeRaw = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -69,6 +78,11 @@ internal sealed class MainWindow : Window
         _editFile = editFile ?? HostedEditor.Edit;
         _reload = reload ?? LoadConfig;
         _testers = testers ?? (configuration => new ConnectionTester(configuration));
+        _runnerFactories = runners ?? (configuration => (IQueryRunnerFactory)new SessionQueryRunnerFactory(new ConnectionOpener(configuration)));
+        _runnerFactory = _runnerFactories(config);
+        _clock = clock ?? ProcessClock;
+        WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
+        _results = new ResultsPane(app);
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -137,6 +151,15 @@ internal sealed class MainWindow : Window
         _hints.Height = 1;
         Add(_hints);
 
+        _divider.TabSelected += tab =>
+        {
+            SelectedResults()?.SelectTab(tab);
+            Refresh();
+        };
+        _results.SelectionChanged += Refresh;
+        _results.CopyRequested += CopyText;
+        _results.HasFocusChanged += (_, _) => RefreshHints();
+
         Refresh();
     }
 
@@ -164,7 +187,7 @@ internal sealed class MainWindow : Window
     internal string? Message => _message;
 
     /// <summary>The results pane, which F6 moves the focus to.</summary>
-    internal View ResultsPane => _results;
+    internal View ResultsView => _results;
 
     /// <summary>
     /// Opens a connection as a new connection tab, selects it and shows its first query tab. The next step's connections dialog calls this.
@@ -214,20 +237,26 @@ internal sealed class MainWindow : Window
 
         if (key == CommandPalette.OpenKey)
         {
-            CommandPalette.Show(_app, DbxHints.PaletteCommands(CommandState.Of(Workspace)));
+            CommandPalette.Show(_app, DbxHints.PaletteCommands(State()));
             return true;
         }
 
+        // The results commands belong to the results pane, which takes their keys when it has the focus; the window does not take them.
         DbxCommand? command = DbxHints.Find(key);
-        if (command is null)
+        if (command is null || command.ResultsOnly)
         {
             return base.OnKeyDown(key);
         }
 
-        // A key whose command is not available does nothing; it is still taken, so that it does not reach the editor.
-        if (command.Available(CommandState.Of(Workspace)))
+        // A key whose command is not available does nothing; it is still taken, so that it does not reach the editor. F5 while a query runs says why.
+        CommandState state = State();
+        if (command.Available(state))
         {
             Run(command.Action);
+        }
+        else if (command.Action == DbxAction.Run && state.Running)
+        {
+            ShowMessage("A query is already running in this tab.");
         }
 
         return true;
@@ -250,6 +279,12 @@ internal sealed class MainWindow : Window
                 break;
             case DbxAction.CloseConnection:
                 CloseConnection();
+                break;
+            case DbxAction.Run:
+                RunQuery();
+                break;
+            case DbxAction.Cancel:
+                CancelQuery();
                 break;
             case DbxAction.PreviousQuery:
                 Workspace.PreviousQuery();
@@ -291,7 +326,15 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        if (query.IsModified && Confirm.Choose(_app, "Close query", $"\"{query.Title}\" has changes that are not saved. Close it anyway?", "Close", "Cancel") != 0)
+        // A running query is asked about alone, in its own words: a query that was never saved counts as changed, and the one question covers it.
+        if (HasRunningQuery(query))
+        {
+            if (Confirm.Choose(_app, "Close query", $"A query is running in '{query.Title}'. Cancel it and close the tab?", "Close", "Keep") != 0)
+            {
+                return;
+            }
+        }
+        else if (query.IsModified && Confirm.Choose(_app, "Close query", $"\"{query.Title}\" has changes that are not saved. Close it anyway?", "Close", "Cancel") != 0)
         {
             return;
         }
@@ -300,7 +343,7 @@ internal sealed class MainWindow : Window
         Refresh();
     }
 
-    // Alt+W: the selected connection closes with its query tabs; when any of them is modified, the dialog says how many.
+    // Alt+W: the selected connection closes with its query tabs; the dialog says how many of them have a running query or changes that are not saved.
     private void CloseConnection()
     {
         SyncEditors();
@@ -310,11 +353,13 @@ internal sealed class MainWindow : Window
             return;
         }
 
+        int running = connection.QueryTabs.Count(HasRunningQuery);
         int modified = connection.QueryTabs.Count(query => query.IsModified);
-        if (modified > 0)
+        if (running > 0 || modified > 0)
         {
-            string message = $"{connection.Title} has {modified} {(modified == 1 ? "query tab" : "query tabs")} with changes that are not saved. Close the connection anyway?";
-            if (Confirm.Choose(_app, "Close connection", message, "Close", "Cancel") != 0)
+            string message = ConnectionCloseMessage(connection.Title, running, modified);
+            string[] choices = running > 0 ? ["Close", "Keep"] : ["Close", "Cancel"];
+            if (Confirm.Choose(_app, "Close connection", message, choices) != 0)
             {
                 return;
             }
@@ -324,21 +369,54 @@ internal sealed class MainWindow : Window
         Refresh();
     }
 
-    // Ctrl+Q: the window stops; when a query tab is modified, the quit is confirmed first, with Quit as the default.
+    // The question of closing a connection with running queries and modified query tabs: one sentence for each case, as the counts say.
+    private static string ConnectionCloseMessage(string title, int running, int modified)
+    {
+        string runningText = running == 1 ? "1 query" : $"{running} queries";
+        string modifiedText = modified == 1 ? "1 query tab" : $"{modified} query tabs";
+        if (modified == 0)
+        {
+            return running == 1
+                ? $"{title} has {runningText} running. Cancel it and close the connection?"
+                : $"{title} has {runningText} running. Cancel them and close the connection?";
+        }
+
+        if (running == 0)
+        {
+            return $"{title} has {modifiedText} with changes that are not saved. Close the connection anyway?";
+        }
+
+        return $"{title} has {runningText} running and {modifiedText} with changes that are not saved. Cancel {(running == 1 ? "it" : "them")} and close the connection anyway?";
+    }
+
+    // Ctrl+Q: the window stops. When a query tab is modified or a query is running, the quit is confirmed first, with Quit as the default; the
+    // one message says both. After the quit the running queries are cancelled and their sessions closed, for at most five seconds.
     private void Quit()
     {
         SyncEditors();
         int modified = Workspace.ModifiedQueries.Count;
-        if (modified > 0)
+        int running = RunningQueries().Count;
+        if (modified > 0 || running > 0)
         {
-            string message = $"{modified} {(modified == 1 ? "query tab has" : "query tabs have")} changes that are not saved. Quit anyway?";
-            if (Confirm.Choose(_app, "Quit", message, "Quit", "Cancel") != 0)
+            var parts = new List<string>();
+            if (modified > 0)
+            {
+                parts.Add($"{modified} {(modified == 1 ? "query tab has" : "query tabs have")} changes that are not saved.");
+            }
+
+            if (running > 0)
+            {
+                parts.Add($"{running} {(running == 1 ? "query is" : "queries are")} running and will be cancelled.");
+            }
+
+            if (Confirm.Choose(_app, "Quit", string.Join(" ", parts) + " Quit anyway?", "Quit", "Cancel") != 0)
             {
                 return;
             }
         }
 
         QuitRequested = true;
+        WaitForRunsToClose(TimeSpan.FromSeconds(5));
         _app.RequestStop(this);
     }
 
@@ -360,7 +438,7 @@ internal sealed class MainWindow : Window
     private void ShowConnections()
     {
         var dialog = new ConnectionsDialog(_app, Config, _testers);
-        dialog.ConfigChanged += config => Config = config;
+        dialog.ConfigChanged += ReplaceConfig;
 
         ConnectionSpec? spec;
         using (dialog)
@@ -419,10 +497,18 @@ internal sealed class MainWindow : Window
 
         if (config is not null)
         {
-            Config = config;
+            ReplaceConfig(config);
         }
 
         RefreshHints();
+    }
+
+    // A configuration that was saved or loaded again: the window shows it, and the runners of new query tabs are made for it. The open tabs keep
+    // the runners they have, and so the connections they opened.
+    private void ReplaceConfig(DbxConfig config)
+    {
+        Config = config;
+        _runnerFactory = _runnerFactories(config);
     }
 
     // The file loader for a config after a save: the config, or the message of the error.
@@ -461,6 +547,13 @@ internal sealed class MainWindow : Window
             editor.Dispose();
         }
 
+        // A closed query tab's run is cancelled and its session closed off the UI thread; its late callbacks find no run and are dropped.
+        foreach (QueryTab gone in _runs.Keys.Where(query => !queries.Contains(query)).ToList())
+        {
+            _ = CloseRun(_runs[gone]);
+            _runs.Remove(gone);
+        }
+
         foreach (QueryTab query in queries.Where(query => !_editors.ContainsKey(query)))
         {
             AddEditor(query);
@@ -497,6 +590,7 @@ internal sealed class MainWindow : Window
             selectedConnection?.QueryTabs.Select(query => new TabBarItem(query.Title, query.IsModified)).ToList() ?? [],
             selectedConnection?.SelectedQuery ?? -1);
 
+        RefreshResults();
         RefreshHints();
     }
 
@@ -509,8 +603,11 @@ internal sealed class MainWindow : Window
             return;
         }
 
-        _hints.Show(DbxHints.Left(CommandState.Of(Workspace)), DbxHints.Right);
+        _hints.Show(DbxHints.Left(State()), DbxHints.Right);
     }
+
+    // The state the commands depend on: the workspace, whether the selected query tab runs a query, and whether the results pane has the focus.
+    private CommandState State() => CommandState.Of(Workspace, RunningSelected, _results.HasFocus);
 
     // The editor of a query tab: a multi-line text box with word wrap off (the editor's wrap is quadratic, and a hidden editor needs none),
     // whose content changes keep the query tab's text in step.

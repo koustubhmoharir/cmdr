@@ -1,0 +1,314 @@
+using Dbx.Core.Execution;
+using Shared.Tui;
+
+namespace Dbx.Tui;
+
+/// <summary>A piece of a grid line: its column on the line, where it starts, and its text. A column of -1 is the gutter or a separator.</summary>
+/// <param name="X">The column on the line where the piece starts.</param>
+/// <param name="Column">The index of the result column, or -1 for the gutter and the separators.</param>
+/// <param name="Text">The text, cut to the width of the line.</param>
+internal readonly record struct GridSegment(int X, int Column, string Text);
+
+/// <summary>The moves of the grid cursor.</summary>
+internal enum GridMove
+{
+    /// <summary>One row up.</summary>
+    Up,
+
+    /// <summary>One row down.</summary>
+    Down,
+
+    /// <summary>One column left.</summary>
+    Left,
+
+    /// <summary>One column right.</summary>
+    Right,
+
+    /// <summary>One page up.</summary>
+    PageUp,
+
+    /// <summary>One page down.</summary>
+    PageDown,
+
+    /// <summary>The first column of the row.</summary>
+    FirstColumn,
+
+    /// <summary>The last column of the row.</summary>
+    LastColumn,
+
+    /// <summary>The first row, in the same column.</summary>
+    FirstRow,
+
+    /// <summary>The last row, in the same column.</summary>
+    LastRow,
+}
+
+/// <summary>
+/// The layout of a result set's grid: a row-number gutter, a header row with the column names, then the rows. Each column is as wide as its
+/// widest value among the first 200 rows and its name, at most 40 and at least 3 columns. Values come from <see cref="ValueText.Format"/>,
+/// NULL is drawn as <c>NULL</c>, numeric columns are right-aligned, and a value wider than its column is cut with an ellipsis. Columns are
+/// separated by <c> │ </c>. Pure: no view.
+/// </summary>
+internal sealed class GridLayout
+{
+    /// <summary>The widest a column is, in columns.</summary>
+    public const int MaxColumnWidth = 40;
+
+    /// <summary>The narrowest a column is, in columns.</summary>
+    public const int MinColumnWidth = 3;
+
+    /// <summary>The number of rows whose values decide the widths.</summary>
+    public const int WidthSampleRows = 200;
+
+    /// <summary>The text of NULL in the grid.</summary>
+    public const string NullText = "NULL";
+
+    /// <summary>The separator between columns.</summary>
+    public const string Separator = " │ ";
+
+    private const int SeparatorWidth = 3;
+
+    private readonly IReadOnlyList<ResultColumn> _columns;
+    private readonly IReadOnlyList<object?[]> _rows;
+
+    /// <summary>Lays out the grid of the rows delivered so far.</summary>
+    /// <param name="columns">The columns, in order.</param>
+    /// <param name="rows">The rows delivered so far; each has one value per column.</param>
+    public GridLayout(IReadOnlyList<ResultColumn> columns, IReadOnlyList<object?[]> rows)
+    {
+        _columns = columns;
+        _rows = rows;
+        Widths = Enumerable.Range(0, columns.Count).Select(WidthOf).ToArray();
+        RightAligned = columns.Select(column => IsNumeric(column.FieldType)).ToArray();
+    }
+
+    /// <summary>The number of columns.</summary>
+    public int ColumnCount => _columns.Count;
+
+    /// <summary>The number of rows delivered.</summary>
+    public int RowCount => _rows.Count;
+
+    /// <summary>The width of each column, in columns.</summary>
+    public IReadOnlyList<int> Widths { get; }
+
+    /// <summary>Whether each column is right-aligned: a numeric column.</summary>
+    public IReadOnlyList<bool> RightAligned { get; }
+
+    /// <summary>The width of the row-number gutter: the digits of the row count, at least one.</summary>
+    public int GutterWidth => Math.Max(1, _rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+
+    /// <summary>Whether a value is NULL.</summary>
+    /// <param name="row">The row, zero-based.</param>
+    /// <param name="column">The column, zero-based.</param>
+    public bool IsNull(int row, int column) => _rows[row][column] is null or DBNull;
+
+    /// <summary>The text of a value in the grid, before it is fitted to its column: the formatted value, or <see cref="NullText"/>.</summary>
+    /// <param name="row">The row, zero-based.</param>
+    /// <param name="column">The column, zero-based.</param>
+    public string CellText(int row, int column) => ValueText.Format(_rows[row][column]) ?? NullText;
+
+    /// <summary>A cell fitted to its column: cut with an ellipsis when wider, padded to the column's width, right-aligned when numeric.</summary>
+    /// <param name="row">The row, zero-based.</param>
+    /// <param name="column">The column, zero-based.</param>
+    public string Cell(int row, int column) => Fit(CellText(row, column), Widths[column], RightAligned[column]);
+
+    /// <summary>The header of a column, fitted to its width.</summary>
+    /// <param name="column">The column, zero-based.</param>
+    public string Header(int column) => Fit(_columns[column].Name, Widths[column], RightAligned[column]);
+
+    /// <summary>
+    /// The pieces of a line of the grid, from the first column shown, cut to <paramref name="width"/> columns. The line is the gutter, then the
+    /// columns from <paramref name="firstColumn"/> with their separators, as far as they fit. The header is drawn when <paramref name="row"/> is
+    /// null.
+    /// </summary>
+    /// <param name="row">The row, zero-based, or null for the header.</param>
+    /// <param name="firstColumn">The first column shown.</param>
+    /// <param name="width">The width of the line in columns.</param>
+    public IReadOnlyList<GridSegment> Segments(int? row, int firstColumn, int width)
+    {
+        var segments = new List<GridSegment>();
+        if (width <= 0)
+        {
+            return segments;
+        }
+
+        string gutter = (row is { } r ? (r + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(GutterWidth) : new string(' ', GutterWidth)) + " ";
+        string shownGutter = TextWidth.Truncate(gutter, width);
+        segments.Add(new GridSegment(0, -1, shownGutter));
+        int x = TextWidth.Columns(shownGutter);
+        for (int column = firstColumn; column < ColumnCount && x < width; column++)
+        {
+            if (column > firstColumn)
+            {
+                string separator = TextWidth.Columns(Separator) <= width - x ? Separator : TextWidth.Truncate(Separator, width - x);
+                segments.Add(new GridSegment(x, -1, separator));
+                x += TextWidth.Columns(separator);
+                if (x >= width)
+                {
+                    break;
+                }
+            }
+
+            string text = row is { } cellRow ? Cell(cellRow, column) : Header(column);
+            string shown = TextWidth.Columns(text) <= width - x ? text : TextWidth.Truncate(text, width - x);
+            segments.Add(new GridSegment(x, column, shown));
+            x += TextWidth.Columns(shown);
+        }
+
+        return segments;
+    }
+
+    /// <summary>The text of a line of the grid: the segments of <see cref="Segments"/> joined.</summary>
+    /// <param name="row">The row, zero-based, or null for the header.</param>
+    /// <param name="firstColumn">The first column shown.</param>
+    /// <param name="width">The width of the line in columns.</param>
+    public string Line(int? row, int firstColumn, int width) => string.Concat(Segments(row, firstColumn, width).Select(segment => segment.Text));
+
+    /// <summary>The result column at a position on the line, or null for the gutter, the separators and past the last column.</summary>
+    /// <param name="x">The position on the line, in columns.</param>
+    /// <param name="firstColumn">The first column shown.</param>
+    /// <param name="width">The width of the line in columns.</param>
+    public int? ColumnAt(int x, int firstColumn, int width)
+    {
+        foreach (GridSegment segment in Segments(null, firstColumn, width))
+        {
+            if (segment.Column >= 0 && x >= segment.X && x < segment.X + TextWidth.Columns(segment.Text))
+            {
+                return segment.Column;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Moves the cursor, keeping it on a row and a column that exist. Moves on an empty grid leave it at the first cell.</summary>
+    /// <param name="position">The cursor and scroll position to move.</param>
+    /// <param name="move">The move.</param>
+    /// <param name="pageRows">The rows of a page, for <see cref="GridMove.PageUp"/> and <see cref="GridMove.PageDown"/>.</param>
+    public void Move(GridPosition position, GridMove move, int pageRows)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        int page = Math.Max(1, pageRows);
+        int lastRow = Math.Max(0, RowCount - 1);
+        int lastColumn = Math.Max(0, ColumnCount - 1);
+        switch (move)
+        {
+            case GridMove.Up:
+                position.Row--;
+                break;
+            case GridMove.Down:
+                position.Row++;
+                break;
+            case GridMove.Left:
+                position.Column--;
+                break;
+            case GridMove.Right:
+                position.Column++;
+                break;
+            case GridMove.PageUp:
+                position.Row -= page;
+                break;
+            case GridMove.PageDown:
+                position.Row += page;
+                break;
+            case GridMove.FirstColumn:
+                position.Column = 0;
+                break;
+            case GridMove.LastColumn:
+                position.Column = lastColumn;
+                break;
+            case GridMove.FirstRow:
+                position.Row = 0;
+                break;
+            case GridMove.LastRow:
+                position.Row = lastRow;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(move), move, "The move is not known.");
+        }
+
+        position.Row = Math.Clamp(position.Row, 0, lastRow);
+        position.Column = Math.Clamp(position.Column, 0, lastColumn);
+    }
+
+    /// <summary>
+    /// Scrolls the position so that its cursor is shown in a view of <paramref name="width"/> by <paramref name="height"/>: the header takes the
+    /// first row, and a column scrolls whole, so the cursor's column is shown in full when it fits.
+    /// </summary>
+    /// <param name="position">The position to scroll.</param>
+    /// <param name="width">The width of the view in columns.</param>
+    /// <param name="height">The height of the view in rows, including the header.</param>
+    public void ScrollToCursor(GridPosition position, int width, int height)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        int rows = Math.Max(1, height - 1);
+        if (position.Row < position.FirstRow)
+        {
+            position.FirstRow = position.Row;
+        }
+        else if (position.Row >= position.FirstRow + rows)
+        {
+            position.FirstRow = position.Row - rows + 1;
+        }
+
+        position.FirstRow = Math.Clamp(position.FirstRow, 0, Math.Max(0, RowCount - rows));
+        if (position.Column < position.FirstColumn)
+        {
+            position.FirstColumn = position.Column;
+        }
+
+        while (position.FirstColumn < position.Column && !Fits(position.FirstColumn, position.Column, width))
+        {
+            position.FirstColumn++;
+        }
+    }
+
+    // Whether the column ends within the width when the line starts at the first column.
+    private bool Fits(int firstColumn, int column, int width)
+    {
+        int x = GutterWidth + 1;
+        for (int c = firstColumn; c < column; c++)
+        {
+            x += Widths[c] + SeparatorWidth;
+        }
+
+        return x + Widths[column] <= width;
+    }
+
+    // The width of a column: its name and its values among the first rows, within the limits.
+    private int WidthOf(int column)
+    {
+        int width = TextWidth.Columns(_columns[column].Name);
+        int sample = Math.Min(_rows.Count, WidthSampleRows);
+        for (int row = 0; row < sample; row++)
+        {
+            width = Math.Max(width, TextWidth.Columns(CellText(row, column)));
+        }
+
+        return Math.Clamp(width, MinColumnWidth, MaxColumnWidth);
+    }
+
+    /// <summary>
+    /// Fits text to a width: cut with an ellipsis when wider, then padded with spaces on the left when right-aligned, otherwise on the right.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="width">The width in columns.</param>
+    /// <param name="right">True to right-align.</param>
+    public static string Fit(string text, int width, bool right)
+    {
+        string cut = TextWidth.Truncate(text, width);
+        string padding = new(' ', Math.Max(0, width - TextWidth.Columns(cut)));
+        return right ? padding + cut : cut + padding;
+    }
+
+    /// <summary>Whether a column type is numeric, and so right-aligned.</summary>
+    /// <param name="type">The .NET type of the column.</param>
+    public static bool IsNumeric(Type type)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        Type actual = Nullable.GetUnderlyingType(type) ?? type;
+        return actual == typeof(byte) || actual == typeof(sbyte) || actual == typeof(short) || actual == typeof(ushort)
+            || actual == typeof(int) || actual == typeof(uint) || actual == typeof(long) || actual == typeof(ulong)
+            || actual == typeof(float) || actual == typeof(double) || actual == typeof(decimal);
+    }
+}
