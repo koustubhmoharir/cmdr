@@ -43,6 +43,7 @@
     <EmbeddedResource Include="..\..\schemas\cfgedit-settings.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.cfgedit-settings.schema.json" />
     <EmbeddedResource Include="..\..\schemas\cmdr-config.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.cmdr-config.schema.json" />
     <EmbeddedResource Include="..\..\schemas\logvu-config.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.logvu-config.schema.json" />
+    <EmbeddedResource Include="..\..\schemas\dbx-config.schema.json" LogicalName="Cfgedit.Core.Schema.Embedded.dbx-config.schema.json" />
   </ItemGroup>
 
   <ItemGroup>

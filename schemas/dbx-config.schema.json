@@ -1,0 +1,158 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/dbx-config.schema.json",
+  "title": "dbx configuration",
+  "description": "The configuration file of dbx, a tool for exploring databases and running queries: named connections and their saved queries. Comments and trailing commas are allowed. Member names are case-sensitive; provider names ignore case, as dbx reads them. Secrets are written as placeholders, ${aws-secret:name-or-arn#json-key}, and a plain-text password is allowed with a warning.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "The URL of this schema, for editors: cfgedit and VS Code use it for validation, completion and help. dbx reads the member and ignores it."
+    },
+    "secrets": {
+      "$ref": "#/definitions/secrets",
+      "description": "Settings for secrets that the connection strings refer to."
+    },
+    "connections": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/definitions/name" },
+      "additionalProperties": { "$ref": "#/definitions/connection" },
+      "description": "The connections, keyed by name. A name is not empty and has no control characters; it must be unique in the file."
+    }
+  },
+  "definitions": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]+$"
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "aws": {
+          "$ref": "#/definitions/awsSecrets",
+          "description": "Settings for secrets in AWS Secrets Manager."
+        }
+      },
+      "description": "Settings for the secrets that connection strings refer to."
+    },
+    "awsSecrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "region": {
+          "type": "string",
+          "description": "The AWS region of secrets given by name, such as ap-south-1. Secrets given by ARN use the region of their ARN. Needed when a connection uses a secret by name."
+        }
+      },
+      "description": "Settings for secrets in AWS Secrets Manager."
+    },
+    "connection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "provider", "connectionString" ],
+      "properties": {
+        "provider": {
+          "anyOf": [
+            { "type": "string", "enum": [ "Microsoft.Data.SqlClient", "Npgsql" ] },
+            { "type": "string", "pattern": "^(?:[mM][iI][cC][rR][oO][sS][oO][fF][tT]\\.[dD][aA][tT][aA]\\.[sS][qQ][lL][cC][lL][iI][eE][nN][tT]|[nN][pP][gG][sS][qQ][lL])$" }
+          ],
+          "description": "The ADO.NET provider: Microsoft.Data.SqlClient (SQL Server) or Npgsql (PostgreSQL). Matched ignoring case. There is no default; a connection always names one."
+        },
+        "connectionString": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The ADO.NET connection string in the provider's syntax. Values may contain secret placeholders, ${aws-secret:name-or-arn#json-key}, which are expanded when the connection opens; all placeholders of one string must name the same secret. A password written as plain text is allowed, with a warning."
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/name" },
+          "additionalProperties": { "type": "string" },
+          "description": "Variables for this connection's queries: the values of {{.key}} in their SQL templates, quoted as identifiers. A variable a query uses must be defined here."
+        },
+        "queries": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/name" },
+          "additionalProperties": { "$ref": "#/definitions/query" },
+          "description": "The saved queries of this connection, keyed by name. A query belongs to one connection, whose schemas and tables it names."
+        }
+      },
+      "description": "A named connection: its provider, its connection string, its variables and its saved queries."
+    },
+    "query": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [ "sql" ],
+      "properties": {
+        "sql": {
+          "type": "string",
+          "description": "The query text, an SQL template: {{ident}} is a quoted identifier, {{.key}} a connection variable, {{#text}} a quoted text, {{@p}} a parameter, {{^now}} a dialect keyword, and \\{{ a literal {{. Text without {{ runs as written."
+        },
+        "parameters": {
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/name" },
+          "additionalProperties": { "$ref": "#/definitions/parameter" },
+          "description": "The declared parameters, keyed by the name the template uses after @. Declaring a parameter is optional: an undeclared {{@p}} is text."
+        }
+      },
+      "description": "A saved query: its SQL template and its declared parameters."
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [ "text", "int", "decimal", "bool", "date", "datetime" ],
+          "default": "text",
+          "description": "The type of the parameter's value: text, int, decimal, bool, date (yyyy-MM-dd) or datetime (yyyy-MM-ddTHH:mm:ss, with an optional fraction)."
+        },
+        "default": {
+          "description": "The value the run dialog offers first, of the parameter's type. null is allowed only for a nullable parameter."
+        },
+        "nullable": {
+          "type": "boolean",
+          "default": false,
+          "description": "Whether the parameter may be sent as NULL. The run dialog then offers NULL."
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "const": "int" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "integer", "null" ] } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "decimal" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "number", "null" ] } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "bool" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "boolean", "null" ] } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "date" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "string", "null" ], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "datetime" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "string", "null" ], "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,7})?$" } } }
+        },
+        {
+          "if": { "not": { "required": [ "type" ] } },
+          "then": { "properties": { "default": { "type": [ "string", "null" ] } } }
+        },
+        {
+          "if": { "properties": { "type": { "const": "text" } }, "required": [ "type" ] },
+          "then": { "properties": { "default": { "type": [ "string", "null" ] } } }
+        },
+        {
+          "if": { "properties": { "default": { "type": "null" } }, "required": [ "default" ] },
+          "then": { "required": [ "nullable" ], "properties": { "nullable": { "const": true } } }
+        }
+      ],
+      "description": "A declared parameter of a query: its type, its default and whether it is nullable."
+    }
+  }
+}

@@ -55,6 +55,27 @@ public static class AwsSecretPlaceholders
     }
 
     /// <summary>
+    /// The distinct secret names or ARNs of the valid placeholders in a text, in the order each first appears. A text without a
+    /// placeholder has none. Used by configuration checks, which must not contact AWS, to see which secrets a value refers to.
+    /// </summary>
+    /// <param name="text">The text to read.</param>
+    /// <param name="context">Names the setting or connection in the error message for a malformed placeholder.</param>
+    /// <returns>The secret ids, compared ordinally.</returns>
+    /// <exception cref="AwsSecretException">A placeholder is malformed. The message does not contain any secret value.</exception>
+    public static IReadOnlyList<string> SecretIds(string text, string context)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var ids = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (AwsSecretPart part in Parse(text, context))
+        {
+            if (part.Ref is { } secretRef && seen.Add(secretRef.SecretId))
+                ids.Add(secretRef.SecretId);
+        }
+        return ids;
+    }
+
+    /// <summary>
     /// Splits a text into literal pieces and secret references. The pieces are in order and adjacent literal text is joined.
     /// </summary>
     /// <param name="text">The text to parse; it must not be null.</param>

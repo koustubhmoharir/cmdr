@@ -25,4 +25,9 @@
     <ProjectReference Include="..\..\src\Dbx.Core\Dbx.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Test only: the schema drift and agreement tests read the schema file and compile it with cfgedit's JSON Schema engine. -->
+    <None Include="..\..\schemas\dbx-config.schema.json" Link="dbx-config.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

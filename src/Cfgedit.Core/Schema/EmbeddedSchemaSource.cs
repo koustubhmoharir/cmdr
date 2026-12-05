@@ -6,7 +6,7 @@ namespace Cfgedit.Core.Schema;
 /// <summary>
 /// The schemas cfgedit embeds: the JSON Schema meta-schemas of draft-04, -06, -07, 2019-09 and 2020-12, with the vocabulary
 /// meta-schemas of 2019-09 and 2020-12, the W3C XML namespace schema (<c>xml.xsd</c>), and the repository's cfgedit settings, cmdr
-/// configuration and logvu configuration schemas under their <c>$id</c>. They are read from this assembly's
+/// configuration, logvu configuration and dbx configuration schemas under their <c>$id</c>. They are read from this assembly's
 /// resources and never touch the network. A URI is
 /// served only in its canonical spelling (with or without the empty fragment); other spellings are not embedded.
 /// </summary>
@@ -38,6 +38,7 @@ public sealed class EmbeddedSchemaSource : ISchemaSource
         ["https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cfgedit-settings.schema.json"] = "cfgedit-settings.schema.json",
         ["https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json"] = "cmdr-config.schema.json",
         ["https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"] = "logvu-config.schema.json",
+        ["https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/dbx-config.schema.json"] = "dbx-config.schema.json",
     }.ToFrozenDictionary(StringComparer.Ordinal);
 
     private const string ResourcePrefix = "Cfgedit.Core.Schema.Embedded.";
