@@ -11,12 +11,12 @@ independent; M3 needs both, because the config check reports malformed templates
 
 ## M1. SQL templates (Dbx.Core)
 
-- [ ] Port of `sqla` `SqlTemplate` and the SQL Server / PostgreSQL / Oracle dialects, with the Go tests' expected outputs.
-- [ ] Variables for `{{.key}}` (missing is an error, unused is reported, not an error); parameter values with LIKE patterns.
+- [x] Port of `sqla` `SqlTemplate` and the SQL Server / PostgreSQL / Oracle dialects, with the Go tests' expected outputs.
+- [x] Variables for `{{.key}}` (missing is an error, unused is reported, not an error); parameter values with LIKE patterns.
 
 ## M2. Secrets (Dbx.Core)
 
-- [ ] Port of SheetKraft's aws-secret placeholders and connection string resolver, with its tests.
+- [x] Port of SheetKraft's aws-secret placeholders and connection string resolver, with its tests.
 
 ## M3. Configuration (Dbx.Core)
 

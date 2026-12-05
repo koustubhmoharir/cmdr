@@ -137,7 +137,8 @@ documented in `ckiecho/docs/SqlBuilder.md`), ported to `Dbx.Core/Templates` with
 
 An unclosed or nested placeholder is an error. A `{{.key}}` without a variable is an error naming the key and the
 connection. Unlike sqla, a variable that a query does not use is not an error: a connection's variables serve all its
-queries.
+queries. Also unlike sqla, a bound LIKE value keeps its apostrophes (sqla drops `'` from a bound LIKE value, so
+`O'Brien` would match `OBrien`).
 
 Before a run, the parameters of the template are asked for in a dialog: one field per distinct `{{@p}}`, typed and
 prefilled from the declaration, with NULL offered for nullable parameters. The last values are remembered for the
