@@ -28,8 +28,8 @@ public sealed record PickerAction(Key Key, Action<string> Run);
 /// <summary>
 /// The screen shown by an application with no arguments: the recently opened config files, numbered. Enter opens the selected
 /// one (<see cref="Opened"/> is then set and the window stops); Esc or Ctrl+Q quits with nothing opened. With
-/// <paramref name="openFile"/>, Ctrl+O opens a file chosen in a file dialog, and the picker shows even when the recent list is
-/// empty.
+/// <paramref name="openFile"/>, Ctrl+O opens a file chosen in a file dialog that starts in the selected file's folder (or the current
+/// directory when no row is selected), and the picker shows even when the recent list is empty.
 /// </summary>
 /// <typeparam name="T">The loaded config. <see cref="Opened"/> holds the value <c>tryOpen</c> returned for the config opened.</typeparam>
 public sealed class RecentPicker<T> : Window
@@ -45,7 +45,7 @@ public sealed class RecentPicker<T> : Window
     private readonly PickerAction? _action;
     private readonly bool _openFile;
     private readonly Action<string> _showError;
-    private readonly Func<string?> _pickFile;
+    private readonly Func<string?, string?> _pickFile;
     private readonly Func<string, string?> _repoRootOf;
     private readonly string? _home;
     private readonly NumberTyping _typing = new();
@@ -72,7 +72,8 @@ public sealed class RecentPicker<T> : Window
     /// <paramref name="openFile"/> is set.
     /// </param>
     /// <param name="openFile">
-    /// Whether the Open file action is enabled: Ctrl+O shows a file dialog, filtered by <paramref name="fileTypes"/>.
+    /// Whether the Open file action is enabled: Ctrl+O shows a file dialog, filtered by <paramref name="fileTypes"/>, started in the folder of
+    /// the selected row's file (the current directory when no row is selected).
     /// </param>
     /// <param name="alternate">
     /// An alternate way to open the selected row, or null for none. Its key opens the row with its loader, as Enter opens it with
@@ -109,7 +110,10 @@ public sealed class RecentPicker<T> : Window
     /// constructor passes null for both.
     /// </summary>
     /// <param name="showError">Shows an error message. Null shows it in an error dialog.</param>
-    /// <param name="pickFile">Returns the path chosen in the file dialog, or null when cancelled. Null shows the file dialog.</param>
+    /// <param name="pickFile">
+    /// Returns the path chosen in the file dialog, or null when cancelled. Its argument is the folder the dialog starts in: the folder of the
+    /// selected row's file, or null for the current directory when no row is selected. Null shows the file dialog.
+    /// </param>
     /// <param name="alternate">The alternate way to open the selected row, or null for none. See the public constructor.</param>
     /// <param name="repoRootOf">
     /// The outermost git repository of a directory, or null for none. Null checks the file system. Tests pass their own, so that the
@@ -125,7 +129,7 @@ public sealed class RecentPicker<T> : Window
         Hint hint,
         bool openFile,
         Action<string>? showError,
-        Func<string?>? pickFile,
+        Func<string?, string?>? pickFile,
         PickerOpen<T>? alternate = null,
         IReadOnlyList<IAllowedType>? fileTypes = null,
         Func<string, string?>? repoRootOf = null,
@@ -144,7 +148,7 @@ public sealed class RecentPicker<T> : Window
         _action = action;
         _openFile = openFile;
         _showError = showError ?? MessageBoxError(app, "Configuration");
-        _pickFile = pickFile ?? (() => ShowOpenDialog(app, fileTypes ?? [new AllowedType("Config files", ".json")]));
+        _pickFile = pickFile ?? (folder => ShowOpenDialog(app, fileTypes ?? [new AllowedType("Config files", ".json")], folder));
         _repoRootOf = repoRootOf ?? RepoOf;
         _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
@@ -289,9 +293,18 @@ public sealed class RecentPicker<T> : Window
         Rebuild(row);
     }
 
+    // Ctrl+O: the file dialog starts in the folder of the selected row's file, or in the current directory when no row is selected.
     private void OpenFile()
     {
-        string? path = _pickFile();
+        string? startFolder = null;
+        if (_list.SelectedItem is int row && row >= 0 && row < Entries.Count)
+        {
+            // A folder that does not exist is ignored by OpenFileDialog, which then starts in the current directory.
+            string? folder = Path.GetDirectoryName(Path.GetFullPath(Entries[row]));
+            startFolder = string.IsNullOrEmpty(folder) ? null : folder;
+        }
+
+        string? path = _pickFile(startFolder);
         if (path is null)
         {
             return;
@@ -371,8 +384,9 @@ public sealed class RecentPicker<T> : Window
         _list.EnsureSelectedItemVisible();
     }
 
-    // The file dialog for a config file, started in the current directory (see OpenFileDialog). Returns the chosen path, or null when cancelled.
-    private static string? ShowOpenDialog(IApplication app, IReadOnlyList<IAllowedType> fileTypes) => OpenFileDialog.Ask(app, fileTypes);
+    // The file dialog for a config file, started in the start folder (see OpenFileDialog). Returns the chosen path, or null when cancelled.
+    private static string? ShowOpenDialog(IApplication app, IReadOnlyList<IAllowedType> fileTypes, string? startFolder) =>
+        OpenFileDialog.Ask(app, fileTypes, startFolder);
 
     // The digit a key types, or null. Keys with Ctrl or Alt are not digits.
     private static char? DigitOf(Key key)

@@ -24,8 +24,8 @@ mdedit --version
 ```
 
 `mdedit <file>` opens the file. A path that does not exist asks to create it (see New files). `mdedit` alone shows the
-recently used files: Enter opens the selected one, a number selects by position, Ctrl+O opens a file through a file dialog,
-and Ctrl+Q quits. A file that cannot be read is reported as `mdedit: <path>: <message>` and mdedit exits with status 1; a
+recently used files: Enter opens the selected one, a number selects by position, Ctrl+O opens a file through a file dialog
+that starts in the selected file's folder, or the current directory when the list is empty, and Ctrl+Q quits. A file that cannot be read is reported as `mdedit: <path>: <message>` and mdedit exits with status 1; a
 usage error exits with status 2.
 
 Every file opened is remembered in `%LOCALAPPDATA%\mdedit\recent.json` on Windows and `~/.local/share/mdedit/recent.json`

@@ -47,7 +47,7 @@ and is drawn in `BarColors`, the one bar style that cmdr and logvu share.
 
 `cmdr` with no arguments shows the recent-configs picker, even when the list is empty (`RecentPicker<Session>` in Shared.Tui,
 built by `TuiHost.CreatePicker` with `openFile: true`; rows from `RecentRows`, digit selection in `NumberTyping`). Ctrl+O shows
-a file dialog for a config (run mode, recorded in the list). The picker and the main window run one
+a file dialog for a config, started in the selected recent file's folder or the current directory when the list is empty (run mode, recorded in the list). The picker and the main window run one
 after the other on the same `IApplication` (`TuiHost.RunPicker`). Enter loads the selected config in run mode and F2 in edit
 mode, through the picker's alternate open (`PickerOpen`). Enter on a missing file asks whether to create it (No stays in the
 picker, Yes loads it in edit mode); F2 opens it without asking. A load error is shown there and the picker stays, and a load

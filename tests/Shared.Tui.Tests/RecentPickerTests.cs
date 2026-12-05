@@ -174,6 +174,42 @@ public sealed class RecentPickerTests
     }
 
     [Fact]
+    public void Ctrl_O_starts_the_file_dialog_in_the_folder_of_the_selected_file()
+    {
+        using var f = new Fixture(openFile: true, "a.json", "sub/b.json");
+        f.NextDialogAnswer = f.Path("chosen.json");
+
+        Assert.True(Press(f, Key.O.WithCtrl));
+
+        Assert.Equal(new[] { System.IO.Path.GetDirectoryName(f.Path("a.json")) }, f.DialogFolders);
+    }
+
+    [Fact]
+    public void Ctrl_O_starts_the_file_dialog_in_the_folder_of_the_row_selected_by_number()
+    {
+        using var f = new Fixture(openFile: true, "a.json", "sub/b.json");
+
+        f.NextDialogAnswer = f.Path("chosen.json");
+
+        f.Picker.NewKeyDownEvent('2');
+        Assert.True(Press(f, Key.O.WithCtrl));
+
+        Assert.Equal(new[] { System.IO.Path.GetDirectoryName(f.Path("sub/b.json")) }, f.DialogFolders);
+    }
+
+    [Fact]
+    public void Ctrl_O_on_an_empty_list_starts_the_file_dialog_in_the_current_directory()
+    {
+        using var f = new Fixture(openFile: true);
+
+        f.NextDialogAnswer = f.Path("chosen.json");
+
+        Assert.True(Press(f, Key.O.WithCtrl));
+
+        Assert.Equal(new string?[] { null }, f.DialogFolders);
+    }
+
+    [Fact]
     public void A_cancelled_file_dialog_changes_nothing()
     {
         using var f = new Fixture(openFile: true, "a.json");
@@ -694,9 +730,10 @@ public sealed class RecentPickerTests
                 PickerHint,
                 openFile,
                 showError: message => Errors.Add(message),
-                pickFile: () =>
+                pickFile: folder =>
                 {
                     Dialogs++;
+                    DialogFolders.Add(folder);
                     return NextDialogAnswer;
                 });
         }
@@ -717,7 +754,7 @@ public sealed class RecentPickerTests
             PickerHint,
             openFile: false,
             showError: message => Errors.Add(message),
-            pickFile: () => null,
+            pickFile: _ => null,
             alternate);
     }
 
@@ -733,7 +770,7 @@ public sealed class RecentPickerTests
             PickerHint,
             openFile: false,
             showError: message => Errors.Add(message),
-            pickFile: () => null,
+            pickFile: _ => null,
             action: action);
     }
 
@@ -749,7 +786,7 @@ public sealed class RecentPickerTests
             PickerHint,
             openFile: true,
             showError: message => Errors.Add(message),
-            pickFile: () => null,
+            pickFile: _ => null,
             itemsName: itemsName);
     }
 
@@ -776,6 +813,9 @@ public sealed class RecentPickerTests
 
         /// <summary>The number of times the file dialog was shown.</summary>
         public int Dialogs { get; set; }
+
+        /// <summary>The start folder each file dialog was given, in order: null for the current directory.</summary>
+        public List<string?> DialogFolders { get; } = new();
 
         /// <summary>What the next file dialog returns: a path, or null for cancelled.</summary>
         public string? NextDialogAnswer { get; set; }

@@ -7,7 +7,7 @@ namespace Shared.Tui;
 
 /// <summary>
 /// The Open file dialog of the config apps (cmdr, logvu, cfgedit): one file, chosen in Terminal.Gui's open dialog, filtered by file types. Ctrl+O
-/// in the pickers uses it; cfgedit's schema picker uses it too, started in the document's folder.
+/// in the pickers uses it, started in the folder of the selected recent file; cfgedit's schema picker uses it too, started in the document's folder.
 /// </summary>
 public static class OpenFileDialog
 {
@@ -33,8 +33,8 @@ public static class OpenFileDialog
     /// <param name="app">The application the dialog runs in.</param>
     /// <param name="fileTypes">The file types the dialog lists, and the first one is selected.</param>
     /// <param name="startFolder">
-    /// The folder the dialog starts in. Null starts it in the current directory, as the pickers' Ctrl+O always has. A folder that does not exist is
-    /// ignored, and the dialog starts in the current directory.
+    /// The folder the dialog starts in. The pickers' Ctrl+O passes the folder of the selected recent file, and null (no row selected) starts the
+    /// dialog in the current directory. A folder that does not exist is ignored, and the dialog starts in the current directory.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="app"/> or <paramref name="fileTypes"/> is null.</exception>
     public static string? Ask(IApplication app, IReadOnlyList<IAllowedType> fileTypes, string? startFolder = null)
