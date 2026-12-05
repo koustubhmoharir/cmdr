@@ -41,12 +41,12 @@ internal static class TerminalHarness
             try
             {
                 app.LayoutAndDraw();
-                screens.Add(Capture(app, window, width, height));
+                screens.Add(Capture(app, width, height));
                 foreach (Action step in steps)
                 {
                     step();
                     app.LayoutAndDraw();
-                    screens.Add(Capture(app, window, width, height));
+                    screens.Add(Capture(app, width, height));
                 }
             }
             catch (Exception ex)
@@ -70,7 +70,11 @@ internal static class TerminalHarness
         return screens;
     }
 
-    private static TerminalScreen Capture(IApplication app, Window window, int width, int height)
+    /// <summary>The cells the driver holds now, row by row. The caller lays out and draws first.</summary>
+    /// <param name="app">The application whose driver holds the cells.</param>
+    /// <param name="width">The screen width in columns.</param>
+    /// <param name="height">The screen height in rows.</param>
+    internal static TerminalScreen Capture(IApplication app, int width, int height)
     {
         var driver = app.Driver!;
         var cells = new List<(string Grapheme, Attribute Attribute)[]>(height);

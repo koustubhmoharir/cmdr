@@ -1,5 +1,6 @@
 using Cfgedit.Core;
 using Cfgedit.Tui;
+using Dbx.Core;
 using Dbx.Core.Config;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -30,6 +31,7 @@ internal sealed class MainWindow : Window
     private readonly IApplication _app;
     private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
     private readonly Func<string, (DbxConfig? Value, string? Error)> _reload;
+    private readonly Func<DbxConfig, IConnectionTester> _testers;
     private readonly HostedEditorOptions _editOptions;
     private readonly TabBar _connectionBar = new();
     private readonly TabBar _queryBar = new();
@@ -43,18 +45,21 @@ internal sealed class MainWindow : Window
     private readonly Dictionary<QueryTab, TextArea> _editors = new();
     private TextArea? _shown;
     private string? _message;
+    private bool _startupShown;
 
     /// <summary>Creates the window for a configuration. No connection is open yet.</summary>
     /// <param name="app">The running application: the dialogs and the palette run on it.</param>
     /// <param name="config">The configuration the window was opened with.</param>
     /// <param name="editFile">Edits a file in cfgedit (F4), or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
     /// <param name="reload">Loads the config file again after a save: the config, or the message when it does not load. Null for the file loader.</param>
+    /// <param name="testers">Makes the tester of a configuration for the connections dialog, each time it is shown. Null for <see cref="ConnectionTester"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
         DbxConfig config,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
-        Func<string, (DbxConfig? Value, string? Error)>? reload = null)
+        Func<string, (DbxConfig? Value, string? Error)>? reload = null,
+        Func<DbxConfig, IConnectionTester>? testers = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -63,6 +68,7 @@ internal sealed class MainWindow : Window
         Config = config;
         _editFile = editFile ?? HostedEditor.Edit;
         _reload = reload ?? LoadConfig;
+        _testers = testers ?? (configuration => new ConnectionTester(configuration));
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -140,9 +146,6 @@ internal sealed class MainWindow : Window
     /// <summary>The workspace: the open connections and their query tabs.</summary>
     public Workspace Workspace { get; } = new();
 
-    /// <summary>Raised for Ctrl+O: the connections dialog is asked for. The host decides what happens.</summary>
-    public event Action? ConnectionsRequested;
-
     /// <summary>Whether the user quit the window, as opposed to the application ending another way.</summary>
     public bool QuitRequested { get; private set; }
 
@@ -174,6 +177,20 @@ internal sealed class MainWindow : Window
         ConnectionTab tab = Workspace.OpenConnection(spec);
         Refresh();
         return tab;
+    }
+
+    /// <summary>
+    /// At startup: shows the connections dialog once, when no connection is open. Called on the UI thread once the window runs. Later calls do nothing.
+    /// </summary>
+    public void OpenConnectionsAtStartup()
+    {
+        if (_startupShown || Workspace.ConnectionTabs.Count > 0)
+        {
+            return;
+        }
+
+        _startupShown = true;
+        ShowConnections();
     }
 
     /// <summary>Shows a message in place of the hints until the next key. Used for results that the window cannot show as a dialog.</summary>
@@ -222,7 +239,7 @@ internal sealed class MainWindow : Window
         switch (action)
         {
             case DbxAction.Connections:
-                ConnectionsRequested?.Invoke();
+                ShowConnections();
                 break;
             case DbxAction.NewQuery:
                 Workspace.NewQuery();
@@ -338,13 +355,42 @@ internal sealed class MainWindow : Window
         }
     }
 
-    // F4: the config file opens in cfgedit. After a save it is loaded again; a load that fails leaves the window as it is and shows the message.
+    // Ctrl+O and the palette: the connections dialog. A connection it returns is opened as a new tab; a saved change replaces the window's config,
+    // and the open tabs keep the specs they were opened with.
+    private void ShowConnections()
+    {
+        var dialog = new ConnectionsDialog(_app, Config, _testers);
+        dialog.ConfigChanged += config => Config = config;
+
+        ConnectionSpec? spec;
+        using (dialog)
+        {
+            _app.Run(dialog);
+            spec = dialog.Result;
+        }
+
+        if (spec is not null)
+        {
+            OpenConnection(spec);
+        }
+        else
+        {
+            Refresh();
+        }
+    }
+
+    // F4: the config file opens in cfgedit. A missing file is created first (as an empty config), so that it can be edited. After a save it is loaded
+    // again; a load that fails leaves the window as it is and shows the message.
     private void EditConfig()
     {
         string path = Config.Path;
-        if (!File.Exists(path))
+        try
         {
-            ShowMessage($"{Path.GetFileName(path)} does not exist.");
+            _ = new DbxConfigEditor(path).CreateIfMissing();
+        }
+        catch (DbxException ex)
+        {
+            ShowMessage(ex.Message);
             return;
         }
 

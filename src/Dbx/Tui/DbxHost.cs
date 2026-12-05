@@ -23,6 +23,9 @@ internal static class DbxHost
             app.Init();
             AppLook.Apply();
             using MainWindow window = CreateWindow(app, config);
+
+            // Queued before the run: the loop runs it once the window runs, and the connections dialog opens then when no connection is open.
+            app.Invoke(window.OpenConnectionsAtStartup);
             app.Run(window);
         }
         finally
@@ -32,15 +35,10 @@ internal static class DbxHost
     }
 
     /// <summary>
-    /// The main window of a configuration on an initialised application, not yet run. Ctrl+O raises the connections request, which this step
-    /// answers with a message: the connections dialog comes in the next step.
+    /// The main window of a configuration on an initialised application, not yet run. Its connections dialog makes its testers with
+    /// <see cref="ConnectionTester"/>, one for each configuration.
     /// </summary>
     /// <param name="app">The initialised application.</param>
     /// <param name="config">The configuration to show.</param>
-    internal static MainWindow CreateWindow(IApplication app, DbxConfig config)
-    {
-        var window = new MainWindow(app, config);
-        window.ConnectionsRequested += () => window.ShowMessage("Connections dialog: not implemented yet");
-        return window;
-    }
+    internal static MainWindow CreateWindow(IApplication app, DbxConfig config) => new(app, config);
 }

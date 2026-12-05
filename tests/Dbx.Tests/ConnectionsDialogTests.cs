@@ -1,0 +1,684 @@
+using Dbx.Core.Config;
+using Dbx.Core.Connections;
+using Dbx.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Dbx.Tests;
+
+/// <summary>
+/// The connections dialog, the connecting window and the add and edit dialog, played with the fake driver and a fake tester: each key, Enter and
+/// Ctrl+T with their results, the Del confirmation, Ins and F2 saving to a temporary file, the plain-text confirmation, Test inside the edit
+/// dialog, cancel, a result that comes after the window closed, and the check that no secret is drawn.
+/// </summary>
+[Collection("Terminal GUI")]
+public sealed class ConnectionsDialogTests : IDisposable
+{
+    private const int Width = 80;
+    private const int Height = 24;
+
+    /// <summary>The file the tests start from: alpha has a plain-text password and two queries; beta has a secret reference and no queries.</summary>
+    private const string Initial = """
+        {
+          "secrets": { "aws": { "region": "ap-south-1" } },
+          "connections": {
+            "alpha": { "provider": "Npgsql", "connectionString": "Host=postgres;Database=alpha;Password=S3cr3t-Value;", "queries": { "all": { "sql": "select 1" }, "one": { "sql": "select 2" } } },
+            "beta": { "provider": "Microsoft.Data.SqlClient", "connectionString": "Server=sql;Database=beta;Password=${aws-secret:dev/db#password}" }
+          }
+        }
+        """;
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", "dialogs-" + Guid.NewGuid().ToString("N"));
+    private readonly string _path;
+    private readonly IApplication _app;
+    private readonly FakeConnectionTester _tester = new();
+    private bool _disposed;
+
+    public ConnectionsDialogTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _path = Path.Combine(_folder, "dbx.json");
+        File.WriteAllText(_path, Initial);
+
+        _app = Application.Create();
+        _app.Init("ansi");
+        _app.Driver!.SetScreenSize(Width, Height);
+    }
+
+    [Fact]
+    public void The_dialog_lists_the_connections_in_file_order_with_the_hints_row_and_an_empty_status()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                TerminalScreen screen = ScreenReader.Read(_app, Width, Height);
+                string rows = string.Join("\n", Enumerable.Range(0, Height).Select(screen.Text));
+                Assert.Contains("⚠ alpha  PostgreSQL  Host=postgres;Database=alpha;Password=********;", rows, StringComparison.Ordinal);
+                Assert.Contains("  beta   SQL Server  Server=sql;Database=beta", rows, StringComparison.Ordinal);
+                Assert.True(screen.RowOf("⚠ alpha") < screen.RowOf("beta   SQL Server"));
+                Assert.Contains(ConnectionsDialog.HintsText, rows, StringComparison.Ordinal);
+                Assert.Equal(string.Empty, d.Status);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Esc_closes_the_dialog_with_no_connection()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(_app, dialog, PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+
+        Assert.Null(dialog.Result);
+        Assert.Equal(0, _tester.Started);
+    }
+
+    [Fact]
+    public void Enter_on_a_connection_whose_test_succeeds_closes_the_dialog_with_its_spec()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+            PlayerStep.On<ConnectingDialog>(
+                connecting =>
+                {
+                    Assert.Equal("Connecting to alpha…", connecting.ShownText);
+                    _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "sk", TimeSpan.FromMilliseconds(423)));
+                },
+                () => _tester.Started > 0));
+
+        Assert.Equal("alpha", dialog.Result?.Name);
+        Assert.Equal("alpha", _tester.LastSpec.Name);
+    }
+
+    [Fact]
+    public void Enter_on_a_connection_whose_test_fails_shows_the_error_and_the_dialog_stays_open()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+            PlayerStep.On<ConnectingDialog>(_ => _tester.Fail("connection 'alpha': login failed for user 'dev'"), () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("connection 'alpha': login failed for user 'dev'", d.Status);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Ctrl_T_shows_the_server_version_data_source_database_and_the_time_in_the_status_row()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "sk", TimeSpan.FromMilliseconds(423))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Connected to postgres/sk: 16.2 (0.42 s)", d.Status);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Ctrl_T_with_an_error_shows_the_message_in_the_status_row()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<ConnectingDialog>(_ => _tester.Fail("connection 'alpha': the server refused the connection"), () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("connection 'alpha': the server refused the connection", d.Status);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Esc_in_the_connecting_window_cancels_the_attempt_and_the_fake_sees_the_cancel()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<ConnectingDialog>(
+                _ => Press(Key.Esc),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.True(_tester.CancelSeen);
+                Assert.Equal("Cancelled.", d.Status);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void A_result_that_comes_after_the_connecting_window_closed_is_dropped()
+    {
+        _tester.IgnoreCancel = true;
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+
+            // The window closes without its attempt ending; the attempt ignores the cancel and succeeds later.
+            PlayerStep.On<ConnectingDialog>(connecting => _app.RequestStop(connecting), () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Cancelled.", d.Status);
+                _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "sk", TimeSpan.FromMilliseconds(1)));
+            }),
+
+            // The late result has been queued to the loop by now; it must not change the status.
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Cancelled.", d.Status);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Del_asks_with_the_number_of_saved_queries_and_Remove_removes_the_connection_and_selects_the_next_row()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Delete)),
+            PlayerStep.Titled("Remove connection", message =>
+            {
+                Assert.Equal("Remove connection 'alpha'? Its 2 saved queries are removed too.", message.Text);
+                Assert.Equal("Remove", DefaultButton(message));
+                Choose(message, "Remove");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Single(d.Config.Connections);
+                Assert.Equal("beta", d.Config.Connections[0].Name);
+                Assert.Equal(0, d.Selection);
+                string text = File.ReadAllText(_path);
+                Assert.DoesNotContain("alpha", text, StringComparison.Ordinal);
+                Assert.Contains("\n    \"beta\": { \"provider\": \"Microsoft.Data.SqlClient\", \"connectionString\": \"Server=sql;Database=beta;Password=${aws-secret:dev/db#password}\" }\n", text, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Del_on_a_connection_with_one_saved_query_says_query_in_the_singular()
+    {
+        File.WriteAllText(
+            _path,
+            """
+            {
+              "connections": {
+                "alpha": { "provider": "Npgsql", "connectionString": "Host=postgres;Database=alpha", "queries": { "all": { "sql": "select 1" } } },
+                "beta": { "provider": "Microsoft.Data.SqlClient", "connectionString": "Server=sql;Database=beta" }
+              }
+            }
+            """);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Delete)),
+            PlayerStep.Titled("Remove connection", message =>
+            {
+                Assert.Equal("Remove connection 'alpha'? Its 1 saved query is removed too.", message.Text);
+                Choose(message, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(2, d.Config.Connections.Count);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Del_with_Cancel_keeps_the_connection_and_the_file()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Delete)),
+            PlayerStep.Titled("Remove connection", message => Choose(message, "Cancel")),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(2, d.Config.Connections.Count);
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void Ins_adds_a_connection_to_the_file_and_selects_it_and_the_untouched_text_stays()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+        string alphaLine = "    \"alpha\": { \"provider\": \"Npgsql\", \"connectionString\": \"Host=postgres;Database=alpha;Password=S3cr3t-Value;\", \"queries\": { \"all\": { \"sql\": \"select 1\" }, \"one\": { \"sql\": \"select 2\" } } },\n";
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ProviderChoice.Value = 1;
+                edit.ConnectionField.Text = "Host=gamma;Database=g";
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(3, d.Config.Connections.Count);
+                Assert.Equal(2, d.Selection);
+                string text = File.ReadAllText(_path);
+                Assert.Contains("\"gamma\": {", text, StringComparison.Ordinal);
+                Assert.Contains("\"connectionString\": \"Host=gamma;Database=g\"", text, StringComparison.Ordinal);
+                Assert.Contains(alphaLine, text, StringComparison.Ordinal);
+                Assert.Equal("Npgsql", DbxConfigFile.Load(_path).Find("gamma")!.Provider);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void F2_edits_the_selected_connection_with_its_string_masked_and_a_rename_is_saved()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("alpha", edit.NameField.Text);
+                Assert.Equal("Host=postgres;Database=alpha;Password=********;", edit.ConnectionField.Text);
+                Assert.Equal(1, edit.ProviderChoice.Value);
+                edit.NameField.Text = "alpha-dev";
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("alpha-dev", d.Config.Connections[0].Name);
+                Assert.Equal(0, d.Selection);
+                string text = File.ReadAllText(_path);
+                Assert.Contains("\"alpha-dev\": {", text, StringComparison.Ordinal);
+                Assert.Contains("\"connectionString\": \"Host=postgres;Database=alpha;Password=S3cr3t-Value;\"", text, StringComparison.Ordinal);
+                Assert.Contains("\"queries\": { \"all\": { \"sql\": \"select 1\" }, \"one\": { \"sql\": \"select 2\" } }", text, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Test_in_the_edit_dialog_runs_the_typed_connection_without_saving_and_shows_the_result()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ProviderChoice.Value = 1;
+                edit.ConnectionField.Text = "Host=gamma;Database=g";
+                Choose(edit, "Test");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("Connected to postgres/g: 16.2 (0.25 s)", edit.Message);
+                Assert.Equal("Host=gamma;Database=g", _tester.LastSpec.ConnectionString);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(2, d.Config.Connections.Count);
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void A_plain_text_password_asks_before_saving_with_Save_as_the_default()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g";
+                edit.PasswordField.Text = "Typed-9";
+                Choose(edit, "OK");
+            }),
+            PlayerStep.Titled("Plain-text password", message =>
+            {
+                Assert.Equal($"The password will be saved as plain text in {Path.GetFullPath(_path)}. Save it?", message.Text);
+                Assert.Equal("Save", DefaultButton(message));
+                Choose(message, "Save");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(3, d.Config.Connections.Count);
+                Assert.Contains("Server=sql;Database=g;Password=Typed-9", File.ReadAllText(_path), StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Cancelling_the_plain_text_question_returns_to_the_edit_dialog_and_saves_nothing()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g";
+                edit.PasswordField.Text = "Typed-9";
+                Choose(edit, "OK");
+            }),
+            PlayerStep.Titled("Plain-text password", message => Choose(message, "Cancel")),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal(string.Empty, edit.Message);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void An_invalid_connection_string_keeps_the_edit_dialog_open_with_its_message()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "   ";
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("The connection string is empty.", edit.Message);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void The_secret_is_drawn_on_no_screen_while_the_connections_and_the_edit_dialogs_are_open()
+    {
+        const string secret = "S3cr3t-Value";
+        const string typed = "Typed-Pass-42";
+        using ConnectionsDialog dialog = Open(Config());
+        var screens = new List<string>();
+
+        void Capture() => screens.Add(ScreenReader.AllText(ScreenReader.Read(_app, Width, Height)));
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ =>
+            {
+                Capture();
+                Press(Key.F2);
+            }),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Capture();
+                edit.PasswordField.Text = typed;
+                Capture();
+                edit.ModeChoice.Value = 1;
+                Capture();
+                edit.ModeChoice.Value = 0;
+                edit.PasswordField.Text = typed;
+                Capture();
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ =>
+            {
+                Capture();
+                Press(Key.Esc);
+            }));
+
+        // Six screens: the list, the edit dialog before and after the typing, after each kind change, and the list again.
+        Assert.Equal(6, screens.Count);
+        foreach (string screen in screens)
+        {
+            Assert.DoesNotContain(secret, screen, StringComparison.Ordinal);
+            Assert.DoesNotContain(typed, screen, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void The_edit_dialog_shows_its_three_buttons_and_the_password_explanation_at_80_by_24()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(_ =>
+            {
+                TerminalScreen screen = ScreenReader.Read(_app, Width, Height);
+                string rows = string.Join("\n", Enumerable.Range(0, Height).Select(screen.Text));
+                Assert.Contains("Empty keeps the password in the connection string.", rows, StringComparison.Ordinal);
+                Assert.Contains("Test", rows, StringComparison.Ordinal);
+                Assert.Contains("Cancel", rows, StringComparison.Ordinal);
+                Assert.Contains("OK", rows, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void Underscores_are_drawn_literally_in_the_status_row_the_connecting_window_and_the_message_line()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+        string ScreenText() => ScreenReader.AllText(ScreenReader.Read(_app, Width, Height));
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("PostgreSQL a__b", "tcp://postgres:5432", "dbx_tests", TimeSpan.FromMilliseconds(423))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Contains("Connected to tcp://postgres:5432/dbx_tests: PostgreSQL a__b (0.42 s)", ScreenText(), StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "dbx_tests";
+                edit.ConnectionField.Text = "Host=h;Database=a__b";
+                Choose(edit, "Test");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ =>
+                {
+                    Assert.Contains("Connecting to dbx_tests…", ScreenText(), StringComparison.Ordinal);
+                    _tester.Succeed(new ConnectionTestResult("x", "h", "a__b", TimeSpan.FromMilliseconds(100)));
+                },
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("Connected to h/a__b: x (0.10 s)", edit.Message);
+                Assert.Contains("Connected to h/a__b: x (0.10 s)", ScreenText(), StringComparison.Ordinal);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void A_status_longer_than_the_row_is_cut_with_an_ellipsis_and_the_whole_text_is_kept()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+        const string version = "PostgreSQL 16.2 on x86_64-pc-linux-gnu, compiled by gcc, 64-bit and then some more words";
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult(version, "postgres", "sk", TimeSpan.FromMilliseconds(423))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                string row = Enumerable.Range(0, Height).Select(ScreenReader.Read(_app, Width, Height).Text).First(text => text.Contains("Connected to"));
+                Assert.Contains("…", row, StringComparison.Ordinal);
+                Assert.DoesNotContain("then some more words", row, StringComparison.Ordinal);
+                Assert.Equal($"Connected to postgres/sk: {version} (0.42 s)", d.Status);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void From_Name_four_Tabs_reach_the_password_field_and_typed_letters_go_into_it_and_trigger_no_button()
+    {
+        const string typed = "typedpass";
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.True(edit.NameField.HasFocus);
+                for (int i = 0; i < 4; i++)
+                {
+                    Press(Key.Tab);
+                }
+
+                Assert.True(edit.PasswordField.HasFocus);
+                foreach (char letter in typed)
+                {
+                    Press(new Key(letter));
+                }
+
+                Assert.Equal(typed, edit.PasswordField.Text);
+                Assert.Equal(0, edit.ModeChoice.Value);
+                Assert.DoesNotContain(typed, ScreenReader.AllText(ScreenReader.Read(_app, Width, Height)), StringComparison.Ordinal);
+                Assert.Equal(0, _tester.Started);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void The_connections_dialog_is_sized_from_the_screen_when_the_screen_is_resized()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ =>
+            {
+                _app.Driver!.SetScreenSize(50, 14);
+                TerminalScreen screen = ScreenReader.Read(_app, 50, 14);
+                string rows = string.Join("\n", Enumerable.Range(0, 14).Select(screen.Text));
+                Assert.Contains("Enter Open  F2 Edit", rows, StringComparison.Ordinal);
+                Assert.Contains("⚠ alpha", rows, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+
+        _app.Driver!.SetScreenSize(Width, Height);
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _app.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    /// <summary>The configuration of the test file, loaded.</summary>
+    private DbxConfig Config() => DbxConfigFile.Load(_path);
+
+    /// <summary>A dialog for a configuration, with the fake tester for every configuration.</summary>
+    private ConnectionsDialog Open(DbxConfig config) => new(_app, config, _ => _tester);
+
+    /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
+    private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    /// <summary>Presses the button of a message box with the label, as the user does.</summary>
+    private static void Choose(Dialog dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
+
+    /// <summary>Presses the button of a dialog with a result with the label, as the user does.</summary>
+    private static void Choose<T>(Dialog<T> dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
+
+    /// <summary>The label of the default button of a dialog, without its mnemonic.</summary>
+    private static string? DefaultButton(Dialog dialog) => dialog.Buttons.FirstOrDefault(button => button.IsDefault)?.Text.TrimStart('_');
+}

@@ -35,8 +35,8 @@ independent; M3 needs both, because the config check reports malformed templates
 
 ## M5. TUI shell (Dbx)
 
-- [ ] Main window: connection tab row, query tab row, editor and results panes, hints, palette, F4 edit config.
-- [ ] Connections dialog: masked list, add, edit, remove, test, open.
+- [x] Main window: connection tab row, query tab row, editor and results panes, hints, palette, F4 edit config.
+- [x] Connections dialog: masked list, add, edit, remove, test, open.
 
 ## M6. Execution
 

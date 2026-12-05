@@ -133,6 +133,53 @@ public sealed class DbxConfigEditorTests : IDisposable
 
     private static bool HasBom(string layout) => layout == "bom";
 
+    // ----- Creating -----
+
+    [Fact]
+    public void CreateIfMissing_writes_the_new_file_text_in_a_missing_folder_and_the_file_loads_empty()
+    {
+        string path = Path.Combine(_folder, "missing", "dbx.json");
+
+        bool created = new DbxConfigEditor(path).CreateIfMissing();
+
+        Assert.True(created);
+        Assert.Equal(
+            Lines(
+                "{",
+                "  \"$schema\": \"" + DbxConfig.SchemaUri + "\",",
+                "  \"connections\": {}",
+                "}"),
+            Encoding.UTF8.GetString(File.ReadAllBytes(path)));
+        Assert.Empty(DbxConfigFile.Load(path).Connections);
+    }
+
+    [Fact]
+    public void CreateIfMissing_on_an_existing_file_returns_false_and_keeps_its_bytes()
+    {
+        Write(Commented, bom: true);
+        byte[] before = OnDisk;
+        DateTime written = File.GetLastWriteTimeUtc(FilePath);
+
+        bool created = Editor.CreateIfMissing();
+
+        Assert.False(created);
+        Assert.Equal(before, OnDisk);
+        Assert.Equal(written, File.GetLastWriteTimeUtc(FilePath));
+    }
+
+    [Fact]
+    public void CreateIfMissing_where_the_path_is_a_folder_is_a_DbxException_and_nothing_is_written()
+    {
+        string path = Path.Combine(_folder, "folder.json");
+        Directory.CreateDirectory(path);
+
+        DbxException ex = Assert.Throws<DbxException>(() => new DbxConfigEditor(path).CreateIfMissing());
+
+        Assert.Contains("it is a folder", ex.Message, StringComparison.Ordinal);
+        Assert.True(Directory.Exists(path));
+        Assert.Empty(Directory.GetFiles(path));
+    }
+
     // ----- Adding -----
 
     [Fact]

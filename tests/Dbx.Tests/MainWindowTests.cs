@@ -2,6 +2,7 @@ using System.Runtime.ExceptionServices;
 using System.Text;
 using Cfgedit.Tui;
 using Dbx.Core.Config;
+using Dbx.Core.Connections;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -35,6 +36,7 @@ public sealed class MainWindowTests : IDisposable
     private HostedEditResult _editResult = new(false);
     private (DbxConfig? Value, string? Error) _reloadResult;
     private readonly MainWindow _window;
+    private readonly FakeConnectionTester _tester = new();
     private bool _disposed;
 
     public MainWindowTests()
@@ -48,7 +50,7 @@ public sealed class MainWindowTests : IDisposable
         _app.Driver!.SetScreenSize(Width, Height);
         DbxConfig config = ConfigFixtures.At(_path, "alpha", "beta");
         _reloadResult = (config, null);
-        _window = new MainWindow(_app, config, EditFile, Reload);
+        _window = new MainWindow(_app, config, EditFile, Reload, _ => _tester);
     }
 
     [Fact]
@@ -333,34 +335,67 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_O_raises_the_connections_request_and_the_host_answers_with_a_message()
+    public void Ctrl_O_shows_the_connections_dialog_and_Esc_returns_to_the_window_with_no_connection_open()
     {
-        var host = DbxHost.CreateWindow(_app, ConfigFixtures.At(_path, "alpha"));
-        using (host)
-        {
-            List<TerminalScreen> screens = TerminalHarness.RunWindow(
-                _app,
-                host,
-                Width,
-                Height,
-                () => Press(Key.O.WithCtrl),
-                () => Press(Key.F6));
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionsDialog>(dialog =>
+                {
+                    Assert.Equal("Connections", dialog.Title);
+                    Press(Key.Esc);
+                }),
+            ]);
+        player.Start();
 
-            Assert.StartsWith("Connections dialog: not implemented yet", screens[1].Text(HintsRow), StringComparison.Ordinal);
-            Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
-            Assert.StartsWith("^O Connections  F4 Config", screens[2].Text(HintsRow), StringComparison.Ordinal);
-        }
+        List<TerminalScreen> screens = Run(() => Press(Key.O.WithCtrl));
+
+        player.Finish();
+        _ = screens[^1].RowOf("No connection open. Ctrl+O opens one.");
+        Assert.Equal(0, _tester.Started);
     }
 
     [Fact]
-    public void Ctrl_O_raises_the_connections_request_event()
+    public void A_connection_chosen_in_the_connections_dialog_is_opened_as_a_tab()
     {
-        int raised = 0;
-        _window.ConnectionsRequested += () => raised++;
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+                PlayerStep.On<ConnectingDialog>(_ => _tester.Succeed(new ConnectionTestResult("16.2", "postgres", "sk", TimeSpan.FromMilliseconds(5))), () => _tester.Started > 0),
+            ]);
+        player.Start();
 
         Run(() => Press(Key.O.WithCtrl));
 
-        Assert.Equal(1, raised);
+        player.Finish();
+        Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab?.Spec.Name);
+    }
+
+    [Fact]
+    public void At_startup_with_no_connection_open_the_connections_dialog_is_shown_once()
+    {
+        using var player = new DialogPlayer(_app, null, [PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc))]);
+        player.Start();
+
+        Run(() => _window.OpenConnectionsAtStartup());
+
+        // The second call does nothing: a dialog here would be an unexpected one, and the player fails the test.
+        Run(() => _window.OpenConnectionsAtStartup());
+        player.Finish();
+    }
+
+    [Fact]
+    public void At_startup_with_a_connection_open_the_connections_dialog_is_not_shown()
+    {
+        Run(() =>
+        {
+            _window.OpenConnection(WorkspaceTests.Spec("alpha"));
+            _window.OpenConnectionsAtStartup();
+            Assert.Same(_window, _app.TopRunnableView);
+        });
     }
 
     [Fact]
@@ -590,14 +625,36 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void F4_on_a_config_file_that_does_not_exist_says_so_and_opens_nothing()
+    public void F4_on_a_config_file_that_does_not_exist_creates_it_and_opens_it_in_cfgedit()
     {
         File.Delete(_path);
 
-        List<TerminalScreen> screens = Run(() => Press(Key.F4));
+        Run(() => Press(Key.F4));
 
-        Assert.Empty(_edited);
-        Assert.StartsWith("dbx.json does not exist.", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.Equal([_path], _edited);
+        Assert.Equal(
+            "{\n  \"$schema\": \"" + DbxConfig.SchemaUri + "\",\n  \"connections\": {}\n}\n",
+            File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void F4_on_a_config_file_that_cannot_be_created_shows_the_message_and_opens_nothing()
+    {
+        // The path is a folder: the file cannot be created at it.
+        File.Delete(_path);
+        Directory.CreateDirectory(_path);
+        try
+        {
+            List<TerminalScreen> screens = Run(() => Press(Key.F4));
+
+            Assert.Empty(_edited);
+            Assert.StartsWith("Configuration file", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Directory.Delete(_path);
+            File.WriteAllText(_path, "{}");
+        }
     }
 
     [Fact]

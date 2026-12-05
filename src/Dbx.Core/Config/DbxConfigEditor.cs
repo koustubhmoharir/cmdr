@@ -40,6 +40,28 @@ public sealed class DbxConfigEditor
     }
 
     /// <summary>
+    /// Creates the file with the text of a new file (the schema reference and an empty <c>connections</c> object) when it does not exist,
+    /// creating its folder first. An existing file is not read or changed.
+    /// </summary>
+    /// <returns>True when the file was created; false when it already existed.</returns>
+    /// <exception cref="DbxException">The path is a folder, or the file cannot be written or read back.</exception>
+    public bool CreateIfMissing()
+    {
+        if (Directory.Exists(_path))
+        {
+            throw new DbxException($"Configuration file '{_path}': could not create the file: it is a folder");
+        }
+
+        if (File.Exists(_path))
+        {
+            return false;
+        }
+
+        Save(Encoding.UTF8.GetBytes(NewFileText));
+        return true;
+    }
+
+    /// <summary>
     /// Adds a connection at the end of <c>connections</c>, which is created when the file has none.
     /// </summary>
     /// <param name="name">The connection's name, unique in the file. It must not be empty and must not contain control characters.</param>
