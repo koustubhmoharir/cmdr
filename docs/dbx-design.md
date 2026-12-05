@@ -201,7 +201,9 @@ dialogs, independent test oracles, mutation checks, nasty-input corpus, visible 
 - Core logic has unit tests with independent oracles (exact expected text).
 - Integration tests run against PostgreSQL and SQL Server in dedicated databases (`dbx_tests`, login `dbx_test`) on
   the hosts `postgres` and `sqlserver` (overridable with `DBX_TEST_PG_HOST` / `DBX_TEST_MSSQL_HOST`). The passwords are
-  read from files in `DBX_TEST_SECRETS_DIR` (default `/srv/devshare/config/secrets/dbx_tests`), never stored in the
-  repository. When unavailable, the tests are visible skips. A script under `tools/dbx` creates the databases and
-  logins; it is run once, by hand, with administrator credentials.
+  read from the files `POSTGRES_PASSWORD` and `SQLSERVER_PASSWORD` in `DBX_TEST_SECRETS_DIR` (default
+  `%USERPROFILE%\secrets\dbx_tests` on Windows, `/srv/devshare/config/secrets/dbx_tests` on Linux), never stored in
+  the repository. When unavailable, the tests are visible skips. `tools/dbx/create-test-databases.ps1` (PowerShell 7,
+  Windows and Linux) creates the databases and logins and the password files; it is run once, by hand, with
+  administrator credentials.
 - TUI behaviour is tested with the fake driver; layout with the pty driver.
