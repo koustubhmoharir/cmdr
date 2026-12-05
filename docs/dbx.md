@@ -1,0 +1,141 @@
+# dbx
+
+A terminal tool for exploring databases and running queries. It keeps named connections in a JSON config file, opens
+each one as a tab, runs queries in query tabs (each with its own database session), and shows the results in a grid.
+Queries are SQL templates, so a saved query can name schemas through the connection's variables and take parameters.
+Passwords can come from AWS Secrets Manager; a password is never shown on screen.
+
+Runs on Linux and Windows. Supports SQL Server (`Microsoft.Data.SqlClient`) and PostgreSQL (`Npgsql`); more providers
+will follow. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10 SDK
+and the Terminal.Gui submodule. Design: [dbx-design.md](dbx-design.md).
+
+```sh
+dotnet run --project src/Dbx
+dotnet publish src/Dbx -c Release -r win-x64      # or linux-x64 → dbx(.exe)
+```
+
+`./publish.ps1` publishes dbx with the other tools (see the README).
+
+## Usage
+
+```sh
+dbx                  # the default config file
+dbx <config.json>    # another config file
+dbx --version
+```
+
+The default config file is `%APPDATA%\dbx\dbx.json` on Windows and `~/.config/dbx/dbx.json` on Linux
+(`$XDG_CONFIG_HOME/dbx/dbx.json` when set). It does not have to exist: dbx starts with no connections and creates the file
+on the first change. A config that does not load is reported with the offending member, and dbx exits with status 1;
+fix it with `cfgedit <path>`.
+
+## Configuration
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/dbx-config.schema.json",
+  "secrets": { "aws": { "region": "ap-south-1" } },
+  "connections": {
+    "sk-dev": {
+      "provider": "Npgsql",
+      "connectionString": "Host=db;Database=sk;Username=${aws-secret:dev/db#username};Password=${aws-secret:dev/db#password}",
+      "variables": { "schema": "sk" },
+      "queries": {
+        "Users by type": {
+          "sql": "select * from {{.schema}}.{{users}} where {{type}} = {{@rowType}}",
+          "parameters": { "rowType": { "type": "text", "default": "admin" } }
+        }
+      }
+    }
+  }
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `secrets.aws.region` | The AWS region of secrets given by name. Secrets given by ARN use the ARN's region. |
+| `connections` | Connection name → connection. |
+| `provider` | Required: `Microsoft.Data.SqlClient` (SQL Server) or `Npgsql` (PostgreSQL), ignoring case. There is no default. |
+| `connectionString` | Required: an ADO.NET connection string in the provider's syntax, with optional secret placeholders. |
+| `variables` | Name → text: the values of `{{.name}}` in this connection's queries. |
+| `queries` | Query name → `{ "sql", "parameters" }`. Queries belong to one connection. |
+| `parameters` | Parameter name → `{ "type", "default", "nullable" }`; `type` is `text` (default), `int`, `decimal`, `bool`, `date` (`yyyy-MM-dd`) or `datetime` (`yyyy-MM-ddTHH:mm:ss`); `nullable` allows NULL. |
+
+Comments and trailing commas are allowed. dbx edits the file itself when you add, change or remove connections and save
+queries: it changes only what the edit touches, so comments and layout stay. F4 opens the file in cfgedit, which checks
+it against dbx's schema and rules as you type.
+
+### Secrets
+
+`${aws-secret:<name or ARN>[#json-key]}` in a connection string value is replaced when the connection opens: the whole
+secret, or the string field `json-key` of a JSON secret. `$${` writes a literal `${`. All placeholders of one connection
+string must name the same secret (so the user name and the password come from the same version). Credentials come from
+the AWS SDK's default chain (environment, `~/.aws` profile, EC2 instance role). When a login fails after a rotation, the
+secret is read again and the connection retried once. The syntax and rules are those of SheetKraft.
+
+A password written as plain text is allowed, with a warning: the connections list marks it with ⚠, cfgedit shows a
+warning, and the connection dialog asks before saving one.
+
+### SQL templates
+
+Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Text without `{{` runs as written.
+
+| Form | Becomes |
+|---|---|
+| `{{name}}` | `name` quoted as an identifier: `[name]` on SQL Server, `"name"` on PostgreSQL |
+| `{{.key}}` | the connection variable `key`, quoted as an identifier |
+| `{{#text}}`, `{{.#key}}` | a quoted text value (`N'…'` on SQL Server) |
+| `{{.^key}}` | the variable, unquoted |
+| `{{^now}}`, `{{^true}}`, `{{^false}}` | the current UTC time and boolean literals of the server |
+| `{{@p}}` | a parameter, asked for before the run |
+| `%{{@p}}`, `{{@p}}%`, `%{{@p}}%` | a LIKE pattern: the value is escaped and the `%` added to it |
+| `\{{` | a literal `{{` |
+
+## The window
+
+```
+ sk-dev* │ mssql │                              ← connections (Alt+PgUp / Alt+PgDn)
+ Query 1* │ Tables │ Users by type │            ← query tabs of the selected connection (Ctrl+PgUp / Ctrl+PgDn)
+ select * from {{.schema}}.{{users}}            ← the editor
+ Result 1 │ Result 2 │ Messages ──── 12 rows · 0.04 s
+ …                                              ← the results
+```
+
+| Key | Action |
+|---|---|
+| Ctrl+O | Connections: open, add, edit, remove, test |
+| Ctrl+N | New query tab |
+| Ctrl+P | Open a saved or built-in query of the connection |
+| F5 | Run the selection, or the whole text |
+| Shift+F5 | Cancel the running query |
+| Ctrl+S | Save the query (a new or built-in one asks for a name) |
+| Alt+S | Save as… |
+| Ctrl+W | Close the query tab |
+| Alt+W | Close the connection |
+| F6 | Switch between the editor and the results |
+| F4 | Edit the config file in cfgedit |
+| Ctrl+F1 | The command palette: every command available now |
+| Ctrl+Q | Quit (asks when queries are modified or running) |
+
+In the results: arrows, PgUp/PgDn, Home/End and Ctrl+Home/Ctrl+End move the selected cell; Enter shows the whole value;
+Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets and Messages. NULL is
+shown as `NULL` in a dim style. At most 10 000 rows of a result set are kept; the status then says how many there were.
+
+Each query tab has its own session: temp tables, `SET` options and transactions belong to the tab, and closing the tab
+ends the session (an open transaction is rolled back). Errors appear in Messages with the editor line they refer to.
+(PostgreSQL reports positions within a statement, so in a text with several statements the line can be too small.)
+
+### Connections
+
+The connections dialog lists name, provider and the connection string with passwords as `********`. Enter opens the
+selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins adds one, F2 edits, Del
+removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
+`********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
+(`dev/db#password` becomes `${aws-secret:dev/db#password}`). Test tries the connection without saving.
+
+### Queries
+
+Ctrl+P lists the connection's saved queries and the provider's built-in ones (tables, views, columns and indexes of a
+table, routines, sizes or row counts, sessions). Type to filter; Enter opens the query in a new tab; F2 renames and Del
+removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
+value used in the tab or the declared default.

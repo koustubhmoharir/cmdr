@@ -45,3 +45,13 @@ independent; M3 needs both, because the config check reports malformed templates
 ## M7. Saved and built-in queries
 
 - [x] Built-in queries per dialect; saved queries per connection; parameters dialog; save / save as.
+
+## Follow-ups found on the way
+
+- [ ] Register `DbxConfigCheck` in the standalone cfgedit executable (it would pull Dbx.Core's provider and AWS packages
+      into cfgedit; decide whether to split the check into a lighter assembly first).
+- [ ] Config check: placeholders only in values of keywords the provider types as text (checked today when opening).
+- [ ] PostgreSQL error lines in multi-statement texts (Npgsql reports positions within the failing statement).
+- [ ] SQL Server "Sessions" built-in without query text: `sys.dm_exec_sql_text` needs VIEW SERVER STATE.
+- [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, syntax highlighting and
+      completion, more providers (Oracle, MySQL, SQLite, ODBC), `envScript`.

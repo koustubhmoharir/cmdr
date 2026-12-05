@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using Dbx.Core.Config;
 
 namespace Dbx.Core.Tests.Config;
@@ -607,6 +608,160 @@ public sealed class DbxConfigEditorTests : IDisposable
         DbxException ex = Assert.Throws<DbxException>(() => Editor.SaveQuery("gone", "q", "select 1", null));
 
         Assert.Equal("connection 'gone' no longer exists in the file", ex.Message);
+    }
+
+    // ----- Parameters of a new query -----
+
+    /// <summary>A plain JSON file with one connection and no queries, for the tests that read the saved JSON back.</summary>
+    private const string Plain = """{"connections": {"prod": {"provider": "Npgsql", "connectionString": "Host=prod"}}}""";
+
+    /// <summary>Each declaration form, with the JSON object it is written as.</summary>
+    private static IReadOnlyList<(ParameterSpec Spec, string Json)> Forms => new (ParameterSpec, string)[]
+    {
+        (new ParameterSpec("p", ParameterType.Text, false, null, false), "{}"),
+        (new ParameterSpec("p", ParameterType.Text, true, "admin", false), "{\"default\": \"admin\"}"),
+        (new ParameterSpec("p", ParameterType.Text, true, string.Empty, false), "{\"default\": \"\"}"),
+        (new ParameterSpec("p", ParameterType.Text, true, null, true), "{\"default\": null, \"nullable\": true}"),
+        (new ParameterSpec("p", ParameterType.Int, true, 42L, false), "{\"type\": \"int\", \"default\": 42}"),
+        (new ParameterSpec("p", ParameterType.Int, true, long.MinValue, false), "{\"type\": \"int\", \"default\": -9223372036854775808}"),
+        (new ParameterSpec("p", ParameterType.Int, false, null, true), "{\"type\": \"int\", \"nullable\": true}"),
+        (new ParameterSpec("p", ParameterType.Decimal, true, 1.50m, false), "{\"type\": \"decimal\", \"default\": 1.50}"),
+        (new ParameterSpec("p", ParameterType.Decimal, true, -0.0001m, false), "{\"type\": \"decimal\", \"default\": -0.0001}"),
+        (new ParameterSpec("p", ParameterType.Bool, true, true, false), "{\"type\": \"bool\", \"default\": true}"),
+        (new ParameterSpec("p", ParameterType.Bool, true, false, false), "{\"type\": \"bool\", \"default\": false}"),
+        (new ParameterSpec("p", ParameterType.Date, true, new DateOnly(2026, 3, 4), false), "{\"type\": \"date\", \"default\": \"2026-03-04\"}"),
+        (new ParameterSpec("p", ParameterType.Date, false, null, true), "{\"type\": \"date\", \"nullable\": true}"),
+        (new ParameterSpec("p", ParameterType.DateTime, true, new DateTime(2026, 3, 4, 5, 6, 7), false), "{\"type\": \"datetime\", \"default\": \"2026-03-04T05:06:07\"}"),
+        (new ParameterSpec("p", ParameterType.DateTime, true, new DateTime(2026, 3, 4, 5, 6, 7, 500), false), "{\"type\": \"datetime\", \"default\": \"2026-03-04T05:06:07.5\"}"),
+        (new ParameterSpec("p", ParameterType.DateTime, true, new DateTime(2026, 3, 4, 5, 6, 7).AddTicks(1), false), "{\"type\": \"datetime\", \"default\": \"2026-03-04T05:06:07.0000001\"}"),
+        (new ParameterSpec("p", ParameterType.DateTime, true, null, true), "{\"type\": \"datetime\", \"default\": null, \"nullable\": true}"),
+    };
+
+    public static TheoryData<ParameterSpec, string> DeclarationForms()
+    {
+        var data = new TheoryData<ParameterSpec, string>();
+        foreach ((ParameterSpec spec, string json) in Forms)
+        {
+            data.Add(spec, json);
+        }
+
+        return data;
+    }
+
+    private static JsonNode? SavedParameters(string path) =>
+        JsonNode.Parse(File.ReadAllText(path))?["connections"]?["prod"]?["queries"]?["recent"]?["parameters"];
+
+    [Fact]
+    public void Save_a_new_query_with_parameters_writes_each_declaration_with_only_what_differs_from_the_defaults()
+    {
+        Write(Commented);
+
+        DbxConfig config = Editor.SaveQuery(
+            "prod",
+            "recent",
+            "select {{@schema}}.{{@table}} limit {{@n}}",
+            null,
+            [
+                new ParameterSpec("schema", ParameterType.Text, true, "public", false),
+                new ParameterSpec("table", ParameterType.Text, false, null, false),
+                new ParameterSpec("n", ParameterType.Int, false, null, true),
+            ]);
+
+        Assert.Equal(new[] { "schema", "table", "n" }, config.Find("prod")!.Queries[2].Parameters.Select(parameter => parameter.Name));
+        AssertFile(Replaced(
+            Commented,
+            "\"by id\": { \"sql\": \"select {{@id}}\", \"parameters\": { \"id\": { \"type\": \"int\", \"default\": 1 } } }\n",
+            "\"by id\": { \"sql\": \"select {{@id}}\", \"parameters\": { \"id\": { \"type\": \"int\", \"default\": 1 } } },\n" +
+            "              \"recent\": {\n" +
+            "                  \"sql\": \"select {{@schema}}.{{@table}} limit {{@n}}\",\n" +
+            "                  \"parameters\": {\n" +
+            "                      \"schema\": {\n" +
+            "                          \"default\": \"public\"\n" +
+            "                      },\n" +
+            "                      \"table\": {},\n" +
+            "                      \"n\": {\n" +
+            "                          \"type\": \"int\",\n" +
+            "                          \"nullable\": true\n" +
+            "                      }\n" +
+            "                  }\n" +
+            "              }\n"));
+    }
+
+    [Fact]
+    public void Save_a_new_query_with_an_empty_parameter_list_writes_no_parameters()
+    {
+        Write(Commented);
+
+        Editor.SaveQuery("prod", "recent", "select 2", null, []);
+
+        AssertFile(Replaced(
+            Commented,
+            "\"by id\": { \"sql\": \"select {{@id}}\", \"parameters\": { \"id\": { \"type\": \"int\", \"default\": 1 } } }\n",
+            "\"by id\": { \"sql\": \"select {{@id}}\", \"parameters\": { \"id\": { \"type\": \"int\", \"default\": 1 } } },\n" +
+            "              \"recent\": {\n" +
+            "                  \"sql\": \"select 2\"\n" +
+            "              }\n"));
+    }
+
+    [Theory]
+    [MemberData(nameof(DeclarationForms))]
+    public void Each_declaration_form_is_written_as_its_json_object(ParameterSpec parameter, string json)
+    {
+        Write(Plain);
+
+        Editor.SaveQuery("prod", "recent", "select {{@p}}", null, [parameter]);
+
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse(json), SavedParameters(FilePath)?["p"]));
+    }
+
+    [Fact]
+    public void Every_declaration_form_reads_back_equal_to_the_given_one_through_the_loader()
+    {
+        Write(Plain);
+        List<ParameterSpec> given = Forms.Select((form, index) => form.Spec with { Name = "p" + index }).ToList();
+
+        Editor.SaveQuery("prod", "recent", "select 1", null, given);
+
+        Assert.Equal(given, DbxConfigFile.Load(FilePath).Find("prod")!.Queries.Single(query => query.Name == "recent").Parameters);
+    }
+
+    [Fact]
+    public void A_null_default_that_is_not_nullable_is_refused_and_writes_nothing()
+    {
+        Write(Commented);
+
+        Assert.Throws<DbxConfigException>(() => Editor.SaveQuery(
+            "prod", "recent", "select 1", null, [new ParameterSpec("p", ParameterType.Int, true, null, false)]));
+
+        AssertFile(Commented);
+    }
+
+    [Fact]
+    public void Parameters_for_an_existing_query_are_an_ArgumentException_and_nothing_is_written()
+    {
+        Write(Commented);
+
+        Assert.Throws<ArgumentException>(() => Editor.SaveQuery("prod", "by id", "select 2", "select {{@id}}", []));
+        Assert.Throws<ArgumentException>(() => Editor.SaveQuery(
+            "prod", "by id", "select 2", "select {{@id}}", [new ParameterSpec("id", ParameterType.Int, false, null, false)]));
+
+        AssertFile(Commented);
+    }
+
+    [Fact]
+    public void Parameters_with_a_repeated_name_or_a_default_of_another_type_are_an_ArgumentException_and_nothing_is_written()
+    {
+        Write(Commented);
+
+        Assert.Throws<ArgumentException>(() => Editor.SaveQuery(
+            "prod", "recent", "select 1", null,
+            [new ParameterSpec("p", ParameterType.Text, false, null, false), new ParameterSpec("p", ParameterType.Int, false, null, false)]));
+        Assert.Throws<ArgumentException>(() => Editor.SaveQuery(
+            "prod", "recent", "select 1", null, [new ParameterSpec("p", ParameterType.Int, true, "5", false)]));
+        Assert.Throws<ArgumentException>(() => Editor.SaveQuery(
+            "prod", "recent", "select 1", null, [new ParameterSpec("p", ParameterType.Text, true, new DateOnly(2026, 3, 4), false)]));
+
+        AssertFile(Commented);
     }
 
     // ----- Renaming and removing queries -----

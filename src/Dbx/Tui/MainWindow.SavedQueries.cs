@@ -190,15 +190,19 @@ internal sealed partial class MainWindow
             _ => string.Empty,
         };
         string connectionName = connection.Spec.Name;
-        NamePromptDialog.Ask(_app, SaveAsTitle, "Name", prefill, name => SaveAsNamed(connectionName, query, name));
+        // A built-in query's declarations go into a new saved copy; an ad hoc or saved text declares none.
+        IReadOnlyList<ParameterSpec>? builtInParameters = query.Source is QuerySource.BuiltIn ? DeclaredParameters(query, connection.Spec) : null;
+        NamePromptDialog.Ask(_app, SaveAsTitle, "Name", prefill, name => SaveAsNamed(connectionName, query, name, builtInParameters));
         Refresh();
     }
 
     // The save of a tab under a name: the error for the prompt, or null when the query is saved. The expected text of an existing query is the
-    // one the configuration has, so that the editor refuses a change made to the file since it was read.
-    private string? SaveAsNamed(string connectionName, QueryTab query, string name)
+    // one the configuration has, so that the editor refuses a change made to the file since it was read. Only a new query takes the
+    // declarations; a replaced query keeps its own parameters.
+    private string? SaveAsNamed(string connectionName, QueryTab query, string name, IReadOnlyList<ParameterSpec>? builtInParameters)
     {
         string? expected = null;
+        IReadOnlyList<ParameterSpec>? parameters = builtInParameters;
         QuerySpec? existing = Config.Find(connectionName)?.Queries.FirstOrDefault(saved => string.Equals(saved.Name, name, StringComparison.Ordinal));
         if (existing is not null)
         {
@@ -208,11 +212,12 @@ internal sealed partial class MainWindow
             }
 
             expected = existing.Sql;
+            parameters = null;
         }
 
         try
         {
-            DbxConfig config = new DbxConfigEditor(Config.Path).SaveQuery(connectionName, name, query.Text, expected);
+            DbxConfig config = new DbxConfigEditor(Config.Path).SaveQuery(connectionName, name, query.Text, expected, parameters);
             RecordSave(config, connectionName, name, query, query.Text);
             return null;
         }

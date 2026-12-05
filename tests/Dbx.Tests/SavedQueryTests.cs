@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Dbx.Core.Config;
 using Dbx.Core.Execution;
 using Dbx.Core.Queries;
@@ -560,6 +561,39 @@ public sealed class SavedQueryTests : IDisposable
         FakeRun run = _factory.Made[0].Runs[0];
         Assert.Equal("select 1 as one", run.Text);
         Assert.Null(run.Values);
+    }
+
+    [Fact]
+    public void Save_as_of_a_built_in_writes_its_declarations_and_reopening_the_copy_prefills_schema_with_its_default()
+    {
+        Run(
+            () => Open("alpha"),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            {
+                dialog.FilterBox.Text = "Columns of a table";
+                Press(Key.Enter);
+            })),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.On<NamePromptDialog>(prompt =>
+            {
+                prompt.Field.Text = "Column list";
+                Choose(prompt, "OK");
+            })),
+            () => Press(Key.W.WithCtrl),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            {
+                dialog.FilterBox.Text = "Column list";
+                Press(Key.Enter);
+            })),
+            () => PressAndPlay(Key.F5, PlayerStep.On<ParametersDialog>(dialog =>
+            {
+                Assert.Equal("public", dialog.FieldOf("schema")!.Text);
+                Assert.Equal(string.Empty, dialog.FieldOf("table")!.Text);
+                Press(Key.Esc);
+            })));
+
+        JsonNode? declarations = JsonNode.Parse(File.ReadAllText(_path))?["connections"]?["alpha"]?["queries"]?["Column list"]?["parameters"];
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("{\"schema\": {\"default\": \"public\"}, \"table\": {}}"), declarations));
+        Assert.Empty(_factory.Made);
     }
 
     private void Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
