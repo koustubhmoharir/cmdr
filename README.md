@@ -8,7 +8,7 @@ stopping a command stops everything it started.
 Runs on Linux and Windows.
 
 This repository also contains **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)),
-and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)).
+and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries (in development; see [docs/dbx-design.md](docs/dbx-design.md)).
 
 ```
 ╭┤cmdr.json├───────────────────╮╭┤servers / web├─────────────────────────────╮
@@ -59,9 +59,9 @@ dotnet publish src/Cmdr -c Release -r linux-x64    # Linux   → Cmdr
 ```
 
 The executable lands in `src/Cmdr/bin/Release/net10.0/<rid>/publish/`; add `-o <dir>` to choose the
-folder. `./publish.ps1` (PowerShell) publishes cmdr, logvu, cfgedit and mdedit for the current platform to `publish/<rid>/` and installs
+folder. `./publish.ps1` (PowerShell) publishes cmdr, logvu, cfgedit, mdedit and dbx for the current platform to `publish/<rid>/` and installs
 them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/cmdr`, `~/.local/bin/logvu`,
-`~/.local/bin/cfgedit` and `~/.local/bin/mdedit` to
+`~/.local/bin/cfgedit`, `~/.local/bin/mdedit` and `~/.local/bin/dbx` to
 the executables. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install. On first run it unpacks one small native library of a dependency to `%TEMP%\.net\Cmdr\` on
 Windows or `~/.net/Cmdr/` on Linux (override with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
 

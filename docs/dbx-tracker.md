@@ -1,0 +1,47 @@
+# dbx implementation tracker
+
+Remaining work for [dbx-design.md](dbx-design.md). **When an item is done, tick it and name the commit.** Work proceeds in
+milestone order; each milestone ends with a commit (prefix `dbx:`, or `core:` for shared code). M1 and M2 are
+independent; M3 needs both, because the config check reports malformed templates and secret placeholders.
+
+## M0. Scaffolding
+
+- [x] `src/Dbx.Core`, `src/Dbx` (exe `dbx`), `tests/Dbx.Core.Tests`, `tests/Dbx.Tests`; added to `Cmdr.slnx`; Terminal.Gui
+      reference with `TerminalGuiBuildProperties`; `dbx --version`; `publish.ps1` and README mention dbx. (`dbx: scaffolding`)
+
+## M1. SQL templates (Dbx.Core)
+
+- [ ] Port of `sqla` `SqlTemplate` and the SQL Server / PostgreSQL / Oracle dialects, with the Go tests' expected outputs.
+- [ ] Variables for `{{.key}}` (missing is an error, unused is reported, not an error); parameter values with LIKE patterns.
+
+## M2. Secrets (Dbx.Core)
+
+- [ ] Port of SheetKraft's aws-secret placeholders and connection string resolver, with its tests.
+
+## M3. Configuration (Dbx.Core)
+
+- [ ] Config model and loader: default path, optional path, JSONC, problems with JSON pointers (`DbxConfigException`).
+- [ ] `schemas/dbx-config.schema.json` and the schema agreement test.
+- [ ] `DbxConfigCheck : IConfigCheck`, including the plain-text password warning.
+- [ ] Connection string masking.
+- [ ] Edits through `Cfgedit.Core`: add / change / rename / remove connection, save / rename / remove query; disk-change
+      handling.
+
+## M4. Providers and connections (Dbx.Core)
+
+- [ ] Provider registry (SqlClient, Npgsql): factory, password keywords, login-failure test, dialect.
+- [ ] Test and open with cancellation and the login retry.
+- [ ] Test databases script (`tools/dbx`) and integration tests.
+
+## M5. TUI shell (Dbx)
+
+- [ ] Main window: connection tab row, query tab row, editor and results panes, hints, palette, F4 edit config.
+- [ ] Connections dialog: masked list, add, edit, remove, test, open.
+
+## M6. Execution
+
+- [ ] One session per query tab; run selection or all; cancel; result sets; messages; row cap; value display.
+
+## M7. Saved and built-in queries
+
+- [ ] Built-in queries per dialect; saved queries per connection; parameters dialog; save / save as.

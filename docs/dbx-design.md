@@ -1,0 +1,206 @@
+# dbx design
+
+dbx is a .NET 10 terminal tool for Windows and Linux for exploring databases and running queries, built alongside cmdr
+with the repository's Terminal.Gui fork. The long-term goal is the everyday capabilities of SQL Server Management Studio
+or pgAdmin. It is built incrementally; this document describes the first cut and the decisions that later work must
+keep. Progress is tracked in [dbx-tracker.md](dbx-tracker.md).
+
+## Scope of the first cut
+
+- Named connections in a JSON config file: view (secrets never on screen), add, edit, remove, test and open.
+- Each open connection is a tab in the top row; at most one is selected.
+- Under it, a row of query tabs belonging to the selected connection. Each query tab is its own database session.
+- The main area: the query text on top, the results (usually tables) below.
+- Saved queries per connection (parameterised, editable, saved in the config) and built-in queries per provider (tables,
+  views, columns, ...).
+- Query text is an SQL template (the `ckiecho/sqla` syntax, below).
+
+Later: object explorer tree, GO batch splitting, transaction UI, editing data in the grid, export, syntax highlighting
+and completion, more providers (Oracle, MySQL, SQLite, ODBC, ...), `envScript`.
+
+## Command line and config file
+
+- `dbx` opens the default config file: `<ApplicationData>/dbx/dbx.json`, that is `%APPDATA%\dbx\dbx.json` on Windows
+  and `$XDG_CONFIG_HOME/dbx/dbx.json` or `~/.config/dbx/dbx.json` on Linux.
+- `dbx <config.json>` opens another file. `dbx --version` prints the version.
+- A missing file is an empty config. It is created, with the `$schema` member, on the first save.
+- The file is JSON with comments and trailing commas allowed (as cmdr reads its config). Member names are
+  case-sensitive.
+
+```json
+{
+  "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/dbx-config.schema.json",
+  "secrets": { "aws": { "region": "ap-south-1" } },
+  "connections": {
+    "sk-dev": {
+      "provider": "Npgsql",
+      "connectionString": "Host=postgres;Database=sk;Username=${aws-secret:dev/db#username};Password=${aws-secret:dev/db#password}",
+      "variables": { "schema": "sk" },
+      "queries": {
+        "Users by type": {
+          "sql": "select * from {{.schema}}.{{users}} where {{type}} = {{@rowType}} and {{name}} like %{{@q}}%",
+          "parameters": { "rowType": { "type": "text", "default": "admin" } }
+        }
+      }
+    }
+  }
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `secrets.aws.region` | Optional. The AWS region of secrets given by name (secrets given by ARN use the ARN's region). |
+| `connections` | Optional. Connection name → connection. A name is non-empty and has no control characters. |
+| `connections.*.provider` | **Required**, no default. The ADO.NET provider invariant name: `Microsoft.Data.SqlClient` or `Npgsql` in the first cut. Matched ignoring case, as SheetKraft does. |
+| `connections.*.connectionString` | Required. An ADO.NET connection string in the provider's syntax, as in SheetKraft's `connections.config`; may contain secret placeholders. |
+| `connections.*.variables` | Optional. Name → text: the values of the template's `{{.key}}` forms for this connection's queries. |
+| `connections.*.queries` | Optional. Query name → saved query. Queries belong to one connection (they name its schemas and tables). |
+| `queries.*.sql` | Required. The query text (an SQL template). |
+| `queries.*.parameters` | Optional. Parameter name → `{ "type", "default", "nullable" }`. `type` is `text` (default), `int`, `decimal`, `bool`, `date` or `datetime`. `nullable` (default false) allows sending NULL. Declaring a parameter is optional; an undeclared `{{@p}}` is text. |
+
+Problems (wrong types, unknown members, unknown provider, missing required members, malformed placeholders, malformed
+templates) are reported with a JSON pointer to the value, through a `DbxConfigException` when loading and through
+`DbxConfigCheck : IConfigCheck` in hosted cfgedit (F4 "Edit config", see [hosted-cfgedit-design.md](hosted-cfgedit-design.md)).
+A JSON schema lives in `schemas/dbx-config.schema.json`; a schema agreement test keeps it in step with the loader, as
+for logvu.
+
+**Plain-text passwords** are allowed, with a warning: `DbxConfigCheck` reports a warning for a password keyword whose
+value is not exactly one secret placeholder; the connections list marks such a connection with ⚠; saving a typed
+password from the connection dialog asks for confirmation (default button: Save).
+
+### Changes made by dbx
+
+dbx changes its config file only through `Cfgedit.Core` edit operations (`ConfigDocument.Apply`), saved through
+`DocumentFile` (and so `AtomicFile`). Bytes that the edit does not touch are never changed: comments, layout and
+members dbx does not know survive. The changes are: add, change, rename and remove a connection (removing one removes
+its queries, and the confirmation says how many); save (add or replace), rename and remove a query.
+
+Before saving, dbx checks whether the file changed on disk since it was read. If it did, the file is read again and the
+edit is applied to the new document by name; if the edit's target no longer matches (for example the connection was
+removed), the save is refused with a message and nothing is written.
+
+## Secrets
+
+The placeholder syntax and the rules are those of SheetKraft (`SheetKraftAppModel/AwsSecrets.cs`,
+`SheetKraftAppModel/docs/AwsSecrets.md`), ported to `Dbx.Core/Secrets` with all their hardening and tests
+(`SheetKraftAppModelTests/AwsSecretsPlaceholderTests.cs`, `AwsConnectionStringSecretsTests.cs`):
+
+- `${aws-secret:<name or ARN>[#json-key]}` anywhere in a value; `$${` is a literal `${`; any other `${...}` is kept as
+  written. A malformed aws-secret placeholder (no closing `}`, empty id, empty key, invalid ARN, spaces around the id)
+  is an error.
+- A connection string keeps its placeholders until a connection is opened. It is parsed with
+  `DbConnectionStringBuilder` (ODBC rules for ODBC), placeholders are expanded per value and the string is rebuilt, so
+  values with `;` or quotes are quoted correctly. Placeholders are allowed only in values of keywords that the
+  provider's builder types as text; a keyword with a placeholder is an error.
+- All placeholders in one connection string refer to the same secret, so username and password come from one version.
+- When opening fails with a login error (SQL Server 18456, Postgres 28P01/28000, Oracle 1017) the secret is fetched again;
+  if its version changed, the string is expanded again and the open retried once. A secret is fetched at most once per
+  30 seconds; concurrent callers share one fetch.
+- Credentials come from the AWS SDK default chain (`AWSSDK.SecretsManager`). The region comes from the ARN or
+  `secrets.aws.region`; when neither is available the error says so and how to fix it.
+- Every error names the connection, the keyword, the secret, the JSON key and the region, never a value.
+
+Secret sources are behind an interface keyed by the placeholder type (`aws-secret` today), so another secrets manager
+can be added without changing the syntax.
+
+**Never on screen.** A connection string is shown only masked: values of the provider's password keywords and of
+keywords that look sensitive (containing `password`, `secret` or `token`, `pwd`, `pass`, access keys) are shown as
+`********`, except a value that is exactly one placeholder, which is shown as written (a reference is not secret). A
+string that cannot be parsed is shown as `(invalid connection string)`, never raw. Resolved values are never shown,
+logged, stored or put into a message. A TUI test checks that a resolved password appears in no screen cell.
+
+## Providers and dialects
+
+A provider registry maps invariant names to providers. A provider supplies its `DbProviderFactory`, its password
+keywords, its login-failure test and, optionally, an SQL dialect. A dialect supplies what templates need (identifier and
+text quoting, keyword mapping, parameter style, LIKE escaping) and the provider's built-in queries. The first cut has
+SQL Server (`Microsoft.Data.SqlClient`) and PostgreSQL (`Npgsql`). Others are added later by registering a provider;
+plain SQL runs on a provider without a dialect, templates need one.
+
+## SQL templates
+
+Query text is an SQL template in the syntax of `CodeKraft/golang/ckiecho/sqla` (`sql_builder.go`, `dialects.go`,
+documented in `ckiecho/docs/SqlBuilder.md`), ported to `Dbx.Core/Templates` with the expected outputs of
+`sql_builder_test.go` and `dialects_test.go` as test oracles. Every query tab's text goes through it; text without
+`{{` runs exactly as written.
+
+| Form | Result |
+|---|---|
+| `{{ident}}` | `ident` quoted as an identifier (`[ident]`, `"ident"`). |
+| `{{.key}}` | The connection variable `key`, quoted as an identifier. |
+| `{{#text}}` / `{{.#key}}` | Quoted text (`N'…'` on SQL Server, `'…'` on PostgreSQL). |
+| `{{.^key}}` | The variable inserted without quoting. |
+| `{{^now}}`, `{{^true}}`, `{{^false}}` | The dialect's keyword (`SYSUTCDATETIME()` / `(statement_timestamp() AT TIME ZONE 'UTC')`, `1`/`0` on SQL Server). |
+| `{{@p}}` | A real parameter: `@p` on SQL Server, `$n` (positional) on PostgreSQL. |
+| `%` next to `{{@p}}`, `{{#x}}`, `{{.#key}}` | A LIKE pattern: the `%` moves into the value, special characters are escaped (also `[` `]` on SQL Server) and `escape '\'` follows. Each form in which a parameter is used gets its own SQL name (`q_1`, ...) skipping names the template uses. |
+| `\{{` | A literal `{{`. |
+
+An unclosed or nested placeholder is an error. A `{{.key}}` without a variable is an error naming the key and the
+connection. Unlike sqla, a variable that a query does not use is not an error: a connection's variables serve all its
+queries.
+
+Before a run, the parameters of the template are asked for in a dialog: one field per distinct `{{@p}}`, typed and
+prefilled from the declaration, with NULL offered for nullable parameters. The last values are remembered for the
+session. Values are converted to the declared type and sent as parameters, never spliced into the text.
+
+## User interface
+
+```
+ sk-dev* │ mssql │                                   ← connection tabs (one selected)
+ Query 1 │ Tables* │ Users by type │                 ← query tabs of the selected connection
+┌──────────────────────────────────────────────────┐
+│ select * from …            (TextArea editor)     │
+├──────────────────────────────────────────────────┤
+│ [Result 1] [Result 2] [Messages]   1 000 rows    │
+│ id │ name │ created     (result grid)            │
+└──────────────────────────────────────────────────┘
+ F5 Run  ⇧F5 Cancel  … hints …              ^F1 Commands  ^Q Quit
+```
+
+- **Connections dialog.** Opened by a key and at startup when no connection is open. Lists name, provider and the
+  masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ins adds, Del removes (confirmed), a key tests.
+  The add/edit dialog has Name, Provider, Connection string and Password (typed masked, or a secret reference). When
+  editing, the string is shown masked, and a `********` left in it keeps the stored password. Test and Open run in the
+  background with a "Connecting…" window that Esc cancels; Test reports the server version.
+- **Query tabs.** Each has its own `DbConnection`, opened on its first run and closed with the tab. Run executes the
+  selection, or all text when there is none. Cancel stops the running command. Saving a saved query writes it back;
+  a new or built-in one is saved under a name. A modified tab is marked `*`; closing it or quitting asks.
+- **Results.** One sub-tab per result set and a Messages tab (rows affected, `PRINT` / notices, errors with line
+  numbers). Rows stream into the grid up to a row cap, with a notice. NULL has its own style, binary shows as `0x…`,
+  a long value opens in full. Widths go through `DisplayWidth`.
+- **Command palette.** Ctrl+F1 lists the commands of the focused part, as in the other apps.
+- **Key bindings** are chosen when the TUI milestones are planned and checked in a real terminal with the pty driver.
+
+## Projects
+
+- `src/Dbx.Core`: config, edits, masking, secrets, templates, providers, sessions, execution, built-in queries. No
+  Terminal.Gui.
+- `src/Dbx`: the executable (`dbx`) and its TUI.
+- `tests/Dbx.Core.Tests`, `tests/Dbx.Tests`.
+
+### Threading
+
+All UI state is UI-thread only. Database work (test, open, execute, fetch) runs on background tasks with a
+cancellation token and posts results to the UI thread, tagged with the tab and the run they belong to; stale results are
+dropped.
+
+## Engineering rules
+
+The rules in [cfgedit-design.md](cfgedit-design.md#engineering-rules-from-cmdrs-review-rounds) apply from the first
+commit (error boundary, untouched data, display widths and graphemes, saving through `AtomicFile`, threading, TUI
+dialogs, independent test oracles, mutation checks, nasty-input corpus, visible skips). In addition:
+
+- Every expected failure is a `DbxException` (or `DbxConfigException`) with context and a message; callers never see
+  a raw provider or IO exception for a user's input. Provider errors are shown with their message, never with the
+  connection string.
+- No secret value in any message, log, screen cell or file written by dbx.
+
+## Testing
+
+- Core logic has unit tests with independent oracles (exact expected text).
+- Integration tests run against PostgreSQL and SQL Server in dedicated databases (`dbx_tests`, login `dbx_test`) on
+  the hosts `postgres` and `sqlserver` (overridable with `DBX_TEST_PG_HOST` / `DBX_TEST_MSSQL_HOST`). The passwords are
+  read from files in `DBX_TEST_SECRETS_DIR` (default `/srv/devshare/config/secrets/dbx_tests`), never stored in the
+  repository. When unavailable, the tests are visible skips. A script under `tools/dbx` creates the databases and
+  logins; it is run once, by hand, with administrator credentials.
+- TUI behaviour is tested with the fake driver; layout with the pty driver.
