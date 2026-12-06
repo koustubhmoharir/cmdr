@@ -667,7 +667,7 @@ public sealed class MainWindowTests : IDisposable
             });
 
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"], expected);
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -685,6 +685,27 @@ public sealed class MainWindowTests : IDisposable
             () => ChooseInPalette("new query"));
 
         Assert.Equal(["Query 1", "Query 2"], Titles());
+    }
+
+    [Fact]
+    public void The_palette_Complete_opens_the_completion_in_committing_mode_in_the_shown_editor()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                Press(new Key('s'));
+                Press(new Key('e'));
+            },
+            () => ChooseInPalette("complete"),
+            () =>
+            {
+                QueryEditor editor = _window.EditorFor(_window.Workspace.SelectedQueryTab!)!;
+                Assert.True(editor.Completion.IsOpen);
+                Assert.Equal(CompletionMode.Committing, editor.Completion.Mode);
+                Assert.True(editor.HasFocus);
+            });
     }
 
     [Fact]

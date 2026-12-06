@@ -101,7 +101,7 @@ public sealed class DbxHintsTests
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Run", "Quit"],
+            ["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Run", "Complete", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -113,7 +113,7 @@ public sealed class DbxHintsTests
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Open query", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Quit"],
+            ["Connections", "New query", "Close query", "Close connection", "Open query", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Quit"],
             Names(commands));
         Assert.Equal(new PaletteCommand("Previous query", new Key('[').WithCtrl, "^["), commands[5]);
         Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
@@ -159,7 +159,7 @@ public sealed class DbxHintsTests
         Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Cancel", "Quit"], Names(DbxHints.PaletteCommands(running)));
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Cancel", "Complete", "Quit"], Names(DbxHints.PaletteCommands(running)));
     }
 
     [Fact]
@@ -175,11 +175,26 @@ public sealed class DbxHintsTests
     }
 
     [Fact]
-    public void Every_command_key_and_alternate_is_different_so_one_key_runs_one_command()
+    public void Every_command_key_and_alternate_is_different_except_Ctrl_Space_which_Complete_and_Select_column_share()
     {
-        IEnumerable<Key> keys = DbxHints.Commands.SelectMany(command => new[] { command.Key }.Concat(command.Alternates ?? []));
+        IEnumerable<Key> keys = DbxHints.Commands
+            .Where(command => command.Key != Key.Space.WithCtrl)
+            .SelectMany(command => new[] { command.Key }.Concat(command.Alternates ?? []));
 
         Assert.Equal(keys.Count(), keys.Distinct().Count());
+        Assert.Equal(2, DbxHints.Commands.Count(command => command.Key == Key.Space.WithCtrl));
+    }
+
+    [Fact]
+    public void In_every_state_at_most_one_command_of_a_key_is_available_so_one_key_runs_one_command()
+    {
+        for (int bits = 0; bits < 256; bits++)
+        {
+            CommandState state = StateOf(bits);
+            IEnumerable<DbxCommand> available = DbxHints.Commands.Where(command => command.Available(state));
+
+            Assert.Equal(available.Count(), available.Select(command => command.Key).Distinct().Count());
+        }
     }
 
     [Fact]
@@ -356,7 +371,23 @@ public sealed class DbxHintsTests
         Assert.All(grid, command => Assert.True(command.ResultsOnly));
         Assert.Equal(["^F Find"], grid.Where(command => command.Hint is not null).Select(command => command.Hint!));
         Assert.Equal(5, grid.Select(command => command.Key).Distinct().Count());
-        Assert.All(grid, command => Assert.Single(DbxHints.Commands.Where(other => other.Key == command.Key)));
+        // Select column shares Ctrl+Space with Complete, the one command of another key that is listed with it.
+        Assert.All(grid, command => Assert.Equal(
+            command.Key == Key.Space.WithCtrl ? 2 : 1,
+            DbxHints.Commands.Count(other => other.Key == command.Key)));
+    }
+
+    [Fact]
+    public void Ctrl_Space_is_Complete_for_the_window_and_Select_column_only_with_a_grid_shown_in_the_focused_pane()
+    {
+        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
+        DbxCommand? found = DbxHints.Find(Key.Space.WithCtrl);
+
+        Assert.Equal(DbxAction.Complete, found!.Action);
+        Assert.True(found.Available(WithQuery));
+        Assert.False(found.Available(grid));
+        Assert.True(DbxHints.Commands.Single(command => command.Action == DbxAction.SelectColumn).Available(grid));
+        Assert.False(DbxHints.Commands.Single(command => command.Action == DbxAction.SelectColumn).Available(WithQuery));
     }
 
     // The state of the bits of a number: the six flags of the first version of the states, and the two of the saved queries.

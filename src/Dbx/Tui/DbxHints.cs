@@ -30,6 +30,7 @@ internal enum DbxAction
     Find,
     FindNext,
     FindPrevious,
+    Complete,
     SelectColumn,
     SelectAllColumns,
 }
@@ -144,6 +145,9 @@ internal static class DbxHints
         new(DbxAction.Find, "Find", Key.F.WithCtrl, "^F", "^F Find", state => state.Grid, ResultsOnly: true),
         new(DbxAction.FindNext, "Find next", Key.F3, "F3", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.FindPrevious, "Find previous", Key.F3.WithShift, "Shift+F3", null, state => state.Grid, ResultsOnly: true),
+        // Ctrl+Space is also Select column, of the results pane. The two are never available together: Complete is available when the results pane
+        // has no focus, and Select column only with it focused. Complete comes first, so the window, which finds a key's command with Find, gets it.
+        new(DbxAction.Complete, "Complete", Key.Space.WithCtrl, "^Space", null, state => state.Query && !state.Results),
         new(DbxAction.SelectColumn, "Select column", Key.Space.WithCtrl, "^Space", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.SelectAllColumns, "Select all columns", Key.A.WithCtrl, "^A", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.PreviousResult, "Previous result", Key.CursorLeft.WithAlt, "Alt+Left", null, state => state.Results, ResultsOnly: true),

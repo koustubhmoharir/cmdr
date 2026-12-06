@@ -122,10 +122,13 @@ public sealed class SqlVocabulary
     ];
 
     /// <summary>The vocabulary of Microsoft SQL Server (T-SQL). Declared after its word lists, which the static initialiser reads.</summary>
-    public static readonly SqlVocabulary SqlServer = new(SqlServerKeywords, SqlServerFunctions, SqlServerTypes);
+    public static readonly SqlVocabulary SqlServer = new(SqlDialectKind.SqlServer, SqlServerKeywords, SqlServerFunctions, SqlServerTypes);
 
     /// <summary>The vocabulary of PostgreSQL. Declared after its word lists, which the static initialiser reads.</summary>
-    public static readonly SqlVocabulary PostgreSql = new(PostgreSqlKeywords, PostgreSqlFunctions, PostgreSqlTypes);
+    public static readonly SqlVocabulary PostgreSql = new(SqlDialectKind.PostgreSql, PostgreSqlKeywords, PostgreSqlFunctions, PostgreSqlTypes);
+
+    /// <summary>The dialect of the vocabulary, whose lexical rules apply to the text it is used for.</summary>
+    public SqlDialectKind Dialect { get; }
 
     /// <summary>The keywords, lower case, sorted ordinally.</summary>
     public IReadOnlyList<string> Keywords { get; }
@@ -140,11 +143,13 @@ public sealed class SqlVocabulary
     /// Creates a vocabulary from its lists, which are normalised: lower cased, distinct, sorted, and disjoint (a word already in an earlier
     /// list is removed from a later one).
     /// </summary>
+    /// <param name="dialect">The dialect of the vocabulary.</param>
     /// <param name="keywords">The keywords as written.</param>
     /// <param name="functions">The function names as written.</param>
     /// <param name="types">The type names as written.</param>
-    private SqlVocabulary(IEnumerable<string> keywords, IEnumerable<string> functions, IEnumerable<string> types)
+    private SqlVocabulary(SqlDialectKind dialect, IEnumerable<string> keywords, IEnumerable<string> functions, IEnumerable<string> types)
     {
+        Dialect = dialect;
         Keywords = Normalise(keywords, new HashSet<string>(StringComparer.Ordinal));
         var taken = new HashSet<string>(Keywords, StringComparer.Ordinal);
         Functions = Normalise(functions, taken);

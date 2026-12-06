@@ -3,6 +3,7 @@ using Cfgedit.Tui;
 using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
+using Dbx.Core.Language;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -14,7 +15,7 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// The borderless main window. The first row holds the connection tabs and the second the query tabs of the selected connection. Below them
-/// is the editor, one <see cref="TextArea"/> per query tab with only the selected one visible, then the results pane; the key hints are on the
+/// is the editor, one <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results pane; the key hints are on the
 /// last row. Without a connection the rows below the tabs show <c>No connection open.</c>; with a connection and no query tab, the editor shows
 /// <c>No query open.</c>. The window handles the application keys (see <see cref="DbxHints"/>) before the focused view gets them, so they
 /// work from the editor too.
@@ -46,8 +47,8 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     private readonly CenteredText _noConnection = new("No connection open. Ctrl+O opens one.");
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
-    private readonly Dictionary<QueryTab, TextArea> _editors = new();
-    private TextArea? _shown;
+    private readonly Dictionary<QueryTab, QueryEditor> _editors = new();
+    private QueryEditor? _shown;
     private string? _message;
     private bool _startupShown;
 
@@ -195,7 +196,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
 
     /// <summary>The editor of a query tab, or null when the tab is not open.</summary>
     /// <param name="query">The query tab.</param>
-    internal TextArea? EditorFor(QueryTab query) => _editors.GetValueOrDefault(query);
+    internal QueryEditor? EditorFor(QueryTab query) => _editors.GetValueOrDefault(query);
 
     /// <summary>The message shown in place of the hints, or null.</summary>
     internal string? Message => _message;
@@ -353,7 +354,11 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
                 CloseConnection();
                 break;
             case DbxAction.Run:
+                _shown?.CloseCompletion();
                 RunQuery();
+                break;
+            case DbxAction.Complete:
+                CompleteInEditor();
                 break;
             case DbxAction.Cancel:
                 CancelQuery();
@@ -501,6 +506,19 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         _app.RequestStop(this);
     }
 
+    // Ctrl+Space from the palette, or with no editor focused: the shown editor takes the focus and opens the completion in committing mode. With the
+    // editor focused the key itself reaches the editor, which does the same.
+    private void CompleteInEditor()
+    {
+        if (_shown is not { } editor)
+        {
+            return;
+        }
+
+        editor.SetFocus();
+        editor.OpenCompletion();
+    }
+
     // F6: from the results to the editor, and from the editor (or anywhere else) to the results.
     private void SwitchPane()
     {
@@ -633,7 +651,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     // decision that depends on it.
     private void SyncEditors()
     {
-        foreach ((QueryTab query, TextArea editor) in _editors)
+        foreach ((QueryTab query, QueryEditor editor) in _editors)
         {
             query.Text = editor.Text;
         }
@@ -646,7 +664,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         List<QueryTab> queries = Workspace.ConnectionTabs.SelectMany(connection => connection.QueryTabs).ToList();
         foreach (QueryTab gone in _editors.Keys.Where(query => !queries.Contains(query)).ToList())
         {
-            TextArea editor = _editors[gone];
+            QueryEditor editor = _editors[gone];
             _editors.Remove(gone);
             _editorArea.Remove(editor);
             editor.Dispose();
@@ -668,8 +686,8 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         }
 
         QueryTab? selected = Workspace.SelectedQueryTab;
-        TextArea? shown = null;
-        foreach ((QueryTab query, TextArea editor) in _editors)
+        QueryEditor? shown = null;
+        foreach ((QueryTab query, QueryEditor editor) in _editors)
         {
             bool visible = ReferenceEquals(query, selected);
             editor.Visible = visible;
@@ -725,11 +743,14 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     private CommandState State() => CommandState.Of(Workspace, RunningSelected, _results.HasFocus, _results.ShownSet is not null);
 
     // The editor of a query tab: a multi-line text box with word wrap off (the editor's wrap is quadratic, and a hidden editor needs none),
-    // highlighted for the SQL dialect of its connection's provider (none when the provider has no dialect), whose content changes keep the
-    // query tab's text in step.
+    // highlighted for the SQL dialect of its connection's provider (none when the provider has no dialect), with the completion of that dialect
+    // (none without one), whose content changes keep the query tab's text in step. The completion's popup is a view of this window.
     private void AddEditor(QueryTab query, ConnectionTab connection)
     {
-        var editor = new TextArea
+        var editor = new QueryEditor(
+            SqlVocabulary.For(connection.Spec.ProviderInfo.Dialect),
+            () => connection.Spec.Variables.Select(pair => pair.Key).ToList(),
+            this)
         {
             X = 0,
             Y = 0,

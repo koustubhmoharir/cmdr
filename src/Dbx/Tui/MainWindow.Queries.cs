@@ -91,7 +91,7 @@ internal sealed partial class MainWindow
     private void RunQuery()
     {
         SyncEditors();
-        if (Workspace.SelectedConnectionTab is not { } connection || Workspace.SelectedQueryTab is not { } query || !_editors.TryGetValue(query, out TextArea? editor))
+        if (Workspace.SelectedConnectionTab is not { } connection || Workspace.SelectedQueryTab is not { } query || !_editors.TryGetValue(query, out QueryEditor? editor))
         {
             return;
         }

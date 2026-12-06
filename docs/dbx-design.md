@@ -222,11 +222,49 @@ each usable on its own.
 
 ### Step 2. Keyword and template completion
 
-Ctrl+Space opens the popup on the editor (the result grid's Ctrl+Space only applies while the grid has the focus).
 Items: the dialect's keywords, functions and types; inside `{{.` the connection's variables, inside `{{@` the
-parameters the text already uses. Whether the popup also opens by itself while typing, and which keys accept and dismiss
-it against dbx's Tab, Enter and Esc, is decided when the step is planned and checked with the pty driver; the keys go
-into the hints and the palette. Known limit of the package: a click picks only items of the popup's first page.
+parameters the text already uses. Items are filtered by the word before the caret.
+
+- **Opening.** Ctrl+Space opens the popup at any time (the result grid's Ctrl+Space only applies while the grid has the
+  focus). It also opens by itself once two letters of a word are typed, and right after `{{.` and `{{@`. It closes when
+  no item matches, when the caret leaves the word, and on Esc.
+- **Two modes**, as Visual Studio has them:
+  - *Committing*: the popup was opened with Ctrl+Space, or the user moved the selection with the arrow (or page) keys.
+    Tab, Enter and Space insert the selected item (Space then also types its space). The selected item has the
+    selection background.
+  - *Suggesting*: the popup opened by itself and the selection has not been moved. Tab and Enter insert the selected
+    item; Space types a space and closes the popup. The selected item has no background, only an arrow glyph in the
+    popup's gutter.
+- **Esc** closes the popup without inserting and does nothing else (it does not reach the window).
+- With the popup closed, Tab, Enter and Esc keep their meanings (focus to the results, new line).
+- Ctrl+Space goes into the palette (editor commands); the keys are checked with the pty driver.
+
+**What is offered (Dbx.Core, `Language/SqlCompletion`, pure).** For a text, a caret offset, a dialect, the
+connection's variables:
+- *Placeholder context* first, whatever the lexical state (placeholders work inside strings and comments too): the caret
+  is in an unclosed `{{` on its line (not `\{{`, no `}}` between). After `{{.`, `{{.#` or `{{.^`: the variables. After
+  `{{@`: the parameter names used elsewhere in the text (`{{@name` forms, the one at the caret excluded). After `{{^`:
+  `now`, `true`, `false`. `{{#` and a bare `{{` offer nothing in this step.
+- *Code context*: the caret ends a word (letters, digits, `_`, not starting with a digit) in code — not in a string,
+  comment or quoted name. Offered: the dialect's keywords, functions and types whose start matches the word, case
+  ignored, sorted. Inserted in upper case when the typed word has letters and all are upper case, else lower case.
+- Lexical state comes from a scanner (`Language/SqlScanner`) with the grammars' rules, exact where the grammar
+  approximates (PostgreSQL `$tag$` ends only at the same tag). Step 4's tokenizer builds on it.
+- The result: the replaced range (the word, or the name after the sigil), the items, and whether automatic opening
+  applies (two or more letters typed in code; right after the sigil in a placeholder). No popup when there are no
+  items, or the only item equals the typed word.
+
+**Popup (Dbx).** The package's popup cannot do the two modes: its members are internal, its list always draws the
+selection and it takes the focus (probe, 2026-12-06). So the package's `CompletionProvider` stays unset and dbx has
+its own: a `QueryEditor : TextArea` keeps the session (open, mode, items, selection, range) and handles the keys in
+`OnKeyDown` before the editor and the window; a non-focusable `CompletionPopup` view on the window draws it — a gutter
+column with the arrow on the selected row, the selection background only in committing mode, at most 10 rows with
+scrolling. It sits below the caret row (above when there is no room), left-aligned with the start of the replaced range,
+clamped to the window; the caret's screen position is the editor's public `Cursor.Position`. A click on an item inserts
+it; the wheel scrolls; a click in the editor moves the caret and so closes or re-filters.
+- After every change and caret move the session is recomputed: an open popup re-filters (keeping the selected item
+  when it is still offered, else the first) or closes; a closed one opens in suggesting mode only after a typed
+  character (not a paste, undo or Backspace) when automatic opening applies.
 
 ### Step 3. Schema loading (Dbx.Core)
 

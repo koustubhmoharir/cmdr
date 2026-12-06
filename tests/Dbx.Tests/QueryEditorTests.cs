@@ -1,0 +1,443 @@
+using System.Drawing;
+using Dbx.Core.Config;
+using Dbx.Tui;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Testing;
+using Terminal.Gui.ViewBase;
+
+namespace Dbx.Tests;
+
+/// <summary>
+/// The completion of the query editor in the main window at 80 by 24 with the fake driver: the popup's rows and colours as drawn, each key's
+/// effect (open, move, accept, close), the undo of an accept, the clicks, the placements, and the closing when the tab changes.
+/// </summary>
+[Collection("Terminal GUI")]
+public sealed class QueryEditorTests : IDisposable
+{
+    private const int Width = 80;
+    private const int Height = 24;
+
+    // The editor's first row, below the two tab rows, and the popup's first row below the caret's row.
+    private const int EditorTop = 2;
+    private const int PopupTop = 3;
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _path;
+    private readonly IApplication _app;
+    private readonly MainWindow _window;
+    private bool _disposed;
+
+    public QueryEditorTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _path = Path.Combine(_folder, "dbx.json");
+        File.WriteAllText(_path, "{}");
+
+        _app = Application.Create();
+        _app.Init("ansi");
+        _app.Driver!.SetScreenSize(Width, Height);
+        _window = new MainWindow(_app, ConfigFixtures.At(_path, "alpha", "beta"), runners: _ => new FakeQueryRunnerFactory());
+    }
+
+    [Fact]
+    public void F5_closes_an_open_popup_so_that_no_popup_stays_over_the_run()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Assert.True(ShownEditor().Completion.IsOpen),
+            () => Press(Key.F5));
+
+        QueryEditor editor = ShownEditor();
+        Assert.False(editor.Completion.IsOpen);
+        Assert.False(editor.Popup.Visible);
+    }
+
+    [Fact]
+    public void Typing_se_opens_a_suggesting_popup_below_the_caret_with_the_arrow_on_the_first_row_and_no_selection_background()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"));
+
+        QueryEditor editor = ShownEditor();
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(CompletionMode.Suggesting, editor.Completion.Mode);
+        Assert.Equal("security", editor.Completion.SelectedItem);
+        TerminalScreen screen = screens[^1];
+        Assert.Equal("se", screen.Text(EditorTop));
+        Assert.Equal("► security", screen.Text(PopupTop));
+        Assert.Equal("  select", screen.Text(PopupTop + 1));
+        Assert.NotEqual(AppLook.DialogScheme.Focus.Background, screen.At("► security").Background);
+    }
+
+    [Fact]
+    public void The_caret_position_is_current_once_the_editor_has_drawn()
+    {
+        // The position is set by the editor's draw: a read right after the key, before any draw, still has the old column.
+        Point? beforeDraw = null;
+        Point? afterDraw = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                Type("se");
+                beforeDraw = ShownEditor().Cursor.Position;
+            },
+            () => afterDraw = ShownEditor().Cursor.Position);
+
+        Assert.Equal(new Point(0, EditorTop), beforeDraw);
+        Assert.Equal(new Point(2, EditorTop), afterDraw);
+    }
+
+    [Fact]
+    public void Committing_with_Ctrl_Space_selects_the_first_item_and_the_arrow_row_has_the_selection_background()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Press(Key.Space.WithCtrl));
+
+        Assert.Equal(CompletionMode.Committing, ShownEditor().Completion.Mode);
+        Assert.Equal(AppLook.DialogScheme.Focus.Background, screens[^1].At("► security").Background);
+        Assert.Equal(AppLook.DialogScheme.Normal.Background, screens[^1].At("  select").Background);
+    }
+
+    [Fact]
+    public void Space_in_suggesting_mode_types_a_space_and_closes_the_popup_without_inserting()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Press(Key.Space));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("se ", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+        Assert.False(editor.Popup.Visible);
+    }
+
+    [Fact]
+    public void Ctrl_Space_on_sel_then_Space_inserts_select_and_the_space()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("sel"),
+            () => Press(Key.Space.WithCtrl),
+            () => Press(Key.Space));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("select ", editor.Text);
+        Assert.Equal(editor.Text.Length, editor.CaretOffset);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void Upper_case_SEL_with_Ctrl_Space_then_Space_inserts_SELECT_with_the_space()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("SEL"),
+            () => Press(Key.Space.WithCtrl),
+            () => Press(Key.Space));
+
+        Assert.Equal("SELECT ", ShownEditor().Text);
+    }
+
+    [Fact]
+    public void Down_then_Enter_inserts_the_second_item_and_the_popup_closes()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Press(Key.CursorDown),
+            () => Assert.Equal(CompletionMode.Committing, ShownEditor().Completion.Mode),
+            () => Press(Key.Enter));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("select", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void Tab_inserts_the_selected_item_and_the_editor_keeps_the_focus()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Press(Key.Tab));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("security", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+        Assert.True(editor.HasFocus);
+        Assert.False(_window.ResultsView.HasFocus);
+    }
+
+    [Fact]
+    public void Esc_closes_the_popup_keeps_the_focus_and_changes_nothing_else()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Press(Key.Esc));
+
+        QueryEditor editor = ShownEditor();
+        Assert.False(editor.Completion.IsOpen);
+        Assert.Equal("se", editor.Text);
+        Assert.True(editor.HasFocus);
+        Assert.False(_window.ResultsView.HasFocus);
+    }
+
+    [Fact]
+    public void With_the_popup_closed_Tab_moves_the_focus_to_the_results_pane()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.Tab));
+
+        Assert.True(_window.ResultsView.HasFocus);
+    }
+
+    [Fact]
+    public void Typing_inside_a_comment_does_not_open_the_popup()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("-- se"));
+
+        QueryEditor editor = ShownEditor();
+        Assert.False(editor.Completion.IsOpen);
+        Assert.Equal("-- se", editor.Text);
+    }
+
+    [Fact]
+    public void Typing_inside_a_string_does_not_open_the_popup()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("'se"));
+
+        Assert.False(ShownEditor().Completion.IsOpen);
+    }
+
+    [Fact]
+    public void A_placeholder_dot_opens_the_popup_with_the_connections_variables()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WithVariables()),
+            () => Press(Key.N.WithCtrl),
+            () => Type("{{."));
+
+        QueryEditor editor = ShownEditor();
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(["schema", "table"], editor.Completion.Result!.Items);
+        Assert.Equal("► schema", screens[^1].Text(PopupTop));
+    }
+
+    [Fact]
+    public void A_placeholder_at_opens_the_popup_with_the_parameter_names_the_text_uses()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("{{@id}} "),
+            () => Type("{{@"));
+
+        QueryEditor editor = ShownEditor();
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(["id"], editor.Completion.Result!.Items);
+    }
+
+    [Fact]
+    public void Backspace_refilters_an_open_popup_and_does_not_open_a_closed_one()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("sel"),
+            () => Press(Key.Backspace));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("se", editor.Text);
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(10, editor.Completion.Count);
+    }
+
+    [Fact]
+    public void Backspace_does_not_open_a_popup_that_was_closed()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("sel"),
+            () => Press(Key.Esc),
+            () => Press(Key.Backspace));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("se", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void A_paste_of_a_word_does_not_open_the_popup()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                _app.Driver!.Clipboard = new TextClipboard("secret");
+                Press(Key.V.WithCtrl);
+            });
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("secret", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void One_Ctrl_Z_after_an_accept_restores_the_typed_word()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("sel"),
+            () => Press(Key.Space.WithCtrl),
+            () => Press(Key.Enter),
+            () => Assert.Equal("select", ShownEditor().Text),
+            () => Press(Key.Z.WithCtrl));
+
+        Assert.Equal("sel", ShownEditor().Text);
+    }
+
+    [Fact]
+    public void A_click_on_a_row_inserts_its_item()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Click(4, PopupTop + 1));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("select", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
+    public void Switching_to_another_query_tab_closes_the_popup_of_the_one_left()
+    {
+        QueryEditor? typing = null;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                Type("se");
+                typing = ShownEditor();
+            },
+            () => Press(Key.PageUp.WithCtrl));
+
+        Assert.NotSame(typing, ShownEditor());
+        Assert.False(typing!.Completion.IsOpen);
+        Assert.False(typing.Popup.Visible);
+        Assert.False(ShownEditor().Completion.IsOpen);
+    }
+
+    [Fact]
+    public void Near_the_bottom_of_the_window_the_popup_opens_above_the_caret()
+    {
+        // At seven rows the editor shows three rows, the caret is on the third, and three items leave no room below the caret.
+        List<TerminalScreen> screens = TerminalHarness.RunWindow(
+            _app,
+            _window,
+            Width,
+            7,
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.Enter),
+            () => Press(Key.Enter),
+            () => Type("ta"));
+
+        QueryEditor editor = ShownEditor();
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(3, editor.Completion.VisibleRows);
+        // The popup is 14 columns wide, and the tab row's text shows past it.
+        TerminalScreen screen = screens[^1];
+        Assert.Equal("ta", screen.Text(4));
+        Assert.StartsWith("► table ", screen.Text(1), StringComparison.Ordinal);
+        Assert.StartsWith("  tablesample", screen.Text(2), StringComparison.Ordinal);
+        Assert.StartsWith("  tan", screen.Text(3), StringComparison.Ordinal);
+    }
+
+    /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
+    private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
+
+    /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
+    private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    /// <summary>Types the characters of a text, one key each, as the user does.</summary>
+    /// <param name="text">The text to type.</param>
+    private void Type(string text)
+    {
+        foreach (char c in text)
+        {
+            Press(new Key(c));
+        }
+    }
+
+    /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
+    private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));
+
+    /// <summary>The editor of the shown query tab.</summary>
+    private QueryEditor ShownEditor() => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!;
+
+    /// <summary>A PostgreSQL connection with two variables, <c>schema</c> and <c>table</c>, for the placeholder tests.</summary>
+    private ConnectionSpec WithVariables() => DbxConfigFile.Parse(
+        _path,
+        "{ \"connections\": { \"vars\": { \"provider\": \"Npgsql\", \"connectionString\": \"Host=postgres;Database=vars\", \"variables\": { \"table\": \"t\", \"schema\": \"public\" } } } }")
+        .Connections[0];
+
+    /// <summary>A clipboard that holds a fixed text, so that a paste takes it.</summary>
+    private sealed class TextClipboard(string text) : ClipboardBase
+    {
+        public override bool IsSupported => true;
+
+        protected override string GetClipboardDataImpl() => text;
+
+        protected override void SetClipboardDataImpl(string value)
+        {
+        }
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _window.Dispose();
+        _app.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+}

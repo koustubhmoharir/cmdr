@@ -52,8 +52,9 @@ See [Highlighting and completion](dbx-design.md#highlighting-and-completion).
 
 - [x] Step 1: `SqlVocabulary` per dialect (Dbx.Core); SQL Server and PostgreSQL xshd grammars with placeholders; the
       editor of each query tab highlighted by its provider; grammar tests; pty check. (`dbx: SQL syntax highlighting`)
-- [ ] Step 2: keyword, function, type and template (variables, parameters) completion on Ctrl+Space; keys, hints and
-      palette.
+- [x] Step 2: keyword, function, type and template (variables, parameters) completion: Ctrl+Space and automatic opening,
+      committing and suggesting modes (Space inserts only when committing), keys, hints and
+      palette. (`dbx: completion in the query editor`)
 - [ ] Step 3: background schema loading and cache per connection tab, with refresh and cancellation.
 - [ ] Step 4: statement tokenizer, aliases and context-aware completion with identifier quoting.
 
