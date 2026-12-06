@@ -12,21 +12,24 @@ namespace Dbx.Tui;
 /// <summary>
 /// The grid of a result set: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, NULL dimmed.
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
-/// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. The
+/// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. A
+/// click on a separator, on the header or on a row, freezes the columns to its left, or unfreezes them when they are frozen to it already
+/// (see <see cref="GridLayout.ToggleFreeze"/>); <see cref="ToggleFreezeAtCursor"/> does the same through the cursor's column. The
 /// grid does not take the focus: its pane does, and passes it the keys. Selected columns are drawn in the header, and the search's matches
 /// are drawn in the cells (see <see cref="SetHighlight"/>).
 /// </summary>
 /// <remarks>
 /// The rows are striped as the timeline of logvu is: every second row below the header, by its position on the screen, gets the
 /// <see cref="RowStripe"/> background. A striped row is drawn in full, its row number and the gaps and the padding to the right edge
-/// included; the header is not striped, and a cell with a background of its own (the cursor's) keeps it. The shade is redrawn when the
-/// terminal reports its default colors.
+/// included; the header is not striped, and a cell with a background of its own (the cursor's) keeps it. The cursor's row gets the
+/// <see cref="CursorRow"/> background instead of the stripe, whatever its parity, so that the whole line reads as the cursor's, and its row
+/// number is drawn in the normal foreground. The shades are redrawn when the terminal reports its default colors.
 /// </remarks>
 internal sealed class ResultGrid : View
 {
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
     private static readonly Color CursorText = new(0xFF, 0xFF, 0xFF);
-    private static readonly Color CursorBackground = new(0x26, 0x4F, 0x78);
+    private static readonly Color CursorBackground = CursorRow.Background;
 
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
@@ -90,6 +93,21 @@ internal sealed class ResultGrid : View
         }
 
         _set.ToggleAllColumns();
+        SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// Freezes the columns through the cursor's column, or unfreezes them when they are frozen through it already. Does nothing without a result
+    /// set or with no columns.
+    /// </summary>
+    public void ToggleFreezeAtCursor()
+    {
+        if (_set is null || _set.Columns.Count == 0)
+        {
+            return;
+        }
+
+        _set.Layout.ToggleFreeze(_set.Position, _set.Position.Column + 1);
         SetNeedsDraw();
     }
 
@@ -201,11 +219,27 @@ internal sealed class ResultGrid : View
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
         Color stripe = RowStripe.For(normal, App?.Driver?.DefaultAttribute);
         Attribute striped = RowStripe.Apply(normal, normal.Background, stripe);
+        Color cursorRow = CursorRow.For(normal, App?.Driver?.DefaultAttribute);
+        Attribute highlighted = RowStripe.Apply(normal, normal.Background, cursorRow);
+
+        // The grid is scrolled to the cursor before the lines are filled, so that the screen row of the cursor is known; -1 when there is no
+        // row, and so no cursor row.
+        int cursorY = -1;
+        if (_set is { } shown && width > 0 && height > 0)
+        {
+            shown.Layout.ScrollToCursor(shown.Position, width, height);
+            if (shown.Layout.RowCount > 0)
+            {
+                cursorY = shown.Position.Row - shown.Position.FirstRow + 1;
+            }
+        }
+
         for (int y = 0; y < height; y++)
         {
-            // The whole line is filled first, so the gaps between the cells and the padding to the right edge are striped too.
+            // The whole line is filled first, so the gaps between the cells and the padding to the right edge are shaded too. The cursor's row
+            // takes its own background in place of the stripe, whatever its parity.
             Move(0, y);
-            SetAttribute(IsStriped(y) ? striped : normal);
+            SetAttribute(y == cursorY ? highlighted : IsStriped(y) ? striped : normal);
             AddStr(new string(' ', width));
         }
 
@@ -216,7 +250,6 @@ internal sealed class ResultGrid : View
 
         GridLayout layout = _set.Layout;
         GridPosition position = _set.Position;
-        layout.ScrollToCursor(position, width, height);
         var header = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
         var selectedHeader = new Attribute(CursorText, CursorBackground, TextStyle.Bold);
         var dim = new Attribute(DimText, normal.Background);
@@ -224,7 +257,7 @@ internal sealed class ResultGrid : View
 
         // A selected column's header takes the cursor's colours, and so does the gutter's header when every column is selected. The gutter is
         // the first segment of a line; the separators are the other segments of no column.
-        foreach (GridSegment segment in layout.Segments(null, position.FirstColumn, width))
+        foreach (GridSegment segment in layout.Segments(null, position.FirstColumn, width, position.FrozenColumns))
         {
             bool selected = segment.Column >= 0 ? _set.SelectedColumns.Contains(segment.Column) : segment.X == 0 && _set.AllColumnsSelected;
             Move(segment.X, 0);
@@ -240,12 +273,15 @@ internal sealed class ResultGrid : View
                 break;
             }
 
-            // A cell that has the normal background takes the stripe; a cell with a background of its own keeps it.
-            bool shaded = IsStriped(y);
-            foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width))
+            // The cursor's row takes its own background, and a striped row the stripe; a cell that has the normal background takes it, and a
+            // cell with a background of its own keeps it.
+            Color? band = y == cursorY ? cursorRow : IsStriped(y) ? stripe : null;
+            foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width, position.FrozenColumns))
             {
                 bool isCursor = row == position.Row && segment.Column == position.Column;
-                Attribute attribute = segment.Column < 0 ? dim
+
+                // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line.
+                Attribute attribute = segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
                     : isCursor ? cursor
                     : layout.IsNull(row, segment.Column) ? dim
                     : normal;
@@ -256,9 +292,9 @@ internal sealed class ResultGrid : View
                     attribute = SearchColors.Match(attribute);
                 }
 
-                if (shaded)
+                if (band is { } background)
                 {
-                    attribute = RowStripe.Apply(attribute, normal.Background, stripe);
+                    attribute = RowStripe.Apply(attribute, normal.Background, background);
                 }
 
                 Move(segment.X, y);
@@ -333,6 +369,19 @@ internal sealed class ResultGrid : View
             return true;
         }
 
+        // A single click on a separator freezes the columns to its left, or unfreezes them when they are frozen to it already. It is on the header
+        // and on the rows shown, and it moves neither the cursor nor the column selection. Only the single click counts, so a double click
+        // toggles once.
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) && mouse.Position is { } point
+            && _set.Layout.BoundaryAt(point.X, _set.Position.FirstColumn, Viewport.Width, _set.Position.FrozenColumns) is { } boundary
+            && (point.Y == 0 || _set.Position.FirstRow + point.Y - 1 < _set.Layout.RowCount))
+        {
+            _set.Layout.ToggleFreeze(_set.Position, boundary);
+            SetNeedsDraw();
+            Clicked?.Invoke();
+            return true;
+        }
+
         // A quick second (or third) click arrives as a double (or triple) click; on the header it toggles again, as a single click does.
         bool repeated = mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) || mouse.Flags.HasFlag(MouseFlags.LeftButtonTripleClicked);
         bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || (repeated && mouse.Position is { Y: 0 });
@@ -348,7 +397,7 @@ internal sealed class ResultGrid : View
         // move, but the pane takes the focus, as it does for a click on a cell.
         if (position.Y == 0)
         {
-            if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width) is { } headed)
+            if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } headed)
             {
                 _set.ToggleColumn(headed);
             }
@@ -370,7 +419,7 @@ internal sealed class ResultGrid : View
         }
 
         cursor.Row = row;
-        if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width) is { } column)
+        if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } column)
         {
             cursor.Column = column;
         }

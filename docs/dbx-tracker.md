@@ -62,6 +62,10 @@ See [Highlighting and completion](dbx-design.md#highlighting-and-completion).
       contexts, identifier quoting, item kinds drawn as symbols in the theme's code colours, popup opening when columns
       arrive; pty check.
 
+## M9. Result grid
+
+- [x] Cursor row background across the line (`CursorRow`); frozen columns by a click on a separator or Alt+F; pty check.
+
 ## Follow-ups found on the way
 
 - [ ] Completion: names in other databases (`db.schema.`), and completion inside a quoted name being typed (`[ord`, `"Ord`).

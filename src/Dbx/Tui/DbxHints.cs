@@ -33,6 +33,7 @@ internal enum DbxAction
     Complete,
     SelectColumn,
     SelectAllColumns,
+    FreezeColumns,
     RefreshSchema,
 }
 
@@ -151,6 +152,7 @@ internal static class DbxHints
         new(DbxAction.Complete, "Complete", Key.Space.WithCtrl, "^Space", null, state => state.Query && !state.Results),
         new(DbxAction.SelectColumn, "Select column", Key.Space.WithCtrl, "^Space", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.SelectAllColumns, "Select all columns", Key.A.WithCtrl, "^A", null, state => state.Grid, ResultsOnly: true),
+        new(DbxAction.FreezeColumns, "Freeze columns", Key.F.WithAlt, "Alt+F", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.PreviousResult, "Previous result", Key.CursorLeft.WithAlt, "Alt+Left", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.NextResult, "Next result", Key.CursorRight.WithAlt, "Alt+Right", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.RefreshSchema, "Refresh schema", Key.R.WithAlt, "Alt+R", null, state => state.Connection),

@@ -173,7 +173,12 @@ session. Values are converted to the declared type and sent as parameters, never
   later split statements itself.)
 - **Results.** One sub-tab per result set and a Messages tab (rows affected, `PRINT` / notices, errors with line
   numbers). Rows stream into the grid up to a row cap, with a notice. NULL has its own style, binary shows as `0x…`,
-  a long value opens in full. Widths go through `DisplayWidth`.
+  a long value opens in full. Widths go through `DisplayWidth`. Rows are striped (`RowStripe`), and the cursor's row
+  has its own background in full width (`CursorRow`: the base background 50% toward the cursor cell's blue), the cursor
+  cell keeping its colours. Leading columns can be frozen: `GridPosition.FrozenColumns` per result set; the line is the
+  gutter, the frozen columns, ` ┃ `, then the scrolling columns from `FirstColumn` (kept ≥ the frozen count). A click
+  on a separator (any line) freezes every column to its left, hidden ones included; a click on ` ┃ ` unfreezes; Alt+F
+  freezes through the cursor's column and toggles off on the same column.
 - **Command palette.** Ctrl+F1 lists the commands of the focused part, as in the other apps.
 - **Key bindings** are chosen when the TUI milestones are planned and checked in a real terminal with the pty driver.
 

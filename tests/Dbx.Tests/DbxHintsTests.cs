@@ -366,20 +366,22 @@ public sealed class DbxHintsTests
         Assert.Contains(new PaletteCommand("Find previous", Key.F3.WithShift, "Shift+F3"), DbxHints.PaletteCommands(grid));
         Assert.Contains(new PaletteCommand("Select column", Key.Space.WithCtrl, "^Space"), DbxHints.PaletteCommands(grid));
         Assert.Contains(new PaletteCommand("Select all columns", Key.A.WithCtrl, "^A"), DbxHints.PaletteCommands(grid));
+        Assert.Contains(new PaletteCommand("Freeze columns", Key.F.WithAlt, "Alt+F"), DbxHints.PaletteCommands(grid));
         Assert.DoesNotContain("Find", Names(DbxHints.PaletteCommands(messages)));
         Assert.DoesNotContain("Select column", Names(DbxHints.PaletteCommands(messages)));
+        Assert.DoesNotContain("Freeze columns", Names(DbxHints.PaletteCommands(messages)));
     }
 
     [Fact]
     public void The_grid_commands_have_keys_no_other_command_has_and_only_the_find_key_is_hinted()
     {
         IReadOnlyList<DbxCommand> grid = DbxHints.Commands.Where(command => command.Action is DbxAction.Find or DbxAction.FindNext
-            or DbxAction.FindPrevious or DbxAction.SelectColumn or DbxAction.SelectAllColumns).ToList();
+            or DbxAction.FindPrevious or DbxAction.SelectColumn or DbxAction.SelectAllColumns or DbxAction.FreezeColumns).ToList();
 
-        Assert.Equal(5, grid.Count);
+        Assert.Equal(6, grid.Count);
         Assert.All(grid, command => Assert.True(command.ResultsOnly));
         Assert.Equal(["^F Find"], grid.Where(command => command.Hint is not null).Select(command => command.Hint!));
-        Assert.Equal(5, grid.Select(command => command.Key).Distinct().Count());
+        Assert.Equal(6, grid.Select(command => command.Key).Distinct().Count());
         // Select column shares Ctrl+Space with Complete, the one command of another key that is listed with it.
         Assert.All(grid, command => Assert.Equal(
             command.Key == Key.Space.WithCtrl ? 2 : 1,

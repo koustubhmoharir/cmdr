@@ -133,6 +133,14 @@ editor. Shift+Tab goes the other way, from the editor to Messages and from Messa
 In the results: arrows, PgUp/PgDn, Home/End and Ctrl+Home/Ctrl+End move the selected cell; Enter shows the whole value;
 Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets and Messages. NULL is
 shown as `NULL` in a dim style. At most 10 000 rows of a result set are kept; the status then says how many there were.
+Every second row is striped, and the selected cell's whole row has a background of its own, a shade toward the selected
+cell's blue.
+
+Columns can be frozen, so that they stay on screen while the others scroll: a left click on the separator between two
+columns, on the header or on any row, freezes every column to its left, including those scrolled out of view. The last
+frozen column is followed by a heavy separator (`┃`); a click on it unfreezes, and a click on a separator among the frozen
+columns freezes fewer. Alt+F freezes the columns up to and including the cursor's column, and on the same column again
+unfreezes. The cursor does not move.
 
 Columns can be selected in a result set (for the search below): Ctrl+Space selects or clears the cursor's column, and
 Ctrl+A selects every column, or clears the selection when all are selected. A left click on a column's header does the

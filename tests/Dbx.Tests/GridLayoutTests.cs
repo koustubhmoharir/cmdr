@@ -205,4 +205,160 @@ public sealed class GridLayoutTests
         Assert.Equal(0, position.Column);
         Assert.Equal("    n", layout.Line(null, 0, Wide));
     }
+
+    [Fact]
+    public void Frozen_columns_come_first_then_a_heavier_separator_then_the_scrolling_part()
+    {
+        GridLayout layout = Sample();
+
+        // Column 0 is frozen and the scrolling part starts at column 1, right after the frozen separator.
+        Assert.Equal("   id ┃ name  │ note", layout.Line(null, 1, Wide, frozenColumns: 1));
+        Assert.Equal("1   1 ┃ x_y   │ NULL", layout.Line(0, 1, Wide, frozenColumns: 1));
+        Assert.Equal("2  22 ┃ héllo │ a   ", layout.Line(1, 1, Wide, frozenColumns: 1));
+    }
+
+    [Fact]
+    public void Scrolled_past_the_frozen_columns_the_first_scrolled_column_follows_the_frozen_separator()
+    {
+        GridLayout layout = Sample();
+
+        // Column 1 is scrolled out of view, so the frozen column is followed by the note column alone.
+        Assert.Equal("   id ┃ note", layout.Line(null, 2, Wide, frozenColumns: 1));
+        Assert.Equal("1   1 ┃ NULL", layout.Line(0, 2, Wide, frozenColumns: 1));
+        Assert.Equal("2  22 ┃ a   ", layout.Line(1, 2, Wide, frozenColumns: 1));
+    }
+
+    [Fact]
+    public void When_every_column_is_frozen_there_is_no_frozen_separator_at_the_end()
+    {
+        GridLayout layout = Sample();
+
+        Assert.Equal("   id │ name  │ note", layout.Line(null, 3, Wide, frozenColumns: 3));
+    }
+
+    [Fact]
+    public void A_click_on_a_separator_gives_the_number_of_columns_it_freezes_and_elsewhere_none()
+    {
+        GridLayout layout = Sample();
+
+        // The frozen separator, on column 0, is at 5 to 7, and the separator before the note column is at 13 to 15.
+        Assert.Equal(1, layout.BoundaryAt(5, 1, Wide, frozenColumns: 1));
+        Assert.Equal(1, layout.BoundaryAt(7, 1, Wide, frozenColumns: 1));
+        Assert.Equal(2, layout.BoundaryAt(14, 1, Wide, frozenColumns: 1));
+        // The gutter, a cell of the frozen column and a cell of the name column are not separators.
+        Assert.Null(layout.BoundaryAt(0, 1, Wide, frozenColumns: 1));
+        Assert.Null(layout.BoundaryAt(3, 1, Wide, frozenColumns: 1));
+        Assert.Null(layout.BoundaryAt(8, 1, Wide, frozenColumns: 1));
+    }
+
+    [Fact]
+    public void The_frozen_separator_after_two_frozen_columns_freezes_two()
+    {
+        GridLayout layout = Sample();
+
+        // The header is "   id │ name  ┃ note" with two frozen columns: the separator between them freezes one, the frozen one two.
+        Assert.Equal("   id │ name  ┃ note", layout.Line(null, 2, Wide, frozenColumns: 2));
+        Assert.Equal(1, layout.BoundaryAt(6, 2, Wide, frozenColumns: 2));
+        Assert.Equal(2, layout.BoundaryAt(14, 2, Wide, frozenColumns: 2));
+    }
+
+    [Fact]
+    public void The_column_at_a_position_counts_the_frozen_columns_too()
+    {
+        GridLayout layout = Sample();
+
+        // The header is "   id ┃ note": the id is at 2 to 4, the separator at 5 to 7 and the note at 8 to 11.
+        Assert.Equal(0, layout.ColumnAt(3, 2, Wide, frozenColumns: 1));
+        Assert.Null(layout.ColumnAt(6, 2, Wide, frozenColumns: 1));
+        Assert.Equal(2, layout.ColumnAt(8, 2, Wide, frozenColumns: 1));
+        Assert.Null(layout.ColumnAt(12, 2, Wide, frozenColumns: 1));
+    }
+
+    [Fact]
+    public void A_cursor_past_the_frozen_columns_scrolls_only_the_scrolling_part_and_the_frozen_columns_stay()
+    {
+        GridLayout layout = FourColumns();
+
+        // Each column is 10 wide and takes 13 columns with its separator, so the frozen column and the columns 2 and 3 fit in 40 columns.
+        var position = new GridPosition { FrozenColumns = 1, FirstColumn = 1, Column = 3 };
+        layout.ScrollToCursor(position, width: 40, height: 5);
+
+        Assert.Equal(2, position.FirstColumn);
+        Assert.Equal(1, position.FrozenColumns);
+    }
+
+    [Fact]
+    public void A_cursor_moving_back_before_the_scrolling_part_scrolls_it_back_to_the_cursor()
+    {
+        GridLayout layout = FourColumns();
+        var position = new GridPosition { FrozenColumns = 1, FirstColumn = 3, Column = 2 };
+
+        layout.ScrollToCursor(position, width: 40, height: 5);
+
+        Assert.Equal(2, position.FirstColumn);
+    }
+
+    [Fact]
+    public void A_cursor_in_a_frozen_column_does_not_scroll_and_the_scrolling_part_stays_past_the_frozen_columns()
+    {
+        GridLayout layout = FourColumns();
+        var scrolled = new GridPosition { FrozenColumns = 1, FirstColumn = 3, Column = 0 };
+        var early = new GridPosition { FrozenColumns = 2, FirstColumn = 0, Column = 1 };
+
+        layout.ScrollToCursor(scrolled, width: 40, height: 5);
+        layout.ScrollToCursor(early, width: 40, height: 5);
+
+        Assert.Equal(3, scrolled.FirstColumn);
+        Assert.Equal(2, early.FirstColumn);
+    }
+
+    [Fact]
+    public void Freezing_a_count_starts_the_scrolling_part_after_the_frozen_columns_and_the_cursor_stays()
+    {
+        GridLayout layout = Sample();
+        var position = new GridPosition { Row = 1, Column = 2, FirstColumn = 1 };
+
+        layout.ToggleFreeze(position, 2);
+
+        Assert.Equal(2, position.FrozenColumns);
+        Assert.Equal(2, position.FirstColumn);
+        Assert.Equal((1, 2), (position.Row, position.Column));
+    }
+
+    [Fact]
+    public void Freezing_fewer_columns_than_are_frozen_refreezes_and_the_same_count_unfreezes()
+    {
+        GridLayout layout = Sample();
+        var position = new GridPosition { FrozenColumns = 2, FirstColumn = 2 };
+
+        layout.ToggleFreeze(position, 1);
+        Assert.Equal(1, position.FrozenColumns);
+        Assert.Equal(1, position.FirstColumn);
+
+        layout.ToggleFreeze(position, 1);
+        Assert.Equal(0, position.FrozenColumns);
+        Assert.Equal(0, position.FirstColumn);
+    }
+
+    [Fact]
+    public void Freezing_no_columns_unfreezes_and_the_count_is_kept_within_the_columns()
+    {
+        GridLayout layout = Sample();
+        var position = new GridPosition { FrozenColumns = 2, FirstColumn = 2 };
+
+        layout.ToggleFreeze(position, 0);
+        Assert.Equal(0, position.FrozenColumns);
+        Assert.Equal(0, position.FirstColumn);
+
+        layout.ToggleFreeze(position, 99);
+        Assert.Equal(3, position.FrozenColumns);
+        Assert.Equal(3, position.FirstColumn);
+
+        layout.ToggleFreeze(position, -4);
+        Assert.Equal(0, position.FrozenColumns);
+    }
+
+    // Four columns of ten characters each, with no rows: a line of the grid is 2 + 13 per column.
+    private static GridLayout FourColumns() =>
+        new(Enumerable.Range(0, 4).Select(i => Column(new string((char)('a' + i), 10), typeof(string))).ToArray(), []);
 }

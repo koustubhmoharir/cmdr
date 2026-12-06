@@ -11,8 +11,9 @@ namespace Dbx.Tui;
 /// The results pane: the grid or the messages of the selected sub-tab of the shown query tab, and before its first run the text
 /// <c>No results yet.</c>. The pane takes the focus, so F6 reaches it, and it handles the keys while it has the focus: the sub-tabs
 /// (Alt+Left and Alt+Right, previous and next, wrapping), Enter opens the value viewer on the cursor's cell or message line, Ctrl+C copies
-/// the cursor's text, and the cursor keys move the cursor of the grid or the messages. On a result set Ctrl+Space and Ctrl+A select columns, and
-/// Ctrl+F, F3 and Shift+F3 raise the search (see <see cref="FindRequested"/>). Other keys pass on to the window, Esc among them.
+/// the cursor's text, and the cursor keys move the cursor of the grid or the messages. On a result set Ctrl+Space and Ctrl+A select columns,
+/// Alt+F freezes the columns through the cursor's column (or unfreezes them), and Ctrl+F, F3 and Shift+F3 raise the search (see
+/// <see cref="FindRequested"/>). Other keys pass on to the window, Esc among them.
 /// </summary>
 /// <remarks>
 /// Tab moves through the tabs of the cycle editor, result set, Messages, editor: from a result set to Messages, and from Messages or before a run
@@ -222,6 +223,12 @@ internal sealed class ResultsPane : View
         if (key == Key.A.WithCtrl)
         {
             _grid.ToggleAllColumns();
+            return true;
+        }
+
+        if (key == Key.F.WithAlt)
+        {
+            _grid.ToggleFreezeAtCursor();
             return true;
         }
 

@@ -627,36 +627,81 @@ public sealed class QueryRunTests : IDisposable
                 run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
                 run.End();
             },
-            () => Press(Key.F6),
-            () => Press(Key.CursorDown));
+            () => Press(Key.F6));
         TerminalScreen screen = screens[^1];
 
         // The header is on the first results row; the data rows are the rows below it, and the second and the fourth of them are striped.
-        Color normal = screen.Cells[ResultsTop + 1][Width - 1].Attribute.Background;
+        // The cursor stays on the first data row, which is not striped, so the rows that are checked here have no cursor.
+        Color normal = screen.Cells[ResultsTop + 3][Width - 1].Attribute.Background;
         Color stripe = screen.Cells[ResultsTop + 2][Width - 1].Attribute.Background;
         Assert.NotEqual(normal, stripe);
         Assert.All(screen.Cells[ResultsTop], cell => Assert.Equal(normal, cell.Attribute.Background));
-        Assert.All(screen.Cells[ResultsTop + 1], cell => Assert.Equal(normal, cell.Attribute.Background));
+        Assert.All(screen.Cells[ResultsTop + 2], cell => Assert.Equal(stripe, cell.Attribute.Background));
         Assert.All(screen.Cells[ResultsTop + 3], cell => Assert.Equal(normal, cell.Attribute.Background));
-        Assert.Equal(stripe, screen.Cells[ResultsTop + 4][Width - 1].Attribute.Background);
+        Assert.All(screen.Cells[ResultsTop + 4], cell => Assert.Equal(stripe, cell.Attribute.Background));
 
-        // The cursor is on the second row: its id cell keeps the cursor's background, and the rest of the row is the stripe. The row number
-        // in the gutter, the separator and the NULL cell are striped too, and the NULL keeps its dim foreground.
-        int cursorRow = ResultsTop + 2;
+        // The cursor is on the first data row: its id cell keeps the cursor's background. The rest of that row takes the cursor row's
+        // background instead (see The_cursor_row_has_its_own_background...).
+        int cursorRow = ResultsTop + 1;
         // The id is right-aligned in its column, so its digit is found in the row text after the gutter.
-        int id = screen.Text(cursorRow).IndexOf("2", 1, StringComparison.Ordinal);
-        Assert.Equal("2", screen.Cells[cursorRow][id].Grapheme);
+        int id = screen.Text(cursorRow).IndexOf("1", 1, StringComparison.Ordinal);
+        Assert.Equal("1", screen.Cells[cursorRow][id].Grapheme);
         Assert.Equal(new Color(0x26, 0x4F, 0x78), screen.Cells[cursorRow][id].Attribute.Background);
-        // The cursor's column is the id and its padding; every other cell of the row, the gutter included, is striped, and so is the gap
-        // from the separator to the right edge.
-        int separator = screen.Text(cursorRow).IndexOf("│", StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_cursor_row_has_its_own_background_across_the_line_and_the_cursor_cell_keeps_its_colours()
+    {
+        // Each step is followed by a capture, so the screen after step i is screens[i + 1].
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select id, name",
+            () => Press(Key.F5),
+            () =>
+            {
+                FakeRun run = Only();
+                run.Sink.ResultSetStarted(0, Columns());
+                run.Sink.RowsAdded(0, [[1, "one"], [2, null], [3, "three"], [4, "four"]]);
+                run.Sink.ResultSetEnded(0, 4, false);
+                run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+                run.End();
+            },
+            () => Press(Key.F6),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown));
+
+        // The header and the unstriped rows are the normal background; the second and the fourth data rows are striped.
+        TerminalScreen before = screens[6];
+        Color normal = before.Cells[ResultsTop + 1][Width - 1].Attribute.Background;
+        Color stripe = before.Cells[ResultsTop + 4][Width - 1].Attribute.Background;
+        Assert.NotEqual(normal, stripe);
+
+        // The cursor is on the second data row, which is striped. Its row has a background of its own: it differs from both, and every cell
+        // of the line has it, the gutter, the separator and the padding to the right edge included, except the cursor's cell.
+        int cursorRow = ResultsTop + 2;
+        Color rowBackground = before.Cells[cursorRow][Width - 1].Attribute.Background;
+        Assert.NotEqual(normal, rowBackground);
+        Assert.NotEqual(stripe, rowBackground);
+        int id = before.Text(cursorRow).IndexOf("2", 1, StringComparison.Ordinal);
+        Assert.Equal("2", before.Cells[cursorRow][id].Grapheme);
+        var cursorCells = Enumerable.Range(0, Width)
+            .Where(column => before.Cells[cursorRow][column].Attribute.Background.Equals(new Color(0x26, 0x4F, 0x78)))
+            .ToList();
+        Assert.Contains(id, cursorCells);
         Assert.All(
-            Enumerable.Range(0, Width).Where(column => column < 2 || column >= separator),
-            column => Assert.Equal(stripe, screen.Cells[cursorRow][column].Attribute.Background));
-        Assert.Equal(stripe, screen.Cells[cursorRow][separator].Attribute.Background);
-        int nullAt = screen.Text(cursorRow).IndexOf("NULL", StringComparison.Ordinal);
-        Assert.Equal(new Color(0x80, 0x80, 0x80), screen.Cells[cursorRow][nullAt].Attribute.Foreground);
-        Assert.Equal(stripe, screen.Cells[cursorRow][nullAt].Attribute.Background);
+            Enumerable.Range(0, Width).Except(cursorCells),
+            column => Assert.Equal(rowBackground, before.Cells[cursorRow][column].Attribute.Background));
+
+        // The NULL keeps its dim foreground on the row background, and the row number in the gutter is not dimmed.
+        int nullAt = before.Text(cursorRow).IndexOf("NULL", StringComparison.Ordinal);
+        Assert.Equal(new Color(0x80, 0x80, 0x80), before.Cells[cursorRow][nullAt].Attribute.Foreground);
+        Assert.Equal(rowBackground, before.Cells[cursorRow][nullAt].Attribute.Background);
+        Assert.NotEqual(new Color(0x80, 0x80, 0x80), before.Cells[cursorRow][0].Attribute.Foreground);
+
+        // Once the cursor moves on, the row it leaves is striped again.
+        TerminalScreen after = screens[7];
+        Assert.All(after.Cells[cursorRow], cell => Assert.Equal(stripe, cell.Attribute.Background));
+        Assert.Equal(rowBackground, after.Cells[cursorRow + 1][Width - 1].Attribute.Background);
     }
 
     [Fact]
@@ -1069,6 +1114,106 @@ public sealed class QueryRunTests : IDisposable
             () => Press(Key.F6),
             () => ChooseInPalette("Select all columns"),
             () => Assert.True(Set().AllColumnsSelected));
+    }
+
+    [Fact]
+    public void A_click_on_the_separator_after_the_first_column_freezes_it_and_the_cursor_does_not_move()
+    {
+        // The header's separator after the first column is at 27 to 29, its heavy middle at 28. The cursor stays on the first cell.
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunWide(),
+            () => Press(Key.F6),
+            () => Click(28, ResultsTop),
+            () => Assert.Equal(new GridCell(0, 0), Cursor()),
+            () => Press(Key.End));
+
+        TerminalScreen frozen = screens[6];
+        Assert.Equal(new Color(0x26, 0x4F, 0x78), frozen.Cells[ResultsTop + 1][2].Attribute.Background);
+        Assert.Equal(28, frozen.Text(ResultsTop).IndexOf('┃'));
+
+        // The last column is shown after the frozen first column, which stays at the left.
+        Assert.StartsWith("  first" + new string(' ', 20) + " ┃ last", screens[^1].Text(ResultsTop), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_second_click_on_the_frozen_separator_unfreezes_the_columns()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunWide(),
+            () => Press(Key.F6),
+            () => Click(28, ResultsTop),
+            // A click one column over, on the same separator: a click at another position is not a repeated click, so it is a single click.
+            () => Click(29, ResultsTop));
+
+        Assert.Contains('┃', screens[6].Text(ResultsTop));
+        Assert.DoesNotContain('┃', screens[^1].Text(ResultsTop));
+        Assert.StartsWith("  first" + new string(' ', 20) + " │ second", screens[^1].Text(ResultsTop), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Alt_F_freezes_through_the_cursor_column_and_again_unfreezes()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunWide(),
+            () => Press(Key.F6),
+            () => Press(Key.CursorRight),
+            () => Press(Key.F.WithAlt),
+            () => Press(Key.F.WithAlt));
+
+        // Through the second column: its separator is at 55 to 57, its heavy middle at 56.
+        Assert.Equal(56, screens[7].Text(ResultsTop).IndexOf('┃'));
+        Assert.DoesNotContain('┃', screens[^1].Text(ResultsTop));
+    }
+
+    [Fact]
+    public void A_click_on_the_separator_of_a_data_row_also_freezes_and_leaves_the_cursor()
+    {
+        List<TerminalScreen> screens = Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => RunWide(),
+            () => Press(Key.F6),
+            () => Click(28, ResultsTop + 1),
+            () => Assert.Equal(new GridCell(0, 0), Cursor()));
+
+        Assert.Equal(28, screens[^1].Text(ResultsTop).IndexOf('┃'));
+    }
+
+    // Four columns of 25 characters each, so a line is wider than the 80 columns of the test screen and the columns scroll.
+    private static IReadOnlyList<ResultColumn> WideColumns() =>
+    [
+        new ResultColumn("first", "text", typeof(string)),
+        new ResultColumn("second", "text", typeof(string)),
+        new ResultColumn("third", "text", typeof(string)),
+        new ResultColumn("last", "text", typeof(string)),
+    ];
+
+    // Two rows of the wide columns: the values are as wide as the columns.
+    private static object?[][] WideRows =>
+    [
+        [new string('a', 25), new string('b', 25), new string('c', 25), new string('d', 25)],
+        [new string('e', 25), new string('f', 25), new string('g', 25), new string('h', 25)],
+    ];
+
+    // Finishes a run of the test's query with the wide columns and two rows.
+    private void RunWide()
+    {
+        FakeRun run = Only();
+        run.Sink.ResultSetStarted(0, WideColumns());
+        run.Sink.RowsAdded(0, WideRows);
+        run.Sink.ResultSetEnded(0, WideRows.Length, false);
+        run.Sink.Finished(new ExecutionSummary(TimeSpan.Zero, false, null, null));
+        run.End();
     }
 
     // Finishes the run of the test's query with a run that has no result set: its Messages tab is the only one.

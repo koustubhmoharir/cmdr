@@ -40,6 +40,12 @@ internal sealed class GridPosition
 
     /// <summary>The first column shown, zero-based. Columns scroll whole, so a cell is shown from its first character.</summary>
     public int FirstColumn { get; set; }
+
+    /// <summary>
+    /// The number of leading columns that are frozen (columns 0 to this number minus one), or 0 for none. They stay on the screen while the other
+    /// columns scroll. When it is positive, <see cref="FirstColumn"/> is never inside the frozen columns.
+    /// </summary>
+    public int FrozenColumns { get; set; }
 }
 
 /// <summary>
