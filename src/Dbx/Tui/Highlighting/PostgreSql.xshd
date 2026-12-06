@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of PostgreSQL for the query editor. The keywords, the built-in functions and the type names are not here:
+  SqlHighlighting adds them to the main rule set in code, from Dbx.Core's SqlVocabulary. Its common dollar tags (the exact spans of
+  SqlHighlighting.DollarTags) are added in code too, before the generic dollar span below, because they must end only at their own tag.
+  The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+-->
+<SyntaxDefinition name="PostgreSql" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="QuotedName" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Keyword" foreground="#569cd6" category="CodeKeyword" />
+  <Color name="Function" foreground="#dcdcaa" category="CodeFunctionName" />
+  <Color name="Type" foreground="#4ec9b0" category="CodeType" />
+  <Color name="Variable" foreground="#9cdcfe" category="CodeAttribute" />
+  <Color name="Placeholder" foreground="#c586c0" category="CodePreprocessor" />
+
+  <!-- A template placeholder. A backslash before the braces makes it literal; an unclosed one runs to the end of its line. -->
+  <RuleSet name="Placeholders">
+    <Span color="Placeholder" begin="(?&lt;!\\)\{\{" end="\}\}" />
+  </RuleSet>
+
+  <!-- A block comment's contents: the same comment again, so that comments nest; and the placeholders. -->
+  <RuleSet name="BlockComment">
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" ruleSet="BlockComment" />
+    <Import ruleSet="Placeholders" />
+  </RuleSet>
+
+  <RuleSet ignoreCase="true">
+    <Import ruleSet="Placeholders" />
+
+    <Span color="Comment" begin="--" end="$">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+      </RuleSet>
+    </Span>
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" ruleSet="BlockComment" />
+
+    <!--
+      E'...' is an escape string: a backslash escapes the next character, and a doubled quote is a quote. Nested spans take both; the
+      end refuses a quote that another quote follows, as for every escaped pair (see the comment on quoted names in SqlServer.xshd).
+    -->
+    <Span color="String" multiline="true" begin="\bE'" end="'(?!')">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+        <Span color="String" begin="\\" end="." />
+        <Span color="String" begin="'(?=')" end="'" />
+      </RuleSet>
+    </Span>
+    <Span color="String" multiline="true" begin="'" end="'(?!')">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+        <Span color="String" begin="'(?=')" end="'" />
+      </RuleSet>
+    </Span>
+
+    <!-- "name" with "" as the escaped quote, taken by a nested span as in SqlServer.xshd. -->
+    <Span color="QuotedName" begin="&quot;" end="&quot;(?!&quot;)">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+        <Span color="QuotedName" begin="&quot;(?=&quot;)" end="&quot;" />
+      </RuleSet>
+    </Span>
+
+    <!-- Dollar quoting with any tag. The end is any dollar tag; the common tags are exact spans added in code, before this one. -->
+    <Span color="String" multiline="true" begin="(?&lt;![\w$])\$[A-Za-z_]\w*\$" end="\$(?:[A-Za-z_]\w*)?\$">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+      </RuleSet>
+    </Span>
+
+    <Rule color="Variable">\$\d+</Rule>
+    <Rule color="Number">(?&lt;![\w.])(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?![\w.])</Rule>
+  </RuleSet>
+</SyntaxDefinition>

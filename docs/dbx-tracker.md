@@ -46,6 +46,17 @@ independent; M3 needs both, because the config check reports malformed templates
 
 - [x] Built-in queries per dialect; saved queries per connection; parameters dialog; save / save as.
 
+## M8. Highlighting and completion
+
+See [Highlighting and completion](dbx-design.md#highlighting-and-completion).
+
+- [x] Step 1: `SqlVocabulary` per dialect (Dbx.Core); SQL Server and PostgreSQL xshd grammars with placeholders; the
+      editor of each query tab highlighted by its provider; grammar tests; pty check. (`dbx: SQL syntax highlighting`)
+- [ ] Step 2: keyword, function, type and template (variables, parameters) completion on Ctrl+Space; keys, hints and
+      palette.
+- [ ] Step 3: background schema loading and cache per connection tab, with refresh and cancellation.
+- [ ] Step 4: statement tokenizer, aliases and context-aware completion with identifier quoting.
+
 ## Follow-ups found on the way
 
 - [ ] Register `DbxConfigCheck` in the standalone cfgedit executable (it would pull Dbx.Core's provider and AWS packages
@@ -53,5 +64,4 @@ independent; M3 needs both, because the config check reports malformed templates
 - [ ] Config check: placeholders only in values of keywords the provider types as text (checked today when opening).
 - [ ] PostgreSQL error lines in multi-statement texts (Npgsql reports positions within the failing statement).
 - [ ] SQL Server "Sessions" built-in without query text: `sys.dm_exec_sql_text` needs VIEW SERVER STATE.
-- [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, syntax highlighting and
-      completion, more providers (Oracle, MySQL, SQLite, ODBC), `envScript`.
+- [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, more providers (Oracle, MySQL, SQLite, ODBC), `envScript`.

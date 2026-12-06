@@ -27,6 +27,12 @@
     <InternalsVisibleTo Include="Dbx.Tests" />
   </ItemGroup>
 
+  <!-- The SQL highlighting grammars (see Tui/Highlighting/SqlHighlighting.cs). Each has the LogicalName that the code reads. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Tui\Highlighting\SqlServer.xshd" LogicalName="Dbx.Tui.Highlighting.SqlServer.xshd" />
+    <EmbeddedResource Include="Tui\Highlighting\PostgreSql.xshd" LogicalName="Dbx.Tui.Highlighting.PostgreSql.xshd" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>dbx</AssemblyName>

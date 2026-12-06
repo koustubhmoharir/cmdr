@@ -15,8 +15,9 @@ keep. Progress is tracked in [dbx-tracker.md](dbx-tracker.md).
   views, columns, ...).
 - Query text is an SQL template (the `ckiecho/sqla` syntax, below).
 
-Later: object explorer tree, GO batch splitting, transaction UI, editing data in the grid, export, syntax highlighting
-and completion, more providers (Oracle, MySQL, SQLite, ODBC, ...), `envScript`.
+Later: object explorer tree, GO batch splitting, transaction UI, editing data in the grid, export, more providers
+(Oracle, MySQL, SQLite, ODBC, ...), `envScript`. Syntax highlighting and completion are planned below
+([Highlighting and completion](#highlighting-and-completion)).
 
 ## Command line and config file
 
@@ -175,6 +176,72 @@ session. Values are converted to the declared type and sent as parameters, never
   a long value opens in full. Widths go through `DisplayWidth`.
 - **Command palette.** Ctrl+F1 lists the commands of the focused part, as in the other apps.
 - **Key bindings** are chosen when the TUI milestones are planned and checked in a real terminal with the pty driver.
+
+## Highlighting and completion
+
+The query editor is `Shared.Tui.TextArea`, a `Terminal.Gui.Editor.Editor` (NuGet package). The editor has the two hooks
+this needs: `HighlightingDefinition` (the xshd highlighting engine, as mdedit's source editor uses) and
+`CompletionProvider` (`IEditorCompletionProvider`: the provider says which key opens the popup and returns the items
+for the caret; the editor draws, filters and inserts as one undo step). The work is dbx's SQL knowledge, in four steps,
+each usable on its own.
+
+### Step 1. Highlighting
+
+- **Vocabulary in Dbx.Core.** `Dbx.Core/Language/SqlVocabulary`: per dialect (SQL Server, PostgreSQL), the keywords,
+  the built-in functions and the type names, lower case, compared case-insensitively. Keywords are the dialect's
+  reserved words plus the statement words of everyday use; non-reserved words that are common column names (`name`,
+  `type`, `value`, ...) are left out, so that they are not coloured as keywords. The same lists serve completion
+  (step 2). No Terminal.Gui.
+- **Grammars in Dbx.** One embedded xshd per dialect (`src/Dbx/Tui/Highlighting/SqlServer.xshd`, `PostgreSql.xshd`)
+  with the lexical rules; the vocabulary is added to its main rule set in code (the xshd object model, before
+  `HighlightingLoader.Load`), so the word lists exist once. The package's own `TSQL` grammar is not used: it treats
+  `\` as an escape in strings, and it knows no bracketed or quoted names, numbers, dollar quoting or placeholders.
+- **Lexical rules.**
+  - Both: `--` line comments; `/* */` block comments, nested; `'…'` strings with `''` as the escaped quote; numbers
+    (`12`, `1.5`, `.5`, `1e-3`); functions only when `(` follows (a column named `count` is not coloured).
+  - SQL Server: `N'…'`; `[…]` names with `]]` as the escaped bracket; `"…"` names; `@variable` and `@@name`;
+    `0x…` binary literals.
+  - PostgreSQL: `E'…'` strings with backslash escapes; `"…"` names with `""` as the escaped quote; dollar quoting
+    (`$$…$$`, `$tag$…$tag$`); `$1` positional parameters. The engine compiles a span's end without the begin's
+    groups, so an end cannot repeat the begin's tag. `$$` and a fixed list of common tags (`function`, `body`, `fn`,
+    `func`, `proc`, `sql`, `q`, `_`, `do`, `code`) are exact spans, ending only at the same tag; any other `$tag$`
+    ends at the next `$$` or `$tag$` of any name (an unusual tag with a different tag nested inside ends early).
+  - Template placeholders: `{{…}}` is coloured everywhere, inside strings, comments and quoted names included, because
+    the template step replaces it there too; `\{{` is not a placeholder. An unclosed `{{` colours to the line's end.
+- **Colours.** Every xshd colour names its Terminal.Gui role with `category=` (keyword `CodeKeyword`, function
+  `CodeFunctionName`, type `CodeType`, string `CodeString`, comment `CodeComment`, number `CodeNumber`, quoted name
+  `CodeIdentifier`, variable and positional parameter `CodeAttribute`, placeholder `CodePreprocessor`), so the theme's
+  code colours apply; the xshd foreground is the fallback for a theme without them.
+- **Selection.** A query tab's editor gets the grammar of its connection's provider (by dialect); a provider without
+  one has no highlighting. Definitions are built once per process and shared by the editors; they are not registered
+  in the global `HighlightingManager`.
+- **Tests.** The grammar is tested without a terminal: a `DocumentHighlighter` over a `TextDocument`, asserting the
+  colour name of each section (exact expected spans per line, multi-line comments and strings, nesting, placeholders
+  in every context, every vocabulary word). A window test checks each provider's editor gets its definition; the look
+  is checked once with the pty driver.
+
+### Step 2. Keyword and template completion
+
+Ctrl+Space opens the popup on the editor (the result grid's Ctrl+Space only applies while the grid has the focus).
+Items: the dialect's keywords, functions and types; inside `{{.` the connection's variables, inside `{{@` the
+parameters the text already uses. Whether the popup also opens by itself while typing, and which keys accept and dismiss
+it against dbx's Tab, Enter and Esc, is decided when the step is planned and checked with the pty driver; the keys go
+into the hints and the palette. Known limit of the package: a click picks only items of the popup's first page.
+
+### Step 3. Schema loading (Dbx.Core)
+
+Per open connection, a background load of schemas, tables and views, columns and routines through one catalog query
+per provider (starting from the built-in "Tables" and "Columns of a table" queries), on its own connection so that the
+query tabs' sessions stay free. Cached per connection tab; refreshed by a command; cancelled when the tab closes; capped
+or loaded lazily per schema on large databases; failures are a message, never a blocked editor. Lookups are indexed: the
+provider is asked synchronously on every keystroke.
+
+### Step 4. Context-aware completion
+
+A lightweight tokenizer in Dbx.Core (strings, comments, quoted names and placeholders skipped; no full SQL parser)
+finds the statement around the caret and the aliases of its `FROM` and `JOIN` clauses. After `schema.` the schema's
+tables, after `alias.` or `table.` the table's columns, after `FROM` / `JOIN` tables and views, else everything. Names
+that need it are inserted quoted with the dialect's identifier quoting.
 
 ## Projects
 

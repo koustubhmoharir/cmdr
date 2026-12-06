@@ -659,9 +659,12 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
             _runs.Remove(gone);
         }
 
-        foreach (QueryTab query in queries.Where(query => !_editors.ContainsKey(query)))
+        foreach (ConnectionTab connection in Workspace.ConnectionTabs)
         {
-            AddEditor(query);
+            foreach (QueryTab query in connection.QueryTabs.Where(query => !_editors.ContainsKey(query)))
+            {
+                AddEditor(query, connection);
+            }
         }
 
         QueryTab? selected = Workspace.SelectedQueryTab;
@@ -722,8 +725,9 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     private CommandState State() => CommandState.Of(Workspace, RunningSelected, _results.HasFocus, _results.ShownSet is not null);
 
     // The editor of a query tab: a multi-line text box with word wrap off (the editor's wrap is quadratic, and a hidden editor needs none),
-    // whose content changes keep the query tab's text in step.
-    private void AddEditor(QueryTab query)
+    // highlighted for the SQL dialect of its connection's provider (none when the provider has no dialect), whose content changes keep the
+    // query tab's text in step.
+    private void AddEditor(QueryTab query, ConnectionTab connection)
     {
         var editor = new TextArea
         {
@@ -734,6 +738,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
             WordWrap = false,
             Visible = false,
             Text = query.Text,
+            HighlightingDefinition = SqlHighlighting.For(connection.Spec.ProviderInfo),
         };
         editor.ContentChanged += (_, _) =>
         {

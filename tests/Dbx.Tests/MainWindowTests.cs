@@ -3,6 +3,7 @@ using System.Text;
 using Cfgedit.Tui;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
+using Dbx.Core.Providers;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -148,6 +149,31 @@ public sealed class MainWindowTests : IDisposable
         foreach (QueryTab query in _window.Workspace.ConnectionTabs.SelectMany(connection => connection.QueryTabs))
         {
             Assert.False(_window.EditorFor(query)!.WordWrap);
+        }
+    }
+
+    [Fact]
+    public void A_SQL_Server_query_editor_is_highlighted_as_SQL_Server_and_a_PostgreSQL_one_as_PostgreSQL()
+    {
+        var sqlServer = new ConnectionSpec("sql", "Microsoft.Data.SqlClient", KnownProviders.SqlServer, "Server=sqlserver", [], []);
+        Run(
+            () => _window.OpenConnection(sqlServer),
+            () => Press(Key.N.WithCtrl),
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl));
+
+        ConnectionTab sqlConnection = _window.Workspace.ConnectionTabs.Single(connection => connection.Spec.Name == "sql");
+        ConnectionTab postgresConnection = _window.Workspace.ConnectionTabs.Single(connection => connection.Spec.Name == "alpha");
+        Assert.Equal(2, sqlConnection.QueryTabs.Count);
+        Assert.Equal(2, postgresConnection.QueryTabs.Count);
+        foreach (QueryTab query in sqlConnection.QueryTabs)
+        {
+            Assert.Same(SqlHighlighting.For(KnownProviders.SqlServer), _window.EditorFor(query)!.HighlightingDefinition);
+        }
+
+        foreach (QueryTab query in postgresConnection.QueryTabs)
+        {
+            Assert.Same(SqlHighlighting.For(KnownProviders.PostgreSql), _window.EditorFor(query)!.HighlightingDefinition);
         }
     }
 
