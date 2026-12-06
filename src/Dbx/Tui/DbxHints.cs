@@ -33,6 +33,7 @@ internal enum DbxAction
     Complete,
     SelectColumn,
     SelectAllColumns,
+    RefreshSchema,
 }
 
 /// <summary>
@@ -152,6 +153,7 @@ internal static class DbxHints
         new(DbxAction.SelectAllColumns, "Select all columns", Key.A.WithCtrl, "^A", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.PreviousResult, "Previous result", Key.CursorLeft.WithAlt, "Alt+Left", null, state => state.Results, ResultsOnly: true),
         new(DbxAction.NextResult, "Next result", Key.CursorRight.WithAlt, "Alt+Right", null, state => state.Results, ResultsOnly: true),
+        new(DbxAction.RefreshSchema, "Refresh schema", Key.R.WithAlt, "Alt+R", null, state => state.Connection),
         new(DbxAction.Quit, "Quit", Key.Q.WithCtrl, "^Q", null, _ => true),
     ];
 

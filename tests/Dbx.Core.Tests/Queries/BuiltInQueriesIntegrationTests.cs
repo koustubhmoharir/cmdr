@@ -13,6 +13,7 @@ namespace Dbx.Core.Tests.Queries;
 /// Runs the built-in queries against the dedicated <c>dbx_tests</c> databases. A real table with a unique name is created in the
 /// default schema for the run and dropped at the end, so the table parameter has a value. Visible skips when not configured.
 /// </summary>
+[Collection(CatalogTests.Name)]
 public sealed class BuiltInQueriesIntegrationTests
 {
     private static readonly TimeSpan RunLimit = TimeSpan.FromSeconds(60);

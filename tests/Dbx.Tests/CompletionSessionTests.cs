@@ -252,7 +252,8 @@ public sealed class CompletionSessionTests
 
     /// <summary>A result of the given items, with an empty replaced range at offset zero. The session does not read the range.</summary>
     /// <param name="items">The items.</param>
-    private static CompletionResult Result(params string[] items) => new(0, 0, items, OpensAutomatically: true);
+    private static CompletionResult Result(params string[] items) =>
+        new(0, 0, items.Select(text => new CompletionItem(text, CompletionItemKind.Keyword)).ToList(), OpensAutomatically: true);
 
     /// <summary>A result of count items, named item00, item01 and so on.</summary>
     /// <param name="count">The number of items.</param>

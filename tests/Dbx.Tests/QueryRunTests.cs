@@ -52,6 +52,7 @@ public sealed class QueryRunTests : IDisposable
             _app,
             ConfigFixtures.At(_path, "alpha", "beta"),
             runners: _ => _factory,
+            schemas: _ => new FakeSchemaLoader(),
             clock: () => _now,
             writeRaw: sequence => _written.Add(sequence));
     }

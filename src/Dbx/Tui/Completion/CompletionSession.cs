@@ -51,7 +51,7 @@ internal sealed class CompletionSession
     public int VisibleRows => Math.Min(MaxRows, Count);
 
     /// <summary>The text of the selected item, or null while the popup is closed.</summary>
-    public string? SelectedItem => Result is null ? null : Result.Items[Selected];
+    public string? SelectedItem => Result is null ? null : Result.Items[Selected].Text;
 
     /// <summary>
     /// Opens the popup on a result, with the first item selected and the first row showing.
@@ -87,13 +87,13 @@ internal sealed class CompletionSession
             return;
         }
 
-        string? kept = SelectedItem;
+        CompletionItem? kept = Result is null ? null : Result.Items[Selected];
         int index = 0;
         if (kept is not null)
         {
             for (int i = 0; i < result.Items.Count; i++)
             {
-                if (string.Equals(result.Items[i], kept, StringComparison.Ordinal))
+                if (result.Items[i] == kept)
                 {
                     index = i;
                     break;

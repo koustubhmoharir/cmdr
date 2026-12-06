@@ -55,10 +55,17 @@ See [Highlighting and completion](dbx-design.md#highlighting-and-completion).
 - [x] Step 2: keyword, function, type and template (variables, parameters) completion: Ctrl+Space and automatic opening,
       committing and suggesting modes (Space inserts only when committing), keys, hints and
       palette. (`dbx: completion in the query editor`)
-- [ ] Step 3: background schema loading and cache per connection tab, with refresh and cancellation.
-- [ ] Step 4: statement tokenizer, aliases and context-aware completion with identifier quoting.
+- [x] Step 3: names (schemas, tables, views, routines, search path) loaded in the background when a connection tab opens;
+      columns loaded lazily per table or view, batched, one load at a time per tab; Refresh schema (Alt+R); cancellation on
+      close and quit; messages for failures and the object cap; integration tests on both servers.
+- [x] Step 4: scanner tokens, statement spans and table references (aliases, subqueries, CTEs), member / table / general
+      contexts, identifier quoting, item kinds drawn as symbols in the theme's code colours, popup opening when columns
+      arrive; pty check.
 
 ## Follow-ups found on the way
+
+- [ ] Completion: names in other databases (`db.schema.`), and completion inside a quoted name being typed (`[ord`, `"Ord`).
+- [ ] Windows: check the completion symbols (⊞ ◫ ▪ ⌂ ◦ ⋄ ƒ ↦ ⊤ ∗ ⊛ ▸) in Windows Terminal with Cascadia Mono and Consolas.
 
 - [ ] Register `DbxConfigCheck` in the standalone cfgedit executable (it would pull Dbx.Core's provider and AWS packages
       into cfgedit; decide whether to split the check into a lighter assembly first).

@@ -266,20 +266,114 @@ it; the wheel scrolls; a click in the editor moves the caret and so closes or re
   when it is still offered, else the first) or closes; a closed one opens in suggesting mode only after a typed
   character (not a paste, undo or Backspace) when automatic opening applies.
 
-### Step 3. Schema loading (Dbx.Core)
+### Step 3. Schema loading
 
-Per open connection, a background load of schemas, tables and views, columns and routines through one catalog query
-per provider (starting from the built-in "Tables" and "Columns of a table" queries), on its own connection so that the
-query tabs' sessions stay free. Cached per connection tab; refreshed by a command; cancelled when the tab closes; capped
-or loaded lazily per schema on large databases; failures are a message, never a blocked editor. Lookups are indexed: the
-provider is asked synchronously on every keystroke.
+Names load when a connection tab opens; columns load per table or view, the first time a statement uses it.
+
+**Model (Dbx.Core, `Schema/`, no Terminal.Gui).**
+- `DbSchema`, immutable: the schemas; the tables and views (schema, name, kind); the routines (schema, name, kind,
+  overloads collapsed to one name); the search path (PostgreSQL `current_schemas(false)`; SQL Server `schema_name()`
+  then `dbo`, distinct); and whether the object cap was hit. Lookups are indexed, never a scan, because completion asks
+  on every keystroke: the objects of a schema; a schema by name; an object by schema and name; a bare name resolved
+  through the search path first, then any schema where the name is unique. Names match ignoring case, an exact-case
+  match first.
+- `SchemaColumn` (name, data type text, ordinal). Columns are not part of `DbSchema`; they are held by the column cache
+  (below) and handed to completion through `ISchemaInfo`.
+
+**Loading (Dbx.Core, `SchemaLoader`).**
+- `LoadObjectsAsync(spec, token)`: one connection from the shared `ConnectionOpener` (so secrets stay cached), one
+  query for the search path and one for schemas, tables, views and routines, then the connection is closed. System
+  schemas are left out (PostgreSQL `pg_catalog`, `information_schema`, `pg_toast*`, `pg_temp_*`; SQL Server `sys`,
+  `INFORMATION_SCHEMA` and `is_ms_shipped` objects). Reading stops at 50 000 objects, keeping what was read, and the
+  result says so.
+- `LoadColumnsAsync(spec, objects, token)`: the columns of the given tables and views in one query (the objects are
+  passed as parameters, never spliced in), in ordinal order, grouped by object. An object that no longer exists has no
+  columns in the result.
+- Each load opens and closes its own connection (the providers pool them); the query tabs' sessions are never used.
+  Commands time out after 120 s; cancellation is by the token. A provider error is a `DbxException` naming the
+  connection, never with the connection string. A provider without a dialect loads nothing.
+
+**Column cache (Dbx.Core, `SchemaColumns`, single-threaded).** Per connection tab, the state of each object: not
+loaded, loading, loaded (with its columns) or failed. `Request(objects)` returns the objects that need a load (not
+loaded); `Loaded(objects, columns)` and `Failed(objects)` record the outcome. A failed object is not requested again
+until a refresh. The cache and a `DbSchema` together implement `ISchemaInfo`, the read-only view completion uses:
+columns of an object are its list when loaded, else null.
+
+**TUI (Dbx).**
+- Opening a connection tab starts `LoadObjectsAsync` in the background. Results reach the UI thread through
+  `IApplication.Invoke`, tagged with the connection tab and a load number; late or stale results are dropped. Closing
+  the tab or quitting cancels its loads.
+- Column loads: one at a time per connection tab. Requests that arrive while one runs are queued and sent together in
+  the next query. When columns arrive, each editor of that connection tab recomputes its completion (see step 4).
+- Failures are a message (`Schema of <tab>: <error>`), shown once per load; an exception that is not a `DbxException`
+  shows only its type (`unexpected error: <type>`), because completion must never bring the window down. The editor
+  keeps keyword completion. The object cap is a message too.
+- **Refresh schema** (Alt+R; in the palette, not on the hints row) clears the names and the column cache, loads the
+  names again, and reports `Schema of <tab>: N tables, M views` when done.
+- Tests substitute an `ISchemaLoader` (alongside the query runner factory); the application's shares the
+  `ConnectionOpener` with the query sessions.
 
 ### Step 4. Context-aware completion
 
-A lightweight tokenizer in Dbx.Core (strings, comments, quoted names and placeholders skipped; no full SQL parser)
-finds the statement around the caret and the aliases of its `FROM` and `JOIN` clauses. After `schema.` the schema's
-tables, after `alias.` or `table.` the table's columns, after `FROM` / `JOIN` tables and views, else everything. Names
-that need it are inserted quoted with the dialect's identifier quoting.
+**Tokens (Dbx.Core, `Language/SqlScanner`).** The scanner enumerates tokens with the grammar rules it already has:
+words, quoted names (with their unquoted value), `.`, `,`, `(`, `)`, `;`, placeholders as opaque tokens, and other
+punctuation; strings and comments are skipped. `StateAt` and the analysis below use the same enumeration.
+
+**Statement and aliases (Dbx.Core, `Language/SqlStatement`).** No SQL parser:
+- The statement around the caret is the text between the top-level `;` before and after it; on SQL Server a line that
+  is only `GO` (optionally with a repeat count; `GO -- comment` is not one) also ends one. SQL Server texts often have no semicolons, so a span may hold several statements: when an
+  alias is defined more than once, the definition nearest the caret (by the reference's start) wins.
+- Table references are read after `FROM`, `JOIN`, `UPDATE`, `INTO`, and after commas in a `FROM` list at the same
+  bracket depth: `name`, `schema.name`, each part a word or quoted name, with an optional `[AS] alias` (a keyword is never
+  an alias). `(…) alias` and the names of a `WITH name AS (…)` are known names without columns.
+
+**What is offered (`SqlCompletion`).** `Complete` takes an `ISchemaInfo?` (null: the step 2 behaviour) and returns
+items with their kind (below). `ColumnsWanted` gives the objects of the statement whose columns are not loaded (the
+references that resolve to a table or view of the schema; a name not in the schema never asks for a load), whatever the
+lexical state at the caret.
+- *Member*: the caret ends a word after `x.`, or is right after `x.`. When `x` is an alias or a table reference of the
+  statement (resolved through the schema), its columns; else when `x` is a schema, its tables, views and routines; else
+  nothing. A reference that defines `x` but does not resolve offers nothing (it does not fall back to a schema `x`). A
+  three-part `a.b.` offers nothing. The popup opens by itself right after the `.`.
+- *Table*: the previous token is `FROM`, `JOIN`, `UPDATE`, `INTO`, or a comma in a `FROM` list: the tables and views of
+  the search path's schemas and the schema names. Here Ctrl+Space also offers them for an empty word.
+- *Elsewhere in code*: the keywords, functions and types, and the columns of the statement's tables, its aliases, the
+  tables and views of the search path, and the schema names.
+- Items are filtered by the typed word, case ignored, and sorted together by the unquoted name in lower case, ordinally
+  (`date_bucket` before `datediff`, `[order]` as `order`), then by the name, then by kind; the vocabulary alone sorts the
+  same way. Inside a quoted name (`[`, `"`) nothing is offered. Schema names are quoted only after the filter, so a large
+  schema costs one comparison per name and keystroke.
+- Placeholders in code (`{{…}}`) are opaque tokens: a quote or `--` inside one starts no string or comment.
+- *Quoting*: a schema name is inserted as stored, quoted with the dialect's `QuoteIdentifier` when it needs it: not a
+  plain word (letter or `_`, then letters, digits, `_`), or a keyword of the dialect, or on PostgreSQL not all lower
+  case. The typed word is matched against the unquoted name.
+
+**When columns arrive.** The editor passes the objects to load to the window, which requests them; usually they arrive
+while `FROM … JOIN …` is still being typed. When they arrive, an open popup refilters; a closed one opens by itself only
+when the last change was a typed character whose result would open by itself (such as the `.` of `o.`) and the text and
+caret have not changed since.
+
+**Item kinds.** Each item has a kind, drawn as a symbol in a column after the selection arrow (`▸ ⊞ orders`), in the
+theme's code colour: the role's colour of the window's scheme, as the editor's highlighting uses (the dialog scheme the
+popup's rows use has no code colours). All symbols have East Asian width "N", so they are one column in every locale.
+
+| Kind | Symbol | Colour role |
+|---|---|---|
+| table | ⊞ | `CodeType` |
+| view | ◫ | `CodeType` |
+| column | ▪ | `CodeIdentifier` |
+| schema | ⌂ | `CodeIdentifier` |
+| alias | ◦ | `CodeIdentifier` |
+| keyword (and `now`, `true`, `false` after `{{^`) | ⋄ | `CodeKeyword` |
+| built-in function | ƒ | `CodeFunctionName` |
+| routine | ↦ | `CodeFunctionName` |
+| type | ⊤ | `CodeType` |
+| variable (`{{.`) | ∗ | `CodePreprocessor` |
+| parameter (`{{@`) | ⊛ | `CodePreprocessor` |
+
+A word in more than one vocabulary list is one item: keyword, else function, else type. Items of different kinds with
+the same text (a column and a table both named `orders`) are separate items. The symbol keeps its colour on the
+selected row.
 
 ## Projects
 

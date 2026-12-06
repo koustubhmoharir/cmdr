@@ -70,6 +70,7 @@ public sealed class SavedQueryTests : IDisposable
             _app,
             DbxConfigFile.Load(_path),
             runners: _ => _factory,
+            schemas: _ => new FakeSchemaLoader(),
             clock: () => TimeSpan.Zero,
             writeRaw: _ => { });
     }

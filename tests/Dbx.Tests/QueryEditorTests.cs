@@ -3,6 +3,7 @@ using Dbx.Core.Config;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
 using Terminal.Gui.ViewBase;
@@ -38,7 +39,11 @@ public sealed class QueryEditorTests : IDisposable
         _app = Application.Create();
         _app.Init("ansi");
         _app.Driver!.SetScreenSize(Width, Height);
-        _window = new MainWindow(_app, ConfigFixtures.At(_path, "alpha", "beta"), runners: _ => new FakeQueryRunnerFactory());
+        _window = new MainWindow(
+            _app,
+            ConfigFixtures.At(_path, "alpha", "beta"),
+            runners: _ => new FakeQueryRunnerFactory(),
+            schemas: _ => new FakeSchemaLoader());
     }
 
     [Fact]
@@ -70,9 +75,9 @@ public sealed class QueryEditorTests : IDisposable
         Assert.Equal("security", editor.Completion.SelectedItem);
         TerminalScreen screen = screens[^1];
         Assert.Equal("se", screen.Text(EditorTop));
-        Assert.Equal("► security", screen.Text(PopupTop));
-        Assert.Equal("  select", screen.Text(PopupTop + 1));
-        Assert.NotEqual(AppLook.DialogScheme.Focus.Background, screen.At("► security").Background);
+        Assert.Equal("▸ ⋄ security", screen.Text(PopupTop));
+        Assert.Equal("  ⋄ select", screen.Text(PopupTop + 1));
+        Assert.NotEqual(AppLook.DialogScheme.Focus.Background, screen.At("▸ ⋄ security").Background);
     }
 
     [Fact]
@@ -105,8 +110,8 @@ public sealed class QueryEditorTests : IDisposable
             () => Press(Key.Space.WithCtrl));
 
         Assert.Equal(CompletionMode.Committing, ShownEditor().Completion.Mode);
-        Assert.Equal(AppLook.DialogScheme.Focus.Background, screens[^1].At("► security").Background);
-        Assert.Equal(AppLook.DialogScheme.Normal.Background, screens[^1].At("  select").Background);
+        Assert.Equal(AppLook.DialogScheme.Focus.Background, screens[^1].At("▸ ⋄ security").Background);
+        Assert.Equal(AppLook.DialogScheme.Normal.Background, screens[^1].At("⋄ select").Background);
     }
 
     [Fact]
@@ -246,8 +251,8 @@ public sealed class QueryEditorTests : IDisposable
 
         QueryEditor editor = ShownEditor();
         Assert.True(editor.Completion.IsOpen);
-        Assert.Equal(["schema", "table"], editor.Completion.Result!.Items);
-        Assert.Equal("► schema", screens[^1].Text(PopupTop));
+        Assert.Equal(["schema", "table"], editor.Completion.Result!.Items.Select(item => item.Text));
+        Assert.Equal("▸ ∗ schema", screens[^1].Text(PopupTop));
     }
 
     [Fact]
@@ -261,7 +266,7 @@ public sealed class QueryEditorTests : IDisposable
 
         QueryEditor editor = ShownEditor();
         Assert.True(editor.Completion.IsOpen);
-        Assert.Equal(["id"], editor.Completion.Result!.Items);
+        Assert.Equal(["id"], editor.Completion.Result!.Items.Select(item => item.Text));
     }
 
     [Fact]
@@ -379,12 +384,50 @@ public sealed class QueryEditorTests : IDisposable
         QueryEditor editor = ShownEditor();
         Assert.True(editor.Completion.IsOpen);
         Assert.Equal(3, editor.Completion.VisibleRows);
-        // The popup is 14 columns wide, and the tab row's text shows past it.
+        // The popup is 16 columns wide (the longest item, the arrow gutter, the kind symbol and a space to spare), and the tab row's text shows past it.
         TerminalScreen screen = screens[^1];
         Assert.Equal("ta", screen.Text(4));
-        Assert.StartsWith("► table ", screen.Text(1), StringComparison.Ordinal);
-        Assert.StartsWith("  tablesample", screen.Text(2), StringComparison.Ordinal);
-        Assert.StartsWith("  tan", screen.Text(3), StringComparison.Ordinal);
+        Assert.StartsWith("▸ ⋄ table ", screen.Text(1), StringComparison.Ordinal);
+        Assert.StartsWith("  ⋄ tablesample", screen.Text(2), StringComparison.Ordinal);
+        Assert.StartsWith("  ƒ tan", screen.Text(3), StringComparison.Ordinal);
+    }
+
+    // The theme's code colours for keywords and functions (Terminal.Gui's base scheme, as the editor's highlighting draws them), written out so that
+    // the test does not read them from the scheme the popup reads.
+    private static readonly Terminal.Gui.Drawing.Color KeywordColour = new Terminal.Gui.Drawing.Attribute("#569cd6", "None").Foreground;
+    private static readonly Terminal.Gui.Drawing.Color FunctionColour = new Terminal.Gui.Drawing.Attribute("#dcdcaa", "None").Foreground;
+
+    [Fact]
+    public void Each_row_is_the_arrow_gutter_then_the_kind_symbol_in_its_role_colour_then_the_text()
+    {
+        // "ta" on PostgreSQL: "table" and "tablesample" are keywords, "tan" a function (the design's symbols for those kinds).
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("ta"));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal("▸ ⋄ table", screen.Text(PopupTop));
+        Assert.Equal("  ⋄ tablesample", screen.Text(PopupTop + 1));
+        Assert.Equal("  ƒ tan", screen.Text(PopupTop + 2));
+        Assert.Equal(KeywordColour, screen.At("⋄ table").Foreground);
+        Assert.Equal(FunctionColour, screen.At("ƒ tan").Foreground);
+        Assert.Equal(AppLook.DialogScheme.Normal.Foreground, screen.At("table").Foreground);
+    }
+
+    [Fact]
+    public void The_kind_symbol_keeps_its_role_colour_on_the_selected_row_with_the_selection_background()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("ta"),
+            () => Press(Key.Space.WithCtrl));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(AppLook.DialogScheme.Focus.Background, screen.At("⋄ table").Background);
+        Assert.Equal(KeywordColour, screen.At("⋄ table").Foreground);
+        Assert.Equal(AppLook.DialogScheme.Focus.Background, screen.At("table").Background);
     }
 
     /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>

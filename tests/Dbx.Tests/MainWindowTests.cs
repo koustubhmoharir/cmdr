@@ -52,7 +52,7 @@ public sealed class MainWindowTests : IDisposable
         _app.Driver!.SetScreenSize(Width, Height);
         DbxConfig config = ConfigFixtures.At(_path, "alpha", "beta");
         _reloadResult = (config, null);
-        _window = new MainWindow(_app, config, EditFile, Reload, _ => _tester);
+        _window = new MainWindow(_app, config, EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
     }
 
     [Fact]
@@ -503,7 +503,7 @@ public sealed class MainWindowTests : IDisposable
     public void At_startup_with_no_connection_in_the_config_the_add_dialog_opens_and_a_saved_connection_that_connects_is_opened()
     {
         File.WriteAllText(_path, "{ \"connections\": {} }");
-        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
         using var player = new DialogPlayer(
             _app,
             null,
@@ -532,7 +532,7 @@ public sealed class MainWindowTests : IDisposable
     public void At_startup_a_saved_connection_whose_attempt_fails_shows_the_connections_dialog_with_it_selected_and_the_outcome()
     {
         File.WriteAllText(_path, "{ \"connections\": {} }");
-        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
         const string error = "connection 'gamma': login failed for user 'dev'";
         using var player = new DialogPlayer(
             _app,
@@ -566,7 +566,7 @@ public sealed class MainWindowTests : IDisposable
     {
         const string text = "{ \"connections\": {} }";
         File.WriteAllText(_path, text);
-        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester);
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
         using var player = new DialogPlayer(_app, null, [PlayerStep.On<ConnectionEditDialog>(_ => Press(Key.Esc))]);
         player.Start();
 
@@ -667,7 +667,7 @@ public sealed class MainWindowTests : IDisposable
             });
 
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Quit"], expected);
+        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);

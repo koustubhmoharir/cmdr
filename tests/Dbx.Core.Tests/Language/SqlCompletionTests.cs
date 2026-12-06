@@ -48,8 +48,13 @@ public sealed class SqlCompletionTests
         Assert.Equal(start, result.Start);
         Assert.Equal(length, result.Length);
         Assert.Equal(opensAutomatically, result.OpensAutomatically);
-        Assert.Equal(items, result.Items);
+        Assert.Equal(items, Texts(result));
     }
+
+    /// <summary>The texts of a result's items, in order.</summary>
+    /// <param name="result">The result.</param>
+    /// <returns>The texts.</returns>
+    private static IReadOnlyList<string> Texts(CompletionResult result) => result.Items.Select(item => item.Text).ToList();
 
     /// <summary>The offset just after the last occurrence of a marker in a text (the one at the caret, in these tests).</summary>
     /// <param name="text">The text, with the caret marker.</param>
@@ -182,7 +187,7 @@ public sealed class SqlCompletionTests
         Assert.NotNull(result);
         Assert.Equal(7, result.Start);
         Assert.Equal(1, result.Length);
-        Assert.All(result.Items, item => Assert.StartsWith("x", item, StringComparison.Ordinal));
+        Assert.All(result.Items, item => Assert.StartsWith("x", item.Text, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -224,9 +229,9 @@ public sealed class SqlCompletionTests
         Assert.Equal(0, result.Start);
         Assert.Equal(1, result.Length);
         Assert.False(result.OpensAutomatically);
-        Assert.Contains("select", result.Items);
-        Assert.All(result.Items, item => Assert.Equal(item.ToLowerInvariant(), item));
-        Assert.Equal(result.Items.OrderBy(item => item, StringComparer.Ordinal), result.Items);
+        Assert.Contains("select", Texts(result));
+        Assert.All(result.Items, item => Assert.Equal(item.Text.ToLowerInvariant(), item.Text));
+        Assert.Equal(Texts(result).OrderBy(item => item, StringComparer.Ordinal), Texts(result));
     }
 
     [Fact]
@@ -305,7 +310,7 @@ public sealed class SqlCompletionTests
     [Fact]
     public void A_word_after_a_cast_offers_the_types()
     {
-        Assert.Contains("int", Pg("select x::in|")!.Items);
+        Assert.Contains("int", Texts(Pg("select x::in|")!));
     }
 
     [Fact]

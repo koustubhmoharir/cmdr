@@ -4,6 +4,7 @@ using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Language;
+using Dbx.Core.Schema;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -35,6 +36,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     private readonly Func<string, (DbxConfig? Value, string? Error)> _reload;
     private readonly Func<DbxConfig, IConnectionTester> _testers;
     private readonly Func<DbxConfig, IQueryRunnerFactory> _runnerFactories;
+    private readonly Func<DbxConfig, ISchemaLoader> _schemaLoaders;
     private readonly Func<TimeSpan> _clock;
     private readonly HostedEditorOptions _editOptions;
     private readonly TabBar _connectionBar = new();
@@ -59,6 +61,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     /// <param name="reload">Loads the config file again after a save: the config, or the message when it does not load. Null for the file loader.</param>
     /// <param name="testers">Makes the tester of a configuration for the connections dialog, each time it is shown. Null for <see cref="ConnectionTester"/>.</param>
     /// <param name="runners">Makes the runners of the query tabs for a configuration: each reload or save of the config makes a new one, and a tab's first run uses the current one. Null for <see cref="SessionQueryRunnerFactory"/>.</param>
+    /// <param name="schemas">Makes the schema loader of a configuration, as <paramref name="runners"/> makes the runners: a connection tab keeps the loader it was opened with. Null for <see cref="CoreSchemaLoader"/> over the configuration's <see cref="SchemaLoader"/>, which shares its <see cref="ConnectionOpener"/> with the runners.</param>
     /// <param name="clock">The clock of the runs, for the elapsed time while a run runs. Null for the process's own clock.</param>
     /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
@@ -69,6 +72,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         Func<string, (DbxConfig? Value, string? Error)>? reload = null,
         Func<DbxConfig, IConnectionTester>? testers = null,
         Func<DbxConfig, IQueryRunnerFactory>? runners = null,
+        Func<DbxConfig, ISchemaLoader>? schemas = null,
         Func<TimeSpan>? clock = null,
         Action<string>? writeRaw = null)
     {
@@ -80,8 +84,10 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         _editFile = editFile ?? HostedEditor.Edit;
         _reload = reload ?? LoadConfig;
         _testers = testers ?? (configuration => new ConnectionTester(configuration));
-        _runnerFactories = runners ?? (configuration => (IQueryRunnerFactory)new SessionQueryRunnerFactory(new ConnectionOpener(configuration)));
+        _runnerFactories = runners ?? (configuration => (IQueryRunnerFactory)new SessionQueryRunnerFactory(OpenerFor(configuration)));
+        _schemaLoaders = schemas ?? (configuration => (ISchemaLoader)new CoreSchemaLoader(new SchemaLoader(OpenerFor(configuration))));
         _runnerFactory = _runnerFactories(config);
+        _schemaLoader = _schemaLoaders(config);
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
@@ -216,6 +222,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     public ConnectionTab OpenConnection(ConnectionSpec spec)
     {
         ConnectionTab tab = Workspace.OpenConnection(spec);
+        OpenSchema(tab);
         Refresh();
         return tab;
     }
@@ -397,6 +404,9 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
             case DbxAction.SaveAs:
                 SaveAsSelectedQuery();
                 break;
+            case DbxAction.RefreshSchema:
+                RefreshSchema();
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, "The command is not handled.");
         }
@@ -502,6 +512,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         }
 
         QuitRequested = true;
+        CancelSchemaLoads();
         WaitForRunsToClose(TimeSpan.FromSeconds(5));
         _app.RequestStop(this);
     }
@@ -632,6 +643,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     {
         Config = config;
         _runnerFactory = _runnerFactories(config);
+        _schemaLoader = _schemaLoaders(config);
     }
 
     // The file loader for a config after a save: the config, or the message of the error.
@@ -676,6 +688,9 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
             _ = CloseRun(_runs[gone]);
             _runs.Remove(gone);
         }
+
+        // A closed connection tab's schema loads are cancelled and its state dropped, as a closed query tab's run is.
+        DropGoneSchemas();
 
         foreach (ConnectionTab connection in Workspace.ConnectionTabs)
         {
@@ -744,13 +759,16 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
 
     // The editor of a query tab: a multi-line text box with word wrap off (the editor's wrap is quadratic, and a hidden editor needs none),
     // highlighted for the SQL dialect of its connection's provider (none when the provider has no dialect), with the completion of that dialect
-    // (none without one), whose content changes keep the query tab's text in step. The completion's popup is a view of this window.
+    // (none without one), whose content changes keep the query tab's text in step. The completion's popup is a view of this window. The
+    // completion reads the schema of the tab's connection and asks the window for the columns its statement needs.
     private void AddEditor(QueryTab query, ConnectionTab connection)
     {
         var editor = new QueryEditor(
             SqlVocabulary.For(connection.Spec.ProviderInfo.Dialect),
             () => connection.Spec.Variables.Select(pair => pair.Key).ToList(),
-            this)
+            this,
+            () => SchemaInfoOf(connection),
+            objects => RequestColumns(connection, objects))
         {
             X = 0,
             Y = 0,
