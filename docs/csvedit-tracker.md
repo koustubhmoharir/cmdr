@@ -38,8 +38,8 @@ The first version is M0a–M5.
 - [x] Background sparse index, page cache with its budget. (91f8c99)
 - [x] Snapshot at the first edit. (b9ffaa1)
 - [x] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget. (94bdd3c)
-- [ ] Generations and consolidation; bulk operations as generations; disk budget.
-- [ ] Undo / redo across generations. (within a generation: 94bdd3c)
+- [x] Generations and consolidation; bulk operations as generations; disk budget. (1c518ec)
+- [x] Undo / redo across generations. (94bdd3c, 1c518ec)
 - [x] Save plan through `ReplaceRanges` into `AtomicFile`, verified. (a9d7bc7, b9ffaa1)
 - [ ] The document as `IGridData`, searchable in the background.
 
