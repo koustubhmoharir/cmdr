@@ -55,8 +55,8 @@ The first version is M0a–M5.
 ## M5. Editor
 
 - [x] Inline and multi-line cell editing; the header. (aa9194e)
-- [ ] Row operations: insert, duplicate, delete, move; paste of a block.
-- [ ] Edit skipped lines (palette only).
+- [x] Row operations: insert, duplicate, delete, move; paste of a block. (paste: aa9194e; rows: a2c7f52)
+- [x] Edit skipped lines (palette only). (a2c7f52)
 - [ ] Undo / redo, save, unsaved-changes flow, external changes, new files, read-only files.
 - [ ] Windows acceptance pass. *(Windows)*
 
