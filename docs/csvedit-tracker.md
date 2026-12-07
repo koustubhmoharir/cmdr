@@ -40,7 +40,7 @@ The first version is M0a–M5.
 - [x] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget. (94bdd3c)
 - [ ] Generations and consolidation; bulk operations as generations; disk budget.
 - [ ] Undo / redo across generations. (within a generation: 94bdd3c)
-- [ ] Save plan through `ReplaceRanges` into `AtomicFile`, verified.
+- [ ] Save plan through `ReplaceRanges` into `AtomicFile`, verified. (plan and writer: a9d7bc7)
 - [ ] The document as `IGridData`, searchable in the background.
 
 ## M4. Viewer
