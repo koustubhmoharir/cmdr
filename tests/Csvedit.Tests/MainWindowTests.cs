@@ -62,7 +62,9 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, Width, Height).Screens[0];
 
-        Assert.Equal(Status("↑↓←→ Move  Alt+F Freeze  ^O Open", "^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
+        // At 60 columns the row keeps the cursor, freeze and open hints, and the palette and quit at the right; the Alt+L hint, the least important
+        // of the left part, is cut where the row ends (an 80-column row shows it whole).
+        Assert.Equal(Line("↑↓←→ Move  Alt+F Freeze  ^O Open  Alt+…^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
     }
 
     [Fact]
@@ -73,7 +75,7 @@ public sealed partial class MainWindowTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(Width, Height);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { });
+        using var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { });
 
         // Nothing is drained yet: the scan's batches are queued, so the window has no rows.
         Assert.Contains("… reading", window.PositionText(), StringComparison.Ordinal);
@@ -172,17 +174,6 @@ public sealed partial class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void A_layout_that_is_not_accepted_opens_with_its_reason_on_the_message_line()
-    {
-        OpenedCsv file = Opened("ragged.csv", "a,b\n1,2,3\n4,5\n");
-
-        TerminalScreen screen = Run(file, Width, Height).Screens[0];
-
-        Assert.False(file.Guess.Accepted);
-        Assert.Equal(Line("Layout guessed: Row 1 has 2 fields, row 2 has 3 fields."), screen.Line(MessageRow));
-    }
-
-    [Fact]
     public void Ctrl_Q_closes_the_window()
     {
         OpenedCsv file = Opened("data.csv", Small);
@@ -237,7 +228,7 @@ public sealed partial class MainWindowTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, pick, queue.Post, (_, _) => () => { });
+        using var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null), pick, queue.Post, (_, _) => () => { });
         queue.WaitUntil(() => window.Document.Index.Complete);
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,

@@ -16,13 +16,18 @@ namespace Csvedit.Tui;
 /// <remarks>
 /// <para>
 /// <b>Document.</b> The window opens the file's document on its layout, and the index scan posts its batches through <c>invoke</c>, each followed
-/// by <see cref="DocumentChanged"/>, which refreshes the grid, the title and the message line. The document is closed with the window.
+/// by <see cref="DocumentChanged"/>, which refreshes the grid, the title and the message line. The document is closed with the window, or when
+/// Alt+L reopens the file with another layout.
 /// </para>
 /// <para>
 /// <b>Keys.</b> The grid takes the cursor keys, Home, End, Page Up and Page Down (see <see cref="DataGrid.HandleKey"/>); Tab and Shift+Tab move to
 /// the next and the previous cell, wrapping to the next row. Alt+F freezes the columns through the cursor's column, Ctrl+Space selects the
-/// cursor's column, Shift+F1 shows the file path, Ctrl+O shows the picker over the window (a file chosen there replaces it), Ctrl+F1 shows the
-/// command palette, and Ctrl+Q quits.
+/// cursor's column, Alt+L opens the Layout dialog, Shift+F1 shows the file path, Ctrl+O shows the picker over the window (a file chosen there
+/// replaces it), Ctrl+F1 shows the command palette, and Ctrl+Q quits.
+/// </para>
+/// <para>
+/// <b>Remembered.</b> The frozen columns are saved in the layout memory when they change, and a remembered count is restored on opening (and
+/// after a reopen) once the columns are known. The cursor is kept across a reopen, clamped to the rows and columns the new layout has.
 /// </para>
 /// <para>
 /// <b>Messages.</b> A message stays for <see cref="MessageDuration"/> or until the next key, whichever is first. The delay runs through the scheduler,
@@ -40,11 +45,11 @@ internal sealed class MainWindow : Window
     /// <summary>Alt+F: freezes the columns through the cursor's column, or unfreezes them.</summary>
     internal static readonly Key FreezeKey = Key.F.WithAlt;
 
+    /// <summary>Alt+L: the Layout dialog, which reopens the file with the layout chosen.</summary>
+    internal static readonly Key LayoutKey = Key.L.WithAlt;
+
     /// <summary>Ctrl+Space: selects the cursor's column, or clears its selection.</summary>
     internal static readonly Key SelectColumnKey = Key.Space.WithCtrl;
-
-    /// <summary>The message of a layout that was guessed and is not accepted: the guess's reason follows it.</summary>
-    internal const string LayoutGuessed = "Layout guessed: ";
 
     /// <summary>The message of a copy whose text is too large for the terminal's clipboard.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
@@ -57,21 +62,35 @@ internal sealed class MainWindow : Window
 
     private readonly Func<(PickOutcome Outcome, OpenedCsv? File)> _pickFile;
     private readonly Func<TimeSpan, Action, Action> _schedule;
+    private readonly Action<Action> _invoke;
+    private readonly LayoutMemory _layouts;
     private readonly OpenedCsv _opened;
-    private readonly CsvDocument _document;
-    private readonly CsvGridModel _model;
     private readonly TitleBar _titleBar;
     private readonly DataGrid _grid;
     private readonly MessageLine _message;
     private readonly HintsLine _hints;
+    private CsvDocument _document;
+    private CsvGridModel _model;
     private Action? _cancelExpiry;
     private Exception? _failureShown;
     private bool _disposed;
 
+    // The position to restore once the rows and columns it refers to exist (a reopen keeps the cursor; a remembered frozen count is restored).
+    // Null when there is nothing to restore.
+    private (int Row, int Column)? _pendingCursor;
+    private int? _pendingFrozen;
+
+    // The frozen count last remembered (or read from the store), so that a freeze that does not change it saves nothing.
+    private int _savedFrozen;
+
     /// <summary>
-    /// Creates the window over a file, with the cursor on the first cell, and opens its document. The index scan starts in the background.
+    /// Creates the window over a file on its layout, with the frozen columns restored, and opens its document. The index scan starts in the
+    /// background.
     /// </summary>
-    /// <param name="file">The file to show, with its guessed layout. A layout that is not accepted is shown with its reason on the message line.</param>
+    /// <param name="file">The file to show.</param>
+    /// <param name="layout">How the file is read: the layout chosen or remembered for it.</param>
+    /// <param name="frozenColumns">The frozen columns to restore (0 for none); clamped to the column count once it is known.</param>
+    /// <param name="layouts">Where the frozen columns and the layouts are remembered.</param>
     /// <param name="pickFile">Shows the picker for Ctrl+O, and reports what it did.</param>
     /// <param name="invoke">
     /// Runs an action on the UI thread: the application's <c>Invoke</c>. Tests pass a queue that they drain, so the scan's batches are applied
@@ -82,28 +101,33 @@ internal sealed class MainWindow : Window
     /// pass a fake.
     /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    /// <exception cref="ArgumentException">The file has no layout: it was not read as CSV.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="frozenColumns"/> is negative.</exception>
     /// <exception cref="IOException">The document's file cannot be opened.</exception>
     public MainWindow(
         OpenedCsv file,
+        CsvLayout layout,
+        int frozenColumns,
+        LayoutMemory layouts,
         Func<(PickOutcome Outcome, OpenedCsv? File)> pickFile,
         Action<Action> invoke,
         Func<TimeSpan, Action, Action>? schedule = null)
     {
         ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentOutOfRangeException.ThrowIfNegative(frozenColumns);
+        ArgumentNullException.ThrowIfNull(layouts);
         ArgumentNullException.ThrowIfNull(pickFile);
         ArgumentNullException.ThrowIfNull(invoke);
 
         _opened = file;
+        _layouts = layouts;
         _pickFile = pickFile;
+        _invoke = invoke;
         _schedule = schedule ?? ScheduleOnApp;
-        CsvLayout layout = file.Guess.Layout ?? throw new ArgumentException("The file has no layout: it was not read as CSV.", nameof(file));
-        _document = CsvDocument.Open(file.Path, layout, action => invoke(() =>
-        {
-            action();
-            DocumentChanged();
-        }));
+        _document = OpenDocument(layout);
         _model = new CsvGridModel(_document);
+        _savedFrozen = frozenColumns;
+        _pendingFrozen = frozenColumns > 0 ? frozenColumns : null;
 
         // No border: the title bar, the grid, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
@@ -111,17 +135,17 @@ internal sealed class MainWindow : Window
         _titleBar.FileNameClicked += (_, _) => ShowFilePath();
         _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2) };
         _grid.Show(_model);
-        _grid.Clicked += RefreshBars;
+        _grid.Clicked += () =>
+        {
+            RefreshBars();
+            SaveFrozen();
+        };
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         Add(_titleBar, _grid, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
-        if (file.Guess.Reason is { } reason)
-        {
-            ShowMessage(LayoutGuessed + reason, error: false);
-        }
-
+        ApplyPending();
         _hints.Show(CsveditHints.Grid, CsveditHints.Right);
         RefreshBars();
     }
@@ -152,8 +176,8 @@ internal sealed class MainWindow : Window
 
     /// <summary>
     /// Called on the UI thread after each change of the document: the index scan's batches, and later the edits. The grid's layout follows the
-    /// document (see <see cref="CsvGridModel.Refresh"/>), and the title, the message line and the failure of the scan are updated. Ignored once
-    /// the window is disposed.
+    /// document (see <see cref="CsvGridModel.Refresh"/>), a pending position is restored when its rows and columns exist, and the title, the
+    /// message line and the failure of the scan are updated. Ignored once the window is disposed.
     /// </summary>
     internal void DocumentChanged()
     {
@@ -163,6 +187,7 @@ internal sealed class MainWindow : Window
         }
 
         _model.Refresh();
+        ApplyPending();
         _grid.Redraw();
         if (_document.Failure is { } failure && !ReferenceEquals(failure, _failureShown))
         {
@@ -184,8 +209,9 @@ internal sealed class MainWindow : Window
     }
 
     /// <summary>
-    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O opens the picker, Ctrl+F1 the palette, Shift+F1 the file path, Tab and
-    /// Shift+Tab move between cells, Alt+F freezes and Ctrl+Space selects the cursor's column. Any key clears a message first.
+    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O opens the picker, Ctrl+F1 the palette, Shift+F1 the file path, Alt+L the
+    /// Layout dialog, Tab and Shift+Tab move between cells, Alt+F freezes and Ctrl+Space selects the cursor's column. Any key clears a message
+    /// first.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -210,6 +236,12 @@ internal sealed class MainWindow : Window
             return true;
         }
 
+        if (key == LayoutKey)
+        {
+            ChangeLayout();
+            return true;
+        }
+
         if (key == Key.O.WithCtrl)
         {
             OpenPicker();
@@ -226,6 +258,7 @@ internal sealed class MainWindow : Window
         if (key == FreezeKey)
         {
             _grid.ToggleFreezeAtCursor();
+            SaveFrozen();
             RefreshBars();
             return true;
         }
@@ -337,6 +370,74 @@ internal sealed class MainWindow : Window
     }
 
     /// <summary>
+    /// Alt+L: the Layout dialog over the current layout (without a reason). OK with a different layout reopens the document with it in this
+    /// window, with the cursor kept, and remembers the layout. Cancel, or the same layout, changes nothing.
+    /// </summary>
+    private void ChangeLayout()
+    {
+        // TODO(next milestone, design "Opening a file: layout"): with unsaved edits, ask Save / Discard / Cancel before reopening, since the
+        // edits are tied to the records as they were split. There are no edits yet, so the reopen needs no question.
+        CsvLayout current = _document.Layout;
+        (char Delimiter, int SkipLines, bool HasHeader)? choice = LayoutDialog.Show(
+            Ui,
+            _opened.Path,
+            current.Encoding,
+            (current.Delimiter, current.SkipLines, current.HasHeader),
+            reason: null);
+        if (choice is not { } chosen
+            || (chosen.Delimiter == current.Delimiter && chosen.SkipLines == current.SkipLines && chosen.HasHeader == current.HasHeader))
+        {
+            return;
+        }
+
+        CsvLayout layout;
+        try
+        {
+            layout = LayoutBuilder.Build(_opened.Path, current, chosen.Delimiter, chosen.SkipLines, chosen.HasHeader);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        Reopen(layout);
+    }
+
+    // Opens the document with another layout in place of the current one. The new document is opened first, so that a file that cannot be
+    // opened keeps the current document. The cursor is kept, and the frozen columns (a pending one stays pending) and the layout are remembered.
+    private void Reopen(CsvLayout layout)
+    {
+        CsvDocument next;
+        try
+        {
+            next = OpenDocument(layout);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        (int row, int column) = _pendingCursor ?? (_model.Position.Row, _model.Position.Column);
+        int frozen = _pendingFrozen ?? _model.Position.FrozenColumns;
+        _document.Dispose();
+        _document = next;
+        _model = new CsvGridModel(next);
+        _grid.Show(_model);
+        _pendingCursor = (row, column);
+        _pendingFrozen = frozen > 0 ? frozen : null;
+        _savedFrozen = frozen;
+
+        string? error = _layouts.Remember(_opened.Path, layout, frozen);
+        DocumentChanged();
+        if (error is not null)
+        {
+            ShowMessage(error, error: true);
+        }
+    }
+
+    /// <summary>
     /// Ctrl+O: the picker is shown, and a file chosen there replaces this window's document when the window stops. A quit in the picker quits
     /// the application.
     /// </summary>
@@ -352,6 +453,68 @@ internal sealed class MainWindow : Window
             case PickOutcome.Quit:
                 Stop();
                 break;
+        }
+    }
+
+    // Opens the document of the file with a layout. The posts of the document are applied only while it is the window's document, so the
+    // batches of a document that was reopened are dropped.
+    private CsvDocument OpenDocument(CsvLayout layout)
+    {
+        CsvDocument? document = null;
+        document = CsvDocument.Open(_opened.Path, layout, action => _invoke(() =>
+        {
+            action();
+            if (ReferenceEquals(document, _document))
+            {
+                DocumentChanged();
+            }
+        }));
+        return document;
+    }
+
+    // Restores a pending cursor or frozen count once the rows or columns it refers to exist (or the scan has finished, which clamps it).
+    private void ApplyPending()
+    {
+        bool complete = _document.Index.Complete;
+        GridLayout layout = _model.Layout;
+
+        if (_pendingCursor is { } cursor)
+        {
+            bool rowKnown = complete || layout.RowCount > cursor.Row;
+            bool columnKnown = complete || layout.ColumnCount > cursor.Column;
+            if (rowKnown && columnKnown)
+            {
+                _model.Position.Row = Math.Clamp(cursor.Row, 0, Math.Max(0, layout.RowCount - 1));
+                _model.Position.Column = Math.Clamp(cursor.Column, 0, Math.Max(0, layout.ColumnCount - 1));
+                _pendingCursor = null;
+            }
+        }
+
+        if (_pendingFrozen is { } frozen && (complete || layout.ColumnCount >= frozen))
+        {
+            _model.Position.FrozenColumns = Math.Min(frozen, layout.ColumnCount);
+            _pendingFrozen = null;
+        }
+    }
+
+    // Remembers the frozen count when it has changed. Nothing is remembered while a remembered count is still waiting for its columns.
+    private void SaveFrozen()
+    {
+        if (_pendingFrozen is not null)
+        {
+            return;
+        }
+
+        int frozen = _model.Position.FrozenColumns;
+        if (frozen == _savedFrozen)
+        {
+            return;
+        }
+
+        _savedFrozen = frozen;
+        if (_layouts.Remember(_opened.Path, _document.Layout, frozen) is { } error)
+        {
+            ShowMessage(error, error: true);
         }
     }
 

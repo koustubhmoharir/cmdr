@@ -1,4 +1,5 @@
 using System.Reflection;
+using Csvedit.Core.Document;
 using Csvedit.Tui;
 using Shared.Core;
 
@@ -11,8 +12,8 @@ internal static class Program
             args,
             Console.Out,
             Console.Error,
-            CsveditHost.RunPicker,
-            (file, recent) => CsveditHost.Run(file, recent),
+            recent => CsveditHost.RunPicker(recent, LoadLayouts()),
+            (file, recent) => CsveditHost.Run(file, recent, LoadLayouts()),
             LoadRecent);
 
     /// <summary>
@@ -80,6 +81,13 @@ internal static class Program
     {
         string? store = RecentFiles.DefaultStorePathFor("csvedit");
         return store is null ? null : RecentFiles.Load(store);
+    }
+
+    // The remembered layouts, or null when there is no store location.
+    private static LayoutStore? LoadLayouts()
+    {
+        string? store = LayoutStore.DefaultStorePath();
+        return store is null ? null : LayoutStore.Load(store);
     }
 
     private static int Usage(TextWriter stderr)

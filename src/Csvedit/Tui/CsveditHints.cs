@@ -20,7 +20,8 @@ internal static class CsveditHints
     public static Hint Grid { get; } = KeyHints.Join(
         KeyHints.Plain("↑↓←→ Move"),
         KeyHints.Bound(MainWindow.FreezeKey, "Alt+F Freeze"),
-        OpenFile);
+        OpenFile,
+        KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"));
 
     /// <summary>The quit key, shown at the right edge of the grid's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
@@ -53,6 +54,7 @@ internal static class CsveditHints
         new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
         new("Select column", MainWindow.SelectColumnKey, "^Space"),
         new("Open file", Key.O.WithCtrl, "^O"),
+        new("Layout", MainWindow.LayoutKey, "Alt+L"),
         new("File path", MainWindow.FilePathKey, "⇧F1"),
         new("Quit", Key.Q.WithCtrl, "^Q"),
     ];

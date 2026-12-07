@@ -12,7 +12,7 @@ namespace Csvedit.Tests;
 /// </summary>
 public sealed partial class MainWindowTests
 {
-    // The palette has seven commands: a taller window shows them all.
+    // The palette has eight commands: a taller window shows them all.
     private const int PaletteHeight = 30;
 
     [Fact]
