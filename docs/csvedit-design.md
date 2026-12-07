@@ -398,7 +398,8 @@ As mdedit, adapted to files that are not held in memory:
 - A one-second idle check compares the stat (length, write time, identity), not the content, since hashing a large file
   every second is not an option; a changed stat on a file under 64 MB is confirmed by its content hash, as `TextFile`
   does. A clean document reloads, keeping the cursor's row and column where they still exist; a dirty one asks Keep mine /
-  Reload (Keep mine by default; the snapshot makes Keep mine safe); a deleted file asks Keep / Close.
+  Reload (Keep mine by default; the snapshot makes Keep mine safe); a deleted file asks Keep / Close when there are
+  unsaved edits, and offers only Close otherwise, since a clean document reads its rows from the file (2026-12-08).
 - Quitting, Ctrl+O and a layout change with unsaved edits ask Save / Discard / Cancel, Save by default.
 - A file that cannot be written opens read-only: editing keys say so on the message line.
 
