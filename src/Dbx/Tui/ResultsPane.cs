@@ -214,7 +214,7 @@ internal sealed class ResultsPane : View
             return _messages.HandleKey(key) || base.OnKeyDown(key);
         }
 
-        // The result set's own keys: the column selection, and the search, whose bar the window shows and drives (see ResultSearch).
+        // The result set's own keys: the column selection, and the search, whose bar the window shows and drives (see GridSearchController).
         if (key == Key.Space.WithCtrl)
         {
             _grid.ToggleCursorColumn();

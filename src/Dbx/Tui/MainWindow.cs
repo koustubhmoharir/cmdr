@@ -6,6 +6,7 @@ using Dbx.Core.Connections;
 using Dbx.Core.Language;
 using Dbx.Core.Schema;
 using Shared.Tui;
+using Shared.Tui.Grid;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -26,7 +27,7 @@ namespace Dbx.Tui;
 /// example a config that does not load) replaces the left part of the hints row until the next key. F4 edits the config file in cfgedit and,
 /// after a save, loads it again: the open tabs stay as they are.
 /// </remarks>
-internal sealed partial class MainWindow : Window, IResultSearchHost
+internal sealed partial class MainWindow : Window, IGridSearchHost
 {
     /// <summary>The rows of the connection tabs and the query tabs, at the top of the window.</summary>
     private const int TabRows = 2;
@@ -45,7 +46,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
-    private readonly ResultSearch _search;
+    private readonly GridSearchController _search;
     private readonly CenteredText _noConnection = new("No connection open. Ctrl+O opens one.");
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
@@ -91,7 +92,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
-        _search = new ResultSearch(this, _results);
+        _search = new GridSearchController(this);
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -211,7 +212,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     internal View ResultsView => _results;
 
     /// <summary>The search of the shown result set: its bar and its state.</summary>
-    internal ResultSearch Search => _search;
+    internal GridSearchController Search => _search;
 
     /// <summary>
     /// Opens a connection as a new connection tab, selects it and shows its first query tab. The next step's connections dialog calls this.
@@ -260,7 +261,7 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
 
     /// <summary>Shows or hides the search bar's row. The panes give it their last row while it is open, so the editor and the results shrink by one row.</summary>
     /// <param name="open">True to show the bar.</param>
-    void IResultSearchHost.ShowSearchBar(bool open)
+    void IGridSearchHost.ShowSearchBar(bool open)
     {
         _search.Bar.Visible = open;
         _panes.Height = Dim.Fill(open ? 2 : 1);
@@ -268,11 +269,21 @@ internal sealed partial class MainWindow : Window, IResultSearchHost
     }
 
     /// <summary>Gives the focus back to the results pane.</summary>
-    void IResultSearchHost.FocusResults() => _results.SetFocus();
+    void IGridSearchHost.FocusGrid() => _results.SetFocus();
 
     /// <summary>Shows a message in place of the hints, until the next key.</summary>
     /// <param name="text">The message.</param>
-    void IResultSearchHost.ShowMessage(string text) => ShowMessage(text);
+    void IGridSearchHost.ShowMessage(string text) => ShowMessage(text);
+
+    /// <summary>The shown result set, or null when Messages or the placeholder is shown.</summary>
+    IGridModel? IGridSearchHost.ShownModel => _results.ShownSet;
+
+    /// <summary>Sets the cells the results grid draws as search matches.</summary>
+    /// <param name="match">The function that says whether the visible cell at a row and a column matches, or null.</param>
+    void IGridSearchHost.SetHighlights(Func<int, int, bool>? match) => _results.SetHighlights(match);
+
+    /// <summary>Draws the results grid again, after its cursor was moved by the search.</summary>
+    void IGridSearchHost.RedrawGrid() => _results.RedrawGrid();
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)

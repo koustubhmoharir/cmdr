@@ -11,7 +11,7 @@ public sealed class GridLayoutTests
     private const int Wide = 80;
 
     private static GridLayout Layout(string[] headers, string[][] rows, (int Row, int Column)[]? dim = null, int[]? right = null) =>
-        new(new FakeData(headers, rows, dim ?? [], right ?? []));
+        new(new FakeGridData(headers, rows, dim ?? [], right ?? []));
 
     [Fact]
     public void Widths_come_from_the_header_and_the_first_200_rows_only_and_are_clamped_to_3_to_40()
@@ -58,23 +58,5 @@ public sealed class GridLayoutTests
 
         Assert.Equal(" ┃ ", boundary.Text);
         Assert.Equal("  a   ┃ b   │ c  ", layout.Line(null, 1, Wide, 1));
-    }
-
-    /// <summary>The cells of a test grid: the header names, the rows, the dim cells and the right-aligned columns.</summary>
-    private sealed class FakeData(string[] headers, string[][] rows, (int Row, int Column)[] dim, int[] right) : IGridData
-    {
-        public int ColumnCount => headers.Length;
-
-        public int RowCount => rows.Length;
-
-        public string Header(int column) => headers[column];
-
-        public string CellText(int row, int column) => rows[row][column];
-
-        public string FullText(int row, int column) => rows[row][column];
-
-        public bool IsDim(int row, int column) => dim.Contains((row, column));
-
-        public bool IsRightAligned(int column) => right.Contains(column);
     }
 }

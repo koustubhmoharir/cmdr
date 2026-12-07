@@ -3,6 +3,7 @@ using System.Text;
 using Dbx.Core.Execution;
 using Dbx.Tui;
 using Shared.Tui;
+using Shared.Tui.Grid;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
