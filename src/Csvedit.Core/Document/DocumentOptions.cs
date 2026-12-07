@@ -14,4 +14,16 @@ public sealed record DocumentOptions
 
     /// <summary>The most field characters the page cache holds (the page just read is always kept).</summary>
     public long PageBudgetChars { get; init; } = 64_000_000;
+
+    /// <summary>
+    /// The estimated size, in bytes, of an overlay above which the document asks for a consolidation (<see cref="CsvDocument.NeedsConsolidation"/>).
+    /// The memory of all overlays together is kept within twice this budget. The default is <see cref="Overlay.BudgetBytes"/> (32 MB).
+    /// </summary>
+    public long OverlayBudgetBytes { get; init; } = Overlay.BudgetBytes;
+
+    /// <summary>
+    /// The most bytes of generation files kept for undo across generations. Null means the default, computed when the document is opened:
+    /// the smaller of 4 GB and the free space of the temp folder's drive less 1 GB, and at least 0.
+    /// </summary>
+    public long? DiskBudgetBytes { get; init; }
 }

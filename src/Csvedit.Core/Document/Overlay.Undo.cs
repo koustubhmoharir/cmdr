@@ -25,6 +25,22 @@ public sealed partial class Overlay
     /// <summary>True when there is a step to redo.</summary>
     public bool CanRedo => _redo.Count > 0;
 
+    /// <summary>The number of steps that can be undone.</summary>
+    public int UndoSteps => _undo.Count;
+
+    /// <summary>
+    /// Drops the redo steps. A generation that is replaced by a new one cannot be redone into, so its redo steps go with it.
+    /// </summary>
+    internal void DropRedo()
+    {
+        foreach (Step dropped in _redo)
+        {
+            _historyBytes -= dropped.Bytes;
+        }
+
+        _redo.Clear();
+    }
+
     /// <summary>Undoes the last step. Returns false when there is none.</summary>
     public bool Undo()
     {

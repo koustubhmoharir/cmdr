@@ -30,6 +30,7 @@ public sealed partial class Overlay : IDocumentRows
     private const string NoHeaderMessage = "The file has no header row.";
 
     private readonly IBaseRows _base;
+    private readonly long _budgetBytes;
 
     /// <summary>The pieces in document order. The open piece is stored with Count 0; <see cref="Pieces"/> reports its count.</summary>
     private readonly List<Piece> _pieces = [new BasePiece(0, 0, true)];
@@ -47,10 +48,13 @@ public sealed partial class Overlay : IDocumentRows
 
     /// <summary>Creates the overlay of a base: one open base piece from row 0 that follows the base's row count.</summary>
     /// <param name="baseRows">The base rows. Not disposed by the overlay.</param>
-    public Overlay(IBaseRows baseRows)
+    /// <param name="budgetBytes">The estimated size above which <see cref="OverBudget"/> is true (<see cref="BudgetBytes"/> by default).</param>
+    public Overlay(IBaseRows baseRows, long budgetBytes = BudgetBytes)
     {
         ArgumentNullException.ThrowIfNull(baseRows);
+        ArgumentOutOfRangeException.ThrowIfNegative(budgetBytes);
         _base = baseRows;
+        _budgetBytes = budgetBytes;
     }
 
     /// <summary>Incremented by every change, undo and redo. Growth of the base is not a change.</summary>
@@ -420,8 +424,8 @@ public sealed partial class Overlay : IDocumentRows
     /// per string 24 + 2 × length, per inserted row 48, per undo step 64).</summary>
     public long EstimatedBytes => 48L * _pieces.Count + _editBytes + _insertedBytes + _historyBytes;
 
-    /// <summary>True when <see cref="EstimatedBytes"/> is above <see cref="BudgetBytes"/>.</summary>
-    public bool OverBudget => EstimatedBytes > BudgetBytes;
+    /// <summary>True when <see cref="EstimatedBytes"/> is above the budget given to the constructor.</summary>
+    public bool OverBudget => EstimatedBytes > _budgetBytes;
 
     private string[] FieldsArray(int row)
     {

@@ -106,19 +106,24 @@ results of an older generation are dropped.
   reappear as fast as the scan reads.)
 - **Snapshot** before the first edit of a `FileSource` base: the stat and identity are compared with those at open (a
   change reloads instead), then the file is copied to a `MemorySource` (≤ 64 MB) or a `TempFileSource`.
-- **Consolidation:** the save plan written to a new temp file, which becomes the base of a new generation, indexed in the
-  background. Editing is blocked while it is written; viewing goes on.
+- **Consolidation** (`ConsolidateAsync`, when `NeedsConsolidation`): the save plan written to a new temp file, indexed
+  completely on the same background task, which then becomes the base of a new *Consolidated* generation. Editing is
+  blocked while it runs; viewing goes on. The retired overlay's redo steps are dropped.
+- **Bulk operations** (`TransformAsync`): a dirty document is first written to a temp file, then the transform writes
+  the result, which becomes a *Transformed* generation.
 - **Undo across generations** (decision 2026-12-07: nothing is serialised). A generation keeps its base, its index and
-  its overlay with its undo log. Undo at the start of a generation makes the previous generation current again, at the
-  end of its own log; redo at the end of a generation's log moves to the next one. Older generations' overlays stay in
-  memory while all overlays together fit twice the budget (64 MB); past that the oldest overlay is *collapsed*: dropped,
-  so that undoing into that generation jumps straight to its start, and the document says how many edits that undo took
-  back at once. A bulk operation is a generation whose undo is exact (back to the previous generation's end).
-- **Disk budget:** generation files past the budget drop the oldest generations entirely; the document reports how far
-  undo reaches.
-- **Temp files** live in a folder per document under the system temp folder (`csvedit/<random>/`), holding a lock file
-  open for the document's life. Closing deletes the folder; at start, folders whose lock file can be opened (their owner
-  is gone) are deleted.
+  its overlay with its undo log; past and future generations are lists. Every Undo or Redo that returns true changes the
+  document: crossing into a Transformed generation (or out of it) is the step itself; crossing a Consolidated boundary,
+  which changes nothing by itself, also takes one step in the generation reached. All overlays (past, current, future)
+  together stay within twice the budget (64 MB): the oldest past overlay is *collapsed* first (undoing into that
+  generation jumps to its start, and `LastNote` says how many edits that took back), then the furthest future generations
+  are dropped (`LastNote`: redo shortened).
+- **Disk budget** (`DiskBudgetBytes`, default the smaller of 4 GB and the free space less 1 GB): past generations' temp
+  files beyond it drop the oldest generations entirely (`LastNote`: undo shortened).
+- **Dirty** means the current generation is not based on the file as opened or saved, or its overlay is dirty.
+- **Temp files** live in a folder per document under the system temp folder (`csvedit/<random>/`), holding a `lock` file
+  open (`FileShare.None`) for the document's life. Closing deletes the folder; at the next open, folders whose lock file
+  can be opened (their owner is gone), or that have no lock file and are older than 10 minutes, are deleted.
 
 ### Search source (M3e)
 

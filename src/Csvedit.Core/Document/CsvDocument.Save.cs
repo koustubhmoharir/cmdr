@@ -34,10 +34,10 @@ public sealed partial class CsvDocument
         if (!Index.Complete) throw new InvalidOperationException("The file is still being read.");
         if (Index.Failure is not null) throw new InvalidOperationException("The file cannot be saved: it could not be read.");
 
-        if (_state.Source is FileSource) TakeSnapshot();
+        if (_current.Source is FileSource) TakeSnapshot();
 
-        BaseState state = _state;
-        OverlayCapture capture = state.Overlay.Capture();
+        Generation state = _current;
+        OverlayCapture capture = state.Overlay!.Capture();
         CsvLayout layout = Layout;
         string path = Path;
         int baseRows = state.Index.RowCount;
@@ -70,7 +70,7 @@ public sealed partial class CsvDocument
     /// The save's work, on a background thread: write the plan through AtomicFile with the bytes hashed, then read the file back and compare
     /// its hash. Uses only the captured overlay, the base streams and the complete index, never the UI thread's state.
     /// </summary>
-    private static SaveOutcome WriteFile(string path, BaseState state, CsvLayout layout, OverlayCapture capture, int baseRows, CancellationToken cancellation)
+    private static SaveOutcome WriteFile(string path, Generation state, CsvLayout layout, OverlayCapture capture, int baseRows, CancellationToken cancellation)
     {
         using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         using Stream baseStream = state.Source.OpenRead();
@@ -98,8 +98,11 @@ public sealed partial class CsvDocument
         return new SaveOutcome(ReadStat(path));
     }
 
-    /// <summary>The save finished on the UI thread: the saved file becomes the base of a fresh state, and the old state is disposed.</summary>
-    private void CompleteSave(BaseState old, SaveOutcome outcome, TaskCompletionSource completion, CancellationTokenSource linked)
+    /// <summary>
+    /// The save finished on the UI thread: the saved file becomes the base of a fresh generation, and the old generation and the undo
+    /// history (the older and the newer generations) are disposed.
+    /// </summary>
+    private void CompleteSave(Generation old, SaveOutcome outcome, TaskCompletionSource completion, CancellationTokenSource linked)
     {
         linked.Dispose();
         _busy = false;
@@ -109,12 +112,12 @@ public sealed partial class CsvDocument
             return;
         }
 
-        BaseState next;
+        Generation next;
         try
         {
             var source = new FileSource(Path);
             DataStart start = FindStart(source, Layout);
-            next = StartBase(source, Layout, start, _post, _options);
+            next = StartGeneration(source, Layout, start, _post, _options, isFileBase: true);
         }
         catch (Exception exception)
         {
@@ -123,8 +126,11 @@ public sealed partial class CsvDocument
             return;
         }
 
-        _state = next;
+        DropPast();
+        DropFuture();
+        _current = next;
         old.Dispose();
+        LastNote = null;
         _stat = outcome.Stat;
         _baseVersion++;
         completion.TrySetResult();

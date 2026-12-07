@@ -5,9 +5,10 @@ using Shared.Core;
 namespace Csvedit.Core.Document;
 
 /// <summary>
-/// An open CSV file as a document: the base (the file, or a snapshot of it taken at the first edit), its record index and page cache,
-/// the edit overlay over them, and the save. UI thread only, except the background work of <see cref="SaveAsync"/> and the index scan,
-/// which post their results through the <c>post</c> delegate given to <see cref="Open"/>.
+/// An open CSV file as a document: its generations (the current one, and the older and newer ones of the undo history across
+/// consolidations and bulk operations), the save and the consolidation. UI thread only, except the background work of
+/// <see cref="SaveAsync"/>, <see cref="ConsolidateAsync"/>, <see cref="TransformAsync{T}"/> and the index scan, which post their
+/// results through the <c>post</c> delegate given to <see cref="Open"/>.
 /// </summary>
 /// <remarks>
 /// The stat (<see cref="FileStat"/>) of the file is taken at open and at each save. An edit compares the file's stat with it before
@@ -16,31 +17,43 @@ namespace Csvedit.Core.Document;
 /// </remarks>
 public sealed partial class CsvDocument : IDisposable
 {
+    /// <summary>The note set when an undo lands in a generation whose edits were dropped from memory.</summary>
+    private const string DiskNote = "Undo history was shortened to save disk space.";
+
+    /// <summary>The note set when the redo history is dropped to keep the memory within its limit.</summary>
+    private const string FutureNote = "Redo history was shortened to save memory.";
+
     private readonly Action<Action> _post;
     private readonly DocumentOptions _options;
+    private readonly long _diskBudget;
 
-    // Cancelled by Dispose: it stops a running save (the write is cancelled at its next write, so the file is left as it was).
+    // Cancelled by Dispose: it stops a running save or generation write (the write is cancelled at its next write, so the file is left as it was).
     private readonly CancellationTokenSource _lifetime = new();
 
     // The stat of the file as the base was read: at open, and at each save (the saved file).
     private FileStat _stat;
 
-    private BaseState _state;
-    private string? _tempFolder;
+    // The generation being edited, the older ones (undo, most recent last) and the newer ones (redo, nearest last).
+    private Generation _current;
+    private readonly List<Generation> _past = [];
+    private readonly List<Generation> _future = [];
+
+    private TempFolder? _tempFolder;
     private bool _busy;
     private bool _disposed;
 
-    // Increments whenever the base changes (a snapshot, a save), so that Version differs across base changes.
+    // Increments whenever the base or the generation changes, so that Version differs across those changes.
     private long _baseVersion;
 
-    private CsvDocument(string path, CsvLayout layout, Action<Action> post, DocumentOptions options, FileStat stat, BaseState state)
+    private CsvDocument(string path, CsvLayout layout, Action<Action> post, DocumentOptions options, long diskBudget, FileStat stat, Generation current)
     {
         Path = path;
         Layout = layout;
         _post = post;
         _options = options;
+        _diskBudget = diskBudget;
         _stat = stat;
-        _state = state;
+        _current = current;
     }
 
     /// <summary>The full path of the file.</summary>
@@ -49,33 +62,45 @@ public sealed partial class CsvDocument : IDisposable
     /// <summary>The layout the file is read and written with.</summary>
     public CsvLayout Layout { get; }
 
-    /// <summary>Where the data rows of the current base start (the header and the skipped lines before them).</summary>
-    public DataStart Start => _state.Start;
+    /// <summary>Where the data rows of the current generation's base start (the header and the skipped lines before them).</summary>
+    public DataStart Start => _current.Start;
 
-    /// <summary>The record index of the current base. Complete when the scan has read the whole file.</summary>
-    public RecordIndex Index => _state.Index;
+    /// <summary>The record index of the current generation's base. Complete when the scan has read the whole file.</summary>
+    public RecordIndex Index => _current.Index;
 
     /// <summary>
     /// The rows, for reading (the grid's <c>Fields</c>, <c>Cell</c>, …). Changes go through <see cref="Edit"/>, which takes the
     /// snapshot first; the overlay itself is not handed out.
     /// </summary>
-    public IDocumentRows Rows => _state.Overlay;
+    public IDocumentRows Rows => Overlay;
 
-    // The live overlay: changed only through Edit, Undo and Redo.
-    private Overlay Overlay => _state.Overlay;
+    // The live overlay of the current generation: changed only through Edit, Undo and Redo.
+    private Overlay Overlay => _current.Overlay!;
 
     /// <summary>The document rows: the base rows indexed so far and the inserted ones.</summary>
     public int RowCount => Overlay.RowCount;
 
-    /// <summary>True when the document differs from the file it was read from (see <see cref="Overlay.IsDirty"/>).</summary>
-    public bool IsDirty => Overlay.IsDirty;
+    /// <summary>
+    /// True when the document differs from the file it was read from: the current generation is not the file's (an earlier
+    /// consolidation or bulk operation, not undone back to the file), or its overlay differs from its base.
+    /// </summary>
+    public bool IsDirty => !_current.IsFileBase || Overlay.IsDirty;
 
-    /// <summary>True while a save runs. Edits, undo and redo are refused meanwhile.</summary>
+    /// <summary>True while a save or a generation write runs. Edits, undo and redo are refused meanwhile.</summary>
     public bool IsBusy => _busy;
 
+    /// <summary>True when the current overlay is above its budget: the document should be consolidated before the next large edit.</summary>
+    public bool NeedsConsolidation => Overlay.OverBudget;
+
     /// <summary>
-    /// Changes with every change of the overlay, and with every change of the base (a snapshot or a save): a view that holds a version
-    /// knows whether what it shows is still current.
+    /// What the last undo, redo or generation change did that the user should know: an undo that went back over several edits at
+    /// once, or undo history dropped for disk space. Null when there is nothing to report. Cleared by every edit, undo and redo.
+    /// </summary>
+    public string? LastNote { get; private set; }
+
+    /// <summary>
+    /// Changes with every change of the overlay, and with every change of the base or the generation (a snapshot, a save, a consolidation,
+    /// an undo across generations): a view that holds a version knows whether what it shows is still current.
     /// </summary>
     public long Version => (_baseVersion << 32) + Overlay.Version;
 
@@ -84,7 +109,8 @@ public sealed partial class CsvDocument : IDisposable
 
     /// <summary>
     /// Opens a file. The stat is taken before the file is read, so a change made after it is seen by the next edit or check.
-    /// The index scan starts in the background; the grid shows rows as the scan posts them.
+    /// The index scan starts in the background; the grid shows rows as the scan posts them. Stale temp folders under
+    /// <see cref="DocumentOptions.TempRoot"/> (those whose owner is gone) are deleted first.
     /// </summary>
     /// <param name="path">The full path of the file.</param>
     /// <param name="layout">How the file is read.</param>
@@ -100,44 +126,151 @@ public sealed partial class CsvDocument : IDisposable
         options ??= new DocumentOptions();
         CheckOptions(options);
 
+        TempFolder.CleanupStale(options.TempRoot);
+        long diskBudget = options.DiskBudgetBytes ?? DefaultDiskBudget(options.TempRoot);
         FileStat stat = ReadStat(path);
         var source = new FileSource(path);
         DataStart start = FindStart(source, layout);
-        BaseState state = StartBase(source, layout, start, post, options);
-        return new CsvDocument(path, layout, post, options, stat, state);
+        Generation current = StartGeneration(source, layout, start, post, options, isFileBase: true);
+        return new CsvDocument(path, layout, post, options, diskBudget, stat, current);
     }
 
     /// <summary>
     /// Changes the document through an operation on its overlay (one undo step, or nothing when the operation changes nothing). Before the
     /// first change of a document whose base is still the file, the file is copied as a snapshot: if the file has changed since it was
     /// read, <see cref="FileChangedException"/> is thrown and nothing is changed. <see cref="CsvEditException"/> from the operation
-    /// propagates, with nothing changed by it.
+    /// propagates, with nothing changed by it. A change drops the redo across generations (see <see cref="Redo"/>).
     /// </summary>
-    /// <exception cref="InvalidOperationException">A save is running, or the document is disposed.</exception>
+    /// <exception cref="InvalidOperationException">A save or a generation write is running, or the document is disposed.</exception>
     /// <exception cref="FileChangedException">The file changed on disk before the snapshot could be taken.</exception>
     /// <exception cref="IOException">The snapshot could not be copied.</exception>
     public void Edit(Action<Overlay> operation)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ThrowIfUnusable();
-        if (_state.Source is FileSource) TakeSnapshot();
+        LastNote = null;
+        if (_current.Source is FileSource) TakeSnapshot();
+
+        long before = Overlay.Version;
         operation(Overlay);
+        if (Overlay.Version != before) DropFuture();
     }
 
-    /// <summary>Undoes the last operation of the overlay. False when there is nothing to undo.</summary>
-    /// <exception cref="InvalidOperationException">A save is running, or the document is disposed.</exception>
+    /// <summary>
+    /// Undoes the last operation of the current generation; when there is none, goes back to the previous generation (its last step is
+    /// undone with it, or, when its edits were dropped from memory, it lands at its start and <see cref="LastNote"/> says how many edits
+    /// that was). False when there is nothing to undo.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A save or a generation write is running, or the document is disposed.</exception>
     public bool Undo()
     {
         ThrowIfUnusable();
-        return Overlay.Undo();
+        LastNote = null;
+        if (Overlay.Undo()) return true;
+
+        // The boundary of a Transformed generation is a step of its own: crossing it is the undo. The boundary of a Consolidated one is
+        // invisible (the previous generation ends where it starts), so the undo goes on into the previous generation: its last step, or
+        // its start when it was collapsed. A generation with nothing to undo is passed the same way.
+        Generation leaving = _current;
+        for (int i = _past.Count - 1; i >= 0; i--)
+        {
+            Generation target = _past[i];
+            int crossings = _past.Count - i;
+            if (leaving.IsTransformed) return MoveToPast(crossings, stepInTarget: false);
+            if (target.Overlay is null)
+            {
+                if (target.CollapsedSteps > 0) return MoveToPast(crossings, stepInTarget: false);
+            }
+            else if (target.Overlay.CanUndo)
+            {
+                return MoveToPast(crossings, stepInTarget: true);
+            }
+
+            leaving = target;
+        }
+
+        return false;
     }
 
-    /// <summary>Redoes the last undone operation. False when there is nothing to redo.</summary>
-    /// <exception cref="InvalidOperationException">A save is running, or the document is disposed.</exception>
+    /// <summary>
+    /// Redoes the last undone operation of the current generation; when there is none, goes forward to the next generation (the one undone
+    /// last). False when there is nothing to redo.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A save or a generation write is running, or the document is disposed.</exception>
     public bool Redo()
     {
         ThrowIfUnusable();
-        return Overlay.Redo();
+        LastNote = null;
+        if (Overlay.Redo()) return true;
+
+        // As for Undo: a Transformed boundary is the step; a Consolidated one is crossed invisibly and the redo goes on into that
+        // generation's first step. A generation with nothing to redo is passed the same way; when nothing is found, nothing moves.
+        for (int i = _future.Count - 1; i >= 0; i--)
+        {
+            Generation target = _future[i];
+            int crossings = _future.Count - i;
+            if (target.IsTransformed) return MoveToFuture(crossings, stepInTarget: false);
+            if (target.Overlay is { } overlay && overlay.CanRedo) return MoveToFuture(crossings, stepInTarget: true);
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Goes back over <paramref name="crossings"/> generation boundaries: the generations passed go to the newer list, and the last of them
+    /// (<c>_past[^crossings]</c>) becomes current at its end. With <paramref name="stepInTarget"/>, one step of its overlay is undone too.
+    /// A landing in a collapsed generation (its edits gone from memory) sets <see cref="LastNote"/>.
+    /// </summary>
+    private bool MoveToPast(int crossings, bool stepInTarget)
+    {
+        Generation target = _past[^crossings];
+        bool collapsed = target.IsCollapsed;
+        int steps = target.CollapsedSteps;
+        for (int n = 0; n < crossings; n++)
+        {
+            Generation previous = _past[^1];
+            _past.RemoveAt(_past.Count - 1);
+            _current.Deactivate();
+            _future.Add(_current);
+            _current = previous;
+        }
+
+        _current.Activate();
+        _baseVersion++;
+        if (stepInTarget)
+        {
+            Overlay.Undo();
+        }
+        else if (collapsed && steps > 0)
+        {
+            LastNote = UndoNote(steps);
+        }
+
+        EnforceMemory();
+        return true;
+    }
+
+    /// <summary>
+    /// Goes forward over <paramref name="crossings"/> generation boundaries: the generations passed go to the older list, and the last of
+    /// them (<c>_future[^crossings]</c>) becomes current. With <paramref name="stepInTarget"/>, one redo step of its overlay is redone too.
+    /// </summary>
+    private bool MoveToFuture(int crossings, bool stepInTarget)
+    {
+        for (int n = 0; n < crossings; n++)
+        {
+            Generation next = _future[^1];
+            _future.RemoveAt(_future.Count - 1);
+            _current.Deactivate();
+            _past.Add(_current);
+            _current = next;
+        }
+
+        _current.Activate();
+        _baseVersion++;
+        if (stepInTarget) Overlay.Redo();
+        EnforceMemory();
+        EnforceDisk();
+        return true;
     }
 
     /// <summary>
@@ -154,28 +287,20 @@ public sealed partial class CsvDocument : IDisposable
         return now == _stat ? DiskChange.Unchanged : DiskChange.Changed;
     }
 
-    /// <summary>Closes the document: stops the index scan and any save, closes the page cache and the snapshot, and deletes the temp folder.</summary>
+    /// <summary>
+    /// Closes the document: stops the index scan and any save or generation write, closes the page caches and the sources (their temp files
+    /// are deleted with them), and deletes the temp folder.
+    /// </summary>
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
         _lifetime.Cancel();
-        _state.Dispose();
-        if (_tempFolder is not null)
-        {
-            try
-            {
-                Directory.Delete(_tempFolder, recursive: true);
-            }
-            catch (IOException)
-            {
-                // Left behind: it is in the temp area of this program.
-            }
-            catch (UnauthorizedAccessException)
-            {
-                // Left behind, as for IOException.
-            }
-        }
+        _current.Dispose();
+        DropPast();
+        DropFuture();
+        _tempFolder?.Dispose();
+        _tempFolder = null;
     }
 
     /// <summary>Takes the snapshot of the file as the base: copies it to memory or a temp file, then switches the base to the copy.</summary>
@@ -197,7 +322,7 @@ public sealed partial class CsvDocument : IDisposable
         PageCache cache;
         try
         {
-            cache = new PageCache(snapshot, Layout.Format, _state.Index, _options.PageBudgetChars);
+            cache = new PageCache(snapshot, Layout.Format, _current.Index, _options.PageBudgetChars);
         }
         catch
         {
@@ -206,14 +331,14 @@ public sealed partial class CsvDocument : IDisposable
         }
 
         // The offsets of the index are the same in the copy: it holds the same bytes.
-        _state.SwitchBase(snapshot, cache);
+        _current.SwitchBase(snapshot, cache);
         _baseVersion++;
     }
 
     private byte[] CopyToMemoryBytes()
     {
         var bytes = new byte[_stat.Length];
-        using Stream stream = _state.Source.OpenRead();
+        using Stream stream = _current.Source.OpenRead();
         try
         {
             stream.ReadExactly(bytes);
@@ -231,12 +356,12 @@ public sealed partial class CsvDocument : IDisposable
 
     private IByteSource CopyToTempFile()
     {
-        string target = System.IO.Path.Combine(TempFolder(), Guid.NewGuid().ToString("N") + ".csv");
+        string target = Folder().NewFilePath("snapshot");
         var temp = new TempFileSource(target);
         try
         {
             using (var destination = new FileStream(target, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (Stream stream = _state.Source.OpenRead())
+            using (Stream stream = _current.Source.OpenRead())
             {
                 stream.CopyTo(destination);
             }
@@ -250,13 +375,8 @@ public sealed partial class CsvDocument : IDisposable
         return temp;
     }
 
-    /// <summary>The per-document folder for snapshot files, created on first use: TempRoot/&lt;random 12 hex&gt;.</summary>
-    private string TempFolder()
-    {
-        _tempFolder ??= System.IO.Path.Combine(_options.TempRoot, Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLowerInvariant());
-        Directory.CreateDirectory(_tempFolder);
-        return _tempFolder;
-    }
+    /// <summary>The per-document temp folder, created on first use under <see cref="DocumentOptions.TempRoot"/>.</summary>
+    private TempFolder Folder() => _tempFolder ??= TempFolder.Create(_options.TempRoot);
 
     private void ThrowIfUnusable()
     {
@@ -265,6 +385,87 @@ public sealed partial class CsvDocument : IDisposable
     }
 
     private void ThrowIfDisposed() => ObjectDisposedException.ThrowIf(_disposed, this);
+
+    /// <summary>
+    /// Makes room for memory: while the overlays of the current generation, the past ones and the future ones (those not collapsed) together
+    /// exceed twice the overlay budget, the oldest past overlay is collapsed (its undo step count kept for the note). When no past overlay is
+    /// left, the furthest future generation is dropped with its file, and <see cref="LastNote"/> says so unless a note is already set.
+    /// </summary>
+    private void EnforceMemory()
+    {
+        long limit = 2 * _options.OverlayBudgetBytes;
+        long total = Overlay.EstimatedBytes;
+        foreach (Generation past in _past)
+        {
+            total += past.Overlay?.EstimatedBytes ?? 0;
+        }
+
+        foreach (Generation future in _future)
+        {
+            total += future.Overlay?.EstimatedBytes ?? 0;
+        }
+
+        while (total > limit)
+        {
+            Generation? oldestPast = _past.FirstOrDefault(past => past.Overlay is not null);
+            if (oldestPast is not null)
+            {
+                total -= oldestPast.Overlay!.EstimatedBytes;
+                oldestPast.Collapse();
+                continue;
+            }
+
+            if (_future.Count == 0) break;
+            Generation furthest = _future[0];
+            total -= furthest.Overlay?.EstimatedBytes ?? 0;
+            _future.RemoveAt(0);
+            furthest.Dispose();
+            LastNote ??= FutureNote;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the disk for undo: while the temp files of the past generations exceed the disk budget, the oldest past generation is dropped
+    /// entirely (its file is deleted) and <see cref="LastNote"/> says so.
+    /// </summary>
+    private void EnforceDisk()
+    {
+        long total = _past.Sum(past => past.TempBytes);
+        bool dropped = false;
+        while (total > _diskBudget && _past.Count > 0)
+        {
+            Generation oldest = _past[0];
+            _past.RemoveAt(0);
+            total -= oldest.TempBytes;
+            oldest.Dispose();
+            dropped = true;
+        }
+
+        if (dropped) LastNote = DiskNote;
+    }
+
+    private void DropPast()
+    {
+        foreach (Generation generation in _past)
+        {
+            generation.Dispose();
+        }
+
+        _past.Clear();
+    }
+
+    private void DropFuture()
+    {
+        foreach (Generation generation in _future)
+        {
+            generation.Dispose();
+        }
+
+        _future.Clear();
+    }
+
+    private static string UndoNote(int steps) =>
+        $"Undo went back over {(steps == 1 ? "1 edit" : steps + " edits")} at once.";
 
     /// <summary>The stat of a file; the folder and read failures of <see cref="FileStat.Read"/> become IOExceptions.</summary>
     private static FileStat ReadStat(string path)
@@ -286,24 +487,43 @@ public sealed partial class CsvDocument : IDisposable
         return DataStart.Find(stream, layout);
     }
 
-    /// <summary>A base with its index scan started in the background and its page cache open.</summary>
-    private static BaseState StartBase(IByteSource source, CsvLayout layout, DataStart start, Action<Action> post, DocumentOptions options)
+    /// <summary>
+    /// A generation over a base with its index scan started in the background (the file's own index, or a copy's).
+    /// </summary>
+    private static Generation StartGeneration(IByteSource source, CsvLayout layout, DataStart start, Action<Action> post, DocumentOptions options, bool isFileBase)
     {
         var index = new RecordIndex(start);
-        var cache = new PageCache(source, layout.Format, index, options.PageBudgetChars);
         var scan = new CancellationTokenSource();
+        Generation generation;
         try
         {
-            _ = RecordIndex.BuildAsync(source, layout.Format, start, index, post, scan.Token);
+            generation = new Generation(source, start, index, scan, isFileBase, layout.Format, options);
         }
         catch
         {
-            cache.Dispose();
             scan.Dispose();
             throw;
         }
 
-        return new BaseState(source, start, index, cache, scan);
+        _ = RecordIndex.BuildAsync(source, layout.Format, start, index, post, scan.Token);
+        return generation;
+    }
+
+    /// <summary>The free space of the temp root's drive, less 1 GB, at most 4 GB and at least 0; 0 when the drive cannot be read.</summary>
+    private static long DefaultDiskBudget(string tempRoot)
+    {
+        const long gigabyte = 1024L * 1024 * 1024;
+        try
+        {
+            string root = System.IO.Path.GetPathRoot(System.IO.Path.GetFullPath(tempRoot)) ?? throw new IOException("No drive.");
+            long free = new DriveInfo(root).AvailableFreeSpace - gigabyte;
+            return Math.Max(0, Math.Min(4 * gigabyte, free));
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            // The drive is unknown: no undo history is kept on disk.
+            return 0;
+        }
     }
 
     private static void CheckOptions(DocumentOptions options)
@@ -311,22 +531,31 @@ public sealed partial class CsvDocument : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(options.TempRoot);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MemorySnapshotLimit);
         ArgumentOutOfRangeException.ThrowIfNegative(options.PageBudgetChars);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.OverlayBudgetBytes);
+        if (options.DiskBudgetBytes is { } disk) ArgumentOutOfRangeException.ThrowIfNegative(disk);
     }
 
     /// <summary>
-    /// What the document's rows are read from: a source, the index over it, the page cache, the scan and the overlay over them. A
-    /// snapshot or a save makes a new one (a save replaces it; a snapshot switches the source and the cache of this one).
+    /// One generation of the document: a base (a source, its index and the page cache over it) and the overlay of edits over it, with its undo
+    /// log. Older generations keep the base and the index; their page cache is closed; their overlay may be collapsed (dropped) to save memory.
     /// </summary>
-    private sealed class BaseState : IDisposable
+    private sealed class Generation : IDisposable
     {
-        public BaseState(IByteSource source, DataStart start, RecordIndex index, PageCache cache, CancellationTokenSource scan)
+        private readonly CsvFormat _format;
+        private readonly DocumentOptions _options;
+
+        public Generation(IByteSource source, DataStart start, RecordIndex index, CancellationTokenSource scan, bool isFileBase, CsvFormat format, DocumentOptions options, bool isTransformed = false)
         {
             Source = source;
             Start = start;
             Index = index;
-            Cache = cache;
             Scan = scan;
-            Overlay = new Overlay(new IndexRows(this));
+            IsFileBase = isFileBase;
+            IsTransformed = isTransformed;
+            _format = format;
+            _options = options;
+            Cache = new PageCache(source, format, index, options.PageBudgetChars);
+            Overlay = new Overlay(new IndexRows(this), options.OverlayBudgetBytes);
         }
 
         public IByteSource Source { get; private set; }
@@ -335,19 +564,60 @@ public sealed partial class CsvDocument : IDisposable
 
         public RecordIndex Index { get; }
 
-        public PageCache Cache { get; private set; }
-
+        /// <summary>The cancellation of the index scan (cancelled when the generation is disposed).</summary>
         public CancellationTokenSource Scan { get; }
 
-        public Overlay Overlay { get; }
+        /// <summary>True when this generation's base and edits are the file as it was read or last saved.</summary>
+        public bool IsFileBase { get; }
+
+        /// <summary>
+        /// True for a generation made by a bulk operation (its boundary is a step of undo and redo). False for the first generation and for a
+        /// consolidated one, whose start is the end of the previous generation: that boundary is invisible.
+        /// </summary>
+        public bool IsTransformed { get; }
+
+        /// <summary>The page cache; null while the generation is not current.</summary>
+        public PageCache? Cache { get; private set; }
+
+        /// <summary>The overlay; null when the generation is older and its edits were collapsed.</summary>
+        public Overlay? Overlay { get; private set; }
+
+        /// <summary>The undo steps the overlay had when it was collapsed.</summary>
+        public int CollapsedSteps { get; private set; }
+
+        public bool IsCollapsed => Overlay is null;
+
+        /// <summary>The size of the base when it is a temp file (the disk budget counts it), else 0.</summary>
+        public long TempBytes => Source is TempFileSource ? Source.Length : 0;
+
+        /// <summary>Opens the page cache again, and an empty overlay when the edits were collapsed.</summary>
+        public void Activate()
+        {
+            Cache ??= new PageCache(Source, _format, Index, _options.PageBudgetChars);
+            Overlay ??= new Overlay(new IndexRows(this), _options.OverlayBudgetBytes);
+        }
+
+        /// <summary>Closes the page cache: the generation is not read until it is activated again.</summary>
+        public void Deactivate()
+        {
+            Cache?.Dispose();
+            Cache = null;
+        }
+
+        /// <summary>Drops the overlay (its edits are no longer in memory), keeping the number of undo steps it had.</summary>
+        public void Collapse()
+        {
+            CollapsedSteps = Overlay!.UndoSteps;
+            Overlay = null;
+        }
 
         /// <summary>Switches the rows to another source with its own cache; the old cache is closed. The index's offsets stay valid.</summary>
         public void SwitchBase(IByteSource source, PageCache cache)
         {
-            PageCache old = Cache;
+            PageCache? old = Cache;
             Source = source;
             Cache = cache;
-            old.Dispose();
+            old?.Dispose();
         }
 
         /// <summary>Stops the scan and closes the cache and the source (which deletes a temp file).</summary>
@@ -355,17 +625,18 @@ public sealed partial class CsvDocument : IDisposable
         {
             Scan.Cancel();
             Scan.Dispose();
-            Cache.Dispose();
+            Cache?.Dispose();
+            Cache = null;
             Source.Dispose();
         }
     }
 
-    /// <summary>The base rows of the overlay: the index's count and fields, read through the current cache.</summary>
-    private sealed class IndexRows(BaseState owner) : IBaseRows
+    /// <summary>The base rows of the overlay: the index's count and fields, read through the generation's current cache.</summary>
+    private sealed class IndexRows(Generation owner) : IBaseRows
     {
         public int RowCount => owner.Index.RowCount;
 
-        public CsvRecord Record(int row) => owner.Cache.Record(row);
+        public CsvRecord Record(int row) => owner.Cache!.Record(row);
 
         public CsvRecord? Header => owner.Start.Header;
 

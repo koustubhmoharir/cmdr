@@ -260,7 +260,8 @@ public sealed class CsvDocumentTests
 
         string[] folders = Directory.GetDirectories(tempRoot);
         Assert.Single(folders);
-        Assert.Single(Directory.GetFiles(folders[0]));
+        // The folder also holds its lock file; the snapshot is the one other file.
+        Assert.Single(Directory.GetFiles(folders[0]), file => Path.GetFileName(file) != "lock");
 
         document.Dispose();
 
