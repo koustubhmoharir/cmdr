@@ -563,6 +563,113 @@ public class AtomicFileTests
         }
     }
 
+    [Fact]
+    public void WriteExactStream_WritesTheDelegatesBytesInChunks_ForNewAndExistingFiles()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("big.bin");
+        var random = new Random(7);
+        byte[] expected = new byte[4 << 20];
+        for (int i = 0; i < 4; i++)
+        {
+            random.NextBytes(expected.AsSpan(i << 20, 1 << 20));
+        }
+
+        AtomicFile.WriteExact(path, stream =>
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                stream.Write(expected, i << 20, 1 << 20);
+            }
+        });
+        Assert.Equal(expected, File.ReadAllBytes(path));
+
+        AtomicFile.WriteExact(path, stream => stream.Write("short"u8));
+
+        Assert.Equal("short"u8.ToArray(), File.ReadAllBytes(path));
+        Assert.Equal(new[] { "big.bin" }, Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void WriteExactStream_WhenTheWriterThrows_ChangesNothingAndLeavesNoTempFile()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("config.json");
+        AtomicFile.WriteExact(path, "old"u8);
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(() => AtomicFile.WriteExact(path, stream =>
+        {
+            stream.Write("partial"u8);
+            throw new InvalidOperationException("writer failed");
+        }));
+
+        Assert.Equal("writer failed", ex.Message);
+        Assert.Equal("old"u8.ToArray(), File.ReadAllBytes(path));
+        Assert.Equal(new[] { "config.json" }, Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void WriteExactStream_WhenTheWriterIsDenied_ItIsNotRunAgainInPlace()
+    {
+        // A denied temp file falls back to an in-place write; a writer's own UnauthorizedAccessException must not be taken for one.
+        using var dir = new TempDir();
+        string path = dir.File("config.json");
+        AtomicFile.WriteExact(path, "old"u8);
+        int calls = 0;
+
+        Assert.Throws<UnauthorizedAccessException>(() => AtomicFile.WriteExact(path, stream =>
+        {
+            calls++;
+            stream.Write("partial"u8);
+            throw new UnauthorizedAccessException("source denied");
+        }));
+
+        Assert.Equal(1, calls);
+        Assert.Equal("old"u8.ToArray(), File.ReadAllBytes(path));
+        Assert.Equal(new[] { "config.json" }, Directory.GetFiles(dir.Path).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public void WriteExactStream_ThroughSymlink_UpdatesTargetAndKeepsLink()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        string target = dir.File("target.json");
+        string link = dir.File("linked.json");
+        AtomicFile.WriteExact(target, "1"u8);
+        File.CreateSymbolicLink(link, "target.json");
+
+        AtomicFile.WriteExact(link, stream => stream.Write("5"u8));
+
+        Assert.Equal("target.json", new FileInfo(link).LinkTarget);
+        Assert.Equal("5"u8.ToArray(), File.ReadAllBytes(target));
+        Assert.Equal("5"u8.ToArray(), File.ReadAllBytes(link));
+        Assert.Equal(new[] { "linked.json", "target.json" }, Directory.GetFiles(dir.Path).Select(Path.GetFileName).Order());
+    }
+
+    [Fact]
+    public void WriteExactStream_KeepsExistingMode()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var dir = new TempDir();
+        string path = dir.File("config.json");
+        AtomicFile.WriteExact(path, "1"u8);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead);
+
+        AtomicFile.WriteExact(path, stream => stream.Write("2"u8));
+
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead, File.GetUnixFileMode(path));
+        Assert.Equal("2"u8.ToArray(), File.ReadAllBytes(path));
+    }
+
     // File.Replace failed with ERROR_UNABLE_TO_MOVE_REPLACEMENT (1176): the destination is gone and the new content is only in the temp file.
     // RecoverFromFailedReplace is called directly, so these run on any OS.
     [Fact]

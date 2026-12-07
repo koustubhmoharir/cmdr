@@ -1,0 +1,68 @@
+# csvedit implementation tracker
+
+This file tracks the work for [csvedit-design.md](csvedit-design.md). Work goes in milestone order, and each milestone ends
+with at least one commit prefixed `csvedit:`, or `core:` for shared code.
+
+**When an item is done, tick it and name the commit.**
+
+Items marked *(Windows)* can only be verified by the user on Windows. Every item follows the design's "Engineering rules".
+The first version is M0a–M5.
+
+## M0. Shared pieces
+
+- [x] M0a: dbx's grid in `Shared.Tui.Grid` (`DataGrid`, `GridLayout`, `CursorRow`, `GridPosition`, `GridColumnSelection`)
+      behind `IGridData` / `IGridModel`; dbx's `ResultGridData`. dbx unchanged. (8b1a8d1)
+- [x] M0b: `GridSearch` (over `IGridData`, cancellable) and `GridSearchController` (behind `IGridSearchHost`) in
+      `Shared.Tui.Grid`; dbx unchanged. (c2b849f)
+- [ ] M0c: `AtomicFile.WriteExact(path, Action<Stream>)`, the streaming save with every rule of `AtomicFile`.
+
+## M1. Scaffolding
+
+- [ ] `src/Csvedit.Core`, `src/Csvedit` (`csvedit` executable), `tests/Csvedit.Core.Tests`, `tests/Csvedit.Tests`, all in
+      `Cmdr.slnx`, with the Terminal.Gui fork reference set up like mdedit's.
+- [ ] `csvedit --version`, plus usage for bad arguments, with Program tests.
+- [ ] `publish.ps1` publishes and installs `csvedit`.
+
+## M2. CSV core (Csvedit.Core)
+
+- [ ] CsvPaging ported to `Csvedit.Core.Csv` with all its tests (opt-in benchmarks as visible skips).
+- [ ] Limits as parameters (`CsvReadOptions`); csvedit's field limit 1,000.
+- [ ] The writer writes to a `Stream` (for `AtomicFile`), byte-identical to the temp-file writer.
+- [ ] Quoting kept: an edited field keeps its quotes; new rows follow the file's style.
+- [ ] Workbook signature (`.xlsx` ZIP, `.xls` OLE) refused with a message.
+- [ ] `CsvSearch` replaced by `SearchPattern` plus a column scope.
+
+## M3. Document model (Csvedit.Core)
+
+- [ ] Layout (delimiter, skip, header), the guess and its acceptance rule (100 records agree, under 64 MB), the layout store.
+- [ ] Background sparse index, page cache with its budget.
+- [ ] Snapshot at the first edit.
+- [ ] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; spill file.
+- [ ] Generations and consolidation; bulk operations as generations; disk budget.
+- [ ] Undo / redo across generations.
+- [ ] Save plan through `ReplaceRanges` into `AtomicFile`, verified.
+- [ ] The document as `IGridData`, searchable in the background.
+
+## M4. Viewer
+
+- [ ] Program and host: picker, Ctrl+O, recent list (`csvedit/recent.json`), load errors.
+- [ ] Main window: grid, header, gutter, frozen columns, title, message and hints lines, palette.
+- [ ] Layout dialog, also shown first when the guess is not used.
+- [ ] Selection, copy (TSV, CSV), Ctrl+G, find (background walk, Count), mouse.
+- [ ] `docs/csvedit.md` started; README links it.
+
+## M5. Editor
+
+- [ ] Inline and multi-line cell editing; the header.
+- [ ] Row operations: insert, duplicate, delete, move; paste of a block.
+- [ ] Edit skipped lines (palette only).
+- [ ] Undo / redo, save, unsaved-changes flow, external changes, new files, read-only files.
+- [ ] Windows acceptance pass. *(Windows)*
+
+## M6. Replace
+
+- [ ] Replace in the selection or the scope, small as overlay edits, large as a consolidation; `SearchPattern.Replace`.
+
+## M7. Filter
+
+- [ ] Filter view in `Shared.Tui.Grid`, in csvedit and dbx.

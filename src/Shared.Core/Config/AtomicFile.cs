@@ -6,7 +6,9 @@ namespace Shared.Core;
 /// <summary>
 /// Replaces a file's content, atomically when it can. The content plus a trailing '\n' is written to a hidden temp file beside the
 /// destination, flushed to disk, and then moved over the destination. <see cref="WriteExact"/> does the same with the bytes written
-/// unchanged, without the '\n'. The rules below apply to both.
+/// unchanged, without the '\n'. The streaming overload <see cref="WriteExact(string, Action{Stream})"/> does the same with the content
+/// written by a delegate, which must not read the destination (in the in-place fallback it writes the destination). The rules below
+/// apply to all of them.
 /// <list type="bullet">
 /// <item>A symbolic link is followed. The final target (see <see cref="PhysicalPath"/>) is replaced and the link itself is left
 /// intact. A dangling link is an <see cref="IOException"/>, thrown before anything is created. So is a link whose target goes
@@ -60,39 +62,60 @@ public static class AtomicFile
     }
 
     /// <summary>
+    /// Replaces the file at <paramref name="path"/> with exactly the bytes that <paramref name="write"/> writes to the stream it is given.
+    /// Every rule of <see cref="Write(string, ReadOnlySpan{byte})"/> applies.
+    /// The stream is the temp file (or, in the in-place fallback, the destination itself), so <paramref name="write"/> must not read the destination:
+    /// it would see a partly written file in the fallback. When <paramref name="write"/> throws, the temp file is deleted and the destination is
+    /// unchanged, except in the in-place fallback, which is not atomic (as documented for in-place writes).
+    /// </summary>
+    /// <exception cref="IOException">The path is a dangling symbolic link or a link loop, or the file cannot be written or replaced.</exception>
+    /// <exception cref="UnauthorizedAccessException">The file cannot be written.</exception>
+    public static void WriteExact(string path, Action<Stream> write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        WriteExact(path, write, keepOtherOwners: KeepOtherOwnersFromEnvironment());
+    }
+
+    /// <summary>
     /// <see cref="Write(string, ReadOnlySpan{byte})"/> with the opt-out given explicitly. When <paramref name="keepOtherOwners"/> is
     /// true, an existing file this process does not own (and which is not root) is written in place, so its owner stays the same.
     /// </summary>
     internal static void Write(string path, ReadOnlySpan<byte> content, bool keepOtherOwners) =>
-        WriteCore(path, content, keepOtherOwners, trailingNewline: true);
+        WriteCore(path, ContentWriter(content, trailingNewline: true), keepOtherOwners);
 
     /// <summary>
     /// <see cref="WriteExact(string, ReadOnlySpan{byte})"/> with the opt-out given explicitly. See <see cref="Write(string, ReadOnlySpan{byte}, bool)"/>.
     /// </summary>
     internal static void WriteExact(string path, ReadOnlySpan<byte> content, bool keepOtherOwners) =>
-        WriteCore(path, content, keepOtherOwners, trailingNewline: false);
+        WriteCore(path, ContentWriter(content, trailingNewline: false), keepOtherOwners);
+
+    /// <summary>
+    /// <see cref="WriteExact(string, Action{Stream})"/> with the opt-out given explicitly. See <see cref="Write(string, ReadOnlySpan{byte}, bool)"/>.
+    /// </summary>
+    internal static void WriteExact(string path, Action<Stream> write, bool keepOtherOwners) =>
+        WriteCore(path, write, keepOtherOwners);
 
     private static bool KeepOtherOwnersFromEnvironment() =>
         !string.IsNullOrEmpty(Environment.GetEnvironmentVariable(KeepOwnerVariable));
 
     /// <summary>
-    /// The one implementation behind <see cref="Write(string, ReadOnlySpan{byte}, bool)"/> and <see cref="WriteExact(string, ReadOnlySpan{byte}, bool)"/>.
-    /// The only difference is <paramref name="trailingNewline"/>, which decides whether a single '\n' follows the content.
+    /// The one implementation behind the <c>Write</c> and <c>WriteExact</c> overloads. <paramref name="write"/> writes the content to the
+    /// temp file, or to the destination in the in-place fallback.
     /// </summary>
-    private static void WriteCore(string path, ReadOnlySpan<byte> content, bool keepOtherOwners, bool trailingNewline)
+    private static void WriteCore(string path, Action<Stream> write, bool keepOtherOwners)
     {
         string destination = ResolveDestination(Path.GetFullPath(path));
         UnixOwnership.CreateDirectory(Path.GetDirectoryName(destination)!);
 
         if (!File.Exists(destination))
         {
-            Replace(destination, content, replacing: false, mode: null, owner: null, trailingNewline);
+            Replace(destination, write, replacing: false, mode: null, owner: null);
             return;
         }
 
         if (OperatingSystem.IsWindows())
         {
-            Replace(destination, content, replacing: true, mode: null, owner: null, trailingNewline);
+            Replace(destination, write, replacing: true, mode: null, owner: null);
             return;
         }
 
@@ -101,11 +124,11 @@ public static class AtomicFile
         {
             if (OwnedByThisProcess(destination))
             {
-                Replace(destination, content, replacing: true, mode: File.GetUnixFileMode(destination), owner: null, trailingNewline);
+                Replace(destination, write, replacing: true, mode: File.GetUnixFileMode(destination), owner: null);
             }
             else
             {
-                WriteInPlace(destination, content, trailingNewline);
+                WriteInPlace(destination, write);
             }
 
             return;
@@ -117,7 +140,7 @@ public static class AtomicFile
         {
             if (keepOtherOwners)
             {
-                WriteInPlace(destination, content, trailingNewline);
+                WriteInPlace(destination, write);
                 return;
             }
 
@@ -126,18 +149,18 @@ public static class AtomicFile
 
         // A root save gives the file's own owner the file. Otherwise uint.MaxValue keeps the temp file's owner, the saving user.
         uint uid = root ? file.Uid : uint.MaxValue;
-        Replace(destination, content, replacing: true, mode: file.Mode, owner: (uid, file.Gid), trailingNewline);
+        Replace(destination, write, replacing: true, mode: file.Mode, owner: (uid, file.Gid));
     }
 
     /// <summary>
     /// Replaces <paramref name="destination"/> through a temp file, or writes it in place when the temp file cannot be given the
     /// owner or the rename is denied. A null <paramref name="owner"/> leaves the temp file owned by the saving user.
     /// </summary>
-    private static void Replace(string destination, ReadOnlySpan<byte> content, bool replacing, UnixFileMode? mode, (uint Uid, uint Gid)? owner, bool trailingNewline)
+    private static void Replace(string destination, Action<Stream> write, bool replacing, UnixFileMode? mode, (uint Uid, uint Gid)? owner)
     {
-        if (!TryReplaceFile(destination, content, replacing, mode, owner, trailingNewline))
+        if (!TryReplaceFile(destination, write, replacing, mode, owner))
         {
-            WriteInPlace(destination, content, trailingNewline);
+            WriteInPlace(destination, write);
         }
     }
 
@@ -145,10 +168,11 @@ public static class AtomicFile
     /// Writes the temp file and renames it over the destination. Returns false, having deleted the temp file, when the owner cannot
     /// be set, or when <paramref name="replacing"/> is true and the temp file cannot be created or renamed for lack of permission.
     /// </summary>
-    private static bool TryReplaceFile(string destination, ReadOnlySpan<byte> content, bool replacing, UnixFileMode? mode, (uint Uid, uint Gid)? owner, bool trailingNewline)
+    private static bool TryReplaceFile(string destination, Action<Stream> write, bool replacing, UnixFileMode? mode, (uint Uid, uint Gid)? owner)
     {
         string tempPath = Path.Combine(Path.GetDirectoryName(destination)!, "." + Path.GetFileName(destination) + "." + Guid.NewGuid().ToString("N") + ".tmp");
         bool keepTemp = false;
+        bool writingContent = false;
         try
         {
             using (FileStream stream = CreateTempFile(tempPath, mode))
@@ -170,7 +194,9 @@ public static class AtomicFile
                     File.SetUnixFileMode(stream.SafeFileHandle, unixMode);
                 }
 
-                WriteContent(stream, content, trailingNewline);
+                writingContent = true;
+                WriteContent(stream, write);
+                writingContent = false;
 
                 // The write above clears setuid and setgid again for a non-root user, so the mode is set once more. The buffered bytes
                 // go to the file first, so that no write can follow this chmod.
@@ -203,7 +229,9 @@ public static class AtomicFile
 
             return true;
         }
-        catch (UnauthorizedAccessException) when (replacing)
+        // An UnauthorizedAccessException thrown by the caller's content writer is not a denied temp file: it propagates, so that the
+        // in-place fallback does not run the writer a second time over the destination.
+        catch (UnauthorizedAccessException) when (replacing && !writingContent)
         {
             return false;
         }
@@ -258,11 +286,11 @@ public static class AtomicFile
     /// Overwrites the existing file's content through the file itself, so its identity, owner and permissions are kept. Not atomic:
     /// a failure part way leaves it partly written. The content is written before the file is shortened, so it is never empty.
     /// </summary>
-    private static void WriteInPlace(string destination, ReadOnlySpan<byte> content, bool trailingNewline)
+    private static void WriteInPlace(string destination, Action<Stream> write)
     {
         UnixFileMode? ownedMode = OperatingSystem.IsWindows() ? null : ModeIfOwned(destination);
         using var stream = new FileStream(destination, FileMode.Open, FileAccess.Write, FileShare.Read);
-        WriteContent(stream, content, trailingNewline);
+        WriteContent(stream, write);
         stream.SetLength(stream.Position);
 
         // A write or truncate by a non-root user clears setuid and setgid, so the mode is restored on the handle. Best effort: a failure
@@ -282,14 +310,24 @@ public static class AtomicFile
         stream.Flush(flushToDisk: true);
     }
 
-    /// <summary>Writes the content, then a single '\n' when <paramref name="trailingNewline"/> is true.</summary>
-    private static void WriteContent(Stream stream, ReadOnlySpan<byte> content, bool trailingNewline)
+    /// <summary>Writes the content to the stream with the caller's writer.</summary>
+    private static void WriteContent(Stream stream, Action<Stream> write) => write(stream);
+
+    /// <summary>
+    /// The writer for a span: a copy of the content, written, then a single '\n' when <paramref name="trailingNewline"/> is true. A span
+    /// cannot be captured by a lambda, so the bytes are copied once.
+    /// </summary>
+    private static Action<Stream> ContentWriter(ReadOnlySpan<byte> content, bool trailingNewline)
     {
-        stream.Write(content);
-        if (trailingNewline)
+        byte[] bytes = content.ToArray();
+        return stream =>
         {
-            stream.WriteByte((byte)'\n');
-        }
+            stream.Write(bytes);
+            if (trailingNewline)
+            {
+                stream.WriteByte((byte)'\n');
+            }
+        };
     }
 
     /// <summary>The mode of the file when this process owns it, otherwise null. Unix only.</summary>
