@@ -1,8 +1,8 @@
-using Dbx.Tui;
+using Shared.Tui.Grid;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tests;
+namespace Shared.Tui.Tests.Grid;
 
 /// <summary>The cursor row's background: the order of the colours it is blended from, and the blend itself.</summary>
 public sealed class CursorRowTests

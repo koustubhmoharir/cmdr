@@ -1,20 +1,17 @@
-using Dbx.Core.Execution;
-using Shared.Tui;
-
-namespace Dbx.Tui;
+namespace Shared.Tui.Grid;
 
 /// <summary>A piece of a grid line: its column on the line, where it starts, and its text. A column of -1 is the gutter or a separator.</summary>
 /// <param name="X">The column on the line where the piece starts.</param>
-/// <param name="Column">The index of the result column, or -1 for the gutter and the separators.</param>
+/// <param name="Column">The index of the data column, or -1 for the gutter and the separators.</param>
 /// <param name="Text">The text, cut to the width of the line.</param>
 /// <param name="Boundary">
 /// For a separator, the number of columns a click on it freezes: the index of the column right of it, or the number of frozen columns for the
 /// frozen separator. -1 for the gutter and the cells.
 /// </param>
-internal readonly record struct GridSegment(int X, int Column, string Text, int Boundary = -1);
+public readonly record struct GridSegment(int X, int Column, string Text, int Boundary = -1);
 
 /// <summary>The moves of the grid cursor.</summary>
-internal enum GridMove
+public enum GridMove
 {
     /// <summary>One row up.</summary>
     Up,
@@ -48,16 +45,16 @@ internal enum GridMove
 }
 
 /// <summary>
-/// The layout of a result set's grid: a row-number gutter, a header row with the column names, then the rows. Each column is as wide as its
-/// widest value among the first 200 rows and its name, at most 40 and at least 3 columns. Values come from <see cref="ValueText.Format"/>,
-/// NULL is drawn as <c>NULL</c>, numeric columns are right-aligned, and a value wider than its column is cut with an ellipsis. Columns are
-/// separated by <c> │ </c>. Pure: no view.
+/// The layout of a grid: a row-number gutter, a header row with the column names, then the rows. Each column is as wide as its widest value
+/// among the first 200 rows and its name, at most 40 and at least 3 columns. The values come from the <see cref="IGridData"/>: a cell that the
+/// data draws dim is drawn dim, right-aligned columns are right-aligned, and a value wider than its column is cut with an ellipsis. Columns
+/// are separated by <c> │ </c>. Pure: no view.
 /// </summary>
 /// <remarks>
 /// Columns can be frozen: the leading columns of a position stay on the screen while the others scroll. The separator after the frozen columns
 /// is <see cref="FrozenSeparator"/>, and the scrolling part starts at the position's first column, which is never inside the frozen ones.
 /// </remarks>
-internal sealed class GridLayout
+public sealed class GridLayout
 {
     /// <summary>The widest a column is, in columns.</summary>
     public const int MaxColumnWidth = 40;
@@ -68,9 +65,6 @@ internal sealed class GridLayout
     /// <summary>The number of rows whose values decide the widths.</summary>
     public const int WidthSampleRows = 200;
 
-    /// <summary>The text of NULL in the grid.</summary>
-    public const string NullText = "NULL";
-
     /// <summary>The separator between columns.</summary>
     public const string Separator = " │ ";
 
@@ -79,25 +73,23 @@ internal sealed class GridLayout
 
     private const int SeparatorWidth = 3;
 
-    private readonly IReadOnlyList<ResultColumn> _columns;
-    private readonly IReadOnlyList<object?[]> _rows;
-
-    /// <summary>Lays out the grid of the rows delivered so far.</summary>
-    /// <param name="columns">The columns, in order.</param>
-    /// <param name="rows">The rows delivered so far; each has one value per column.</param>
-    public GridLayout(IReadOnlyList<ResultColumn> columns, IReadOnlyList<object?[]> rows)
+    /// <summary>Lays out the grid of the data.</summary>
+    /// <param name="data">The cells: the columns, the rows delivered so far, and the way each one is drawn.</param>
+    public GridLayout(IGridData data)
     {
-        _columns = columns;
-        _rows = rows;
-        Widths = Enumerable.Range(0, columns.Count).Select(WidthOf).ToArray();
-        RightAligned = columns.Select(column => IsNumeric(column.FieldType)).ToArray();
+        Data = data;
+        Widths = Enumerable.Range(0, data.ColumnCount).Select(WidthOf).ToArray();
+        RightAligned = Enumerable.Range(0, data.ColumnCount).Select(column => data.IsRightAligned(column)).ToArray();
     }
 
+    /// <summary>The cells the layout is over.</summary>
+    public IGridData Data { get; }
+
     /// <summary>The number of columns.</summary>
-    public int ColumnCount => _columns.Count;
+    public int ColumnCount => Data.ColumnCount;
 
     /// <summary>The number of rows delivered.</summary>
-    public int RowCount => _rows.Count;
+    public int RowCount => Data.RowCount;
 
     /// <summary>The width of each column, in columns.</summary>
     public IReadOnlyList<int> Widths { get; }
@@ -106,17 +98,17 @@ internal sealed class GridLayout
     public IReadOnlyList<bool> RightAligned { get; }
 
     /// <summary>The width of the row-number gutter: the digits of the row count, at least one.</summary>
-    public int GutterWidth => Math.Max(1, _rows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+    public int GutterWidth => Math.Max(1, RowCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
 
-    /// <summary>Whether a value is NULL.</summary>
+    /// <summary>Whether a cell is drawn dim: the data says so (NULL, for dbx).</summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
-    public bool IsNull(int row, int column) => _rows[row][column] is null or DBNull;
+    public bool IsDim(int row, int column) => Data.IsDim(row, column);
 
-    /// <summary>The text of a value in the grid, before it is fitted to its column: the formatted value, or <see cref="NullText"/>.</summary>
+    /// <summary>The text of a value in the grid, before it is fitted to its column: the data's text of the cell.</summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
-    public string CellText(int row, int column) => ValueText.Format(_rows[row][column]) ?? NullText;
+    public string CellText(int row, int column) => Data.CellText(row, column);
 
     /// <summary>A cell fitted to its column: cut with an ellipsis when wider, padded to the column's width, right-aligned when numeric.</summary>
     /// <param name="row">The row, zero-based.</param>
@@ -125,7 +117,7 @@ internal sealed class GridLayout
 
     /// <summary>The header of a column, fitted to its width.</summary>
     /// <param name="column">The column, zero-based.</param>
-    public string Header(int column) => Fit(_columns[column].Name, Widths[column], RightAligned[column]);
+    public string Header(int column) => Fit(Data.Header(column), Widths[column], RightAligned[column]);
 
     /// <summary>
     /// The pieces of a line of the grid, cut to <paramref name="width"/> columns. The line is the gutter, then the frozen columns with their
@@ -361,8 +353,8 @@ internal sealed class GridLayout
     // The width of a column: its name and its values among the first rows, within the limits.
     private int WidthOf(int column)
     {
-        int width = TextWidth.Columns(_columns[column].Name);
-        int sample = Math.Min(_rows.Count, WidthSampleRows);
+        int width = TextWidth.Columns(Data.Header(column));
+        int sample = Math.Min(RowCount, WidthSampleRows);
         for (int row = 0; row < sample; row++)
         {
             width = Math.Max(width, TextWidth.Columns(CellText(row, column)));
@@ -384,14 +376,4 @@ internal sealed class GridLayout
         return right ? padding + cut : cut + padding;
     }
 
-    /// <summary>Whether a column type is numeric, and so right-aligned.</summary>
-    /// <param name="type">The .NET type of the column.</param>
-    public static bool IsNumeric(Type type)
-    {
-        ArgumentNullException.ThrowIfNull(type);
-        Type actual = Nullable.GetUnderlyingType(type) ?? type;
-        return actual == typeof(byte) || actual == typeof(sbyte) || actual == typeof(short) || actual == typeof(ushort)
-            || actual == typeof(int) || actual == typeof(uint) || actual == typeof(long) || actual == typeof(ulong)
-            || actual == typeof(float) || actual == typeof(double) || actual == typeof(decimal);
-    }
 }

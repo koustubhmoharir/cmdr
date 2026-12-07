@@ -1,4 +1,5 @@
 using Shared.Tui;
+using Shared.Tui.Grid;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -26,7 +27,7 @@ internal sealed class ResultsPane : View
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
 
     private readonly IApplication _app;
-    private readonly ResultGrid _grid = new();
+    private readonly DataGrid _grid = new();
     private readonly MessagesView _messages = new();
     private QueryResults? _results;
 
@@ -70,10 +71,10 @@ internal sealed class ResultsPane : View
     public event Action<bool>? FindNextRequested;
 
     /// <summary>The result set the grid shows, or null when Messages or the placeholder is shown.</summary>
-    public ResultSetData? ShownSet => _grid.Set;
+    public ResultSetData? ShownSet => _grid.Model as ResultSetData;
 
     /// <summary>
-    /// Sets the cells the grid draws as search matches (see <see cref="ResultGrid.SetHighlight"/>). Null draws none. The window's search sets it while
+    /// Sets the cells the grid draws as search matches (see <see cref="DataGrid.SetHighlight"/>). Null draws none. The window's search sets it while
     /// its bar is open.
     /// </summary>
     /// <param name="match">The function that says whether the visible cell at a row and a column matches, or null.</param>

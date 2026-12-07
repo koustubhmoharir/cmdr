@@ -1,7 +1,7 @@
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tui;
+namespace Shared.Tui.Grid;
 
 /// <summary>
 /// The background of the cursor's row in the result grid: the row's base background, a little of the way toward the cursor cell's background,
@@ -19,7 +19,7 @@ namespace Dbx.Tui;
 /// the terminal's defaults are preferred.
 /// </para>
 /// </remarks>
-internal static class CursorRow
+public static class CursorRow
 {
     /// <summary>How far the row's background is from its base toward the cursor's background, in percent.</summary>
     public const int Percent = 50;

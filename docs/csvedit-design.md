@@ -48,7 +48,7 @@ CSV files are diffed, imported by other tools and re-read by Excel, so csvedit n
 | From | Used for |
 |---|---|
 | SheetKraft `CsvPaging` (ported, see below) | Encoding detection and validation (UTF-8, UTF-8 BOM, UTF-16 LE/BE with BOM), newline detection, delimiter suggestion, record reading from byte offsets with field spans and bounded memory, physical lines for the preview, range-replacing writes, search, count, whole-file replace |
-| dbx `ResultGrid` / `GridLayout` / `CursorRow` (moved to Shared.Tui, see below) | The grid: header, gutter with row numbers, column widths, striping, the cursor row, frozen columns with `┃`, column selection by header click, search highlights |
+| `Shared.Tui.Grid` (`DataGrid`, `GridLayout`, `CursorRow`; dbx's grid, moved in M0a) | The grid: header, gutter with row numbers, column widths, striping, the cursor row, frozen columns with `┃`, column selection by header click, search highlights |
 | Shared.Tui | `RecentPicker` (with the Open file dialog), `Confirm`, `HintsLine`/`KeyHints`, `SearchBar`, `CommandPalette`, `FilePathDialog`, `Osc52`, `TextArea` (multi-line cell editor), `RowStripe`, `DisplayWidthSetup`, `BarColors` |
 | Shared.Core | `AtomicFile`, `FileIdentity`, `RecentFiles` (store `csvedit/recent.json`), `SearchPattern`/`SearchHistory`, `DisplayWidth` |
 | SheetKraft `csvx` (Go) | The check that a file starting with a ZIP (`.xlsx`) or OLE (`.xls`) signature is a workbook, with a message that asks for the CSV file instead of reporting garbage |
@@ -79,39 +79,42 @@ dbx's result grid already does most of what csvedit's grid needs and carries a l
 `DisplayWidth`, frozen columns, the cursor row, striping, wheel and click handling, column selection, search
 highlights, scroll-to-cursor). Duplicating it would split a hardened piece in two (memory rule: no simplified copies).
 
-Proposal, as mdedit's M0 moved the file layer: move `GridLayout`, `ResultGrid`, `CursorRow` and `GridSearch` to
-`Shared.Tui.Grid`, behind a data interface:
+Done in M0a: `GridLayout`, `CursorRow`, `GridPosition` and dbx's `ResultGrid` (renamed `DataGrid`) are in
+`Shared.Tui.Grid`, behind a data interface; the column selection is `GridColumnSelection`, and the view shows an
+`IGridModel` (layout, position, selection):
 
 ```csharp
 public interface IGridData
 {
     int ColumnCount { get; }
-    long RowCount { get; }                       // long: a CSV can have more than 2^31 rows
+    int RowCount { get; }
     string Header(int column);
-    string CellText(long row, int column);       // display text, one line
-    GridCellKind CellKind(long row, int column); // Normal, Null, Missing, Truncated, Edited, Malformed …
-    bool RightAligned(int column);
+    string CellText(int row, int column);   // display text before fitting, one line
+    string FullText(int row, int column);   // the value viewer and copy
+    bool IsDim(int row, int column);        // dbx: NULL
+    bool IsRightAligned(int column);        // dbx: numeric
 }
 ```
 
-dbx implements it over its `ResultSetData` (NULL → `Null`). csvedit implements it over its document (see Document
-model) and adds what dbx does not have yet: a rectangular selection, a row-number gutter that can show file row
-numbers, and per-cell kinds for edited, missing and truncated cells. All dbx tests stay green with no change but
-namespaces; this step is reviewed and committed on its own before any csvedit code.
+dbx implements it with `ResultGridData`. Rows are `int`: 2^31 records is a file of 100 GB or more, which csvedit
+refuses with a message rather than widen every row index. csvedit adds, when it needs them: per-cell styles beyond
+dim (edited, missing, truncated, malformed: `IsDim` becomes a style enum then), a rectangular selection, and a
+gutter text supplied by the data (inserted-row and malformed marks).
 
-**Search, shared by both apps.** dbx's `GridSearch` / `ResultSearch` and SheetKraft's `CsvSearch` become one piece:
+**Search, shared by both apps** (M0b). Decision (2026-12-07, after reading the code): the matcher stays the shared
+`SearchPattern` with the SearchBar's options (case, whole word, regex, with its timeout and linear engine), the same in
+every app. SheetKraft's exact / prefix / suffix modes are written as regexes (`^x$`, `^x`, `x$`) rather than added to the
+bar of all five apps.
 
-- `Shared.Core.Search.CellMatcher` (no Terminal.Gui): text and mode (contains, exact, prefix, suffix, regex with a
-  per-value timeout), case sensitivity, a column scope; `IsMatch(cells)`, `Highlights(cell)`, `Replace(cell, text)`.
-  This is `CsvSearch` generalised, with its tests; dbx's current matching rules are kept where they differ (both sets of
-  tests must pass).
-- `Shared.Core.Search.RowSearch`: walks rows forward or backward from a cell through an `IRowSource` (row count, cells of
-  a row range, cancellable) and returns the next matching cell; it runs in the background for sources that read from
-  disk, and posts results with the version it started for. dbx's source is its in-memory result set; csvedit's is the
-  document (overlay included).
-- `Shared.Tui.Grid.GridSearchBar`: the SearchBar wiring, F3 / Shift+F3, the mode and case toggles, the column scope from
-  the selected columns, Count, the match highlights. dbx's result pane and csvedit's window both host it, so the two apps
-  get the same keys and options.
+- `Shared.Tui.Grid.GridSearch`: dbx's `GridSearch` moved, over `IGridData`: a cell matches by its full text, and a dim
+  cell never matches; the walk checks a `CancellationToken` so that a source reading from disk can run it in the
+  background.
+- `Shared.Tui.Grid.GridSearchController`: dbx's `ResultSearch` moved, behind a host interface (bar row, focus, message,
+  the shown model, highlights, redraw). dbx's results pane and csvedit's window both host it, so the two apps get the
+  same keys and options. A background path (the walk off the UI thread, posting the result with the version it started
+  for, Esc cancelling) and Count are added when csvedit's document needs them (M4).
+- In the CsvPaging port, `CsvSearch` gives way to `SearchPattern` plus a column scope; Replace (M6) adds
+  `SearchPattern.Replace`, with `$1` groups for a regex.
 
 **Filter, shared later (after the first version).** A filter shows only the rows that match, as SheetKraft's search
 does: an `IGridData` over the source that maps view rows to source rows. The match list is built in the background
@@ -434,8 +437,8 @@ any edits).
 ## Milestones
 
 1. **M0a Shared grid.** The grid moved to `Shared.Tui.Grid` behind `IGridData`, dbx unchanged in behaviour and tests.
-2. **M0b Shared search.** `CellMatcher` and `RowSearch` in Shared.Core, `GridSearchBar` in Shared.Tui; dbx's result
-   search moved onto them (dbx gains the modes and Count; its existing behaviour and tests kept).
+2. **M0b Shared search.** `GridSearch` and `GridSearchController` in Shared.Tui.Grid; dbx's result
+   search moved onto them, behaviour and tests kept.
 3. **M0c Streaming save.** `AtomicFile` streaming write with its hash postcondition.
    Each M0 step is reviewed and committed on its own (`core:`).
 4. **M1 Scaffolding.** Projects, solution, `publish.ps1`, `csvedit --version`, usage; tracker created.

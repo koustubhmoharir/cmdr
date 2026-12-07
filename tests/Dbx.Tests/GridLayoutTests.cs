@@ -1,5 +1,6 @@
 using Dbx.Core.Execution;
 using Dbx.Tui;
+using Shared.Tui.Grid;
 
 namespace Dbx.Tests;
 
@@ -17,7 +18,7 @@ public sealed class GridLayoutTests
     {
         ResultColumn[] columns = [Column("id", typeof(int)), Column("name", typeof(string)), Column("note", typeof(string))];
         object?[][] rows = [[1, "x_y", null], [22, "héllo", "a"]];
-        return new GridLayout(columns, rows);
+        return ResultGridData.Layout(columns, rows);
     }
 
     [Fact]
@@ -49,7 +50,7 @@ public sealed class GridLayoutTests
             rows.Add([i]);
         }
 
-        var layout = new GridLayout([Column("n", typeof(int))], rows);
+        var layout = ResultGridData.Layout([Column("n", typeof(int))], rows);
 
         // The values 0 to 11 are three columns wide, right-aligned; row 8 is shown as the ninth row.
         Assert.Equal(2, layout.GutterWidth);
@@ -61,7 +62,7 @@ public sealed class GridLayoutTests
     public void A_column_is_capped_at_forty_and_its_long_value_is_cut_with_an_ellipsis()
     {
         string value = new('a', 50);
-        var layout = new GridLayout([Column("t", typeof(string))], [[value]]);
+        var layout = ResultGridData.Layout([Column("t", typeof(string))], [[value]]);
 
         Assert.Equal(40, layout.Widths[0]);
         Assert.Equal(new string('a', 39) + "…", layout.Cell(0, 0));
@@ -70,7 +71,7 @@ public sealed class GridLayoutTests
     [Fact]
     public void A_narrow_column_is_at_least_three_wide()
     {
-        var layout = new GridLayout([Column("x", typeof(string))], [["a"]]);
+        var layout = ResultGridData.Layout([Column("x", typeof(string))], [["a"]]);
 
         Assert.Equal(3, layout.Widths[0]);
         Assert.Equal("a  ", layout.Cell(0, 0));
@@ -80,7 +81,7 @@ public sealed class GridLayoutTests
     public void Wide_characters_count_two_columns_and_a_cut_never_splits_one()
     {
         // A wide character is two columns: 25 of them are 50 columns, so the column is 40 and a value is cut after 19 of them and an ellipsis.
-        var layout = new GridLayout([Column("n", typeof(string))], [["漢字"], [new string('漢', 25)]]);
+        var layout = ResultGridData.Layout([Column("n", typeof(string))], [["漢字"], [new string('漢', 25)]]);
 
         Assert.Equal(40, layout.Widths[0]);
         Assert.Equal("漢字" + new string(' ', 36), layout.Cell(0, 0));
@@ -92,8 +93,8 @@ public sealed class GridLayoutTests
     {
         GridLayout layout = Sample();
 
-        Assert.True(layout.IsNull(0, 2));
-        Assert.False(layout.IsNull(1, 2));
+        Assert.True(layout.IsDim(0, 2));
+        Assert.False(layout.IsDim(1, 2));
         Assert.Equal("NULL", layout.CellText(0, 2));
     }
 
@@ -108,7 +109,7 @@ public sealed class GridLayoutTests
     [InlineData(typeof(bool), false)]
     public void Numeric_columns_are_right_aligned(Type type, bool numeric)
     {
-        Assert.Equal(numeric, GridLayout.IsNumeric(type));
+        Assert.Equal(numeric, ResultGridData.IsNumeric(type));
     }
 
     [Fact]
@@ -158,7 +159,7 @@ public sealed class GridLayoutTests
     [Fact]
     public void Scrolling_to_a_row_below_the_view_shows_it_as_the_last_row_and_keeps_within_the_rows()
     {
-        var layout = new GridLayout([Column("n", typeof(int))], Enumerable.Range(0, 6).Select(i => new object?[] { i }).ToList());
+        var layout = ResultGridData.Layout([Column("n", typeof(int))], Enumerable.Range(0, 6).Select(i => new object?[] { i }).ToList());
         var position = new GridPosition { Row = 5 };
 
         layout.ScrollToCursor(position, Wide, height: 3);
@@ -196,7 +197,7 @@ public sealed class GridLayoutTests
     [Fact]
     public void A_grid_without_rows_has_its_header_and_a_cursor_on_nothing()
     {
-        var layout = new GridLayout([Column("n", typeof(int))], []);
+        var layout = ResultGridData.Layout([Column("n", typeof(int))], []);
         var position = new GridPosition { Row = 4, Column = 3 };
 
         layout.Move(position, GridMove.Down, pageRows: 1);
@@ -360,5 +361,5 @@ public sealed class GridLayoutTests
 
     // Four columns of ten characters each, with no rows: a line of the grid is 2 + 13 per column.
     private static GridLayout FourColumns() =>
-        new(Enumerable.Range(0, 4).Select(i => Column(new string((char)('a' + i), 10), typeof(string))).ToArray(), []);
+        ResultGridData.Layout(Enumerable.Range(0, 4).Select(i => Column(new string((char)('a' + i), 10), typeof(string))).ToArray(), []);
 }

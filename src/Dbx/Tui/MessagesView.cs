@@ -1,5 +1,6 @@
 using Dbx.Core.Execution;
 using Shared.Tui;
+using Shared.Tui.Grid;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;

@@ -1,5 +1,3 @@
-using Dbx.Core.Execution;
-using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Drivers;
@@ -7,10 +5,11 @@ using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tui;
+namespace Shared.Tui.Grid;
 
 /// <summary>
-/// The grid of a result set: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, NULL dimmed.
+/// The grid of a model: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, and the cells the
+/// data marks dim (NULL, for dbx) dimmed.
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
 /// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. A
 /// click on a separator, on the header or on a row, freezes the columns to its left, or unfreezes them when they are frozen to it already
@@ -25,7 +24,7 @@ namespace Dbx.Tui;
 /// <see cref="CursorRow"/> background instead of the stripe, whatever its parity, so that the whole line reads as the cursor's, and its row
 /// number is drawn in the normal foreground. The shades are redrawn when the terminal reports its default colors.
 /// </remarks>
-internal sealed class ResultGrid : View
+public sealed class DataGrid : View
 {
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
     private static readonly Color CursorText = new(0xFF, 0xFF, 0xFF);
@@ -34,12 +33,12 @@ internal sealed class ResultGrid : View
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
 
-    private ResultSetData? _set;
+    private IGridModel? _model;
     private Func<int, int, bool>? _highlight;
     private IDriver? _subscribedDriver;
 
-    /// <summary>Creates the grid, showing nothing until it is given a result set.</summary>
-    public ResultGrid()
+    /// <summary>Creates the grid, showing nothing until it is given a model.</summary>
+    public DataGrid()
     {
         CanFocus = false;
 
@@ -50,14 +49,14 @@ internal sealed class ResultGrid : View
     /// <summary>Raised when a left click selects a cell, so that the pane takes the focus.</summary>
     public event Action? Clicked;
 
-    /// <summary>The result set shown, or null.</summary>
-    public ResultSetData? Set => _set;
+    /// <summary>The model shown, or null.</summary>
+    public IGridModel? Model => _model;
 
-    /// <summary>Shows a result set, or nothing.</summary>
-    /// <param name="set">The result set, or null.</param>
-    public void Show(ResultSetData? set)
+    /// <summary>Shows a model, or nothing.</summary>
+    /// <param name="model">The model, or null.</param>
+    public void Show(IGridModel? model)
     {
-        _set = set;
+        _model = model;
         SetNeedsDraw();
     }
 
@@ -72,42 +71,42 @@ internal sealed class ResultGrid : View
         SetNeedsDraw();
     }
 
-    /// <summary>Selects the cursor's column, or clears its selection when it is selected. Does nothing without a result set.</summary>
+    /// <summary>Selects the cursor's column, or clears its selection when it is selected. Does nothing without a model.</summary>
     public void ToggleCursorColumn()
     {
-        if (_set is null || _set.Columns.Count == 0)
+        if (_model is null || _model.Layout.ColumnCount == 0)
         {
             return;
         }
 
-        _set.ToggleColumn(_set.Position.Column);
+        _model.Selection.ToggleColumn(_model.Position.Column);
         SetNeedsDraw();
     }
 
-    /// <summary>Selects every column, or clears the selection when all are selected. Does nothing without a result set.</summary>
+    /// <summary>Selects every column, or clears the selection when all are selected. Does nothing without a model.</summary>
     public void ToggleAllColumns()
     {
-        if (_set is null)
+        if (_model is null)
         {
             return;
         }
 
-        _set.ToggleAllColumns();
+        _model.Selection.ToggleAllColumns();
         SetNeedsDraw();
     }
 
     /// <summary>
-    /// Freezes the columns through the cursor's column, or unfreezes them when they are frozen through it already. Does nothing without a result
-    /// set or with no columns.
+    /// Freezes the columns through the cursor's column, or unfreezes them when they are frozen through it already. Does nothing without a model
+    /// or with no columns.
     /// </summary>
     public void ToggleFreezeAtCursor()
     {
-        if (_set is null || _set.Columns.Count == 0)
+        if (_model is null || _model.Layout.ColumnCount == 0)
         {
             return;
         }
 
-        _set.Layout.ToggleFreeze(_set.Position, _set.Position.Column + 1);
+        _model.Layout.ToggleFreeze(_model.Position, _model.Position.Column + 1);
         SetNeedsDraw();
     }
 
@@ -115,27 +114,28 @@ internal sealed class ResultGrid : View
     public void Redraw() => SetNeedsDraw();
 
     /// <summary>
-    /// The column name and the full text of the cursor's value, for the value viewer and the copy: the full text of a value, or <c>NULL</c>.
+    /// The column name and the full text of the cursor's value, for the value viewer and the copy: the data's full text of a cell.
     /// Null when the grid shows no row.
     /// </summary>
     public (string Title, string Text)? CurrentValue()
     {
-        if (_set is null || _set.Rows.Count == 0)
+        if (_model is null || _model.Layout.RowCount == 0)
         {
             return null;
         }
 
-        GridPosition position = _set.Position;
-        int row = Math.Clamp(position.Row, 0, _set.Rows.Count - 1);
-        int column = Math.Clamp(position.Column, 0, _set.Columns.Count - 1);
-        return (_set.Columns[column].Name, ValueText.Full(_set.Rows[row][column]) ?? GridLayout.NullText);
+        GridPosition position = _model.Position;
+        GridLayout layout = _model.Layout;
+        int row = Math.Clamp(position.Row, 0, layout.RowCount - 1);
+        int column = Math.Clamp(position.Column, 0, layout.ColumnCount - 1);
+        return (layout.Data.Header(column), layout.Data.FullText(row, column));
     }
 
     /// <summary>Moves the cursor for a navigation key. Returns false for any other key.</summary>
     /// <param name="key">The key.</param>
     public bool HandleKey(Key key)
     {
-        if (_set is null)
+        if (_model is null)
         {
             return false;
         }
@@ -146,8 +146,8 @@ internal sealed class ResultGrid : View
             return false;
         }
 
-        GridLayout layout = _set.Layout;
-        layout.Move(_set.Position, gridMove, PageRows);
+        GridLayout layout = _model.Layout;
+        layout.Move(_model.Position, gridMove, PageRows);
         SetNeedsDraw();
         return true;
     }
@@ -225,7 +225,7 @@ internal sealed class ResultGrid : View
         // The grid is scrolled to the cursor before the lines are filled, so that the screen row of the cursor is known; -1 when there is no
         // row, and so no cursor row.
         int cursorY = -1;
-        if (_set is { } shown && width > 0 && height > 0)
+        if (_model is { } shown && width > 0 && height > 0)
         {
             shown.Layout.ScrollToCursor(shown.Position, width, height);
             if (shown.Layout.RowCount > 0)
@@ -243,13 +243,13 @@ internal sealed class ResultGrid : View
             AddStr(new string(' ', width));
         }
 
-        if (_set is null || width <= 0 || height <= 0)
+        if (_model is null || width <= 0 || height <= 0)
         {
             return true;
         }
 
-        GridLayout layout = _set.Layout;
-        GridPosition position = _set.Position;
+        GridLayout layout = _model.Layout;
+        GridPosition position = _model.Position;
         var header = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
         var selectedHeader = new Attribute(CursorText, CursorBackground, TextStyle.Bold);
         var dim = new Attribute(DimText, normal.Background);
@@ -259,7 +259,8 @@ internal sealed class ResultGrid : View
         // the first segment of a line; the separators are the other segments of no column.
         foreach (GridSegment segment in layout.Segments(null, position.FirstColumn, width, position.FrozenColumns))
         {
-            bool selected = segment.Column >= 0 ? _set.SelectedColumns.Contains(segment.Column) : segment.X == 0 && _set.AllColumnsSelected;
+            GridColumnSelection selection = _model.Selection;
+            bool selected = segment.Column >= 0 ? selection.SelectedColumns.Contains(segment.Column) : segment.X == 0 && selection.AllColumnsSelected;
             Move(segment.X, 0);
             SetAttribute(selected ? selectedHeader : header);
             AddStr(segment.Text);
@@ -283,7 +284,7 @@ internal sealed class ResultGrid : View
                 // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line.
                 Attribute attribute = segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
                     : isCursor ? cursor
-                    : layout.IsNull(row, segment.Column) ? dim
+                    : layout.IsDim(row, segment.Column) ? dim
                     : normal;
 
                 // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours.
@@ -352,7 +353,7 @@ internal sealed class ResultGrid : View
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)
     {
-        if (_set is null)
+        if (_model is null)
         {
             return base.OnMouseEvent(mouse);
         }
@@ -373,10 +374,10 @@ internal sealed class ResultGrid : View
         // and on the rows shown, and it moves neither the cursor nor the column selection. Only the single click counts, so a double click
         // toggles once.
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) && mouse.Position is { } point
-            && _set.Layout.BoundaryAt(point.X, _set.Position.FirstColumn, Viewport.Width, _set.Position.FrozenColumns) is { } boundary
-            && (point.Y == 0 || _set.Position.FirstRow + point.Y - 1 < _set.Layout.RowCount))
+            && _model.Layout.BoundaryAt(point.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) is { } boundary
+            && (point.Y == 0 || _model.Position.FirstRow + point.Y - 1 < _model.Layout.RowCount))
         {
-            _set.Layout.ToggleFreeze(_set.Position, boundary);
+            _model.Layout.ToggleFreeze(_model.Position, boundary);
             SetNeedsDraw();
             Clicked?.Invoke();
             return true;
@@ -390,8 +391,8 @@ internal sealed class ResultGrid : View
             return base.OnMouseEvent(mouse);
         }
 
-        GridLayout layout = _set.Layout;
-        GridPosition cursor = _set.Position;
+        GridLayout layout = _model.Layout;
+        GridPosition cursor = _model.Position;
 
         // A click on the header selects the column whose name it is on, and a click on the gutter's header every column. The cursor does not
         // move, but the pane takes the focus, as it does for a click on a cell.
@@ -399,11 +400,11 @@ internal sealed class ResultGrid : View
         {
             if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } headed)
             {
-                _set.ToggleColumn(headed);
+                _model.Selection.ToggleColumn(headed);
             }
             else if (position.X < layout.GutterWidth + 1)
             {
-                _set.ToggleAllColumns();
+                _model.Selection.ToggleAllColumns();
             }
 
             SetNeedsDraw();
@@ -432,14 +433,14 @@ internal sealed class ResultGrid : View
     // Scrolls the rows by a number of rows, keeping the cursor where it is.
     private void ScrollRows(int rows)
     {
-        if (_set is null)
+        if (_model is null)
         {
             return;
         }
 
         int visible = PageRows;
-        GridPosition cursor = _set.Position;
-        cursor.FirstRow = Math.Clamp(cursor.FirstRow + rows, 0, Math.Max(0, _set.Layout.RowCount - visible));
+        GridPosition cursor = _model.Position;
+        cursor.FirstRow = Math.Clamp(cursor.FirstRow + rows, 0, Math.Max(0, _model.Layout.RowCount - visible));
         SetNeedsDraw();
     }
 }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Dbx.Core.Execution;
+using Shared.Tui.Grid;
 
 namespace Dbx.Tui;
 
@@ -24,38 +25,12 @@ internal enum RunState
 }
 
 /// <summary>
-/// A cursor and a scroll position: the row and the column of the cursor, and the first row and the first column shown. Used by the grid
-/// and the messages list of a query tab, which keep their place when the tab is shown again.
-/// </summary>
-internal sealed class GridPosition
-{
-    /// <summary>The row of the cursor, zero-based.</summary>
-    public int Row { get; set; }
-
-    /// <summary>The column of the cursor, zero-based.</summary>
-    public int Column { get; set; }
-
-    /// <summary>The first row shown, zero-based.</summary>
-    public int FirstRow { get; set; }
-
-    /// <summary>The first column shown, zero-based. Columns scroll whole, so a cell is shown from its first character.</summary>
-    public int FirstColumn { get; set; }
-
-    /// <summary>
-    /// The number of leading columns that are frozen (columns 0 to this number minus one), or 0 for none. They stay on the screen while the other
-    /// columns scroll. When it is positive, <see cref="FirstColumn"/> is never inside the frozen columns.
-    /// </summary>
-    public int FrozenColumns { get; set; }
-}
-
-/// <summary>
 /// One result set of a run: its columns, the rows delivered so far, the number of rows the reader returned and whether the rows beyond
-/// the row cap were left out. Pure.
+/// the row cap were left out. It is the model of a grid. Pure.
 /// </summary>
-internal sealed class ResultSetData
+internal sealed class ResultSetData : IGridModel
 {
     private readonly List<object?[]> _rows = [];
-    private readonly HashSet<int> _selected = [];
     private GridLayout? _layout;
 
     /// <summary>Creates an empty result set with its columns.</summary>
@@ -64,6 +39,7 @@ internal sealed class ResultSetData
     {
         ArgumentNullException.ThrowIfNull(columns);
         Columns = columns;
+        Selection = new GridColumnSelection(columns.Count);
     }
 
     /// <summary>The columns, in order.</summary>
@@ -82,50 +58,34 @@ internal sealed class ResultSetData
     public GridPosition Position { get; } = new();
 
     /// <summary>The layout of the grid for the rows delivered so far. Made again when rows are added.</summary>
-    public GridLayout Layout => _layout ??= new GridLayout(Columns, _rows);
+    public GridLayout Layout => _layout ??= ResultGridData.Layout(Columns, _rows);
+
+    /// <summary>The selected columns of the grid showing this result set.</summary>
+    public GridColumnSelection Selection { get; }
 
     /// <summary>The indexes of the selected columns, in no order. Empty until a column is selected.</summary>
-    public IReadOnlySet<int> SelectedColumns => _selected;
+    public IReadOnlySet<int> SelectedColumns => Selection.SelectedColumns;
 
     /// <summary>Whether every column is selected. False for a result set with no columns.</summary>
-    public bool AllColumnsSelected => Columns.Count > 0 && _selected.Count == Columns.Count;
+    public bool AllColumnsSelected => Selection.AllColumnsSelected;
 
     /// <summary>
     /// The columns a search covers, in column order: the selected columns, or every column when none is selected. Read at each use, since the
     /// selection can change while a search is open.
     /// </summary>
-    public IReadOnlyList<int> SearchColumns => _selected.Count == 0
-        ? Enumerable.Range(0, Columns.Count).ToList()
-        : _selected.Order().ToList();
+    public IReadOnlyList<int> SearchColumns => Selection.SearchColumns;
 
     /// <summary>Whether a column is in the scope of a search: every column when none is selected, otherwise the selected ones.</summary>
     /// <param name="column">The column, zero-based.</param>
-    public bool InSearchScope(int column) => _selected.Count == 0 || _selected.Contains(column);
+    public bool InSearchScope(int column) => Selection.InSearchScope(column);
 
     /// <summary>Selects a column that is not selected, or clears the selection of one that is.</summary>
     /// <param name="column">The column, zero-based.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="column"/> is not a column of the result set.</exception>
-    public void ToggleColumn(int column)
-    {
-        ArgumentOutOfRangeException.ThrowIfNegative(column);
-        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, Columns.Count);
-        if (!_selected.Remove(column))
-        {
-            _selected.Add(column);
-        }
-    }
+    public void ToggleColumn(int column) => Selection.ToggleColumn(column);
 
     /// <summary>Selects every column, unless all of them are selected already: then the selection is cleared.</summary>
-    public void ToggleAllColumns()
-    {
-        if (AllColumnsSelected)
-        {
-            _selected.Clear();
-            return;
-        }
-
-        _selected.UnionWith(Enumerable.Range(0, Columns.Count));
-    }
+    public void ToggleAllColumns() => Selection.ToggleAllColumns();
 
     /// <summary>Adds a batch of rows.</summary>
     /// <param name="rows">The rows of the batch.</param>

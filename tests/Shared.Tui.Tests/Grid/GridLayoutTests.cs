@@ -1,0 +1,80 @@
+using Shared.Tui.Grid;
+
+namespace Shared.Tui.Tests.Grid;
+
+/// <summary>
+/// The layout of a grid over plain data: the widths from the header and the first rows, the alignment, the dim cells and the frozen separator,
+/// as exact strings. The expected lines are worked out by hand from the rules, not taken from the code.
+/// </summary>
+public sealed class GridLayoutTests
+{
+    private const int Wide = 80;
+
+    private static GridLayout Layout(string[] headers, string[][] rows, (int Row, int Column)[]? dim = null, int[]? right = null) =>
+        new(new FakeData(headers, rows, dim ?? [], right ?? []));
+
+    [Fact]
+    public void Widths_come_from_the_header_and_the_first_200_rows_only_and_are_clamped_to_3_to_40()
+    {
+        // Row 0 holds a value of 45 columns, clamped to 40; row 200, the 201st, holds a value of 10 columns that does not count.
+        string[][] rows = Enumerable.Range(0, 201)
+            .Select(i => i == 0 ? new[] { "1", new string('w', 45) } : i == 200 ? new[] { "1234567890", "b" } : new[] { "1", "b" })
+            .ToArray();
+
+        GridLayout layout = Layout(["id", "name"], rows);
+
+        Assert.Equal([3, 40], layout.Widths);
+    }
+
+    [Fact]
+    public void A_right_aligned_column_pads_on_the_left_and_a_left_aligned_one_on_the_right()
+    {
+        // The gutter is one column: two rows. The first column is numeric, three wide; the second is text, four wide.
+        GridLayout layout = Layout(["n", "name"], [["7", "x"], ["42", "yy"]], right: [0]);
+
+        Assert.Equal("    n │ name", layout.Line(null, 0, Wide));
+        Assert.Equal("1   7 │ x   ", layout.Line(0, 0, Wide));
+        Assert.Equal("2  42 │ yy  ", layout.Line(1, 0, Wide));
+    }
+
+    [Fact]
+    public void IsDim_reflects_the_cells_the_data_draws_dim()
+    {
+        GridLayout layout = Layout(["a", "b"], [["x", "y"], ["z", "w"]], dim: [(0, 1)]);
+
+        Assert.True(layout.IsDim(0, 1));
+        Assert.False(layout.IsDim(1, 1));
+        Assert.False(layout.IsDim(0, 0));
+    }
+
+    [Fact]
+    public void A_frozen_column_is_followed_by_the_heavy_separator_at_its_boundary()
+    {
+        // The header with the first column frozen and the scrolling part starting at the second column.
+        GridLayout layout = Layout(["a", "b", "c"], [["1", "2", "3"]]);
+
+        IReadOnlyList<GridSegment> segments = layout.Segments(null, 1, Wide, 1);
+        GridSegment boundary = segments.Single(segment => segment.Boundary == 1);
+
+        Assert.Equal(" ┃ ", boundary.Text);
+        Assert.Equal("  a   ┃ b   │ c  ", layout.Line(null, 1, Wide, 1));
+    }
+
+    /// <summary>The cells of a test grid: the header names, the rows, the dim cells and the right-aligned columns.</summary>
+    private sealed class FakeData(string[] headers, string[][] rows, (int Row, int Column)[] dim, int[] right) : IGridData
+    {
+        public int ColumnCount => headers.Length;
+
+        public int RowCount => rows.Length;
+
+        public string Header(int column) => headers[column];
+
+        public string CellText(int row, int column) => rows[row][column];
+
+        public string FullText(int row, int column) => rows[row][column];
+
+        public bool IsDim(int row, int column) => dim.Contains((row, column));
+
+        public bool IsRightAligned(int column) => right.Contains(column);
+    }
+}
