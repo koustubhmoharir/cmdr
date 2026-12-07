@@ -41,7 +41,7 @@ The first version is M0a–M5.
 - [x] Generations and consolidation; bulk operations as generations; disk budget. (1c518ec)
 - [x] Undo / redo across generations. (94bdd3c, 1c518ec)
 - [x] Save plan through `ReplaceRanges` into `AtomicFile`, verified. (a9d7bc7, b9ffaa1)
-- [ ] The document as `IGridData`, searchable in the background.
+- [x] The document searchable in the background (the `IGridData` adapter is in the app, M4). (79506dc)
 
 ## M4. Viewer
 
