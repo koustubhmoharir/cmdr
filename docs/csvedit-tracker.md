@@ -49,7 +49,7 @@ The first version is M0a–M5.
 - [x] Main window: grid, header, gutter, frozen columns, title, message and hints lines, palette. (42a3dae)
 - [ ] Column widths: also sample the last rows once the index is complete (the first 200 rows alone cut wider values further down).
 - [x] Layout dialog, also shown first when the guess is not used. (15de6dd)
-- [ ] Selection, copy (TSV, CSV), Ctrl+G, find (background walk, Count), mouse.
+- [x] Selection, copy (TSV, CSV), Ctrl+G, find (background walk, Count), mouse. (9d1cbe0)
 - [x] `docs/csvedit.md` started; README links it. (15de6dd)
 
 ## M5. Editor
