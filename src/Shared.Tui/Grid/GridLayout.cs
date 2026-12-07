@@ -97,13 +97,19 @@ public sealed class GridLayout
     /// <summary>Whether each column is right-aligned: a numeric column.</summary>
     public IReadOnlyList<bool> RightAligned { get; }
 
-    /// <summary>The width of the row-number gutter: the digits of the row count, at least one.</summary>
-    public int GutterWidth => Math.Max(1, RowCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
+    /// <summary>The width of the row-number digits: the digits of the row count, at least one.</summary>
+    public int NumberWidth => Math.Max(1, RowCount.ToString(System.Globalization.CultureInfo.InvariantCulture).Length);
 
-    /// <summary>Whether a cell is drawn dim: the data says so (NULL, for dbx).</summary>
+    /// <summary>
+    /// The width of the gutter before its space: the row-number digits, and one more column when the data has gutter marks
+    /// (<see cref="IGridData.HasGutterMarks"/>). The gutter's whole width is this plus one.
+    /// </summary>
+    public int GutterWidth => NumberWidth + (Data.HasGutterMarks ? 1 : 0);
+
+    /// <summary>Whether a cell is drawn dim: its style is <see cref="GridCellStyle.Dim"/> (NULL, for dbx).</summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
-    public bool IsDim(int row, int column) => Data.IsDim(row, column);
+    public bool IsDim(int row, int column) => Data.Style(row, column) == GridCellStyle.Dim;
 
     /// <summary>The text of a value in the grid, before it is fitted to its column: the data's text of the cell.</summary>
     /// <param name="row">The row, zero-based.</param>
@@ -137,7 +143,14 @@ public sealed class GridLayout
             return segments;
         }
 
-        string gutter = (row is { } r ? (r + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(GutterWidth) : new string(' ', GutterWidth)) + " ";
+        // The row number, then the mark column when the data has marks (a one-column mark; a wider one is drawn as a space), then a space.
+        string number = row is { } r
+            ? (r + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(NumberWidth)
+            : new string(' ', NumberWidth);
+        string mark = !Data.HasGutterMarks ? string.Empty
+            : row is { } marked ? Fit(Data.GutterMark(marked) ?? " ", 1, right: false)
+            : " ";
+        string gutter = number + mark + " ";
         string shownGutter = TextWidth.Truncate(gutter, width);
         segments.Add(new GridSegment(0, -1, shownGutter));
         int x = TextWidth.Columns(shownGutter);

@@ -113,7 +113,11 @@ public sealed class CsvGoToTests
 
         public string FullText(int row, int column) => string.Empty;
 
-        public bool IsDim(int row, int column) => false;
+        public GridCellStyle Style(int row, int column) => GridCellStyle.Normal;
+
+        public bool HasGutterMarks => false;
+
+        public string? GutterMark(int row) => null;
 
         public bool IsRightAligned(int column) => false;
     }

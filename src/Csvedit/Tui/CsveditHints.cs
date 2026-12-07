@@ -21,7 +21,10 @@ internal static class CsveditHints
         KeyHints.Plain("↑↓←→ Move"),
         KeyHints.Bound(MainWindow.FreezeKey, "Alt+F Freeze"),
         OpenFile,
-        KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"));
+        KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"),
+        KeyHints.Bound(MainWindow.EditKey, "F2 Edit"),
+        KeyHints.Bound(MainWindow.ClearKey, "Del Clear"),
+        KeyHints.Bound(MainWindow.UndoKey, "^Z Undo"));
 
     /// <summary>The key hints while the search bar is open: the count, the moves between matches, and Esc, which cancels a search and then closes the bar.</summary>
     public static Hint Searching { get; } = KeyHints.Join(
@@ -66,6 +69,14 @@ internal static class CsveditHints
         new("Copy", MainWindow.CopyKey, "^C"),
         new("Copy as CSV", MainWindow.CopyCsvKey, "Alt+C"),
         new("Select all", MainWindow.SelectAllKey, "^A"),
+        new("Edit cell", MainWindow.EditKey, "F2"),
+        new("Edit in a multi-line editor", MainWindow.MultilineKey, "⇧F2"),
+        new("Rename column", MainWindow.RenameKey, "^F2"),
+        new("Clear cells", MainWindow.ClearKey, "Del"),
+        new("Cut", MainWindow.CutKey, "^X"),
+        new("Paste", MainWindow.PasteKey, "^V"),
+        new("Undo", MainWindow.UndoKey, "^Z"),
+        new("Redo", MainWindow.RedoKey, "^Y"),
         new("Show value", MainWindow.ValueKey, "^Enter"),
         new("Scroll up", MainWindow.ScrollUpKey, "^↑"),
         new("Scroll down", MainWindow.ScrollDownKey, "^↓"),

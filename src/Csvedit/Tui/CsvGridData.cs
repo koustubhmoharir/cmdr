@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Csvedit.Core.Document;
+using Shared.Tui;
 using Shared.Tui.Grid;
 
 namespace Csvedit.Tui;
@@ -18,6 +19,17 @@ internal sealed class CsvGridData : IGridData
 {
     // The mark of a cell the row does not have.
     private const string Missing = "·";
+
+    // The mark of a truncated value, at the end of its shown text; the shown text is cut to TruncatedWidth columns (the cell's widest is 40).
+    private const string TruncatedMark = "✂";
+    private const int TruncatedWidth = 38;
+
+    // The characters of a truncated value read for its shown text: more than a cell shows.
+    private const int TruncatedSample = 200;
+
+    // The marks of the gutter: a malformed record, and an inserted row.
+    private const string MalformedMark = "⚠";
+    private const string InsertedMark = "+";
 
     // The shown forms of a line break, a tab and DEL; the other C0 controls are the Control Pictures, at U+2400 plus the code.
     private const char LineBreak = '↵';
@@ -129,13 +141,28 @@ internal sealed class CsvGridData : IGridData
         return column < header.Count ? Display(header[column]) : ColumnName(column);
     }
 
-    /// <summary>The value of a cell as one line, or the dim <c>·</c> for a cell the row does not have.</summary>
+    /// <summary>
+    /// The value of a cell as one line, or the dim <c>·</c> for a cell the row does not have. A truncated value (over the reading limit) shows
+    /// its first characters cut to <see cref="TruncatedWidth"/> columns and ending with <c>✂</c>.
+    /// </summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
     public string CellText(int row, int column)
     {
         IReadOnlyList<string> fields = _rows.Fields(row);
-        return column < fields.Count ? Display(fields[column]) : Missing;
+        if (column >= fields.Count)
+        {
+            return Missing;
+        }
+
+        if (_rows.Cell(row, column).HasFlag(CellState.Truncated))
+        {
+            // The first characters are enough for the width of a cell; the rest of a 32,767-character value is not built.
+            string head = fields[column].Length > TruncatedSample ? fields[column][..TruncatedSample] : fields[column];
+            return TextWidth.Truncate(Display(head), TruncatedWidth) + TruncatedMark;
+        }
+
+        return Display(fields[column]);
     }
 
     /// <summary>The raw value of a cell, as the file holds it (with its edits): empty for a cell the row does not have.</summary>
@@ -147,10 +174,42 @@ internal sealed class CsvGridData : IGridData
         return column < fields.Count ? fields[column] : string.Empty;
     }
 
-    /// <summary>Whether a cell is dim: the row does not have it.</summary>
+    /// <summary>
+    /// How a cell is drawn: dim when the row does not have it; edited when an edit set it or its row was inserted; marked when its value is
+    /// truncated (read-only); otherwise normal.
+    /// </summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
-    public bool IsDim(int row, int column) => column >= _rows.Fields(row).Count;
+    public GridCellStyle Style(int row, int column)
+    {
+        CellState state = _rows.Cell(row, column);
+        if (state.HasFlag(CellState.Missing))
+        {
+            return GridCellStyle.Dim;
+        }
+
+        if (state.HasFlag(CellState.Edited))
+        {
+            return GridCellStyle.Edited;
+        }
+
+        return state.HasFlag(CellState.Truncated) ? GridCellStyle.Marked : GridCellStyle.Normal;
+    }
+
+    /// <summary>Whether the gutter has marks: always, for a malformed row (<c>⚠</c>) and an inserted row (<c>+</c>).</summary>
+    public bool HasGutterMarks => true;
+
+    /// <summary>The mark of a row in the gutter: <c>⚠</c> for a malformed row, <c>+</c> for an inserted one, null otherwise.</summary>
+    /// <param name="row">The row, zero-based.</param>
+    public string? GutterMark(int row)
+    {
+        if (_rows.IsMalformed(row))
+        {
+            return MalformedMark;
+        }
+
+        return _rows.IsInserted(row) ? InsertedMark : null;
+    }
 
     /// <summary>
     /// Whether a column is right-aligned: among the sampled rows, at least one value is not empty and every non-empty value is a number

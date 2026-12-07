@@ -142,6 +142,15 @@ internal sealed partial class MainWindow : Window
             RefreshBars();
             SaveFrozen();
         };
+        _grid.CellActivated += (row, column) => EditCell(row, column, multiline: false);
+        _grid.Scrolled += FollowField;
+        _grid.PasteRequested += text =>
+        {
+            if (_field is null)
+            {
+                OnTerminalPaste(text);
+            }
+        };
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
 
@@ -243,6 +252,12 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
+        // While the inline field is open it takes the keys; a key it leaves is not the grid's, so the window takes none of them.
+        if (_field is not null)
+        {
+            return true;
+        }
+
         if (key == FilePathKey)
         {
             ShowFilePath();
@@ -288,7 +303,7 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
+        if (HandleEditKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
         {
             RefreshBars();
             return true;
@@ -336,7 +351,7 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     private void RefreshBars()
     {
-        _titleBar.SetTitle(FileName + ClickableGlyph, string.Empty);
+        _titleBar.SetTitle(FileName + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
         _message.SetStatus(CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
@@ -365,7 +380,30 @@ internal sealed partial class MainWindow : Window
 
         int row = Math.Clamp(_model.Position.Row, 0, layout.RowCount - 1);
         int column = Math.Clamp(_model.Position.Column, 0, layout.ColumnCount - 1);
-        return $"{layout.Data.Header(column)}: {layout.Data.CellText(row, column)}";
+        return $"{layout.Data.Header(column)}: {layout.Data.CellText(row, column)}{CellNotes(row, column)}";
+    }
+
+    /// <summary>
+    /// Pastes text that the terminal delivers as a bracketed paste, at the cursor, as Ctrl+V does (see <see cref="PasteText"/>). While the inline
+    /// field is open the field takes the paste itself.
+    /// </summary>
+    /// <param name="text">The text pasted.</param>
+    protected override bool OnPaste(string text)
+    {
+        if (_field is not null)
+        {
+            return false;
+        }
+
+        OnTerminalPaste(text);
+        return true;
+    }
+
+    // A paste from the terminal, which the grid or the window takes while no field is open: pasted at the cursor, as Ctrl+V pastes.
+    private void OnTerminalPaste(string text)
+    {
+        PasteText(text);
+        RefreshBars();
     }
 
     private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands());
@@ -443,7 +481,9 @@ internal sealed partial class MainWindow : Window
         (int row, int column) = _pendingCursor ?? (_model.Position.Row, _model.Position.Column);
         int frozen = _pendingFrozen ?? _model.Position.FrozenColumns;
 
-        // A count of the document being replaced is dropped; a running search is dropped by its model's check.
+        // An open field is over the document being replaced, so it is closed without a commit; a count of it is dropped, and so is a running search
+        // (by its model's check).
+        CloseField();
         CancelCount(message: false);
         _document.Dispose();
         _document = next;

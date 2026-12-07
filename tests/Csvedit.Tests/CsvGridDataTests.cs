@@ -1,5 +1,7 @@
 using Csvedit.Core.Document;
 using Csvedit.Tui;
+using Shared.Tui;
+using Shared.Tui.Grid;
 
 namespace Csvedit.Tests;
 
@@ -45,9 +47,38 @@ public sealed class CsvGridDataTests
         var data = new CsvGridData(rows, columnCount: 2);
 
         Assert.Equal("·", data.CellText(0, 1));
-        Assert.True(data.IsDim(0, 1));
+        Assert.Equal(GridCellStyle.Dim, data.Style(0, 1));
         Assert.Equal(string.Empty, data.FullText(0, 1));
-        Assert.False(data.IsDim(0, 0));
+        Assert.Equal(GridCellStyle.Normal, data.Style(0, 0));
+    }
+
+    [Fact]
+    public void An_edited_cell_is_drawn_as_edited_and_a_truncated_one_as_marked_with_its_cut_text_ending_in_the_mark()
+    {
+        var rows = new FakeRows(header: ["id", "name"], ["1", new string('x', 40_000)]);
+        rows.SetState(0, 0, CellState.Edited);
+        rows.SetState(0, 1, CellState.Truncated);
+        var data = new CsvGridData(rows, columnCount: 2);
+
+        Assert.Equal(GridCellStyle.Edited, data.Style(0, 0));
+        Assert.Equal(GridCellStyle.Marked, data.Style(0, 1));
+        string shown = data.CellText(0, 1);
+        Assert.EndsWith("…✂", shown, StringComparison.Ordinal);
+        Assert.True(TextWidth.Columns(shown) <= GridLayout.MaxColumnWidth);
+        Assert.Equal(40_000, data.FullText(0, 1).Length);
+    }
+
+    [Fact]
+    public void A_malformed_row_has_the_warning_gutter_mark_and_the_gutter_has_marks()
+    {
+        var rows = new FakeRows(header: ["id"], ["1"])
+        {
+            Malformed = true,
+        };
+        var data = new CsvGridData(rows, columnCount: 1);
+
+        Assert.True(data.HasGutterMarks);
+        Assert.Equal("⚠", data.GutterMark(0));
     }
 
     [Fact]
@@ -131,22 +162,34 @@ public sealed class CsvGridDataTests
     private sealed class FakeRows(IReadOnlyList<string> header, params string[][] rows) : IDocumentRows
     {
         private readonly List<string[]> _rows = [.. rows];
+        private readonly Dictionary<(int Row, int Column), CellState> _states = [];
 
         public int RowCount => _rows.Count;
 
         public IReadOnlyList<string> HeaderFields { get; } = header;
 
+        public int MaxFieldCount => Math.Max(header.Count, _rows.Count == 0 ? 0 : _rows.Max(row => row.Length));
+
+        public bool Malformed { get; set; }
+
         public void Add(string[] row) => _rows.Add(row);
+
+        // Sets the state a cell reports (edited, truncated), as the document would for the cell.
+        public void SetState(int row, int column, CellState state) => _states[(row, column)] = state;
 
         public IReadOnlyList<string> Fields(int row) => _rows[row];
 
-        public CellState Cell(int row, int column) => throw new NotSupportedException();
+        public CellState Cell(int row, int column)
+        {
+            CellState state = _states.GetValueOrDefault((row, column));
+            return column >= _rows[row].Length ? state | CellState.Missing : state;
+        }
 
         public bool IsInserted(int row) => false;
 
-        public bool IsMalformed(int row) => false;
+        public bool IsMalformed(int row) => Malformed;
 
-        public string? MalformedReason(int row) => null;
+        public string? MalformedReason(int row) => Malformed ? "unclosed quote" : null;
 
         public int HiddenFields(int row) => 0;
 

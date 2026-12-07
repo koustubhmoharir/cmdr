@@ -14,6 +14,12 @@ public interface IDocumentRows
     /// <summary>The header's fields with its edit applied; empty when the file has no header.</summary>
     IReadOnlyList<string> HeaderFields { get; }
 
+    /// <summary>
+    /// The largest number of fields of any row or of the header, with the edits applied: the grid's column count grows with it. It can fall after
+    /// an undo.
+    /// </summary>
+    int MaxFieldCount { get; }
+
     /// <summary>The fields of a row, its edits applied.</summary>
     /// <param name="row">The document row, zero-based.</param>
     IReadOnlyList<string> Fields(int row);

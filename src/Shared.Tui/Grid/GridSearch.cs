@@ -26,7 +26,7 @@ public static class GridSearch
     {
         ArgumentNullException.ThrowIfNull(data);
         ArgumentNullException.ThrowIfNull(matches);
-        if (data.IsDim(row, column))
+        if (data.Style(row, column) == GridCellStyle.Dim)
         {
             return false;
         }

@@ -44,11 +44,11 @@ internal sealed class CsvGridModel : IGridModel
     public GridColumnSelection Selection => _selection;
 
     /// <summary>
-    /// The number of columns the document has now: the most fields of any row, the header's count, and at least one.
+    /// The number of columns the document has now: the most fields of any row or of the header with the edits applied (an edit that appends
+    /// fields, a paste wider than the file, an inserted row under a wider header), and at least one.
     /// </summary>
     /// <param name="document">The document.</param>
-    public static int ColumnCountOf(CsvDocument document) =>
-        Math.Max(1, Math.Max(document.Index.MaxFieldCount, document.Rows.HeaderFields.Count));
+    public static int ColumnCountOf(CsvDocument document) => Math.Max(1, document.Rows.MaxFieldCount);
 
     /// <summary>
     /// Makes the layout again when the document has changed in a way the layout does not follow (see the class remarks), then keeps the

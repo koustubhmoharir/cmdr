@@ -1,5 +1,27 @@
 namespace Shared.Tui.Grid;
 
+/// <summary>
+/// How a cell is drawn. <see cref="Normal"/> is the plain text. <see cref="Dim"/> is a cell with no value (dbx: NULL; csvedit: a cell its row does not
+/// have), drawn in a dim grey and never matched by a search. <see cref="Edited"/> is a cell changed and not yet saved (csvedit): its background is
+/// the amber of <see cref="DataGrid.EditedBackground"/>, the SheetKraft "edited cells yellow", darkened so that its black text reads on the dark and
+/// the light themes. <see cref="Marked"/> is a cell whose text is cut from a longer value (csvedit's truncated values): the text is drawn normally in
+/// the blue of <see cref="DataGrid.MarkedText"/>, so that it reads as a note on the value rather than a change to it.
+/// </summary>
+public enum GridCellStyle
+{
+    /// <summary>The plain text of the cell.</summary>
+    Normal,
+
+    /// <summary>A cell with no value: dim grey, and never matched by a search.</summary>
+    Dim,
+
+    /// <summary>A cell changed and not yet saved: drawn on the edited background.</summary>
+    Edited,
+
+    /// <summary>A cell whose shown text is cut from a longer value: drawn in the marked colour.</summary>
+    Marked,
+}
+
 /// <summary>The cells a DataGrid shows. Row and column indexes are zero-based.</summary>
 public interface IGridData
 {
@@ -8,6 +30,9 @@ public interface IGridData
 
     /// <summary>The number of rows.</summary>
     int RowCount { get; }
+
+    /// <summary>Whether the gutter has a mark column, after the row number (see <see cref="GutterMark"/>). Its width is one column more when true.</summary>
+    bool HasGutterMarks { get; }
 
     /// <summary>The name of a column, unfitted.</summary>
     /// <param name="column">The column, zero-based.</param>
@@ -23,10 +48,17 @@ public interface IGridData
     /// <param name="column">The column, zero-based.</param>
     string FullText(int row, int column);
 
-    /// <summary>Whether a cell is drawn dim (dbx: NULL).</summary>
+    /// <summary>How a cell is drawn (see <see cref="GridCellStyle"/>).</summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="column">The column, zero-based.</param>
-    bool IsDim(int row, int column);
+    GridCellStyle Style(int row, int column);
+
+    /// <summary>
+    /// The mark of a row in the gutter, drawn in one column after the row number (csvedit: <c>⚠</c> for a malformed row, <c>+</c> for an inserted
+    /// one); null for none. Asked only when <see cref="HasGutterMarks"/> is true.
+    /// </summary>
+    /// <param name="row">The row, zero-based.</param>
+    string? GutterMark(int row);
 
     /// <summary>Whether a column is right-aligned (dbx: numeric).</summary>
     /// <param name="column">The column, zero-based.</param>

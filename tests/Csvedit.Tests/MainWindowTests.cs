@@ -37,11 +37,12 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, Width, Height).Screens[0];
 
         Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), screen.Line(0));
-        // The gutter is one digit wide. "id" is numeric (so right-aligned), the other columns are sized to their widest value and name.
-        Assert.Equal(Line("   id │ name │ amount"), screen.Line(1));
-        Assert.Equal(Line("1   1 │ Ann  │   10.5"), screen.Line(2));
-        Assert.Equal(Line("2   2 │ Bob  │      7"), screen.Line(3));
-        Assert.Equal(Line("3   3 │ Cy   │    100"), screen.Line(4));
+        // The gutter is one digit wide, then a mark column (csvedit has marks, so it is one column wider than dbx's), then a space. "id" is numeric
+        // (so right-aligned, in the minimum width of 3), the other columns are sized to their widest value and name.
+        Assert.Equal(Line("    id │ name │ amount"), screen.Line(1));
+        Assert.Equal(Line("1    1 │ Ann  │   10.5"), screen.Line(2));
+        Assert.Equal(Line("2    2 │ Bob  │      7"), screen.Line(3));
+        Assert.Equal(Line("3    3 │ Cy   │    100"), screen.Line(4));
         Assert.Equal(Line(string.Empty), screen.Line(5));
     }
 

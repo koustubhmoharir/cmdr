@@ -9,8 +9,8 @@ using Point = System.Drawing.Point;
 namespace Shared.Tui.Grid;
 
 /// <summary>
-/// The grid of a model: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, and the cells the
-/// data marks dim (NULL, for dbx) dimmed.
+/// The grid of a model: the header and the rows as <see cref="GridLayout"/> lays them out, the cursor cell highlighted, and the cells drawn in
+/// the style the data gives them (see <see cref="GridCellStyle"/>: dim for NULL in dbx, edited and marked cells in csvedit).
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
 /// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. A
 /// click on a separator, on the header or on a row, freezes the columns to its left, or unfreezes them when they are frozen to it already
@@ -44,6 +44,18 @@ public sealed class DataGrid : View
     /// </summary>
     public static readonly Color SelectionBackground = new(0x3A, 0x62, 0x8C);
 
+    /// <summary>
+    /// The background of an edited cell (<see cref="GridCellStyle.Edited"/>): a dark amber, the SheetKraft "edited cells yellow" darkened so that
+    /// <see cref="EditedText"/> reads on the dark and the light themes alike.
+    /// </summary>
+    public static readonly Color EditedBackground = new(0xB8, 0x86, 0x0B);
+
+    /// <summary>The text of an edited cell: black, which reads on <see cref="EditedBackground"/> in both themes.</summary>
+    public static readonly Color EditedText = new(0x00, 0x00, 0x00);
+
+    /// <summary>The text of a marked cell (<see cref="GridCellStyle.Marked"/>): a blue that reads as a note on either theme's background.</summary>
+    public static readonly Color MarkedText = new(0x3F, 0x8F, 0xB8);
+
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
 
@@ -70,6 +82,21 @@ public sealed class DataGrid : View
 
     /// <summary>Raised when a left click selects a cell, so that the pane takes the focus.</summary>
     public event Action? Clicked;
+
+    /// <summary>
+    /// Raised on a left double click on a cell (not on the header or the gutter), after the cursor has moved to it: the owner opens an editor
+    /// there. The arguments are the row and the column, zero-based.
+    /// </summary>
+    public event Action<int, int>? CellActivated;
+
+    /// <summary>Raised when the rows are scrolled by <see cref="ScrollRows"/> (the wheel, a drag, Ctrl+Up and Ctrl+Down), so that an overlay on a cell can follow it.</summary>
+    public event Action? Scrolled;
+
+    /// <summary>
+    /// Raised when the terminal pastes text while the grid has the focus (a bracketed paste). The text is sanitized as the view base does (tabs and
+    /// line breaks kept). With no handler the paste is not taken.
+    /// </summary>
+    public event Action<string>? PasteRequested;
 
     /// <summary>The model shown, or null.</summary>
     public IGridModel? Model => _model;
@@ -205,6 +232,50 @@ public sealed class DataGrid : View
     }
 
     /// <summary>
+    /// The screen rectangle, relative to the grid, of the text area of a visible cell: one row high, and as wide as the cell's shown text (cut at
+    /// the right edge). The grid is scrolled to the cursor first, as it is when drawn, so the cursor's cell is always visible. The header is row -1.
+    /// Null when the cell is not shown (scrolled out, or past the last row or column) or the grid has no model.
+    /// </summary>
+    /// <param name="row">The row, zero-based, or -1 for the header.</param>
+    /// <param name="column">The column, zero-based.</param>
+    public System.Drawing.Rectangle? CellRect(int row, int column)
+    {
+        if (_model is null || Viewport.Width <= 0 || Viewport.Height <= 0 || column < 0 || column >= _model.Layout.ColumnCount)
+        {
+            return null;
+        }
+
+        GridLayout layout = _model.Layout;
+        GridPosition position = _model.Position;
+        layout.ScrollToCursor(position, Viewport.Width, Viewport.Height);
+        int y;
+        if (row == -1)
+        {
+            y = 0;
+        }
+        else
+        {
+            int offset = row - position.FirstRow;
+            if (row < 0 || row >= layout.RowCount || offset < 0 || offset >= Viewport.Height - 1)
+            {
+                return null;
+            }
+
+            y = offset + 1;
+        }
+
+        foreach (GridSegment segment in layout.Segments(row == -1 ? null : row, position.FirstColumn, Viewport.Width, position.FrozenColumns))
+        {
+            if (segment.Column == column)
+            {
+                return new System.Drawing.Rectangle(segment.X, y, TextWidth.Columns(segment.Text), 1);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// Moves the cursor for a navigation key. With the range selection on, Shift with the move sets the anchor at the cursor (when there is none)
     /// and extends the range; a move without Shift clears it. Returns false for any other key.
     /// </summary>
@@ -302,6 +373,18 @@ public sealed class DataGrid : View
     }
 
     /// <inheritdoc/>
+    protected override bool OnPaste(string text)
+    {
+        if (PasteRequested is null)
+        {
+            return base.OnPaste(text);
+        }
+
+        PasteRequested(text);
+        return true;
+    }
+
+    /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {
         int width = Viewport.Width;
@@ -343,6 +426,8 @@ public sealed class DataGrid : View
         var header = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
         var selectedHeader = new Attribute(CursorText, CursorBackground, TextStyle.Bold);
         var dim = new Attribute(DimText, normal.Background);
+        var edited = new Attribute(EditedText, EditedBackground);
+        var marked = new Attribute(MarkedText, normal.Background);
         var cursor = new Attribute(CursorText, CursorBackground);
         GridRange? range = SelectedRange;
 
@@ -375,8 +460,13 @@ public sealed class DataGrid : View
                 // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line.
                 Attribute attribute = segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
                     : isCursor ? cursor
-                    : layout.IsDim(row, segment.Column) ? dim
-                    : normal;
+                    : layout.Data.Style(row, segment.Column) switch
+                    {
+                        GridCellStyle.Dim => dim,
+                        GridCellStyle.Edited => edited,
+                        GridCellStyle.Marked => marked,
+                        _ => normal,
+                    };
 
                 // A selected cell takes the selection's background; the cursor's cell keeps the cursor's colours.
                 if (!isCursor && range is { } selected && selected.Contains(row, segment.Column))
@@ -467,6 +557,24 @@ public sealed class DataGrid : View
             return true;
         }
 
+        // A double click on a cell moves the cursor there and raises CellActivated, so that the owner can open an editor. It is taken before the
+        // range handling, so that the second press of the double click does not start a drag.
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) && mouse.Position is { Y: >= 1 } activated && TryCellAt(activated, out int activatedRow, out int activatedColumn))
+        {
+            GridPosition target = _model.Position;
+            if (AllowsRangeSelection)
+            {
+                target.ClearRange();
+            }
+
+            target.Row = activatedRow;
+            target.Column = activatedColumn;
+            SetNeedsDraw();
+            Clicked?.Invoke();
+            CellActivated?.Invoke(activatedRow, activatedColumn);
+            return true;
+        }
+
         if (AllowsRangeSelection && HandleRangeMouse(mouse))
         {
             return true;
@@ -541,6 +649,28 @@ public sealed class DataGrid : View
 
         SetNeedsDraw();
         Clicked?.Invoke();
+        return true;
+    }
+
+    // The cell under a point of the rows (below the header): its row and column. False on the header, the gutter, a separator, or below the last row.
+    private bool TryCellAt(Point point, out int row, out int column)
+    {
+        row = -1;
+        column = -1;
+        if (_model is null || point.Y < 1)
+        {
+            return false;
+        }
+
+        GridLayout layout = _model.Layout;
+        GridPosition position = _model.Position;
+        row = position.FirstRow + point.Y - 1;
+        if (row >= layout.RowCount || layout.ColumnAt(point.X, position.FirstColumn, Viewport.Width, position.FrozenColumns) is not { } found)
+        {
+            return false;
+        }
+
+        column = found;
         return true;
     }
 
@@ -679,5 +809,6 @@ public sealed class DataGrid : View
 
         cursor.FirstRow = Math.Clamp(target, 0, last);
         SetNeedsDraw();
+        Scrolled?.Invoke();
     }
 }

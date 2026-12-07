@@ -79,11 +79,12 @@ internal sealed partial class MainWindow
     /// thread; a selection over the limit is not copied, and the message says so.
     /// </summary>
     /// <param name="asCsv">True for CSV in the file's delimiter and quoting, false for tab-separated text.</param>
-    private void CopySelection(bool asCsv)
+    /// <returns>True when the text was copied; false when there is nothing to copy or the selection is too large (a message says so).</returns>
+    private bool CopySelection(bool asCsv)
     {
         if (_model.Layout.RowCount == 0)
         {
-            return;
+            return false;
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
@@ -94,12 +95,13 @@ internal sealed partial class MainWindow
         if (text is null)
         {
             ShowMessage(TooLargeToCopyCells, error: true);
-            return;
+            return false;
         }
 
         long cells = (long)range.RowCount * range.ColumnCount;
         string noun = cells == 1 ? "1 cell" : $"{cells:N0} cells";
         CopyText(text, asCsv ? $"Copied {noun} as CSV" : $"Copied {noun}");
+        return true;
     }
 
     // The cursor's cell as a range of one cell, kept on the grid's rows and columns.

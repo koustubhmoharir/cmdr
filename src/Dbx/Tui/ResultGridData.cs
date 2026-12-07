@@ -37,7 +37,13 @@ internal sealed class ResultGridData : IGridData
     public string FullText(int row, int column) => ValueText.Full(_rows[row][column]) ?? NullText;
 
     /// <inheritdoc/>
-    public bool IsDim(int row, int column) => _rows[row][column] is null or DBNull;
+    public GridCellStyle Style(int row, int column) => _rows[row][column] is null or DBNull ? GridCellStyle.Dim : GridCellStyle.Normal;
+
+    /// <inheritdoc/>
+    public bool HasGutterMarks => false;
+
+    /// <inheritdoc/>
+    public string? GutterMark(int row) => null;
 
     /// <inheritdoc/>
     public bool IsRightAligned(int column) => IsNumeric(_columns[column].FieldType);

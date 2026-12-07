@@ -14,7 +14,7 @@ dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit
 
 `./publish.ps1` publishes csvedit with the other tools (see the README).
 
-> This guide follows the work in progress. Viewing works; editing, saving, search and copy are being built (see
+> This guide follows the work in progress. Viewing, search, copy and cell editing work; row operations and saving are being built (see
 > [csvedit-tracker.md](csvedit-tracker.md)).
 
 ## Usage
@@ -103,6 +103,25 @@ customer: Brightside & Co
 
 Copies go to the terminal's clipboard (OSC 52, up to 1 MB) and to csvedit's own; a selection of more than 64 MB is not
 copied.
+
+## Editing
+
+Nothing changes until you commit an edit:
+
+- **F2**, **Enter**, a double click, or typing a character opens the cell's field (typing replaces the value with what
+  you type). Enter commits and moves down, Tab / Shift+Tab commit and move right / left, Esc cancels.
+- A value with a line break opens in the multi-line editor instead (also **Shift+F2** on any cell): Enter starts a new
+  line, Ctrl+Enter or Ctrl+S commits, Esc cancels.
+- **Ctrl+F2** renames the cursor's column (the header cell), when the file has a header.
+- **Del** clears the selected cells, **Ctrl+X** copies and clears them, **Ctrl+V** (or pasting in the terminal) pastes a block
+  at the cursor: tab-separated text as spreadsheets copy it, or text in the file's own delimiter. Rows past the last one
+  are added, and columns past the widest row appear in the grid.
+- **Ctrl+Z / Ctrl+Y** undo and redo, one step per edit, paste or clear.
+
+Edited cells have an amber background until the file is saved; ` *` after the file name says there are unsaved changes.
+A row marked `⚠` is broken in the file (an unclosed quote, say): it is shown split as best it can be, and editing it writes
+it well-formed. A value longer than 32,767 characters is shown cut and cannot be edited; a row with more than 1,000 fields
+shows `+k fields not shown` on the message line, keeps them, and cannot change its field count. Rows you add are marked `+`.
 
 ## Search
 
