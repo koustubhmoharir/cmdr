@@ -70,11 +70,26 @@ internal sealed partial class MainWindow : Window
     private readonly MessageLine _message;
     private readonly HintsLine _hints;
     private readonly GridSearchController _search;
+    private readonly DocumentOptions? _options;
     private CsvDocument _document;
     private CsvGridModel _model;
     private Action? _cancelExpiry;
     private Exception? _failureShown;
     private bool _disposed;
+
+    // The background job of the document (a save or a consolidation), and what it is. Its result is handled on the UI thread once it completes
+    // (see FinishJob). Null when none runs.
+    private Task? _job;
+    private JobKind _jobKind;
+
+    // Whether the message line shows a progress message, which is cleared when the job completes.
+    private bool _progress;
+
+    // A save waiting for the index to finish reading the file; the action that runs once a save succeeds (the unsaved-changes flow); and a
+    // consolidation to start when the index completes.
+    private bool _savePending;
+    private Action? _afterSave;
+    private bool _consolidatePending;
 
     // The position to restore once the rows and columns it refers to exist (a reopen keeps the cursor; a remembered frozen count is restored).
     // Null when there is nothing to restore.
@@ -101,6 +116,9 @@ internal sealed partial class MainWindow : Window
     /// Runs an action once after a delay on the UI thread, and returns a function that cancels it. Null uses the application's timers. Tests
     /// pass a fake.
     /// </param>
+    /// <param name="options">
+    /// The limits of the document (see <see cref="DocumentOptions"/>); the defaults when null. Tests pass small budgets to exercise the consolidation.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frozenColumns"/> is negative.</exception>
     /// <exception cref="IOException">The document's file cannot be opened.</exception>
@@ -111,7 +129,8 @@ internal sealed partial class MainWindow : Window
         LayoutMemory layouts,
         Func<(PickOutcome Outcome, OpenedCsv? File)> pickFile,
         Action<Action> invoke,
-        Func<TimeSpan, Action, Action>? schedule = null)
+        Func<TimeSpan, Action, Action>? schedule = null,
+        DocumentOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(layout);
@@ -125,6 +144,7 @@ internal sealed partial class MainWindow : Window
         _pickFile = pickFile;
         _invoke = invoke;
         _schedule = schedule ?? ScheduleOnApp;
+        _options = options;
         _document = OpenDocument(layout);
         _model = new CsvGridModel(_document);
         _savedFrozen = frozenColumns;
@@ -208,6 +228,7 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
+        FinishJob();
         _model.Refresh();
         ApplyPending();
         _grid.Redraw();
@@ -217,6 +238,7 @@ internal sealed partial class MainWindow : Window
             ShowMessage(failure.Message, error: true);
         }
 
+        StartWaiting();
         RefreshBars();
     }
 
@@ -240,9 +262,15 @@ internal sealed partial class MainWindow : Window
     {
         ClearMessage();
 
+        if (_savePending && key == Key.Esc)
+        {
+            CancelPendingSave();
+            return true;
+        }
+
         if (key == Key.Q.WithCtrl)
         {
-            Stop();
+            Guard(Stop);
             return true;
         }
 
@@ -255,6 +283,12 @@ internal sealed partial class MainWindow : Window
         // While the inline field is open it takes the keys; a key it leaves is not the grid's, so the window takes none of them.
         if (_field is not null)
         {
+            return true;
+        }
+
+        if (key == SaveKey)
+        {
+            RequestSave(then: null);
             return true;
         }
 
@@ -272,7 +306,7 @@ internal sealed partial class MainWindow : Window
 
         if (key == Key.O.WithCtrl)
         {
-            OpenPicker();
+            Guard(OpenPicker);
             return true;
         }
 
@@ -303,7 +337,7 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (HandleEditKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
+        if (HandleEditKey(key) || HandleRowKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
         {
             RefreshBars();
             return true;
@@ -406,7 +440,7 @@ internal sealed partial class MainWindow : Window
         RefreshBars();
     }
 
-    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands());
+    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(skippedLines: _document.Layout.SkipLines > 0));
 
     // Shift+F1: the file path dialog. Enter copies the chosen path through OSC 52 and to the application clipboard, and says so.
     private void ShowFilePath()
@@ -434,8 +468,6 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     private void ChangeLayout()
     {
-        // TODO(next milestone, design "Opening a file: layout"): with unsaved edits, ask Save / Discard / Cancel before reopening, since the
-        // edits are tied to the records as they were split. There are no edits yet, so the reopen needs no question.
         CsvLayout current = _document.Layout;
         (char Delimiter, int SkipLines, bool HasHeader)? choice = LayoutDialog.Show(
             Ui,
@@ -460,12 +492,14 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
-        Reopen(layout);
+        // With unsaved edits the reopen waits for the answer of the unsaved-changes question (the edits are tied to the records as they were split).
+        Guard(() => Reopen(layout));
     }
 
     // Opens the document with another layout in place of the current one. The new document is opened first, so that a file that cannot be
     // opened keeps the current document. The cursor is kept, and the frozen columns (a pending one stays pending) and the layout are remembered.
-    private void Reopen(CsvLayout layout)
+    // Returns true when the document was replaced. A pending save or consolidation of the old document is dropped.
+    private bool Reopen(CsvLayout layout, string? message = null)
     {
         CsvDocument next;
         try
@@ -475,7 +509,7 @@ internal sealed partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage(ex.Message, error: true);
-            return;
+            return false;
         }
 
         (int row, int column) = _pendingCursor ?? (_model.Position.Row, _model.Position.Column);
@@ -485,6 +519,7 @@ internal sealed partial class MainWindow : Window
         // (by its model's check).
         CloseField();
         CancelCount(message: false);
+        DropPendingWork();
         _document.Dispose();
         _document = next;
         _model = new CsvGridModel(next);
@@ -499,6 +534,12 @@ internal sealed partial class MainWindow : Window
         {
             ShowMessage(error, error: true);
         }
+        else if (message is not null)
+        {
+            ShowMessage(message, error: false);
+        }
+
+        return true;
     }
 
     /// <summary>
@@ -532,7 +573,7 @@ internal sealed partial class MainWindow : Window
             {
                 DocumentChanged();
             }
-        }));
+        }), _options);
         return document;
     }
 

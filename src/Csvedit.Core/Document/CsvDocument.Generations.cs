@@ -26,7 +26,7 @@ public sealed partial class CsvDocument
         PrepareGeneration();
         Generation state = _current;
         OverlayCapture capture = Overlay.Capture();
-        CsvLayout layout = Layout;
+        CsvLayout layout = WrittenLayout(state, Layout, capture);
         int baseRows = state.Index.RowCount;
         TempFolder folder = Folder();
 
@@ -67,7 +67,7 @@ public sealed partial class CsvDocument
         PrepareGeneration();
         Generation state = _current;
         OverlayCapture? capture = Overlay.IsDirty ? Overlay.Capture() : null;
-        CsvLayout layout = Layout;
+        CsvLayout layout = WrittenLayout(state, Layout, capture);
         int baseRows = state.Index.RowCount;
         TempFolder folder = Folder();
 
@@ -161,7 +161,7 @@ public sealed partial class CsvDocument
         Generation next;
         try
         {
-            next = new Generation(new TempFileSource(written.Path), written.Start, written.Index, new CancellationTokenSource(), false, Layout.Format, _options, transformed);
+            next = new Generation(new TempFileSource(written.Path), written.Start, written.SkipLines, written.Index, new CancellationTokenSource(), false, Layout.Format, _options, transformed);
         }
         catch (Exception exception)
         {
@@ -226,7 +226,7 @@ public sealed partial class CsvDocument
         }
 
         if (index.Failure is { } failure) throw new IOException("The written file could not be read.", failure);
-        return new Written(path, start, index);
+        return new Written(path, start, layout.SkipLines, index);
     }
 
     private static void DeleteFile(string path)
@@ -246,5 +246,5 @@ public sealed partial class CsvDocument
     }
 
     /// <summary>A file written for a generation, with its data start and its complete index.</summary>
-    private sealed record Written(string Path, DataStart Start, RecordIndex Index);
+    private sealed record Written(string Path, DataStart Start, int SkipLines, RecordIndex Index);
 }

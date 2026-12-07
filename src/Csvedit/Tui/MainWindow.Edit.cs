@@ -57,6 +57,15 @@ internal sealed partial class MainWindow
     /// <summary>The message of an edit that found the file changed on disk.</summary>
     internal const string FileChanged = "The file changed on disk since it was opened; reload it first.";
 
+    /// <summary>
+    /// The palette's key for Edit skipped lines. It is not bound to a key of the grid: the palette raises it, and the palette lists the command only
+    /// when the layout skips lines. Alt+F12 is not sent by the terminals csvedit runs in.
+    /// </summary>
+    internal static readonly Key EditSkippedKey = Key.F12.WithAlt;
+
+    /// <summary>The title of the skipped-lines editor.</summary>
+    internal const string SkippedTitle = "Skipped lines";
+
     /// <summary>The message of Ctrl+Z with nothing to undo.</summary>
     internal const string NothingToUndo = "Nothing to undo";
 
@@ -126,6 +135,12 @@ internal sealed partial class MainWindow
         if (key == RedoKey)
         {
             RedoStep();
+            return true;
+        }
+
+        if (key == EditSkippedKey)
+        {
+            EditSkippedLines();
             return true;
         }
 
@@ -338,10 +353,14 @@ internal sealed partial class MainWindow
     private string? TryEdit(Action<Overlay> operation, out bool changedOnDisk)
     {
         changedOnDisk = false;
+        if (BusyMessage() is { } busy)
+        {
+            return busy;
+        }
+
         try
         {
             _document.Edit(operation);
-            return null;
         }
         catch (CsvEditException ex)
         {
@@ -356,6 +375,34 @@ internal sealed partial class MainWindow
         {
             return ex.Message;
         }
+
+        AfterEdit();
+        return null;
+    }
+
+    // Edit skipped lines (palette only): the skipped lines are edited in the multi-line editor, and the commit replaces them as one edit. Offered only
+    // when the layout skips lines. The text is what the save writes; the save then sets the skip count to its number of lines.
+    private void EditSkippedLines()
+    {
+        if (BusyMessage() is { } busy)
+        {
+            ShowMessage(busy, error: true);
+            return;
+        }
+
+        string original;
+        try
+        {
+            original = _document.SkippedText();
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+        {
+            ShowMessage(ex.Message, error: true);
+            return;
+        }
+
+        ValueEditorDialog.Ask(Ui, SkippedTitle, original, _document.Layout.Newline, text => text == original ? null : TryEdit(o => o.SetSkippedText(text), out _));
+        DocumentChanged();
     }
 
     // F2 on the header: renames the cursor's column in the inline field over its header cell, or in the multi-line editor.
@@ -491,6 +538,12 @@ internal sealed partial class MainWindow
     // Ctrl+Z: undoes the last change of the document, and shows its note when it has one.
     private void UndoStep()
     {
+        if (BusyMessage() is { } busy)
+        {
+            ShowMessage(busy, error: true);
+            return;
+        }
+
         bool undone;
         try
         {
@@ -518,6 +571,12 @@ internal sealed partial class MainWindow
     // Ctrl+Y: redoes the last undone change, and shows its note when it has one.
     private void RedoStep()
     {
+        if (BusyMessage() is { } busy)
+        {
+            ShowMessage(busy, error: true);
+            return;
+        }
+
         bool redone;
         try
         {

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using Csvedit.Core.Csv;
 using Shared.Core;
 
@@ -39,6 +40,7 @@ public sealed partial class CsvDocument
         Generation state = _current;
         OverlayCapture capture = state.Overlay!.Capture();
         CsvLayout layout = Layout;
+        CsvLayout saved = WrittenLayout(state, layout, capture);
         string path = Path;
         int baseRows = state.Index.RowCount;
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -58,13 +60,47 @@ public sealed partial class CsvDocument
                 return;
             }
 
-            _post(() => CompleteSave(state, outcome, completion, linked));
+            _post(() => CompleteSave(state, outcome, saved, completion, linked));
         });
         return completion.Task;
     }
 
     /// <summary>What the background save produced: the stat of the saved file.</summary>
     private sealed record SaveOutcome(FileStat Stat);
+
+    /// <summary>
+    /// The layout of a written file: the file's layout with the number of skipped lines the file has. The skipped lines are the capture's text
+    /// (counted as the save writes them) when they are edited, else the generation's own count.
+    /// </summary>
+    private static CsvLayout WrittenLayout(Generation state, CsvLayout layout, OverlayCapture? capture) =>
+        layout with { SkipLines = capture?.SkippedText is { } text ? SkippedLineCount(text, layout) : state.SkipLines };
+
+    /// <summary>
+    /// The number of physical lines of a skipped-lines text as the file holds them: the text with the layout's newline appended when it is not
+    /// empty and does not end with a line break (as the save plan writes it), read by <see cref="CsvFile.ReadLines"/> from the byte order mark.
+    /// </summary>
+    internal static int SkippedLineCount(string text, CsvLayout layout)
+    {
+        string written = text.Length == 0 || text[^1] is '\r' or '\n' ? text : text + layout.Newline;
+        byte[] bom = layout.Encoding switch
+        {
+            CsvEncoding.Utf8Bom => [0xEF, 0xBB, 0xBF],
+            CsvEncoding.Utf16LE => [0xFF, 0xFE],
+            CsvEncoding.Utf16BE => [0xFE, 0xFF],
+            _ => [],
+        };
+        byte[] body = TextEncoding(layout.Encoding).GetBytes(written);
+        using var stream = new MemoryStream([.. bom, .. body]);
+        return CsvFile.ReadLines(stream, layout.Encoding, 0, int.MaxValue, CsvLayout.Limits).Count;
+    }
+
+    /// <summary>The text encoding of a file's encoding, without a byte order mark (the mark is handled by the reader and the layout).</summary>
+    internal static Encoding TextEncoding(CsvEncoding encoding) => encoding switch
+    {
+        CsvEncoding.Utf8 or CsvEncoding.Utf8Bom => new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+        CsvEncoding.Utf16LE => Encoding.Unicode,
+        _ => Encoding.BigEndianUnicode,
+    };
 
     /// <summary>
     /// The save's work, on a background thread: write the plan through AtomicFile with the bytes hashed, then read the file back and compare
@@ -102,7 +138,7 @@ public sealed partial class CsvDocument
     /// The save finished on the UI thread: the saved file becomes the base of a fresh generation, and the old generation and the undo
     /// history (the older and the newer generations) are disposed.
     /// </summary>
-    private void CompleteSave(Generation old, SaveOutcome outcome, TaskCompletionSource completion, CancellationTokenSource linked)
+    private void CompleteSave(Generation old, SaveOutcome outcome, CsvLayout saved, TaskCompletionSource completion, CancellationTokenSource linked)
     {
         linked.Dispose();
         _busy = false;
@@ -116,8 +152,8 @@ public sealed partial class CsvDocument
         try
         {
             var source = new FileSource(Path);
-            DataStart start = FindStart(source, Layout);
-            next = StartGeneration(source, Layout, start, _post, _options, isFileBase: true);
+            DataStart start = FindStart(source, saved);
+            next = StartGeneration(source, saved, start, _post, _options, isFileBase: true);
         }
         catch (Exception exception)
         {
@@ -129,6 +165,7 @@ public sealed partial class CsvDocument
         DropPast();
         DropFuture();
         _current = next;
+        Layout = saved;
         old.Dispose();
         LastNote = null;
         _stat = outcome.Stat;

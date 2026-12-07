@@ -59,8 +59,11 @@ public sealed partial class CsvDocument : IDisposable
     /// <summary>The full path of the file.</summary>
     public string Path { get; }
 
-    /// <summary>The layout the file is read and written with.</summary>
-    public CsvLayout Layout { get; }
+    /// <summary>
+    /// The layout the file is read and written with. Its <see cref="CsvLayout.SkipLines"/> is the skipped line count of the file as last saved
+    /// or opened: a save that replaces the skipped lines sets it to their number of lines (see <see cref="SaveAsync"/>).
+    /// </summary>
+    public CsvLayout Layout { get; private set; }
 
     /// <summary>Where the data rows of the current generation's base start (the header and the skipped lines before them).</summary>
     public DataStart Start => _current.Start;
@@ -73,6 +76,34 @@ public sealed partial class CsvDocument : IDisposable
     /// snapshot first; the overlay itself is not handed out.
     /// </summary>
     public IDocumentRows Rows => Overlay;
+
+    /// <summary>
+    /// The text of the skipped lines as it is written: the overlay's text when they are edited, else the base's bytes from the byte order mark
+    /// to the data start, decoded with the layout's encoding. The newline the save adds is not part of it.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The document is disposed.</exception>
+    /// <exception cref="IOException">The file cannot be read.</exception>
+    public string SkippedText()
+    {
+        ThrowIfDisposed();
+        if (Overlay.SkippedText is { } edited)
+        {
+            return edited;
+        }
+
+        int bom = CsvFile.BomLength(Layout.Encoding);
+        long length = Start.SkippedEnd - bom;
+        if (length <= 0)
+        {
+            return string.Empty;
+        }
+
+        var bytes = new byte[length];
+        using Stream stream = _current.Source.OpenRead();
+        stream.Position = bom;
+        stream.ReadExactly(bytes);
+        return TextEncoding(Layout.Encoding).GetString(bytes);
+    }
 
     // The live overlay of the current generation: changed only through Edit, Undo and Redo.
     private Overlay Overlay => _current.Overlay!;
@@ -531,7 +562,7 @@ public sealed partial class CsvDocument : IDisposable
         Generation generation;
         try
         {
-            generation = new Generation(source, start, index, scan, isFileBase, layout.Format, options);
+            generation = new Generation(source, start, layout.SkipLines, index, scan, isFileBase, layout.Format, options);
         }
         catch
         {
@@ -578,10 +609,11 @@ public sealed partial class CsvDocument : IDisposable
         private readonly CsvFormat _format;
         private readonly DocumentOptions _options;
 
-        public Generation(IByteSource source, DataStart start, RecordIndex index, CancellationTokenSource scan, bool isFileBase, CsvFormat format, DocumentOptions options, bool isTransformed = false)
+        public Generation(IByteSource source, DataStart start, int skipLines, RecordIndex index, CancellationTokenSource scan, bool isFileBase, CsvFormat format, DocumentOptions options, bool isTransformed = false)
         {
             Source = source;
             Start = start;
+            SkipLines = skipLines;
             Index = index;
             Scan = scan;
             IsFileBase = isFileBase;
@@ -595,6 +627,9 @@ public sealed partial class CsvDocument : IDisposable
         public IByteSource Source { get; private set; }
 
         public DataStart Start { get; }
+
+        /// <summary>The number of physical lines skipped before the data in this generation's base.</summary>
+        public int SkipLines { get; }
 
         public RecordIndex Index { get; }
 

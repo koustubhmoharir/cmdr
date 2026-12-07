@@ -168,7 +168,7 @@ public sealed class CsvGridDataTests
 
         public IReadOnlyList<string> HeaderFields { get; } = header;
 
-        public int MaxFieldCount => Math.Max(header.Count, _rows.Count == 0 ? 0 : _rows.Max(row => row.Length));
+        public int MaxFieldCount => Math.Max(HeaderFields.Count, _rows.Count == 0 ? 0 : _rows.Max(row => row.Length));
 
         public bool Malformed { get; set; }
 

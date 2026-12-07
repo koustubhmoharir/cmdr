@@ -24,7 +24,8 @@ internal static class CsveditHints
         KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"),
         KeyHints.Bound(MainWindow.EditKey, "F2 Edit"),
         KeyHints.Bound(MainWindow.ClearKey, "Del Clear"),
-        KeyHints.Bound(MainWindow.UndoKey, "^Z Undo"));
+        KeyHints.Bound(MainWindow.UndoKey, "^Z Undo"),
+        KeyHints.Bound(MainWindow.SaveKey, "^S Save"));
 
     /// <summary>The key hints while the search bar is open: the count, the moves between matches, and Esc, which cancels a search and then closes the bar.</summary>
     public static Hint Searching { get; } = KeyHints.Join(
@@ -56,35 +57,55 @@ internal static class CsveditHints
         KeyHints.Bound(Key.Esc, "Esc Back"),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
-    /// <summary>The commands of the palette, in the order they are listed: the grid's keys, then the file and the quit.</summary>
-    public static IReadOnlyList<PaletteCommand> GridCommands() =>
-    [
-        new("Next cell", Key.Tab, "Tab"),
-        new("Previous cell", Key.Tab.WithShift, "⇧Tab"),
-        new("Go to row", MainWindow.GoToKey, "^G"),
-        new("Find", MainWindow.FindKey, "^F"),
-        new("Find next", MainWindow.FindNextKey, "F3"),
-        new("Find previous", MainWindow.FindPreviousKey, "⇧F3"),
-        new("Count matching rows", MainWindow.CountKey, "Alt+N"),
-        new("Copy", MainWindow.CopyKey, "^C"),
-        new("Copy as CSV", MainWindow.CopyCsvKey, "Alt+C"),
-        new("Select all", MainWindow.SelectAllKey, "^A"),
-        new("Edit cell", MainWindow.EditKey, "F2"),
-        new("Edit in a multi-line editor", MainWindow.MultilineKey, "⇧F2"),
-        new("Rename column", MainWindow.RenameKey, "^F2"),
-        new("Clear cells", MainWindow.ClearKey, "Del"),
-        new("Cut", MainWindow.CutKey, "^X"),
-        new("Paste", MainWindow.PasteKey, "^V"),
-        new("Undo", MainWindow.UndoKey, "^Z"),
-        new("Redo", MainWindow.RedoKey, "^Y"),
-        new("Show value", MainWindow.ValueKey, "^Enter"),
-        new("Scroll up", MainWindow.ScrollUpKey, "^↑"),
-        new("Scroll down", MainWindow.ScrollDownKey, "^↓"),
-        new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
-        new("Select column", MainWindow.SelectColumnKey, "^Space"),
-        new("Open file", Key.O.WithCtrl, "^O"),
-        new("Layout", MainWindow.LayoutKey, "Alt+L"),
-        new("File path", MainWindow.FilePathKey, "⇧F1"),
-        new("Quit", Key.Q.WithCtrl, "^Q"),
-    ];
+    /// <summary>
+    /// The commands of the palette, in the order they are listed: the grid's keys, then the file and the quit. Edit skipped lines is listed when
+    /// <paramref name="skippedLines"/> is set (the layout skips lines); it has no key of its own.
+    /// </summary>
+    /// <param name="skippedLines">Whether the layout skips lines.</param>
+    public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false)
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Next cell", Key.Tab, "Tab"),
+            new("Previous cell", Key.Tab.WithShift, "⇧Tab"),
+            new("Go to row", MainWindow.GoToKey, "^G"),
+            new("Find", MainWindow.FindKey, "^F"),
+            new("Find next", MainWindow.FindNextKey, "F3"),
+            new("Find previous", MainWindow.FindPreviousKey, "⇧F3"),
+            new("Count matching rows", MainWindow.CountKey, "Alt+N"),
+            new("Copy", MainWindow.CopyKey, "^C"),
+            new("Copy as CSV", MainWindow.CopyCsvKey, "Alt+C"),
+            new("Select all", MainWindow.SelectAllKey, "^A"),
+            new("Edit cell", MainWindow.EditKey, "F2"),
+            new("Edit in a multi-line editor", MainWindow.MultilineKey, "⇧F2"),
+            new("Rename column", MainWindow.RenameKey, "^F2"),
+            new("Clear cells", MainWindow.ClearKey, "Del"),
+            new("Insert row below", MainWindow.InsertKey, "Ins"),
+            new("Insert row above", MainWindow.InsertAboveKey, "Alt+Ins"),
+            new("Duplicate rows", MainWindow.DuplicateKey, "^D"),
+            new("Delete rows", MainWindow.DeleteRowsKey, "^Del"),
+            new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
+            new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
+            new("Cut", MainWindow.CutKey, "^X"),
+            new("Paste", MainWindow.PasteKey, "^V"),
+            new("Undo", MainWindow.UndoKey, "^Z"),
+            new("Redo", MainWindow.RedoKey, "^Y"),
+            new("Show value", MainWindow.ValueKey, "^Enter"),
+            new("Scroll up", MainWindow.ScrollUpKey, "^↑"),
+            new("Scroll down", MainWindow.ScrollDownKey, "^↓"),
+            new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
+            new("Select column", MainWindow.SelectColumnKey, "^Space"),
+            new("Save", MainWindow.SaveKey, "^S"),
+            new("Open file", Key.O.WithCtrl, "^O"),
+            new("Layout", MainWindow.LayoutKey, "Alt+L"),
+        };
+        if (skippedLines)
+        {
+            commands.Add(new PaletteCommand("Edit skipped lines", MainWindow.EditSkippedKey, string.Empty));
+        }
+
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
+        return commands;
+    }
 }
