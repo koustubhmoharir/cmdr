@@ -4,12 +4,52 @@ namespace Csvedit.Core.Csv;
 public enum CsvEncoding { Utf8, Utf8Bom, Utf16LE, Utf16BE }
 
 /// <summary>Encoding and field delimiter of a file.</summary>
-public sealed record CsvFormat(CsvEncoding Encoding, char Delimiter);
+public sealed record CsvFormat(CsvEncoding Encoding, char Delimiter)
+{
+    /// <summary>The limits that keep reading bounded. Default is the CsvLimits values.</summary>
+    public CsvReadLimits Limits { get; init; } = CsvReadLimits.Default;
+}
 
 /// <summary>Detected encoding; Error is null when the content is valid.</summary>
 public sealed record CsvEncodingCheck(CsvEncoding Encoding, string? Error);
 
-/// <summary>Limits that keep reading bounded, whatever the file contains.</summary>
+/// <summary>Limits that keep reading bounded. Default is the CsvLimits values.</summary>
+public sealed record CsvReadLimits
+{
+    /// <summary>Creates limits; each must be at least 1.</summary>
+    public CsvReadLimits(int maxFieldChars, int maxFields, int maxQuotedUnits)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxFieldChars, 1, nameof(maxFieldChars));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxFields, 1, nameof(maxFields));
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxQuotedUnits, 1, nameof(maxQuotedUnits));
+        MaxFieldChars = maxFieldChars;
+        MaxFields = maxFields;
+        MaxQuotedUnits = maxQuotedUnits;
+    }
+
+    /// <summary>The longest value returned, in UTF-16 chars; longer values are cut and listed in CsvRecord.Truncated.</summary>
+    public int MaxFieldChars { get; }
+
+    /// <summary>The number of fields returned per record; the rest are counted in CsvRecord.HiddenFields.</summary>
+    public int MaxFields { get; }
+
+    /// <summary>The longest quoted field, in code units from its opening quote; a longer one makes the record malformed.</summary>
+    public int MaxQuotedUnits { get; }
+
+    /// <summary>The CsvLimits values.</summary>
+    public static CsvReadLimits Default { get; } = new(CsvLimits.MaxFieldChars, CsvLimits.MaxFields, CsvLimits.MaxQuotedUnits);
+
+    public void Deconstruct(out int maxFieldChars, out int maxFields, out int maxQuotedUnits)
+    {
+        maxFieldChars = MaxFieldChars;
+        maxFields = MaxFields;
+        maxQuotedUnits = MaxQuotedUnits;
+    }
+}
+
+/// <summary>
+/// The default limits of reading: CsvReadLimits.Default uses these values. A format may set its own limits.
+/// </summary>
 public static class CsvLimits
 {
     /// <summary>The longest value returned, in UTF-16 chars (Excel's cell limit). Longer values are cut and listed in CsvRecord.Truncated.</summary>
@@ -25,10 +65,10 @@ public static class CsvLimits
 /// <summary>The raw bytes [Start, End) of a field, quotes included, delimiter and terminator excluded.</summary>
 public readonly record struct CsvFieldSpan(long Start, long End);
 
-/// <summary>A physical line. End is after the terminator; Text excludes it and is cut at CsvLimits.MaxFieldChars when Truncated.</summary>
+/// <summary>A physical line. End is after the terminator; Text excludes it and is cut at the format's limits (CsvLimits.MaxFieldChars by default) when Truncated.</summary>
 public sealed record CsvLine(long Start, long End, string Text)
 {
-    /// <summary>True when Text was cut at CsvLimits.MaxFieldChars chars.</summary>
+    /// <summary>True when Text was cut at the format's limits (CsvLimits.MaxFieldChars by default) chars.</summary>
     public bool Truncated { get; init; }
 }
 
@@ -41,11 +81,11 @@ public sealed record CsvRecord(long Start, long End, int TerminatorLength, strin
     /// <summary>The raw bytes of each of Fields: one span per entry.</summary>
     public CsvFieldSpan[] Spans { get; init; } = [];
 
-    /// <summary>Ascending indices of Fields whose value was cut at CsvLimits.MaxFieldChars chars. Empty when none.</summary>
+    /// <summary>Ascending indices of Fields whose value was cut at the format's limits (CsvLimits.MaxFieldChars by default) chars. Empty when none.</summary>
     public int[] Truncated { get; init; } = [];
 
     /// <summary>
-    /// The number of fields after the first CsvLimits.MaxFields that were not returned. Their raw bytes are
+    /// The number of fields after the first returned by the format's limits (CsvLimits.MaxFields by default) that were not returned. Their raw bytes are
     /// [Spans[^1].End, End - TerminatorLength), starting with the delimiter that follows the last span.
     /// </summary>
     public int HiddenFields { get; init; }

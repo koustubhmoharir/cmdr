@@ -3,7 +3,8 @@ namespace Csvedit.Core.Csv;
 /// <summary>
 /// Record and physical-line parsing over a <see cref="CsvUnitReader"/>. Runs of ordinary code units are found and
 /// copied with span searches; quotes, delimiters and terminators are handled one unit at a time. Memory per record is
-/// bounded: a value keeps at most CsvLimits.MaxFieldChars chars and only the first CsvLimits.MaxFields fields are kept.
+/// bounded: a value keeps at most the format's limits (CsvLimits.MaxFieldChars by default) chars, and only the first
+/// MaxFields of them (CsvLimits.MaxFields by default) fields are kept.
 /// </summary>
 internal static class CsvParser
 {
@@ -14,14 +15,14 @@ internal static class CsvParser
         ReadFields(r, format, r.Pos, quoted: true, error: null);
 
     /// <summary>
-    /// Reads one physical line ignoring quotes; the terminator is consumed. The text is cut at CsvLimits.MaxFieldChars
-    /// chars, while the line is read to its terminator however long it is.
+    /// Reads one physical line ignoring quotes; the terminator is consumed. The text is cut at the limits'
+    /// MaxFieldChars (CsvLimits.MaxFieldChars by default) chars, while the line is read to its terminator however long it is.
     /// </summary>
-    public static CsvLine ReadPhysicalLine(CsvUnitReader r, CsvEncoding encoding, MemoryStream sink)
+    public static CsvLine ReadPhysicalLine(CsvUnitReader r, CsvEncoding encoding, MemoryStream sink, CsvReadLimits limits)
     {
         sink.SetLength(0);
         long start = r.Pos;
-        int limit = ByteLimit(encoding);
+        int limit = ByteLimit(encoding, limits.MaxFieldChars);
         for (bool more = true; more;)
         {
             ReadOnlySpan<byte> span = r.Available();
@@ -42,7 +43,7 @@ internal static class CsvParser
         {
             r.Advance();
         }
-        string text = Decode(encoding, sink, out bool truncated);
+        string text = Decode(encoding, sink, limits.MaxFieldChars, out bool truncated);
         return new CsvLine(start, r.Pos, text) { Truncated = truncated };
     }
 
@@ -53,7 +54,7 @@ internal static class CsvParser
     private static CsvRecord ReadFields(CsvUnitReader r, CsvFormat format, long start, bool quoted, string? error)
     {
         int delimiter = format.Delimiter;
-        var fields = new RecordFields(r.Scratch, format.Encoding);
+        var fields = new RecordFields(r.Scratch, format.Encoding, format.Limits);
         while (true)
         {
             fields.StartField(r.Pos);
@@ -70,14 +71,14 @@ internal static class CsvParser
                     int run = at < 0 ? span.Length : at;
                     if (run > 0)
                     {
-                        if (LastUnitIndex(r, quoteStart, run) > CsvLimits.MaxQuotedUnits)
+                        if (LastUnitIndex(r, quoteStart, run) > format.Limits.MaxQuotedUnits)
                             return ReadMalformed(r, format, start, "Quoted value too long");
                         fields.Keep(span[..run]);
                         r.Consume(run);
                     }
                     if (at < 0) continue;
 
-                    if (IsTooLong(r, quoteStart)) return ReadMalformed(r, format, start, "Quoted value too long");
+                    if (IsTooLong(r, quoteStart, format.Limits.MaxQuotedUnits)) return ReadMalformed(r, format, start, "Quoted value too long");
                     r.Advance();
                     if (r.Peek() == Quote)
                     {
@@ -135,15 +136,18 @@ internal static class CsvParser
         return ReadFields(r, format, start, quoted: false, error);
     }
 
-    private static bool IsTooLong(CsvUnitReader r, long quoteStart) => (r.Pos - quoteStart) / r.Unit > CsvLimits.MaxQuotedUnits;
+    private static bool IsTooLong(CsvUnitReader r, long quoteStart, int maxQuotedUnits) => (r.Pos - quoteStart) / r.Unit > maxQuotedUnits;
 
     /// <summary>The unit index, counted from quoteStart, of the last of the next run bytes.</summary>
     private static long LastUnitIndex(CsvUnitReader r, long quoteStart, int runBytes) =>
         (r.Pos - quoteStart) / r.Unit + runBytes / r.Unit - 1;
 
-    /// <summary>Bytes a value may keep in its buffer: one char more than MaxFieldChars at the widest the encoding takes.</summary>
-    private static int ByteLimit(CsvEncoding encoding) =>
-        (CsvLimits.MaxFieldChars + 1) * (CsvUnitReader.UnitSize(encoding) == 2 ? 2 : 3);
+    /// <summary>Bytes a value may keep in its buffer: one char more than maxFieldChars at the widest the encoding takes.</summary>
+    private static int ByteLimit(CsvEncoding encoding, int maxFieldChars)
+    {
+        long bytes = (long)(maxFieldChars + 1) * (CsvUnitReader.UnitSize(encoding) == 2 ? 2 : 3);
+        return (int)Math.Min(bytes, int.MaxValue);
+    }
 
     /// <summary>Appends bytes to the sink while it holds fewer than limit bytes; the rest is dropped.</summary>
     private static void Keep(MemoryStream sink, ReadOnlySpan<byte> bytes, int limit)
@@ -156,12 +160,12 @@ internal static class CsvParser
     /// Decodes the kept bytes. A value longer than MaxFieldChars chars is cut there, or one char earlier when that
     /// would leave a high surrogate at the end; truncated tells whether it was cut.
     /// </summary>
-    private static string Decode(CsvEncoding encoding, MemoryStream sink, out bool truncated)
+    private static string Decode(CsvEncoding encoding, MemoryStream sink, int maxFieldChars, out bool truncated)
     {
         string value = CsvUnitReader.TextEncoding(encoding).GetString(sink.GetBuffer(), 0, (int)sink.Length);
-        truncated = value.Length > CsvLimits.MaxFieldChars;
+        truncated = value.Length > maxFieldChars;
         if (!truncated) return value;
-        int n = CsvLimits.MaxFieldChars;
+        int n = maxFieldChars;
         if (char.IsHighSurrogate(value[n - 1])) n--;
         return value[..n];
     }
@@ -170,6 +174,7 @@ internal static class CsvParser
     private sealed class RecordFields
     {
         private readonly CsvEncoding _encoding;
+        private readonly CsvReadLimits _limits;
         private readonly List<string> _values = new();
         private readonly List<CsvFieldSpan> _spans = new();
         private List<int>? _truncated;
@@ -177,10 +182,11 @@ internal static class CsvParser
         private int _limit;
         private long _start;
 
-        public RecordFields(MemoryStream sink, CsvEncoding encoding)
+        public RecordFields(MemoryStream sink, CsvEncoding encoding, CsvReadLimits limits)
         {
             Sink = sink;
             _encoding = encoding;
+            _limits = limits;
         }
 
         /// <summary>The buffer of the current field; its contents are only meaningful until the field ends.</summary>
@@ -194,15 +200,15 @@ internal static class CsvParser
             Sink.SetLength(0);
             _start = at;
             _started++;
-            _limit = _started <= CsvLimits.MaxFields ? ByteLimit(_encoding) : 0;
+            _limit = _started <= _limits.MaxFields ? ByteLimit(_encoding, _limits.MaxFieldChars) : 0;
         }
 
         public void Keep(ReadOnlySpan<byte> bytes) => CsvParser.Keep(Sink, bytes, _limit);
 
         public void EndField(long end)
         {
-            if (_started > CsvLimits.MaxFields) return;
-            string value = Decode(_encoding, Sink, out bool truncated);
+            if (_started > _limits.MaxFields) return;
+            string value = Decode(_encoding, Sink, _limits.MaxFieldChars, out bool truncated);
             if (truncated) (_truncated ??= new()).Add(_values.Count);
             _values.Add(value);
             _spans.Add(new CsvFieldSpan(_start, end));

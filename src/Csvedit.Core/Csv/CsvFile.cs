@@ -21,9 +21,19 @@ public static class CsvFile
         _ => throw new ArgumentOutOfRangeException(nameof(encoding)),
     };
 
-    /// <summary>Detects the encoding from the BOM and validates the whole stream in bounded chunks.</summary>
+    internal const string ZipWorkbookMessage = "The file is an Excel workbook (.xlsx) or another ZIP package, not a CSV file: open the original CSV file. Saving a workbook as CSV from Excel can change the data unintentionally, such as dates, numbers with leading zeros and long numbers.";
+    internal const string OleWorkbookMessage = "The file is an Excel 97-2003 workbook (.xls), not a CSV file: open the original CSV file. Saving a workbook as CSV from Excel can change the data unintentionally, such as dates, numbers with leading zeros and long numbers.";
+
+    private static readonly byte[] ZipSignature = [0x50, 0x4B, 0x03, 0x04];
+    private static readonly byte[] OleSignature = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+
+    /// <summary>
+    /// Detects the encoding from the BOM and validates the whole stream in bounded chunks. A workbook (a ZIP or OLE2
+    /// signature) is refused before anything else, with the encoding UTF-8 and the message explaining why.
+    /// </summary>
     public static CsvEncodingCheck DetectAndValidate(Stream stream)
     {
+        if (WorkbookMessage(stream) is { } workbook) return new CsvEncodingCheck(CsvEncoding.Utf8, workbook);
         var encoding = DetectEncoding(stream);
         string? error = encoding is CsvEncoding.Utf8 or CsvEncoding.Utf8Bom
             ? ValidateUtf8(stream, BomLength(encoding))
@@ -78,15 +88,16 @@ public static class CsvFile
         return best;
     }
 
-    /// <summary>Physical lines from start, ignoring quotes. A trailing unterminated line is a line.</summary>
-    public static IReadOnlyList<CsvLine> ReadLines(Stream stream, CsvEncoding encoding, long start, int maxLines)
+    /// <summary>Physical lines from start, ignoring quotes. A trailing unterminated line is a line. limits default to CsvReadLimits.Default.</summary>
+    public static IReadOnlyList<CsvLine> ReadLines(Stream stream, CsvEncoding encoding, long start, int maxLines, CsvReadLimits? limits = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         var r = OpenAt(stream, encoding, start);
         var sink = new MemoryStream();
         var lines = new List<CsvLine>();
+        var readLimits = limits ?? CsvReadLimits.Default;
         while (lines.Count < maxLines && r.HasUnit)
-            lines.Add(CsvParser.ReadPhysicalLine(r, encoding, sink));
+            lines.Add(CsvParser.ReadPhysicalLine(r, encoding, sink, readLimits));
         return lines;
     }
 
@@ -143,88 +154,104 @@ public static class CsvFile
     {
         ValidateFormat(format);
         ValidateNewline(newline);
-        var encoding = CsvUnitReader.TextEncoding(format.Encoding);
-        int bom = BomLength(format.Encoding);
-        var deltas = new long[edits.Count];
         string temp = TempPath(path);
         try
         {
+            CsvRangesResult result;
             using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-            {
-                long length = source.Length;
-                ValidateEdits(edits, format, length);
-                using var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize);
-                var window = new byte[BufferSize];
-                int last = CsvUnitReader.Lf;   // the last code unit written; the start of the output counts as a line start
-
-                void CopySource(long from, long to)
-                {
-                    if (to <= from) return;
-                    // A CR that ends the output and an LF that starts the copy would read as one line break.
-                    if (last == CsvUnitReader.Cr && UnitAt(source, format.Encoding, from) == CsvUnitReader.Lf) Emit("\n");
-                    CopyRange(source, target, window, from, to);
-                    last = LastUnit(source, format.Encoding, to);
-                }
-
-                void Write(string text)
-                {
-                    if (text.Length == 0) return;
-                    if (text[0] == '\n' && last == CsvUnitReader.Cr) Emit("\n");
-                    Emit(text);
-                }
-
-                void Emit(string text)
-                {
-                    target.Write(encoding.GetBytes(text));
-                    last = text[^1];
-                }
-
-                // The file ends without a terminator: a row that ends the file must not get one either.
-                bool unterminated = length > bom && !IsBreak(LastUnit(source, format.Encoding, length));
-                long position = 0;
-                for (int e = 0; e < edits.Count; e++)
-                {
-                    var edit = edits[e];
-                    CopySource(position, edit.Start);
-                    long written = target.Position;
-                    if (edit.Rows.Count > 0 && edit.Start > bom && !IsBreak(last)) Write(newline);
-                    bool atEnd = edit.End == length;
-                    for (int i = 0; i < edit.Rows.Count; i++)
-                    {
-                        bool omit = atEnd && unterminated && i == edit.Rows.Count - 1;
-                        switch (edit.Rows[i])
-                        {
-                            case RawRow raw when omit:
-                                CopySource(raw.Record.Start, raw.Record.End - raw.Record.TerminatorLength);
-                                break;
-                            case RawRow raw:
-                                CopySource(raw.Record.Start, raw.Record.End);
-                                // Only a record that ends the file lacks a terminator, so the newline that follows it is written here.
-                                if (raw.Record.TerminatorLength == 0 && raw.Record.End == length) Write(newline);
-                                break;
-                            case FieldsRow fields:
-                                Write(FormatRecord(fields.Fields, format.Delimiter) + (omit ? "" : newline));
-                                break;
-                            case EditedRow edited:
-                                WriteEditedRow(edited.Original, edited.Fields, format.Delimiter, CopySource, Write);
-                                if (!omit) Write(newline);
-                                break;
-                            default:
-                                throw new ArgumentException("Unknown output row.", nameof(edits));
-                        }
-                    }
-                    deltas[e] = target.Position - written - (edit.End - edit.Start);
-                    position = edit.End;
-                }
-                CopySource(position, length);
-            }
+            using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize))
+                result = ReplaceRanges(source, target, format, edits, newline);
             File.Move(temp, path, overwrite: true);
-            return new CsvRangesResult(deltas);
+            return result;
         }
         finally
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    /// <summary>
+    /// The stream form of <see cref="ReplaceRanges(string, CsvFormat, IReadOnlyList{CsvRangeEdit}, string)"/>: writes the
+    /// whole output to target. target may be any writable stream (it is only written, never sought or measured); nothing is
+    /// written to source, which must be readable and seekable and must not change during the call. Deltas are counted from the bytes written.
+    /// </summary>
+    public static CsvRangesResult ReplaceRanges(Stream source, Stream target, CsvFormat format, IReadOnlyList<CsvRangeEdit> edits, string newline)
+    {
+        ValidateFormat(format);
+        ValidateNewline(newline);
+        var encoding = CsvUnitReader.TextEncoding(format.Encoding);
+        int bom = BomLength(format.Encoding);
+        var deltas = new long[edits.Count];
+        var window = new byte[BufferSize];
+        long length = source.Length;
+        ValidateEdits(edits, format, length);
+        long written = 0;   // bytes written to target so far
+        int last = CsvUnitReader.Lf;   // the last code unit written; the start of the output counts as a line start
+
+        void CopySource(long from, long to)
+        {
+            if (to <= from) return;
+            // A CR that ends the output and an LF that starts the copy would read as one line break.
+            if (last == CsvUnitReader.Cr && UnitAt(source, format.Encoding, from) == CsvUnitReader.Lf) Emit("\n");
+            CopyRange(source, target, window, from, to);
+            written += to - from;
+            last = LastUnit(source, format.Encoding, to);
+        }
+
+        void Write(string text)
+        {
+            if (text.Length == 0) return;
+            if (text[0] == '\n' && last == CsvUnitReader.Cr) Emit("\n");
+            Emit(text);
+        }
+
+        void Emit(string text)
+        {
+            byte[] bytes = encoding.GetBytes(text);
+            target.Write(bytes);
+            written += bytes.Length;
+            last = text[^1];
+        }
+
+        // The file ends without a terminator: a row that ends the file must not get one either.
+        bool unterminated = length > bom && !IsBreak(LastUnit(source, format.Encoding, length));
+        long position = 0;
+        for (int e = 0; e < edits.Count; e++)
+        {
+            var edit = edits[e];
+            CopySource(position, edit.Start);
+            long before = written;
+            if (edit.Rows.Count > 0 && edit.Start > bom && !IsBreak(last)) Write(newline);
+            bool atEnd = edit.End == length;
+            for (int i = 0; i < edit.Rows.Count; i++)
+            {
+                bool omit = atEnd && unterminated && i == edit.Rows.Count - 1;
+                switch (edit.Rows[i])
+                {
+                    case RawRow raw when omit:
+                        CopySource(raw.Record.Start, raw.Record.End - raw.Record.TerminatorLength);
+                        break;
+                    case RawRow raw:
+                        CopySource(raw.Record.Start, raw.Record.End);
+                        // Only a record that ends the file lacks a terminator, so the newline that follows it is written here.
+                        if (raw.Record.TerminatorLength == 0 && raw.Record.End == length) Write(newline);
+                        break;
+                    case FieldsRow fields:
+                        Write(FormatRecord(fields.Fields, format.Delimiter) + (omit ? "" : newline));
+                        break;
+                    case EditedRow edited:
+                        WriteEditedRow(edited.Original, edited.Fields, format.Delimiter, CopySource, Write);
+                        if (!omit) Write(newline);
+                        break;
+                    default:
+                        throw new ArgumentException("Unknown output row.", nameof(edits));
+                }
+            }
+            deltas[e] = written - before - (edit.End - edit.Start);
+            position = edit.End;
+        }
+        CopySource(position, length);
+        return new CsvRangesResult(deltas);
     }
 
     /// <summary>The offset moved by the edits that end at or before it. An offset inside an edit is not defined.</summary>
@@ -293,64 +320,76 @@ public static class CsvFile
         string replacement, CancellationToken cancellation = default)
     {
         ValidateFormat(format);
-        var encoding = CsvUnitReader.TextEncoding(format.Encoding);
         string temp = TempPath(path);
-        long rowsChanged = 0, malformedSkipped = 0, truncatedSkipped = 0;
         try
         {
+            CsvReplaceAllResult result;
             using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var target = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                var window = new byte[BufferSize];
-                var r = OpenAt(source, format.Encoding, start);
-                CopyRange(source, target, window, 0, r.Pos);
-                long copied = r.Pos;   // bytes before this offset are already in the temp file
-                for (int read = 1; r.HasUnit; read++)
-                {
-                    if (read % CancellationInterval == 0) cancellation.ThrowIfCancellationRequested();
-                    var record = CsvParser.ReadRecord(r, format);
-                    if (record.Error != null)
-                    {
-                        if (search.IsMatch(record.Fields)) malformedSkipped++;
-                        continue;
-                    }
-                    string[] fields = record.Fields;
-                    var replaced = new string?[fields.Length];
-                    bool changed = false;
-                    for (int i = 0; i < fields.Length; i++)
-                    {
-                        if (!search.AppliesTo(i)) continue;
-                        if (record.Truncated.Contains(i))
-                        {
-                            if (search.IsFieldMatch(fields[i])) truncatedSkipped++;
-                            continue;
-                        }
-                        string value = search.Replace(fields[i], replacement);
-                        if (value == fields[i]) continue;
-                        replaced[i] = value;
-                        changed = true;
-                    }
-                    if (!changed) continue;
-
-                    CopyRange(source, target, window, copied, record.Start);
-                    WriteEditedRow(record, replaced, format.Delimiter,
-                        (from, to) => CopyRange(source, target, window, from, to),
-                        text => target.Write(encoding.GetBytes(text)));
-                    CopyRange(source, target, window, record.End - record.TerminatorLength, record.End);
-                    copied = record.End;
-                    rowsChanged++;
-                }
-                CopyRange(source, target, window, copied, source.Length);
-            }
+                result = ReplaceAll(source, target, format, start, search, replacement, cancellation);
             // Nothing changed: the file is left untouched.
-            if (rowsChanged > 0) File.Move(temp, path, overwrite: true);
-            return new CsvReplaceAllResult(rowsChanged, malformedSkipped) { TruncatedSkipped = truncatedSkipped };
+            if (result.RowsChanged > 0) File.Move(temp, path, overwrite: true);
+            return result;
         }
         finally
         {
             if (File.Exists(temp)) File.Delete(temp);
         }
+    }
+
+    /// <summary>
+    /// The stream form of <see cref="ReplaceAll(string, CsvFormat, long, CsvSearch, string, CancellationToken)"/>: always writes
+    /// the whole output to target, changed or not. target may be any writable stream (it is only written, never sought or measured);
+    /// nothing is written to source, which must be readable and seekable and must not change during the call.
+    /// </summary>
+    public static CsvReplaceAllResult ReplaceAll(Stream source, Stream target, CsvFormat format, long start, CsvSearch search,
+        string replacement, CancellationToken cancellation = default)
+    {
+        ValidateFormat(format);
+        var encoding = CsvUnitReader.TextEncoding(format.Encoding);
+        long rowsChanged = 0, malformedSkipped = 0, truncatedSkipped = 0;
+        cancellation.ThrowIfCancellationRequested();
+        var window = new byte[BufferSize];
+        var r = OpenAt(source, format.Encoding, start);
+        CopyRange(source, target, window, 0, r.Pos);
+        long copied = r.Pos;   // bytes before this offset are already in the target
+        for (int read = 1; r.HasUnit; read++)
+        {
+            if (read % CancellationInterval == 0) cancellation.ThrowIfCancellationRequested();
+            var record = CsvParser.ReadRecord(r, format);
+            if (record.Error != null)
+            {
+                if (search.IsMatch(record.Fields)) malformedSkipped++;
+                continue;
+            }
+            string[] fields = record.Fields;
+            var replaced = new string?[fields.Length];
+            bool changed = false;
+            for (int i = 0; i < fields.Length; i++)
+            {
+                if (!search.AppliesTo(i)) continue;
+                if (record.Truncated.Contains(i))
+                {
+                    if (search.IsFieldMatch(fields[i])) truncatedSkipped++;
+                    continue;
+                }
+                string value = search.Replace(fields[i], replacement);
+                if (value == fields[i]) continue;
+                replaced[i] = value;
+                changed = true;
+            }
+            if (!changed) continue;
+
+            CopyRange(source, target, window, copied, record.Start);
+            WriteEditedRow(record, replaced, format.Delimiter,
+                (from, to) => CopyRange(source, target, window, from, to),
+                text => target.Write(encoding.GetBytes(text)));
+            CopyRange(source, target, window, record.End - record.TerminatorLength, record.End);
+            copied = record.End;
+            rowsChanged++;
+        }
+        CopyRange(source, target, window, copied, source.Length);
+        return new CsvReplaceAllResult(rowsChanged, malformedSkipped) { TruncatedSkipped = truncatedSkipped };
     }
 
     /// <summary>
@@ -477,6 +516,18 @@ public static class CsvFile
             target.Write(window, 0, n);
             left -= n;
         }
+    }
+
+    /// <summary>The message for a stream that starts with the ZIP or OLE2 signature of a workbook; null otherwise.</summary>
+    private static string? WorkbookMessage(Stream stream)
+    {
+        stream.Seek(0, SeekOrigin.Begin);
+        Span<byte> head = stackalloc byte[OleSignature.Length];
+        int n = stream.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        head = head[..n];
+        if (head.StartsWith(ZipSignature)) return ZipWorkbookMessage;
+        if (head.StartsWith(OleSignature)) return OleWorkbookMessage;
+        return null;
     }
 
     private static CsvEncoding DetectEncoding(Stream stream)
