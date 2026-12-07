@@ -73,3 +73,4 @@ The first version is M0a–M5.
 - [ ] A new file has one column and there is no column command yet, so typing a value and Tab cannot start a second
       column (only a wider paste can). Options: a trailing empty column in the grid, or column commands first.
 - [ ] Alt+N (Count) works only with the focus in the grid, not from the search field.
+- [ ] Confirm a changed stat by the content hash for files under 64 MB, so that a touch (same bytes) is not a change.

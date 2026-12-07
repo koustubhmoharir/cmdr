@@ -396,8 +396,8 @@ As mdedit, adapted to files that are not held in memory:
 - Before writing, the file's stat and identity are compared with those of the snapshot; if the file changed, Confirm
   offers Overwrite / Reload / Cancel.
 - A one-second idle check compares the stat (length, write time, identity), not the content, since hashing a large file
-  every second is not an option; a changed stat on a file under 64 MB is confirmed by its content hash, as `TextFile`
-  does. A clean document reloads, keeping the cursor's row and column where they still exist; a dirty one asks Keep mine /
+  every second is not an option. (Not built yet: confirming a changed stat on a file under 64 MB by its content hash, as `TextFile`
+  does, so that a touch does not count as a change.) A clean document reloads, keeping the cursor's row and column where they still exist; a dirty one asks Keep mine /
   Reload (Keep mine by default; the snapshot makes Keep mine safe); a deleted file asks Keep / Close when there are
   unsaved edits, and offers only Close otherwise, since a clean document reads its rows from the file (2026-12-08).
 - Quitting, Ctrl+O and a layout change with unsaved edits ask Save / Discard / Cancel, Save by default.
