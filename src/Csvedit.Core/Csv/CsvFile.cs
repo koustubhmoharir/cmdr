@@ -239,6 +239,9 @@ public static class CsvFile
                     case FieldsRow fields:
                         Write(FormatRecord(fields.Fields, format.Delimiter, format.QuoteAll) + (omit ? "" : newline));
                         break;
+                    case TextRow text:
+                        Write(text.Text);
+                        break;
                     case EditedRow edited:
                         WriteEditedRow(edited.Original, edited.Fields, format.Delimiter, format.QuoteAll,
                             QuotedInOriginal(source, format.Encoding, edited.Original), CopySource, Write);

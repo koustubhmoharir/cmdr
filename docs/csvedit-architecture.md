@@ -97,7 +97,9 @@ results of an older generation are dropped.
 - **Save plan:** the pieces become `CsvRangeEdit`s in byte order: a run of untouched base rows is no edit; a deleted run
   is an edit with no rows; an edited base row is an `EditedRow`, an inserted one a `FieldsRow`; the header and skipped
   lines likewise. `CsvFile.ReplaceRanges(base stream, target, …)`.
-- **Save:** `AtomicFile.WriteExact(path, target => …)` with the target wrapped in a hashing stream; afterwards the file is
+- **Save** and **consolidation** wait for the index to be complete (a progress message; Esc cancels), so the plan always
+  knows the base row count. An edited row and an edited header are written with the layout's newline; untouched rows keep their own.
+  `AtomicFile.WriteExact(path, target => …)` with the target wrapped in a hashing stream; afterwards the file is
   re-read and its hash compared (the postcondition). The old generation keeps serving the grid while the saved file is
   indexed in the background; then the saved file becomes the base (a `FileSource`), the overlay and all generations are
   dropped, and the undo log restarts.

@@ -127,6 +127,9 @@ public sealed record RawRow(CsvRecord Record) : CsvOutputRow;
 /// <summary>A row encoded with the format's delimiter and the newline.</summary>
 public sealed record FieldsRow(string[] Fields) : CsvOutputRow;
 
+/// <summary>Text written as is, encoded, with no quoting and no terminator added (replaced skipped lines).</summary>
+public sealed record TextRow(string Text) : CsvOutputRow;
+
 /// <summary>
 /// A record written from Fields with the original's layout. A null field is the original's raw bytes, a value is
 /// encoded as FormatRecord encodes a field, and the original's hidden fields are copied raw after the last field.
