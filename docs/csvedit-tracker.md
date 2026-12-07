@@ -45,8 +45,9 @@ The first version is M0a–M5.
 
 ## M4. Viewer
 
-- [ ] Program and host: picker, Ctrl+O, recent list (`csvedit/recent.json`), load errors.
-- [ ] Main window: grid, header, gutter, frozen columns, title, message and hints lines, palette.
+- [x] Program and host: picker, Ctrl+O, recent list (`csvedit/recent.json`), load errors. (42a3dae)
+- [x] Main window: grid, header, gutter, frozen columns, title, message and hints lines, palette. (42a3dae)
+- [ ] Column widths: also sample the last rows once the index is complete (the first 200 rows alone cut wider values further down).
 - [ ] Layout dialog, also shown first when the guess is not used.
 - [ ] Selection, copy (TSV, CSV), Ctrl+G, find (background walk, Count), mouse.
 - [ ] `docs/csvedit.md` started; README links it.
