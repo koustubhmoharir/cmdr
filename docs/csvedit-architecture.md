@@ -100,15 +100,25 @@ results of an older generation are dropped.
 - **Save** and **consolidation** wait for the index to be complete (a progress message; Esc cancels), so the plan always
   knows the base row count. An edited row and an edited header are written with the layout's newline; untouched rows keep their own.
   `AtomicFile.WriteExact(path, target => …)` with the target wrapped in a hashing stream; afterwards the file is
-  re-read and its hash compared (the postcondition). The old generation keeps serving the grid while the saved file is
-  indexed in the background; then the saved file becomes the base (a `FileSource`), the overlay and all generations are
-  dropped, and the undo log restarts.
+  re-read and its hash compared (the postcondition). Then the saved file becomes the base (a `FileSource`) of a fresh
+  generation, indexed in the background from the top (the first page at once), and the overlay, the older generations and
+  the undo log are dropped. (Decision 2026-12-07: no old generation serving the grid meanwhile; simpler, and the rows
+  reappear as fast as the scan reads.)
 - **Snapshot** before the first edit of a `FileSource` base: the stat and identity are compared with those at open (a
   change reloads instead), then the file is copied to a `MemorySource` (≤ 64 MB) or a `TempFileSource`.
-- **Consolidation:** the save plan written to a new temp file, which becomes the base of a new generation (indexed in the
-  background, the old generation serving meanwhile). The old generation is serialised (overlay and undo log; its base file
-  is kept) to a temp file. Undoing past the start of a generation loads the previous one back; redo the same way forward.
-- **Disk budget:** generation files past the budget drop the oldest generations; the document reports how far undo reaches.
+- **Consolidation:** the save plan written to a new temp file, which becomes the base of a new generation, indexed in the
+  background. Editing is blocked while it is written; viewing goes on.
+- **Undo across generations** (decision 2026-12-07: nothing is serialised). A generation keeps its base, its index and
+  its overlay with its undo log. Undo at the start of a generation makes the previous generation current again, at the
+  end of its own log; redo at the end of a generation's log moves to the next one. Older generations' overlays stay in
+  memory while all overlays together fit twice the budget (64 MB); past that the oldest overlay is *collapsed*: dropped,
+  so that undoing into that generation jumps straight to its start, and the document says how many edits that undo took
+  back at once. A bulk operation is a generation whose undo is exact (back to the previous generation's end).
+- **Disk budget:** generation files past the budget drop the oldest generations entirely; the document reports how far
+  undo reaches.
+- **Temp files** live in a folder per document under the system temp folder (`csvedit/<random>/`), holding a lock file
+  open for the document's life. Closing deletes the folder; at start, folders whose lock file can be opened (their owner
+  is gone) are deleted.
 
 ### Search source (M3e)
 
