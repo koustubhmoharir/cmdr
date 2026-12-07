@@ -1,0 +1,305 @@
+namespace Csvedit.Core.Document;
+
+/// <summary>
+/// Undo and redo of the overlay. Each operation records its changes; a change knows how to do and how to revert itself, and
+/// the raw mutators keep <see cref="Overlay.EstimatedBytes"/> up to date. A new operation clears the redo steps.
+/// </summary>
+public sealed partial class Overlay
+{
+    /// <summary>One undo step: its changes in order, and the estimated bytes it holds.</summary>
+    private sealed record Step(List<Change> Changes, long Bytes);
+
+    private readonly List<Step> _undo = [];
+    private readonly List<Step> _redo = [];
+
+    /// <summary>The changes of the operation being applied; null outside an operation.</summary>
+    private List<Change>? _pending;
+
+    private long _editBytes;
+    private long _insertedBytes;
+    private long _historyBytes;
+
+    /// <summary>True when there is a step to undo.</summary>
+    public bool CanUndo => _undo.Count > 0;
+
+    /// <summary>True when there is a step to redo.</summary>
+    public bool CanRedo => _redo.Count > 0;
+
+    /// <summary>Undoes the last step. Returns false when there is none.</summary>
+    public bool Undo()
+    {
+        if (_undo.Count == 0)
+        {
+            return false;
+        }
+
+        Step step = _undo[^1];
+        _undo.RemoveAt(_undo.Count - 1);
+        for (int i = step.Changes.Count - 1; i >= 0; i--)
+        {
+            step.Changes[i].Revert(this);
+        }
+
+        _redo.Add(step);
+        Version++;
+        return true;
+    }
+
+    /// <summary>Redoes the last undone step. Returns false when there is none.</summary>
+    public bool Redo()
+    {
+        if (_redo.Count == 0)
+        {
+            return false;
+        }
+
+        Step step = _redo[^1];
+        _redo.RemoveAt(_redo.Count - 1);
+        foreach (Change change in step.Changes)
+        {
+            change.Do(this);
+        }
+
+        _undo.Add(step);
+        Version++;
+        return true;
+    }
+
+    /// <summary>Runs one operation. Its changes are recorded as one step, or it leaves nothing behind when it throws.</summary>
+    private void Mutate(Action body)
+    {
+        _pending = [];
+        try
+        {
+            body();
+            Commit();
+        }
+        catch
+        {
+            if (_pending is { } changes)
+            {
+                for (int i = changes.Count - 1; i >= 0; i--)
+                {
+                    changes[i].Revert(this);
+                }
+            }
+
+            _pending = null;
+            throw;
+        }
+    }
+
+    private void Apply(Change change)
+    {
+        change.Do(this);
+        _pending!.Add(change);
+    }
+
+    private void Commit()
+    {
+        List<Change> changes = _pending!;
+        _pending = null;
+        if (changes.Count == 0)
+        {
+            return;
+        }
+
+        long bytes = 64;
+        foreach (Change change in changes)
+        {
+            bytes += change.HeldBytes;
+        }
+
+        foreach (Step dropped in _redo)
+        {
+            _historyBytes -= dropped.Bytes;
+        }
+
+        _redo.Clear();
+        _undo.Add(new Step(changes, bytes));
+        _historyBytes += bytes;
+        Version++;
+    }
+
+    private void RawSplice(int index, Piece[] removed, Piece[] added)
+    {
+        foreach (Piece piece in removed)
+        {
+            _insertedBytes -= InsertedPieceBytes(piece);
+        }
+
+        _pieces.RemoveRange(index, removed.Length);
+        _pieces.InsertRange(index, added);
+        foreach (Piece piece in added)
+        {
+            _insertedBytes += InsertedPieceBytes(piece);
+        }
+
+        _startsValid = false;
+    }
+
+    private void RawSetEdit(int baseRow, string?[]? edit)
+    {
+        string?[]? old = EditOrNull(baseRow);
+        _editBytes += EditCost(edit) - EditCost(old);
+        if (edit is null)
+        {
+            _edits.Remove(baseRow);
+        }
+        else
+        {
+            _edits[baseRow] = edit;
+        }
+    }
+
+    private void RawSetInserted(InsertedRow row, string[] fields)
+    {
+        _insertedBytes += FieldsBytes(fields) - FieldsBytes(row.Fields);
+        row.Fields = fields;
+    }
+
+    private void RawSetHeader(string?[]? edit)
+    {
+        _editBytes += EditCost(edit) - EditCost(_headerEdit);
+        _headerEdit = edit;
+    }
+
+    private void RawSetSkipped(string? text)
+    {
+        _editBytes += TextBytes(text) - TextBytes(_skipped);
+        _skipped = text;
+    }
+
+    private static long TextBytes(string? text) => text is null ? 0 : 24 + 2L * text.Length;
+
+    private static long FieldsBytes(string?[] fields)
+    {
+        long total = 0;
+        foreach (string? field in fields)
+        {
+            total += TextBytes(field);
+        }
+
+        return total;
+    }
+
+    /// <summary>An edit array: 64 for the entry, and its strings.</summary>
+    private static long EditCost(string?[]? edit) => edit is null ? 0 : 64 + FieldsBytes(edit);
+
+    private static long EditTextBytes(string?[]? edit) => edit is null ? 0 : FieldsBytes(edit);
+
+    /// <summary>An inserted row: 48 for the row, and its strings.</summary>
+    private static long RowBytes(InsertedRow row) => 48 + FieldsBytes(row.Fields);
+
+    /// <summary>The bytes of the inserted rows in a piece (the piece's own 48 is counted by the piece count).</summary>
+    private static long InsertedPieceBytes(Piece piece)
+    {
+        if (piece is not InsertedPiece inserted)
+        {
+            return 0;
+        }
+
+        long total = 0;
+        foreach (InsertedRow row in inserted.Rows)
+        {
+            total += RowBytes(row);
+        }
+
+        return total;
+    }
+
+    /// <summary>The strings a piece holds, for an undo step.</summary>
+    private static long PieceTextBytes(Piece piece)
+    {
+        if (piece is not InsertedPiece inserted)
+        {
+            return 0;
+        }
+
+        long total = 0;
+        foreach (InsertedRow row in inserted.Rows)
+        {
+            total += FieldsBytes(row.Fields);
+        }
+
+        return total;
+    }
+
+    /// <summary>One change of an operation: how to do it and how to revert it.</summary>
+    private abstract class Change
+    {
+        /// <summary>The estimated bytes of the strings this change holds (its old and new values).</summary>
+        public abstract long HeldBytes { get; }
+
+        public abstract void Do(Overlay overlay);
+
+        public abstract void Revert(Overlay overlay);
+    }
+
+    /// <summary>Replaces <c>removed</c> pieces at <c>index</c> by <c>added</c>.</summary>
+    private sealed class SpliceChange(int index, Piece[] removed, Piece[] added) : Change
+    {
+        public override long HeldBytes
+        {
+            get
+            {
+                long total = 0;
+                foreach (Piece piece in removed)
+                {
+                    total += PieceTextBytes(piece);
+                }
+
+                foreach (Piece piece in added)
+                {
+                    total += PieceTextBytes(piece);
+                }
+
+                return total;
+            }
+        }
+
+        public override void Do(Overlay overlay) => overlay.RawSplice(index, removed, added);
+
+        public override void Revert(Overlay overlay) => overlay.RawSplice(index, added, removed);
+    }
+
+    /// <summary>The edit of a base row, from one whole array to another (null: no edit).</summary>
+    private sealed class BaseEditChange(int baseRow, string?[]? before, string?[]? after) : Change
+    {
+        public override long HeldBytes => EditTextBytes(before) + EditTextBytes(after);
+
+        public override void Do(Overlay overlay) => overlay.RawSetEdit(baseRow, after);
+
+        public override void Revert(Overlay overlay) => overlay.RawSetEdit(baseRow, before);
+    }
+
+    /// <summary>The fields of an inserted row, from one array to another.</summary>
+    private sealed class InsertedFieldsChange(InsertedRow row, string[] before, string[] after) : Change
+    {
+        public override long HeldBytes => FieldsBytes(before) + FieldsBytes(after);
+
+        public override void Do(Overlay overlay) => overlay.RawSetInserted(row, after);
+
+        public override void Revert(Overlay overlay) => overlay.RawSetInserted(row, before);
+    }
+
+    /// <summary>The header edit, from one array to another.</summary>
+    private sealed class HeaderChange(string?[]? before, string?[]? after) : Change
+    {
+        public override long HeldBytes => EditTextBytes(before) + EditTextBytes(after);
+
+        public override void Do(Overlay overlay) => overlay.RawSetHeader(after);
+
+        public override void Revert(Overlay overlay) => overlay.RawSetHeader(before);
+    }
+
+    /// <summary>The skipped-lines text, from one value to another.</summary>
+    private sealed class SkippedChange(string? before, string? after) : Change
+    {
+        public override long HeldBytes => TextBytes(before) + TextBytes(after);
+
+        public override void Do(Overlay overlay) => overlay.RawSetSkipped(after);
+
+        public override void Revert(Overlay overlay) => overlay.RawSetSkipped(before);
+    }
+}
