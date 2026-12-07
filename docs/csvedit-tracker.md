@@ -18,14 +18,14 @@ The first version is M0a–M5.
 
 ## M1. Scaffolding
 
-- [ ] `src/Csvedit.Core`, `src/Csvedit` (`csvedit` executable), `tests/Csvedit.Core.Tests`, `tests/Csvedit.Tests`, all in
-      `Cmdr.slnx`, with the Terminal.Gui fork reference set up like mdedit's.
-- [ ] `csvedit --version`, plus usage for bad arguments, with Program tests.
-- [ ] `publish.ps1` publishes and installs `csvedit`.
+- [x] `src/Csvedit.Core`, `src/Csvedit` (`csvedit` executable), `tests/Csvedit.Core.Tests`, `tests/Csvedit.Tests`, all in
+      `Cmdr.slnx`, with the Terminal.Gui fork reference set up like mdedit's. (e16306b)
+- [x] `csvedit --version`, plus usage for bad arguments, with Program tests. (e16306b)
+- [x] `publish.ps1` publishes and installs `csvedit`. (e16306b)
 
 ## M2. CSV core (Csvedit.Core)
 
-- [ ] CsvPaging ported to `Csvedit.Core.Csv` with all its tests (opt-in benchmarks as visible skips).
+- [x] CsvPaging ported to `Csvedit.Core.Csv` with all its tests (opt-in benchmarks as visible skips). (e16306b)
 - [ ] Limits as parameters (`CsvReadOptions`); csvedit's field limit 1,000.
 - [ ] The writer writes to a `Stream` (for `AtomicFile`), byte-identical to the temp-file writer.
 - [ ] Quoting kept: an edited field keeps its quotes; new rows follow the file's style.
