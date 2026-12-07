@@ -13,7 +13,7 @@ public class CsvScanTests
 
     private static readonly long[] MatchRows = { 2, 4, 5, 7, 8, 11 };
 
-    private static CsvSearch Match() => new("match", CsvSearchMode.Contains, true, null);
+    private static CsvSearch Match() => new(TestCsv.Pattern("match"), null);
 
     public static IEnumerable<object[]> Encodings =>
         Enum.GetValues<CsvEncoding>().Select(e => new object[] { e });
@@ -89,7 +89,7 @@ public class CsvScanTests
     {
         var stream = Stream(Text, CsvEncoding.Utf8);
         var result = CsvFile.Scan(stream, Format(CsvEncoding.Utf8), 0, 1,
-            new CsvSearch("zzz", CsvSearchMode.Contains, true, null), 3);
+            new CsvSearch(TestCsv.Pattern("zzz"), null), 3);
 
         Assert.Empty(result.Matches);
         Assert.True(result.AtEnd);
@@ -145,7 +145,7 @@ public class CsvScanTests
     public void Count_handles_a_utf16_file_with_non_ascii_text()
     {
         var stream = Stream("id,v\n1,é match\n2,ü\n3,match\n", CsvEncoding.Utf16LE);
-        var search = new CsvSearch("é", CsvSearchMode.Contains, true, new[] { 1 });
+        var search = new CsvSearch(TestCsv.Pattern("é"), new[] { 1 });
         Assert.Equal(1, CsvFile.Count(stream, Format(CsvEncoding.Utf16LE), 0, search));
     }
 }

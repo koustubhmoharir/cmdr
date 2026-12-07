@@ -118,7 +118,7 @@ bar of all five apps.
 
 **Filter, shared later (after the first version).** A filter shows only the rows that match, as SheetKraft's search
 does: an `IGridData` over the source that maps view rows to source rows. The match list is built in the background
-and stored in bounded memory (runs of row numbers, spilled to a temp file past a budget, as the overlay is). Editing
+and stored in bounded memory (runs of row numbers, written to a temp file past a budget). Editing
 in a filtered view edits the source row. Built in Shared.Tui and enabled in both apps in the same milestone.
 
 ## Projects
@@ -235,10 +235,9 @@ The document is the snapshot's records plus an overlay, the shape CsvPaging's `R
 
 Decision (user, 2026-12-07): memory stays bounded whatever the edits are, not only whatever the file is. The overlay and
 the undo history would otherwise grow with every edit (a replace over 10 million cells, or a million single edits), so
-both live in memory only up to a budget and the rest goes to temp files in the user cache folder:
+both live in memory only up to a budget and the rest goes to temp files in the user cache folder. (Refined 2026-12-07:
+no spill file for values; generations alone keep the bound, see `csvedit-architecture.md`.)
 
-- **Values on disk.** The values of edited and inserted rows are appended to a spill file (UTF-8, length-prefixed); the
-  overlay holds only their offsets. A small LRU cache keeps recently used values in memory.
 - **Generations.** When the overlay's in-memory structures (piece list, edited-row map, undo steps) pass the budget
   (**Assumption:** 32 MB), csvedit *consolidates*: it streams the current document (base + overlay) into a new base file
   with the save writer, builds its sparse index during the same pass, and starts a new, empty overlay on it. The old
@@ -256,7 +255,7 @@ both live in memory only up to a budget and the rest goes to temp files in the u
   message line says how far back undo now goes.
 - **Everything else** is bounded already: the page cache, the sparse index (a few bytes per 256 records per
   generation), the in-memory snapshot (≤ 64 MB). Copy of a selection is capped at 64 MB of text, with a message; a filter's
-  match list (later) spills like the overlay.
+  match list (later) is kept in runs of row numbers and written to a temp file past a budget.
 
 A property test checks the bound: random operations, including bulk ones, on a generated file run under a process
 memory ceiling and must save to the same text as a plain in-memory model.
@@ -412,7 +411,7 @@ the version they were started for; Confirm defaults; tests with independent orac
 platform skips, gates instead of sleeps.
 
 Memory is bounded whatever the file holds and whatever the edits are: the per-record limits of CsvPaging, the sparse
-index, the page cache budget, and the overlay and undo budget with spilling and generations (see Bounded memory under
+index, the page cache budget, and the overlay and undo budget with generations (see Bounded memory under
 any edits).
 
 ## Testing
@@ -444,7 +443,7 @@ any edits).
 4. **M1 Scaffolding.** Projects, solution, `publish.ps1`, `csvedit --version`, usage; tracker created.
 5. **M2 CSV core.** CsvPaging ported with all tests, its matching on `CellMatcher`; the four extensions.
 6. **M3 Document model.** Layout, the guess rule and the layout store, background index, page cache, snapshot,
-   overlay with spilling, generations and consolidation, undo, save plan, the document as an `IRowSource`.
+   overlay, generations and consolidation, undo, save plan, the document as an `IRowSource`.
 7. **M4 Viewer.** Program and host (picker, Ctrl+O, recent list); main window with the grid, header, gutter, frozen
    columns, message and hints lines; Layout dialog (also shown first when the guess is not used); selection, copy, find,
    go to, palette, mouse. Read-only at this stage.

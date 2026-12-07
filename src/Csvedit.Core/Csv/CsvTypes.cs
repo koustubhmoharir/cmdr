@@ -8,6 +8,9 @@ public sealed record CsvFormat(CsvEncoding Encoding, char Delimiter)
 {
     /// <summary>The limits that keep reading bounded. Default is the CsvLimits values.</summary>
     public CsvReadLimits Limits { get; init; } = CsvReadLimits.Default;
+
+    /// <summary>True when rows written from values (inserted rows, and the changed fields of edited rows) quote every field.</summary>
+    public bool QuoteAll { get; init; }
 }
 
 /// <summary>Detected encoding; Error is null when the content is valid.</summary>

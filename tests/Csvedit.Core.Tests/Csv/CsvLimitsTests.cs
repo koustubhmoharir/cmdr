@@ -291,7 +291,7 @@ public class CsvLimitsTests
     {
         // Matching records 1, 3 and 4 have 11, 6 and 6 chars; the non-matching record 2 is not counted.
         var stream = Stream("a,match-xxxx\nbbbb,zzzzzzzzzzzzzzzzzzzz\nc,match\nd,match\n", e);
-        var search = new CsvSearch("match", CsvSearchMode.Contains, true, null);
+        var search = new CsvSearch(TestCsv.Pattern("match"), null);
         var format = Format(e);
 
         var first = CsvFile.Scan(stream, format, 0, 1, search, int.MaxValue, maxChars: 12);

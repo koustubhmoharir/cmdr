@@ -237,10 +237,11 @@ public static class CsvFile
                         if (raw.Record.TerminatorLength == 0 && raw.Record.End == length) Write(newline);
                         break;
                     case FieldsRow fields:
-                        Write(FormatRecord(fields.Fields, format.Delimiter) + (omit ? "" : newline));
+                        Write(FormatRecord(fields.Fields, format.Delimiter, format.QuoteAll) + (omit ? "" : newline));
                         break;
                     case EditedRow edited:
-                        WriteEditedRow(edited.Original, edited.Fields, format.Delimiter, CopySource, Write);
+                        WriteEditedRow(edited.Original, edited.Fields, format.Delimiter, format.QuoteAll,
+                            QuotedInOriginal(source, format.Encoding, edited.Original), CopySource, Write);
                         if (!omit) Write(newline);
                         break;
                     default:
@@ -270,6 +271,7 @@ public static class CsvFile
     /// so that the next scan can resume at ResumeOffset. rowNumber is the 1-based number of the record at start.
     /// The scan also stops after the matching record that brings the length of the returned field strings to maxChars.
     /// </summary>
+    /// <exception cref="CsvSearchTimeoutException">The search pattern timed out.</exception>
     public static CsvScanResult Scan(Stream stream, CsvFormat format, long start, long rowNumber, CsvSearch search,
         int maxMatches, long maxChars = long.MaxValue, CancellationToken cancellation = default)
     {
@@ -284,7 +286,9 @@ public static class CsvFile
         {
             if (read % CancellationInterval == 0) cancellation.ThrowIfCancellationRequested();
             var record = CsvParser.ReadRecord(r, format);
-            if (search.IsMatch(record.Fields))
+            bool isMatch = search.IsMatch(record.Fields);
+            ThrowIfSearchTimedOut(search);
+            if (isMatch)
             {
                 matches.Add(new CsvMatch(record, number));
                 chars += FieldChars(record);
@@ -297,6 +301,7 @@ public static class CsvFile
     }
 
     /// <summary>The number of matching records from start to the end of the stream.</summary>
+    /// <exception cref="CsvSearchTimeoutException">The search pattern timed out.</exception>
     public static long Count(Stream stream, CsvFormat format, long start, CsvSearch search, CancellationToken cancellation = default)
     {
         ValidateFormat(format);
@@ -306,7 +311,9 @@ public static class CsvFile
         for (int read = 1; r.HasUnit; read++)
         {
             if (read % CancellationInterval == 0) cancellation.ThrowIfCancellationRequested();
-            if (search.IsMatch(CsvParser.ReadRecord(r, format).Fields)) count++;
+            bool isMatch = search.IsMatch(CsvParser.ReadRecord(r, format).Fields);
+            ThrowIfSearchTimedOut(search);
+            if (isMatch) count++;
         }
         return count;
     }
@@ -314,8 +321,9 @@ public static class CsvFile
     /// <summary>
     /// Replaces the matching fields of every record from start on, through a temp file that replaces the file at the end.
     /// A changed record is written with its unchanged fields, hidden fields and terminator copied raw; other records are
-    /// copied raw. Malformed records and truncated values are never changed.
+    /// copied raw. Malformed records and truncated values are never changed. A timed-out search throws and leaves the file untouched.
     /// </summary>
+    /// <exception cref="CsvSearchTimeoutException">The search pattern timed out.</exception>
     public static CsvReplaceAllResult ReplaceAll(string path, CsvFormat format, long start, CsvSearch search,
         string replacement, CancellationToken cancellation = default)
     {
@@ -360,6 +368,7 @@ public static class CsvFile
             if (record.Error != null)
             {
                 if (search.IsMatch(record.Fields)) malformedSkipped++;
+                ThrowIfSearchTimedOut(search);
                 continue;
             }
             string[] fields = record.Fields;
@@ -378,10 +387,12 @@ public static class CsvFile
                 replaced[i] = value;
                 changed = true;
             }
+            ThrowIfSearchTimedOut(search);
             if (!changed) continue;
 
             CopyRange(source, target, window, copied, record.Start);
-            WriteEditedRow(record, replaced, format.Delimiter,
+            WriteEditedRow(record, replaced, format.Delimiter, format.QuoteAll,
+                QuotedInOriginal(source, format.Encoding, record),
                 (from, to) => CopyRange(source, target, window, from, to),
                 text => target.Write(encoding.GetBytes(text)));
             CopyRange(source, target, window, record.End - record.TerminatorLength, record.End);
@@ -396,7 +407,13 @@ public static class CsvFile
     /// Joins fields with the delimiter, quoting a field that contains the delimiter, a quote, CR or LF.
     /// A record with no text, zero fields or one empty field, is written as "" so that it does not vanish.
     /// </summary>
-    public static string FormatRecord(IReadOnlyList<string> fields, char delimiter)
+    public static string FormatRecord(IReadOnlyList<string> fields, char delimiter) => FormatRecord(fields, delimiter, quoteAll: false);
+
+    /// <summary>
+    /// As <see cref="FormatRecord(IReadOnlyList{string}, char)"/>, and with quoteAll every field is quoted, empty ones too.
+    /// The record with no text is still written as "".
+    /// </summary>
+    public static string FormatRecord(IReadOnlyList<string> fields, char delimiter, bool quoteAll)
     {
         ValidateDelimiter(delimiter);
         if (fields.Count == 0 || fields.Count == 1 && fields[0].Length == 0) return "\"\"";
@@ -404,14 +421,17 @@ public static class CsvFile
         for (int i = 0; i < fields.Count; i++)
         {
             if (i > 0) sb.Append(delimiter);
-            sb.Append(FormatField(fields[i], delimiter));
+            sb.Append(FormatField(fields[i], delimiter, quoteAll));
         }
         return sb.ToString();
     }
 
-    /// <summary>Writes an edited record without its terminator; see <see cref="EditedRow"/>.</summary>
-    private static void WriteEditedRow(CsvRecord original, IReadOnlyList<string?> fields, char delimiter,
-        Action<long, long> copy, Action<string> write)
+    /// <summary>
+    /// Writes an edited record without its terminator; see <see cref="EditedRow"/>. A changed field is quoted when quoteAll is
+    /// set or when originalQuoted(i) is true, and otherwise only when its value needs quotes.
+    /// </summary>
+    private static void WriteEditedRow(CsvRecord original, IReadOnlyList<string?> fields, char delimiter, bool quoteAll,
+        Func<int, bool> originalQuoted, Action<long, long> copy, Action<string> write)
     {
         // A row with no text is written as "" so that it does not vanish.
         bool empty = fields.Count == 0 || fields.Count == 1 &&
@@ -425,18 +445,53 @@ public static class CsvFile
         for (int i = 0; i < fields.Count; i++)
         {
             if (i > 0) write(separator);
-            if (fields[i] is { } field) write(FormatField(field, delimiter));
+            if (fields[i] is { } field) write(FormatField(field, delimiter, quoteAll || originalQuoted(i)));
             else copy(original.Spans[i].Start, original.Spans[i].End);
         }
         // The hidden fields' raw bytes start with the delimiter that follows the last returned field.
         if (original.HiddenFields > 0) copy(original.Spans[^1].End, original.End - original.TerminatorLength);
     }
 
-    /// <summary>A value as a field: quoted when it contains the delimiter, a quote, CR or LF.</summary>
-    private static string FormatField(string field, char delimiter) =>
-        field.IndexOf(delimiter) >= 0 || field.IndexOfAny(QuoteOrLineBreak) >= 0
+    /// <summary>
+    /// Whether field i of original was quoted in the source: its raw bytes start with a quote. An empty span is not quoted,
+    /// and a field the original does not have is not quoted.
+    /// </summary>
+    private static Func<int, bool> QuotedInOriginal(Stream source, CsvEncoding encoding, CsvRecord original) => i =>
+        i < original.Spans.Length && original.Spans[i].End > original.Spans[i].Start &&
+        UnitAt(source, encoding, original.Spans[i].Start) == '"';
+
+    /// <summary>A value as a field: quoted when quoted is set, or when it contains the delimiter, a quote, CR or LF.</summary>
+    private static string FormatField(string field, char delimiter, bool quoted) =>
+        quoted || field.IndexOf(delimiter) >= 0 || field.IndexOfAny(QuoteOrLineBreak) >= 0
             ? "\"" + field.Replace("\"", "\"\"") + "\""
             : field;
+
+    /// <summary>
+    /// True when the sample has at least one non-malformed record with a non-empty field, and every non-empty field of every
+    /// non-malformed record starts with a quote in the stream. Malformed records are ignored.
+    /// </summary>
+    public static bool DetectQuoteAll(Stream stream, CsvFormat format, IReadOnlyList<CsvRecord> sample)
+    {
+        ValidateFormat(format);
+        bool any = false;
+        foreach (var record in sample)
+        {
+            if (record.Error != null) continue;
+            foreach (var span in record.Spans)
+            {
+                if (span.End == span.Start) continue;
+                if (UnitAt(stream, format.Encoding, span.Start) != '"') return false;
+                any = true;
+            }
+        }
+        return any;
+    }
+
+    /// <summary>Throws when the search has timed out: a timed-out pattern finds nothing from then on, so a whole-file operation would silently stop.</summary>
+    private static void ThrowIfSearchTimedOut(CsvSearch search)
+    {
+        if (search.TimedOut) throw new CsvSearchTimeoutException();
+    }
 
     /// <summary>Why an edited row cannot be written from its original, or null when it can.</summary>
     private static string? EditedRowProblem(EditedRow row, int bom, long length)

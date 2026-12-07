@@ -96,7 +96,7 @@ public class CsvStreamWriterTests
         byte[] original = Bytes("a,b\r\nc,d\r\ne,f\r\n", CsvEncoding.Utf8);
         using var source = new MemoryStream(original);
         var target = new WriteOnlyStream();
-        var search = new CsvSearch("d", CsvSearchMode.Contains, true, null);
+        var search = new CsvSearch(TestCsv.Pattern("d"), null);
 
         var result = CsvFile.ReplaceAll(source, target, Format(CsvEncoding.Utf8), 0, search, "D");
 
@@ -109,7 +109,7 @@ public class CsvStreamWriterTests
     {
         byte[] original = Bytes("name,city\r\nann,Paris\r\nbob,Rome\r\n", CsvEncoding.Utf8);
         var format = Format(CsvEncoding.Utf8);
-        var search = new CsvSearch("Paris", CsvSearchMode.Contains, true, null);
+        var search = new CsvSearch(TestCsv.Pattern("Paris"), null);
         using var file = new TempCsv(original);
         var pathResult = CsvFile.ReplaceAll(file.Path, format, 0, search, "Lyon");
 
@@ -127,7 +127,7 @@ public class CsvStreamWriterTests
     {
         byte[] original = Bytes("name,city\r\nann,Paris\r\nbob,Rome\r\n", CsvEncoding.Utf8);
         var format = Format(CsvEncoding.Utf8);
-        var search = new CsvSearch("zzz", CsvSearchMode.Contains, true, null);
+        var search = new CsvSearch(TestCsv.Pattern("zzz"), null);
         using var file = new TempCsv(original);
         var pathResult = CsvFile.ReplaceAll(file.Path, format, 0, search, "q");
 

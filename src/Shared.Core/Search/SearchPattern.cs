@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Shared.Core;
@@ -107,6 +108,47 @@ public sealed class SearchPattern
         ArgumentNullException.ThrowIfNull(text);
 
         return Scan(text, null);
+    }
+
+    /// <summary>
+    /// The text with every match that <see cref="Matches"/> returns replaced, left to right. Without regex the replacement
+    /// is literal, so a <c>$</c> is a <c>$</c>. With regex it is a .NET substitution pattern (<c>$1</c>, <c>${name}</c>,
+    /// <c>$$</c>) applied to each match. Empty matches are left alone. Returns <paramref name="text"/> unchanged when the
+    /// pattern has timed out, and sets <see cref="TimedOut"/> when the timeout happens during the call.
+    /// </summary>
+    public string Replace(string text, string replacement)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        if (TimedOut)
+        {
+            return text;
+        }
+
+        var result = new StringBuilder(text.Length);
+        int copied = 0;
+        try
+        {
+            for (Match match = _regex.Match(text); match.Success; match = match.NextMatch())
+            {
+                if (match.Length == 0)
+                {
+                    continue;
+                }
+
+                result.Append(text, copied, match.Index - copied);
+                result.Append(Query.Regex ? match.Result(replacement) : replacement);
+                copied = match.Index + match.Length;
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            TimedOut = true;
+            return text;
+        }
+
+        return result.Append(text, copied, text.Length - copied).ToString();
     }
 
     /// <summary>

@@ -214,4 +214,58 @@ public sealed class SearchPatternTests
         Assert.Empty(pattern.Matches("ab ab"));
         Assert.Equal(0, pattern.Count("ab ab"));
     }
+
+    [Fact]
+    public void Literal_replacement_is_text_so_a_dollar_is_a_dollar()
+    {
+        SearchPattern pattern = Compile("ab");
+
+        Assert.Equal("x$1$$x $1$$", pattern.Replace("xabx ab", "$1$$"));
+    }
+
+    [Fact]
+    public void Literal_replacement_ignores_case_by_default()
+    {
+        SearchPattern pattern = Compile("foo");
+
+        Assert.Equal("bar bar bar", pattern.Replace("Foo FOO foo", "bar"));
+    }
+
+    [Fact]
+    public void Regex_replacement_applies_group_references_to_each_match()
+    {
+        SearchPattern pattern = Compile(@"(\d)(\d)", regex: true);
+
+        // "12" becomes "21"; in "345" the first pair "34" becomes "43" and the lone "5" stays.
+        Assert.Equal("21 435", pattern.Replace("12 345", "$2$1"));
+    }
+
+    [Fact]
+    public void Whole_word_replacement_leaves_partial_words_alone()
+    {
+        SearchPattern pattern = Compile("foo", wholeWord: true);
+
+        Assert.Equal("X foobar (X)", pattern.Replace("foo foobar (foo)", "X"));
+    }
+
+    [Fact]
+    public void Empty_matches_are_not_replaced()
+    {
+        SearchPattern pattern = Compile("x*", regex: true);
+
+        Assert.Equal("a-b", pattern.Replace("axxb", "-"));
+        Assert.Equal("abc", pattern.Replace("abc", "-"));
+    }
+
+    [Fact]
+    public void Replace_on_a_timed_out_pattern_returns_the_text_unchanged()
+    {
+        // "ab" matches first, then the nested quantifier times out on the run of a's: no partial result is returned.
+        SearchPattern pattern = Compile(@"ab|(a+)+\1b", regex: true);
+        string text = "ab " + new string('a', 30);
+
+        Assert.Equal(text, pattern.Replace(text, "x"));
+        Assert.True(pattern.TimedOut);
+        Assert.Equal("ab", pattern.Replace("ab", "x"));
+    }
 }

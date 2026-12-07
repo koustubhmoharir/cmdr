@@ -1,0 +1,115 @@
+# csvedit architecture notes
+
+Implementation notes for [csvedit-design.md](csvedit-design.md), added per milestone.
+
+## CSV core (M2, Csvedit.Core.Csv)
+
+SheetKraft's CsvPaging, ported with its tests (e16306b), then extended:
+
+- `CsvReadLimits` on `CsvFormat.Limits` (default: the `CsvLimits` constants). csvedit's document sets its own (field count
+  1,000).
+- `ReplaceRanges` and `ReplaceAll` have stream forms (`source` seekable, `target` write-only); the path forms wrap them.
+  csvedit always uses the stream forms: saving goes through `AtomicFile.WriteExact(path, Action<Stream>)`, consolidation
+  writes a temp file.
+- An edited field keeps its quotes; `CsvFormat.QuoteAll` (from `DetectQuoteAll`) quotes every field of new rows.
+- `CsvSearch` wraps `SearchPattern` plus a column scope; a timed-out pattern makes the whole-file operations throw
+  `CsvSearchTimeoutException`. `SearchPattern` skips empty matches, so `^$` finds no empty cell: a "find empty cells"
+  command, if wanted, needs its own matcher.
+- A workbook signature is refused by `DetectAndValidate`.
+
+## Document model (M3, Csvedit.Core.Document)
+
+Decision (2026-12-07, refining the design's "Bounded memory under any edits"): **no spill file.** The overlay lives in
+memory up to its budget and is then consolidated into a new generation; a single operation that would exceed the budget
+is itself a generation. So every in-memory structure is bounded by the budget, and only generation files grow, on disk.
+
+### Pieces
+
+```
+CsvDocument (UI thread)
+ ├─ Layout          delimiter, skip lines, header, encoding, newline, quote-all, limits
+ ├─ Generation      the current one: Base + RecordIndex + Overlay + UndoLog
+ │   ├─ Base        IByteSource: the original file, a memory snapshot or a temp file
+ │   ├─ RecordIndex pages (start offset, first row, count), built in the background
+ │   ├─ PageCache   decoded pages, LRU by field characters
+ │   ├─ Overlay     row sequence (pieces) + edited cells + header edit + skipped-lines edit
+ │   └─ UndoLog     steps of this generation
+ ├─ Older generations, serialised to temp files (base file, overlay, undo log)
+ └─ IRowSource      rows of the document (base through the overlay), for the grid and for search
+```
+
+All of it is in `Csvedit.Core` with no Terminal.Gui. Background work receives a `post` delegate
+(`Action<Action>`, `IApplication.Invoke` in the app; an immediate or queued call in tests) and a generation number;
+results of an older generation are dropped.
+
+### Layout (M3a)
+
+- `CsvLayout` (record): `Delimiter`, `SkipLines`, `HasHeader`, plus what is detected and not chosen: `Encoding`,
+  `Newline` (`CsvFile.DetectNewline`), `QuoteAll` (`DetectQuoteAll` over the sample). `Format` builds the `CsvFormat`
+  with csvedit's limits.
+- `LayoutGuess.Guess(stream, length)`: encoding check first (`DetectAndValidate`: an error refuses the file); the first 20
+  physical lines (`ReadLines`) give the delimiter (`SuggestDelimiter`; `.tsv`/`.tab` → tab), skip 0, header on. Then up to
+  100 records read with the guess: `Accepted` when they all have the same field count, none is malformed, and the length
+  is under 64 MB; otherwise `Accepted` is false with a reason for the dialog (`"Rows 1–3 have 1 field, row 4 has 9"`,
+  `"Row 12 is malformed: Unclosed quote"`, `"The file is larger than 64 MB"`). An empty file is accepted (one empty
+  header cell).
+- `LayoutStore`: `csvedit/layouts.json` beside `recent.json` (`RecentFiles.DefaultStorePathFor("csvedit")`'s folder),
+  keyed by full path compared as `PathComparison` does, the last 200 by use; per file the layout's three choices, the
+  frozen columns and widths set by hand. Written through `AtomicFile`; an unreadable store is ignored (never blocks
+  opening) and replaced on the next write.
+
+### Byte sources and the index (M3b)
+
+- `IByteSource`: `OpenRead()` returns a new seekable read-only stream (each reader has its own: the UI's page reads, the
+  index scan and searches run concurrently); `Length`. Implementations: `FileSource` (the original file, opened
+  `FileShare.ReadWrite | FileShare.Delete` so that other programs can still write it; the external-change check catches
+  that), `MemorySource` (a `byte[]`), `TempFileSource` (a generation file, deleted when the generation is dropped).
+- Data rows are the records after the skipped lines and the header record. The skipped lines are the byte range
+  `[bom, dataStart)` found with `ReadLines`; the header is the first record after them.
+- **Pages.** A page is up to 256 records or 1,000,000 field characters, whichever comes first (`ReadRecords` with
+  `maxRecords` and `maxChars`), so a page's memory is bounded whatever the records hold. The index is the list of page
+  starts: `(long Offset, int FirstRow, int Count)`; row → page is a binary search. It also records the largest field
+  count seen (the grid's column count) and whether any record is malformed.
+- **Scan.** `RecordIndex.Build(source, format, dataStart, post, cancellation)` runs on a background task: it reads pages
+  one after another and posts them in batches (every 50 ms or 1,000 pages) to the UI thread, which appends them; the UI
+  sees `RowCount` grow and `Complete` at the end. The first page is posted at once so the grid shows rows immediately.
+  Cancelled when the generation is replaced or the document closed.
+- **PageCache** (UI thread): page number → decoded `CsvRecord[]`, read synchronously from the UI's own stream on a miss
+  (one page is at most 1M characters, read in a few milliseconds), LRU with a budget of 64M field characters.
+
+### Overlay and undo within a generation (M3c)
+
+- **Row sequence:** a list of pieces, `Base(firstRow, count)` or `Inserted(InsertedRow[])`, with a prefix-count array
+  rebuilt after each change (the piece count is bounded by the budget). Document row → (piece, offset) by binary search.
+- **Edited base rows:** `Dictionary<int baseRow, string?[] fields>` (null = the original field, raw); an inserted row holds
+  its `string[]`. The header has its own edit; the skipped lines have an optional replacement text.
+- **Operations** (each one undo step, recorded with what it needs to be undone): set cells (one or a block), insert rows,
+  delete rows, move rows, duplicate rows, edit the header, replace the skipped lines. Delete keeps the removed pieces and
+  their edits in the undo step.
+- **Budget:** the overlay counts its characters and entries (an estimate in bytes: strings × 2 + fixed costs per piece,
+  per edited row, per undo step). Past 32 MB the document consolidates (M3d) before the next operation; an operation whose
+  own size is over the budget is run as a consolidation.
+- `IRowSource` / `IGridData`: `RowCount` (document rows, growing while the scan runs), `Fields(row)` (from the edit, the
+  inserted row or the page), cell kinds (edited, missing, truncated, malformed, hidden-field count) for the grid.
+
+### Save, generations and undo across them (M3d)
+
+- **Save plan:** the pieces become `CsvRangeEdit`s in byte order: a run of untouched base rows is no edit; a deleted run
+  is an edit with no rows; an edited base row is an `EditedRow`, an inserted one a `FieldsRow`; the header and skipped
+  lines likewise. `CsvFile.ReplaceRanges(base stream, target, …)`.
+- **Save:** `AtomicFile.WriteExact(path, target => …)` with the target wrapped in a hashing stream; afterwards the file is
+  re-read and its hash compared (the postcondition). The old generation keeps serving the grid while the saved file is
+  indexed in the background; then the saved file becomes the base (a `FileSource`), the overlay and all generations are
+  dropped, and the undo log restarts.
+- **Snapshot** before the first edit of a `FileSource` base: the stat and identity are compared with those at open (a
+  change reloads instead), then the file is copied to a `MemorySource` (≤ 64 MB) or a `TempFileSource`.
+- **Consolidation:** the save plan written to a new temp file, which becomes the base of a new generation (indexed in the
+  background, the old generation serving meanwhile). The old generation is serialised (overlay and undo log; its base file
+  is kept) to a temp file. Undoing past the start of a generation loads the previous one back; redo the same way forward.
+- **Disk budget:** generation files past the budget drop the oldest generations; the document reports how far undo reaches.
+
+### Search source (M3e)
+
+`GridSearch.Find` over the document's `IRowSource` on a background task with its own streams (pages read outside the
+cache, edits read from an immutable copy of the overlay taken at the start), the result posted with the generation and
+the overlay version it ran on; a stale result is dropped and the search re-run.

@@ -1,10 +1,15 @@
 using System.Text;
 using Csvedit.Core.Csv;
+using Shared.Core;
 
 namespace Csvedit.Core.Tests.Csv;
 
 internal static class TestCsv
 {
+    /// <summary>The compiled pattern for a non-empty text; regex false searches the text literally.</summary>
+    public static SearchPattern Pattern(string text, bool caseSensitive = true, bool regex = false) =>
+        SearchPattern.Create(new SearchQuery(text, caseSensitive, WholeWord: false, Regex: regex), out _)!;
+
     public static Encoding TextOf(CsvEncoding encoding) => encoding switch
     {
         CsvEncoding.Utf16LE => Encoding.Unicode,

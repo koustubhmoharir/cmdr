@@ -30,7 +30,7 @@ public class CsvReplaceAllTests
     }
 
     private static CsvSearch Contains(string text, IReadOnlyList<int>? columns = null) =>
-        new(text, CsvSearchMode.Contains, true, columns);
+        new(TestCsv.Pattern(text), columns);
 
     [Fact]
     public void Only_the_selected_columns_are_replaced()
@@ -104,7 +104,7 @@ public class CsvReplaceAllTests
     public void Regex_replacement_supports_group_references()
     {
         using var file = new FileInFolder(Bytes("10-20,x\n30,y\n", CsvEncoding.Utf8));
-        var search = new CsvSearch(@"(\d+)-(\d+)", CsvSearchMode.Regex, true, null);
+        var search = new CsvSearch(TestCsv.Pattern(@"(\d+)-(\d+)", regex: true), null);
 
         var result = CsvFile.ReplaceAll(file.Path, Format(CsvEncoding.Utf8), 0, search, "$2-$1");
 

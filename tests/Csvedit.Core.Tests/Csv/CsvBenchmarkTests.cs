@@ -41,7 +41,7 @@ public class CsvBenchmarkTests
         {
             long fileLength = WriteSample(path, encoding, targetBytes);
             var format = new CsvFormat(encoding, ',');
-            var search = new CsvSearch(Needle, CsvSearchMode.Contains, caseSensitive: true, columns: null);
+            var search = new CsvSearch(TestCsv.Pattern(Needle), columns: null);
             var mbPerSecond = new List<double>();
             long count = -1;
             for (int run = 0; run < Runs; run++)

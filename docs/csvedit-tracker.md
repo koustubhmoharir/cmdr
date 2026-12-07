@@ -37,7 +37,7 @@ The first version is M0a–M5.
 - [ ] Layout (delimiter, skip, header), the guess and its acceptance rule (100 records agree, under 64 MB), the layout store.
 - [ ] Background sparse index, page cache with its budget.
 - [ ] Snapshot at the first edit.
-- [ ] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; spill file.
+- [ ] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget.
 - [ ] Generations and consolidation; bulk operations as generations; disk budget.
 - [ ] Undo / redo across generations.
 - [ ] Save plan through `ReplaceRanges` into `AtomicFile`, verified.
