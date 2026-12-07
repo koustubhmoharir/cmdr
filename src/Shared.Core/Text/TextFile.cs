@@ -10,9 +10,6 @@ namespace Shared.Core;
 /// </summary>
 public sealed class TextFile
 {
-    // The stat of a file that is missing, as Stat reports it.
-    private static readonly FileStat MissingStat = new(null, default, -1);
-
     private readonly Func<byte[], string, SourceText> _decode;
 
     // Null after CreateNew until the first save: there is then no file state to compare with.
@@ -36,7 +33,7 @@ public sealed class TextFile
         Text = text;
         _bytes = bytes;
         _snapshot = snapshot;
-        _seen = snapshot?.Stat ?? MissingStat;
+        _seen = snapshot?.Stat ?? FileStat.Missing;
     }
 
     /// <summary>The full path of the file.</summary>
@@ -125,7 +122,7 @@ public sealed class TextFile
         // Only the content decides. A different length is a change for certain; otherwise the hash tells. Neither the write
         // time nor the file identity is compared: a touch, or an editor that saves by replacing the file with the same
         // bytes, leaves the content as it was. The files edited are small, so hashing them on each check is cheap.
-        FileStat now = Stat(Path);
+        FileStat now = FileStat.Read(Path);
         if (now.Length != _snapshot.Stat.Length)
         {
             return true;
@@ -152,7 +149,7 @@ public sealed class TextFile
         FileStat now;
         try
         {
-            now = Stat(Path);
+            now = FileStat.Read(Path);
         }
         catch (TextFileException)
         {
@@ -201,7 +198,7 @@ public sealed class TextFile
     {
         Exists = false;
         _snapshot = null;
-        _seen = MissingStat;
+        _seen = FileStat.Missing;
     }
 
     /// <summary>
@@ -307,28 +304,9 @@ public sealed class TextFile
     /// </summary>
     private static (Snapshot Snapshot, byte[] Bytes) Observe(string full)
     {
-        FileStat stat = Stat(full);
+        FileStat stat = FileStat.Read(full);
         byte[] bytes = ReadBytes(full);
         return (new Snapshot(stat, SHA256.HashData(bytes)), bytes);
-    }
-
-    private static FileStat Stat(string full)
-    {
-        if (Directory.Exists(full))
-        {
-            throw new TextFileException($"'{full}' is a folder, not a file") { Path = full };
-        }
-
-        try
-        {
-            string physical = PhysicalPath.Resolve(full);
-            var info = new FileInfo(physical);
-            return new FileStat(FileIdentity.TryGet(physical), info.LastWriteTimeUtc, info.Exists ? info.Length : -1);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw ReadFailure(full, ex);
-        }
     }
 
     private static byte[] ReadBytes(string full)
@@ -339,18 +317,8 @@ public sealed class TextFile
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw ReadFailure(full, ex);
+            throw FileStat.ReadFailure(full, ex);
         }
-    }
-
-    private static TextFileException ReadFailure(string full, Exception ex)
-    {
-        return ex switch
-        {
-            FileNotFoundException or DirectoryNotFoundException => new TextFileException($"the file '{full}' does not exist") { Path = full },
-            UnauthorizedAccessException => new TextFileException($"the file '{full}' cannot be read: access is denied", ex) { Path = full },
-            _ => new TextFileException($"the file '{full}' cannot be read: {ex.Message}", ex) { Path = full },
-        };
     }
 
     private static string FullPathOf(string path)
@@ -365,12 +333,6 @@ public sealed class TextFile
             throw new TextFileException($"'{path}' is not a valid file path", ex) { Path = path };
         }
     }
-
-    /// <summary>The file's state as the cheap checks see it.</summary>
-    /// <param name="Identity">The file's identity, or null when it cannot be read.</param>
-    /// <param name="LastWriteUtc">The last write time.</param>
-    /// <param name="Length">The length in bytes, or -1 when the file is missing.</param>
-    private sealed record FileStat(string? Identity, DateTime LastWriteUtc, long Length);
 
     /// <summary>What a loaded or saved file was: its state and the SHA-256 of its bytes.</summary>
     private sealed record Snapshot(FileStat Stat, byte[] Sha256);

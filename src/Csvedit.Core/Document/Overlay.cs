@@ -18,7 +18,7 @@ namespace Csvedit.Core.Document;
 /// </para>
 /// <para>UI thread only. Pure: no I/O, no threads. The overlay reads the base through <see cref="IBaseRows"/>.</para>
 /// </summary>
-public sealed partial class Overlay
+public sealed partial class Overlay : IDocumentRows
 {
     /// <summary>The estimated size above which the document consolidates (32 MB).</summary>
     public const long BudgetBytes = 32L * 1024 * 1024;
