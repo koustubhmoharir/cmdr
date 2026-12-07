@@ -14,6 +14,8 @@
     <Project Path="src/Mdedit/Mdedit.csproj" />
     <Project Path="src/Dbx.Core/Dbx.Core.csproj" />
     <Project Path="src/Dbx/Dbx.csproj" />
+    <Project Path="src/Csvedit.Core/Csvedit.Core.csproj" />
+    <Project Path="src/Csvedit/Csvedit.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Cmdr.Core.Tests/Cmdr.Core.Tests.csproj" />
@@ -29,5 +31,7 @@
     <Project Path="tests/Mdedit.Tests/Mdedit.Tests.csproj" />
     <Project Path="tests/Dbx.Core.Tests/Dbx.Core.Tests.csproj" />
     <Project Path="tests/Dbx.Tests/Dbx.Tests.csproj" />
+    <Project Path="tests/Csvedit.Core.Tests/Csvedit.Core.Tests.csproj" />
+    <Project Path="tests/Csvedit.Tests/Csvedit.Tests.csproj" />
   </Folder>
 </Solution>
