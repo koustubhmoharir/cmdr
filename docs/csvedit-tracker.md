@@ -37,9 +37,9 @@ The first version is M0a–M5.
 - [x] Layout (delimiter, skip, header), the guess and its acceptance rule (100 records agree, under 64 MB), the layout store. (17d4160)
 - [x] Background sparse index, page cache with its budget. (91f8c99)
 - [ ] Snapshot at the first edit.
-- [ ] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget.
+- [x] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget. (94bdd3c)
 - [ ] Generations and consolidation; bulk operations as generations; disk budget.
-- [ ] Undo / redo across generations.
+- [ ] Undo / redo across generations. (within a generation: 94bdd3c)
 - [ ] Save plan through `ReplaceRanges` into `AtomicFile`, verified.
 - [ ] The document as `IGridData`, searchable in the background.
 
