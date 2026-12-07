@@ -34,7 +34,7 @@ The first version is M0a–M5.
 
 ## M3. Document model (Csvedit.Core)
 
-- [ ] Layout (delimiter, skip, header), the guess and its acceptance rule (100 records agree, under 64 MB), the layout store.
+- [x] Layout (delimiter, skip, header), the guess and its acceptance rule (100 records agree, under 64 MB), the layout store. (17d4160)
 - [ ] Background sparse index, page cache with its budget.
 - [ ] Snapshot at the first edit.
 - [ ] Overlay: piece list, edited cells, missing cells, malformed / truncated / hidden fields; the budget.
