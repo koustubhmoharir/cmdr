@@ -22,6 +22,9 @@ internal enum CellFieldAction
 
     /// <summary>F2 or Shift+F2: the field closes, and the value is edited in the multi-line editor.</summary>
     Multiline,
+
+    /// <summary>Ctrl+S: the value is written, as Enter writes it (the cursor does not move), and the document is saved.</summary>
+    Save,
 }
 
 /// <summary>
@@ -73,6 +76,10 @@ internal sealed class CellField : TextField
         else if (key == Key.F2 || key == Key.F2.WithShift)
         {
             action = CellFieldAction.Multiline;
+        }
+        else if (key == MainWindow.SaveKey)
+        {
+            action = CellFieldAction.Save;
         }
 
         if (action is not { } chosen)

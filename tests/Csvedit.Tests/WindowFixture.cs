@@ -47,13 +47,27 @@ internal sealed class WindowFixture : IDisposable
     /// <summary>Writes a file of the test (in its own folder) and returns its full path.</summary>
     public string WriteFile(string name, string text)
     {
-        string dir = Path.Combine(Path.GetTempPath(), $"csvedit-window-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(dir);
-        _folders.Add(dir);
-        string path = Path.Combine(dir, name);
+        string path = NewPath(name);
         File.WriteAllText(path, text, Utf8);
         return path;
     }
+
+    /// <summary>
+    /// The full path of a file that does not exist yet, in a folder of the test (the folder exists, the file does not). The new-file document of
+    /// the path is opened with <see cref="NewFile"/>.
+    /// </summary>
+    public string NewPath(string name)
+    {
+        string dir = Path.Combine(Path.GetTempPath(), $"csvedit-window-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        _folders.Add(dir);
+        return Path.Combine(dir, name);
+    }
+
+    /// <summary>The file of a path that does not exist yet, opened as the new-file flow opens it.</summary>
+    /// <param name="path">The path, from <see cref="NewPath"/>.</param>
+    /// <param name="onFirstSave">What follows the first successful save, or null.</param>
+    public static OpenedCsv NewFile(string path, Action? onFirstSave = null) => CsveditHost.NewFile(path, onFirstSave);
 
     /// <summary>The text of a file, as bytes decoded as UTF-8 (the files of the tests are UTF-8).</summary>
     public static string Read(string path) => File.ReadAllText(path, Utf8);
@@ -80,7 +94,8 @@ internal sealed class WindowFixture : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(Width, Height);
-        var window = new MainWindow(file, layout, 0, memory ?? new LayoutMemory(null), ShowPicker, queue.Post, (_, _) => () => { }, options);
+        // The disk is not checked on a timer here: a test calls CheckExternalChange at the step it chooses.
+        var window = new MainWindow(file, layout, 0, memory ?? new LayoutMemory(null), ShowPicker, queue.Post, (_, _) => () => { }, options, watchDisk: false);
         window.WriteRaw = _ => { };
         _documents.Add(window.Document);
         if (waitForIndex)

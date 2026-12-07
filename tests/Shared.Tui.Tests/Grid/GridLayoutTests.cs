@@ -27,6 +27,30 @@ public sealed class GridLayoutTests
     }
 
     [Fact]
+    public void Sampled_rows_decide_the_widths_so_a_wide_value_in_a_later_row_widens_its_column_and_null_samples_the_first_200()
+    {
+        // Row 500 holds a 30-column value. Among the first 200 rows the name column is only its header's width (4); a sample that includes row 500
+        // widens it to 30. The id column is at its minimum of 3 either way.
+        string[][] rows = Enumerable.Range(0, 501)
+            .Select(i => i == 500 ? new[] { "1", new string('w', 30) } : new[] { "1", "b" })
+            .ToArray();
+        var data = new FakeGridData(["id", "name"], rows, [], []);
+
+        Assert.Equal([3, 4], new GridLayout(data).Widths);
+        Assert.Equal([3, 4], new GridLayout(data, [0, 1, 2]).Widths);
+        Assert.Equal([3, 30], new GridLayout(data, [0, 500]).Widths);
+    }
+
+    [Fact]
+    public void A_sampled_row_that_is_not_a_row_of_the_data_is_refused()
+    {
+        var data = new FakeGridData(["id"], [["1"], ["2"]], [], []);
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GridLayout(data, [2]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GridLayout(data, [-1]));
+    }
+
+    [Fact]
     public void A_right_aligned_column_pads_on_the_left_and_a_left_aligned_one_on_the_right()
     {
         // The gutter is one column: two rows. The first column is numeric, three wide; the second is text, four wide.

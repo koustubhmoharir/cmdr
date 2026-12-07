@@ -119,6 +119,10 @@ internal sealed partial class MainWindow : Window
     /// <param name="options">
     /// The limits of the document (see <see cref="DocumentOptions"/>); the defaults when null. Tests pass small budgets to exercise the consolidation.
     /// </param>
+    /// <param name="watchDisk">
+    /// Whether the file is checked for a change on disk once a second while the window runs. Tests pass false and call
+    /// <see cref="CheckExternalChange"/> themselves.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="frozenColumns"/> is negative.</exception>
     /// <exception cref="IOException">The document's file cannot be opened.</exception>
@@ -130,7 +134,8 @@ internal sealed partial class MainWindow : Window
         Func<(PickOutcome Outcome, OpenedCsv? File)> pickFile,
         Action<Action> invoke,
         Func<TimeSpan, Action, Action>? schedule = null,
-        DocumentOptions? options = null)
+        DocumentOptions? options = null,
+        bool watchDisk = true)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(layout);
@@ -145,6 +150,8 @@ internal sealed partial class MainWindow : Window
         _invoke = invoke;
         _schedule = schedule ?? ScheduleOnApp;
         _options = options;
+        _isNew = file.IsNew;
+        _watchDisk = watchDisk;
         _document = OpenDocument(layout);
         _model = new CsvGridModel(_document);
         _savedFrozen = frozenColumns;
@@ -385,7 +392,7 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     private void RefreshBars()
     {
-        _titleBar.SetTitle(FileName + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
+        _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
         _message.SetStatus(CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
@@ -561,19 +568,26 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    // Opens the document of the file with a layout. The posts of the document are applied only while it is the window's document, so the
-    // batches of a document that was reopened are dropped.
+    // Opens the document of the file with a layout: an unsaved document while the file does not exist yet (a new file), else the file. The posts
+    // of the document are applied only while it is the window's document, so the batches of a document that was reopened are dropped. The file
+    // is checked for write access here, so that the read-only state follows every (re)open; it is not checked for a new file.
     private CsvDocument OpenDocument(CsvLayout layout)
     {
+        bool create = _isNew && !File.Exists(_opened.Path);
+        bool readOnly = !create && !CanWrite(_opened.Path);
         CsvDocument? document = null;
-        document = CsvDocument.Open(_opened.Path, layout, action => _invoke(() =>
+        Action<Action> post = action => _invoke(() =>
         {
             action();
             if (ReferenceEquals(document, _document))
             {
                 DocumentChanged();
             }
-        }), _options);
+        });
+        document = create
+            ? CsvDocument.CreateNew(_opened.Path, layout, post, _options)
+            : CsvDocument.Open(_opened.Path, layout, post, _options);
+        _readOnly = readOnly;
         return document;
     }
 
@@ -669,6 +683,7 @@ internal sealed partial class MainWindow : Window
         if (disposing)
         {
             _disposed = true;
+            StopExternalTimer();
             _cancelExpiry?.Invoke();
             _cancelExpiry = null;
             CancelCount(message: false);

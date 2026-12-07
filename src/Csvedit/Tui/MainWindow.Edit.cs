@@ -200,6 +200,12 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
+            return;
+        }
+
         if (_document.Rows.Cell(row, column).HasFlag(CellState.Truncated))
         {
             ShowMessage(TruncatedCell, error: true);
@@ -310,14 +316,25 @@ internal sealed partial class MainWindow
 
         _grid.Redraw();
         RefreshBars();
+
+        // Ctrl+S: the value is committed as Enter would (without the move), then the document is saved. A refused commit saves nothing.
+        if (error is null && action == CellFieldAction.Save)
+        {
+            RequestSave(then: null);
+        }
     }
 
-    // Opens the multi-line editor over a cell (row -1 for the header) with its value. The dialog's OK writes it; an error stays in the dialog.
+    // Opens the multi-line editor over a cell (row -1 for the header) with its value. The dialog's OK writes it; an error stays in the dialog. Its
+    // Ctrl+S writes it and then saves the document, when the write succeeds.
     private void EditInDialog(int row, int column, string value)
     {
         string title = row < 0 ? $"Rename column {_model.Layout.Data.Header(column)}" : $"Edit {_model.Layout.Data.Header(column)}";
-        ValueEditorDialog.Ask(Ui, title, value, _document.Layout.Newline, text => WriteValue(row, column, text, out _));
+        ValueEditorOutcome outcome = ValueEditorDialog.Ask(Ui, title, value, _document.Layout.Newline, text => WriteValue(row, column, text, out _));
         DocumentChanged();
+        if (outcome == ValueEditorOutcome.Saved)
+        {
+            RequestSave(then: null);
+        }
     }
 
     // Writes a value to a cell (row -1 for the header cell), as one undo step. Returns the message when the write is refused, or null when it is
@@ -358,6 +375,11 @@ internal sealed partial class MainWindow
             return busy;
         }
 
+        if (_readOnly)
+        {
+            return ReadOnlyMessage;
+        }
+
         try
         {
             _document.Edit(operation);
@@ -384,6 +406,12 @@ internal sealed partial class MainWindow
     // when the layout skips lines. The text is what the save writes; the save then sets the skip count to its number of lines.
     private void EditSkippedLines()
     {
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
+            return;
+        }
+
         if (BusyMessage() is { } busy)
         {
             ShowMessage(busy, error: true);
@@ -401,8 +429,12 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ValueEditorDialog.Ask(Ui, SkippedTitle, original, _document.Layout.Newline, text => text == original ? null : TryEdit(o => o.SetSkippedText(text), out _));
+        ValueEditorOutcome outcome = ValueEditorDialog.Ask(Ui, SkippedTitle, original, _document.Layout.Newline, text => text == original ? null : TryEdit(o => o.SetSkippedText(text), out _));
         DocumentChanged();
+        if (outcome == ValueEditorOutcome.Saved)
+        {
+            RequestSave(then: null);
+        }
     }
 
     // F2 on the header: renames the cursor's column in the inline field over its header cell, or in the multi-line editor.
@@ -410,6 +442,12 @@ internal sealed partial class MainWindow
     {
         if (_field is not null)
         {
+            return;
+        }
+
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
@@ -450,6 +488,12 @@ internal sealed partial class MainWindow
     {
         if (_field is not null || _model.Layout.RowCount == 0)
         {
+            return;
+        }
+
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
@@ -500,6 +544,12 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
+            return;
+        }
+
         if (App?.Clipboard is not { } clipboard || !clipboard.TryGetClipboardData(out string text))
         {
             ShowMessage(ClipboardUnavailable, error: true);
@@ -516,6 +566,12 @@ internal sealed partial class MainWindow
     /// <param name="text">The text pasted.</param>
     internal void PasteText(string text)
     {
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
+            return;
+        }
+
         (IReadOnlyList<IReadOnlyList<string>>? rows, string? error) = CsvPaste.Parse(text, _document.Layout);
         if (rows is null)
         {

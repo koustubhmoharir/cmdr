@@ -14,12 +14,14 @@ internal static class Program
             Console.Error,
             recent => CsveditHost.RunPicker(recent, LoadLayouts()),
             (file, recent) => CsveditHost.Run(file, recent, LoadLayouts()),
-            LoadRecent);
+            LoadRecent,
+            (path, loadRecent) => CsveditHost.RunNew(path, loadRecent, LoadLayouts()));
 
     /// <summary>
     /// Runs the command line. With no arguments, <paramref name="showPicker"/> is given the recent list (null when there is no store) and shows
     /// the picker. With a file, the file is loaded (its layout guessed), recorded in the recent list, and <paramref name="runDocument"/> runs its
-    /// grid. A file that cannot be opened is reported on <paramref name="stderr"/> and the grid is not run. Returns the process exit code.
+    /// grid. A path that does not exist, in a folder that does, runs <paramref name="runNew"/> (the new-file flow); a missing folder is reported.
+    /// A file that cannot be opened is reported on <paramref name="stderr"/> and the grid is not run. Returns the process exit code.
     /// </summary>
     /// <param name="args">The arguments.</param>
     /// <param name="stdout">Receives the version.</param>
@@ -27,13 +29,15 @@ internal static class Program
     /// <param name="showPicker">Shows the picker over the given recent list.</param>
     /// <param name="runDocument">Runs the grid of a loaded file, with the recent list that Ctrl+O picks from.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
+    /// <param name="runNew">Runs the new-file flow for a path that does not exist, with the recent list's loader.</param>
     internal static int Run(
         string[] args,
         TextWriter stdout,
         TextWriter stderr,
         Action<RecentFiles?> showPicker,
         Action<OpenedCsv, RecentFiles?> runDocument,
-        Func<RecentFiles?> loadRecent)
+        Func<RecentFiles?> loadRecent,
+        Action<string, Func<RecentFiles?>> runNew)
     {
         if (args is ["--version"])
         {
@@ -50,6 +54,19 @@ internal static class Program
         if (!TryParseArguments(args, out string? path))
         {
             return Usage(stderr);
+        }
+
+        string full = Path.GetFullPath(path!);
+        if (!File.Exists(full) && !Directory.Exists(full))
+        {
+            if (Path.GetDirectoryName(full) is not { } folder || !Directory.Exists(folder))
+            {
+                stderr.WriteLine($"csvedit: {full}: the folder does not exist");
+                return 1;
+            }
+
+            runNew(full, loadRecent);
+            return 0;
         }
 
         (OpenedCsv? file, string? error) = CsveditHost.TryLoad(path!);

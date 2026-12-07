@@ -1,3 +1,4 @@
+using Csvedit.Core.Csv;
 using Csvedit.Core.Document;
 using Shared.Core;
 using Shared.Tui;
@@ -38,6 +39,38 @@ internal static class CsveditHost
             app.Init();
             AppLook.Apply();
             RunFlow(app, file, exitOnCancel: true, recent, new LayoutMemory(layouts));
+        }
+        finally
+        {
+            app.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The new-file flow for a path that does not exist (its folder does): asks "Create &lt;name&gt;?" (Cancel creates nothing), then opens the
+    /// grid of an unsaved empty document. Nothing is written until the window's first save, which records the file in the recent list.
+    /// </summary>
+    /// <param name="path">The path of the file to create.</param>
+    /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
+    /// <param name="layouts">The layouts remembered, or null when there is no store location.</param>
+    /// <exception cref="ArgumentNullException">An argument other than the store is <c>null</c>.</exception>
+    public static void RunNew(string path, Func<RecentFiles?> loadRecent, LayoutStore? layouts)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        ArgumentNullException.ThrowIfNull(loadRecent);
+
+        IApplication app = Application.Create();
+        try
+        {
+            app.Init();
+            AppLook.Apply();
+            if (!AskNewFile(app, path))
+            {
+                return;
+            }
+
+            OpenedCsv file = NewFile(path, onFirstSave: () => RecordRecent(loadRecent, path));
+            RunFlow(app, file, exitOnCancel: false, loadRecent(), new LayoutMemory(layouts));
         }
         finally
         {
@@ -98,6 +131,29 @@ internal static class CsveditHost
     }
 
     /// <summary>
+    /// The file of a path that does not exist yet, as an unsaved document: UTF-8 without a byte order mark, comma-delimited (tab for <c>.tsv</c> and
+    /// <c>.tab</c>), with the platform's newline, no skipped lines and no header.
+    /// </summary>
+    /// <param name="path">The path of the file to create.</param>
+    /// <param name="onFirstSave">What follows the first successful save, or null.</param>
+    internal static OpenedCsv NewFile(string path, Action? onFirstSave)
+    {
+        string full = System.IO.Path.GetFullPath(path);
+        string extension = System.IO.Path.GetExtension(full);
+        char delimiter = extension.Equals(".tsv", StringComparison.OrdinalIgnoreCase) || extension.Equals(".tab", StringComparison.OrdinalIgnoreCase)
+            ? '\t'
+            : ',';
+        var layout = new CsvLayout(delimiter, 0, false, CsvEncoding.Utf8, Environment.NewLine, false);
+        return new OpenedCsv(full, new LayoutGuessResult(layout, Accepted: true, Reason: null, Error: null), IsNew: true, OnFirstSave: onFirstSave);
+    }
+
+    /// <summary>The question for a path that does not exist: "Create &lt;name&gt;?" with Create as the default. True for Create.</summary>
+    /// <param name="app">The running application.</param>
+    /// <param name="path">The path of the file to create.</param>
+    internal static bool AskNewFile(IApplication app, string path) =>
+        Confirm.Choose(app, "New file", $"Create {System.IO.Path.GetFileName(path)}?", "Create", "Cancel") == 0;
+
+    /// <summary>
     /// Moves a file to the front of the recent list and saves the list. Without a store location nothing is recorded. The list is loaded
     /// fresh, so that a file recorded during a session does not lose the others.
     /// </summary>
@@ -155,11 +211,14 @@ internal static class CsveditHost
             }
 
             exitOnCancel = false;
-            file = RunWindow(app, opening, recent, layouts);
-            if (file is null)
+            (OpenedCsv? next, bool toPicker) = RunWindow(app, opening, recent, layouts);
+            if (next is null && !toPicker)
             {
                 return;
             }
+
+            // A window closed on a deleted file goes back to the picker, as at startup.
+            file = next;
         }
     }
 
@@ -171,6 +230,12 @@ internal static class CsveditHost
     private static Opening? ResolveOpening(IApplication app, OpenedCsv file, LayoutMemory layouts)
     {
         CsvLayout detected = file.Guess.Layout ?? throw new InvalidOperationException("An opened file has a layout.");
+
+        // A new file opens with its layout (the defaults of a new file); the Layout dialog is Alt+L.
+        if (file.IsNew)
+        {
+            return new Opening(file, detected, 0);
+        }
 
         if (layouts.Find(file.Path) is { } stored && TryStoredLayout(file.Path, detected, stored) is { } remembered)
         {
@@ -215,8 +280,9 @@ internal static class CsveditHost
         }
     }
 
-    // Runs the grid of an opened file, and returns the file chosen with Ctrl+O before the window stopped, or null.
-    private static OpenedCsv? RunWindow(IApplication app, Opening opening, RecentFiles? recent, LayoutMemory layouts)
+    // Runs the grid of an opened file. Returns the file chosen with Ctrl+O before the window stopped, or null; and whether the window closed on a
+    // deleted file, which sends the run back to the picker.
+    private static (OpenedCsv? Next, bool ToPicker) RunWindow(IApplication app, Opening opening, RecentFiles? recent, LayoutMemory layouts)
     {
         using var window = new MainWindow(
             opening.File,
@@ -226,7 +292,7 @@ internal static class CsveditHost
             () => ShowPicker(app, recent),
             action => app.Invoke(action));
         app.Run(window);
-        return window.SwitchTo;
+        return (window.SwitchTo, window.ReturnToPicker);
     }
 
     // The recent-files picker, as the application starts with it. Returns the file chosen, or null when the user quits it.

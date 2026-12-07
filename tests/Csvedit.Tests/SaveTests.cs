@@ -49,6 +49,65 @@ public sealed class SaveTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_S_in_the_inline_field_commits_the_value_then_saves_and_the_cursor_stays_on_its_row()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("people.csv", Crlf);
+
+        WindowFixture.Session session = _fixture.Run(
+            file,
+            queue,
+            null,
+            null,
+            (app, _) =>
+            {
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+                app.Keyboard.RaiseKeyDownEvent(new Key('9'));
+            },
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.SaveKey),
+            (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
+
+        Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
+        Assert.False(session.Window.Document.IsDirty);
+        Assert.False(session.Window.IsEditing);
+        Assert.Equal(1, session.Window.Model.Position.Row);
+        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
+    }
+
+    [Fact]
+    public void A_refused_commit_of_Ctrl_S_in_the_inline_field_keeps_the_field_open_and_starts_no_second_save()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("people.csv", Crlf);
+
+        // The queue is drained by the steps only, so the first save stays running (the document is busy) until the last step drains it.
+        WindowFixture.Session session = _fixture.RunWith(
+            file,
+            file.Guess.Layout!,
+            queue,
+            null,
+            null,
+            waitForIndex: true,
+            drain: false,
+            (app, _) => EditSecondId(app),
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.SaveKey),
+            (app, _) =>
+            {
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.EditKey);
+                app.Keyboard.RaiseKeyDownEvent(new Key('9'));
+            },
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.SaveKey),
+            (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
+
+        // The refused commit (the save is still running) kept the field open with its message, and the one save wrote the edit it started with.
+        Assert.Equal(WindowFixture.Line(MainWindow.BusySaving), session.Screens[4].Line(WindowFixture.MessageRow));
+        Assert.Equal(6, session.Screens.Count);
+        Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
+        Assert.True(session.Window.IsEditing);
+        Assert.False(session.Window.Document.IsDirty);
+    }
+
+    [Fact]
     public void Ctrl_S_on_a_file_deleted_since_it_was_read_writes_it_again_without_a_question()
     {
         var queue = new PostQueue();

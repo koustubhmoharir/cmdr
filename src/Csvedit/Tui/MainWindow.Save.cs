@@ -113,6 +113,12 @@ internal sealed partial class MainWindow
     /// <param name="then">The action after a successful save, or null.</param>
     private void RequestSave(Action? then)
     {
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
+            return;
+        }
+
         if (BusyMessage() is { } busy)
         {
             ShowMessage(busy, error: true);
@@ -235,6 +241,13 @@ internal sealed partial class MainWindow
         string? error = _layouts.Remember(_opened.Path, _document.Layout, frozen);
         _pendingCursor = (_model.Position.Row, _model.Position.Column);
         ShowMessage(error ?? Saved, error: error is not null);
+
+        // The first save of a new file creates it: the file is on disk from now on, and the recent list records it once.
+        if (_isNew)
+        {
+            _isNew = false;
+            _opened.OnFirstSave?.Invoke();
+        }
 
         if (_afterSave is { } then)
         {

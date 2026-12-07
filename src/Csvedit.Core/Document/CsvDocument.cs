@@ -201,6 +201,57 @@ public sealed partial class CsvDocument : IDisposable
     }
 
     /// <summary>
+    /// Creates the document of a file that does not exist yet: an unsaved document, dirty from the start, whose file is written by the first save
+    /// (<see cref="SaveAsync"/>). Its base is one empty line of the layout's newline, which is one row with one empty field, so that the grid has
+    /// a cursor; the base is not the file, so undo has nothing to undo and the row is not an edit. The stat is <see cref="FileStat.Missing"/>, so
+    /// <see cref="CheckDisk"/> reports the file as unchanged until something creates it.
+    /// </summary>
+    /// <param name="path">The full path of the file to create.</param>
+    /// <param name="layout">How the file is written. A new file has no header and no skipped lines.</param>
+    /// <param name="post">Runs an action on the UI thread.</param>
+    /// <param name="options">The limits and temp folder; the defaults when null.</param>
+    /// <exception cref="ArgumentException">The layout has a header or skipped lines.</exception>
+    public static CsvDocument CreateNew(string path, CsvLayout layout, Action<Action> post, DocumentOptions? options = null)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(post);
+        if (layout.HasHeader || layout.SkipLines != 0)
+        {
+            throw new ArgumentException("A new file has no header and no skipped lines.", nameof(layout));
+        }
+
+        options ??= new DocumentOptions();
+        CheckOptions(options);
+
+        TempFolder.CleanupStale(options.TempRoot);
+        long diskBudget = options.DiskBudgetBytes ?? DefaultDiskBudget(options.TempRoot);
+        var source = new MemorySource(TextEncoding(layout.Encoding).GetBytes(layout.Newline));
+        CsvFormat format = layout.Format;
+        DataStart start;
+        RecordIndex index;
+        using (Stream stream = source.OpenRead())
+        {
+            start = DataStart.Find(stream, layout);
+            index = RecordIndex.Build(stream, format, start);
+        }
+
+        var scan = new CancellationTokenSource();
+        Generation current;
+        try
+        {
+            current = new Generation(source, start, 0, index, scan, isFileBase: false, format, options);
+        }
+        catch
+        {
+            scan.Dispose();
+            throw;
+        }
+
+        return new CsvDocument(path, layout, post, options, diskBudget, FileStat.Missing, current);
+    }
+
+    /// <summary>
     /// Changes the document through an operation on its overlay (one undo step, or nothing when the operation changes nothing). Before the
     /// first change of a document whose base is still the file, the file is copied as a snapshot: if the file has changed since it was
     /// read, <see cref="FileChangedException"/> is thrown and nothing is changed. <see cref="CsvEditException"/> from the operation
@@ -343,13 +394,31 @@ public sealed partial class CsvDocument : IDisposable
     /// <see cref="DiskChange.Changed"/> when the stat differs (identity, length or write time), else <see cref="DiskChange.Unchanged"/>.
     /// The content is not compared: a touch that keeps the content reports Changed. Hashing a large file on each check is not an option.
     /// </summary>
+    /// <remarks>
+    /// A file that is missing while the stat of the base is missing too (a new document before its first save, or a deleted file the user kept
+    /// with <see cref="AcceptDiskState"/>) is <see cref="DiskChange.Unchanged"/>.
+    /// </remarks>
     /// <exception cref="IOException">The file's stat cannot be read (it is a folder now, say).</exception>
     public DiskChange CheckDisk()
     {
         ThrowIfDisposed();
         FileStat now = ReadStat(Path);
-        if (now.Length < 0) return DiskChange.Deleted;
+        if (now.Length < 0) return _stat.Length < 0 ? DiskChange.Unchanged : DiskChange.Deleted;
         return now == _stat ? DiskChange.Unchanged : DiskChange.Changed;
+    }
+
+    /// <summary>
+    /// Takes the file's state on disk as the one the base is compared with: after this, <see cref="CheckDisk"/> reports the file as it is now, and
+    /// a save does not ask about the change again. A file that is missing makes the stat <see cref="FileStat.Missing"/>, so the next save writes
+    /// the file again. The base is not read again: a document still reading the file itself (a clean one) cannot keep its rows once the file is gone,
+    /// so a caller keeps such a document only with its own choice.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">A save is running, or the document is disposed.</exception>
+    /// <exception cref="IOException">The file's stat cannot be read.</exception>
+    public void AcceptDiskState()
+    {
+        ThrowIfUnusable();
+        _stat = ReadStat(Path);
     }
 
     /// <summary>
@@ -532,12 +601,16 @@ public sealed partial class CsvDocument : IDisposable
     private static string UndoNote(int steps) =>
         $"Undo went back over {(steps == 1 ? "1 edit" : steps + " edits")} at once.";
 
-    /// <summary>The stat of a file; the folder and read failures of <see cref="FileStat.Read"/> become IOExceptions.</summary>
+    /// <summary>
+    /// The stat of a file; the folder and read failures of <see cref="FileStat.Read"/> become IOExceptions. A missing file is
+    /// <see cref="FileStat.Missing"/>, whatever the stat reports for it.
+    /// </summary>
     private static FileStat ReadStat(string path)
     {
         try
         {
-            return FileStat.Read(path);
+            FileStat stat = FileStat.Read(path);
+            return stat.Length < 0 ? FileStat.Missing : stat;
         }
         catch (TextFileException ex)
         {

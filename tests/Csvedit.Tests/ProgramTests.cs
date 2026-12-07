@@ -65,17 +65,49 @@ public sealed class ProgramTests : IDisposable
     }
 
     [Fact]
-    public void A_file_that_does_not_exist_is_reported_and_exits_1()
+    public void A_path_in_a_folder_that_does_not_exist_is_reported_and_exits_1_without_the_new_file_flow()
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
-        string path = Path.Combine(NewFolder(), "missing.csv");
+        string path = Path.Combine(NewFolder(), "missing-folder", "missing.csv");
+        bool created = false;
 
-        int code = Run([path], stdout, stderr);
+        int code = Run([path], stdout, stderr, runNew: (_, _) => created = true);
 
         Assert.Equal(1, code);
+        Assert.False(created);
         Assert.Equal(string.Empty, stdout.ToString());
-        Assert.Equal($"csvedit: {Path.GetFullPath(path)}: the file does not exist\n", stderr.ToString().Replace("\r\n", "\n"));
+        Assert.Equal($"csvedit: {Path.GetFullPath(path)}: the folder does not exist\n", stderr.ToString().Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void A_path_that_does_not_exist_in_an_existing_folder_runs_the_new_file_flow_with_its_full_path_and_exits_0()
+    {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        string path = Path.Combine(NewFolder(), "new.csv");
+        string? created = null;
+        bool recentLoaded = false;
+        bool grid = false;
+
+        int code = Run(
+            [path],
+            stdout,
+            stderr,
+            runDocument: (_, _) => grid = true,
+            runNew: (full, loadRecent) =>
+            {
+                created = full;
+                recentLoaded = loadRecent() is null;
+            },
+            loadRecent: () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(Path.GetFullPath(path), created);
+        Assert.True(recentLoaded);
+        Assert.False(grid);
+        Assert.Equal(string.Empty, stdout.ToString());
+        Assert.Equal(string.Empty, stderr.ToString());
     }
 
     [Fact]
@@ -140,8 +172,9 @@ public sealed class ProgramTests : IDisposable
         StringWriter stderr,
         Action<RecentFiles?>? showPicker = null,
         Action<OpenedCsv, RecentFiles?>? runDocument = null,
-        Func<RecentFiles?>? loadRecent = null) =>
-        Program.Run(args, stdout, stderr, showPicker ?? (_ => { }), runDocument ?? ((_, _) => { }), loadRecent ?? (() => null));
+        Func<RecentFiles?>? loadRecent = null,
+        Action<string, Func<RecentFiles?>>? runNew = null) =>
+        Program.Run(args, stdout, stderr, showPicker ?? (_ => { }), runDocument ?? ((_, _) => { }), loadRecent ?? (() => null), runNew ?? ((_, _) => { }));
 
     private string NewFolder()
     {

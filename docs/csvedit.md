@@ -14,7 +14,7 @@ dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit
 
 `./publish.ps1` publishes csvedit with the other tools (see the README).
 
-> This guide follows the work in progress. Viewing, search, copy and cell editing work; row operations and saving are being built (see
+> The first version is complete; column commands (insert, delete, move, sort), replace and a filter view come next (see
 > [csvedit-tracker.md](csvedit-tracker.md)).
 
 ## Usage
@@ -122,6 +122,53 @@ Edited cells have an amber background until the file is saved; ` *` after the fi
 A row marked `⚠` is broken in the file (an unclosed quote, say): it is shown split as best it can be, and editing it writes
 it well-formed. A value longer than 32,767 characters is shown cut and cannot be edited; a row with more than 1,000 fields
 shows `+k fields not shown` on the message line, keeps them, and cannot change its field count. Rows you add are marked `+`.
+
+### Rows
+
+| Key | |
+|---|---|
+| Ins / Alt+Ins | Insert an empty row below / above the cursor's |
+| Ctrl+D | Duplicate the selected rows (or the cursor's) below them |
+| Ctrl+Delete | Delete the selected rows (or the cursor's) |
+| Alt+Up / Alt+Down | Move the selected rows up / down |
+
+Each is one undo step. A row with a value longer than 32,767 characters or more than 1,000 fields cannot be duplicated,
+since the copy would lose data. **Edit skipped lines** (in the command palette, when the layout skips lines) edits the lines
+above the data in the multi-line editor; after a save the layout skips as many lines as you wrote.
+
+There is no column command (insert, delete, move or sort columns) yet.
+
+## Saving
+
+Ctrl+S saves. Every byte you did not change is written back as it was: the quoting, the line endings and the spacing of
+untouched rows and fields, the byte order mark, a missing final line break. An edited field keeps its quotes, and a field
+that needs quotes gets them. New rows use the file's line ending and, in a file where every field is quoted, quote every
+field. The save is checked afterwards: the file on disk must be exactly what was written.
+
+- A large file is still being read when you save: csvedit finishes reading it first (`Reading the file… n rows`; Esc
+  stops the save).
+- If the file changed on disk since it was read, csvedit asks Overwrite / Reload / Cancel.
+- Ctrl+Q, Ctrl+O and a layout change with unsaved changes ask Save / Discard / Cancel.
+
+Large edits are held in memory up to a limit (32 MB); past it csvedit writes the document to a temporary file and goes on
+from there (`Making room for more edits…`). Undo still goes back through those edits; when even the older ones no longer
+fit, a single undo may take back many edits at once, and the message line says so. Temporary files are deleted when you
+close the file.
+
+## Changes on disk
+
+While a file is open, csvedit checks it every second. A file that changed and has no unsaved edits in csvedit is reloaded;
+with unsaved edits, csvedit asks Keep mine / Reload. A deleted file with unsaved edits asks Keep / Close: Keep goes on, and
+Ctrl+S writes the file again. A deleted file without edits can only be closed, since csvedit reads its rows from the file;
+Close goes back to the recent files.
+
+## New and read-only files
+
+`csvedit <path>` for a file that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
+ending, comma-separated (tab for `.tsv` and `.tab`), with no header row, and starts with one empty row of one column; it
+is written at the first save and then added to the recent files. Columns can be added by pasting a wider block (there is
+no column command yet). The folder must exist. A file you cannot write opens read-only: the title says `[read-only]`, and viewing, search and copy work
+but nothing can be changed.
 
 ## Search
 

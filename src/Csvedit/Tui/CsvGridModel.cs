@@ -20,6 +20,9 @@ internal sealed class CsvGridModel : IGridModel
     private GridColumnSelection _selection;
     private long _base;
 
+    // Whether the index was complete when the layout was made: the widths sample the last rows once it is, so the layout is made again then.
+    private bool _complete;
+
     /// <summary>Lays out the document's cells as they are now, with the cursor on the first cell.</summary>
     /// <param name="document">The document, which stays open while the model shows it.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
@@ -29,7 +32,8 @@ internal sealed class CsvGridModel : IGridModel
         _document = document;
         Position = new GridPosition();
         _data = new CsvGridData(document.Rows, ColumnCountOf(document));
-        _layout = new GridLayout(_data);
+        _complete = document.Index.Complete;
+        _layout = new GridLayout(_data, SampleRowsOf(document));
         _selection = new GridColumnSelection(_data.ColumnCount);
         _base = BaseOf(document);
     }
@@ -57,7 +61,8 @@ internal sealed class CsvGridModel : IGridModel
     public void Refresh()
     {
         int sampled = Math.Min(GridLayout.WidthSampleRows, _document.Rows.RowCount);
-        if (BaseOf(_document) != _base || ColumnCountOf(_document) > _data.ColumnCount || sampled != _data.SampledRows)
+        bool complete = _document.Index.Complete;
+        if (BaseOf(_document) != _base || ColumnCountOf(_document) > _data.ColumnCount || sampled != _data.SampledRows || complete != _complete)
         {
             Recreate();
         }
@@ -65,12 +70,38 @@ internal sealed class CsvGridModel : IGridModel
         Clamp();
     }
 
+    /// <summary>
+    /// The rows whose values decide the widths: the first <see cref="GridLayout.WidthSampleRows"/> rows, and once the index is complete, the last
+    /// ones too, so that a wide value at the end of the file is not cut. Each row once, in order.
+    /// </summary>
+    private static IReadOnlyList<int> SampleRowsOf(CsvDocument document)
+    {
+        int rows = document.RowCount;
+        int first = Math.Min(GridLayout.WidthSampleRows, rows);
+        var sample = new List<int>(first);
+        for (int row = 0; row < first; row++)
+        {
+            sample.Add(row);
+        }
+
+        if (document.Index.Complete)
+        {
+            for (int row = Math.Max(first, rows - GridLayout.WidthSampleRows); row < rows; row++)
+            {
+                sample.Add(row);
+            }
+        }
+
+        return sample;
+    }
+
     // The layout and the selection over the document's columns now; the selected columns that still exist stay selected.
     private void Recreate()
     {
         _base = BaseOf(_document);
+        _complete = _document.Index.Complete;
         _data = new CsvGridData(_document.Rows, ColumnCountOf(_document));
-        _layout = new GridLayout(_data);
+        _layout = new GridLayout(_data, SampleRowsOf(_document));
 
         var selection = new GridColumnSelection(_data.ColumnCount);
         foreach (int column in _selection.SelectedColumns)

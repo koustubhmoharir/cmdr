@@ -6,14 +6,28 @@ using Terminal.Gui.Views;
 
 namespace Csvedit.Tui;
 
+/// <summary>How the multi-line editor closed: cancelled, applied, or applied and the document to be saved (Ctrl+S).</summary>
+internal enum ValueEditorOutcome
+{
+    /// <summary>Esc or Cancel: nothing was applied.</summary>
+    Cancelled,
+
+    /// <summary>OK or Ctrl+Enter: the text was applied.</summary>
+    Applied,
+
+    /// <summary>Ctrl+S: the text was applied, and the document is to be saved.</summary>
+    Saved,
+}
+
 /// <summary>
 /// The multi-line editor of a value: a text area over the screen, with Cancel and OK. Enter inserts the file's line break (the layout's newline),
-/// Ctrl+Enter and Ctrl+S commit (both are offered, since some terminals send Ctrl+Enter as Enter), OK commits, and Esc cancels. A commit runs the
-/// apply function: when it returns an error, the error is shown above the buttons and the dialog stays open with the text as typed.
+/// Ctrl+Enter commits, Ctrl+S commits and asks for a save (both are offered, since some terminals send Ctrl+Enter as Enter), OK commits, and Esc
+/// cancels. A commit runs the apply function: when it returns an error, the error is shown above the buttons and the dialog stays open with the
+/// text as typed.
 /// </summary>
 internal sealed class ValueEditorDialog : Dialog<bool>
 {
-    /// <summary>Ctrl+S: commits, as Ctrl+Enter does.</summary>
+    /// <summary>Ctrl+S: commits, and then the document is saved (see <see cref="ValueEditorOutcome.Saved"/>).</summary>
     internal static readonly Key CommitKey = Key.S.WithCtrl;
 
     private readonly IApplication _app;
@@ -54,7 +68,7 @@ internal sealed class ValueEditorDialog : Dialog<bool>
         ok.Accepting += (_, e) =>
         {
             e.Handled = true;
-            Commit();
+            Commit(save: false);
         };
         AddButton(cancel);
         AddButton(ok);
@@ -71,21 +85,30 @@ internal sealed class ValueEditorDialog : Dialog<bool>
     internal TextArea Area => _area;
 
     /// <summary>
-    /// Shows the editor and returns when it closes. Returns true when the text was applied, and false when it was cancelled.
+    /// Shows the editor and returns when it closes: <see cref="ValueEditorOutcome.Applied"/> or <see cref="ValueEditorOutcome.Saved"/> when the text
+    /// was applied (Saved for Ctrl+S), and <see cref="ValueEditorOutcome.Cancelled"/> when it was cancelled.
     /// </summary>
     /// <param name="app">The application.</param>
     /// <param name="title">The title, such as the column's name.</param>
     /// <param name="text">The text the area starts with.</param>
     /// <param name="newline">The file's line break, which Enter inserts.</param>
     /// <param name="apply">Applies the committed text. Returns the error to show, or null when the text was applied.</param>
-    public static bool Ask(IApplication app, string title, string text, string newline, Func<string, string?> apply)
+    public static ValueEditorOutcome Ask(IApplication app, string title, string text, string newline, Func<string, string?> apply)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(apply);
         using var dialog = new ValueEditorDialog(app, title, text, newline, apply);
         app.Run(dialog);
-        return dialog.Result == true;
+        if (dialog.Result != true)
+        {
+            return ValueEditorOutcome.Cancelled;
+        }
+
+        return dialog.SaveRequested ? ValueEditorOutcome.Saved : ValueEditorOutcome.Applied;
     }
+
+    // Whether the applied text was committed with Ctrl+S (the document is then saved by the window).
+    private bool SaveRequested { get; set; }
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -96,20 +119,28 @@ internal sealed class ValueEditorDialog : Dialog<bool>
             return true;
         }
 
-        if (key == Key.Enter.WithCtrl || key == CommitKey)
+        if (key == Key.Enter.WithCtrl)
         {
-            Commit();
+            Commit(save: false);
+            return true;
+        }
+
+        if (key == CommitKey)
+        {
+            Commit(save: true);
             return true;
         }
 
         return base.OnKeyDown(key);
     }
 
-    private void Commit()
+    // Applies the text. A refused text keeps the dialog open with its error; an applied one closes it, and save asks for a save after it.
+    private void Commit(bool save)
     {
         string? error = _apply(_area.Text);
         if (error is null)
         {
+            SaveRequested = save;
             Result = true;
             _app.RequestStop(this);
             return;
@@ -128,14 +159,20 @@ internal sealed class ValueEditorDialog : Dialog<bool>
     /// The text area, which takes the keys that commit or cancel before its own editing does (Ctrl+Enter, Ctrl+S and Esc), so that the dialog's
     /// commit runs whichever of the two the terminal sends.
     /// </summary>
-    private sealed class EditorArea(Action commit, Action cancel) : TextArea
+    private sealed class EditorArea(Action<bool> commit, Action cancel) : TextArea
     {
         /// <inheritdoc/>
         protected override bool OnKeyDown(Key key)
         {
-            if (key == Key.Enter.WithCtrl || key == CommitKey)
+            if (key == Key.Enter.WithCtrl)
             {
-                commit();
+                commit(false);
+                return true;
+            }
+
+            if (key == CommitKey)
+            {
+                commit(true);
                 return true;
             }
 
