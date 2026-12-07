@@ -50,8 +50,8 @@ results of an older generation are dropped.
 - `LayoutGuess.Guess(stream, length)`: encoding check first (`DetectAndValidate`: an error refuses the file); the first 20
   physical lines (`ReadLines`) give the delimiter (`SuggestDelimiter`; `.tsv`/`.tab` → tab), skip 0, header on. Then up to
   100 records read with the guess: `Accepted` when they all have the same field count, none is malformed, and the length
-  is under 64 MB; otherwise `Accepted` is false with a reason for the dialog (`"Rows 1–3 have 1 field, row 4 has 9"`,
-  `"Row 12 is malformed: Unclosed quote"`, `"The file is larger than 64 MB"`). An empty file is accepted (one empty
+  is under 64 MB; otherwise `Accepted` is false with a reason for the dialog (`"Rows 1–3 have 1 field, row 4 has 9 fields."`,
+  `"Row 12 is malformed: Unclosed quote."`, `"The file is larger than 64 MB."`; the size first, then a malformed record anywhere in the sample, then field counts). An empty file is accepted (one empty
   header cell).
 - `LayoutStore`: `csvedit/layouts.json` beside `recent.json` (`RecentFiles.DefaultStorePathFor("csvedit")`'s folder),
   keyed by full path compared as `PathComparison` does, the last 200 by use; per file the layout's three choices, the
