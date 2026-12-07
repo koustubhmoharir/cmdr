@@ -26,7 +26,7 @@ The first version is M0a–M5.
 ## M2. CSV core (Csvedit.Core)
 
 - [x] CsvPaging ported to `Csvedit.Core.Csv` with all its tests (opt-in benchmarks as visible skips). (e16306b)
-- [x] Limits as parameters (`CsvReadOptions`); csvedit's field limit 1,000. (19dbc56)
+- [x] Limits as parameters (`CsvReadLimits` on `CsvFormat`; csvedit sets 1,000 fields in M3a). (19dbc56)
 - [x] The writer writes to a `Stream` (for `AtomicFile`), byte-identical to the temp-file writer. (19dbc56)
 - [x] Quoting kept: an edited field keeps its quotes; new rows follow the file's style. (448292a)
 - [x] Workbook signature (`.xlsx` ZIP, `.xls` OLE) refused with a message. (19dbc56)
