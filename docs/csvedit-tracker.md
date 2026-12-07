@@ -47,7 +47,7 @@ The first version is M0a–M5.
 
 - [x] Program and host: picker, Ctrl+O, recent list (`csvedit/recent.json`), load errors. (42a3dae)
 - [x] Main window: grid, header, gutter, frozen columns, title, message and hints lines, palette. (42a3dae)
-- [ ] Column widths: also sample the last rows once the index is complete (the first 200 rows alone cut wider values further down).
+- [x] Column widths: also sample the last rows once the index is complete (the first 200 rows alone cut wider values further down). (e59ea14)
 - [x] Layout dialog, also shown first when the guess is not used. (15de6dd)
 - [x] Selection, copy (TSV, CSV), Ctrl+G, find (background walk, Count), mouse. (9d1cbe0)
 - [x] `docs/csvedit.md` started; README links it. (15de6dd)
@@ -57,7 +57,7 @@ The first version is M0a–M5.
 - [x] Inline and multi-line cell editing; the header. (aa9194e)
 - [x] Row operations: insert, duplicate, delete, move; paste of a block. (paste: aa9194e; rows: a2c7f52)
 - [x] Edit skipped lines (palette only). (a2c7f52)
-- [ ] Undo / redo, save, unsaved-changes flow, external changes, new files, read-only files.
+- [x] Undo / redo, save, unsaved-changes flow, external changes, new files, read-only files. (a2c7f52, e59ea14)
 - [ ] Windows acceptance pass. *(Windows)*
 
 ## M6. Replace
@@ -67,3 +67,9 @@ The first version is M0a–M5.
 ## M7. Filter
 
 - [ ] Filter view in `Shared.Tui.Grid`, in csvedit and dbx.
+
+## Feedback on the first version
+
+- [ ] A new file has one column and there is no column command yet, so typing a value and Tab cannot start a second
+      column (only a wider paste can). Options: a trailing empty column in the grid, or column commands first.
+- [ ] Alt+N (Count) works only with the focus in the grid, not from the search field.
