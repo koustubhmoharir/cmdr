@@ -1,0 +1,101 @@
+using Csvedit.Core.Document;
+using Shared.Tui.Grid;
+
+namespace Csvedit.Tui;
+
+/// <summary>
+/// What the grid shows of a CSV document: the layout over its cells, the cursor and scroll position, and the column selection. The layout
+/// and its data are made again by <see cref="Refresh"/> when the document changes in a way they do not follow: the column count grows, the base
+/// of the document changes (an edit's snapshot, a save, a generation), or the number of sampled rows changes while the scan reads the first ones.
+/// The position is kept (clamped to the new layout) and the selected columns that still exist are kept. UI thread only.
+/// </summary>
+internal sealed class CsvGridModel : IGridModel
+{
+    // The number of bits the document's version keeps for the overlay: the base's version is above them (see CsvDocument.Version).
+    private const int BaseShift = 32;
+
+    private readonly CsvDocument _document;
+    private CsvGridData _data;
+    private GridLayout _layout;
+    private GridColumnSelection _selection;
+    private long _base;
+
+    /// <summary>Lays out the document's cells as they are now, with the cursor on the first cell.</summary>
+    /// <param name="document">The document, which stays open while the model shows it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
+    public CsvGridModel(CsvDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        _document = document;
+        Position = new GridPosition();
+        _data = new CsvGridData(document.Rows, ColumnCountOf(document));
+        _layout = new GridLayout(_data);
+        _selection = new GridColumnSelection(_data.ColumnCount);
+        _base = BaseOf(document);
+    }
+
+    /// <summary>The layout over the cells. Replaced by <see cref="Refresh"/>.</summary>
+    public GridLayout Layout => _layout;
+
+    /// <summary>The cursor and scroll position: the same object for the model's life.</summary>
+    public GridPosition Position { get; }
+
+    /// <summary>The selected columns. Replaced with the layout when the column count changes.</summary>
+    public GridColumnSelection Selection => _selection;
+
+    /// <summary>
+    /// The number of columns the document has now: the most fields of any row, the header's count, and at least one.
+    /// </summary>
+    /// <param name="document">The document.</param>
+    public static int ColumnCountOf(CsvDocument document) =>
+        Math.Max(1, Math.Max(document.Index.MaxFieldCount, document.Rows.HeaderFields.Count));
+
+    /// <summary>
+    /// Makes the layout again when the document has changed in a way the layout does not follow (see the class remarks), then keeps the
+    /// cursor and scroll on rows and columns that exist.
+    /// </summary>
+    public void Refresh()
+    {
+        int sampled = Math.Min(GridLayout.WidthSampleRows, _document.Rows.RowCount);
+        if (BaseOf(_document) != _base || ColumnCountOf(_document) > _data.ColumnCount || sampled != _data.SampledRows)
+        {
+            Recreate();
+        }
+
+        Clamp();
+    }
+
+    // The layout and the selection over the document's columns now; the selected columns that still exist stay selected.
+    private void Recreate()
+    {
+        _base = BaseOf(_document);
+        _data = new CsvGridData(_document.Rows, ColumnCountOf(_document));
+        _layout = new GridLayout(_data);
+
+        var selection = new GridColumnSelection(_data.ColumnCount);
+        foreach (int column in _selection.SelectedColumns)
+        {
+            if (column < _data.ColumnCount)
+            {
+                selection.ToggleColumn(column);
+            }
+        }
+
+        _selection = selection;
+    }
+
+    // Keeps the cursor and the scroll within the rows and columns of the layout.
+    private void Clamp()
+    {
+        int lastRow = Math.Max(0, _layout.RowCount - 1);
+        int lastColumn = Math.Max(0, _layout.ColumnCount - 1);
+        Position.Row = Math.Clamp(Position.Row, 0, lastRow);
+        Position.FirstRow = Math.Clamp(Position.FirstRow, 0, lastRow);
+        Position.Column = Math.Clamp(Position.Column, 0, lastColumn);
+        Position.FirstColumn = Math.Clamp(Position.FirstColumn, 0, lastColumn);
+        Position.FrozenColumns = Math.Clamp(Position.FrozenColumns, 0, _layout.ColumnCount);
+    }
+
+    // The base's part of the document's version: it changes with the base and the generation, not with the overlay's edits.
+    private static long BaseOf(CsvDocument document) => document.Version >> BaseShift;
+}

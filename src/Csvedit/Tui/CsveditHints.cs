@@ -1,0 +1,59 @@
+using Shared.Tui;
+using Terminal.Gui.Input;
+using Terminal.Gui.Views;
+
+namespace Csvedit.Tui;
+
+/// <summary>
+/// The key hints of the grid and of the picker, as data: the text each shows, and the keys its labels perform when clicked (see
+/// <see cref="KeyHints"/>), and the commands of the palette (see <see cref="GridCommands"/>).
+/// </summary>
+internal static class CsveditHints
+{
+    // The Open file hint of both pickers: Ctrl+O opens a file through a file dialog. Declared first, as the pickers use it.
+    private static Hint OpenFile { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Open");
+
+    /// <summary>
+    /// The key hints of the grid, the most important first, so that the row keeps them when it is cut: the cursor moves, the freeze, and Open.
+    /// The palette's key and Quit are the right part (see <see cref="Right"/>), so they stay on the row when the left part is cut.
+    /// </summary>
+    public static Hint Grid { get; } = KeyHints.Join(
+        KeyHints.Plain("↑↓←→ Move"),
+        KeyHints.Bound(MainWindow.FreezeKey, "Alt+F Freeze"),
+        OpenFile);
+
+    /// <summary>The quit key, shown at the right edge of the grid's hints.</summary>
+    public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
+
+    /// <summary>The right part of the window's hints: the palette's key, then the quit key.</summary>
+    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, Quit);
+
+    /// <summary>The key hints of the picker at startup. Esc and Ctrl+Q quit.</summary>
+    public static Hint Picker { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Open"),
+        KeyHints.Bound(Key.Delete, "Del Remove"),
+        OpenFile,
+        KeyHints.Plain("0-9 Select"),
+        KeyHints.Concat(KeyHints.Bound(Key.Esc, "Esc"), KeyHints.Plain("/"), KeyHints.Bound(Key.Q.WithCtrl, "^Q"), KeyHints.Plain(" Quit")));
+
+    /// <summary>The key hints of the picker shown over the grid. Esc goes back to the document, and Ctrl+Q quits.</summary>
+    public static Hint OpenPicker { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Open"),
+        KeyHints.Bound(Key.Delete, "Del Remove"),
+        OpenFile,
+        KeyHints.Plain("0-9 Select"),
+        KeyHints.Bound(Key.Esc, "Esc Back"),
+        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    /// <summary>The commands of the palette, in the order they are listed: the grid's keys, then the file and the quit.</summary>
+    public static IReadOnlyList<PaletteCommand> GridCommands() =>
+    [
+        new("Next cell", Key.Tab, "Tab"),
+        new("Previous cell", Key.Tab.WithShift, "⇧Tab"),
+        new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
+        new("Select column", MainWindow.SelectColumnKey, "^Space"),
+        new("Open file", Key.O.WithCtrl, "^O"),
+        new("File path", MainWindow.FilePathKey, "⇧F1"),
+        new("Quit", Key.Q.WithCtrl, "^Q"),
+    ];
+}

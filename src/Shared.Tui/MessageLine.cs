@@ -1,21 +1,22 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Mdedit.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The message line above the key hints: the status (the heading path in view mode, or empty in edit mode), or a message in its place while
-/// one is shown. The position of the document is on the title bar (see <see cref="TitleBar"/>), not here. The whole row is a band on
-/// <see cref="MdColors.StatusBackground"/>, the padding included, so the line stands apart from the document. The status is drawn in
-/// <see cref="MdColors.StatusText"/>; a heading path (set with <c>headingPath</c>) starts with the marker <see cref="HeadingMarker"/>, and
-/// a link's status does not. A message is drawn bold, in the error colour when it reports an error, else in the status text colour. It
-/// never takes the focus.
+/// The message line above the key hints: the status, or a message in its place while one is shown. The status is whatever the app sets (mdedit
+/// sets the heading path in view mode, or nothing in edit mode); the position of the document is on the title bar (see <see cref="TitleBar"/>),
+/// not here. The whole row is a band on <see cref="StatusColors.Background"/>, the padding included, so the line stands apart from the document.
+/// The status is drawn in <see cref="StatusColors.Text"/>. A status that is a heading path (set with <c>headingPath</c>) starts with the optional
+/// marker <see cref="HeadingMarker"/>, and a status that is not (a link's, a cell's value) does not. A message is drawn bold, in the error colour
+/// when it reports an error, else in the status text colour. It never takes the focus.
 /// </summary>
-internal sealed class MessageLine : View
+public sealed class MessageLine : View
 {
-    /// <summary>The marker in front of a heading path: a section sign and a space. Only a non-empty heading path gets it.</summary>
+    /// <summary>
+    /// The marker in front of a heading path, when the app shows one (mdedit does): a section sign and a space. Only a non-empty heading path gets it.
+    /// </summary>
     public const string HeadingMarker = "§ ";
 
     private string _status = string.Empty;
@@ -81,8 +82,8 @@ internal sealed class MessageLine : View
         string status = _statusIsHeadingPath && _status.Length > 0 ? HeadingMarker + _status : _status;
         string text = TextWidth.Truncate(_message ?? status, width);
         Attribute attribute = _message is null
-            ? new Attribute(MdColors.StatusText, MdColors.StatusBackground, TextStyle.None)
-            : new Attribute(_messageIsError ? MdColors.Error : MdColors.StatusText, MdColors.StatusBackground, TextStyle.Bold);
+            ? new Attribute(StatusColors.Text, StatusColors.Background, TextStyle.None)
+            : new Attribute(_messageIsError ? StatusColors.Error : StatusColors.Text, StatusColors.Background, TextStyle.Bold);
 
         // The row is padded to the width, on the band, so a shorter text clears the longer one drawn before it and the band spans the row.
         Move(0, 0);

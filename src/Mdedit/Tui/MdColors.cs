@@ -1,4 +1,5 @@
 using Mdedit.Core.Render;
+using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
@@ -46,11 +47,11 @@ internal static class MdColors
     /// <summary>The dimmed colour: quote bars, table borders, fold glyphs, wrap markers, rules, raw HTML and fold summaries.</summary>
     public static readonly Color Dim = new(0x8A, 0x91, 0x9E);
 
-    /// <summary>The background of the message line: the status, the messages and the empty row in edit mode are all drawn on this band.</summary>
-    public static readonly Color StatusBackground = new(0x21, 0x25, 0x2B);
+    /// <summary>The background of the message line: the status, the messages and the empty row in edit mode are all drawn on this band (<see cref="StatusColors.Background"/>).</summary>
+    public static readonly Color StatusBackground = StatusColors.Background;
 
-    /// <summary>The text colour of the status on the message line's band.</summary>
-    public static readonly Color StatusText = new(0xAB, 0xB2, 0xBF);
+    /// <summary>The text colour of the status on the message line's band (<see cref="StatusColors.Text"/>).</summary>
+    public static readonly Color StatusText = StatusColors.Text;
 
     /// <summary>The colour of a NOTE alert title.</summary>
     public static readonly Color AlertNote = new(0x61, 0xAF, 0xEF);
@@ -100,8 +101,8 @@ internal static class MdColors
     /// <summary>The colour of an attribute or markup tag token.</summary>
     public static readonly Color TokenAttribute = new(0x7F, 0xD1, 0xAE);
 
-    /// <summary>The colour of a message that reports an error.</summary>
-    public static readonly Color Error = new(0xD7, 0x5F, 0x5F);
+    /// <summary>The colour of a message that reports an error (<see cref="StatusColors.Error"/>).</summary>
+    public static readonly Color Error = StatusColors.Error;
 
     /// <summary>
     /// The attribute of a cell with the given style, on the view's normal background. The foreground is the style's colour, or the

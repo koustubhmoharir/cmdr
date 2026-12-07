@@ -1,22 +1,21 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Mdedit.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The title bar on the window's first row: the title on the left and the position on the right (the scroll position in view mode, the caret's
-/// line and column in edit mode). The title has a clickable part (the file name, its marks and the down-arrow glyph) followed by the rest (the
-/// mode). The row is drawn on the bar colours (<see cref="BarColors"/>), as the key hints are. It never takes the focus.
+/// The title bar on the window's first row: the title on the left and the position on the right (for example the scroll position, or the
+/// caret's line and column). The title has a clickable part (the file name, its marks and the down-arrow glyph) followed by the rest (for
+/// example the mode). The row is drawn on the bar colours (<see cref="BarColors"/>), as the key hints are. It never takes the focus.
 /// </summary>
 /// <remarks>
 /// The title is cut at its right end to make room for the position, with a gap of two columns, so a narrow window shows the position and a
 /// cut title; it is never wrapped. A left click on the clickable part (the columns it shows) raises <see cref="FileNameClicked"/>; a click on the
 /// rest or the position does nothing.
 /// </remarks>
-internal sealed class TitleBar : View
+public sealed class TitleBar : View
 {
     private const int Gap = 2;
 
@@ -35,7 +34,7 @@ internal sealed class TitleBar : View
 
     /// <summary>Sets the title, on the left: its clickable part, then the rest of it.</summary>
     /// <param name="clickable">The clickable part: the file name, its marks and the glyph. A click on it raises <see cref="FileNameClicked"/>.</param>
-    /// <param name="rest">The rest of the title, after the clickable part (the mode), which is not clickable.</param>
+    /// <param name="rest">The rest of the title, after the clickable part (for example the mode), which is not clickable.</param>
     public void SetTitle(string clickable, string rest)
     {
         ArgumentNullException.ThrowIfNull(clickable);
