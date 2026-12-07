@@ -34,7 +34,7 @@ namespace Csvedit.Tui;
 /// so tests drive the expiry.
 /// </para>
 /// </remarks>
-internal sealed class MainWindow : Window
+internal sealed partial class MainWindow : Window
 {
     /// <summary>How long a message stays on the message line.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
@@ -69,6 +69,7 @@ internal sealed class MainWindow : Window
     private readonly DataGrid _grid;
     private readonly MessageLine _message;
     private readonly HintsLine _hints;
+    private readonly GridSearchController _search;
     private CsvDocument _document;
     private CsvGridModel _model;
     private Action? _cancelExpiry;
@@ -133,7 +134,8 @@ internal sealed class MainWindow : Window
         BorderStyle = LineStyle.None;
         _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
         _titleBar.FileNameClicked += (_, _) => ShowFilePath();
-        _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2) };
+        // The grid takes the focus back from the search bar's field when Enter or Tab hands it over; the window's keys still come through the window.
+        _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, CanFocus = true };
         _grid.Show(_model);
         _grid.Clicked += () =>
         {
@@ -142,7 +144,15 @@ internal sealed class MainWindow : Window
         };
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        Add(_titleBar, _grid, _message, _hints);
+
+        // The search bar takes the row above the hints, when it is open (see ShowSearchBar). The search is the shared one of the grids (dbx's).
+        _search = new GridSearchController(this) { FindAsync = FindMatchAsync, Invoke = _invoke };
+        _search.Bar.X = 0;
+        _search.Bar.Y = Pos.AnchorEnd(2);
+        _search.Bar.Width = Dim.Fill();
+        _search.Bar.Height = 1;
+        _search.Bar.Visible = false;
+        Add(_titleBar, _grid, _message, _hints, _search.Bar);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         ApplyPending();
@@ -155,6 +165,9 @@ internal sealed class MainWindow : Window
 
     /// <summary>The grid's model: the layout, the cursor and the column selection, for the tests.</summary>
     internal CsvGridModel Model => _model;
+
+    /// <summary>The search of the grid (the search bar and its query), for the tests.</summary>
+    internal GridSearchController Search => _search;
 
     /// <summary>
     /// Writes a raw control sequence to the terminal: the OSC 52 of a copy. The application's driver by default; a test replaces it to read what
@@ -275,6 +288,12 @@ internal sealed class MainWindow : Window
             return true;
         }
 
+        if (HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
+        {
+            RefreshBars();
+            return true;
+        }
+
         if (_grid.HandleKey(key))
         {
             RefreshBars();
@@ -307,6 +326,7 @@ internal sealed class MainWindow : Window
 
         position.Row = (int)(index / columns);
         position.Column = (int)(index % columns);
+        position.ClearRange();
         _grid.Redraw();
         RefreshBars();
     }
@@ -319,6 +339,7 @@ internal sealed class MainWindow : Window
         _titleBar.SetTitle(FileName + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
         _message.SetStatus(CursorText());
+        _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
 
     /// <summary>
@@ -421,6 +442,9 @@ internal sealed class MainWindow : Window
 
         (int row, int column) = _pendingCursor ?? (_model.Position.Row, _model.Position.Column);
         int frozen = _pendingFrozen ?? _model.Position.FrozenColumns;
+
+        // A count of the document being replaced is dropped; a running search is dropped by its model's check.
+        CancelCount(message: false);
         _document.Dispose();
         _document = next;
         _model = new CsvGridModel(next);
@@ -566,6 +590,7 @@ internal sealed class MainWindow : Window
             _disposed = true;
             _cancelExpiry?.Invoke();
             _cancelExpiry = null;
+            CancelCount(message: false);
             _document.Dispose();
         }
 

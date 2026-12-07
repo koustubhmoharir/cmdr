@@ -23,4 +23,20 @@ public sealed class GridPosition
     /// columns scroll. When it is positive, <see cref="FirstColumn"/> is never inside the frozen columns.
     /// </summary>
     public int FrozenColumns { get; set; }
+
+    /// <summary>
+    /// The row of the anchor of a range selection (see <see cref="DataGrid.AllowsRangeSelection"/>), or null when there is no range. The selection is
+    /// the rectangle between the anchor and the cursor.
+    /// </summary>
+    public int? AnchorRow { get; set; }
+
+    /// <summary>The column of the anchor of a range selection, or null when there is no range.</summary>
+    public int? AnchorColumn { get; set; }
+
+    /// <summary>Drops the range selection: the cursor cell alone is selected from then on.</summary>
+    public void ClearRange()
+    {
+        AnchorRow = null;
+        AnchorColumn = null;
+    }
 }

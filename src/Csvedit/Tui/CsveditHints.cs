@@ -23,6 +23,13 @@ internal static class CsveditHints
         OpenFile,
         KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"));
 
+    /// <summary>The key hints while the search bar is open: the count, the moves between matches, and Esc, which cancels a search and then closes the bar.</summary>
+    public static Hint Searching { get; } = KeyHints.Join(
+        KeyHints.Bound(MainWindow.CountKey, "Alt+N Count"),
+        KeyHints.Bound(MainWindow.FindNextKey, "F3 Next"),
+        KeyHints.Bound(MainWindow.FindPreviousKey, "⇧F3 Previous"),
+        KeyHints.Bound(Key.Esc, "Esc Close"));
+
     /// <summary>The quit key, shown at the right edge of the grid's hints.</summary>
     public static Hint Quit { get; } = KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit");
 
@@ -51,6 +58,17 @@ internal static class CsveditHints
     [
         new("Next cell", Key.Tab, "Tab"),
         new("Previous cell", Key.Tab.WithShift, "⇧Tab"),
+        new("Go to row", MainWindow.GoToKey, "^G"),
+        new("Find", MainWindow.FindKey, "^F"),
+        new("Find next", MainWindow.FindNextKey, "F3"),
+        new("Find previous", MainWindow.FindPreviousKey, "⇧F3"),
+        new("Count matching rows", MainWindow.CountKey, "Alt+N"),
+        new("Copy", MainWindow.CopyKey, "^C"),
+        new("Copy as CSV", MainWindow.CopyCsvKey, "Alt+C"),
+        new("Select all", MainWindow.SelectAllKey, "^A"),
+        new("Show value", MainWindow.ValueKey, "^Enter"),
+        new("Scroll up", MainWindow.ScrollUpKey, "^↑"),
+        new("Scroll down", MainWindow.ScrollDownKey, "^↓"),
         new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
         new("Select column", MainWindow.SelectColumnKey, "^Space"),
         new("Open file", Key.O.WithCtrl, "^O"),

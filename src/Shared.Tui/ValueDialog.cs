@@ -1,16 +1,15 @@
-using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
-namespace Dbx.Tui;
+namespace Shared.Tui;
 
 /// <summary>
 /// The value viewer: the full text of a cell or of a message in a read-only text box, with its line breaks, and no word wrap. Esc closes it;
-/// Ctrl+C copies all of the text through <paramref name="copy"/>. The text is not edited.
+/// Ctrl+C copies all of the text through <paramref name="copy"/>. The text is not edited. Shared by dbx and csvedit.
 /// </summary>
-internal sealed class ValueDialog : Dialog<bool>
+public sealed class ValueDialog : Dialog<bool>
 {
     private readonly string _text;
     private readonly Action<string> _copy;

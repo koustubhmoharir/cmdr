@@ -25,6 +25,12 @@ public interface IGridSearchHost
 
     /// <summary>Draws the grid again, after its cursor was moved by the search.</summary>
     void RedrawGrid();
+
+    /// <summary>
+    /// A counter the host increments whenever the shown grid's model changes: the shown result set, or a document's version. An asynchronous search
+    /// takes it when it starts, and drops its result when it has changed at the end. The value is only compared, never shown.
+    /// </summary>
+    long ModelVersion { get; }
 }
 
 /// <summary>
@@ -66,10 +72,19 @@ public sealed class GridSearchController
     /// <summary>The message of a search whose pattern timed out.</summary>
     public const string TimedOut = "Search pattern timed out";
 
+    /// <summary>The message while an asynchronous search runs (see <see cref="FindAsync"/>).</summary>
+    public const string Searching = "Searching…";
+
+    /// <summary>The message of a running search that was cancelled (see <see cref="CancelSearch"/>).</summary>
+    public const string Cancelled = "Search cancelled";
+
     private readonly IGridSearchHost _host;
     private SearchQuery _lastQuery = new(string.Empty, false, false, false);
     private SearchPattern? _pattern;
     private bool _open;
+
+    // The asynchronous search running, or null. Its completion applies only while it is the running one.
+    private CancellationTokenSource? _running;
 
     /// <summary>Creates the search of a grid. The bar is hidden until a search opens.</summary>
     /// <param name="host">The window that owns the search, whose grid is searched and highlighted.</param>
@@ -92,6 +107,40 @@ public sealed class GridSearchController
 
     /// <summary>Whether the search bar is open. A closed bar has no highlights.</summary>
     public bool IsOpen => _open;
+
+    /// <summary>
+    /// The finder of an asynchronous search, or null for the synchronous search (dbx). When set, <see cref="Find"/> starts it on the pattern, the
+    /// columns of the scope, the cursor cell and the direction, with a token that <see cref="CancelSearch"/> and a new search cancel. It returns the
+    /// next (or previous) match, or null, and whether the search wrapped; it throws <see cref="TimeoutException"/> when the pattern times out. It is
+    /// called on the UI thread; its task may complete on another thread.
+    /// </summary>
+    public Func<SearchPattern, IReadOnlyList<int>, GridCell, bool, CancellationToken, Task<(GridCell? Cell, bool Wrapped)>>? FindAsync { get; set; }
+
+    /// <summary>
+    /// Runs an action on the UI thread, which is where a completed asynchronous search applies its result. Null runs it on the thread that completed
+    /// the search (tests with a fake host). The window passes its invoke.
+    /// </summary>
+    public Action<Action>? Invoke { get; set; }
+
+    /// <summary>Whether an asynchronous search is running.</summary>
+    public bool IsSearching => _running is not null;
+
+    /// <summary>The compiled pattern of the open bar, or null when the bar is closed or its query is empty or invalid.</summary>
+    public SearchPattern? Pattern => _open ? _pattern : null;
+
+    /// <summary>
+    /// Cancels the running asynchronous search, if any, and shows <see cref="Cancelled"/>. Does nothing when no search runs. The bar stays open.
+    /// </summary>
+    public void CancelSearch()
+    {
+        if (_running is null)
+        {
+            return;
+        }
+
+        CancelRunning();
+        _host.ShowMessage(Cancelled);
+    }
 
     /// <summary>
     /// Opens the bar with the last query, and highlights the matches. Focuses its field with the text selected when <paramref name="focusBar"/> is
@@ -137,6 +186,12 @@ public sealed class GridSearchController
             return;
         }
 
+        if (FindAsync is { } finder)
+        {
+            StartSearch(finder, pattern, model, next);
+            return;
+        }
+
         GridCell cursor = new(model.Position.Row, model.Position.Column);
         GridCell? found = GridSearch.Find(model.Layout.Data, model.Selection.SearchColumns, text => pattern.Count(text) > 0, cursor, next, out bool wrapped);
         if (pattern.TimedOut)
@@ -153,11 +208,112 @@ public sealed class GridSearchController
 
         model.Position.Row = match.Row;
         model.Position.Column = match.Column;
+        model.Position.ClearRange();
         _host.RedrawGrid();
         if (wrapped)
         {
             _host.ShowMessage(Wrapped);
         }
+    }
+
+    // Starts the asynchronous search, cancelling one that runs, and shows Searching. Its completion is run on the UI thread (see Invoke).
+    private void StartSearch(
+        Func<SearchPattern, IReadOnlyList<int>, GridCell, bool, CancellationToken, Task<(GridCell? Cell, bool Wrapped)>> finder,
+        SearchPattern pattern,
+        IGridModel model,
+        bool next)
+    {
+        CancelRunning();
+        var running = new CancellationTokenSource();
+        _running = running;
+        long version = _host.ModelVersion;
+        GridCell cursor = new(model.Position.Row, model.Position.Column);
+        Task<(GridCell? Cell, bool Wrapped)> task;
+        try
+        {
+            task = finder(pattern, model.Selection.SearchColumns, cursor, next, running.Token);
+        }
+        catch (Exception ex)
+        {
+            task = Task.FromException<(GridCell? Cell, bool Wrapped)>(ex);
+        }
+
+        _host.ShowMessage(Searching);
+        task.ContinueWith(
+            finished => Deliver(() => Complete(running, version, model, finished)),
+            CancellationToken.None,
+            TaskContinuationOptions.ExecuteSynchronously,
+            TaskScheduler.Default);
+    }
+
+    // Applies a completed asynchronous search: a result that is not the running search, or whose host changed meanwhile, is dropped. The
+    // outcomes are the synchronous path's: the cursor moves, or the messages No matches, Search wrapped and Search pattern timed out show.
+    private void Complete(CancellationTokenSource running, long version, IGridModel model, Task<(GridCell? Cell, bool Wrapped)> finished)
+    {
+        if (!ReferenceEquals(_running, running))
+        {
+            return;
+        }
+
+        _running = null;
+        if (finished.IsCanceled || _host.ModelVersion != version || !ReferenceEquals(_host.ShownModel, model))
+        {
+            return;
+        }
+
+        if (finished.IsFaulted)
+        {
+            // A timeout is the pattern's; a read that failed because the document was disposed or its generation dropped is stale.
+            Exception? error = finished.Exception?.InnerException;
+            if (error is TimeoutException)
+            {
+                _host.ShowMessage(TimedOut);
+            }
+            else if (error is not (IOException or ObjectDisposedException))
+            {
+                _host.ShowMessage(error?.Message ?? "The search failed.");
+            }
+
+            return;
+        }
+
+        (GridCell? found, bool wrapped) = finished.Result;
+        if (found is not { } match)
+        {
+            _host.ShowMessage(NoMatches);
+            return;
+        }
+
+        model.Position.Row = match.Row;
+        model.Position.Column = match.Column;
+        model.Position.ClearRange();
+        _host.RedrawGrid();
+        _host.ShowMessage(wrapped ? Wrapped : string.Empty);
+    }
+
+    // Runs a completion on the UI thread when the host gives an invoke, else where it is.
+    private void Deliver(Action action)
+    {
+        if (Invoke is { } invoke)
+        {
+            invoke(action);
+        }
+        else
+        {
+            action();
+        }
+    }
+
+    // Cancels the running search without a message. Its completion is then not the running one, and is dropped.
+    private void CancelRunning()
+    {
+        if (_running is not { } running)
+        {
+            return;
+        }
+
+        _running = null;
+        running.Cancel();
     }
 
     /// <summary>
@@ -171,6 +327,7 @@ public sealed class GridSearchController
             return;
         }
 
+        CancelRunning();
         Bar.RememberQuery();
         SearchQuery query = Bar.Query;
         _lastQuery = query.Text.Length > 0
@@ -194,6 +351,8 @@ public sealed class GridSearchController
     /// <param name="query">The query of the bar.</param>
     private void OnQueryChanged(SearchQuery query)
     {
+        // A running search is for the query it started with: it is cancelled (without a message), and a new Find starts another.
+        CancelRunning();
         if (query.Text.Length > 0)
         {
             _lastQuery = query;

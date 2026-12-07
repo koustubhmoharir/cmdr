@@ -285,6 +285,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <summary>Draws the results grid again, after its cursor was moved by the search.</summary>
     void IGridSearchHost.RedrawGrid() => _results.RedrawGrid();
 
+    /// <summary>The results pane's counter of the shown results, which changes each time it shows them (the search applies its results to one set).</summary>
+    long IGridSearchHost.ModelVersion => _results.ShownVersion;
+
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {

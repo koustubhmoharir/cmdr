@@ -4,6 +4,7 @@ using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
+using Point = System.Drawing.Point;
 
 namespace Shared.Tui.Grid;
 
@@ -23,6 +24,13 @@ namespace Shared.Tui.Grid;
 /// included; the header is not striped, and a cell with a background of its own (the cursor's) keeps it. The cursor's row gets the
 /// <see cref="CursorRow"/> background instead of the stripe, whatever its parity, so that the whole line reads as the cursor's, and its row
 /// number is drawn in the normal foreground. The shades are redrawn when the terminal reports its default colors.
+/// <para>
+/// <b>Range selection.</b> With <see cref="AllowsRangeSelection"/> on, the cells between the anchor and the cursor are selected (see
+/// <see cref="GridPosition.AnchorRow"/> and <see cref="SelectedRange"/>). Shift with a move sets the anchor at the cursor and moves the cursor;
+/// a move without Shift clears the range. A left drag from a cell selects the rectangle from the press to the pointer, scrolling past the top
+/// and bottom edges; a click on the gutter of a row selects that row. The selected cells are drawn on <see cref="SelectionBackground"/>, and the
+/// cursor cell keeps the cursor's colours. With the option off the grid behaves as before (dbx).
+/// </para>
 /// </remarks>
 public sealed class DataGrid : View
 {
@@ -30,12 +38,26 @@ public sealed class DataGrid : View
     private static readonly Color CursorText = new(0xFF, 0xFF, 0xFF);
     private static readonly Color CursorBackground = CursorRow.Background;
 
+    /// <summary>
+    /// The background of the selected cells of a range selection: a lighter blue than <see cref="CursorRow.Background"/>, so that the cursor's row
+    /// and the selection read apart, and the cursor cell (on the cursor's colours) stands out in the selection.
+    /// </summary>
+    public static readonly Color SelectionBackground = new(0x3A, 0x62, 0x8C);
+
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
 
     private IGridModel? _model;
     private Func<int, int, bool>? _highlight;
     private IDriver? _subscribedDriver;
+
+    // The state of a left press on a row, until its release: the cell the press began on, whether the gutter, and whether the pointer moved.
+    // A click that followed a drag is not a click: _suppressClick drops the Clicked event that some drivers send after the release.
+    private bool _pressed;
+    private bool _pressedGutter;
+    private GridCell _pressCell;
+    private bool _dragged;
+    private bool _suppressClick;
 
     /// <summary>Creates the grid, showing nothing until it is given a model.</summary>
     public DataGrid()
@@ -51,6 +73,57 @@ public sealed class DataGrid : View
 
     /// <summary>The model shown, or null.</summary>
     public IGridModel? Model => _model;
+
+    /// <summary>
+    /// Whether the grid has a range selection: Shift with a move, a left drag and a click on the gutter select rectangles of cells (see the class
+    /// remarks). Off by default, so that dbx's grid is unchanged.
+    /// </summary>
+    public bool AllowsRangeSelection { get; set; }
+
+    /// <summary>
+    /// The rectangle of the range selection, from the anchor to the cursor, or null when there is no range (or the option is off). The callers
+    /// that act on the selection fall back to the cursor cell when it is null.
+    /// </summary>
+    public GridRange? SelectedRange
+    {
+        get
+        {
+            if (!AllowsRangeSelection || _model is null || _model.Layout.RowCount == 0 || _model.Layout.ColumnCount == 0)
+            {
+                return null;
+            }
+
+            GridPosition position = _model.Position;
+            if (position.AnchorRow is not { } anchorRow || position.AnchorColumn is not { } anchorColumn)
+            {
+                return null;
+            }
+
+            GridLayout layout = _model.Layout;
+            var anchor = new GridCell(Math.Clamp(anchorRow, 0, layout.RowCount - 1), Math.Clamp(anchorColumn, 0, layout.ColumnCount - 1));
+            var cursor = new GridCell(Math.Clamp(position.Row, 0, layout.RowCount - 1), Math.Clamp(position.Column, 0, layout.ColumnCount - 1));
+            return GridRange.Between(anchor, cursor);
+        }
+    }
+
+    /// <summary>
+    /// Selects every cell: the anchor goes to the first cell and the cursor to the last one, so the cursor moves to the last cell. Does nothing
+    /// when the range selection is off or the grid has no cells.
+    /// </summary>
+    public void SelectAll()
+    {
+        if (!AllowsRangeSelection || _model is null || _model.Layout.RowCount == 0 || _model.Layout.ColumnCount == 0)
+        {
+            return;
+        }
+
+        GridPosition position = _model.Position;
+        position.AnchorRow = 0;
+        position.AnchorColumn = 0;
+        position.Row = _model.Layout.RowCount - 1;
+        position.Column = _model.Layout.ColumnCount - 1;
+        SetNeedsDraw();
+    }
 
     /// <summary>Shows a model, or nothing.</summary>
     /// <param name="model">The model, or null.</param>
@@ -131,7 +204,10 @@ public sealed class DataGrid : View
         return (layout.Data.Header(column), layout.Data.FullText(row, column));
     }
 
-    /// <summary>Moves the cursor for a navigation key. Returns false for any other key.</summary>
+    /// <summary>
+    /// Moves the cursor for a navigation key. With the range selection on, Shift with the move sets the anchor at the cursor (when there is none)
+    /// and extends the range; a move without Shift clears it. Returns false for any other key.
+    /// </summary>
     /// <param name="key">The key.</param>
     public bool HandleKey(Key key)
     {
@@ -140,14 +216,28 @@ public sealed class DataGrid : View
             return false;
         }
 
-        GridMove? move = MoveOf(key);
+        GridMove? move = MoveOf(AllowsRangeSelection ? key.NoShift : key);
         if (move is not { } gridMove)
         {
             return false;
         }
 
         GridLayout layout = _model.Layout;
-        layout.Move(_model.Position, gridMove, PageRows);
+        GridPosition position = _model.Position;
+        if (AllowsRangeSelection)
+        {
+            if (key.IsShift)
+            {
+                position.AnchorRow ??= position.Row;
+                position.AnchorColumn ??= position.Column;
+            }
+            else
+            {
+                position.ClearRange();
+            }
+        }
+
+        layout.Move(position, gridMove, PageRows);
         SetNeedsDraw();
         return true;
     }
@@ -254,6 +344,7 @@ public sealed class DataGrid : View
         var selectedHeader = new Attribute(CursorText, CursorBackground, TextStyle.Bold);
         var dim = new Attribute(DimText, normal.Background);
         var cursor = new Attribute(CursorText, CursorBackground);
+        GridRange? range = SelectedRange;
 
         // A selected column's header takes the cursor's colours, and so does the gutter's header when every column is selected. The gutter is
         // the first segment of a line; the separators are the other segments of no column.
@@ -286,6 +377,12 @@ public sealed class DataGrid : View
                     : isCursor ? cursor
                     : layout.IsDim(row, segment.Column) ? dim
                     : normal;
+
+                // A selected cell takes the selection's background; the cursor's cell keeps the cursor's colours.
+                if (!isCursor && range is { } selected && selected.Contains(row, segment.Column))
+                {
+                    attribute = new Attribute(attribute.Foreground, SelectionBackground);
+                }
 
                 // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours.
                 if (!isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true)
@@ -370,6 +467,11 @@ public sealed class DataGrid : View
             return true;
         }
 
+        if (AllowsRangeSelection && HandleRangeMouse(mouse))
+        {
+            return true;
+        }
+
         // A single click on a separator freezes the columns to its left, or unfreezes them when they are frozen to it already. It is on the header
         // and on the rows shown, and it moves neither the cursor nor the column selection. Only the single click counts, so a double click
         // toggles once.
@@ -419,8 +521,20 @@ public sealed class DataGrid : View
             return true;
         }
 
+        // With the range selection on, a click drops the range; a click on the gutter selects the whole row, from its first column to its last.
+        if (AllowsRangeSelection)
+        {
+            cursor.ClearRange();
+        }
+
         cursor.Row = row;
-        if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } column)
+        if (AllowsRangeSelection && position.X < layout.GutterWidth + 1)
+        {
+            cursor.AnchorRow = row;
+            cursor.AnchorColumn = 0;
+            cursor.Column = layout.ColumnCount - 1;
+        }
+        else if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } column)
         {
             cursor.Column = column;
         }
@@ -430,8 +544,124 @@ public sealed class DataGrid : View
         return true;
     }
 
-    // Scrolls the rows by a number of rows, keeping the cursor where it is.
-    private void ScrollRows(int rows)
+    // The left button's press, drag and release on the rows, for the range selection. A press on a row starts a drag, which extends the range
+    // while the pointer moves; the release ends it. Returns true when the event is taken. A click (LeftButtonClicked) that is not the end of a
+    // drag is not taken: it goes on to the click handling, which places the cursor (or selects the row, on the gutter).
+    private bool HandleRangeMouse(Mouse mouse)
+    {
+        bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked);
+        bool moving = mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed) && mouse.Flags.HasFlag(MouseFlags.PositionReport);
+        if (moving)
+        {
+            if (!_pressed || mouse.Position is not { } moved)
+            {
+                return false;
+            }
+
+            DragTo(moved);
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonReleased) && _pressed)
+        {
+            bool wasDragged = _dragged;
+            _pressed = false;
+            _dragged = false;
+            App?.Mouse.UngrabMouse();
+
+            // A drag's release may be followed by a click of the same gesture, which is not a click.
+            _suppressClick = wasDragged && !clicked;
+            return !clicked || wasDragged;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed) && mouse.Position is { } point)
+        {
+            _suppressClick = false;
+
+            // The header is a click (a column's selection); a press below the last row is nothing.
+            int row = _model!.Position.FirstRow + point.Y - 1;
+            if (point.Y < 1 || row >= _model.Layout.RowCount)
+            {
+                return false;
+            }
+
+            bool gutter = point.X < _model.Layout.GutterWidth + 1;
+            int column = gutter
+                ? 0
+                : _model.Layout.ColumnAt(point.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) ?? _model.Position.Column;
+            _pressed = true;
+            _dragged = false;
+            _pressedGutter = gutter;
+            _pressCell = new GridCell(row, column);
+            App?.Mouse.GrabMouse(this);
+            return true;
+        }
+
+        if (_suppressClick && clicked)
+        {
+            _suppressClick = false;
+            return true;
+        }
+
+        return false;
+    }
+
+    // Moves the cursor to the cell under a drag's pointer, and extends the range from the press cell to it. A pointer above or below the rows
+    // scrolls them by one row. A pointer off the columns (the gutter's side, or past the right edge) keeps the cursor's column; a drag from the
+    // gutter selects whole rows.
+    private void DragTo(Point point)
+    {
+        if (_model is null || _model.Layout.RowCount == 0)
+        {
+            return;
+        }
+
+        GridLayout layout = _model.Layout;
+        GridPosition position = _model.Position;
+        int row;
+        if (point.Y < 1)
+        {
+            ScrollRows(-1);
+            row = position.FirstRow;
+        }
+        else if (point.Y >= Viewport.Height)
+        {
+            ScrollRows(1);
+            row = position.FirstRow + PageRows - 1;
+        }
+        else
+        {
+            row = position.FirstRow + point.Y - 1;
+        }
+
+        row = Math.Clamp(row, 0, layout.RowCount - 1);
+        int column = _pressedGutter
+            ? layout.ColumnCount - 1
+            : layout.ColumnAt(point.X, position.FirstColumn, Viewport.Width, position.FrozenColumns) ?? position.Column;
+        if (!_dragged && (row != _pressCell.Row || (!_pressedGutter && column != _pressCell.Column)))
+        {
+            _dragged = true;
+        }
+
+        if (_dragged)
+        {
+            position.AnchorRow = _pressCell.Row;
+            position.AnchorColumn = _pressedGutter ? 0 : _pressCell.Column;
+        }
+
+        position.Row = row;
+        position.Column = column;
+        SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// Scrolls the rows by a number of rows, keeping the cursor where it is: the wheel and the drag scroll it past the cursor. With
+    /// <paramref name="keepCursor"/> the scroll is refused when it would move the cursor's row out of the view (mdedit's Ctrl+Up and Ctrl+Down): a
+    /// scroll past either end is refused too.
+    /// </summary>
+    /// <param name="rows">The rows to scroll: positive moves the rows up (the view down).</param>
+    /// <param name="keepCursor">True to refuse a scroll that would leave the cursor's row out of the view.</param>
+    public void ScrollRows(int rows, bool keepCursor = false)
     {
         if (_model is null)
         {
@@ -440,7 +670,14 @@ public sealed class DataGrid : View
 
         int visible = PageRows;
         GridPosition cursor = _model.Position;
-        cursor.FirstRow = Math.Clamp(cursor.FirstRow + rows, 0, Math.Max(0, _model.Layout.RowCount - visible));
+        int last = Math.Max(0, _model.Layout.RowCount - visible);
+        int target = cursor.FirstRow + rows;
+        if (keepCursor && (target < 0 || target > last || cursor.Row < target || cursor.Row >= target + visible))
+        {
+            return;
+        }
+
+        cursor.FirstRow = Math.Clamp(target, 0, last);
         SetNeedsDraw();
     }
 }

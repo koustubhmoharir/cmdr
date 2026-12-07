@@ -73,6 +73,9 @@ internal sealed class ResultsPane : View
     /// <summary>The result set the grid shows, or null when Messages or the placeholder is shown.</summary>
     public ResultSetData? ShownSet => _grid.Model as ResultSetData;
 
+    /// <summary>A counter that changes each time the pane shows results (see <see cref="Show"/>): the search's check that the shown set is unchanged.</summary>
+    public long ShownVersion { get; private set; }
+
     /// <summary>
     /// Sets the cells the grid draws as search matches (see <see cref="DataGrid.SetHighlight"/>). Null draws none. The window's search sets it while
     /// its bar is open.
@@ -107,6 +110,7 @@ internal sealed class ResultsPane : View
     /// <param name="results">The results of the shown query tab, or null.</param>
     public void Show(QueryResults? results)
     {
+        ShownVersion++;
         _results = results;
         bool hasRun = results is { HasRun: true };
         bool messages = results is { MessagesSelected: true };

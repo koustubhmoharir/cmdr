@@ -84,6 +84,15 @@ customer: Brightside & Co
 | Home / End | First / last column |
 | Ctrl+Home / Ctrl+End | First / last row |
 | Tab / Shift+Tab | Next / previous cell, on to the next row |
+| Ctrl+Up / Ctrl+Down | Scroll one row, keeping the cursor |
+| Shift + a move key | Select a block of cells from the cursor |
+| Ctrl+A | Select every cell |
+| Ctrl+C | Copy the selected cells (or the cursor's) as tab-separated text, the way spreadsheets paste it |
+| Alt+C | Copy them as CSV, with the file's delimiter and quoting |
+| Ctrl+G | Go to a row: `1204`, or a row and a column: `1204:3`, `1204:amount` (by number or name) |
+| Ctrl+Enter | Show the cursor's value whole, line breaks included |
+| Ctrl+F; F3 / Shift+F3 | Find; next / previous match (see Search) |
+| Alt+N | Count the rows that match the search |
 | Ctrl+Space | Select the cursor's column (or clear it) |
 | Alt+F | Freeze the columns through the cursor's, or unfreeze |
 | Alt+L | Layout dialog |
@@ -92,7 +101,19 @@ customer: Brightside & Co
 | Ctrl+O | Open another file |
 | Ctrl+Q | Quit |
 
+Copies go to the terminal's clipboard (OSC 52, up to 1 MB) and to csvedit's own; a selection of more than 64 MB is not
+copied.
+
+## Search
+
+Ctrl+F opens the search bar above the hints line. It searches the selected columns (click column names, or Ctrl+Space),
+or every column when none is selected, with the options of the bar: case, whole word, regular expression. Exact,
+starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
+F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,
+and Esc stops it. Alt+N (with the focus in the grid) or the palette's "Count matching rows" counts the rows that match.
+
 ## Mouse
 
-The wheel scrolls the rows; a click places the cursor; a click on a column name selects the column; a click on a
-separator freezes or unfreezes; the title, the hints line and the dialogs take clicks.
+The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells; a click on a row number selects the
+row; a click on a column name selects the column; a click on a separator freezes or unfreezes; the title, the hints line
+and the dialogs take clicks.
