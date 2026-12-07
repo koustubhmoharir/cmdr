@@ -129,4 +129,7 @@ results of an older generation are dropped.
 
 `GridSearch.Find` over the document's `IRowSource` on a background task with its own streams (pages read outside the
 cache, edits read from an immutable copy of the overlay taken at the start), the result posted with the generation and
-the overlay version it ran on; a stale result is dropped and the search re-run.
+the overlay version it ran on; a stale result is dropped and the search re-run. Implemented as `DocumentSnapshot` (overlay
+capture + the index pages so far, cached per version) read through a `SnapshotReader` per thread, and `DocumentSearch.FindAsync`
+/ `CountRowsAsync`. A search whose generation was dropped meanwhile fails with `IOException` or `ObjectDisposedException`:
+the window treats that as stale and runs it again on a new snapshot.

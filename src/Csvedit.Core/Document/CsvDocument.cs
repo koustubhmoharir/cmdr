@@ -104,6 +104,40 @@ public sealed partial class CsvDocument : IDisposable
     /// </summary>
     public long Version => (_baseVersion << 32) + Overlay.Version;
 
+    // The last snapshot taken, and what it was taken from: it is returned again while none of those has changed.
+    private DocumentSnapshot? _snapshot;
+    private Generation? _snapshotGeneration;
+    private long _snapshotVersion = -1;
+    private int _snapshotPages = -1;
+
+    /// <summary>
+    /// The document's rows as an immutable <see cref="DocumentSnapshot"/> for reading on another thread (the search). The snapshot holds the
+    /// overlay's capture, a copy of the index's pages so far and the source: the rows it reads are those of the document now, and an index
+    /// still scanning contributes only the pages read so far. The last snapshot is returned again while <see cref="Version"/>, the generation and
+    /// the page count are unchanged. UI thread only.
+    /// </summary>
+    /// <exception cref="ObjectDisposedException">The document is disposed.</exception>
+    public DocumentSnapshot Snapshot()
+    {
+        ThrowIfDisposed();
+        Generation state = _current;
+        long version = Version;
+        int pages = state.Index.Pages.Count;
+        if (_snapshot is not null && _snapshotGeneration == state && _snapshotVersion == version && _snapshotPages == pages)
+        {
+            return _snapshot;
+        }
+
+        // The capture and the copy are taken together on the UI thread, so the open piece ends at the copied pages' row count.
+        OverlayCapture capture = Overlay.Capture();
+        IndexPage[] copy = state.Index.Pages.ToArray();
+        _snapshot = new DocumentSnapshot(version, capture, copy, state.Source, Layout.Format);
+        _snapshotGeneration = state;
+        _snapshotVersion = version;
+        _snapshotPages = pages;
+        return _snapshot;
+    }
+
     /// <summary>The exception that stopped the index scan (a read error), or null.</summary>
     public Exception? Failure => Index.Failure;
 
