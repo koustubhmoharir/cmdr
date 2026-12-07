@@ -14,7 +14,7 @@ The first version is M0a–M5.
       behind `IGridData` / `IGridModel`; dbx's `ResultGridData`. dbx unchanged. (8b1a8d1)
 - [x] M0b: `GridSearch` (over `IGridData`, cancellable) and `GridSearchController` (behind `IGridSearchHost`) in
       `Shared.Tui.Grid`; dbx unchanged. (c2b849f)
-- [ ] M0c: `AtomicFile.WriteExact(path, Action<Stream>)`, the streaming save with every rule of `AtomicFile`.
+- [x] M0c: `AtomicFile.WriteExact(path, Action<Stream>)`, the streaming save with every rule of `AtomicFile`. (94a1822)
 
 ## M1. Scaffolding
 
