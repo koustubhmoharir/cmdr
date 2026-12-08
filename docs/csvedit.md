@@ -14,7 +14,7 @@ dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit
 
 `./publish.ps1` publishes csvedit with the other tools (see the README).
 
-> The first version is complete, with replace; column commands (insert, delete, move, sort) and a filter view come next (see
+> The first version is complete, with replace and column insert / delete; a filter view, then moving and sorting columns, come next (see
 > [csvedit-tracker.md](csvedit-tracker.md)).
 
 ## Usage
@@ -137,7 +137,20 @@ Each is one undo step. A row with a value longer than 32,767 characters or more 
 since the copy would lose data. **Edit skipped lines** (in the command palette, when the layout skips lines) edits the lines
 above the data in the multi-line editor; after a save the layout skips as many lines as you wrote.
 
-There is no column command (insert, delete, move or sort columns) yet.
+### Columns
+
+**Insert column left**, **Insert column right** and **Delete columns** are in the command palette (Ctrl+F1), and a
+right-click on a column name offers the three. They act on the columns of the selection, or the cursor's column: with
+three columns selected, an insert adds three. Each is one undo step.
+
+- An inserted column is empty, and so is its name in the header row. Every row that reaches the column gets an empty
+  field there; a shorter row is left as it is and shows the column as missing.
+- Every row of the file is rewritten, so on a large file this takes a while: the message line shows the progress, and
+  Esc stops it without changing anything.
+- Fields you do not touch keep their quoting. A malformed row is written well-formed.
+- A file with a row of more than 1,000 fields cannot gain or lose columns; csvedit names the row and changes nothing.
+
+Moving and sorting columns are not there yet.
 
 ## Saving
 
@@ -170,8 +183,8 @@ is compared by its size and time stamp only, so a touch counts as a change there
 
 `csvedit <path>` for a file that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
 ending, comma-separated (tab for `.tsv` and `.tab`), with no header row, and starts with one empty row of one column; it
-is written at the first save and then added to the recent files. Columns can be added by pasting a wider block (there is
-no column command yet). The folder must exist. A file you cannot write opens read-only: the title says `[read-only]`, and viewing, search and copy work
+is written at the first save and then added to the recent files. **Insert column right** (command palette) adds a
+second column, as does pasting a wider block. The folder must exist. A file you cannot write opens read-only: the title says `[read-only]`, and viewing, search and copy work
 but nothing can be changed.
 
 ## Search
@@ -208,5 +221,5 @@ does); so does the palette's "Replace".
 ## Mouse
 
 The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells; a click on a row number selects the
-row; a click on a column name selects the column; a click on a separator freezes or unfreezes; the title, the hints line
+row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a separator freezes or unfreezes; the title, the hints line
 and the dialogs take clicks.

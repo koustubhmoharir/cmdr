@@ -655,8 +655,10 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Esc),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
+        // Esc only asks for the cancellation: the outcome is the finish's, and the cancel arrives before the result is applied, so it is cancelled.
         Assert.Equal(WindowFixture.Line("Replacing… 0 rows — Esc cancels"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Replace cancelled"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal(WindowFixture.Line("Cancelling…"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal(WindowFixture.Line("Replace cancelled"), session.Screens[^1].Line(WindowFixture.MessageRow));
         Assert.Equal(Matches, Snapshot(session.Window));
         Assert.False(session.Window.Document.IsDirty);
     }

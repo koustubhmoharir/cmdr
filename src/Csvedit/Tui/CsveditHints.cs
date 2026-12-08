@@ -59,14 +59,26 @@ internal static class CsveditHints
         KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     /// <summary>
-    /// The commands of the palette, in the order they are listed: the grid's keys, then the file and the quit. Edit skipped lines is listed when
-    /// <paramref name="skippedLines"/> is set (the layout skips lines); it has no key of its own.
+    /// The column commands: Insert column left and right, and Delete columns. They have no key text (the palette lists them without one): each runs
+    /// through its carrier key (see <see cref="MainWindow.InsertLeftKey"/>), and the palette lists them right after the row commands. The
+    /// right-click on a column's header shows these three alone.
+    /// </summary>
+    public static IReadOnlyList<PaletteCommand> ColumnCommands { get; } =
+    [
+        new("Insert column left", MainWindow.InsertLeftKey, string.Empty),
+        new("Insert column right", MainWindow.InsertRightKey, string.Empty),
+        new("Delete columns", MainWindow.DeleteColumnsKey, string.Empty),
+    ];
+
+    /// <summary>
+    /// The commands of the palette, in the order they are listed: the grid's keys, the column commands after the row commands, then the file and
+    /// the quit. Edit skipped lines is listed when <paramref name="skippedLines"/> is set (the layout skips lines); it has no key of its own.
     /// </summary>
     /// <param name="skippedLines">Whether the layout skips lines.</param>
     public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false)
     {
-        var commands = new List<PaletteCommand>
-        {
+        List<PaletteCommand> commands =
+        [
             new("Next cell", Key.Tab, "Tab"),
             new("Previous cell", Key.Tab.WithShift, "⇧Tab"),
             new("Go to row", MainWindow.GoToKey, "^G"),
@@ -88,6 +100,7 @@ internal static class CsveditHints
             new("Delete rows", MainWindow.DeleteRowsKey, "^Del"),
             new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
             new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
+            .. ColumnCommands,
             new("Cut", MainWindow.CutKey, "^X"),
             new("Paste", MainWindow.PasteKey, "^V"),
             new("Undo", MainWindow.UndoKey, "^Z"),
@@ -100,7 +113,7 @@ internal static class CsveditHints
             new("Save", MainWindow.SaveKey, "^S"),
             new("Open file", Key.O.WithCtrl, "^O"),
             new("Layout", MainWindow.LayoutKey, "Alt+L"),
-        };
+        ];
         if (skippedLines)
         {
             commands.Add(new PaletteCommand("Edit skipped lines", MainWindow.EditSkippedKey, string.Empty));

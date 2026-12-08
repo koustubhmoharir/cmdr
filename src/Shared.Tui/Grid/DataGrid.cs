@@ -89,6 +89,12 @@ public sealed class DataGrid : View
     /// </summary>
     public event Action<int, int>? CellActivated;
 
+    /// <summary>
+    /// Raised on a right click on a column's header cell (not on the gutter's header), with the column's index, zero-based. The click is taken only
+    /// when there is a handler: with none, a right click is passed on as before.
+    /// </summary>
+    public event Action<int>? ColumnRightClicked;
+
     /// <summary>Raised when the rows are scrolled by <see cref="ScrollRows"/> (the wheel, a drag, Ctrl+Up and Ctrl+Down), so that an overlay on a cell can follow it.</summary>
     public event Action? Scrolled;
 
@@ -572,6 +578,14 @@ public sealed class DataGrid : View
             SetNeedsDraw();
             Clicked?.Invoke();
             CellActivated?.Invoke(activatedRow, activatedColumn);
+            return true;
+        }
+
+        // A right click on a column's header is raised with the column, when the owner has a handler (the owner shows its menu for the column).
+        if (ColumnRightClicked is { } onRightClick && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked) && mouse.Position is { Y: 0 } header
+            && _model.Layout.ColumnAt(header.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) is { } rightClicked)
+        {
+            onRightClick(rightClicked);
             return true;
         }
 

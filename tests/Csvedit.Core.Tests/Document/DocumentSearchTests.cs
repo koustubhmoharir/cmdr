@@ -246,10 +246,13 @@ public sealed class DocumentSearchTests
         File.WriteAllText(path, lines.ToString());
         var held = new ConcurrentQueue<Action>();
         using CsvDocument document = CsvDocument.Open(path, Layout, held.Enqueue);
-        WaitUntil(() => held.Count >= 2);
-
-        held.TryDequeue(out Action? firstBatch);
-        firstBatch!();
+        // The posts are the index's batches and, for a small file, the content hash, in any order: run them one at a time until the first
+        // batch (the first page) has arrived, leaving the later batches queued.
+        WaitUntil(() =>
+        {
+            if (held.TryDequeue(out Action? post)) post();
+            return document.Index.RowCount > 0;
+        });
         DocumentSnapshot partial = document.Snapshot();
 
         Assert.Equal(256, partial.RowCount);
@@ -257,8 +260,12 @@ public sealed class DocumentSearchTests
         Assert.Null(await DocumentSearch.FindAsync(partial, Contains("needle-300"), [0], 0, 0, true, CancellationToken.None));
         Assert.Equal(1, await DocumentSearch.CountRowsAsync(partial, Contains("needle"), [0], CancellationToken.None));
 
-        while (held.TryDequeue(out Action? action)) action();
-        Assert.True(document.Index.Complete);
+        // The scan may post its last batches after a drain, so drain until the index is complete.
+        WaitUntil(() =>
+        {
+            while (held.TryDequeue(out Action? action)) action();
+            return document.Index.Complete;
+        });
 
         DocumentSnapshot complete = document.Snapshot();
         Assert.Equal(600, complete.RowCount);

@@ -121,7 +121,7 @@ does: an `IGridData` over the source that maps view rows to source rows. The mat
 and stored in bounded memory (runs of row numbers, written to a temp file past a budget). Editing
 in a filtered view edits the source row. Built in Shared.Tui and enabled in both apps in the same milestone.
 
-**Filter (M7): proposal, 2026-12-08, waiting for the user's review.**
+**Filter (M7): accepted by the user, 2026-12-08.**
 
 - **Turning it on.** In the search bar, Alt+T toggles **Filter** (a fourth toggle, shown only by the hosts that enable it:
   csvedit and dbx). While it is on, the grid shows only the rows with a match of the bar's pattern in the search scope
@@ -143,10 +143,13 @@ in a filtered view edits the source row. Built in Shared.Tui and enabled in both
   source row, and they are shown. Delete rows removes them from the view. Move rows (Alt+Up/Down) and a paste of more
   than one row are refused while filtered (which rows they would cross is not visible). Undo and redo of a row operation,
   a consolidation or a reload run the filter again.
-- **Within the filter:** F3 / Shift+F3 and Count visit the visible rows only; copy copies the visible rows of the
-  selection; Ctrl+G takes a source row number and says `Row 1,204 is hidden by the filter` when it is not shown; Replace
-  covers the visible rows (the engine gets a row set instead of a range: an extension of `ReplaceScope` and of
-  `ReplaceAll`'s record range).
+- **Within the filter** (user, 2026-12-08: "the rows in the filter" means every row the filtered view holds, the whole
+  match list, not the rows on the screen): F3 / Shift+F3 and Count visit the filtered rows only; copy copies the
+  filtered rows of the selection (a selection over view rows 1–500 copies those 500 source rows, skipping the hidden rows
+  between them); Ctrl+G takes a source row number and says `Row 1,204 is hidden by the filter` when it is not shown;
+  Replace covers the filtered rows (the engine gets a row set instead of a range: an extension of `ReplaceScope` and of
+  `ReplaceAll`'s record range). A row edited so that it no longer matches stays in the view until the next refresh, and
+  these commands still include it.
 - **Saving** is unaffected: the filter is a view.
 
 ## Projects
@@ -378,7 +381,8 @@ Bindings are checked in a real terminal with the pty driver before they are fixe
 Every feature works with the mouse, as in the other apps: the wheel scrolls rows and Shift+wheel or the horizontal wheel
 scrolls columns; a click places the cursor, a drag selects a rectangle (scrolling past the edges); a double-click edits;
 a click on the header selects a column, on the gutter a row, on a separator freezes (dbx); a right-click opens a menu:
-Edit, Insert row above / below, Duplicate, Delete rows, Copy, Copy as CSV, Paste, Freeze. The hints line, the search bar,
+Edit, Insert row above / below, Duplicate, Delete rows, Copy, Copy as CSV, Paste, Freeze (not built yet; only the
+header's right-click, with the column commands, exists). The hints line, the search bar,
 the picker, the dialogs and the Confirm buttons take clicks. Fake-driver tests send a mouse event for each.
 
 ## Cell editing
@@ -395,6 +399,23 @@ Following the explicit-commit rule (Enter / F2 open editors, data never changes 
 
 **Assumption:** in the first version there are no column operations (insert, delete, move, sort). They change every row,
 which the overlay does not represent yet; see Later.
+
+### Column commands (user, 2026-12-08)
+
+Chosen over a trailing empty column in the grid, so that a new file can get a second column.
+
+- **Insert column left / right** and **Delete columns**: palette and a right-click on a column name (a list of the three
+  commands; the right-clicked column becomes the selection unless it is in it). No keys for now (user): the palette runs
+  them through unlisted carrier keys, as Edit skipped lines.
+- **Columns:** those of the selection (a rectangle's, else the selected columns), else the cursor's; an insert adds as many
+  as there are, left of the lowest or right of the highest.
+- **Rows:** an insert at column c gives every record with at least c fields empty fields at c (the header too, with an
+  empty name); shorter records are unchanged and show the column as missing. A delete removes the fields from the records
+  that have them. Untouched fields keep their raw bytes; malformed records are written well-formed.
+- **Refused** with the row named, nothing changed: a record with hidden fields (over 1,000), or a malformed record with a
+  truncated value that would be rewritten.
+- **As a generation** (`TransformAsync`): bounded memory, one undo step, progress and Esc. The frozen count moves with
+  the command (not back on undo). Moving columns and sort stay Later.
 
 ## Search and replace
 
@@ -516,7 +537,7 @@ any edits).
    unsaved-changes flow, external changes, new files, read-only files.
 9. **M6 Replace**, small and as a consolidation.
 10. **M7 Filter**, in Shared.Tui, enabled in csvedit and dbx together.
-11. **Later.** Column operations (insert, delete, move, via a column transform in the overlay or a consolidation); sort
+11. **Later.** Moving columns (insert and delete are done, as generations); sort
     into a new order, explicitly written; legacy encodings; opening a CSV from cmdr / logvu as cfgedit is hosted.
 
 The user guide (`docs/csvedit.md`) is written with each milestone from M4, and the architecture notes

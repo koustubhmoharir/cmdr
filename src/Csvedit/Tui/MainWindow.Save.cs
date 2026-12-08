@@ -63,17 +63,22 @@ internal sealed partial class MainWindow
         Save,
         Consolidation,
         Replace,
+        Columns,
     }
 
     /// <summary>
-    /// The message of a refused edit or save while a job runs or a replace waits for the index, or null when none does.
+    /// The message of a refused edit or save while a job runs or a replace or a column command waits for the index, or null when none does.
     /// </summary>
     private string? BusyMessage() => _jobKind switch
     {
         JobKind.Save => BusySaving,
         JobKind.Consolidation => BusyMakingRoom,
         JobKind.Replace => BusyReplacing,
-        _ => _replaceWaiting is not null ? BusyReplacing : _document.IsBusy ? BusySaving : null,
+        JobKind.Columns => BusyColumnsMessage(_columnsJob),
+        _ => _replaceWaiting is not null ? BusyReplacing
+            : _columnsWaiting is { } waitingColumns ? BusyColumnsMessage(waitingColumns)
+            : _document.IsBusy ? BusySaving
+            : null,
     };
 
     /// <summary>
@@ -224,6 +229,9 @@ internal sealed partial class MainWindow
                 // A replace's job is the task ReplaceAsync returned (StartReplace sets it), so its result type is known here.
                 FinishReplace((Task<ReplaceResult>)job);
                 break;
+            case JobKind.Columns:
+                FinishColumns(job);
+                break;
             default:
                 FinishConsolidation(job, progress);
                 break;
@@ -320,6 +328,13 @@ internal sealed partial class MainWindow
             return;
         }
 
+        // A waiting column command starts when the index is complete (see ContinueWaitingColumns in MainWindow.Columns.cs).
+        if (_columnsWaiting is { } waitingColumns)
+        {
+            ContinueWaitingColumns(waitingColumns);
+            return;
+        }
+
         if (_savePending && _document.Index.Failure is not null)
         {
             Refuse(Unreadable);
@@ -402,6 +417,7 @@ internal sealed partial class MainWindow
         _afterSave = null;
         _consolidatePending = false;
         _replaceWaiting = null;
+        _columnsWaiting = null;
     }
 
     // A save that does not start: it is no longer waiting, its continuation is dropped, and the reason is shown.

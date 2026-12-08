@@ -159,3 +159,16 @@ the window treats that as stale and runs it again on a new snapshot.
   counted from the data start, so the header is never reached), `CellsChanged` and a progress callback.
 - **Edited malformed records** are written well-formed: `WriteEditedRow` writes an unedited field of a malformed record from
   its value, not its raw span (which may hold the stray quote). Fixed with M6 (2026-12-08).
+
+### Column commands
+
+- `CsvDocument.InsertColumnsAsync(at, count, progress, cancellation)` and `DeleteColumnsAsync(columns, …)` → rows changed.
+  Always a `TransformAsync` generation (every row changes; one undo step returns the previous generation), from
+  `DataStart.SkippedEnd`, so the skipped lines stay raw and the header is transformed with the rows.
+- **Stream form** (`CsvFile.InsertColumns` / `DeleteColumns`, `CsvFile.Columns.cs`, one loop): a record shorter than the
+  insert position, or without a deleted column, is copied raw; a changed record keeps each surviving field's raw span and
+  its terminator, new fields are empty (`""` under QuoteAll). A malformed record is written well-formed, its fields from
+  their values with their original quotes (as `WriteEditedRow`).
+- **Refusals**: a record with hidden fields, or a malformed record with a truncated value that would have to be rewritten,
+  stops the transform with `CsvColumnsException` (record index from the start, and the problem); the document turns it
+  into a `CsvEditException` whose message numbers the row as the grid does (the header is "The header").

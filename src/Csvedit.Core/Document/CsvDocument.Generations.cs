@@ -16,7 +16,9 @@ public sealed partial class CsvDocument
     /// the swap. A failed or cancelled consolidation deletes its temp file and changes nothing. Redo steps of the replaced overlay are dropped, and
     /// the newer generations (from undo) are dropped with their files.
     /// </remarks>
-    /// <param name="cancellation">Cancels the write; the document is unchanged.</param>
+    /// <param name="cancellation">
+    /// Cancels the write until its result is applied: a cancel before the swap leaves the document unchanged, and the task is then cancelled.
+    /// </param>
     /// <exception cref="InvalidOperationException">
     /// The file is still being read (the index is not complete), it could not be read, a save or generation write is running, or the document is disposed.
     /// </exception>
@@ -58,7 +60,10 @@ public sealed partial class CsvDocument
     /// stream. The arguments are the source, the target, the layout and where the data rows of the source start. It runs on a background thread
     /// and must not touch the document.
     /// </param>
-    /// <param name="cancellation">Cancels the operation before its result is indexed; the document is unchanged.</param>
+    /// <param name="cancellation">
+    /// Cancels the operation until its result is applied: a cancel before the completion runs on the UI thread leaves the document unchanged, and
+    /// the task is then cancelled. Once the result is applied, the cancel has no effect.
+    /// </param>
     /// <exception cref="InvalidOperationException">As for <see cref="ConsolidateAsync"/>.</exception>
     /// <exception cref="FileChangedException">As for <see cref="ConsolidateAsync"/>.</exception>
     public Task<T> TransformAsync<T>(Func<Stream, Stream, CsvLayout, DataStart, T> transform, CancellationToken cancellation = default)
@@ -120,8 +125,8 @@ public sealed partial class CsvDocument
 
     /// <summary>
     /// Runs a generation's background work and completes on the UI thread with its result: the work returns the value and the written file
-    /// (indexed); the swap then makes the file the current generation. A failure or a cancellation is posted as such, and the work has deleted
-    /// its files.
+    /// (indexed); the swap then makes the file the current generation. A failure is posted as such, and a cancellation (of the work, or before the
+    /// swap, see <see cref="CompleteGeneration{T}"/>) completes the task as cancelled. Either way the work's files are deleted.
     /// </summary>
     private Task<T> RunGeneration<T>(Func<CancellationToken, (T Value, Written Written)> work, bool transformed, CancellationToken cancellation)
     {
@@ -146,12 +151,17 @@ public sealed partial class CsvDocument
         return completion.Task;
     }
 
-    /// <summary>The generation's write finished, on the UI thread: it becomes current; the old one is kept for undo; the newer ones are dropped.</summary>
+    /// <summary>
+    /// The generation's write finished, on the UI thread: it becomes current; the old one is kept for undo; the newer ones are dropped. A cancellation
+    /// that arrived before this swap (the caller's token, or the document's disposal) wins: the written file is deleted, the task is cancelled, and
+    /// the document is unchanged. Because the cancel and this completion both run on the UI thread, a cancel made before the swap is always honoured.
+    /// </summary>
     private void CompleteGeneration<T>(T value, Written written, bool transformed, TaskCompletionSource<T> completion, CancellationTokenSource linked)
     {
+        bool cancelled = linked.IsCancellationRequested;
         linked.Dispose();
         _busy = false;
-        if (_disposed)
+        if (_disposed || cancelled)
         {
             DeleteFile(written.Path);
             completion.TrySetCanceled();

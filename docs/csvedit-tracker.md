@@ -70,8 +70,10 @@ The first version is M0a–M5.
 
 ## Feedback on the first version
 
-- [ ] A new file has one column and there is no column command yet, so typing a value and Tab cannot start a second
-      column (only a wider paste can). Options: a trailing empty column in the grid, or column commands first.
+- [x] A new file has one column and there is no column command yet, so typing a value and Tab cannot start a second
+      column (only a wider paste can). Decision: column commands (insert left / right, delete) as generations. (this commit)
+- [ ] The right-click menu on cells (Edit, Insert row, Duplicate, Delete rows, Copy, Paste, Freeze) in the design's Mouse
+      section was never built; only the header's right-click (column commands) exists.
 - [x] Alt+N (Count) works only with the focus in the grid, not from the search field. (SearchBar.PassThroughKeys)
 - [x] Confirm a changed stat by the content hash for files under 64 MB, so that a touch (same bytes) is not a change.
 - [x] A clean document whose file changed on disk crashed on the next read of an uncached page (before the one-second check): the row reads as malformed ("The file changed on disk; reloading.") and the check reloads.

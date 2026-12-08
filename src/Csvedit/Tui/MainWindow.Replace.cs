@@ -41,6 +41,12 @@ internal sealed partial class MainWindow
     /// <summary>The message of an edit or a save while a replace runs or waits.</summary>
     internal const string BusyReplacing = "Please wait: replacing.";
 
+    /// <summary>
+    /// The progress message after Esc on a running job: the cancellation is requested, and the job's finish shows the outcome (the cancelled message,
+    /// or the result when the job had already been applied).
+    /// </summary>
+    internal const string Cancelling = "Cancelling…";
+
     // The cancellation source of the replace running, or null. Its task is the window's job (_job), taken on the UI thread (see FinishReplace).
     private CancellationTokenSource? _replaceCancel;
 
@@ -67,8 +73,9 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Esc during a replace: a replace waiting for the index is dropped, and a running one is cancelled (its result is then not applied). Returns
-    /// false when neither runs, so that Esc is the window's other key.
+    /// Esc during a replace: a replace waiting for the index is dropped at once, with its message. A running one is cancelled, and shows
+    /// <see cref="Cancelling"/> until its finish shows the outcome; a job that has already completed is left to its finish (Esc does nothing for it).
+    /// Returns false when neither runs, or the running one has completed, so that Esc is the window's other key.
     /// </summary>
     private bool CancelReplaceOnEsc()
     {
@@ -79,13 +86,13 @@ internal sealed partial class MainWindow
             return true;
         }
 
-        if (_replaceCancel is null)
+        if (_replaceCancel is null || _job is { IsCompleted: true })
         {
             return false;
         }
 
         _replaceCancel.Cancel();
-        ShowMessage(ReplaceCancelled, error: false);
+        ShowProgress(Cancelling);
         return true;
     }
 

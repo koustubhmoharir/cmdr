@@ -171,6 +171,7 @@ internal sealed partial class MainWindow : Window
         };
         _grid.CellActivated += (row, column) => EditCell(row, column, multiline: false);
         _grid.Scrolled += FollowField;
+        _grid.ColumnRightClicked += ShowColumnCommands;
         _grid.PasteRequested += text =>
         {
             if (_field is null)
@@ -287,6 +288,11 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
+        if (key == Key.Esc && CancelColumnsOnEsc())
+        {
+            return true;
+        }
+
         if (key == Key.Q.WithCtrl)
         {
             Guard(Stop);
@@ -356,7 +362,7 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (HandleReplaceKey(key) || HandleEditKey(key) || HandleRowKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
+        if (HandleReplaceKey(key) || HandleEditKey(key) || HandleRowKey(key) || HandleColumnKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
         {
             RefreshBars();
             return true;
@@ -700,6 +706,7 @@ internal sealed partial class MainWindow : Window
             _cancelExpiry = null;
             CancelCount(message: false);
             CancelRunningReplace();
+            CancelRunningColumns();
             _document.Dispose();
         }
 

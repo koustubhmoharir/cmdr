@@ -6,7 +6,7 @@ namespace Csvedit.Core.Csv;
 /// Byte-offset CSV reading and page replacement. Readers never load the whole file;
 /// unchanged records are written back byte for byte.
 /// </summary>
-public static class CsvFile
+public static partial class CsvFile
 {
     private const int BufferSize = 64 * 1024;
     private const int CancellationInterval = 1000;

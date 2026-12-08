@@ -12,8 +12,8 @@ namespace Csvedit.Tests;
 /// </summary>
 public sealed partial class MainWindowTests
 {
-    // The palette has 35 commands for a file that skips no lines (Edit skipped lines is listed only when the layout skips lines): a taller
-    // window shows them all.
+    // The palette has 38 commands for a file that skips no lines (Edit skipped lines is listed only when the layout skips lines, which makes 39): a
+    // taller window shows them all.
     private const int PaletteHeight = 44;
 
     [Fact]
@@ -41,6 +41,13 @@ public sealed partial class MainWindowTests
         // Esc closes the palette, and the window is still there with its cursor where it was.
         Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), session.Screens[^1].Line(0));
         Assert.False(session.Window.Stopped);
+    }
+
+    [Fact]
+    public void The_palette_lists_38_commands_and_39_when_the_layout_skips_lines()
+    {
+        Assert.Equal(38, CsveditHints.GridCommands().Count);
+        Assert.Equal(39, CsveditHints.GridCommands(skippedLines: true).Count);
     }
 
     [Fact]

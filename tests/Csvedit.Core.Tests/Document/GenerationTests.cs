@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using Csvedit.Core.Csv;
 using Csvedit.Core.Document;
@@ -422,6 +423,65 @@ public sealed class GenerationTests
         Assert.Single(TempDataFiles(dir));
         Assert.Equal(new[] { new[] { "0", "A" }, new[] { "1", "B" }, new[] { "2", "0" } }, Rows(document));
         Assert.False(document.Undo());
+    }
+
+    [Fact]
+    public void Transform_cancelled_after_its_work_but_before_the_swap_changes_nothing_and_deletes_its_file()
+    {
+        using var dir = new TempFolder();
+        var held = new ConcurrentQueue<Action>();
+        string path = dir.File("data.csv");
+        File.WriteAllText(path, Content);
+        using CsvDocument document = CsvDocument.Open(path, Layout, held.Enqueue, Options(dir));
+        DrainUntil(held, () => document.Index.Complete);
+        SetCell(document, 0, 1, "A");
+        using var cancel = new CancellationTokenSource();
+
+        // The work runs in the background and its completion is posted to the held queue; the cancel comes after the completion is posted, but
+        // before the posts run (the swap is one of them), so it must win.
+        Task<int> task = document.TransformAsync(UpperCase, cancel.Token);
+        WaitUntil(() => held.Count > 0);
+        Assert.Single(TempDataFiles(dir));
+        cancel.Cancel();
+        DrainUntil(held, () => !document.IsBusy);
+
+        Assert.True(task.IsCanceled);
+        Assert.Empty(TempDataFiles(dir));
+        Assert.Equal(new[] { new[] { "0", "A" }, new[] { "1", "0" }, new[] { "2", "0" } }, Rows(document));
+
+        // No generation was made: the one undo step is the edit, and it returns to the original rows.
+        Assert.True(document.Undo());
+        Assert.Equal(Original, Rows(document));
+        Assert.False(document.Undo());
+    }
+
+    // Runs the held posts until the condition holds (the posts are the UI thread's work in these tests).
+    private static void DrainUntil(ConcurrentQueue<Action> held, Func<bool> condition)
+    {
+        WaitUntil(() =>
+        {
+            while (held.TryDequeue(out Action? action))
+            {
+                action();
+            }
+
+            return condition();
+        });
+    }
+
+    // Waits until the condition holds, with a bound, for the background work of the document.
+    private static void WaitUntil(Func<bool> condition)
+    {
+        DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("The condition did not hold.");
+            }
+
+            Thread.Sleep(5);
+        }
     }
 
     [Fact]
