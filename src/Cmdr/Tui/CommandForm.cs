@@ -37,7 +37,8 @@ internal sealed record CommandFormValues(
     KeptValue? KeptReadyPattern = null,
     KeptValue? KeptBusyPattern = null,
     IReadOnlyList<string>? KeptSecret = null,
-    IReadOnlyDictionary<string, string>? StdinJson = null);
+    IReadOnlyDictionary<string, string>? StdinJson = null,
+    IReadOnlyDictionary<string, InputChoicesSpec>? InputChoices = null);
 
 /// <summary>Validation and conversion of the command dialog's values. Pure.</summary>
 internal static class CommandForm
@@ -144,6 +145,10 @@ internal static class CommandForm
             Secret = NameListText.NamesOrNull(values.KeptSecret ?? NameListText.Parse(values.SecretText)),
             // The dialog does not edit the stdin JSON: it is saved as it was (see CommandDialog).
             StdinJson = values.StdinJson is null ? null : new Dictionary<string, string>(values.StdinJson),
+            // The dialog does not edit the input choices either: they are saved as they were (see CommandDialog).
+            InputChoices = values.InputChoices is null
+                ? null
+                : values.InputChoices.ToDictionary(choice => choice.Key, choice => choice.Value.Clone(), StringComparer.Ordinal),
             Ready = BuildReady(
                 SavedText.Pattern(values.ReadyPattern, values.KeptReadyPattern),
                 SavedText.Pattern(values.BusyPattern, values.KeptBusyPattern)),

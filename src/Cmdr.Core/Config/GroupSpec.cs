@@ -45,6 +45,13 @@ public class GroupSpec : ItemSpec
     public List<string>? Secret { get; set; }
 
     /// <summary>
+    /// Programs that list the values allowed for inputs, by input name, for everything inside the group (see <see cref="InputChoicesSpec"/>).
+    /// Null means none. Omitted from the configuration file when null. Needs format 4.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, InputChoicesSpec>? InputChoices { get; set; }
+
+    /// <summary>
     /// Whether the group starts expanded when the configuration is loaded. Null (omitted) and true mean expanded; only false is
     /// written. It does not follow the collapse state of the list while the program runs.
     /// </summary>
@@ -64,6 +71,7 @@ public class GroupSpec : ItemSpec
         Env = Env is null ? null : new Dictionary<string, string?>(Env),
         EnvScript = EnvScript?.Clone(),
         Secret = Secret is null ? null : new List<string>(Secret),
+        InputChoices = InputChoicesSpec.CopyOf(InputChoices),
         Expanded = Expanded,
         Items = Items.Select(i => i.Clone()).ToList(),
     };

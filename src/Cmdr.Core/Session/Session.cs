@@ -508,6 +508,7 @@ public sealed partial class Session : IDisposable
             EnvScript = MainSource.EnvScript,
             BaseEnv = MainSource.BaseEnv is null ? null : new List<string>(MainSource.BaseEnv),
             Secret = MainSource.Secret is null ? null : new List<string>(MainSource.Secret),
+            InputChoices = InputChoicesSpec.CopyOf(MainSource.InputChoices),
         };
         foreach (GroupEntry group in _groups)
         {
@@ -734,6 +735,7 @@ public sealed partial class Session : IDisposable
             source);
         group.EnvScript = spec.EnvScript?.Clone();
         group.Secret = spec.Secret is null ? null : new List<string>(spec.Secret);
+        group.InputChoices = InputChoicesSpec.CopyOf(spec.InputChoices);
         foreach (ItemSpec item in spec.Items)
         {
             if (item is CommandSpec command)

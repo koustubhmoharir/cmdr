@@ -58,7 +58,7 @@ public sealed class InputDialogSecretTests
     private static InputDialog CreateDialog(IApplication app, IReadOnlyList<InputRequest> requests)
     {
         ConstructorInfo constructor = typeof(InputDialog).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        return (InputDialog)constructor.Invoke(new object[] { app, "test", requests });
+        return (InputDialog)constructor.Invoke(new object[] { app, "test", requests, null! });
     }
 
     private static TextField[] FieldsOf(InputDialog dialog)

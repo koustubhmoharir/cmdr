@@ -18,7 +18,7 @@ public sealed class InputDialogLayoutTests
             .Select(i => new InputRequest(i == 29 ? new string('x', 100) : $"input{i}", false))
             .ToArray();
         ConstructorInfo constructor = typeof(InputDialog).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        using var dialog = (InputDialog)constructor.Invoke(new object[] { app, "test", requests });
+        using var dialog = (InputDialog)constructor.Invoke(new object[] { app, "test", requests, null! });
 
         FieldInfo fieldsField = typeof(InputDialog).GetField("_fields", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var fields = (Terminal.Gui.Views.TextField[])fieldsField.GetValue(dialog)!;
@@ -53,7 +53,7 @@ public sealed class InputDialogLayoutTests
             .Select(i => new InputRequest(i == 29 ? new string('x', 100) : $"input{i}", false))
             .ToArray();
         ConstructorInfo constructor = typeof(InputDialog).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        using var dialog = (InputDialog)constructor.Invoke(new object[] { app, "test", requests });
+        using var dialog = (InputDialog)constructor.Invoke(new object[] { app, "test", requests, null! });
         FieldInfo fieldsField = typeof(InputDialog).GetField("_fields", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var fields = (Terminal.Gui.Views.TextField[])fieldsField.GetValue(dialog)!;
 
@@ -158,7 +158,7 @@ public sealed class InputDialogLayoutTests
     {
         var requests = names.Select(name => new InputRequest(name, false)).ToArray();
         ConstructorInfo constructor = typeof(InputDialog).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic).Single();
-        return (InputDialog)constructor.Invoke(new object[] { app, "test", requests });
+        return (InputDialog)constructor.Invoke(new object[] { app, "test", requests, null! });
     }
 
     private static Terminal.Gui.Views.TextField[] FieldsOf(InputDialog dialog) =>

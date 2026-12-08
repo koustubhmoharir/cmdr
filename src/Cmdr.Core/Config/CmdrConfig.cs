@@ -17,9 +17,10 @@ public class CmdrConfig
     /// <summary>
     /// The highest configuration format this cmdr reads (see <see cref="Version"/>). A file of a newer format is refused, asking the
     /// user to upgrade cmdr. Format 2 adds the group mode <see cref="GroupMode.Exclusive"/>. Format 3 adds the command member
-    /// <see cref="CommandSpec.StdinJson"/> and the input entries of <c>secret</c> (see <see cref="SecretEntries"/>).
+    /// <see cref="CommandSpec.StdinJson"/> and the input entries of <c>secret</c> (see <see cref="SecretEntries"/>). Format 4 adds
+    /// <see cref="InputChoices"/> (<c>inputChoices</c>) at the top of the file, in groups and in commands.
     /// </summary>
-    public const int FormatVersion = 3;
+    public const int FormatVersion = 4;
 
     /// <summary>
     /// The URL of cmdr's configuration schema (<c>schemas/cmdr-config.schema.json</c>, embedded by cfgedit under this URL). A
@@ -75,6 +76,13 @@ public class CmdrConfig
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<string>? Secret { get; set; }
 
+    /// <summary>
+    /// Programs that list the values allowed for inputs, by input name, for every command of the file (see <see cref="InputChoicesSpec"/>).
+    /// Null means none. Omitted from the configuration file when null. Needs format 4.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, InputChoicesSpec>? InputChoices { get; set; }
+
     /// <summary>Maximum number of output lines kept per command in memory.</summary>
     public int BufferLines { get; set; } = 10000;
 
@@ -96,11 +104,17 @@ public class CmdrConfig
     public IReadOnlyList<string> Validate() => ValidateProblems().Select(p => p.Message).ToList();
 
     /// <summary>
-    /// The lowest configuration format the content needs: 3 when a command has <see cref="CommandSpec.StdinJson"/> or a <c>secret</c> list at
-    /// any level has an input entry; otherwise 2 when a group at any depth has mode <see cref="GroupMode.Exclusive"/>; otherwise 1.
+    /// The lowest configuration format the content needs: 4 when <see cref="InputChoices"/> is set at the top, in a group or in a command; otherwise
+    /// 3 when a command has <see cref="CommandSpec.StdinJson"/> or a <c>secret</c> list at any level has an input entry; otherwise 2 when a group
+    /// at any depth has mode <see cref="GroupMode.Exclusive"/>; otherwise 1.
     /// </summary>
     public int RequiredFormatVersion()
     {
+        if (InputChoices is not null || AnyInputChoices(Groups))
+        {
+            return 4;
+        }
+
         if (SecretEntries.HasInput(Secret) || AnyFormat3(Groups))
         {
             return 3;
@@ -108,6 +122,13 @@ public class CmdrConfig
 
         return AnyExclusive(Groups) ? 2 : 1;
     }
+
+    private static bool AnyInputChoices(IEnumerable<ItemSpec> items) => items.Any(item => item switch
+    {
+        GroupSpec group => group.InputChoices is not null || AnyInputChoices(group.Items),
+        CommandSpec command => command.InputChoices is not null,
+        _ => false,
+    });
 
     private static bool AnyFormat3(IEnumerable<ItemSpec> items) => items.Any(item => item switch
     {
@@ -168,6 +189,8 @@ public class CmdrConfig
             ValidateEnvScript(EnvScript, "envScript", "/envScript", errors);
         }
 
+        ValidateInputChoices(InputChoices, "Top level", "", errors);
+
         if (BaseEnv is not null)
         {
             if (string.IsNullOrWhiteSpace(Base))
@@ -204,6 +227,12 @@ public class CmdrConfig
         {
             ValidateInputSecretsNeedVersion(Secret, "Top level", "/secret", errors);
             ValidateFormat3Needs(Groups, parentPath: null, "/groups", errors);
+        }
+
+        if ((Version ?? 1) < 4)
+        {
+            ValidateInputChoicesNeedVersion(InputChoices, "Top level", "/inputChoices", errors);
+            ValidateFormat4Needs(Groups, parentPath: null, "/groups", errors);
         }
 
         foreach (KeyValuePair<string, List<int>> dup in FindDuplicates(Groups.Select(g => g.Name)))
@@ -307,6 +336,91 @@ public class CmdrConfig
     }
 
     /// <summary>
+    /// Reports each group and command, at any depth, that has <c>inputChoices</c> when the file is older than format 4. <paramref name="parentPath"/>
+    /// and <paramref name="itemsPointer"/> are as for <see cref="ValidateExclusiveNeedsVersion"/>.
+    /// </summary>
+    private static void ValidateFormat4Needs(
+        IEnumerable<ItemSpec> items, string? parentPath, string itemsPointer, List<ConfigCheckProblem> errors)
+    {
+        int index = 0;
+        foreach (ItemSpec item in items)
+        {
+            string name = string.IsNullOrWhiteSpace(item.Name) ? $"#{index + 1}" : item.Name;
+            string path = parentPath is null ? name : $"{parentPath} › {name}";
+            string itemPointer = JsonPointers.Append(itemsPointer, index);
+
+            switch (item)
+            {
+                case GroupSpec group:
+                    ValidateInputChoicesNeedVersion(group.InputChoices, $"Group '{path}'", JsonPointers.Append(itemPointer, "inputChoices"), errors);
+                    ValidateFormat4Needs(group.Items, path, JsonPointers.Append(itemPointer, "items"), errors);
+                    break;
+
+                case CommandSpec command:
+                    ValidateInputChoicesNeedVersion(command.InputChoices, $"Command '{path}'", JsonPointers.Append(itemPointer, "inputChoices"), errors);
+                    break;
+            }
+
+            index++;
+        }
+    }
+
+    /// <summary>
+    /// Reports an <c>inputChoices</c> member, which needs format 4. <paramref name="subject"/> names its owner in the message, e.g. <c>Group 'a'</c>
+    /// or <c>Top level</c>; <paramref name="pointer"/> is the member's pointer.
+    /// </summary>
+    private static void ValidateInputChoicesNeedVersion(
+        Dictionary<string, InputChoicesSpec>? choices, string subject, string pointer, List<ConfigCheckProblem> errors)
+    {
+        if (choices is not null)
+        {
+            errors.Add(Problem($"{subject} uses 'inputChoices', which needs \"version\": 4 at the top of the file.", pointer));
+        }
+    }
+
+    /// <summary>
+    /// Checks an <c>inputChoices</c> member of a file, a group or a command: each key must be an input name, and each value must be a valid
+    /// program (see <see cref="ValidateProcessFields"/>, where inputs may not be used in the arguments or the cwd). <paramref name="label"/>
+    /// labels the owner, and <paramref name="ownerPointer"/> is the pointer of the owner (the member is at its <c>inputChoices</c>).
+    /// </summary>
+    private static void ValidateInputChoices(
+        Dictionary<string, InputChoicesSpec>? choices, string label, string ownerPointer, List<ConfigCheckProblem> errors)
+    {
+        if (choices is null)
+        {
+            return;
+        }
+
+        string choicesPointer = JsonPointers.Append(ownerPointer, "inputChoices");
+        foreach (KeyValuePair<string, InputChoicesSpec> entry in choices)
+        {
+            string name = entry.Key.Replace('\0', '?');
+            string entryPointer = JsonPointers.Append(choicesPointer, entry.Key);
+            if (!Placeholders.IsInputName(entry.Key))
+            {
+                errors.Add(Problem($"{label}: inputChoices '{name}' is not a valid input name.", entryPointer, onKey: true));
+            }
+
+            // A null value is refused when the file is loaded, so it is only reported for a configuration built in code.
+            if (entry.Value is null)
+            {
+                errors.Add(Problem($"{label}: inputChoices '{name}' must be an object, not null.", entryPointer));
+                continue;
+            }
+
+            ValidateProcessFields(
+                entry.Value.Program,
+                entry.Value.Args,
+                entry.Value.Cwd,
+                entry.Value.TimeoutSeconds,
+                $"{label}: inputChoices '{name}'",
+                entryPointer,
+                errors,
+                allowInputs: false);
+        }
+    }
+
+    /// <summary>
     /// Validates the items of <paramref name="parent"/> and, recursively, of its nested groups. <paramref name="parentLabel"/>
     /// identifies the parent in messages, e.g. <c>Group 'go-apps' › 'nav'</c>. <paramref name="parentPointer"/> is the pointer of the
     /// parent group. <paramref name="level"/> is the nesting level of <paramref name="parent"/> (1 for a top-level group). A nested group
@@ -361,6 +475,7 @@ public class CmdrConfig
 
                     ValidateCommandStrings(cmd, label, itemPointer, errors);
                     ValidateStdinJson(cmd, label, itemPointer, errors);
+                    ValidateInputChoices(cmd.InputChoices, label, itemPointer, errors);
                     ValidateEnvNames(cmd.Secret, $"{label}: secret", JsonPointers.Append(itemPointer, "secret"), errors, allowInputs: true);
 
                     if (cmd.Ready is not null)
@@ -428,6 +543,7 @@ public class CmdrConfig
         }
 
         ValidateEnvNames(group.Secret, $"{label}: secret", JsonPointers.Append(pointer, "secret"), errors, allowInputs: true);
+        ValidateInputChoices(group.InputChoices, label, pointer, errors);
     }
 
     /// <summary>
@@ -475,19 +591,37 @@ public class CmdrConfig
     /// must be a valid placeholder text (see <see cref="Placeholders.Errors"/>), the cwd must be valid (see <see cref="ValidateCwd"/>), and
     /// the timeout must be greater than 0 when set. Arguments are numbered from 1. <paramref name="pointer"/> is the script's.
     /// </summary>
-    private static void ValidateEnvScript(EnvScriptSpec script, string label, string pointer, List<ConfigCheckProblem> errors)
+    private static void ValidateEnvScript(EnvScriptSpec script, string label, string pointer, List<ConfigCheckProblem> errors) =>
+        ValidateProcessFields(script.Program, script.Args, script.Cwd, script.TimeoutSeconds, label, pointer, errors, allowInputs: true);
+
+    /// <summary>
+    /// Checks the fields of a program that cmdr runs for its own purposes (an environment script, or an input choices program): the program must not
+    /// be blank and must not contain NUL, each argument must be a string without NUL and with well-formed placeholders, the cwd must be valid (see
+    /// <see cref="ValidateCwd"/>), and the timeout must be greater than 0 when set. With <paramref name="allowInputs"/> false, an argument may not
+    /// use an input placeholder; the list is reported once. Arguments are numbered from 1. <paramref name="pointer"/> is the program's owner.
+    /// </summary>
+    private static void ValidateProcessFields(
+        string program,
+        IReadOnlyList<string?>? args,
+        string? cwd,
+        int? timeoutSeconds,
+        string label,
+        string pointer,
+        List<ConfigCheckProblem> errors,
+        bool allowInputs)
     {
-        if (string.IsNullOrWhiteSpace(script.Program))
+        if (string.IsNullOrWhiteSpace(program))
         {
             errors.Add(Problem($"{label}: program must not be blank.", JsonPointers.Append(pointer, "program")));
         }
 
-        ValidateNoNul(script.Program, $"{label}: program", JsonPointers.Append(pointer, "program"), errors);
-        List<string> args = script.Args ?? new List<string>();
+        ValidateNoNul(program, $"{label}: program", JsonPointers.Append(pointer, "program"), errors);
+        IReadOnlyList<string?> list = args ?? new List<string?>();
         string argsPointer = JsonPointers.Append(pointer, "args");
-        for (int a = 0; a < args.Count; a++)
+        bool usesInput = false;
+        for (int a = 0; a < list.Count; a++)
         {
-            string? arg = args[a];
+            string? arg = list[a];
             if (arg is null)
             {
                 errors.Add(Problem($"{label}: argument {a + 1} must be a string, not null.", JsonPointers.Append(argsPointer, a)));
@@ -499,11 +633,18 @@ public class CmdrConfig
             {
                 errors.Add(Problem($"{label}: argument {a + 1}: {error}", JsonPointers.Append(argsPointer, a)));
             }
+
+            usesInput |= Placeholders.Requests(new[] { arg }).Count > 0;
         }
 
-        ValidateCwd(script.Cwd, label, pointer, errors);
+        if (!allowInputs && usesInput)
+        {
+            errors.Add(Problem($"{label}: args cannot use inputs.", argsPointer));
+        }
 
-        if (script.TimeoutSeconds is { } timeout && timeout <= 0)
+        ValidateCwd(cwd, label, pointer, errors);
+
+        if (timeoutSeconds is { } timeout && timeout <= 0)
         {
             errors.Add(Problem($"{label}: timeoutSeconds must be greater than 0 (got {timeout}).", JsonPointers.Append(pointer, "timeoutSeconds")));
         }

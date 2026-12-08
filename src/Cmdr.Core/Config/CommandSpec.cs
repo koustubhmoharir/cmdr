@@ -60,6 +60,13 @@ public class CommandSpec : ItemSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<string, string>? StdinJson { get; set; }
 
+    /// <summary>
+    /// Programs that list the values allowed for inputs, by input name, for this command (see <see cref="InputChoicesSpec"/>). Null means none.
+    /// Omitted from the configuration file when null. Needs format 4.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, InputChoicesSpec>? InputChoices { get; set; }
+
     /// <summary>Returns a deep copy: lists, dictionaries and sub-objects are copied.</summary>
     public override CommandSpec Clone() => new()
     {
@@ -76,5 +83,6 @@ public class CommandSpec : ItemSpec
         Leftovers = Leftovers,
         Stdin = Stdin,
         StdinJson = StdinJson is null ? null : new Dictionary<string, string>(StdinJson),
+        InputChoices = InputChoicesSpec.CopyOf(InputChoices),
     };
 }

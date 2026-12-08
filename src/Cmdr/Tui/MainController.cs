@@ -31,7 +31,10 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
     private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
+    private const string AlreadyListingMessage = "Input values are already being listed for this start";
+    private const string ListingStatus = "Listing input values…";
     private const string PreparingReason = "environment scripts are running.";
+    private const string ListingReason = "input values are being listed.";
     private const string PreparingRefusal = "Cannot switch to edit mode: " + PreparingReason;
     private const string StartCancelledMessage = "Start cancelled";
     private const int TopRowMinHeight = 5;
@@ -43,7 +46,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private readonly Selection _selection = new();
     private readonly CommandListSource _source;
 
-    // The environment script preparations in progress, UI thread only (see StartPreparation). Several may run at once.
+    // The environment script preparations and the input listings in progress, UI thread only (see StartPreparation and StartListing).
+    // Several may run at once.
     private readonly List<ActivePreparation> _preparations = new();
 
     // True while the quit dialogs are open (see RequestQuit). The completions that arrive meanwhile wait in _deferredCompletions.
@@ -392,10 +396,10 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         else
         {
-            // A start still running its environment scripts keeps the session in run mode: its completion starts the commands.
-            if (_preparations.Count > 0)
+            // A start still running its environment scripts (or listing its input values) keeps the session in run mode: its completion starts the commands.
+            if (PreparingBlockerReason() is { } preparingReason)
             {
-                ShowMessage(PreparingRefusal);
+                ShowMessage("Cannot switch to edit mode: " + preparingReason);
                 return;
             }
 
@@ -443,7 +447,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        string? blocker = _preparations.Count > 0 ? PreparingReason : _session.ReplaceBlocker();
+        string? blocker = PreparingBlockerReason() ?? _session.ReplaceBlocker();
         if (blocker is not null)
         {
             ShowMessage("Cannot edit the file: " + blocker);
@@ -1361,9 +1365,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
     // is open, the focus moving to another pane moves the search there (see RetargetSearch). Keys go to the bar while its field
     // has the focus; the bar reports them through its events.
 
-    /// <summary>Esc in a pane: closes the search when it is open, without clearing its text. Returns true: Esc is always handled.</summary>
+    /// <summary>
+    /// Esc in a pane: cancels the input listings in progress (their start is cancelled, see <see cref="CompletePreparation"/>), and closes
+    /// the search when it is open, without clearing its text. Returns true: Esc is always handled.
+    /// </summary>
     public bool OnPaneEscape()
     {
+        CancelListings();
         CloseSearch();
         return true;
     }
@@ -1752,7 +1760,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         if (AnyPreparing(CommandsOf(target)))
         {
-            ShowMessage(AlreadyPreparingMessage);
+            ShowMessage(AnyListing(CommandsOf(target)) ? AlreadyListingMessage : AlreadyPreparingMessage);
             return;
         }
 
@@ -1770,10 +1778,27 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 return;
             }
 
+            // The input values are listed first when the inputs have choices; the dialog then follows the listing.
+            WithInputChoices(prepared.Requests, prepared.Startable, choices => AskAndStart(target, prepared, choices));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            ShowMessage(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// The input dialog of a start, then its environment scripts and the start. A cancelled dialog starts nothing. <paramref name="choices"/> are
+    /// the listed values of the inputs (null when none were listed).
+    /// </summary>
+    private void AskAndStart(ActionTarget target, PreparedActivation prepared, IReadOnlyDictionary<string, InputChoicesOutcome>? choices)
+    {
+        try
+        {
             IReadOnlyDictionary<string, string>? inputs = null;
             if (prepared.Requests.Count > 0)
             {
-                inputs = InputDialog.Ask(_app, TargetTitle(target), prepared.Requests);
+                inputs = InputDialog.Ask(_app, TargetTitle(target), prepared.Requests, choices);
                 if (inputs is null)
                 {
                     return;
@@ -1793,6 +1818,40 @@ internal sealed class MainController : IDisposable, IListSearchHost
         {
             ShowMessage(ex.Message);
         }
+    }
+
+    /// <summary>
+    /// Calls <paramref name="onReady"/> with the listed values of the inputs (see <see cref="StartListing"/>) when the inputs have choices for
+    /// these commands, and otherwise at once with null. The hidden inputs are not listed: their choices are not shown (see <see cref="InputDialog"/>).
+    /// </summary>
+    private void WithInputChoices(
+        IReadOnlyList<InputRequest> requests,
+        IReadOnlyList<CommandEntry> commands,
+        Action<IReadOnlyDictionary<string, InputChoicesOutcome>?> onReady)
+    {
+        IReadOnlyList<string> names = requests.Where(request => !request.Hidden).Select(request => request.Name).ToList();
+        if (names.Count > 0 && _session.HasInputChoices(commands, names))
+        {
+            StartListing(commands, names, onReady);
+            return;
+        }
+
+        onReady(null);
+    }
+
+    /// <summary>
+    /// Lists the values of the inputs in the background (see <see cref="Session.RunInputChoicesAsync"/>), as an environment script preparation
+    /// is run: the listing is shown in the status line and Esc cancels it. <paramref name="onListed"/> gets the outcomes on the UI thread when it
+    /// completes; a cancelled listing starts nothing.
+    /// </summary>
+    private void StartListing(
+        IReadOnlyList<CommandEntry> commands,
+        IReadOnlyList<string> names,
+        Action<IReadOnlyDictionary<string, InputChoicesOutcome>?> onListed)
+    {
+        var cancel = new CancellationTokenSource();
+        Task<IReadOnlyDictionary<string, InputChoicesOutcome>> task = _session.RunInputChoicesAsync(commands, names, cancel.Token);
+        TrackBackground(PreparationKind.Listing, commands, cancel, task, onListed);
     }
 
     /// <summary>Carries out an activation with the input and script values, and shows the session's message when it has one.</summary>
@@ -1818,16 +1877,41 @@ internal sealed class MainController : IDisposable, IListSearchHost
     {
         var cancel = new CancellationTokenSource();
         Task<EnvPreparation> task = _session.PrepareEnvAsync(commands, inputs, cancel.Token);
+        TrackBackground(kind, commands, cancel, task, result =>
+        {
+            if (!result.Succeeded)
+            {
+                ShowMessage($"env script of {result.FailedOwnerLabel} failed: {result.Error}");
+                return;
+            }
+
+            onReady(result.Values);
+        });
+    }
+
+    /// <summary>
+    /// Lists the background work (an environment script preparation or an input listing) of the commands: it is listed in progress until it
+    /// completes, which is handled on the UI thread (see <see cref="CompletePreparation"/>), and <paramref name="onCompleted"/> gets its result.
+    /// </summary>
+    private void TrackBackground<T>(
+        PreparationKind kind,
+        IReadOnlyList<CommandEntry> commands,
+        CancellationTokenSource cancel,
+        Task<T> task,
+        Action<T> onCompleted)
+        where T : class
+    {
         var preparation = new ActivePreparation(kind, commands, cancel);
         _preparations.Add(preparation);
         _list.SetNeedsDraw();
-        _ = WaitForPreparation(preparation, task, onReady);
+        _ = WaitForPreparation(preparation, task, onCompleted);
     }
 
-    /// <summary>Waits for the preparation off the UI thread, then hands its outcome to the UI thread.</summary>
-    private async Task WaitForPreparation(ActivePreparation preparation, Task<EnvPreparation> task, Action<ScriptValues> onReady)
+    /// <summary>Waits for the work off the UI thread, then hands its outcome to the UI thread.</summary>
+    private async Task WaitForPreparation<T>(ActivePreparation preparation, Task<T> task, Action<T> onCompleted)
+        where T : class
     {
-        EnvPreparation? result = null;
+        T? result = null;
         Exception? failure = null;
         try
         {
@@ -1838,7 +1922,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             failure = ex;
         }
 
-        Invoke(() => CompletePreparation(preparation, result, failure, onReady));
+        Invoke(() => CompletePreparation(preparation, result, failure, onCompleted));
     }
 
     /// <summary>
@@ -1848,7 +1932,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// the user asked for it. While the quit dialogs are open the outcome is held and handled once they close (see <see cref="RequestQuit"/>),
     /// so that nothing starts behind them. Ignored once the controller is closed.
     /// </summary>
-    private void CompletePreparation(ActivePreparation preparation, EnvPreparation? result, Exception? failure, Action<ScriptValues> onReady)
+    private void CompletePreparation<T>(ActivePreparation preparation, T? result, Exception? failure, Action<T> onReady)
+        where T : class
     {
         if (_closed)
         {
@@ -1882,15 +1967,9 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        if (!result.Succeeded)
-        {
-            ShowMessage($"env script of {result.FailedOwnerLabel} failed: {result.Error}");
-            return;
-        }
-
         try
         {
-            onReady(result.Values);
+            onReady(result);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
@@ -1923,18 +2002,53 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
-    /// <summary>True when any of the commands is in a preparation in progress (see <see cref="StartPreparation"/>).</summary>
+    /// <summary>True when any of the commands is in a preparation or an input listing in progress (see <see cref="StartPreparation"/>, <see cref="StartListing"/>).</summary>
     private bool AnyPreparing(IReadOnlyList<CommandEntry> commands) =>
         _preparations.Any(preparation => preparation.Commands.Any(command => commands.Contains(command)));
 
-    /// <summary>True when the command's environment scripts are running before its start. The list shows it in the command's detail line.</summary>
-    private bool IsPreparing(CommandEntry entry) => _preparations.Any(preparation => preparation.Commands.Contains(entry));
+    /// <summary>True when any of the commands is in an input listing in progress (see <see cref="StartListing"/>).</summary>
+    private bool AnyListing(IReadOnlyList<CommandEntry> commands) =>
+        _preparations.Any(preparation => preparation.Kind == PreparationKind.Listing && preparation.Commands.Any(command => commands.Contains(command)));
 
-    /// <summary>What an environment script preparation is for: an Enter start, or the start of an F5 restart.</summary>
+    /// <summary>
+    /// True when the command's environment scripts are running before its start. The list shows it in the command's detail line. An input
+    /// listing is not shown there: the status line shows it (see <see cref="ShowHints"/>).
+    /// </summary>
+    private bool IsPreparing(CommandEntry entry) =>
+        _preparations.Any(preparation => preparation.Kind != PreparationKind.Listing && preparation.Commands.Contains(entry));
+
+    /// <summary>
+    /// What blocks the edit mode or the file's reload while a start is in progress: its environment scripts, or its input listing (the
+    /// reason as the messages say it, after "Cannot switch to edit mode: " or "Cannot edit the file: "). Null when nothing is in progress.
+    /// </summary>
+    private string? PreparingBlockerReason()
+    {
+        if (_preparations.Count == 0)
+        {
+            return null;
+        }
+
+        return _preparations.Any(preparation => preparation.Kind != PreparationKind.Listing) ? PreparingReason : ListingReason;
+    }
+
+    /// <summary>Cancels the input listings in progress. Their starts are cancelled, and their completions say so (see <see cref="CompletePreparation"/>).</summary>
+    private void CancelListings()
+    {
+        foreach (ActivePreparation preparation in _preparations)
+        {
+            if (preparation.Kind == PreparationKind.Listing)
+            {
+                preparation.Cancel.Cancel();
+            }
+        }
+    }
+
+    /// <summary>What a background preparation is for: an Enter start, the start of an F5 restart, or the listing of the input values of a start.</summary>
     private enum PreparationKind
     {
         Activation,
         Restart,
+        Listing,
     }
 
     /// <summary>An environment script preparation in progress: what it is for, the commands it prepares for, and its cancellation.</summary>
@@ -2005,7 +2119,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         // The scripts of a start of these commands are running: a restart now would start them again on top of it.
         if (AnyPreparing(targetCommands))
         {
-            ShowMessage(AlreadyPreparingMessage);
+            ShowMessage(AnyListing(targetCommands) ? AlreadyListingMessage : AlreadyPreparingMessage);
             return;
         }
 
@@ -2021,8 +2135,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        IReadOnlyDictionary<string, string>? inputs = null;
-        IReadOnlyList<CommandEntry> starts;
         try
         {
             IReadOnlyList<InputRequest> requests = target switch
@@ -2031,9 +2143,32 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 CommandsTarget commands => _session.InputsForRestart(commands.Commands),
                 _ => Array.Empty<InputRequest>(),
             };
+            IReadOnlyList<CommandEntry> starts = target is GroupTarget startsGroup
+                ? _session.RestartStarts(startsGroup.Group)
+                : _session.RestartStarts(((CommandsTarget)target).Commands);
+
+            // The input values are listed first when the inputs have choices; the dialog then follows the listing.
+            WithInputChoices(requests, starts, choices => ContinueRestart(target, requests, choices));
+        }
+        catch (ArgumentException ex)
+        {
+            ShowMessage(ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// The input dialog of a restart, then its environment scripts and the restart. A cancelled dialog restarts nothing. <paramref name="choices"/>
+    /// are the listed values of the inputs (null when none were listed).
+    /// </summary>
+    private void ContinueRestart(ActionTarget target, IReadOnlyList<InputRequest> requests, IReadOnlyDictionary<string, InputChoicesOutcome>? choices)
+    {
+        IReadOnlyDictionary<string, string>? inputs = null;
+        IReadOnlyList<CommandEntry> starts;
+        try
+        {
             if (requests.Count > 0)
             {
-                inputs = InputDialog.Ask(_app, TargetTitle(target), requests);
+                inputs = InputDialog.Ask(_app, TargetTitle(target), requests, choices);
                 if (inputs is null)
                 {
                     return;
@@ -2649,6 +2784,18 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>Shows the hints unless the text is already shown. The text decides: each label's key is fixed by its text.</summary>
     private void ShowHints()
     {
+        // While an input listing runs, the status line says so (a message shown meanwhile still replaces it, for its time).
+        if (_preparations.Any(preparation => preparation.Kind == PreparationKind.Listing))
+        {
+            if (_shownHints != ListingStatus)
+            {
+                _shownHints = ListingStatus;
+                _status.Show(ListingStatus, message: false);
+            }
+
+            return;
+        }
+
         Hint left = HintLeftHint();
         if (left.Text == _shownHints)
         {

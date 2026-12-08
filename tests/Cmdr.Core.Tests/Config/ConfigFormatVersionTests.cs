@@ -7,7 +7,7 @@ namespace Cmdr.Core.Tests.Config;
 
 public class ConfigFormatVersionTests
 {
-    private const string TooNewDetail = "uses configuration format 4, but cmdr ";
+    private const string TooNewDetail = "uses configuration format 5, but cmdr ";
 
     private static GroupSpec Group(string name, params ItemSpec[] items) => new() { Name = name, Items = items.ToList() };
 
@@ -21,9 +21,9 @@ public class ConfigFormatVersionTests
     private static string Text(CmdrConfig config) => Encoding.UTF8.GetString(ConfigStore.Serialize(config));
 
     [Fact]
-    public void FormatVersion_IsThree()
+    public void FormatVersion_IsFour()
     {
-        Assert.Equal(3, CmdrConfig.FormatVersion);
+        Assert.Equal(4, CmdrConfig.FormatVersion);
     }
 
     [Fact]
@@ -31,7 +31,7 @@ public class ConfigFormatVersionTests
     {
         using var dir = new TempDir();
         string path = dir.File("cmdr.json");
-        Write(dir, "cmdr.json", """{ "version": 4, "groups": [ { "name": "g", "mode": "future", "items": [] } ] }""");
+        Write(dir, "cmdr.json", """{ "version": 5, "groups": [ { "name": "g", "mode": "future", "items": [] } ] }""");
 
         ConfigException ex = Assert.Throws<ConfigException>(() => ConfigStore.Load(path));
 
@@ -44,17 +44,17 @@ public class ConfigFormatVersionTests
     [Fact]
     public void Parse_NewerFormat_IsRefused()
     {
-        ConfigException ex = Assert.Throws<ConfigException>(() => ConfigStore.Parse("/x/cmdr.json", """{ "version": 4 }"""));
+        ConfigException ex = Assert.Throws<ConfigException>(() => ConfigStore.Parse("/x/cmdr.json", """{ "version": 5 }"""));
 
         Assert.Equal("/version", ex.Pointer);
-        Assert.StartsWith("uses configuration format 4, but cmdr ", ex.Detail);
+        Assert.StartsWith("uses configuration format 5, but cmdr ", ex.Detail);
     }
 
     [Fact]
     public void LoadChain_BaseFileOfNewerFormat_IsRefused()
     {
         using var dir = new TempDir();
-        Write(dir, "base.json", """{ "version": 4, "groups": [] }""");
+        Write(dir, "base.json", """{ "version": 5, "groups": [] }""");
         string path = dir.File("cmdr.json");
         Write(dir, "cmdr.json", """{ "base": "base.json", "groups": [] }""");
 
@@ -240,7 +240,7 @@ public class ConfigFormatVersionTests
     {
         string path = Path.Combine(Path.GetTempPath(), "cmdr-format-check", "cmdr.json");
 
-        IReadOnlyList<ConfigCheckProblem> problems = new CmdrConfigCheck().Check(path, """{ "version": 4 }""", CancellationToken.None);
+        IReadOnlyList<ConfigCheckProblem> problems = new CmdrConfigCheck().Check(path, """{ "version": 5 }""", CancellationToken.None);
 
         ConfigCheckProblem problem = Assert.Single(problems);
         Assert.Equal("/version", problem.Pointer);
@@ -373,5 +373,78 @@ public class ConfigFormatVersionTests
         Assert.Equal(2, messages.Count);
         Assert.Contains("Group 'g' uses mode 'exclusive', which needs \"version\": 2 at the top of the file.", messages);
         Assert.Contains("Top level declares the secret input 'x', which needs \"version\": 3 at the top of the file.", messages);
+    }
+
+    private static Dictionary<string, InputChoicesSpec> Choices() => new() { ["x"] = new InputChoicesSpec { Program = "list" } };
+
+    [Fact]
+    public void RequiredFormatVersion_IsFourForInputChoicesAtEachLevel()
+    {
+        Assert.Equal(4, new CmdrConfig { InputChoices = Choices(), Groups = { Group("g") } }.RequiredFormatVersion());
+        Assert.Equal(4, new CmdrConfig { Groups = { new GroupSpec { Name = "g", InputChoices = Choices() } } }.RequiredFormatVersion());
+        Assert.Equal(4, new CmdrConfig { Groups = { Group("outer", Group("inner", new CommandSpec { Name = "c", Program = "tool", InputChoices = Choices() })) } }
+            .RequiredFormatVersion());
+    }
+
+    [Fact]
+    public void RequiredFormatVersion_InputChoicesWinOverEveryOlderFeature()
+    {
+        var config = new CmdrConfig { Secret = new() { "input:x" }, Groups = { Group("g", CmdWithStdinJson("c")) } };
+        config.Groups[0].Mode = GroupMode.Exclusive;
+        config.Groups[0].InputChoices = Choices();
+
+        Assert.Equal(4, config.RequiredFormatVersion());
+    }
+
+    [Fact]
+    public void Serialize_RaisesDeclaredVersion3To4_WhenACommandHasInputChoices()
+    {
+        using var dir = new TempDir();
+        Write(dir, "cmdr.json", """{ "version": 3, "groups": [ { "name": "g", "items": [] } ] }""");
+        CmdrConfig config = ConfigStore.Load(dir.File("cmdr.json"));
+        config.Groups[0].Items.Add(new CommandSpec { Name = "c", Program = "tool", InputChoices = Choices() });
+
+        JsonObject root = JsonNode.Parse(ConfigStore.Serialize(config))!.AsObject();
+
+        Assert.Equal(4, root["version"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Version4_WithInputChoices_Loads()
+    {
+        using var dir = new TempDir();
+        Write(dir, "cmdr.json", """{ "version": 4, "inputChoices": { "a": { "program": "p" } }, "groups": [] }""");
+
+        CmdrConfig config = ConfigStore.Load(dir.File("cmdr.json"));
+
+        Assert.Equal(4, config.Version);
+        Assert.Equal("p", config.InputChoices!["a"].Program);
+        Assert.Empty(config.ValidateProblems());
+    }
+
+    [Fact]
+    public void ValidateProblems_InputChoicesBelowVersion4_PointsAtEachMember()
+    {
+        var command = new CommandSpec { Name = "c", Program = "tool", InputChoices = Choices() };
+        var group = new GroupSpec { Name = "g", InputChoices = Choices(), Items = { command } };
+        var config = new CmdrConfig { Version = 3, InputChoices = Choices(), Groups = { group } };
+
+        List<ConfigCheckProblem> problems = config.ValidateProblems().ToList();
+
+        Assert.Equal(3, problems.Count);
+        Assert.Equal("Top level uses 'inputChoices', which needs \"version\": 4 at the top of the file.", problems[0].Message);
+        Assert.Equal("/inputChoices", problems[0].Pointer);
+        Assert.Equal("Group 'g' uses 'inputChoices', which needs \"version\": 4 at the top of the file.", problems[1].Message);
+        Assert.Equal("/groups/0/inputChoices", problems[1].Pointer);
+        Assert.Equal("Command 'g › c' uses 'inputChoices', which needs \"version\": 4 at the top of the file.", problems[2].Message);
+        Assert.Equal("/groups/0/items/0/inputChoices", problems[2].Pointer);
+    }
+
+    [Fact]
+    public void ValidateProblems_InputChoicesAtVersion4_HasNoVersionProblem()
+    {
+        var config = new CmdrConfig { Version = 4, Groups = { new GroupSpec { Name = "g", InputChoices = Choices() } } };
+
+        Assert.Empty(config.ValidateProblems());
     }
 }

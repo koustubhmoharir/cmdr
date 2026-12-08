@@ -152,13 +152,14 @@ against the directory of the file.
 | Setting | Default | Meaning |
 |---|---|---|
 | `groups` | | The top-level groups, in display order. |
-| `version` | `1` | The config format (see [Format version](#format-version)). cmdr keeps it when it saves and raises it when needed: `"mode": "exclusive"` needs `2`; `stdinJson` and `input:` entries in `secret` need `3`. |
+| `version` | `1` | The config format (see [Format version](#format-version)). cmdr keeps it when it saves and raises it when needed: `"mode": "exclusive"` needs `2`; `stdinJson` and `input:` entries in `secret` need `3`; `inputChoices` needs `4`. |
 | `bufferLines` | `10000` | Output lines kept in memory per command. |
 | `logsDir` | `logs` | Directory for log files. |
 | `base` | | Path of a base config file to import (see [Base files](#base-files)). |
 | `env` | | Environment variables for every group of this file (see [Environment](#environment)); `${cwd}` is the file's folder. |
 | `baseEnv` | | Names to take from the base file's top-level environment (its `env` and `envScript`); needs `base` (see [Base files](#base-files)). |
 | `envScript` | | A script whose output adds environment variables for every group of this file (see [Environment scripts](#environment-scripts)). |
+| `inputChoices` | | Programs that list the values allowed for inputs, by input name, for everything inside (see [Input choices](#input-choices)). Needs `"version": 4`. |
 | `secret` | | Names of variables whose values are never shown or copied, and `input:NAME` entries for inputs typed hidden (see [Secrets](#secrets)). |
 
 ### Groups
@@ -172,6 +173,7 @@ against the directory of the file.
 | `cwd` | | Working directory for everything inside; relative to the parent group's (top level: the config file's directory). May use placeholders, but not `${cwd}` or inputs (see [Environment](#environment)). |
 | `env` | | Environment variables for everything inside (see [Environment](#environment)). |
 | `envScript` | | A script whose output adds environment variables for everything inside (see [Environment scripts](#environment-scripts)). |
+| `inputChoices` | | Programs that list the values allowed for inputs, by input name, for everything inside (see [Input choices](#input-choices)). Needs `"version": 4`. |
 | `secret` | | Names of variables whose values are never shown or copied, and `input:NAME` entries for inputs typed hidden, for everything inside (see [Secrets](#secrets)). |
 | `items` | | Commands and nested groups, in display order. An item with `program` is a command; an item with `items` is a group. Groups nest at most 16 levels deep. |
 
@@ -192,6 +194,7 @@ against the directory of the file.
 | `ready` | | Output patterns that tell when the command is ready (see [Readiness](#readiness)). |
 | `stdin` | `pipe` | Windows only: `console` gives the command its own console as input (see [Windows](#windows)). |
 | `stdinJson` | | An object of string values that cmdr writes as JSON to the command's input when it starts, then closes the input (see [Input on stdin](#input-on-stdin)). Needs `"version": 3`. |
+| `inputChoices` | | Programs that list the values allowed for inputs, by input name (see [Input choices](#input-choices)). Needs `"version": 4`. |
 
 The strings passed to the process (`program`, `args`, `cwd`, `env` names and values, `stop.input`, `log.path`,
 and the `cwd` and `env` of groups) may not contain NUL characters; such a configuration is reported as an error.
@@ -307,6 +310,26 @@ Before Enter or F5 starts anything that needs inputs, one dialog asks for every 
 the env values of the commands and their groups. A name used by several commands of the same start gets one value. Enter starts; Esc cancels and starts nothing.
 Values are not remembered for the next run and are not written to the output or log.
 
+### Input choices
+
+`inputChoices` names, for an input, a program that lists the values it may take. The dialog then offers them:
+typing narrows the list, Down shows all of it, and Enter picks one; only a listed value is accepted (or an
+empty one, for `${input:NAME?}`).
+
+```json
+"inputChoices": {
+  "scenario": { "program": "node", "args": ["nav/list.ts"], "timeoutSeconds": 30 }
+}
+```
+
+The program prints a JSON array of strings. It can be set at the top level of a file, on a group and on a
+command, and applies to everything inside; the innermost one wins. It runs each time the dialog opens, before
+it appears (the status line says so; Esc cancels the start), in the environment of the place where it is
+set and in its `cwd` (relative to that place's), but without the values of environment scripts, which run after
+the inputs are given. Its arguments may use `${env:NAME}`, `${cwd}`, `${configDir}` and `${pathsep}`, not inputs.
+If it fails or times out (default 30 seconds), the field takes any text and the dialog shows why. A secret
+input never shows a list. `inputChoices` needs `"version": 4`.
+
 ### Input on stdin
 
 A program that takes passwords or other values on its input can get them from `stdinJson`: when the command
@@ -355,7 +378,7 @@ user who ran sudo, or by the folder's owner without sudo.
 
 `version` says which config format a file uses; without it, the format is 1. A feature that older
 versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`, format 3 adds `stdinJson` and
-`input:` entries in `secret`. When cmdr saves, it keeps the
+`input:` entries in `secret`, format 4 adds `inputChoices`. When cmdr saves, it keeps the
 file's `version` and raises it only when the content needs a newer format (adding an exclusive group writes
 `2`), so a file without newer features stays readable by older versions. A file cmdr creates gets `1`.
 A hand-written file that uses a newer feature without the matching `version` is reported as an error.

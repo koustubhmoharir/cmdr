@@ -159,6 +159,65 @@ public static class CommandLaunch
     }
 
     /// <summary>
+    /// Builds the launch request of an input choices program (<see cref="InputChoicesSpec"/>), declared at the level whose environment and
+    /// effective working directory are <paramref name="levels"/> and <paramref name="levelCwd"/>. The program's <c>cwd</c> is resolved against
+    /// <paramref name="levelCwd"/> (or is that directory), in the environment of <paramref name="levels"/>. The program sees no inputs: its
+    /// arguments may not use them, and its environment values are expanded as they are for any launch (an input there is then reported as a
+    /// failed launch). It runs with stdin closed and stops with Ctrl+C, as an environment script does.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="spec"/> or <paramref name="levels"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="levelCwd"/> or <paramref name="configDir"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">The program's cwd has an <c>${env:NAME}</c> whose variable is not set in the environment of <paramref name="levels"/>.</exception>
+    public static LaunchSpec ForInputChoices(
+        InputChoicesSpec spec,
+        IReadOnlyList<EnvLevel> levels,
+        string levelCwd,
+        string configDir)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(levels);
+        ArgumentException.ThrowIfNullOrEmpty(levelCwd);
+        ArgumentException.ThrowIfNullOrEmpty(configDir);
+
+        string configFull = Path.GetFullPath(configDir);
+        Dictionary<string, string?> environment = EnvExpansion.NewEnvironment();
+        EnvExpansion.ApplyLevels(environment, levels, configFull, Path.PathSeparator, inputs: null);
+        string workingDirectory = LaunchPaths.ResolveDir(spec.Cwd, levelCwd, EnvExpansion.Lookup(environment), configFull, Path.PathSeparator);
+
+        return LaunchSpec.ForScript(spec.Program, spec.Args, workingDirectory, levels, levelCwd, configDir, new Dictionary<string, string>());
+    }
+
+    /// <summary>
+    /// The environment levels and the effective working directory of a chain of groups (outermost first), as a launch builds them, without any
+    /// environment script values: the file's levels (<paramref name="fileLevels"/>) and, for each group, its <c>env</c> level, the innermost
+    /// group's last. The directory is the innermost group's resolved working directory, which is resolved before its own <c>env</c> applies
+    /// (see <see cref="GroupLevels"/>). Used for an input choices program declared at a group.
+    /// </summary>
+    /// <param name="groups">The groups, outermost first, ending with the group the levels belong to.</param>
+    /// <param name="fileLevels">The file's levels, as <c>ConfigSource.EnvLevelsWith</c> gives them without script values.</param>
+    /// <param name="configDir">The config directory, the value of <c>${configDir}</c>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="groups"/> or <paramref name="fileLevels"/> is null.</exception>
+    /// <exception cref="ArgumentException"><paramref name="configDir"/> is null or empty.</exception>
+    /// <exception cref="InvalidOperationException">A group's cwd has an <c>${env:NAME}</c> whose variable is not set.</exception>
+    public static (IReadOnlyList<EnvLevel> Levels, string Directory) GroupEnvironment(
+        IReadOnlyList<GroupSpec> groups,
+        IReadOnlyList<EnvLevel> fileLevels,
+        string configDir)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        ArgumentNullException.ThrowIfNull(fileLevels);
+        ArgumentException.ThrowIfNullOrEmpty(configDir);
+
+        string configFull = Path.GetFullPath(configDir);
+        Dictionary<string, string?> environment = EnvExpansion.NewEnvironment();
+        EnvExpansion.ApplyLevels(environment, fileLevels, configFull, Path.PathSeparator, inputs: null);
+
+        var levels = new List<EnvLevel>(fileLevels);
+        levels.AddRange(GroupLevels(groups, scriptValues: null, configFull, environment, configFull, out string directory));
+        return (levels, directory);
+    }
+
+    /// <summary>
     /// The effective working directory of the innermost of <paramref name="groups"/> (outermost first), resolved as a launch resolves it: in the
     /// environment of <paramref name="fileLevels"/> and of the groups above it, not of its own levels (see <see cref="From"/>).
     /// </summary>

@@ -24,6 +24,9 @@ public sealed class EnvScriptRunner
     /// <summary>The number of characters of standard error kept: the last ones (16 KiB).</summary>
     internal const int MaxStdErrChars = 16 * 1024;
 
+    /// <summary>The most elements an input choices list may have, before duplicates are dropped.</summary>
+    internal const int MaxChoices = 10000;
+
     private const string OutputTooLargeMessage = "output is larger than 1 MiB";
     private const int ReadBufferChars = 4096;
     private static readonly TimeSpan StreamDrainTimeout = TimeSpan.FromSeconds(2);
@@ -48,6 +51,50 @@ public sealed class EnvScriptRunner
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before the run ended.</exception>
     public async Task<EnvScriptResult> RunAsync(LaunchSpec launch, TimeSpan timeout, CancellationToken cancellationToken)
     {
+        RawRun run = await RunCoreAsync(launch, timeout, cancellationToken).ConfigureAwait(false);
+        if (run.Error is not null)
+        {
+            return EnvScriptResult.Failure(run.Error, run.StdErr, run.ExitCode, run.Elapsed);
+        }
+
+        Dictionary<string, string?>? values = ParseValues(run.Stdout, out string? parseError);
+        return values is null
+            ? EnvScriptResult.Failure(parseError!, run.StdErr, run.ExitCode, run.Elapsed)
+            : EnvScriptResult.Success(values, run.StdErr, run.ExitCode, run.Elapsed);
+    }
+
+    /// <summary>
+    /// Runs the program of an input choices list (<c>inputChoices</c>) exactly as <see cref="RunAsync"/> runs an environment script: the same
+    /// launch, stdin, capture, timeout, kill and cancellation. Its standard output must be a JSON array of strings (see <see cref="ParseChoices"/>).
+    /// Returns once the program's tree has been killed and its streams have been read (or abandoned after a bounded wait). Failures are reported
+    /// in the result, not thrown; see <see cref="InputChoicesResult"/>.
+    /// </summary>
+    /// <param name="launch">The program to run, from <see cref="LaunchSpec.ForScript"/>.</param>
+    /// <param name="timeout">How long the program may run before it is killed. Must be positive.</param>
+    /// <param name="cancellationToken">Stops the run: the tree is killed, and the returned task is cancelled.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="launch"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timeout"/> is not positive.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled before the run ended.</exception>
+    public async Task<InputChoicesResult> RunChoicesAsync(LaunchSpec launch, TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        RawRun run = await RunCoreAsync(launch, timeout, cancellationToken).ConfigureAwait(false);
+        if (run.Error is not null)
+        {
+            return InputChoicesResult.Failure(run.Error, run.StdErr, run.ExitCode, run.Elapsed);
+        }
+
+        IReadOnlyList<string>? choices = ParseChoices(run.Stdout, out string? parseError);
+        return choices is null
+            ? InputChoicesResult.Failure(parseError!, run.StdErr, run.ExitCode, run.Elapsed)
+            : InputChoicesResult.Success(choices, run.StdErr, run.ExitCode, run.Elapsed);
+    }
+
+    /// <summary>
+    /// Launches the program, captures its output and kills its tree, for both entry points. The outcome is the failure, if any (the program
+    /// could not start, timed out, exited with a non-zero code, or printed too much), with the captured standard output and error otherwise.
+    /// </summary>
+    private async Task<RawRun> RunCoreAsync(LaunchSpec launch, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(launch);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(timeout, TimeSpan.Zero);
         cancellationToken.ThrowIfCancellationRequested();
@@ -69,7 +116,7 @@ public sealed class EnvScriptRunner
         }
         catch (Exception ex)
         {
-            return EnvScriptResult.Failure($"could not start: {ex.Message}", string.Empty, null, clock.Elapsed);
+            return new RawRun($"could not start: {ex.Message}", string.Empty, string.Empty, null, clock.Elapsed);
         }
 
         ILaunchedProcess process = launched.Process;
@@ -126,7 +173,7 @@ public sealed class EnvScriptRunner
             int? exitCode = reason == EndReason.Exited ? exited.Task.Result : null;
             string stdErrTail = stderr.Text().Trim();
 
-            EnvScriptResult Fail(string error) => EnvScriptResult.Failure(error, stdErrTail, exitCode, clock.Elapsed);
+            RawRun Fail(string error) => new(error, string.Empty, stdErrTail, exitCode, clock.Elapsed);
 
             // Processes of the script may still run: the run is not trusted, whatever it printed.
             if (killError is not null)
@@ -155,10 +202,7 @@ public sealed class EnvScriptRunner
                 return Fail($"output did not end within {StreamDrainTimeout.TotalSeconds.ToString("0", CultureInfo.InvariantCulture)} s");
             }
 
-            Dictionary<string, string?>? values = ParseValues(stdout.Text(), out string? parseError);
-            return values is null
-                ? Fail(parseError!)
-                : EnvScriptResult.Success(values, stdErrTail, exitCode, clock.Elapsed);
+            return new RawRun(null, stdout.Text(), stdErrTail, exitCode, clock.Elapsed);
         }
         finally
         {
@@ -256,11 +300,90 @@ public sealed class EnvScriptRunner
         }
     }
 
+    /// <summary>
+    /// Parses the standard output of an input choices program: an optional UTF-8 byte order mark, then one JSON array (surrounding whitespace
+    /// allowed) whose elements are non-empty strings. A value that occurs again is dropped (the first occurrence is kept), and more than
+    /// <see cref="MaxChoices"/> elements is an error. Returns null with a one-line <paramref name="error"/>.
+    /// </summary>
+    private static IReadOnlyList<string>? ParseChoices(string output, out string? error)
+    {
+        if (output.Length > 0 && output[0] == '﻿')
+        {
+            output = output[1..];
+        }
+
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            error = NotAnArray("empty output");
+            return null;
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(output);
+        }
+        catch (JsonException ex)
+        {
+            error = NotAnArray(ex.LineNumber is long line && ex.BytePositionInLine is long column
+                ? $"invalid JSON at line {line + 1}, position {column + 1}"
+                : "invalid JSON");
+            return null;
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Array)
+            {
+                error = NotAnArray($"found {DescribeKind(root.ValueKind)}");
+                return null;
+            }
+
+            if (root.GetArrayLength() > MaxChoices)
+            {
+                error = $"output has more than {MaxChoices.ToString(CultureInfo.InvariantCulture)} elements";
+                return null;
+            }
+
+            var choices = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            int position = 0;
+            foreach (JsonElement element in root.EnumerateArray())
+            {
+                position++;
+                if (element.ValueKind != JsonValueKind.String)
+                {
+                    error = $"element {position} is not a string";
+                    return null;
+                }
+
+                string value = element.GetString()!;
+                if (value.Length == 0)
+                {
+                    error = $"element {position} is empty";
+                    return null;
+                }
+
+                if (seen.Add(value))
+                {
+                    choices.Add(value);
+                }
+            }
+
+            error = null;
+            return choices;
+        }
+    }
+
+    private static string NotAnArray(string detail) => $"output is not a JSON array: {detail}";
+
     private static string NotAnObject(string detail) => $"output is not a JSON object: {detail}";
 
     private static string DescribeKind(JsonValueKind kind) => kind switch
     {
         JsonValueKind.Array => "an array",
+        JsonValueKind.Object => "an object",
         JsonValueKind.String => "a string",
         JsonValueKind.Number => "a number",
         JsonValueKind.True or JsonValueKind.False => "a boolean",
@@ -307,6 +430,12 @@ public sealed class EnvScriptRunner
             // The pipe is being abandoned.
         }
     }
+
+    /// <summary>
+    /// What a run captured: the failure (null when the run ended normally, with the output it printed), the standard output and error, and
+    /// the exit code. Parsing the output is up to the caller.
+    /// </summary>
+    private sealed record RawRun(string? Error, string Stdout, string StdErr, int? ExitCode, TimeSpan Elapsed);
 
     /// <summary>Why the wait for the script ended. The first reason wins.</summary>
     private enum EndReason

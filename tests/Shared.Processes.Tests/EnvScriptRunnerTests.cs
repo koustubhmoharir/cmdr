@@ -1,6 +1,6 @@
 namespace Shared.Processes.Tests;
 
-public class EnvScriptRunnerTests
+public partial class EnvScriptRunnerTests
 {
     private static readonly TimeSpan LongTimeout = TimeSpan.FromSeconds(10);
 

@@ -26,6 +26,48 @@ internal static class InputForm
         return errors;
     }
 
+    /// <summary>
+    /// The errors of the values of the inputs that have a list of listed values (<paramref name="lists"/>, one entry per request, null
+    /// for a free-text input): a non-empty value must be one of the listed values, exactly. An empty value is left to
+    /// <see cref="Validate"/>, which decides whether the input may be empty. Pure.
+    /// </summary>
+    /// <exception cref="ArgumentException">The lists have different lengths.</exception>
+    public static IReadOnlyList<string> ValidateChoices(
+        IReadOnlyList<InputRequest> requests,
+        IReadOnlyList<string> values,
+        IReadOnlyList<IReadOnlyList<string>?> lists)
+    {
+        CheckLengths(requests, values);
+        ArgumentNullException.ThrowIfNull(lists);
+        if (lists.Count != requests.Count)
+        {
+            throw new ArgumentException("One list is needed for each input.", nameof(lists));
+        }
+
+        var errors = new List<string>();
+        for (int i = 0; i < requests.Count; i++)
+        {
+            if (lists[i] is { } listed && values[i].Length > 0 && !listed.Contains(values[i], StringComparer.Ordinal))
+            {
+                errors.Add($"'{requests[i].Name}' must be one of the listed values.");
+            }
+        }
+
+        return errors;
+    }
+
+    /// <summary>
+    /// The listed values that match the text: those that contain it, ignoring case, in the order listed. Empty text matches all of them.
+    /// Pure.
+    /// </summary>
+    public static IReadOnlyList<string> Matching(IReadOnlyList<string> values, string text)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(text);
+
+        return values.Where(value => value.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
     /// <summary>The values by input name, for <see cref="Cmdr.Core.Session.Session.Activate"/> and the restart. Pure.</summary>
     /// <exception cref="ArgumentException">The lists have different lengths.</exception>
     public static IReadOnlyDictionary<string, string> Values(IReadOnlyList<InputRequest> requests, IReadOnlyList<string> values)

@@ -738,6 +738,7 @@ public static class ConfigStore
     private static void Normalize(CmdrConfig config, string configPath)
     {
         config.Groups ??= new List<GroupSpec>();
+        NormalizeInputChoices(config.InputChoices, configPath, "inputChoices", "");
 
         for (int g = 0; g < config.Groups.Count; g++)
         {
@@ -758,6 +759,7 @@ public static class ConfigStore
     {
         group.Name ??= "";
         group.Items ??= new List<ItemSpec>();
+        NormalizeInputChoices(group.InputChoices, configPath, $"{jsonPath}.inputChoices", pointer);
 
         string itemsPointer = JsonPointers.Append(pointer, "items");
         for (int i = 0; i < group.Items.Count; i++)
@@ -792,8 +794,32 @@ public static class ConfigStore
         }
     }
 
+    // An entry of inputChoices must be an object (a null one is refused, as a null stdinJson member is); a null program or args becomes the
+    // default, which validation then reports or accepts. memberPath is the member's place in the file as the messages name it; pointer is its owner's.
+    private static void NormalizeInputChoices(Dictionary<string, InputChoicesSpec>? choices, string configPath, string memberPath, string pointer)
+    {
+        if (choices is null)
+        {
+            return;
+        }
+
+        string choicesPointer = JsonPointers.Append(pointer, "inputChoices");
+        foreach (KeyValuePair<string, InputChoicesSpec> entry in choices)
+        {
+            if (entry.Value is null)
+            {
+                string detail = $"{memberPath}.{entry.Key} must be an object, not null.";
+                throw new ConfigException($"Configuration file '{configPath}': {detail}", detail, JsonPointers.Append(choicesPointer, entry.Key));
+            }
+
+            entry.Value.Program ??= "";
+            entry.Value.Args ??= new List<string>();
+        }
+    }
+
     private static void NormalizeCommand(CommandSpec cmd, string configPath, string jsonPath, string pointer)
     {
+        NormalizeInputChoices(cmd.InputChoices, configPath, $"{jsonPath}.inputChoices", pointer);
         cmd.Program ??= "";
         cmd.Env ??= new Dictionary<string, string?>();
         cmd.Stop ??= new StopSpec();

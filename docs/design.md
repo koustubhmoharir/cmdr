@@ -314,6 +314,12 @@ and branches included. A command whose owner has no values fails to start (`env 
   system line without the content. Its values are launch texts, so their inputs are asked for. `input:NAME` secret
   entries are not variable names (left out of the env secret walk); `RequestsFor` marks an input `Hidden` when a
   command of the start that uses it declares it at the command, a group above it or its file.
+- `inputChoices` (format 4): `Session.RunInputChoicesAsync` finds each input's declaration (first command of the start
+  that uses it, innermost first: command, groups, file) and runs the programs concurrently with
+  `EnvScriptRunner.RunChoicesAsync`, which shares the env script run (process tree, bounded capture, timeout, kill)
+  and parses a JSON array of strings. The program runs in the declaring level's environment including its own `env`
+  but without env script values (`CommandLaunch.ForInputChoices`, `GroupEnvironment`). The controller lists before
+  opening the input dialog; a failure leaves the field free text.
 - Ctrl+C on a group cancels every run at or below it and gracefully stops everything running below.
   On a command, it cancels the innermost run containing it (which then fails upward) and stops the
   command if it is running; on a queued command, whatever that run is currently running keeps going.

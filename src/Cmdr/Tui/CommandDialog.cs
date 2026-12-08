@@ -74,6 +74,9 @@ internal sealed class CommandDialog : Dialog<bool>
     // The stdin JSON has no field here: it is saved as it was (see CommandForm.Build).
     private readonly IReadOnlyDictionary<string, string>? _stdinJson;
 
+    // The input choices have no field here either: they are saved as they were (see CommandForm.Build).
+    private readonly IReadOnlyDictionary<string, InputChoicesSpec>? _inputChoices;
+
     /// <param name="app">The application, for the message boxes.</param>
     /// <param name="session">Supplies the groups and the logs directory.</param>
     /// <param name="title">The dialog title, e.g. "Add command".</param>
@@ -105,6 +108,9 @@ internal sealed class CommandDialog : Dialog<bool>
         bool secretEditable = NameListText.CanEdit(initial.Secret);
         _keptSecret = secretEditable ? null : initial.Secret?.ToList();
         _stdinJson = initial.StdinJson is null ? null : new Dictionary<string, string>(initial.StdinJson);
+        _inputChoices = initial.InputChoices is null
+            ? null
+            : initial.InputChoices.ToDictionary(choice => choice.Key, choice => choice.Value.Clone(), StringComparer.Ordinal);
 
         _nameDraft = new FieldDraft(initial.Name);
         _programDraft = new FieldDraft(initial.Program);
@@ -282,7 +288,8 @@ internal sealed class CommandDialog : Dialog<bool>
         KeptReadyPattern: _readyDraft.KeptIfUnchanged(_readyPattern.Text),
         KeptBusyPattern: _busyDraft.KeptIfUnchanged(_busyPattern.Text),
         KeptSecret: _keptSecret,
-        StdinJson: _stdinJson);
+        StdinJson: _stdinJson,
+        InputChoices: _inputChoices);
 
     /// <summary>OK, or Enter in a field: validate and commit, and close only when that succeeds.</summary>
     protected override bool OnAccepting(CommandEventArgs args)

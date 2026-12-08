@@ -10,6 +10,7 @@ namespace Cmdr.Core.Session;
 public sealed class ConfigSource
 {
     private EnvScriptSpec? _envScript;
+    private readonly Dictionary<string, InputChoicesSpec>? _inputChoices;
     private readonly ConfigSource? _base;
 
     /// <param name="file">The file.</param>
@@ -27,6 +28,7 @@ public sealed class ConfigSource
         VersionSetting = file.Config.Version;
         Env = file.Config.Env is null ? null : new Dictionary<string, string?>(file.Config.Env);
         _envScript = file.Config.EnvScript?.Clone();
+        _inputChoices = InputChoicesSpec.CopyOf(file.Config.InputChoices);
         _base = baseSource;
         BaseEnv = file.Config.BaseEnv is null ? null : new List<string>(file.Config.BaseEnv);
         Secret = file.Config.Secret is null ? null : new List<string>(file.Config.Secret);
@@ -164,6 +166,12 @@ public sealed class ConfigSource
 
     /// <summary>The file's top-level <c>envScript</c> as written (null when not set). Returns a new copy on each read.</summary>
     public EnvScriptSpec? EnvScript => _envScript?.Clone();
+
+    /// <summary>
+    /// The file's <c>inputChoices</c> as written (null when not set), by input name: the programs that list the values of the inputs in every
+    /// command of the file. A copy. The session does not change them (see <see cref="Session.UpdateFileSettings"/>).
+    /// </summary>
+    public IReadOnlyDictionary<string, InputChoicesSpec>? InputChoices => InputChoicesSpec.CopyOf(_inputChoices);
 
     /// <summary>The file's <c>baseEnv</c> names as written (null when not set). A copy.</summary>
     public IReadOnlyList<string>? BaseEnv { get; private set; }

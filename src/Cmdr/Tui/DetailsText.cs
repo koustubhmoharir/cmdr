@@ -169,6 +169,8 @@ internal static class DetailsText
             }
         }
 
+        lines.AddRange(InputChoiceLines(spec.InputChoices, windows));
+
         // A cwd that cannot be resolved (e.g. it contains a NUL) is shown, not thrown: the launch reports it on start.
         LaunchSpec? launch = null;
         try
@@ -252,12 +254,14 @@ internal static class DetailsText
     /// The file levels and group values the directory is resolved from (see <see cref="CmdrSession.KnownGroupEnvironment"/>). Null uses the
     /// file's levels without any environment script's values.
     /// </param>
+    /// <param name="windows">The platform, for the command lines of the input choices (see <see cref="InputChoiceLines"/>).</param>
     public static IReadOnlyList<DetailsLine> GroupLines(
         GroupEntry group,
         string configDir,
         (DateTimeOffset FinishedAt, EnvScriptResult Result)? lastRun = null,
         IReadOnlySet<string>? secret = null,
-        (IReadOnlyList<EnvLevel> FileLevels, IReadOnlyList<IReadOnlyDictionary<string, string?>?> GroupValues)? known = null)
+        (IReadOnlyList<EnvLevel> FileLevels, IReadOnlyList<IReadOnlyDictionary<string, string?>?> GroupValues)? known = null,
+        bool windows = false)
     {
         ArgumentNullException.ThrowIfNull(group);
         ArgumentException.ThrowIfNullOrEmpty(configDir);
@@ -316,6 +320,7 @@ internal static class DetailsText
             lines.AddRange(EnvScriptLines(envScript, lastRun, secret));
         }
 
+        lines.AddRange(InputChoiceLines(group.InputChoices, windows));
         lines.AddRange(DescriptionLines(group.Description));
         return lines;
     }
@@ -376,6 +381,7 @@ internal static class DetailsText
             lines.Add(Line(new DetailsSpan("secret: ", DetailsStyle.Label), new DetailsSpan(string.Join(", ", secretNames), DetailsStyle.Normal)));
         }
 
+        lines.AddRange(InputChoiceLines(source.InputChoices, windows));
         lines.AddRange(EnvLines(source.EnvLevels, source.Dir, environment, windows, pathSeparator, secret));
         return lines;
     }
@@ -440,6 +446,33 @@ internal static class DetailsText
         }
 
         lines.AddRange(text.Split('\n').Select(part => Line(new DetailsSpan(part, DetailsStyle.Normal))));
+        return lines;
+    }
+
+    /// <summary>
+    /// The lines of the input choices of a command, group or file: a label, then one line per input with the program that lists its values
+    /// and its arguments, as written and quoted as a command line is shown (see <see cref="CommandLineFormatter.Format"/>). Empty when there are
+    /// none.
+    /// </summary>
+    /// <param name="choices">The programs, by input name, or null for none.</param>
+    /// <param name="windows">The platform, for the quoting.</param>
+    private static List<DetailsLine> InputChoiceLines(IReadOnlyDictionary<string, InputChoicesSpec>? choices, bool windows)
+    {
+        var lines = new List<DetailsLine>();
+        if (choices is not { Count: > 0 })
+        {
+            return lines;
+        }
+
+        lines.Add(Line(new DetailsSpan("input choices:", DetailsStyle.Label)));
+        foreach (KeyValuePair<string, InputChoicesSpec> choice in choices)
+        {
+            lines.Add(Line(
+                new DetailsSpan(choice.Key, DetailsStyle.EnvName),
+                new DetailsSpan(": ", DetailsStyle.Faint),
+                new DetailsSpan(CommandLineFormatter.Format(choice.Value.Program, choice.Value.Args, windows), DetailsStyle.Normal)));
+        }
+
         return lines;
     }
 

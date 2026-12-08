@@ -52,6 +52,9 @@ public sealed class GroupEntry : ItemEntry
     /// <summary>The group's secret names as written in the config (null when not set). Kept so saving does not lose it; editing the group does not change it.</summary>
     public IReadOnlyList<string>? Secret { get; internal set; }
 
+    /// <summary>The group's <c>inputChoices</c> as read from the configuration, by input name (null when not set). Set when the group is loaded; kept by the group settings updates.</summary>
+    public IReadOnlyDictionary<string, InputChoicesSpec>? InputChoices { get; internal set; }
+
     /// <summary>
     /// Whether the group starts expanded when the configuration is loaded. Only read at load: the list's collapse state is
     /// not kept in sync with it, and changing it does not change the list.
@@ -119,6 +122,7 @@ public sealed class GroupEntry : ItemEntry
         Env = Env is null ? null : new Dictionary<string, string?>(Env),
         EnvScript = EnvScript?.Clone(),
         Secret = Secret is null ? null : new List<string>(Secret),
+        InputChoices = InputChoicesSpec.CopyOf(InputChoices),
         Expanded = Expanded ? null : false,
     };
 

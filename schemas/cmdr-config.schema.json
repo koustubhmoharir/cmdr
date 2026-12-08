@@ -13,8 +13,8 @@
     "version": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 3,
-      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive', and 3 when a command has stdinJson or a secret entry is input:NAME. cmdr keeps the version when it saves, raising it when the content needs a newer format; new files get 1. cmdr refuses to open a file of a newer format than it reads, asking to upgrade."
+      "maximum": 4,
+      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive', 3 when a command has stdinJson or a secret entry is input:NAME, and 4 when inputChoices is used. cmdr keeps the version when it saves, raising it when the content needs a newer format; new files get 1. cmdr refuses to open a file of a newer format than it reads, asking to upgrade."
     },
     "base": {
       "type": [ "string", "null" ],
@@ -38,6 +38,12 @@
       "type": [ "array", "null" ],
       "items": { "$ref": "#/definitions/secretName" },
       "description": "Names of environment variables whose values are never shown or copied, for everything in this file."
+    },
+    "inputChoices": {
+      "type": [ "object", "null" ],
+      "description": "Programs that list the values allowed for inputs, by input name. The input dialog offers the values in a list. The program prints a JSON array of strings. It runs in the environment of the level where it is declared, without environment script values. Applies to everything inside. Needs \"version\": 4.",
+      "propertyNames": { "pattern": "^[A-Za-z0-9_.\\-]+$" },
+      "additionalProperties": { "$ref": "#/definitions/inputChoices" }
     },
     "bufferLines": {
       "type": "integer",
@@ -131,6 +137,35 @@
           ],
           "default": "once",
           "description": "When the script runs again."
+        }
+      }
+    },
+    "inputChoices": {
+      "type": "object",
+      "description": "A program that prints a JSON array of the values allowed for an input. The values are offered in the input dialog.",
+      "required": [ "program" ],
+      "additionalProperties": false,
+      "properties": {
+        "program": {
+          "$ref": "#/definitions/program",
+          "description": "The executable to run. Required; it must not be blank. It is found the way a command's program is."
+        },
+        "args": {
+          "type": [ "array", "null" ],
+          "items": { "$ref": "#/definitions/text" },
+          "default": [],
+          "description": "Arguments, one array element each. May use ${env:NAME}, ${cwd}, ${configDir}, ${pathsep} and $${ for a literal ${. Inputs are not allowed."
+        },
+        "cwd": {
+          "type": [ "string", "null" ],
+          "pattern": "^[^\\u0000]*$",
+          "description": "Working directory, relative to the folder of the level that declares the list. May use placeholders, but not ${cwd} or inputs."
+        },
+        "timeoutSeconds": {
+          "type": [ "integer", "null" ],
+          "minimum": 1,
+          "default": 30,
+          "description": "Seconds the program may run. When it runs longer, it is killed and no values are offered. Must be greater than 0."
         }
       }
     },
@@ -272,6 +307,12 @@
           "type": [ "object", "null" ],
           "description": "An object written as JSON to the command's stdin when it starts; stdin is then closed. Values may use placeholders, including inputs. Not with stop method 'input' or stdin 'console'. Needs \"version\": 3.",
           "additionalProperties": { "type": "string" }
+        },
+        "inputChoices": {
+          "type": [ "object", "null" ],
+          "description": "Programs that list the values allowed for inputs, by input name. The input dialog offers the values in a list. The program prints a JSON array of strings. It runs in the environment of the level where it is declared, without environment script values. Applies to everything inside. Needs \"version\": 4.",
+          "propertyNames": { "pattern": "^[A-Za-z0-9_.\\-]+$" },
+          "additionalProperties": { "$ref": "#/definitions/inputChoices" }
         }
       },
       "if": {
@@ -333,6 +374,12 @@
           "type": [ "array", "null" ],
           "items": { "$ref": "#/definitions/secretName" },
           "description": "Names of environment variables whose values are never shown or copied, for everything inside."
+        },
+        "inputChoices": {
+          "type": [ "object", "null" ],
+          "description": "Programs that list the values allowed for inputs, by input name. The input dialog offers the values in a list. The program prints a JSON array of strings. It runs in the environment of the level where it is declared, without environment script values. Applies to everything inside. Needs \"version\": 4.",
+          "propertyNames": { "pattern": "^[A-Za-z0-9_.\\-]+$" },
+          "additionalProperties": { "$ref": "#/definitions/inputChoices" }
         },
         "expanded": {
           "type": [ "boolean", "null" ],

@@ -859,7 +859,8 @@ internal sealed class DetailsView : View, ISearchTarget
             _configDir,
             _controller.LastEnvScriptRunOf(group.Group),
             _controller.SecretNamesOf(group.Group),
-            _controller.KnownGroupEnvironmentOf(group.Group)),
+            _controller.KnownGroupEnvironmentOf(group.Group),
+            OperatingSystem.IsWindows()),
         FileRow file => DetailsText.FileLines(
             file.Source,
             EffectiveEnv.Process(),

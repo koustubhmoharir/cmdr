@@ -57,6 +57,12 @@ public class CmdrConfigSchemaTests
     }
 
     [Fact]
+    public void InputChoicesSpec_matches_the_inputChoices_definition()
+    {
+        AssertObjectMatches(typeof(InputChoicesSpec), Definition("inputChoices"));
+    }
+
+    [Fact]
     public void LogSpec_matches_the_log_definition()
     {
         AssertObjectMatches(typeof(LogSpec), Definition("log"));
