@@ -162,6 +162,9 @@ with unsaved edits, csvedit asks Keep mine / Reload. A deleted file with unsaved
 Ctrl+S writes the file again. A deleted file without edits can only be closed, since csvedit reads its rows from the file;
 Close goes back to the recent files.
 
+A file up to 64 MB whose time stamp changed but whose bytes did not (after `touch`, say) is not a change. A larger file
+is compared by its size and time stamp only, so a touch counts as a change there.
+
 ## New and read-only files
 
 `csvedit <path>` for a file that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
@@ -176,7 +179,7 @@ Ctrl+F opens the search bar above the hints line. It searches the selected colum
 or every column when none is selected, with the options of the bar: case, whole word, regular expression. Exact,
 starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
 F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,
-and Esc stops it. Alt+N (with the focus in the grid) or the palette's "Count matching rows" counts the rows that match.
+and Esc stops it. Alt+N (in the grid or the search bar) or the palette's "Count matching rows" counts the rows that match.
 
 ## Mouse
 

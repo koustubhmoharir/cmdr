@@ -65,8 +65,8 @@ public sealed partial class CsvDocument
         return completion.Task;
     }
 
-    /// <summary>What the background save produced: the stat of the saved file.</summary>
-    private sealed record SaveOutcome(FileStat Stat);
+    /// <summary>What the background save produced: the stat of the saved file, and the SHA-256 of its content that the save verified.</summary>
+    private sealed record SaveOutcome(FileStat Stat, byte[] Sha256);
 
     /// <summary>
     /// The layout of a written file: the file's layout with the number of skipped lines the file has. The skipped lines are the capture's text
@@ -131,7 +131,7 @@ public sealed partial class CsvDocument
             throw new IOException("The saved file does not match what was written.");
         }
 
-        return new SaveOutcome(ReadStat(path));
+        return new SaveOutcome(ReadStat(path), saved);
     }
 
     /// <summary>
@@ -169,6 +169,7 @@ public sealed partial class CsvDocument
         old.Dispose();
         LastNote = null;
         _stat = outcome.Stat;
+        _contentHash = IsWithinContentLimit(outcome.Stat.Length) ? (outcome.Stat, outcome.Sha256) : null;
         _baseVersion++;
         completion.TrySetResult();
     }

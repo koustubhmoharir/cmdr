@@ -383,6 +383,36 @@ From SheetKraft's search, on the SearchBar of the other apps:
   ordinary overlay edits; a large one runs as a consolidation (see Bounded memory under any edits). Truncated values and
   hidden fields are skipped and counted in the message (`312 replaced · 2 truncated values skipped`). SheetKraft's
   whole-file replace that saves at once is left out: here every replace can be undone and none saves by itself.
+  Details in Replace (M6) below.
+
+### Replace (M6)
+
+Decided 2026-12-08 (my choices where the references leave it open; the user reviews them when testing):
+
+- **The dialog.** Ctrl+H (and the palette) opens a Replace dialog: *Find* (prefilled with the search bar's text, with its
+  history on ↑/↓), *Replace with*, the bar's three options (case, whole word, regex; Alt+C/W/R), a read-only scope line,
+  and the buttons **Replace all** (the default) and Cancel. The options set here are the bar's options afterwards, and the
+  Find text becomes the bar's query, so F3 finds what was replaced. No replace-one-at-a-time in M6. (The key is checked in
+  the pty first: if a terminal sends Ctrl+H as Backspace, another key is chosen and recorded here.)
+- **Scope.** A selection of more than one cell: its rectangle. Otherwise the selected columns (header click), or all
+  columns, over every data row. The header row is never replaced (renaming a column is an edit of its own). The scope line
+  says which: `In the selection: rows 3–10, columns 2–4`, `In the columns amount, status`, `In all columns`.
+- **What matches.** Each value in scope is replaced by `SearchPattern.Replace` (every match in it; `$1` groups with
+  regex). A missing cell holds nothing. A truncated value is skipped and counted; a malformed record is skipped and
+  counted, as CsvPaging's `ReplaceAll` does (its fields are a best-effort split, so a replace there would guess). Hidden
+  fields are not searched (Find does not reach them either), so they are not counted. A regex that times out stops the
+  replace with a message and changes nothing.
+- **Small and large.** The replace first walks the document in the background (the Find walk over a snapshot), collecting
+  the changed cells. While their estimated size stays under a quarter of the overlay budget, the result is applied as one
+  overlay edit (`Overlay.SetCellValues`, sparse cells, one undo step; edited cells are tinted as any edit), and the usual
+  consolidation follows when the overlay is over its budget. Past that, the walk stops and the replace runs as a
+  `TransformAsync` generation through `CsvFile.ReplaceAll` over the scope's rows and columns (a row range is added to the
+  ported stream overload), so its undo is the generation boundary. Either way the document is busy from the start: edits,
+  saves and other jobs are refused with the progress message (`Replacing… 1.2M rows — Esc cancels`), and Esc cancels with
+  nothing changed.
+- **The index.** A replace waits for the index to be complete, as a save does (progress, Esc).
+- **The result** is a message: `312 replaced in 120 rows`, then `· 2 truncated values skipped`, `· 1 malformed row skipped`
+  when there are any; `No matches` when nothing changed (no undo step).
 - The matching, the bar and the walk over rows are the shared pieces of Sharing the grid, search and filter with dbx.
 
 ## Saving and external changes
@@ -396,8 +426,10 @@ As mdedit, adapted to files that are not held in memory:
 - Before writing, the file's stat and identity are compared with those of the snapshot; if the file changed, Confirm
   offers Overwrite / Reload / Cancel.
 - A one-second idle check compares the stat (length, write time, identity), not the content, since hashing a large file
-  every second is not an option. (Not built yet: confirming a changed stat on a file under 64 MB by its content hash, as `TextFile`
-  does, so that a touch does not count as a change.) A clean document reloads, keeping the cursor's row and column where they still exist; a dirty one asks Keep mine /
+  every second is not an option. For a file up to 64 MB a changed stat with the same length is confirmed by the content
+  hash (SHA-256), as `TextFile` does, so that a touch does not count as a change: the hash of the base is taken in the
+  background at open and by the save as it writes, and it is valid only for the stat it was taken with; a touch confirmed
+  so takes the new stat. After Keep mine the stat alone decides until the next save. A clean document reloads, keeping the cursor's row and column where they still exist; a dirty one asks Keep mine /
   Reload (Keep mine by default; the snapshot makes Keep mine safe); a deleted file asks Keep / Close when there are
   unsaved edits, and offers only Close otherwise, since a clean document reads its rows from the file (2026-12-08).
 - Quitting, Ctrl+O and a layout change with unsaved edits ask Save / Discard / Cancel, Save by default.

@@ -188,6 +188,9 @@ internal sealed partial class MainWindow : Window
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
+
+        // Alt+N counts from the bar too: the field declines it, so the bar passes it on to the window (see MainWindow.CountMatchingRows).
+        _search.Bar.PassThroughKeys.Add(CountKey);
         Add(_titleBar, _grid, _message, _hints, _search.Bar);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 

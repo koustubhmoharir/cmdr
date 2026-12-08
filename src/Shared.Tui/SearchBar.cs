@@ -11,7 +11,7 @@ namespace Shared.Tui;
 /// The one-row search bar above the status line: the find field, the option toggles <c>Aa</c>, <c>Word</c> and <c>.*</c>, and the
 /// status of the search. While the field has the focus the toggles follow it; once the focus is back in a pane they give way to
 /// the hint <c>F3 next · Shift+F3 prev</c> in the same place. The bar is modal while it has the focus: it takes every key except
-/// Ctrl+Q and Ctrl+S, which pass on to the main window. It knows nothing of the panes; the controller reacts to its events and
+/// Ctrl+Q and Ctrl+S, which pass on to the main window, and the keys in <see cref="PassThroughKeys"/>. It knows nothing of the panes; the controller reacts to its events and
 /// sets its status.
 /// <para>
 /// Esc clears the field first and closes the bar only when the field is already empty. The ↑ and ↓ keys step through the terms
@@ -60,6 +60,13 @@ public sealed class SearchBar : View
     public event Action<bool>? FindRequested;
 
     /// <summary>
+    /// The keys, besides Ctrl+Q, Ctrl+S, Ctrl+E and Ctrl+F1, that the bar passes on to the main window while the field has the focus. The field
+    /// declines them before its own handling, and the bar remembers its text (see <see cref="RememberQuery"/>) before it passes them on, as F3 does.
+    /// Empty by default, so a key is taken by the bar unless the window asks for it here.
+    /// </summary>
+    public ICollection<Key> PassThroughKeys { get; } = new HashSet<Key>();
+
+    /// <summary>
     /// Creates the bar with its field, toggles, status and hint. The bar is focusable only so that its field can take the focus (a
     /// view cannot gain it under a parent that cannot take it); it is kept out of the Tab order, and the field is the one to focus.
     /// The toggles never take the focus; they are clicked with the mouse or toggled with Alt+C, Alt+W and Alt+R.
@@ -68,7 +75,7 @@ public sealed class SearchBar : View
     {
         CanFocus = true;
         TabStop = TabBehavior.NoStop;
-        _field = new SearchField(HandleFieldKey) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
+        _field = new SearchField(HandleFieldKey, key => PassThroughKeys.Contains(key)) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
 
         // Ctrl+E is the apps' mode switch (cmdr's run/edit, cfgedit's tree/text, mdedit's view/source), so the field does not take it as the
         // end of its line (End still is): the field declines it and the bar passes it on to the window (see OnKeyDown).
@@ -275,10 +282,19 @@ public sealed class SearchBar : View
 
     /// <remarks>
     /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S, Ctrl+E (the
-    /// mode switch) and Ctrl+F1 (the command palette, see <see cref="CommandPalette"/>) are the only keys that pass on to the main window.
+    /// mode switch) and Ctrl+F1 (the command palette, see <see cref="CommandPalette"/>), and the keys in <see cref="PassThroughKeys"/>, are
+    /// the only keys that pass on to the main window. A pass-through key remembers the text first, as F3 does.
     /// </remarks>
-    protected override bool OnKeyDown(Key key) =>
-        !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl || key == CommandPalette.OpenKey);
+    protected override bool OnKeyDown(Key key)
+    {
+        if (PassThroughKeys.Contains(key))
+        {
+            RememberQuery();
+            return false;
+        }
+
+        return !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl || key == CommandPalette.OpenKey);
+    }
 
     /// <summary>
     /// Shows a remembered term in the field, with the cursor at its end. A null text (no term that way) leaves the field as it is.
@@ -389,19 +405,22 @@ public sealed class SearchBar : View
 
     /// <summary>
     /// The find field. It hands each key to the bar before its own handling, so that Enter, Esc, F3 and the option keys are not
-    /// taken as text.
+    /// taken as text. A pass-through key is declined before that, so that the field does not take it either.
     /// </summary>
     private sealed class SearchField : TextField
     {
         private readonly Func<Key, bool> _handleKey;
+        private readonly Func<Key, bool> _passesThrough;
 
         /// <param name="handleKey">Called with every key first. Returns true when the key is handled and the field must not see it.</param>
-        public SearchField(Func<Key, bool> handleKey)
+        /// <param name="passesThrough">Returns true for a key the field declines, so that the bar and then the window see it.</param>
+        public SearchField(Func<Key, bool> handleKey, Func<Key, bool> passesThrough)
         {
             _handleKey = handleKey;
+            _passesThrough = passesThrough;
         }
 
         /// <inheritdoc/>
-        protected override bool OnKeyDown(Key key) => _handleKey(key) || base.OnKeyDown(key);
+        protected override bool OnKeyDown(Key key) => !_passesThrough(key) && (_handleKey(key) || base.OnKeyDown(key));
     }
 }

@@ -16,6 +16,13 @@ public sealed record DocumentOptions
     public long PageBudgetChars { get; init; } = 64_000_000;
 
     /// <summary>
+    /// The largest file, in bytes, whose content is hashed to tell a touch from a change: a changed stat with the same length is a change only
+    /// when the content hash differs. The hash of the base is taken in the background at open, and the save hashes what it writes. A larger file
+    /// is compared by its stat alone. The default is 64 MB.
+    /// </summary>
+    public long ContentCheckLimit { get; init; } = 64L * 1024 * 1024;
+
+    /// <summary>
     /// The estimated size, in bytes, of an overlay above which the document asks for a consolidation (<see cref="CsvDocument.NeedsConsolidation"/>).
     /// The memory of all overlays together is kept within twice this budget. The default is <see cref="Overlay.BudgetBytes"/> (32 MB).
     /// </summary>

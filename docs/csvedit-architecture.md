@@ -106,6 +106,11 @@ results of an older generation are dropped.
   reappear as fast as the scan reads.)
 - **Snapshot** before the first edit of a `FileSource` base: the stat and identity are compared with those at open (a
   change reloads instead), then the file is copied to a `MemorySource` (≤ 64 MB) or a `TempFileSource`.
+- **Content check** (`CheckDisk`): a changed stat with the same length, for a file up to `ContentCheckLimit` (64 MB), is
+  confirmed by SHA-256. The base hash is `(stat, hash)`: taken by a background task at open (stat, hash, stat; posted only
+  when the stats agree) and by the save from its verified hash; it is used only while its stat is the base's, so Keep mine
+  (a new stat) falls back to the stat alone. A confirmed touch takes the new stat and hash. The snapshot and save checks
+  stay stat-only.
 - **Consolidation** (`ConsolidateAsync`, when `NeedsConsolidation`): the save plan written to a new temp file, indexed
   completely on the same background task, which then becomes the base of a new *Consolidated* generation. Editing is
   blocked while it runs; viewing goes on. The retired overlay's redo steps are dropped.

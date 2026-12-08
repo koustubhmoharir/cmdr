@@ -4,6 +4,7 @@ using System.Text;
 using Cmdr.Core.Config;
 using Cmdr.Core.Session;
 using Cmdr.Tui;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -833,6 +834,51 @@ public sealed class SearchBarTests
             Assert.Equal("hit", bar.Query.Text);
         });
     }
+
+    [Fact]
+    public void PassThroughKeys_is_empty_by_default()
+    {
+        var bar = new SearchBar();
+
+        Assert.Empty(bar.PassThroughKeys);
+    }
+
+    [Fact]
+    public void A_key_in_PassThroughKeys_is_declined_by_the_field_and_the_bar_and_the_bar_remembers_its_text_first()
+    {
+        var bar = new SearchBar();
+        bar.PassThroughKeys.Add(Key.N.WithAlt);
+        bar.SetQuery(new SearchQuery("alpha", CaseSensitive: false, WholeWord: false, Regex: false));
+
+        Assert.False(FieldKeyDown(bar, Key.N.WithAlt));
+        Assert.False(BarKeyDown(bar, Key.N.WithAlt));
+
+        // The term was remembered when the key passed on, so ↑ shows it again once the field is cleared.
+        bar.SetQuery(new SearchQuery(string.Empty, CaseSensitive: false, WholeWord: false, Regex: false));
+        Assert.True(FieldKeyDown(bar, Key.CursorUp));
+        Assert.Equal("alpha", bar.Query.Text);
+    }
+
+    [Fact]
+    public void A_key_not_in_PassThroughKeys_is_consumed_by_the_bar()
+    {
+        var bar = new SearchBar();
+        bar.PassThroughKeys.Add(Key.N.WithAlt);
+
+        Assert.True(BarKeyDown(bar, Key.F5));
+        Assert.True(BarKeyDown(bar, Key.A.WithAlt));
+    }
+
+    /// <summary>Calls the field's key handling, which declines a pass-through key before its own handling.</summary>
+    private static bool FieldKeyDown(SearchBar bar, Key key)
+    {
+        object field = typeof(SearchBar).GetField("_field", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(bar)!;
+        return (bool)field.GetType().GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(field, new object[] { key })!;
+    }
+
+    /// <summary>Calls the bar's own key handling, which runs after the field has declined a key.</summary>
+    private static bool BarKeyDown(SearchBar bar, Key key) =>
+        (bool)typeof(SearchBar).GetMethod("OnKeyDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(bar, new object[] { key })!;
 
     /// <summary>Selects from one cell of the output pane to another, through its own mouse handling (press, drag, release).</summary>
     private static void SelectInOutput(IApplication app, OutputView output, int fromX, int fromY, int toX, int toY)

@@ -7,13 +7,15 @@ namespace Csvedit.Core.Document;
 /// <summary>
 /// An open CSV file as a document: its generations (the current one, and the older and newer ones of the undo history across
 /// consolidations and bulk operations), the save and the consolidation. UI thread only, except the background work of
-/// <see cref="SaveAsync"/>, <see cref="ConsolidateAsync"/>, <see cref="TransformAsync{T}"/> and the index scan, which post their
-/// results through the <c>post</c> delegate given to <see cref="Open"/>.
+/// <see cref="SaveAsync"/>, <see cref="ConsolidateAsync"/>, <see cref="TransformAsync{T}"/>, the index scan and the content hash taken at
+/// open, which post their results through the <c>post</c> delegate given to <see cref="Open"/>.
 /// </summary>
 /// <remarks>
 /// The stat (<see cref="FileStat"/>) of the file is taken at open and at each save. An edit compares the file's stat with it before
-/// taking the snapshot; <see cref="CheckDisk"/> compares it again on request. The check is by stat, not by content: the content of a
-/// large file is not hashed on each check.
+/// taking the snapshot; <see cref="CheckDisk"/> compares it again on request. A stat that differs is confirmed by the content: a file of
+/// at most <see cref="DocumentOptions.ContentCheckLimit"/> bytes with the same length is hashed (SHA-256, as <c>TextFile</c> does), so that a
+/// touch that keeps the content is not a change. The hash of the base is valid only for the stat it was taken with. A larger file is
+/// compared by its stat alone.
 /// </remarks>
 public sealed partial class CsvDocument : IDisposable
 {
@@ -32,6 +34,9 @@ public sealed partial class CsvDocument : IDisposable
 
     // The stat of the file as the base was read: at open, and at each save (the saved file).
     private FileStat _stat;
+
+    // The SHA-256 of the base's content, with the stat it was taken with. It is used only while that stat is _stat (see ConfirmTouch).
+    private (FileStat Stat, byte[] Sha256)? _contentHash;
 
     // The generation being edited, the older ones (undo, most recent last) and the newer ones (redo, nearest last).
     private Generation _current;
@@ -197,7 +202,9 @@ public sealed partial class CsvDocument : IDisposable
         var source = new FileSource(path);
         DataStart start = FindStart(source, layout);
         Generation current = StartGeneration(source, layout, start, post, options, isFileBase: true);
-        return new CsvDocument(path, layout, post, options, diskBudget, stat, current);
+        var document = new CsvDocument(path, layout, post, options, diskBudget, stat, current);
+        document.StartContentHash();
+        return document;
     }
 
     /// <summary>
@@ -391,27 +398,107 @@ public sealed partial class CsvDocument : IDisposable
 
     /// <summary>
     /// Compares the file with the stat of the base (at open or the last save): <see cref="DiskChange.Deleted"/> when it is missing,
-    /// <see cref="DiskChange.Changed"/> when the stat differs (identity, length or write time), else <see cref="DiskChange.Unchanged"/>.
-    /// The content is not compared: a touch that keeps the content reports Changed. Hashing a large file on each check is not an option.
+    /// <see cref="DiskChange.Changed"/> when the stat differs (identity, length or write time) and the content differs too, else
+    /// <see cref="DiskChange.Unchanged"/>. A touch that keeps the content is Unchanged, and the base takes the new stat (see <see cref="ConfirmTouch"/>).
     /// </summary>
     /// <remarks>
-    /// A file that is missing while the stat of the base is missing too (a new document before its first save, or a deleted file the user kept
-    /// with <see cref="AcceptDiskState"/>) is <see cref="DiskChange.Unchanged"/>.
+    /// The content is hashed only for a stat that differs with the same length, for a file of at most <see cref="DocumentOptions.ContentCheckLimit"/>
+    /// bytes whose base hash is known. A file that is missing while the stat of the base is missing too (a new document before its first save, or a
+    /// deleted file the user kept with <see cref="AcceptDiskState"/>) is <see cref="DiskChange.Unchanged"/>.
     /// </remarks>
-    /// <exception cref="IOException">The file's stat cannot be read (it is a folder now, say).</exception>
+    /// <exception cref="IOException">The file's stat cannot be read (it is a folder now, say). A file that cannot be read for hashing is Changed.</exception>
     public DiskChange CheckDisk()
     {
         ThrowIfDisposed();
         FileStat now = ReadStat(Path);
         if (now.Length < 0) return _stat.Length < 0 ? DiskChange.Unchanged : DiskChange.Deleted;
-        return now == _stat ? DiskChange.Unchanged : DiskChange.Changed;
+        if (now == _stat) return DiskChange.Unchanged;
+        return ConfirmTouch(now) ? DiskChange.Unchanged : DiskChange.Changed;
+    }
+
+    /// <summary>
+    /// Whether the file, whose stat <paramref name="now"/> differs from the base's, still has the base's content: the same length, a base hash known for
+    /// the base's stat, and the same hash for the file read now. Then the base takes <paramref name="now"/> and its hash, so that the next check
+    /// compares the stat alone. The stat is read again after the hash, so a change made meanwhile is not taken for a touch.
+    /// </summary>
+    /// <exception cref="IOException">The file's stat cannot be read.</exception>
+    private bool ConfirmTouch(FileStat now)
+    {
+        if (now.Length != _stat.Length || !IsWithinContentLimit(now.Length)) return false;
+        if (_contentHash is not { } known || known.Stat != _stat) return false;
+
+        byte[]? hash = HashFile(Path);
+        if (hash is null || !hash.AsSpan().SequenceEqual(known.Sha256)) return false;
+        if (ReadStat(Path) != now) return false;
+
+        _stat = now;
+        _contentHash = (now, hash);
+        return true;
+    }
+
+    /// <summary>Whether the content hash of the base is known for its current stat (tests wait for the one taken at open).</summary>
+    internal bool HasContentHash => _contentHash is { } known && known.Stat == _stat;
+
+    /// <summary>Whether a file of this length is small enough to be hashed to confirm a touch (see <see cref="DocumentOptions.ContentCheckLimit"/>).</summary>
+    private bool IsWithinContentLimit(long length) => length >= 0 && length <= _options.ContentCheckLimit;
+
+    /// <summary>
+    /// Takes the content hash of the base in the background, for a file within <see cref="DocumentOptions.ContentCheckLimit"/>. The hash is posted to the
+    /// UI thread, which keeps it only while the base still has the stat it was taken with and the document is open. Cancelled by Dispose.
+    /// </summary>
+    private void StartContentHash()
+    {
+        if (!IsWithinContentLimit(_stat.Length)) return;
+
+        string path = Path;
+        _ = Task.Run(() => HashBase(path), _lifetime.Token);
+    }
+
+    /// <summary>
+    /// The background hash of the base: the stat, the content, then the stat again. Only when the two stats are equal is the hash posted, and the
+    /// UI thread keeps it only while the base's stat is still that one. A read failure posts nothing, so the stat alone decides.
+    /// </summary>
+    private void HashBase(string path)
+    {
+        try
+        {
+            FileStat first = ReadStat(path);
+            byte[]? hash = HashFile(path);
+            if (hash is null || ReadStat(path) != first) return;
+
+            _post(() =>
+            {
+                if (!_disposed && _stat == first) _contentHash = (first, hash);
+            });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The stat alone decides for this file.
+        }
+    }
+
+    /// <summary>
+    /// The SHA-256 of the file's content, read without excluding other writers as the save reads it, or null when the file cannot be read.
+    /// </summary>
+    private static byte[]? HashFile(string path)
+    {
+        try
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return SHA256.HashData(stream);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
     /// Takes the file's state on disk as the one the base is compared with: after this, <see cref="CheckDisk"/> reports the file as it is now, and
     /// a save does not ask about the change again. A file that is missing makes the stat <see cref="FileStat.Missing"/>, so the next save writes
     /// the file again. The base is not read again: a document still reading the file itself (a clean one) cannot keep its rows once the file is gone,
-    /// so a caller keeps such a document only with its own choice.
+    /// so a caller keeps such a document only with its own choice. The content hash of the base is for the old stat, so until the next save the stat
+    /// alone decides.
     /// </summary>
     /// <exception cref="InvalidOperationException">A save is running, or the document is disposed.</exception>
     /// <exception cref="IOException">The file's stat cannot be read.</exception>
@@ -669,6 +756,7 @@ public sealed partial class CsvDocument : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(options.TempRoot);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MemorySnapshotLimit);
         ArgumentOutOfRangeException.ThrowIfNegative(options.PageBudgetChars);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.ContentCheckLimit);
         ArgumentOutOfRangeException.ThrowIfNegative(options.OverlayBudgetBytes);
         if (options.DiskBudgetBytes is { } disk) ArgumentOutOfRangeException.ThrowIfNegative(disk);
     }

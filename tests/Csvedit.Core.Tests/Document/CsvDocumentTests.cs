@@ -283,18 +283,127 @@ public sealed class CsvDocumentTests
     }
 
     [Fact]
-    public void CheckDisk_UnchangedThenChangedAfterAnotherWriterTouchesTheFile()
+    public void CheckDisk_TouchThatKeepsTheContent_IsUnchangedOnceTheOpenHashIsApplied()
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
         using CsvDocument document = Open(dir, queue, Plain);
         string path = dir.File("data.csv");
+
+        TouchThatKeepsTheContent(document, queue, path);
+
+        // The base has taken the touched stat, so a second check compares the stat alone and finds it the same.
         Assert.Equal(DiskChange.Unchanged, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_TouchBeforeTheOpenHashIsApplied_IsChanged()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        string path = dir.File("data.csv");
+        File.WriteAllText(path, Plain);
+        using CsvDocument document = CsvDocument.Open(path, Layout, queue.Post);
+
+        // The hash may be computed in the background by now, but it is posted, and it is applied only when the queue is pumped.
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
+
+        Assert.Equal(DiskChange.Changed, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_SameLengthDifferentContent_IsChanged()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        using CsvDocument document = Open(dir, queue, Plain);
+        string path = dir.File("data.csv");
+        TouchThatKeepsTheContent(document, queue, path);
+
+        File.WriteAllText(path, "a,b\r\n1,9\r\n3,4\r\n");
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(2));
+
+        Assert.Equal(DiskChange.Changed, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_DifferentLength_IsChanged()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        using CsvDocument document = Open(dir, queue, Plain);
+        string path = dir.File("data.csv");
+        TouchThatKeepsTheContent(document, queue, path);
+
+        File.WriteAllText(path, Plain + "5,6\r\n");
+
+        Assert.Equal(DiskChange.Changed, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_TouchOfAFileOverTheContentCheckLimit_IsChanged()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        var options = new DocumentOptions { ContentCheckLimit = 8 };
+        using CsvDocument document = Open(dir, queue, Plain, options);
+        string path = dir.File("data.csv");
+        queue.Drain();
+
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
+
+        // No hash is taken for a file over the limit, so the touch is a change and nothing is pending to confirm it.
+        Assert.Equal(DiskChange.Changed, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_TouchAfterASave_IsUnchangedBecauseTheSaveHashedWhatItWrote()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        using CsvDocument document = Open(dir, queue, Plain);
+        SetCell(document, 0, 0, "Z");
+        SaveAndWait(document, queue);
+        string path = dir.File("data.csv");
+
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
+
+        Assert.Equal(DiskChange.Unchanged, document.CheckDisk());
+    }
+
+    [Fact]
+    public void CheckDisk_TouchAfterAcceptDiskState_IsChangedBecauseTheStatAloneDecidesUntilTheNextSave()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        using CsvDocument document = Open(dir, queue, Plain);
+        string path = dir.File("data.csv");
+        TouchThatKeepsTheContent(document, queue, path);
+
+        // A real change of the same length, which the user keeps with Keep mine (the base takes the file's stat as it is now).
+        File.WriteAllText(path, "a,b\r\n1,9\r\n3,4\r\n");
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(2));
+        Assert.Equal(DiskChange.Changed, document.CheckDisk());
+        document.AcceptDiskState();
 
         File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
 
         Assert.Equal(DiskChange.Changed, document.CheckDisk());
     }
+
+    /// <summary>
+    /// Pumps the queue until the open-time hash of the base is applied: the background task posts it, and only the pump applies it. Then the file is
+    /// touched (its write time moves, its content stays), and the check confirms the touch as Unchanged, so the base takes the touched stat.
+    /// </summary>
+    private static void TouchThatKeepsTheContent(CsvDocument document, PostQueue queue, string path)
+    {
+        queue.WaitUntil(() => ContentHashKnown(document));
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddHours(1));
+        Assert.Equal(DiskChange.Unchanged, document.CheckDisk());
+    }
+
+    /// <summary>Whether the document holds the content hash of its base (applied only by the pump).</summary>
+    private static bool ContentHashKnown(CsvDocument document) => document.HasContentHash;
 
     [Fact]
     public void CheckDisk_DeletedAfterTheFileIsDeleted()

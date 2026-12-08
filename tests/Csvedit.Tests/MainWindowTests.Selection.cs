@@ -261,6 +261,31 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
+    public void Alt_N_with_the_focus_in_the_search_bar_counts_the_bars_query_and_says_how_many()
+    {
+        OpenedCsv file = Opened("data.csv", Matches);
+
+        RunQueued(
+            file,
+            Width,
+            Height,
+            null,
+            (app, window, _) =>
+            {
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.FindKey);
+                Assert.True(window.Search.Bar.HasFieldFocus);
+                SearchField(window).Text = "match";
+            },
+            (app, window, queue) =>
+            {
+                // The field declines Alt+N and the bar passes it on, so the window counts with the focus still in the bar.
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.CountKey);
+                queue.WaitUntil(() => TerminalHarness.Snapshot(app, window, Width, Height).Text(MessageRowWithBar).Contains("2 rows match", StringComparison.Ordinal));
+                Assert.True(window.Search.Bar.HasFieldFocus);
+            });
+    }
+
+    [Fact]
     public void Ctrl_Enter_shows_the_cursor_cells_whole_value_titled_with_the_column_name()
     {
         OpenedCsv file = Opened("data.csv", Quoted);
