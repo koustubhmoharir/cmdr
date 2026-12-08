@@ -152,14 +152,14 @@ against the directory of the file.
 | Setting | Default | Meaning |
 |---|---|---|
 | `groups` | | The top-level groups, in display order. |
-| `version` | `1` | The config format (see [Format version](#format-version)). cmdr keeps it when it saves and raises it when needed: `"mode": "exclusive"` needs `2`. |
+| `version` | `1` | The config format (see [Format version](#format-version)). cmdr keeps it when it saves and raises it when needed: `"mode": "exclusive"` needs `2`; `stdinJson` and `input:` entries in `secret` need `3`. |
 | `bufferLines` | `10000` | Output lines kept in memory per command. |
 | `logsDir` | `logs` | Directory for log files. |
 | `base` | | Path of a base config file to import (see [Base files](#base-files)). |
 | `env` | | Environment variables for every group of this file (see [Environment](#environment)); `${cwd}` is the file's folder. |
 | `baseEnv` | | Names to take from the base file's top-level environment (its `env` and `envScript`); needs `base` (see [Base files](#base-files)). |
 | `envScript` | | A script whose output adds environment variables for every group of this file (see [Environment scripts](#environment-scripts)). |
-| `secret` | | Names of variables whose values are never shown or copied (see [Secrets](#secrets)). |
+| `secret` | | Names of variables whose values are never shown or copied, and `input:NAME` entries for inputs typed hidden (see [Secrets](#secrets)). |
 
 ### Groups
 
@@ -172,7 +172,7 @@ against the directory of the file.
 | `cwd` | | Working directory for everything inside; relative to the parent group's (top level: the config file's directory). May use placeholders, but not `${cwd}` or inputs (see [Environment](#environment)). |
 | `env` | | Environment variables for everything inside (see [Environment](#environment)). |
 | `envScript` | | A script whose output adds environment variables for everything inside (see [Environment scripts](#environment-scripts)). |
-| `secret` | | Names of variables whose values are never shown or copied, for everything inside (see [Secrets](#secrets)). |
+| `secret` | | Names of variables whose values are never shown or copied, and `input:NAME` entries for inputs typed hidden, for everything inside (see [Secrets](#secrets)). |
 | `items` | | Commands and nested groups, in display order. An item with `program` is a command; an item with `items` is a group. Groups nest at most 16 levels deep. |
 
 ### Commands
@@ -185,12 +185,13 @@ against the directory of the file.
 | `args` | `[]` | Arguments, one per array element (no shell quoting). May contain [input placeholders](#input-placeholders) and `${env:NAME}`, `${cwd}`, `${configDir}`, `${pathsep}` and `$${` (see [Environment](#environment)). |
 | `cwd` | | Working directory; relative to the group's. May use placeholders, but not `${cwd}` or inputs (see [Environment](#environment)). |
 | `env` | | Environment variables (see [Environment](#environment)). |
-| `secret` | | Names of variables whose values are never shown or copied (see [Secrets](#secrets)). |
+| `secret` | | Names of variables whose values are never shown or copied, and `input:NAME` entries for inputs typed hidden (see [Secrets](#secrets)). |
 | `stop` | `{ "method": "ctrlC" }` | How to stop gracefully: `ctrlC` (SIGINT on Linux, Ctrl+C on Windows) or `input`, which writes `stop.input` to the command's input (e.g. `"q\n"`). |
 | `log` | `{ "enabled": false }` | `enabled`: also write the output to a log file. `path`: the file, relative to `logsDir`; defaults to `<logsDir>/<group>/…/<command>.log`. No two commands may resolve to the same log file (e.g. `a b` and `a_b`), across base files too. |
 | `leftovers` | `track` | What to do with processes still running after the command's main process exits (see [Leftover processes](#leftover-processes)). |
 | `ready` | | Output patterns that tell when the command is ready (see [Readiness](#readiness)). |
 | `stdin` | `pipe` | Windows only: `console` gives the command its own console as input (see [Windows](#windows)). |
+| `stdinJson` | | An object of string values that cmdr writes as JSON to the command's input when it starts, then closes the input (see [Input on stdin](#input-on-stdin)). Needs `"version": 3`. |
 
 The strings passed to the process (`program`, `args`, `cwd`, `env` names and values, `stop.input`, `log.path`,
 and the `cwd` and `env` of groups) may not contain NUL characters; such a configuration is reported as an error.
@@ -292,16 +293,40 @@ pasted command uses the value in your shell, if any) and copies an argument that
 without expanding it; the status line says so. cmdr cannot hide what a program itself prints, so secret values can
 still appear in its output and log file.
 
+An entry `input:NAME` marks the [input](#input-placeholders) NAME as secret instead: the input dialog shows what
+you type as `•` and does not copy it. Such entries need `"version": 3`.
+
 ### Input placeholders
 
 An argument can ask for a value when the command starts: `${input:NAME}` needs a non-empty value,
 `${input:NAME?}` allows an empty one. Placeholders can sit anywhere inside an argument
-(`--db=${input:db-name}`) or inside an env value (`"DB_NAME": "${input:db-name}"`). NAME may use letters, digits, `-`, `_` and `.`. Write `$${` for the
+(`--db=${input:db-name}`), inside an env value (`"DB_NAME": "${input:db-name}"`) or inside a `stdinJson` value. NAME may use letters, digits, `-`, `_` and `.`. Write `$${` for the
 literal text `${`, e.g. `$${input:db-name}`.
 
 Before Enter or F5 starts anything that needs inputs, one dialog asks for every distinct name, in the arguments and
 the env values of the commands and their groups. A name used by several commands of the same start gets one value. Enter starts; Esc cancels and starts nothing.
 Values are not remembered for the next run and are not written to the output or log.
+
+### Input on stdin
+
+A program that takes passwords or other values on its input can get them from `stdinJson`: when the command
+starts, cmdr fills in the placeholders of each value, writes the object as one line of JSON (escaped as JSON
+needs) to the command's input, and closes it. With a secret input this asks for a password without it ever
+being in an argument or an environment variable:
+
+```json
+{
+  "name": "setup-db",
+  "program": "db-setup",
+  "args": ["--admin-password-stdin"],
+  "stdinJson": { "password": "${input:admin-password}" },
+  "secret": ["input:admin-password"]
+}
+```
+
+The program reads its input to the end and parses the object. `stdinJson` can't be combined with
+`"stop": { "method": "input" }`, which needs the input open, or with `"stdin": "console"`. It needs
+`"version": 3`.
 
 ### Base files
 
@@ -329,7 +354,8 @@ user who ran sudo, or by the folder's owner without sudo.
 ### Format version
 
 `version` says which config format a file uses; without it, the format is 1. A feature that older
-versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`. When cmdr saves, it keeps the
+versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`, format 3 adds `stdinJson` and
+`input:` entries in `secret`. When cmdr saves, it keeps the
 file's `version` and raises it only when the content needs a newer format (adding an exclusive group writes
 `2`), so a file without newer features stays readable by older versions. A file cmdr creates gets `1`.
 A hand-written file that uses a newer feature without the matching `version` is reported as an error.

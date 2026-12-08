@@ -70,7 +70,8 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         {
             _labels[i] = new Label { Text = labels[i], X = 0, Y = i, Width = labelWidth };
             views.Add(_labels[i]);
-            _fields[i] = new TextField { X = labelWidth, Y = i, Width = fieldWidth, TabStop = TabBehavior.TabStop };
+            // A hidden input is masked. TextField then refuses to copy or cut its text, and kills do not copy it.
+            _fields[i] = new TextField { X = labelWidth, Y = i, Width = fieldWidth, TabStop = TabBehavior.TabStop, Secret = requests[i].Hidden };
             views.Add(_fields[i]);
             _fields[i].HasFocusChanged += (_, _) => RevealFocusedField();
         }

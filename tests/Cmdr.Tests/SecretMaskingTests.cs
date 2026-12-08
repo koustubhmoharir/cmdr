@@ -346,6 +346,35 @@ public sealed class SecretMaskingTests : IDisposable
     }
 
     [Fact]
+    public void The_copy_message_says_the_stdin_json_is_not_included()
+    {
+        CmdrConfig config = new()
+        {
+            Groups =
+            {
+                new GroupSpec
+                {
+                    Name = "h",
+                    Items =
+                    {
+                        new CommandSpec
+                        {
+                            Name = "plain",
+                            Program = "tool",
+                            StdinJson = new() { ["token"] = "${input:TOKEN}" },
+                        },
+                    },
+                },
+            },
+        };
+        CmdrSession session = Open(config);
+
+        string expected = (OperatingSystem.IsWindows() ? "Copied command line (PowerShell)" : "Copied command line")
+            + "; stdin JSON not included";
+        Assert.Equal(expected, CopyMessage(session, Cmd(session, "plain")));
+    }
+
+    [Fact]
     public void The_copy_message_is_the_plain_one_when_a_secret_name_is_declared_but_not_used()
     {
         CmdrConfig config = new()

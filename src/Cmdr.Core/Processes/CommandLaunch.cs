@@ -65,7 +65,8 @@ public static class CommandLaunch
             spec.Stop.Input,
             spec.Leftovers,
             spec.Stdin,
-            spec.Ready);
+            spec.Ready,
+            spec.StdinJson);
     }
 
     /// <summary>

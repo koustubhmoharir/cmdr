@@ -377,11 +377,13 @@ public sealed class ManagedProcess : IDisposable
         LaunchedTree launched;
         string? inputAfterInterrupt;
         string? notice;
+        string? stdinText;
         try
         {
             PreparedLaunch launch = _platform.Prepare(spec);
             inputAfterInterrupt = launch.InputAfterInterrupt;
             notice = launch.Notice;
+            stdinText = launch.StdinText;
 
             // The exit callback may run before Launch returns. It waits for the lock, which this method holds until the run
             // state below is in place, so an immediate exit is still recorded. A launch that fails after the leader started (the
@@ -430,6 +432,12 @@ public sealed class ManagedProcess : IDisposable
         // that read synchronously here would take the output's notify lock while holding this one, against the lock order.
         pipes.StdOutPump = Task.Run(() => PumpAsync(pipes, pipes.StdOut, isStdErr: false));
         pipes.StdErrPump = Task.Run(() => PumpAsync(pipes, pipes.StdErr, isStdErr: true));
+        if (stdinText is not null)
+        {
+            // Off the lock and off this thread: a child that does not read its stdin blocks the write, and the supervisor must not wait for it.
+            Task.Run(() => WriteStdinJson(pipes, stdinText, outputRun));
+        }
+
         if (notice is not null)
         {
             Output.WriteSystem(notice);
@@ -790,6 +798,47 @@ public sealed class ManagedProcess : IDisposable
         catch (ObjectDisposedException ex)
         {
             Output.WriteSystem(outputRun, $"stop input failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Writes the stdin JSON of a run, then closes its stdin so the child sees the end of input. A failure is written for run
+    /// <paramref name="outputRun"/> only, and never with the content. Runs on the thread pool, caller holds no lock.
+    /// </summary>
+    private void WriteStdinJson(RunPipes pipes, string text, long outputRun)
+    {
+        StreamWriter? stdin = pipes.Stdin;
+        try
+        {
+            if (stdin is null || pipes.StdinWriteLock is not { } gate)
+            {
+                throw new IOException("stdin is not available");
+            }
+
+            // The same gate as the stop input, so the two writes never interleave.
+            lock (gate)
+            {
+                stdin.Write(text);
+                stdin.Flush();
+            }
+        }
+        catch (IOException ex)
+        {
+            Output.WriteSystem(outputRun, $"could not write stdinJson to stdin: {ex.Message}");
+        }
+        catch (ObjectDisposedException ex)
+        {
+            Output.WriteSystem(outputRun, $"could not write stdinJson to stdin: {ex.Message}");
+        }
+        finally
+        {
+            if (pipes.StdinWriteLock is { } gate)
+            {
+                lock (gate)
+                {
+                    pipes.CloseStdin();
+                }
+            }
         }
     }
 

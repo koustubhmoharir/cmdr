@@ -16,9 +16,10 @@ public class CmdrConfig
 
     /// <summary>
     /// The highest configuration format this cmdr reads (see <see cref="Version"/>). A file of a newer format is refused, asking the
-    /// user to upgrade cmdr. Format 2 adds the group mode <see cref="GroupMode.Exclusive"/>.
+    /// user to upgrade cmdr. Format 2 adds the group mode <see cref="GroupMode.Exclusive"/>. Format 3 adds the command member
+    /// <see cref="CommandSpec.StdinJson"/> and the input entries of <c>secret</c> (see <see cref="SecretEntries"/>).
     /// </summary>
-    public const int FormatVersion = 2;
+    public const int FormatVersion = 3;
 
     /// <summary>
     /// The URL of cmdr's configuration schema (<c>schemas/cmdr-config.schema.json</c>, embedded by cfgedit under this URL). A
@@ -95,9 +96,25 @@ public class CmdrConfig
     public IReadOnlyList<string> Validate() => ValidateProblems().Select(p => p.Message).ToList();
 
     /// <summary>
-    /// The lowest configuration format the content needs: 2 when a group at any depth has mode <see cref="GroupMode.Exclusive"/>, otherwise 1.
+    /// The lowest configuration format the content needs: 3 when a command has <see cref="CommandSpec.StdinJson"/> or a <c>secret</c> list at
+    /// any level has an input entry; otherwise 2 when a group at any depth has mode <see cref="GroupMode.Exclusive"/>; otherwise 1.
     /// </summary>
-    public int RequiredFormatVersion() => AnyExclusive(Groups) ? 2 : 1;
+    public int RequiredFormatVersion()
+    {
+        if (SecretEntries.HasInput(Secret) || AnyFormat3(Groups))
+        {
+            return 3;
+        }
+
+        return AnyExclusive(Groups) ? 2 : 1;
+    }
+
+    private static bool AnyFormat3(IEnumerable<ItemSpec> items) => items.Any(item => item switch
+    {
+        GroupSpec group => SecretEntries.HasInput(group.Secret) || AnyFormat3(group.Items),
+        CommandSpec command => command.StdinJson is not null || SecretEntries.HasInput(command.Secret),
+        _ => false,
+    });
 
     /// <summary>
     /// Raises <see cref="Version"/> to the format the content needs (see <see cref="RequiredFormatVersion"/>) when it declares less. A
@@ -161,7 +178,7 @@ public class CmdrConfig
             ValidateEnvNames(BaseEnv, "baseEnv", "/baseEnv", errors);
         }
 
-        ValidateEnvNames(Secret, "secret", "/secret", errors);
+        ValidateEnvNames(Secret, "secret", "/secret", errors, allowInputs: true);
 
         for (int g = 0; g < Groups.Count; g++)
         {
@@ -181,6 +198,12 @@ public class CmdrConfig
         if ((Version ?? 1) < 2)
         {
             ValidateExclusiveNeedsVersion(Groups, parentPath: null, "/groups", errors);
+        }
+
+        if ((Version ?? 1) < 3)
+        {
+            ValidateInputSecretsNeedVersion(Secret, "Top level", "/secret", errors);
+            ValidateFormat3Needs(Groups, parentPath: null, "/groups", errors);
         }
 
         foreach (KeyValuePair<string, List<int>> dup in FindDuplicates(Groups.Select(g => g.Name)))
@@ -221,6 +244,65 @@ public class CmdrConfig
             }
 
             index++;
+        }
+    }
+
+    /// <summary>
+    /// Reports what a file older than format 3 cannot have: each command's <c>stdinJson</c> and each input entry of a <c>secret</c> list, at any
+    /// depth. <paramref name="parentPath"/> and <paramref name="itemsPointer"/> are as for <see cref="ValidateExclusiveNeedsVersion"/>.
+    /// </summary>
+    private static void ValidateFormat3Needs(
+        IEnumerable<ItemSpec> items, string? parentPath, string itemsPointer, List<ConfigCheckProblem> errors)
+    {
+        int index = 0;
+        foreach (ItemSpec item in items)
+        {
+            string name = string.IsNullOrWhiteSpace(item.Name) ? $"#{index + 1}" : item.Name;
+            string path = parentPath is null ? name : $"{parentPath} › {name}";
+            string itemPointer = JsonPointers.Append(itemsPointer, index);
+
+            switch (item)
+            {
+                case GroupSpec group:
+                    ValidateInputSecretsNeedVersion(group.Secret, $"Group '{path}'", JsonPointers.Append(itemPointer, "secret"), errors);
+                    ValidateFormat3Needs(group.Items, path, JsonPointers.Append(itemPointer, "items"), errors);
+                    break;
+
+                case CommandSpec command:
+                    if (command.StdinJson is not null)
+                    {
+                        errors.Add(Problem(
+                            $"Command '{path}' uses 'stdinJson', which needs \"version\": 3 at the top of the file.",
+                            JsonPointers.Append(itemPointer, "stdinJson")));
+                    }
+
+                    ValidateInputSecretsNeedVersion(command.Secret, $"Command '{path}'", JsonPointers.Append(itemPointer, "secret"), errors);
+                    break;
+            }
+
+            index++;
+        }
+    }
+
+    /// <summary>
+    /// Reports each input entry (<c>input:NAME</c>) of a <c>secret</c> list, which needs format 3. <paramref name="subject"/> names the owner of the
+    /// list in the message, e.g. <c>Group 'a'</c>; each problem points at its entry.
+    /// </summary>
+    private static void ValidateInputSecretsNeedVersion(IReadOnlyList<string>? secret, string subject, string listPointer, List<ConfigCheckProblem> errors)
+    {
+        if (secret is null)
+        {
+            return;
+        }
+
+        for (int i = 0; i < secret.Count; i++)
+        {
+            if (SecretEntries.IsInput(secret[i]))
+            {
+                errors.Add(Problem(
+                    $"{subject} declares the secret input '{SecretEntries.InputName(secret[i])}', which needs \"version\": 3 at the top of the file.",
+                    JsonPointers.Append(listPointer, i)));
+            }
         }
     }
 
@@ -278,7 +360,8 @@ public class CmdrConfig
                     }
 
                     ValidateCommandStrings(cmd, label, itemPointer, errors);
-                    ValidateEnvNames(cmd.Secret, $"{label}: secret", JsonPointers.Append(itemPointer, "secret"), errors);
+                    ValidateStdinJson(cmd, label, itemPointer, errors);
+                    ValidateEnvNames(cmd.Secret, $"{label}: secret", JsonPointers.Append(itemPointer, "secret"), errors, allowInputs: true);
 
                     if (cmd.Ready is not null)
                     {
@@ -344,7 +427,47 @@ public class CmdrConfig
             ValidateEnvScript(group.EnvScript, $"{label}: envScript", JsonPointers.Append(pointer, "envScript"), errors);
         }
 
-        ValidateEnvNames(group.Secret, $"{label}: secret", JsonPointers.Append(pointer, "secret"), errors);
+        ValidateEnvNames(group.Secret, $"{label}: secret", JsonPointers.Append(pointer, "secret"), errors, allowInputs: true);
+    }
+
+    /// <summary>
+    /// Checks a command's <c>stdinJson</c>: each value must be a valid placeholder text (see <see cref="Placeholders.Errors"/>), and the command
+    /// must not use the stop method <c>input</c> or the console stdin, since both need the standard input for other things. Each problem points
+    /// at the member, or at the value for a placeholder problem. <paramref name="pointer"/> is the command's.
+    /// </summary>
+    private static void ValidateStdinJson(CommandSpec cmd, string label, string pointer, List<ConfigCheckProblem> errors)
+    {
+        if (cmd.StdinJson is null)
+        {
+            return;
+        }
+
+        string jsonPointer = JsonPointers.Append(pointer, "stdinJson");
+        foreach (KeyValuePair<string, string> member in cmd.StdinJson)
+        {
+            string memberPointer = JsonPointers.Append(jsonPointer, member.Key);
+            string name = member.Key.Replace('\0', '?');
+            if (member.Value is null)
+            {
+                errors.Add(Problem($"{label}: stdinJson '{name}' must be a string, not null.", memberPointer));
+                continue;
+            }
+
+            foreach (string error in Placeholders.Errors(member.Value))
+            {
+                errors.Add(Problem($"{label}: stdinJson '{name}': {error}", memberPointer));
+            }
+        }
+
+        if (cmd.Stop.Method == StopMethod.Input)
+        {
+            errors.Add(Problem($"{label}: stdinJson cannot be used with the stop method 'input', which writes to stdin.", jsonPointer));
+        }
+
+        if (cmd.Stdin == StdinMode.Console)
+        {
+            errors.Add(Problem($"{label}: stdinJson needs stdin 'pipe'.", jsonPointer));
+        }
     }
 
     /// <summary>
@@ -399,11 +522,25 @@ public class CmdrConfig
     }
 
     /// <summary>
+    /// The errors of a <c>secret</c> list, as the configuration check reports them: environment variable names as for
+    /// <see cref="EnvNameErrors"/>, and <c>input:NAME</c> entries whose NAME must be a valid input name (see <see cref="SecretEntries"/>).
+    /// Each is labelled with <paramref name="label"/>. Empty when the entries are valid. For the editing dialogs.
+    /// </summary>
+    public static IReadOnlyList<string> SecretNameErrors(IReadOnlyList<string>? names, string label)
+    {
+        var errors = new List<ConfigCheckProblem>();
+        ValidateEnvNames(names, label, string.Empty, errors, allowInputs: true);
+        return errors.Select(p => p.Message).ToList();
+    }
+
+    /// <summary>
     /// Checks a list of environment variable names (<c>baseEnv</c> or <c>secret</c>): each must be a valid name (see
     /// <see cref="Placeholders.IsEnvName"/>), and no name may occur twice. Duplicates are exact (case-sensitive), as on Linux.
-    /// <paramref name="listPointer"/> is the pointer of the list; an element points at its index, a duplicate at its second occurrence.
+    /// With <paramref name="allowInputs"/> (a <c>secret</c> list), an entry <c>input:NAME</c> is also accepted when NAME is a valid input name
+    /// (see <see cref="SecretEntries"/>). <paramref name="listPointer"/> is the pointer of the list; an element points at its index, a duplicate at its second occurrence.
     /// </summary>
-    private static void ValidateEnvNames(IReadOnlyList<string>? names, string label, string listPointer, List<ConfigCheckProblem> errors)
+    private static void ValidateEnvNames(
+        IReadOnlyList<string>? names, string label, string listPointer, List<ConfigCheckProblem> errors, bool allowInputs = false)
     {
         if (names is null)
         {
@@ -415,7 +552,17 @@ public class CmdrConfig
         for (int i = 0; i < names.Count; i++)
         {
             string? name = names[i];
-            if (name is null || !Placeholders.IsEnvName(name))
+            if (allowInputs && SecretEntries.IsInput(name))
+            {
+                if (!Placeholders.IsInputName(SecretEntries.InputName(name)))
+                {
+                    errors.Add(Problem(
+                        $"{label}: name '{name.Replace('\0', '?')}' is not a valid input name.",
+                        JsonPointers.Append(listPointer, i)));
+                    continue;
+                }
+            }
+            else if (name is null || !Placeholders.IsEnvName(name))
             {
                 errors.Add(Problem(
                     $"{label}: name '{(name ?? string.Empty).Replace('\0', '?')}' is not a valid environment variable name.",

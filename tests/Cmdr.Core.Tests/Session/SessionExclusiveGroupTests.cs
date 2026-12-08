@@ -142,7 +142,9 @@ public class SessionExclusiveGroupTests
             Assert.Equal(ProcessState.NotStarted, c.Process.Snapshot.State);
 
             Assert.Null(session.Stop(new[] { s1 }));
+            // The run ends when it is cancelled; s1 blocks c until it has exited.
             WaitUntil(() => !s.IsSequenceRunning, "sequence to end", s1.Process);
+            WaitForExited(s1.Process);
             Assert.Null(session.Activate(new[] { c }));
             WaitUntil(() => c.Process.Snapshot.State == ProcessState.Running, "c running", c.Process);
         }

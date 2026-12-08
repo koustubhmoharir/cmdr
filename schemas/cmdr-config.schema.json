@@ -13,8 +13,8 @@
     "version": {
       "type": "integer",
       "minimum": 1,
-      "maximum": 2,
-      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive'. cmdr keeps the version when it saves, raising it when the content needs a newer format; new files get 1. cmdr refuses to open a file of a newer format than it reads, asking to upgrade."
+      "maximum": 3,
+      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive', and 3 when a command has stdinJson or a secret entry is input:NAME. cmdr keeps the version when it saves, raising it when the content needs a newer format; new files get 1. cmdr refuses to open a file of a newer format than it reads, asking to upgrade."
     },
     "base": {
       "type": [ "string", "null" ],
@@ -36,7 +36,7 @@
     },
     "secret": {
       "type": [ "array", "null" ],
-      "items": { "$ref": "#/definitions/envName" },
+      "items": { "$ref": "#/definitions/secretName" },
       "description": "Names of environment variables whose values are never shown or copied, for everything in this file."
     },
     "bufferLines": {
@@ -82,6 +82,12 @@
       "type": "string",
       "minLength": 1,
       "pattern": "^[^=\\u0000]+$"
+    },
+    "secretName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^(?!input:)[^=\\u0000]+$|^input:[A-Za-z0-9_.\\-]+$",
+      "description": "A variable name, or input:NAME to hide the input NAME in the input dialog (needs \"version\": 3)."
     },
     "env": {
       "type": [ "object", "null" ],
@@ -227,7 +233,7 @@
         },
         "secret": {
           "type": [ "array", "null" ],
-          "items": { "$ref": "#/definitions/envName" },
+          "items": { "$ref": "#/definitions/secretName" },
           "description": "Names of environment variables whose values are never shown or copied."
         },
         "stop": {
@@ -261,6 +267,11 @@
           ],
           "default": "pipe",
           "description": "Where the standard input comes from. console is honoured on Windows only."
+        },
+        "stdinJson": {
+          "type": [ "object", "null" ],
+          "description": "An object written as JSON to the command's stdin when it starts; stdin is then closed. Values may use placeholders, including inputs. Not with stop method 'input' or stdin 'console'. Needs \"version\": 3.",
+          "additionalProperties": { "type": "string" }
         }
       },
       "if": {
@@ -320,7 +331,7 @@
         },
         "secret": {
           "type": [ "array", "null" ],
-          "items": { "$ref": "#/definitions/envName" },
+          "items": { "$ref": "#/definitions/secretName" },
           "description": "Names of environment variables whose values are never shown or copied, for everything inside."
         },
         "expanded": {

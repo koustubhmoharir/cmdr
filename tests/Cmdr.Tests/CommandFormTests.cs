@@ -347,4 +347,25 @@ public sealed class CommandFormTests
         Assert.Single(errors);
         Assert.Equal("Busy pattern needs a ready pattern.", errors[0]);
     }
+
+    [Fact]
+    public void Build_keeps_the_stdin_json_the_dialog_was_given()
+    {
+        var stdinJson = new Dictionary<string, string> { ["token"] = "${input:TOKEN}", ["count"] = "3" };
+        CommandFormValues values = Valid() with { StdinJson = stdinJson };
+
+        CommandSpec spec = CommandForm.Build(values);
+
+        Assert.NotNull(spec.StdinJson);
+        Assert.Equal(new[] { "token", "count" }, spec.StdinJson.Keys);
+        Assert.Equal("${input:TOKEN}", spec.StdinJson["token"]);
+        Assert.Equal("3", spec.StdinJson["count"]);
+        Assert.NotSame(stdinJson, spec.StdinJson);
+    }
+
+    [Fact]
+    public void Build_has_no_stdin_json_when_there_is_none()
+    {
+        Assert.Null(CommandForm.Build(Valid()).StdinJson);
+    }
 }

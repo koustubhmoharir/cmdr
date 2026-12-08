@@ -155,6 +155,20 @@ internal static class DetailsText
             lines.Add(FromLine(entry.Source));
         }
 
+        // The stdin JSON, after the command line that shows the args: one line per member, its values as written (placeholders
+        // are not expanded and secrets are not masked, as for the args).
+        if (spec.StdinJson is { } stdinJson)
+        {
+            lines.Add(Line(new DetailsSpan("stdin JSON:", DetailsStyle.Label)));
+            foreach (KeyValuePair<string, string> member in stdinJson)
+            {
+                lines.Add(Line(
+                    new DetailsSpan(member.Key, DetailsStyle.EnvName),
+                    new DetailsSpan(": ", DetailsStyle.Faint),
+                    new DetailsSpan(member.Value, DetailsStyle.Normal)));
+            }
+        }
+
         // A cwd that cannot be resolved (e.g. it contains a NUL) is shown, not thrown: the launch reports it on start.
         LaunchSpec? launch = null;
         try

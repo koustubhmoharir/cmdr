@@ -52,6 +52,14 @@ public class CommandSpec : ItemSpec
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public StdinMode Stdin { get; set; } = StdinMode.Pipe;
 
+    /// <summary>
+    /// An object of string values written as JSON to the standard input when the command starts, then stdin is closed. Its values may use
+    /// the placeholders of the arguments, inputs included. Null means none; omitted from the configuration file when null. Needs format 3,
+    /// and the stop method <see cref="StopMethod.Input"/> and <see cref="StdinMode.Console"/> cannot be used with it.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, string>? StdinJson { get; set; }
+
     /// <summary>Returns a deep copy: lists, dictionaries and sub-objects are copied.</summary>
     public override CommandSpec Clone() => new()
     {
@@ -67,5 +75,6 @@ public class CommandSpec : ItemSpec
         Ready = Ready?.Clone(),
         Leftovers = Leftovers,
         Stdin = Stdin,
+        StdinJson = StdinJson is null ? null : new Dictionary<string, string>(StdinJson),
     };
 }

@@ -1,3 +1,7 @@
+using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
 namespace Shared.Processes;
 
 /// <summary>
@@ -18,6 +22,9 @@ namespace Shared.Processes;
 /// <param name="Leftovers">What happens to processes left running after the leader exits on its own.</param>
 /// <param name="Stdin">Where the standard input comes from. <see cref="StdinMode.Console"/> is honoured on Windows only.</param>
 /// <param name="Ready">Readiness patterns of the command, or null when it declares none. Each run matches its own output against them.</param>
+/// <param name="StdinJson">
+/// The members of the JSON object written to stdin at launch, unexpanded (see <see cref="ExpandStdinJson"/>), or null for none. Copied.
+/// </param>
 public sealed record LaunchSpec(
     string Program,
     IReadOnlyList<string> Args,
@@ -28,10 +35,14 @@ public sealed record LaunchSpec(
     string? StopInput,
     LeftoverMode Leftovers = LeftoverMode.Track,
     StdinMode Stdin = StdinMode.Pipe,
-    ReadySpec? Ready = null)
+    ReadySpec? Ready = null,
+    IReadOnlyDictionary<string, string>? StdinJson = null)
 {
     /// <summary>Arguments, passed without quoting. A private copy.</summary>
     public IReadOnlyList<string> Args { get; init => field = CopyArgs(value); } = CopyArgs(Args);
+
+    /// <summary>The members of the stdin JSON object, unexpanded, or null for none. A private copy.</summary>
+    public IReadOnlyDictionary<string, string>? StdinJson { get; init => field = CopyStdinJson(value); } = CopyStdinJson(StdinJson);
 
     /// <summary>Environment overlays, outermost first. A private copy, down to each level's dictionary.</summary>
     public IReadOnlyList<EnvLevel> EnvLevels { get; init => field = CopyLevels(value); } = CopyLevels(EnvLevels);
@@ -110,6 +121,43 @@ public sealed record LaunchSpec(
 
         return Args.Select(arg => Placeholders.Expand(arg, env, inputs, WorkingDirectory, ConfigDir, pathSeparator)).ToArray();
     }
+
+    /// <summary>
+    /// The stdin JSON object of the launch as text: each value expanded as an argument is (see <see cref="ExpandArgs"/>), then the object
+    /// written compactly as UTF-8 JSON, its members in the order of <see cref="StdinJson"/>. Null when the launch has none.
+    /// </summary>
+    /// <param name="env">The final environment of the launch, the value of each variable (null when undefined).</param>
+    /// <param name="pathSeparator">The value of <c>${pathsep}</c>.</param>
+    /// <param name="inputs">The input values. Null keeps input placeholders as written.</param>
+    /// <exception cref="InvalidOperationException">An input has no usable value (see <see cref="Placeholders.Expand"/>).</exception>
+    public string? ExpandStdinJson(Func<string, string?> env, char pathSeparator, IReadOnlyDictionary<string, string>? inputs)
+    {
+        ArgumentNullException.ThrowIfNull(env);
+
+        if (StdinJson is null)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        // Relaxed escaping: quotes, backslashes and control characters are escaped, but not characters that only matter inside HTML.
+        var options = new JsonWriterOptions { Indented = false, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+        using (var writer = new Utf8JsonWriter(buffer, options))
+        {
+            writer.WriteStartObject();
+            foreach (KeyValuePair<string, string> member in StdinJson)
+            {
+                writer.WriteString(member.Key, Placeholders.Expand(member.Value, env, inputs, WorkingDirectory, ConfigDir, pathSeparator));
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    private static IReadOnlyDictionary<string, string>? CopyStdinJson(IReadOnlyDictionary<string, string>? json) =>
+        json?.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
 
     private static IReadOnlyDictionary<string, string> CopyInputs(IReadOnlyDictionary<string, string> inputs)
     {

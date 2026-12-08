@@ -126,6 +126,24 @@ public sealed class DetailsCommandTests : IDisposable
     }
 
     [Fact]
+    public void Stdin_json_members_are_listed_after_the_command_line_as_written()
+    {
+        Run.Spec.StdinJson = new Dictionary<string, string> { ["token"] = "${input:TOKEN}", ["count"] = "3" };
+        IReadOnlyList<DetailsLine> lines = DetailsText.CommandLines(Run, ConfigDir, windows: false, BaseEnvironment, ':');
+        IReadOnlyList<string> plain = DetailsText.Plain(lines);
+
+        int index = plain.ToList().IndexOf("stdin JSON:");
+        Assert.Equal(1, index);
+        Assert.Equal(
+            new[] { ("stdin JSON:", DetailsStyle.Label) },
+            Spans(lines[index]));
+        Assert.Equal(
+            new[] { ("token", DetailsStyle.EnvName), (": ", DetailsStyle.Faint), ("${input:TOKEN}", DetailsStyle.Normal) },
+            Spans(lines[index + 1]));
+        Assert.Equal("count: 3", plain[index + 2]);
+    }
+
+    [Fact]
     public void Ready_and_busy_patterns_are_listed_with_their_labels()
     {
         Run.Spec.Ready = new ReadySpec { Pattern = "listening on \\d+", Busy = "rebuilding" };

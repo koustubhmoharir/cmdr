@@ -2065,18 +2065,74 @@ public sealed partial class Session
         new(Freeze(inputs), scripts ?? ScriptValues.Empty);
 
     /// <summary>
-    /// The distinct inputs the commands need, in first-seen order: for each command, those of its arguments and of its environment
+    /// The distinct inputs the commands need, in first-seen order: for each command, those of its arguments, its stdin JSON and its environment
     /// scripts' arguments, then those of the env values of its file, its ancestor groups (outermost first) and its own env (see
-    /// <see cref="LaunchTexts"/>).
+    /// <see cref="LaunchTexts"/>). An input is hidden when, for a command that uses it, a <c>secret</c> entry <c>input:NAME</c> is declared at the
+    /// command, a group above it or its file (see <see cref="SecretEntries"/>); it is hidden when any command that uses it hides it.
     /// </summary>
-    private static IReadOnlyList<InputRequest> RequestsFor(IEnumerable<CommandEntry> commands) =>
-        Placeholders.Requests(commands.SelectMany(c => LaunchTexts(c.Source.EnvLevels, c.Group.SpecChain(), c.Spec, OwnerArgs(c))));
+    private static IReadOnlyList<InputRequest> RequestsFor(IEnumerable<CommandEntry> commands)
+    {
+        List<CommandEntry> list = commands.ToList();
+        IReadOnlyList<InputRequest> requests = Placeholders.Requests(list.SelectMany(LaunchTextsOf));
+
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        foreach (CommandEntry command in list)
+        {
+            HashSet<string> secretInputs = SecretInputNamesOf(command);
+            if (secretInputs.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (InputRequest request in Placeholders.Requests(LaunchTextsOf(command)))
+            {
+                if (secretInputs.Contains(request.Name))
+                {
+                    hidden.Add(request.Name);
+                }
+            }
+        }
+
+        return requests.Select(request => hidden.Contains(request.Name) ? request with { Hidden = true } : request).ToList();
+    }
+
+    /// <summary>The texts of a command's launch that may use input placeholders (see <see cref="LaunchTexts"/>).</summary>
+    private static IEnumerable<string> LaunchTextsOf(CommandEntry command) =>
+        LaunchTexts(command.Source.EnvLevels, command.Group.SpecChain(), command.Spec, OwnerArgs(command));
 
     /// <summary>
-    /// The texts of a launch that are expanded at launch and may use input placeholders: the command's arguments, then the arguments of
-    /// its environment scripts (<paramref name="ownerArgs"/>), then the non-null env values of the file level (following the imports of a
-    /// base file's values too, see <see cref="EnvLevel.ImportFrom"/>), then those of each group above the command (outermost first), then
-    /// those of the command's own env.
+    /// The names of the inputs that the <c>secret</c> entries <c>input:NAME</c> of a command's file, of the groups above it and of the command
+    /// itself declare as secret. Matched exactly, as input names are.
+    /// </summary>
+    private static HashSet<string> SecretInputNamesOf(CommandEntry command)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        AddSecretInputs(command.Source.Secret, names);
+        foreach (GroupSpec group in command.Group.SpecChain())
+        {
+            AddSecretInputs(group.Secret, names);
+        }
+
+        AddSecretInputs(command.Spec.Secret, names);
+        return names;
+
+        static void AddSecretInputs(IEnumerable<string>? entries, HashSet<string> into)
+        {
+            foreach (string entry in entries ?? Array.Empty<string>())
+            {
+                if (SecretEntries.IsInput(entry))
+                {
+                    into.Add(SecretEntries.InputName(entry));
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// The texts of a launch that are expanded at launch and may use input placeholders: the command's arguments, then its stdin JSON values
+    /// (unexpanded), then the arguments of its environment scripts (<paramref name="ownerArgs"/>), then the non-null env values of the file level
+    /// (following the imports of a base file's values too, see <see cref="EnvLevel.ImportFrom"/>), then those of each group above the command
+    /// (outermost first), then those of the command's own env.
     /// </summary>
     private static IEnumerable<string> LaunchTexts(
         IReadOnlyList<EnvLevel> fileLevels,
@@ -2087,6 +2143,14 @@ public sealed partial class Session
         foreach (string arg in command.Args)
         {
             yield return arg;
+        }
+
+        if (command.StdinJson is not null)
+        {
+            foreach (string value in command.StdinJson.Values)
+            {
+                yield return value;
+            }
         }
 
         foreach (string arg in ownerArgs)

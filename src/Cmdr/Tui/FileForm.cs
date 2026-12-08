@@ -50,7 +50,7 @@ internal static class FileForm
 
         if (values.KeptSecret is null)
         {
-            errors.AddRange(NameListText.Errors(values.Secret, "Secret"));
+            errors.AddRange(NameListText.SecretErrors(values.Secret, "Secret"));
         }
 
         return errors;

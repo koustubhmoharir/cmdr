@@ -1,3 +1,4 @@
+using Cmdr.Core.Config;
 using Shared.Processes;
 
 namespace Cmdr.Core.Session;
@@ -70,13 +71,13 @@ public sealed partial class Session
         var declared = DeclaredNames(file.Secret);
         foreach (GroupEntry group in chain)
         {
-            foreach (string name in group.Secret ?? Array.Empty<string>())
+            foreach (string name in SecretEntries.EnvNames(group.Secret))
             {
                 declared.Add(name);
             }
         }
 
-        foreach (string name in commandSecret ?? Array.Empty<string>())
+        foreach (string name in SecretEntries.EnvNames(commandSecret))
         {
             declared.Add(name);
         }
@@ -98,11 +99,14 @@ public sealed partial class Session
         return SecretNames.Extend(levels, declared, BaseSecretNames(file));
     }
 
-    /// <summary>A new set of the given declared names, in the platform's comparison. Null gives an empty set.</summary>
+    /// <summary>
+    /// A new set of the given declared environment variable names, in the platform's comparison. Null gives an empty set. Input entries
+    /// (<c>input:NAME</c>) are not variable names, so they are left out (see <see cref="SecretEntries"/>).
+    /// </summary>
     private static HashSet<string> DeclaredNames(IReadOnlyList<string>? names)
     {
         var set = new HashSet<string>(SecretNames.Comparer);
-        foreach (string name in names ?? Array.Empty<string>())
+        foreach (string name in SecretEntries.EnvNames(names))
         {
             set.Add(name);
         }

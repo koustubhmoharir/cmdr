@@ -130,6 +130,19 @@ public class LaunchSpecTests
     }
 
     [Fact]
+    public void From_CarriesStdinJson_UnexpandedAndAsAPrivateCopy()
+    {
+        using var dir = new TempDir();
+        var cmd = new CommandSpec { Name = "a", Program = "p", StdinJson = new Dictionary<string, string> { ["k"] = "${input:x}" } };
+
+        LaunchSpec spec = CommandLaunch.From(Array.Empty<GroupSpec>(), cmd, dir.Path, Array.Empty<EnvLevel>());
+        cmd.StdinJson["k"] = "changed";
+
+        Assert.Equal("${input:x}", spec.StdinJson!["k"]);
+        Assert.Equal("{\"k\":\"1\"}", spec.ExpandStdinJson(_ => null, ':', new Dictionary<string, string> { ["x"] = "1" }));
+    }
+
+    [Fact]
     public void Inputs_AreAPrivateCopy_AndEmptyByDefault()
     {
         using var dir = new TempDir();

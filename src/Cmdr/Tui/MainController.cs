@@ -2211,6 +2211,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
             message = "Copied; variables of env scripts without a successful run are not included";
         }
 
+        // The command line cannot hold the stdin JSON, so the copy leaves it out and the message says so.
+        if (command.Entry.Spec.StdinJson is not null)
+        {
+            message += "; stdin JSON not included";
+        }
+
         CopyToClipboard(outcome.Line, message);
     }
 

@@ -5,7 +5,8 @@ namespace Shared.Processes;
 /// <summary>An input the user must supply: its name, and whether an empty value is allowed.</summary>
 /// <param name="Name">The name, case-sensitive.</param>
 /// <param name="AllowEmpty">True when every occurrence of the name is written with <c>?</c>.</param>
-public sealed record InputRequest(string Name, bool AllowEmpty);
+/// <param name="Hidden">True when the value is secret (declared with a <c>secret</c> entry <c>input:NAME</c>), so the input dialog masks it.</param>
+public sealed record InputRequest(string Name, bool AllowEmpty, bool Hidden = false);
 
 /// <summary>
 /// The placeholders of config text, one syntax for all of them. <c>${env:NAME}</c> is an environment variable (in an env value,
@@ -290,7 +291,7 @@ public static class Placeholders
             string rest = body[InputPrefix.Length..];
             bool allowEmpty = rest.EndsWith('?');
             string name = allowEmpty ? rest[..^1] : rest;
-            return name.Length > 0 && name.All(IsInputNameChar)
+            return IsInputName(name)
                 ? new Token(TokenKind.Input, source, name, allowEmpty)
                 : new Token(TokenKind.Malformed, source);
         }
@@ -319,6 +320,12 @@ public static class Placeholders
     /// <summary>A variable name: non-empty, and without <c>=</c> or NUL. Anything else, such as spaces or <c>(</c>, is allowed (Windows has <c>ProgramFiles(x86)</c>).</summary>
     public static bool IsEnvName(string name) =>
         name.Length > 0 && name.IndexOf('=') < 0 && name.IndexOf('\0') < 0;
+
+    /// <summary>
+    /// An input name, as written in <c>${input:NAME}</c>: non-empty, of letters, digits, <c>_</c>, <c>.</c> and <c>-</c>. Case-sensitive.
+    /// The name is written without the <c>?</c> that allows an empty value.
+    /// </summary>
+    public static bool IsInputName(string name) => name.Length > 0 && name.All(IsInputNameChar);
 
     private static bool IsInputNameChar(char c) =>
         c is >= 'A' and <= 'Z' or >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '.' or '-';

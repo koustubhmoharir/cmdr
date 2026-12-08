@@ -17,4 +17,8 @@ namespace Shared.Processes;
 /// On Windows the child's standard input is then the null handle, because only the pipes that are redirected are passed to it.
 /// Only <see cref="IProcessPlatform.Launch"/> acts on it.
 /// </param>
-public sealed record PreparedLaunch(ProcessStartInfo StartInfo, string? InputAfterInterrupt, string? Notice = null, bool NullStdin = false);
+/// <param name="StdinText">
+/// The text written to stdin once the process has started, then stdin is closed (the <c>stdinJson</c> object, expanded), or null for
+/// none. Expanded here, so an expansion failure fails the launch as an argument's does.
+/// </param>
+public sealed record PreparedLaunch(ProcessStartInfo StartInfo, string? InputAfterInterrupt, string? Notice = null, bool NullStdin = false, string? StdinText = null);

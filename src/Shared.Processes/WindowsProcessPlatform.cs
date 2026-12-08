@@ -93,6 +93,10 @@ internal sealed class WindowsProcessPlatform : IProcessPlatform
             name => FindEnvironmentValue(psi.Environment, name),
             Path.PathSeparator,
             spec.Inputs);
+        string? stdinText = spec.ExpandStdinJson(
+            name => FindEnvironmentValue(psi.Environment, name),
+            Path.PathSeparator,
+            spec.Inputs);
 
         string? pathExt = FindEnvironmentValue(psi.Environment, "PATHEXT");
         string? resolved = WindowsCommandResolver.Resolve(
@@ -139,7 +143,7 @@ internal sealed class WindowsProcessPlatform : IProcessPlatform
         // "Y" instead; in that case the batch job stays at the prompt and force kill is needed.
         if (pipeStdin)
         {
-            return new PreparedLaunch(psi, plan.InputAfterInterrupt);
+            return new PreparedLaunch(psi, plan.InputAfterInterrupt, StdinText: stdinText);
         }
 
         // Console stdin: there is no pipe to write the answer to, and the prompt appears on the hidden console, which
@@ -151,10 +155,11 @@ internal sealed class WindowsProcessPlatform : IProcessPlatform
                 psi,
                 InputAfterInterrupt: null,
                 Notice: "stdin is the console: cmdr cannot answer \"Terminate batch job (Y/N)?\" after Ctrl+C",
-                NullStdin: true);
+                NullStdin: true,
+                StdinText: stdinText);
         }
 
-        return new PreparedLaunch(psi, InputAfterInterrupt: null, NullStdin: true);
+        return new PreparedLaunch(psi, InputAfterInterrupt: null, NullStdin: true, StdinText: stdinText);
     }
 
 

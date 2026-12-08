@@ -815,5 +815,19 @@ public static class ConfigStore
                 throw new ConfigException($"Configuration file '{configPath}': {detail}", detail, JsonPointers.Append(argsPointer, a));
             }
         }
+
+        // The string dictionary reads a JSON null as a null value, which is not a string.
+        if (cmd.StdinJson is { } stdinJson)
+        {
+            string stdinJsonPointer = JsonPointers.Append(pointer, "stdinJson");
+            foreach (KeyValuePair<string, string> member in stdinJson)
+            {
+                if (member.Value is null)
+                {
+                    string detail = $"{jsonPath}.stdinJson.{member.Key} must be a string, not null.";
+                    throw new ConfigException($"Configuration file '{configPath}': {detail}", detail, JsonPointers.Append(stdinJsonPointer, member.Key));
+                }
+            }
+        }
     }
 }

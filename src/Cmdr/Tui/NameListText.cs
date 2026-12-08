@@ -51,5 +51,12 @@ internal static class NameListText
     public static IReadOnlyList<string> Errors(string text, string label) =>
         CmdrConfig.EnvNameErrors(Parse(text), label);
 
+    /// <summary>
+    /// The errors of a <c>secret</c> field: environment variable names, or <c>input:NAME</c> entries, by the rules of the configuration
+    /// check (see <see cref="CmdrConfig.SecretNameErrors"/>).
+    /// </summary>
+    public static IReadOnlyList<string> SecretErrors(string text, string label) =>
+        CmdrConfig.SecretNameErrors(Parse(text), label);
+
     private static readonly char[] LineBreaksAndComma = { ',', '\r', '\n' };
 }

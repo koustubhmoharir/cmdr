@@ -56,6 +56,11 @@ internal sealed class LinuxProcessPlatform : IProcessPlatform
             Path.PathSeparator,
             spec.Inputs);
 
+        string? stdinText = spec.ExpandStdinJson(
+            name => psi.Environment.TryGetValue(name, out string? value) ? value : null,
+            Path.PathSeparator,
+            spec.Inputs);
+
         psi.ArgumentList.Add("--"); // a program name starting with '-' must not be read as a setsid option
         psi.ArgumentList.Add(spec.Program);
         foreach (string arg in args)
@@ -63,7 +68,7 @@ internal sealed class LinuxProcessPlatform : IProcessPlatform
             psi.ArgumentList.Add(arg);
         }
 
-        return new PreparedLaunch(psi, InputAfterInterrupt: null);
+        return new PreparedLaunch(psi, InputAfterInterrupt: null, StdinText: stdinText);
     }
 
     /// <inheritdoc />

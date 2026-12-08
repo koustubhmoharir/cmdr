@@ -36,7 +36,8 @@ internal sealed record CommandFormValues(
     KeptValue? KeptLogPath = null,
     KeptValue? KeptReadyPattern = null,
     KeptValue? KeptBusyPattern = null,
-    IReadOnlyList<string>? KeptSecret = null);
+    IReadOnlyList<string>? KeptSecret = null,
+    IReadOnlyDictionary<string, string>? StdinJson = null);
 
 /// <summary>Validation and conversion of the command dialog's values. Pure.</summary>
 internal static class CommandForm
@@ -82,7 +83,7 @@ internal static class CommandForm
         // Kept secret names are the original of a read-only field: they are not parsed.
         if (values.KeptSecret is null)
         {
-            errors.AddRange(NameListText.Errors(values.SecretText, "Secret"));
+            errors.AddRange(NameListText.SecretErrors(values.SecretText, "Secret"));
         }
 
         // The stop input is only used by the Input method; other values are not checked.
@@ -141,6 +142,8 @@ internal static class CommandForm
             Leftovers = values.DetachLeftovers ? LeftoverMode.Detach : LeftoverMode.Track,
             Stdin = values.Stdin,
             Secret = NameListText.NamesOrNull(values.KeptSecret ?? NameListText.Parse(values.SecretText)),
+            // The dialog does not edit the stdin JSON: it is saved as it was (see CommandDialog).
+            StdinJson = values.StdinJson is null ? null : new Dictionary<string, string>(values.StdinJson),
             Ready = BuildReady(
                 SavedText.Pattern(values.ReadyPattern, values.KeptReadyPattern),
                 SavedText.Pattern(values.BusyPattern, values.KeptBusyPattern)),
@@ -277,7 +280,7 @@ internal static class GroupForm
         // Kept secret names are the original of a read-only field: they are not parsed.
         if (values.KeptSecret is null)
         {
-            errors.AddRange(NameListText.Errors(values.SecretText, "Secret"));
+            errors.AddRange(NameListText.SecretErrors(values.SecretText, "Secret"));
         }
 
         return errors;

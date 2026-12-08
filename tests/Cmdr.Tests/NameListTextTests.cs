@@ -69,4 +69,36 @@ public sealed class NameListTextTests
         Assert.Single(duplicate);
         Assert.StartsWith("Secret:", duplicate[0], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Secret_entries_accept_an_input_name_and_still_check_environment_names()
+    {
+        Assert.Empty(NameListText.SecretErrors("TOKEN, input:x, input:api.key-2", "Secret"));
+
+        IReadOnlyList<string> bad = NameListText.SecretErrors("A=B, input:x", "Secret");
+        Assert.Single(bad);
+        Assert.Contains("'A=B'", bad[0]);
+    }
+
+    [Theory]
+    [InlineData("input:")]
+    [InlineData("input:a b")]
+    [InlineData("input:a?")]
+    public void A_secret_input_entry_needs_a_valid_input_name(string entry)
+    {
+        IReadOnlyList<string> errors = NameListText.SecretErrors($"TOKEN, {entry}", "Secret");
+
+        Assert.Single(errors);
+        Assert.Equal($"Secret: name '{entry}' is not a valid input name.", errors[0]);
+    }
+
+    [Fact]
+    public void Duplicate_secret_input_entries_are_reported()
+    {
+        IReadOnlyList<string> errors = NameListText.SecretErrors("input:x, input:x", "Secret");
+
+        Assert.Single(errors);
+        Assert.StartsWith("Secret:", errors[0], StringComparison.Ordinal);
+    }
+
 }

@@ -3,6 +3,53 @@ namespace Shared.Processes.Tests;
 public class LaunchSpecTests
 {
     [Fact]
+    public void StdinJson_IsAPrivateCopy()
+    {
+        var json = new Dictionary<string, string> { ["a"] = "1" };
+        var spec = new LaunchSpec("p", Array.Empty<string>(), "/w", Array.Empty<EnvLevel>(), "/w", StopMethod.CtrlC, null, StdinJson: json);
+        json["a"] = "2";
+        json["b"] = "3";
+
+        Assert.Equal("1", spec.StdinJson!["a"]);
+        Assert.False(spec.StdinJson.ContainsKey("b"));
+    }
+
+    [Fact]
+    public void ExpandStdinJson_ExpandsEachValue_AndWritesCompactJsonInMemberOrder()
+    {
+        var json = new Dictionary<string, string> { ["z"] = "${input:x}", ["q"] = "say \"${env:E}\" \\ ${cwd}" };
+        var spec = new LaunchSpec("p", Array.Empty<string>(), "/w", Array.Empty<EnvLevel>(), "/c", StopMethod.CtrlC, null, StdinJson: json);
+
+        string? text = spec.ExpandStdinJson(
+            name => name == "E" ? "a\"b\\c" : null,
+            ':',
+            new Dictionary<string, string> { ["x"] = "line\n1" });
+
+        Assert.Equal("{\"z\":\"line\\n1\",\"q\":\"say \\\"a\\\"b\\\\c\\\" \\\\ /w\"}", text);
+    }
+
+    [Fact]
+    public void ExpandStdinJson_NoStdinJson_IsNull()
+    {
+        var spec = new LaunchSpec("p", Array.Empty<string>(), "/w", Array.Empty<EnvLevel>(), "/w", StopMethod.CtrlC, null);
+
+        Assert.Null(spec.ExpandStdinJson(_ => null, ':', null));
+    }
+
+    [Fact]
+    public void ExpandStdinJson_MissingInput_Throws_WithoutTheValue()
+    {
+        var spec = new LaunchSpec(
+            "p", Array.Empty<string>(), "/w", Array.Empty<EnvLevel>(), "/w", StopMethod.CtrlC, null,
+            StdinJson: new Dictionary<string, string> { ["k"] = "${input:missing}" });
+
+        InvalidOperationException ex = Assert.Throws<InvalidOperationException>(
+            () => spec.ExpandStdinJson(_ => null, ':', new Dictionary<string, string>()));
+
+        Assert.Contains("missing", ex.Message);
+    }
+
+    [Fact]
     public void Constructor_CopiesArgsLevelsAndReady_SoCallerEditsDoNotReachTheSpec()
     {
         var args = new List<string> { "a" };
