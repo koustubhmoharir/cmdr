@@ -500,6 +500,7 @@ public sealed partial class Session : IDisposable
         var config = new CmdrConfig
         {
             Schema = MainSource.SchemaSetting,
+            Version = MainSource.VersionSetting,
             Base = _base,
             BufferLines = MainSource.BufferLines,
             LogsDir = LogsDirSetting,

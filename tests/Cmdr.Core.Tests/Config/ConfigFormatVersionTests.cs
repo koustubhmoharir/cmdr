@@ -118,9 +118,9 @@ public class ConfigFormatVersionTests
     }
 
     [Fact]
-    public void Serialize_OmitsVersion_WhenNoGroupIsExclusive()
+    public void Serialize_OmitsVersion_WhenNoneDeclaredAndNoGroupIsExclusive()
     {
-        var config = new CmdrConfig { Version = 1, Groups = { Group("g") } };
+        var config = new CmdrConfig { Groups = { Group("g") } };
 
         string text = Text(config);
 
@@ -129,15 +129,55 @@ public class ConfigFormatVersionTests
     }
 
     [Fact]
-    public void Serialize_OmitsVersion_WhenFileDeclaredVersion2ButNoLongerUsesExclusive()
+    public void Serialize_KeepsDeclaredVersion1_WhenNoGroupIsExclusive()
+    {
+        var config = new CmdrConfig { Version = 1, Groups = { Group("g") } };
+
+        JsonObject root = JsonNode.Parse(ConfigStore.Serialize(config))!.AsObject();
+
+        Assert.Equal(1, root["version"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Serialize_RaisesDeclaredVersion1_WhenAGroupIsExclusive()
+    {
+        var config = new CmdrConfig { Version = 1, Groups = { Group("g") } };
+        config.Groups[0].Mode = GroupMode.Exclusive;
+
+        JsonObject root = JsonNode.Parse(ConfigStore.Serialize(config))!.AsObject();
+
+        Assert.Equal(2, root["version"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Serialize_KeepsDeclaredVersion2_WhenFileNoLongerUsesExclusive()
     {
         using var dir = new TempDir();
         Write(dir, "cmdr.json", """{ "version": 2, "groups": [ { "name": "g", "mode": "sequential", "items": [] } ] }""");
         CmdrConfig config = ConfigStore.Load(dir.File("cmdr.json"));
 
-        string text = Text(config);
+        JsonObject root = JsonNode.Parse(ConfigStore.Serialize(config))!.AsObject();
 
-        Assert.DoesNotContain("\"version\"", text);
+        Assert.Equal(2, root["version"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public void Serialize_LeavesVersionBelowOneForValidation()
+    {
+        var config = new CmdrConfig { Version = 0, Groups = { Group("g") } };
+        config.Groups[0].Mode = GroupMode.Exclusive;
+
+        ConfigStore.Serialize(config);
+
+        Assert.Equal(0, config.Version);
+    }
+
+    [Fact]
+    public void Load_MissingFile_GivesVersion1()
+    {
+        using var dir = new TempDir();
+
+        Assert.Equal(1, ConfigStore.Load(dir.File("new.json")).Version);
     }
 
     [Fact]

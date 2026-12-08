@@ -48,7 +48,7 @@ public static class ConfigStore
     }
 
     // The configuration of a file that does not exist yet: empty, with the schema reference that a new file gets.
-    private static CmdrConfig NewConfig() => new() { Schema = CmdrConfig.SchemaUri };
+    private static CmdrConfig NewConfig() => new() { Schema = CmdrConfig.SchemaUri, Version = 1 };
 
     /// <summary>
     /// Loads the file at <paramref name="path"/> and then, following each <see cref="CmdrConfig.Base"/> import in turn, the base files.
@@ -665,9 +665,9 @@ public static class ConfigStore
 
     /// <summary>
     /// The bytes that <see cref="Save"/> writes for the configuration: indented UTF-8 JSON, no BOM, trailing newline. Two
-    /// configurations with equal bytes are saved as the same file. The <c>version</c> member is set first to the lowest format the
-    /// content needs (see <see cref="CmdrConfig.RequiredFormatVersion"/>), so the configuration passed in is changed: it is written as
-    /// 2 when a group is exclusive, and omitted (null) otherwise, even when it was read with 2 and no longer needs it.
+    /// configurations with equal bytes are saved as the same file. The <c>version</c> member is first raised to the format the
+    /// content needs (see <see cref="CmdrConfig.NormalizeVersion"/>), so the configuration passed in may change: a file that declares
+    /// less than an exclusive group needs is written with 2; a declared version that is high enough is kept.
     /// </summary>
     public static byte[] Serialize(CmdrConfig config)
     {

@@ -37,8 +37,8 @@ public class CmdrConfig
 
     /// <summary>
     /// The configuration format of the file, written right after <see cref="Schema"/>. Null (omitted) means format 1. A file of a format
-    /// newer than <see cref="FormatVersion"/> is refused when it is read. <see cref="ConfigStore.Serialize"/> writes the lowest format the
-    /// content needs (see <see cref="RequiredFormatVersion"/>), so it is omitted unless a group needs a newer one.
+    /// newer than <see cref="FormatVersion"/> is refused when it is read. <see cref="ConfigStore.Serialize"/> keeps it, raised to the
+    /// format the content needs (see <see cref="NormalizeVersion"/>).
     /// </summary>
     [JsonPropertyName("version")]
     [JsonPropertyOrder(-1)]
@@ -100,13 +100,20 @@ public class CmdrConfig
     public int RequiredFormatVersion() => AnyExclusive(Groups) ? 2 : 1;
 
     /// <summary>
-    /// Sets <see cref="Version"/> to the lowest format the content needs (see <see cref="RequiredFormatVersion"/>): null for format 1, so
-    /// that it is omitted. This is what cmdr writes, even when the file was read with a higher version that it no longer needs.
+    /// Raises <see cref="Version"/> to the format the content needs (see <see cref="RequiredFormatVersion"/>) when it declares less. A
+    /// version that is high enough is kept as it is, so a file keeps the version written in it (also 1, and also a higher one it no
+    /// longer needs); a missing version stays missing while the content needs only format 1. A version below 1 is left for validation
+    /// to report.
     /// </summary>
     public void NormalizeVersion()
     {
         int required = RequiredFormatVersion();
-        Version = required > 1 ? required : null;
+        if (Version is { } declared && (declared < 1 || declared >= required))
+        {
+            return;
+        }
+
+        Version = required > 1 ? required : Version;
     }
 
     private static bool AnyExclusive(IEnumerable<ItemSpec> items) =>

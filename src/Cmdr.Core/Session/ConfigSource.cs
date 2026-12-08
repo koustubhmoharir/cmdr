@@ -24,6 +24,7 @@ public sealed class ConfigSource
         LogsDirSetting = file.Config.LogsDir;
         BaseSetting = file.Config.Base;
         SchemaSetting = file.Config.Schema;
+        VersionSetting = file.Config.Version;
         Env = file.Config.Env is null ? null : new Dictionary<string, string?>(file.Config.Env);
         _envScript = file.Config.EnvScript?.Clone();
         _base = baseSource;
@@ -141,6 +142,12 @@ public sealed class ConfigSource
 
     /// <summary>The file's <c>$schema</c> value as read (null when it has none). Kept as it is when the file is saved.</summary>
     public string? SchemaSetting { get; }
+
+    /// <summary>
+    /// The file's <c>version</c> value as read (null when it has none). Kept when the file is saved, raised when the content needs a
+    /// newer format (see <see cref="CmdrConfig.NormalizeVersion"/>).
+    /// </summary>
+    public int? VersionSetting { get; }
 
     /// <summary>Resolved directory for the log files of this file's commands.</summary>
     public string LogsDir { get; }

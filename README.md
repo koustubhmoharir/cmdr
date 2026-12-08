@@ -152,7 +152,7 @@ against the directory of the file.
 | Setting | Default | Meaning |
 |---|---|---|
 | `groups` | | The top-level groups, in display order. |
-| `version` | `1` | The config format (see [Format version](#format-version)). cmdr writes it when it saves; you only add it by hand for `"mode": "exclusive"`, which needs `2`. |
+| `version` | `1` | The config format (see [Format version](#format-version)). cmdr keeps it when it saves and raises it when needed: `"mode": "exclusive"` needs `2`. |
 | `bufferLines` | `10000` | Output lines kept in memory per command. |
 | `logsDir` | `logs` | Directory for log files. |
 | `base` | | Path of a base config file to import (see [Base files](#base-files)). |
@@ -329,8 +329,9 @@ user who ran sudo, or by the folder's owner without sudo.
 ### Format version
 
 `version` says which config format a file uses; without it, the format is 1. A feature that older
-versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`. When cmdr saves, it writes
-the lowest format the file needs, so a file without newer features stays readable by older versions.
+versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`. When cmdr saves, it keeps the
+file's `version` and raises it only when the content needs a newer format (adding an exclusive group writes
+`2`), so a file without newer features stays readable by older versions. A file cmdr creates gets `1`.
 A hand-written file that uses a newer feature without the matching `version` is reported as an error.
 A cmdr that finds a format newer than it reads refuses the file and asks you to upgrade, before reading
 anything else in it. Each base file is checked on its own.

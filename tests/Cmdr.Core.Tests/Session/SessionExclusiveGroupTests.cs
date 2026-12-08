@@ -429,4 +429,25 @@ public class SessionExclusiveGroupTests
             Cleanup(session);
         }
     }
+
+    [Fact]
+    public void DeclaredVersion1_IsKeptBySave_AndRaisedWhenAGroupBecomesExclusive()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("cmdr.json"), """{ "version": 1, "groups": [ { "name": "g", "items": [ { "name": "a", "program": "true" } ] } ] }""");
+        CmdrSession session = CmdrSession.Load(dir.File("cmdr.json"), SessionMode.Edit);
+        try
+        {
+            Assert.Equal(1, session.BuildConfig().Version);
+
+            session.UpdateGroup(session.Groups[0], Settings("g", GroupMode.Exclusive), parent: null);
+
+            Assert.Empty(session.Validate());
+            Assert.Equal(2, session.BuildConfig().Version);
+        }
+        finally
+        {
+            Cleanup(session);
+        }
+    }
 }

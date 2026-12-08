@@ -304,9 +304,9 @@ and branches included. A command whose owner has no values fails to start (`env 
   single child runs like a parallel group.
 - The config format: `CmdrConfig.FormatVersion` is the newest format cmdr reads (2: exclusive groups). `ConfigStore`
   refuses a newer `version` before deserializing (`FormatVersion.TooNew` in Shared.Core, shared with logvu), so values
-  of a newer format never produce other errors and are never dropped by a save. `NormalizeVersion` sets the lowest
-  format the content needs; `Serialize` and `Session.BuildConfig` call it, so cmdr writes `version` only when needed and
-  edit-mode validation sees what a save writes. Validation reports an exclusive group in a file that declares less.
+  of a newer format never produce other errors and are never dropped by a save. The file's `version` is kept
+  (`ConfigSource.VersionSetting`) and `NormalizeVersion` raises it to the format the content needs, never lowers it;
+  `Serialize` and `Session.BuildConfig` call it, so edit-mode validation sees what a save writes. A new file gets 1. Validation reports an exclusive group in a file that declares less.
 - Ctrl+C on a group cancels every run at or below it and gracefully stops everything running below.
   On a command, it cancels the innermost run containing it (which then fails upward) and stops the
   command if it is running; on a queued command, whatever that run is currently running keeps going.

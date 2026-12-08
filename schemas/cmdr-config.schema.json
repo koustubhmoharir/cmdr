@@ -14,7 +14,7 @@
       "type": "integer",
       "minimum": 1,
       "maximum": 2,
-      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive'. cmdr writes the lowest format the file needs, and refuses to open a file of a newer format than it reads, asking to upgrade."
+      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive'. cmdr keeps the version when it saves, raising it when the content needs a newer format; new files get 1. cmdr refuses to open a file of a newer format than it reads, asking to upgrade."
     },
     "base": {
       "type": [ "string", "null" ],
