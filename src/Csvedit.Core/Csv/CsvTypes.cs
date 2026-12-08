@@ -144,9 +144,13 @@ public sealed record CsvRangesResult(IReadOnlyList<long> Deltas);
 
 /// <summary>
 /// RowsChanged counts the records written with changed fields; MalformedSkipped the matching malformed records left raw;
-/// TruncatedSkipped the matching truncated values, which are never changed.
+/// TruncatedSkipped the matching truncated values, which are never changed; CellsChanged the fields whose value changed.
 /// </summary>
 public sealed record CsvReplaceAllResult(long RowsChanged, long MalformedSkipped)
 {
+    /// <summary>The number of matching truncated values left unchanged.</summary>
     public long TruncatedSkipped { get; init; }
+
+    /// <summary>The number of fields whose value changed, over all the changed records.</summary>
+    public long CellsChanged { get; init; }
 }

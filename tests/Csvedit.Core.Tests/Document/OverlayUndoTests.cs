@@ -1,3 +1,4 @@
+using System.Text;
 using Csvedit.Core.Csv;
 using Csvedit.Core.Document;
 using static Csvedit.Core.Tests.Document.OverlayTestSupport;
@@ -142,5 +143,75 @@ public class OverlayUndoTests
         Assert.Throws<CsvEditException>(() => overlay.SetCells(1, 2, [["x"]]));
 
         Assert.False(overlay.CanUndo);
+    }
+
+    [Fact]
+    public void AnEditedMalformedRecordIsSavedWellFormed()
+    {
+        const string text = "id,name,city\n1,ann,Paris\n5,\"unclosed,x\n";
+        var fixture = new SaveFixture(Encoding.UTF8.GetBytes(text), SaveFixture.LayoutOf());
+        Overlay overlay = fixture.NewOverlay();
+        Assert.True(overlay.IsMalformed(1));
+        IReadOnlyList<string> shown = overlay.Fields(1);
+
+        overlay.SetCells(1, 0, [["6"]]);
+        string saved = fixture.SaveText(overlay);
+
+        // The saved file reads back with no malformed record, and the row holds the edit and the values the grid showed.
+        var reread = new SaveFixture(Encoding.UTF8.GetBytes(saved), SaveFixture.LayoutOf()).NewOverlay();
+        Assert.False(reread.IsMalformed(1));
+        Assert.Equal(["6", .. shown.Skip(1)], reread.Fields(1));
+        Assert.StartsWith("id,name,city\n1,ann,Paris\n", saved);
+    }
+
+    [Fact]
+    public void SetCellValuesSavesExactBytesAndUndoAndRedoRestoreThem()
+    {
+        const string text = "id,name\n1,ann\n2,bob\n3,carla\n";
+        var fixture = new SaveFixture(Encoding.UTF8.GetBytes(text), SaveFixture.LayoutOf());
+        Overlay overlay = fixture.NewOverlay();
+
+        overlay.SetCellValues([new CellWrite(0, 1, "ANN"), new CellWrite(2, 1, "CARLA")]);
+
+        const string changed = "id,name\n1,ANN\n2,bob\n3,CARLA\n";
+        Assert.Equal(changed, fixture.SaveText(overlay));
+        Assert.True(overlay.Undo());
+        Assert.Equal(text, fixture.SaveText(overlay));
+        Assert.True(overlay.Redo());
+        Assert.Equal(changed, fixture.SaveText(overlay));
+    }
+
+    [Fact]
+    public void SetCellValuesKeepsTheQuotesOfAQuotedFieldAndQuotesAValueThatNeedsThem()
+    {
+        const string text = "id,name\n1,\"ann\"\n2,bob\n";
+        var fixture = new SaveFixture(Encoding.UTF8.GetBytes(text), SaveFixture.LayoutOf());
+        Overlay overlay = fixture.NewOverlay();
+
+        overlay.SetCellValues([new CellWrite(0, 1, "x,y")]);
+
+        const string changed = "id,name\n1,\"x,y\"\n2,bob\n";
+        Assert.Equal(changed, fixture.SaveText(overlay));
+        Assert.True(overlay.Undo());
+        Assert.Equal(text, fixture.SaveText(overlay));
+        Assert.True(overlay.Redo());
+        Assert.Equal(changed, fixture.SaveText(overlay));
+    }
+
+    [Fact]
+    public void SetCellValuesOnAnInsertedRowSavesItsValuesAndUndoRemovesThem()
+    {
+        const string text = "id,name\n1,ann\n";
+        var fixture = new SaveFixture(Encoding.UTF8.GetBytes(text), SaveFixture.LayoutOf());
+        Overlay overlay = fixture.NewOverlay();
+        overlay.InsertRows(1, 1);
+
+        overlay.SetCellValues([new CellWrite(1, 0, "7"), new CellWrite(1, 1, "zed")]);
+        Assert.Equal("id,name\n1,ann\n7,zed\n", fixture.SaveText(overlay));
+
+        Assert.True(overlay.Undo());
+        Assert.Equal("id,name\n1,ann\n,\n", fixture.SaveText(overlay));
+        Assert.True(overlay.Undo());
+        Assert.Equal(text, fixture.SaveText(overlay));
     }
 }

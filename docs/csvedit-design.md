@@ -411,6 +411,9 @@ Decided 2026-12-08 (my choices where the references leave it open; the user revi
   saves and other jobs are refused with the progress message (`Replacing… 1.2M rows — Esc cancels`), and Esc cancels with
   nothing changed.
 - **The index.** A replace waits for the index to be complete, as a save does (progress, Esc).
+- **Quoting across the two paths.** On a clean document both write the same bytes. A cell edited earlier (still in the
+  overlay) can come out quoted differently: the small path quotes as the base field was, the large path as the written
+  edit was (it rewrites the document with the edits applied). The values are the same; accepted (2026-12-08).
 - **The result** is a message: `312 replaced in 120 rows`, then `· 2 truncated values skipped`, `· 1 malformed row skipped`
   when there are any; `No matches` when nothing changed (no undo step).
 - The matching, the bar and the walk over rows are the shared pieces of Sharing the grid, search and filter with dbx.

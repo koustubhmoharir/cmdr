@@ -2,6 +2,12 @@ using Csvedit.Core.Csv;
 
 namespace Csvedit.Core.Document;
 
+/// <summary>One cell to set: its document row and column (zero-based) and its new value.</summary>
+/// <param name="Row">The document row.</param>
+/// <param name="Column">The column, which must be a cell of the row.</param>
+/// <param name="Value">The new value of the cell.</param>
+public readonly record struct CellWrite(int Row, int Column, string Value);
+
 /// <summary>
 /// The edit overlay of one generation: the document's rows as a sequence of pieces (runs of base rows and runs of inserted
 /// rows), the edits of base rows, the header and skipped-lines edits, and the undo and redo steps.
@@ -207,6 +213,76 @@ public sealed partial class Overlay : IDocumentRows
             }
         }
 
+        var added = new List<InsertedRow>();
+        int width = NewRowWidth();
+        for (int i = existing; i < block.Count; i++)
+        {
+            IReadOnlyList<string> cells = block[i];
+            string[] fields = EmptyFields(Math.Max(width, column + cells.Count));
+            for (int j = 0; j < cells.Count; j++)
+            {
+                fields[column + j] = cells[j];
+            }
+
+            added.Add(new InsertedRow(fields));
+        }
+
+        CommitCells(writesByRow, added);
+    }
+
+    /// <summary>
+    /// Sets sparse existing cells, all of them as one undo step. The rules are those of <see cref="SetCells"/>: a value equal to the current
+    /// one is not an edit, and setting a base field back to its original value removes its edit. Only cells that exist are set, so a cell
+    /// past its row's field count is refused rather than appended.
+    /// </summary>
+    /// <remarks>
+    /// Nothing changes when the writes change nothing (no undo step), and nothing changes when one of them is refused.
+    /// </remarks>
+    /// <param name="writes">The cells to set, with their document row and column. A cell given twice takes the later value.</param>
+    /// <exception cref="CsvEditException">A truncated value would change.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">A row is outside the document, or a column is negative or not a cell of its row.</exception>
+    public void SetCellValues(IReadOnlyList<CellWrite> writes)
+    {
+        ArgumentNullException.ThrowIfNull(writes);
+        var writesByRow = new Dictionary<RowRef, List<(int Column, string Value)>>();
+        foreach (CellWrite write in writes)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(write.Row);
+            ArgumentOutOfRangeException.ThrowIfNegative(write.Column);
+            if (write.Row >= RowCount)
+            {
+                throw new ArgumentOutOfRangeException(nameof(writes), "The row is outside the document.");
+            }
+
+            RowRef target = Resolve(write.Row);
+            if (write.Column >= FieldCountOf(target))
+            {
+                throw new ArgumentOutOfRangeException(nameof(writes), "The cell is not in its row.");
+            }
+
+            if (!writesByRow.TryGetValue(target, out List<(int Column, string Value)>? rowWrites))
+            {
+                rowWrites = [];
+                writesByRow[target] = rowWrites;
+            }
+
+            rowWrites.Add((write.Column, write.Value));
+        }
+
+        CommitCells(writesByRow, []);
+    }
+
+    /// <summary>The number of fields of a row: an inserted row's fields, or a base row's fields with its edit applied.</summary>
+    private int FieldCountOf(RowRef rowRef) => rowRef is InsertedRow inserted
+        ? inserted.Fields.Length
+        : FieldCount(_base.Record(((BaseRowRef)rowRef).BaseRow), EditOrNull(((BaseRowRef)rowRef).BaseRow));
+
+    /// <summary>
+    /// Plans the writes of the rows (base or inserted) and the rows appended to the end, then applies them as one undo step. Throws, with
+    /// nothing changed, when a write is refused; does nothing when the writes change nothing.
+    /// </summary>
+    private void CommitCells(Dictionary<RowRef, List<(int Column, string Value)>> writesByRow, List<InsertedRow> added)
+    {
         var baseEdits = new List<(int Row, string?[]? Before, string?[]? After)>();
         var insertedEdits = new List<(InsertedRow Row, string[] Before, string[] After)>();
         foreach (KeyValuePair<RowRef, List<(int Column, string Value)>> entry in writesByRow)
@@ -227,20 +303,6 @@ public sealed partial class Overlay : IDocumentRows
                     insertedEdits.Add((inserted, inserted.Fields, afterFields));
                 }
             }
-        }
-
-        var added = new List<InsertedRow>();
-        int width = NewRowWidth();
-        for (int i = existing; i < block.Count; i++)
-        {
-            IReadOnlyList<string> cells = block[i];
-            string[] fields = EmptyFields(Math.Max(width, column + cells.Count));
-            for (int j = 0; j < cells.Count; j++)
-            {
-                fields[column + j] = cells[j];
-            }
-
-            added.Add(new InsertedRow(fields));
         }
 
         if (baseEdits.Count == 0 && insertedEdits.Count == 0 && added.Count == 0)

@@ -365,4 +365,112 @@ public class OverlayTests
 
         Assert.Equal(new[] { "r0", "r1", "r2", "r3", "" }, Col0(overlay));
     }
+
+    [Fact]
+    public void SetCellValuesSetsSeveralCellsInOneUndoStep()
+    {
+        Overlay overlay = Simple(3, out _);
+
+        overlay.SetCellValues([new CellWrite(0, 1, "A"), new CellWrite(2, 0, "C"), new CellWrite(2, 1, "D")]);
+
+        Assert.Equal(new[] { "r0", "A" }, overlay.Fields(0));
+        Assert.Equal(new[] { "C", "D" }, overlay.Fields(2));
+        Assert.Equal(1, overlay.UndoSteps);
+        Assert.Equal(CellState.None, overlay.Cell(1, 1));
+        Assert.Equal(CellState.Edited, overlay.Cell(0, 1));
+    }
+
+    [Fact]
+    public void SetCellValuesWithValuesEqualToTheCurrentOnesChangesNothing()
+    {
+        Overlay overlay = Simple(2, out _);
+        long version = overlay.Version;
+
+        overlay.SetCellValues([new CellWrite(0, 0, "r0"), new CellWrite(1, 1, "v1")]);
+
+        Assert.Equal(version, overlay.Version);
+        Assert.False(overlay.CanUndo);
+        Assert.False(overlay.IsDirty);
+    }
+
+    [Fact]
+    public void SetCellValuesSettingABaseFieldBackToItsOriginalRemovesItsEdit()
+    {
+        Overlay overlay = Simple(2, out _);
+        overlay.SetCellValues([new CellWrite(1, 1, "X")]);
+        Assert.NotNull(overlay.EditOf(1));
+
+        overlay.SetCellValues([new CellWrite(1, 1, "v1")]);
+
+        Assert.Null(overlay.EditOf(1));
+        Assert.False(overlay.IsDirty);
+        Assert.Equal(2, overlay.UndoSteps);
+    }
+
+    [Fact]
+    public void SetCellValuesRefusesATruncatedChangeAndChangesNothingEvenForTheValidWrites()
+    {
+        Overlay overlay = Messy(out _);
+        long version = overlay.Version;
+        var before = Rows(overlay);
+
+        // Row 1's column 2 is the truncated "Lyon, FR"; the write to row 0 is valid but is refused with the whole call.
+        var exception = Assert.Throws<CsvEditException>(() => overlay.SetCellValues([new CellWrite(0, 1, "ANN"), new CellWrite(1, 2, "X")]));
+
+        Assert.Equal(TruncatedMessage, exception.Message);
+        Assert.Equal(version, overlay.Version);
+        Assert.Equal(before, Rows(overlay));
+        Assert.False(overlay.CanUndo);
+    }
+
+    [Fact]
+    public void SetCellValuesRefusesAMissingCellAndChangesNothing()
+    {
+        Overlay overlay = Simple(2, out _);
+        long version = overlay.Version;
+
+        // Each row has two fields: column 2 does not exist, so it is not appended.
+        Assert.Throws<ArgumentOutOfRangeException>(() => overlay.SetCellValues([new CellWrite(0, 1, "A"), new CellWrite(0, 2, "B")]));
+        Assert.Equal(version, overlay.Version);
+        Assert.Equal(new[] { "r0", "v0" }, overlay.Fields(0));
+        Assert.False(overlay.CanUndo);
+    }
+
+    [Fact]
+    public void SetCellValuesRefusesARowPastTheEndAndANegativeColumn()
+    {
+        Overlay overlay = Simple(2, out _);
+        long version = overlay.Version;
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => overlay.SetCellValues([new CellWrite(2, 0, "x")]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => overlay.SetCellValues([new CellWrite(0, -1, "x")]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => overlay.SetCellValues([new CellWrite(-1, 0, "x")]));
+        Assert.Equal(version, overlay.Version);
+    }
+
+    [Fact]
+    public void SetCellValuesEditsInsertedRowsAndWritesNoStepWhenEmpty()
+    {
+        Overlay overlay = Simple(2, out _);
+        overlay.InsertRows(1, 1);
+
+        overlay.SetCellValues([new CellWrite(1, 0, "new"), new CellWrite(1, 1, "")]);
+        Assert.Equal(new[] { "new", "" }, overlay.Fields(1));
+        Assert.True(overlay.IsInserted(1));
+
+        long version = overlay.Version;
+        overlay.SetCellValues([]);
+        Assert.Equal(version, overlay.Version);
+    }
+
+    [Fact]
+    public void SetCellValuesOnAMalformedRowMakesItWellFormed()
+    {
+        Overlay overlay = Messy(out _);
+
+        overlay.SetCellValues([new CellWrite(4, 0, "9")]);
+
+        Assert.False(overlay.IsMalformed(4));
+        Assert.Equal("9", overlay.Fields(4)[0]);
+    }
 }

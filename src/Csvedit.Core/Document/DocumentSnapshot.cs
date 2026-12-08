@@ -75,6 +75,43 @@ public sealed class DocumentSnapshot
         }
     }
 
+    /// <summary>
+    /// The row as a replace reads it: its fields with the edits applied (as <see cref="Fields"/>), the columns whose value is truncated and
+    /// not edited, and whether the row is malformed and not edited (the reading error of a base record that an edit has not replaced).
+    /// An inserted row is never truncated or malformed.
+    /// </summary>
+    /// <param name="row">The document row, zero-based.</param>
+    /// <param name="reader">The reader of the calling thread, from <see cref="OpenReader"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The row is outside the snapshot.</exception>
+    public ReplaceRow RowForReplace(int row, SnapshotReader reader)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentOutOfRangeException.ThrowIfNegative(row);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(row, RowCount);
+
+        int index = PieceOf(row);
+        long offset = row - _starts[index];
+        switch (_capture.Pieces[index])
+        {
+            case BasePiece basePiece:
+            {
+                int baseRow = basePiece.FirstRow + (int)offset;
+                string?[]? edit = _capture.Edits.TryGetValue(baseRow, out string?[]? found) ? found : null;
+                CsvRecord record = reader.Record(baseRow);
+                string[] fields = Merge(record, edit);
+                int[] truncated = record.Truncated.Length == 0 ? [] : record.Truncated.Where(column => !IsEdited(edit, column)).ToArray();
+                return new ReplaceRow(fields, truncated, Malformed: edit is null && record.Error is not null);
+            }
+            case InsertedPiece inserted:
+                return new ReplaceRow(inserted.Rows[(int)offset].Fields, [], Malformed: false);
+            default:
+                throw new InvalidOperationException("Unknown piece.");
+        }
+    }
+
+    // Whether a base field has an edit (a non-null entry of the row's edit).
+    private static bool IsEdited(string?[]? edit, int column) => edit is not null && column < edit.Length && edit[column] is not null;
+
     // The number of rows a piece holds: the captured count of a base piece (the open one included), the row count of an inserted one.
     private static long PieceLength(Piece piece) => piece switch
     {

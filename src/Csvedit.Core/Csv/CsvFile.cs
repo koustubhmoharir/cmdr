@@ -353,12 +353,21 @@ public static class CsvFile
     /// the whole output to target, changed or not. target may be any writable stream (it is only written, never sought or measured);
     /// nothing is written to source, which must be readable and seekable and must not change during the call.
     /// </summary>
+    /// <param name="cancellation">Checked every 1,000 records.</param>
+    /// <param name="firstRecord">The first record to change, 0-based and counted from <paramref name="start"/>. Earlier records are copied raw.</param>
+    /// <param name="count">The number of records from <paramref name="firstRecord"/> to consider; the records after them are copied raw. Records
+    /// outside the range are never changed and never counted.</param>
+    /// <param name="progress">Called with the number of records read so far, every 1,000 records; null for none.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The first record or the count is negative.</exception>
     public static CsvReplaceAllResult ReplaceAll(Stream source, Stream target, CsvFormat format, long start, CsvSearch search,
-        string replacement, CancellationToken cancellation = default)
+        string replacement, CancellationToken cancellation = default, long firstRecord = 0, long count = long.MaxValue,
+        Action<long>? progress = null)
     {
         ValidateFormat(format);
+        ArgumentOutOfRangeException.ThrowIfNegative(firstRecord);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
         var encoding = CsvUnitReader.TextEncoding(format.Encoding);
-        long rowsChanged = 0, malformedSkipped = 0, truncatedSkipped = 0;
+        long rowsChanged = 0, malformedSkipped = 0, truncatedSkipped = 0, cellsChanged = 0;
         cancellation.ThrowIfCancellationRequested();
         var window = new byte[BufferSize];
         var r = OpenAt(source, format.Encoding, start);
@@ -366,8 +375,17 @@ public static class CsvFile
         long copied = r.Pos;   // bytes before this offset are already in the target
         for (int read = 1; r.HasUnit; read++)
         {
-            if (read % CancellationInterval == 0) cancellation.ThrowIfCancellationRequested();
+            if (read % CancellationInterval == 0)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                progress?.Invoke(read);
+            }
+
+            long index = read - 1L;
+            // The records from the range's end on are copied raw by the last CopyRange, without being parsed.
+            if (index - firstRecord >= count) break;
             var record = CsvParser.ReadRecord(r, format);
+            if (index < firstRecord) continue;
             if (record.Error != null)
             {
                 if (search.IsMatch(record.Fields)) malformedSkipped++;
@@ -389,6 +407,7 @@ public static class CsvFile
                 if (value == fields[i]) continue;
                 replaced[i] = value;
                 changed = true;
+                cellsChanged++;
             }
             ThrowIfSearchTimedOut(search);
             if (!changed) continue;
@@ -403,7 +422,7 @@ public static class CsvFile
             rowsChanged++;
         }
         CopyRange(source, target, window, copied, source.Length);
-        return new CsvReplaceAllResult(rowsChanged, malformedSkipped) { TruncatedSkipped = truncatedSkipped };
+        return new CsvReplaceAllResult(rowsChanged, malformedSkipped) { TruncatedSkipped = truncatedSkipped, CellsChanged = cellsChanged };
     }
 
     /// <summary>
@@ -449,6 +468,9 @@ public static class CsvFile
         {
             if (i > 0) write(separator);
             if (fields[i] is { } field) write(FormatField(field, delimiter, quoteAll || originalQuoted(i)));
+            // A malformed record's raw bytes hold the stray quote that broke it, so its unedited fields are written from their values: the
+            // edited record is written well-formed, as the grid showed it.
+            else if (original.Error is not null && i < original.Fields.Length) write(FormatField(original.Fields[i], delimiter, quoteAll || originalQuoted(i)));
             else copy(original.Spans[i].Start, original.Spans[i].End);
         }
         // The hidden fields' raw bytes start with the delimiter that follows the last returned field.

@@ -138,3 +138,18 @@ the overlay version it ran on; a stale result is dropped and the search re-run. 
 capture + the index pages so far, cached per version) read through a `SnapshotReader` per thread, and `DocumentSearch.FindAsync`
 / `CountRowsAsync`. A search whose generation was dropped meanwhile fails with `IOException` or `ObjectDisposedException`:
 the window treats that as stale and runs it again on a new snapshot.
+
+### Replace (M6)
+
+- `CsvDocument.ReplaceAsync(pattern, replacement, ReplaceScope, progress, cancellation)` → `ReplaceResult` (cells, rows,
+  truncated and malformed skipped, whether it ran as a generation). Busy from the call until the task completes; the
+  task always completes on the UI thread (the large path posts its result back).
+- **Walk** (`DocumentReplace.Walk`, background): over a `DocumentSnapshot` with `RowForReplace` (fields with edits,
+  truncated-and-unedited columns, malformed-and-unedited, as `Overlay.Cell` / `MalformedReason`), collecting `CellWrite`s
+  while their estimate stays under a quarter of the overlay budget.
+- **Small:** `Overlay.SetCellValues` (sparse existing cells, one undo step; shares `SetCells`' planning in `CommitCells`),
+  applied only if the document version is still the snapshot's. The window consolidates afterwards when needed.
+- **Large:** `TransformAsync` with the stream `CsvFile.ReplaceAll`, which gained a record range (`firstRecord`, `count`,
+  counted from the data start, so the header is never reached), `CellsChanged` and a progress callback.
+- **Edited malformed records** are written well-formed: `WriteEditedRow` writes an unedited field of a malformed record from
+  its value, not its raw span (which may hold the stray quote). Fixed with M6 (2026-12-08).

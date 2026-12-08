@@ -40,7 +40,7 @@ public class CsvReplaceAllTests
         var result = CsvFile.ReplaceAll(file.Path, Format(CsvEncoding.Utf8), 0, Contains("match", new[] { 1 }), "X");
 
         Assert.Equal("a,X,match\nmatch,b,c\n", Decode(file.ReadAll(), CsvEncoding.Utf8));
-        Assert.Equal(new CsvReplaceAllResult(1, 0), result);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
     }
 
     [Fact]
@@ -52,7 +52,7 @@ public class CsvReplaceAllTests
         var result = CsvFile.ReplaceAll(file.Path, Format(CsvEncoding.Utf8), 0, Contains("match"), "X");
 
         Assert.Equal("h\r\nx X\n\"q\rX\"\ry,X\r\nkeep,1\r\nlast,X", Decode(file.ReadAll(), CsvEncoding.Utf8));
-        Assert.Equal(new CsvReplaceAllResult(4, 0), result);
+        Assert.Equal(new CsvReplaceAllResult(4, 0) { CellsChanged = 4 }, result);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public class CsvReplaceAllTests
         var result = CsvFile.ReplaceAll(file.Path, Format(CsvEncoding.Utf8), 0, Contains("match"), "X");
 
         Assert.Equal("a,X\n\"bad,match\nb,X\n", Decode(file.ReadAll(), CsvEncoding.Utf8));
-        Assert.Equal(new CsvReplaceAllResult(2, 1), result);
+        Assert.Equal(new CsvReplaceAllResult(2, 1) { CellsChanged = 2 }, result);
     }
 
     [Fact]
@@ -196,5 +196,115 @@ public class CsvReplaceAllTests
         CsvFile.ReplaceAll(file.Path, Format(CsvEncoding.Utf8), 0, Contains("match"), "X");
 
         Assert.Equal(new[] { file.Path }, Directory.GetFiles(file.Folder));
+    }
+
+    /// <summary>Replaces in the stream form over the given records (the search matches "match", the replacement is "X").</summary>
+    private static (string Text, CsvReplaceAllResult Result) ReplaceInRange(string text, long firstRecord, long count, CsvSearch? search = null)
+    {
+        using var source = Stream(text, CsvEncoding.Utf8);
+        using var target = new MemoryStream();
+        CsvReplaceAllResult result = CsvFile.ReplaceAll(source, target, Format(CsvEncoding.Utf8), 0, search ?? Contains("match"), "X",
+            firstRecord: firstRecord, count: count);
+        return (Decode(target.ToArray(), CsvEncoding.Utf8), result);
+    }
+
+    [Fact]
+    public void A_range_changes_only_its_first_record()
+    {
+        var (text, result) = ReplaceInRange("a,match\nb,match\nc,match\n", firstRecord: 0, count: 1);
+
+        Assert.Equal("a,X\nb,match\nc,match\n", text);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
+    }
+
+    [Fact]
+    public void A_range_changes_only_a_middle_record()
+    {
+        var (text, result) = ReplaceInRange("a,match\nb,match\nc,match\n", firstRecord: 1, count: 1);
+
+        Assert.Equal("a,match\nb,X\nc,match\n", text);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
+    }
+
+    [Fact]
+    public void A_range_changes_only_its_last_record()
+    {
+        var (text, result) = ReplaceInRange("a,match\nb,match\nc,match\n", firstRecord: 2, count: 1);
+
+        Assert.Equal("a,match\nb,match\nc,X\n", text);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
+    }
+
+    [Fact]
+    public void A_range_of_two_records_from_the_middle_leaves_the_first_and_the_last_untouched()
+    {
+        var (text, result) = ReplaceInRange("a,match\nb,match\nc,match\nd,match\n", firstRecord: 1, count: 2);
+
+        Assert.Equal("a,match\nb,X\nc,X\nd,match\n", text);
+        Assert.Equal(2, result.RowsChanged);
+    }
+
+    [Fact]
+    public void A_range_past_the_end_changes_nothing_and_copies_every_byte()
+    {
+        const string text = "a,match\nb,match\n";
+
+        var (copy, result) = ReplaceInRange(text, firstRecord: 5, count: 3);
+
+        Assert.Equal(text, copy);
+        Assert.Equal(new CsvReplaceAllResult(0, 0), result);
+    }
+
+    [Fact]
+    public void A_range_that_starts_inside_and_runs_past_the_end_changes_the_records_it_covers()
+    {
+        var (text, result) = ReplaceInRange("a,match\nb,match\n", firstRecord: 1, count: 10);
+
+        Assert.Equal("a,match\nb,X\n", text);
+        Assert.Equal(1, result.RowsChanged);
+    }
+
+    [Fact]
+    public void Bytes_outside_the_range_are_copied_exactly_and_never_changed()
+    {
+        // Records 0 and 1 hold quotes, a bare CR and a match; only record 2 is in the range.
+        const string text = "\"q\"\"x\",match\r\nkeep,\"a\rmatch\"\r\nb,match\r\n";
+
+        var (copy, result) = ReplaceInRange(text, firstRecord: 2, count: 1);
+
+        Assert.Equal("\"q\"\"x\",match\r\nkeep,\"a\rmatch\"\r\nb,X\r\n", copy);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
+    }
+
+    [Fact]
+    public void A_malformed_record_outside_the_range_is_neither_changed_nor_counted()
+    {
+        const string text = "\"bad,match\na,match\n";
+
+        var (copy, result) = ReplaceInRange(text, firstRecord: 1, count: 1);
+
+        Assert.Equal("\"bad,match\na,X\n", copy);
+        Assert.Equal(new CsvReplaceAllResult(1, 0) { CellsChanged = 1 }, result);
+    }
+
+    [Fact]
+    public void CellsChanged_counts_every_changed_field_of_every_changed_record()
+    {
+        var (_, result) = ReplaceInRange("match,match,keep\nkeep,match,match\nkeep,keep,keep\n", firstRecord: 0, count: long.MaxValue);
+
+        Assert.Equal(new CsvReplaceAllResult(2, 0) { CellsChanged = 4 }, result);
+    }
+
+    [Fact]
+    public void Progress_is_reported_every_thousand_records_with_the_number_read()
+    {
+        string text = string.Concat(Enumerable.Repeat("a,match\n", 2500));
+        var reported = new List<long>();
+        using var source = Stream(text, CsvEncoding.Utf8);
+        using var target = new MemoryStream();
+
+        CsvFile.ReplaceAll(source, target, Format(CsvEncoding.Utf8), 0, Contains("match"), "X", progress: reported.Add);
+
+        Assert.Equal(new long[] { 1000, 2000 }, reported);
     }
 }
