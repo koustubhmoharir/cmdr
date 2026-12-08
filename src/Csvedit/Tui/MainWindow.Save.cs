@@ -62,16 +62,18 @@ internal sealed partial class MainWindow
         None,
         Save,
         Consolidation,
+        Replace,
     }
 
     /// <summary>
-    /// The message of a refused edit or save while a job runs, or null when none does.
+    /// The message of a refused edit or save while a job runs or a replace waits for the index, or null when none does.
     /// </summary>
     private string? BusyMessage() => _jobKind switch
     {
         JobKind.Save => BusySaving,
         JobKind.Consolidation => BusyMakingRoom,
-        _ => _document.IsBusy ? BusySaving : null,
+        JobKind.Replace => BusyReplacing,
+        _ => _replaceWaiting is not null ? BusyReplacing : _document.IsBusy ? BusySaving : null,
     };
 
     /// <summary>
@@ -213,13 +215,18 @@ internal sealed partial class MainWindow
         _job = null;
         _jobKind = JobKind.None;
         _progress = false;
-        if (kind == JobKind.Save)
+        switch (kind)
         {
-            FinishSave(job);
-        }
-        else
-        {
-            FinishConsolidation(job, progress);
+            case JobKind.Save:
+                FinishSave(job);
+                break;
+            case JobKind.Replace:
+                // A replace's job is the task ReplaceAsync returned (StartReplace sets it), so its result type is known here.
+                FinishReplace((Task<ReplaceResult>)job);
+                break;
+            default:
+                FinishConsolidation(job, progress);
+                break;
         }
     }
 
@@ -289,6 +296,27 @@ internal sealed partial class MainWindow
     {
         if (_job is not null || _disposed)
         {
+            return;
+        }
+
+        // A waiting replace starts when the index is complete, and is dropped (with its message) when the index failed.
+        if (_replaceWaiting is { } waiting)
+        {
+            if (_document.Index.Failure is { } failure)
+            {
+                _replaceWaiting = null;
+                ShowMessage(failure.Message, error: true);
+                return;
+            }
+
+            if (!_document.Index.Complete)
+            {
+                ShowProgress(ReadingText());
+                return;
+            }
+
+            _replaceWaiting = null;
+            StartReplace(waiting);
             return;
         }
 
@@ -367,12 +395,13 @@ internal sealed partial class MainWindow
         ShowMessage(SaveCancelled, error: false);
     }
 
-    // Drops the waiting save, the waiting consolidation and the action after a save (a reopen of the document makes them meaningless).
+    // Drops the waiting save, the waiting replace, the waiting consolidation and the action after a save (a reopen of the document makes them meaningless).
     private void DropPendingWork()
     {
         _savePending = false;
         _afterSave = null;
         _consolidatePending = false;
+        _replaceWaiting = null;
     }
 
     // A save that does not start: it is no longer waiting, its continuation is dropped, and the reason is shown.

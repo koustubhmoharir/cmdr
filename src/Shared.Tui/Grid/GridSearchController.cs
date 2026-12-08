@@ -347,6 +347,36 @@ public sealed class GridSearchController
         _host.ShowSearchBar(false);
     }
 
+    /// <summary>
+    /// Sets the query of the search in code, as a change of the bar's text or options would: the bar shows it, the text is remembered as a term
+    /// (see <see cref="SearchBar.History"/>), and the next Find or Count uses it. A running search is cancelled, as it is by a change of the bar.
+    /// When the bar is open, the pattern is compiled again and the highlights follow it at once; when it is closed, the next Find opens the bar with it.
+    /// An empty text is not kept as the last query (see <see cref="CurrentQuery"/>).
+    /// </summary>
+    /// <param name="query">The text and the options of the search.</param>
+    public void SetQuery(SearchQuery query)
+    {
+        CancelRunning();
+        Bar.SetQuery(query);
+        Bar.RememberQuery();
+        if (query.Text.Length > 0)
+        {
+            _lastQuery = query;
+        }
+
+        if (_open)
+        {
+            _pattern = Compile(query);
+            _host.SetHighlights(IsMatchAt);
+        }
+    }
+
+    /// <summary>
+    /// The query the search uses now: the bar's query when the bar is open and its text is not empty; otherwise the last non-empty query, which a
+    /// closed bar keeps for F3 and Shift+F3 (and which is kept when the bar's text is cleared).
+    /// </summary>
+    public SearchQuery CurrentQuery => _open && Bar.Query is { Text.Length: > 0 } open ? open : _lastQuery;
+
     /// <summary>Every change of the bar's text or options: compiles the query. The highlights follow at the next draw; nothing moves.</summary>
     /// <param name="query">The query of the bar.</param>
     private void OnQueryChanged(SearchQuery query)

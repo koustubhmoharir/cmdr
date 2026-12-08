@@ -191,6 +191,10 @@ internal sealed partial class MainWindow : Window
 
         // Alt+N counts from the bar too: the field declines it, so the bar passes it on to the window (see MainWindow.CountMatchingRows).
         _search.Bar.PassThroughKeys.Add(CountKey);
+
+        // Ctrl+R and Ctrl+H open the Replace dialog from the bar too, as Alt+N counts from it.
+        _search.Bar.PassThroughKeys.Add(ReplaceKey);
+        _search.Bar.PassThroughKeys.Add(ReplaceAliasKey);
         Add(_titleBar, _grid, _message, _hints, _search.Bar);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
@@ -278,6 +282,11 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
+        if (key == Key.Esc && CancelReplaceOnEsc())
+        {
+            return true;
+        }
+
         if (key == Key.Q.WithCtrl)
         {
             Guard(Stop);
@@ -347,7 +356,7 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (HandleEditKey(key) || HandleRowKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
+        if (HandleReplaceKey(key) || HandleEditKey(key) || HandleRowKey(key) || HandleSearchKey(key) || HandleCopyKey(key) || HandleGoToKey(key))
         {
             RefreshBars();
             return true;
@@ -690,6 +699,7 @@ internal sealed partial class MainWindow : Window
             _cancelExpiry?.Invoke();
             _cancelExpiry = null;
             CancelCount(message: false);
+            CancelRunningReplace();
             _document.Dispose();
         }
 

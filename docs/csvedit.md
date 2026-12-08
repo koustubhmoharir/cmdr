@@ -14,7 +14,7 @@ dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit
 
 `./publish.ps1` publishes csvedit with the other tools (see the README).
 
-> The first version is complete; column commands (insert, delete, move, sort), replace and a filter view come next (see
+> The first version is complete, with replace; column commands (insert, delete, move, sort) and a filter view come next (see
 > [csvedit-tracker.md](csvedit-tracker.md)).
 
 ## Usage
@@ -93,6 +93,7 @@ customer: Brightside & Co
 | Ctrl+Enter | Show the cursor's value whole, line breaks included |
 | Ctrl+F; F3 / Shift+F3 | Find; next / previous match (see Search) |
 | Alt+N | Count the rows that match the search |
+| Ctrl+R (or Ctrl+H) | Replace in the selection, the selected columns or all (see Search) |
 | Ctrl+Space | Select the cursor's column (or clear it) |
 | Alt+F | Freeze the columns through the cursor's, or unfreeze |
 | Alt+L | Layout dialog |
@@ -180,6 +181,29 @@ or every column when none is selected, with the options of the bar: case, whole 
 starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
 F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,
 and Esc stops it. Alt+N (in the grid or the search bar) or the palette's "Count matching rows" counts the rows that match.
+
+### Replace
+
+Ctrl+R opens the Replace dialog (Ctrl+H does too, in terminals that send it apart from Backspace, as the Windows console
+does); so does the palette's "Replace".
+
+- **Find** is prefilled with the search bar's text and options. **Replace with** is the text each match becomes; with the
+  regex option on, `$1` is the first group of the match. Alt+C, Alt+W and Alt+R toggle case, whole word and regex. Enter,
+  or **Replace all** (the default button), runs it; Esc or **Cancel** changes nothing. An empty Find, or a regex that does
+  not compile, keeps the dialog open with its message.
+- The Find text and the options become the search bar's afterwards, so F3 finds what was replaced.
+- **Scope:** a selection of several cells is its rectangle; otherwise the selected columns (click their names, or Ctrl+Space),
+  otherwise every column. Every data row is searched; the header row is never changed. The line under the fields says
+  which: `In the selection: rows 3–10, columns 2–4`, `In the columns amount, status`, or `In all columns`.
+- **Skipped values:** a value longer than 32,767 characters, and a malformed row (an unclosed quote, say), are never
+  changed; a matching one is counted. Fields beyond 1,000 in a row are not searched, so they are not counted either.
+- **Message:** `312 replaced in 120 rows`, then `· 2 truncated values skipped` or `· 1 malformed row skipped` when there
+  are any; `No matches` when nothing matched. A regex that takes too long on a value stops the replace with `The pattern
+  timed out; nothing was replaced.`
+- **Undo:** one Ctrl+Z reverts a whole replace, however many cells it changed. A large replace runs in the background
+  (`Replacing… 12,000 rows — Esc cancels`); Esc cancels it, and then nothing has changed.
+- A file still being read is waited for, as a save waits (Esc stops the wait). A read-only file, or an edit, save or
+  another replace in progress, refuses the replace with its message.
 
 ## Mouse
 

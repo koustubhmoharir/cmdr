@@ -334,7 +334,7 @@ an edit (see Cell editing).
 | Ctrl+X | Copy, then clear the cells |
 | Ctrl+V, terminal paste | Paste a block at the cursor: tab-separated when the text has tabs, else the file's delimiter; rows beyond the last row are added; one undo step. A paste that would change truncated or hidden fields is refused |
 | Ctrl+F; F3 / Shift+F3 | Find (SearchBar) in the selected columns or all; the match's cell is selected and scrolled into view. Runs in the background past the loaded pages, Esc cancels |
-| Ctrl+H | Replace (see Search and replace) |
+| Ctrl+R (Ctrl+H where the terminal tells it from Backspace) | Replace (see Search and replace) |
 | Alt+F | Freeze / unfreeze columns through the cursor's column (dbx) |
 | Alt+L | Layout dialog |
 | Alt+Left/Right | Narrow / widen the cursor's column by one, remembered for the file (**Assumption**: dbx has no width keys) |
@@ -379,7 +379,7 @@ From SheetKraft's search, on the SearchBar of the other apps:
   `SetHighlight`).
 - **Count** (Alt+N in the bar) counts matching rows to the end, in the background, cancellable, cached per document
   version (SheetKraft caches per file version).
-- **Replace** (Ctrl+H): in the selection or in the scope across the document, one undo step. A small replace is
+- **Replace** (Ctrl+R): in the selection or in the scope across the document, one undo step. A small replace is
   ordinary overlay edits; a large one runs as a consolidation (see Bounded memory under any edits). Truncated values and
   hidden fields are skipped and counted in the message (`312 replaced · 2 truncated values skipped`). SheetKraft's
   whole-file replace that saves at once is left out: here every replace can be undone and none saves by itself.
@@ -389,11 +389,12 @@ From SheetKraft's search, on the SearchBar of the other apps:
 
 Decided 2026-12-08 (my choices where the references leave it open; the user reviews them when testing):
 
-- **The dialog.** Ctrl+H (and the palette) opens a Replace dialog: *Find* (prefilled with the search bar's text, with its
+- **The dialog.** Ctrl+R (and the palette) opens a Replace dialog: *Find* (prefilled with the search bar's text, with its
   history on ↑/↓), *Replace with*, the bar's three options (case, whole word, regex; Alt+C/W/R), a read-only scope line,
   and the buttons **Replace all** (the default) and Cancel. The options set here are the bar's options afterwards, and the
-  Find text becomes the bar's query, so F3 finds what was replaced. No replace-one-at-a-time in M6. (The key is checked in
-  the pty first: if a terminal sends Ctrl+H as Backspace, another key is chosen and recorded here.)
+  Find text becomes the bar's query, so F3 finds what was replaced. No replace-one-at-a-time in M6. (Ctrl+H was the plan, but
+  Unix terminals send it as 0x08, which the fork reads as Backspace; so Ctrl+R, with Ctrl+H as an alias for the Windows
+  console, where it is a key of its own. Decided 2026-12-08.)
 - **Scope.** A selection of more than one cell: its rectangle. Otherwise the selected columns (header click), or all
   columns, over every data row. The header row is never replaced (renaming a column is an edit of its own). The scope line
   says which: `In the selection: rows 3–10, columns 2–4`, `In the columns amount, status`, `In all columns`.

@@ -99,6 +99,11 @@ public sealed class SearchBar : View
     /// <summary>The query in the field and the state of the three toggles.</summary>
     public SearchQuery Query => new(_field.Text ?? string.Empty, _caseBox.On, _wordBox.On, _regexBox.On);
 
+    /// <summary>
+    /// The terms remembered by this bar, for the ↑ and ↓ keys. The dialogs that search the same way (the Replace dialog) step through the same list.
+    /// </summary>
+    public SearchHistory History => _history;
+
     /// <summary>The status text shown at the right end of the bar, after the toggles or the hint. Empty when there is nothing to report.</summary>
     public string Status => _status.Text ?? string.Empty;
 

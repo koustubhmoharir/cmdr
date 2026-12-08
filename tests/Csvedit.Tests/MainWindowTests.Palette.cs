@@ -12,7 +12,7 @@ namespace Csvedit.Tests;
 /// </summary>
 public sealed partial class MainWindowTests
 {
-    // The palette has 34 commands for a file that skips no lines (Edit skipped lines is listed only when the layout skips lines): a taller
+    // The palette has 35 commands for a file that skips no lines (Edit skipped lines is listed only when the layout skips lines): a taller
     // window shows them all.
     private const int PaletteHeight = 44;
 

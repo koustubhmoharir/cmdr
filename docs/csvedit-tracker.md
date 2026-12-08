@@ -62,7 +62,7 @@ The first version is M0a–M5.
 
 ## M6. Replace
 
-- [ ] Replace in the selection or the scope, small as overlay edits, large as a consolidation; `SearchPattern.Replace`.
+- [x] Replace in the selection or the scope, small as overlay edits, large as a generation; `SearchPattern.Replace`. Ctrl+R (Ctrl+H is Backspace on Unix terminals). (engine 8e4d68e; dialog: this commit)
 
 ## M7. Filter
 

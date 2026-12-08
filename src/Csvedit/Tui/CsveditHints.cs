@@ -27,11 +27,12 @@ internal static class CsveditHints
         KeyHints.Bound(MainWindow.UndoKey, "^Z Undo"),
         KeyHints.Bound(MainWindow.SaveKey, "^S Save"));
 
-    /// <summary>The key hints while the search bar is open: the count, the moves between matches, and Esc, which cancels a search and then closes the bar.</summary>
+    /// <summary>The key hints while the search bar is open: the count, the moves between matches, the Replace dialog, and Esc, which cancels a search and then closes the bar.</summary>
     public static Hint Searching { get; } = KeyHints.Join(
         KeyHints.Bound(MainWindow.CountKey, "Alt+N Count"),
         KeyHints.Bound(MainWindow.FindNextKey, "F3 Next"),
         KeyHints.Bound(MainWindow.FindPreviousKey, "⇧F3 Previous"),
+        KeyHints.Bound(MainWindow.ReplaceKey, "^R Replace"),
         KeyHints.Bound(Key.Esc, "Esc Close"));
 
     /// <summary>The quit key, shown at the right edge of the grid's hints.</summary>
@@ -73,6 +74,7 @@ internal static class CsveditHints
             new("Find next", MainWindow.FindNextKey, "F3"),
             new("Find previous", MainWindow.FindPreviousKey, "⇧F3"),
             new("Count matching rows", MainWindow.CountKey, "Alt+N"),
+            new("Replace", MainWindow.ReplaceKey, "^R"),
             new("Copy", MainWindow.CopyKey, "^C"),
             new("Copy as CSV", MainWindow.CopyCsvKey, "Alt+C"),
             new("Select all", MainWindow.SelectAllKey, "^A"),
