@@ -74,3 +74,4 @@ The first version is M0a–M5.
       column (only a wider paste can). Options: a trailing empty column in the grid, or column commands first.
 - [x] Alt+N (Count) works only with the focus in the grid, not from the search field. (SearchBar.PassThroughKeys)
 - [x] Confirm a changed stat by the content hash for files under 64 MB, so that a touch (same bytes) is not a change.
+- [x] A clean document whose file changed on disk crashed on the next read of an uncached page (before the one-second check): the row reads as malformed ("The file changed on disk; reloading.") and the check reloads.

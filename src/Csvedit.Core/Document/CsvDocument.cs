@@ -178,6 +178,16 @@ public sealed partial class CsvDocument : IDisposable
     public Exception? Failure => Index.Failure;
 
     /// <summary>
+    /// True when a read of the file itself failed: the base is still the file as it was read, and a page could not be read in full because the
+    /// file changed on disk after it was indexed. The row that could not be read is shown as malformed, with the reason that the file changed,
+    /// and is not cached, so the next read tries the file again. Nothing is written from such a row: every edit, save, consolidation and
+    /// transform takes the snapshot of the file first, and the snapshot throws <see cref="FileChangedException"/> when the file changed.
+    /// The app checks the disk when this is true. A base that is a snapshot (a copy) does not read the file, so the flag
+    /// is false for it; a new document (a reopen) starts with it false.
+    /// </summary>
+    public bool ReadFailed => _current.ReadFailed;
+
+    /// <summary>
     /// Opens a file. The stat is taken before the file is read, so a change made after it is seen by the next edit or check.
     /// The index scan starts in the background; the grid shows rows as the scan posts them. Stale temp folders under
     /// <see cref="DocumentOptions.TempRoot"/> (those whose owner is gone) are deleted first.
@@ -809,6 +819,9 @@ public sealed partial class CsvDocument : IDisposable
         /// <summary>The page cache; null while the generation is not current.</summary>
         public PageCache? Cache { get; private set; }
 
+        /// <summary>True when a read of the file (the base is a <see cref="FileSource"/>) failed; see <see cref="CsvDocument.ReadFailed"/>.</summary>
+        public bool ReadFailed { get; set; }
+
         /// <summary>The overlay; null when the generation is older and its edits were collapsed.</summary>
         public Overlay? Overlay { get; private set; }
 
@@ -847,6 +860,7 @@ public sealed partial class CsvDocument : IDisposable
             PageCache? old = Cache;
             Source = source;
             Cache = cache;
+            ReadFailed = false;
             old?.Dispose();
         }
 
@@ -862,11 +876,31 @@ public sealed partial class CsvDocument : IDisposable
     }
 
     /// <summary>The base rows of the overlay: the index's count and fields, read through the generation's current cache.</summary>
+    /// <remarks>
+    /// A base that is the file itself (<see cref="FileSource"/>) can fail to read a page when the file changed on disk after it was indexed. The
+    /// overlay is read on the UI thread, where nothing catches it, so that row is given as a malformed record with <see cref="ChangedReason"/>: it
+    /// is not cached, and <see cref="CsvDocument.ReadFailed"/> is set. Any other source (a snapshot in memory or in a temp file) keeps throwing: its
+    /// failure is a real error.
+    /// </remarks>
     private sealed class IndexRows(Generation owner) : IBaseRows
     {
+        /// <summary>The reason of the malformed record a read of a changed file gives.</summary>
+        internal const string ChangedReason = "The file changed on disk; reloading.";
+
         public int RowCount => owner.Index.RowCount;
 
-        public CsvRecord Record(int row) => owner.Cache!.Record(row);
+        public CsvRecord Record(int row)
+        {
+            try
+            {
+                return owner.Cache!.Record(row);
+            }
+            catch (IOException) when (owner.Source is FileSource)
+            {
+                owner.ReadFailed = true;
+                return new CsvRecord(0, 0, 0, [string.Empty], ChangedReason);
+            }
+        }
 
         public CsvRecord? Header => owner.Start.Header;
 

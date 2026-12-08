@@ -1,3 +1,4 @@
+using Csvedit.Core.Document;
 using Csvedit.Tui;
 using Shared.Core;
 using Shared.Tui;
@@ -272,6 +273,133 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.False(session.Window.IsEditing);
         Assert.False(session.Window.Document.IsDirty);
     }
+
+    [Fact]
+    public void A_file_truncated_on_disk_shows_the_rows_it_cannot_read_as_malformed_and_the_check_reloads_it()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("people.csv", Numbered(600));
+
+        // No page is held: the sample of the last rows at open would otherwise keep the last page, and it would still be read from memory.
+        WindowFixture.Session session = _fixture.Run(
+            file,
+            queue,
+            NoPageCache,
+            null,
+            (_, _) => File.WriteAllText(file.Path, External),
+            // The last page is read now: it is past the end of the file, so the grid draws a placeholder and does not throw.
+            (_, window) => window.NewKeyDownEvent(Key.End.WithCtrl),
+            (_, window) =>
+            {
+                Assert.Equal(599, window.Model.Position.Row);
+                Assert.True(window.Document.ReadFailed);
+                window.CheckExternalChange();
+                queue.WaitUntil(() => window.Document.Index.Complete);
+            });
+
+        Assert.False(session.Window.Document.IsDirty);
+        Assert.False(session.Window.Document.ReadFailed);
+        Assert.Equal(new[] { new[] { "7", "Zed" }, new[] { "8", "Yon" } }, WindowFixture.Rows(session.Window.Document));
+        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+    }
+
+    [Fact]
+    public void A_rewrite_with_the_same_length_and_write_time_whose_read_fails_is_reloaded_by_the_check()
+    {
+        var queue = new PostQueue();
+        string content = Numbered(600);
+        OpenedCsv file = _fixture.Opened("people.csv", content);
+        DateTime written = File.GetLastWriteTimeUtc(file.Path);
+
+        WindowFixture.Session session = _fixture.Run(
+            file,
+            queue,
+            NoPageCache,
+            null,
+            (_, _) =>
+            {
+                // The line break after "598" becomes two spaces: the last page has one record fewer than the index counted. The stat is unchanged.
+                File.WriteAllText(file.Path, content.Replace("598,n598\r\n", "598,n598  "));
+                File.SetLastWriteTimeUtc(file.Path, written);
+            },
+            (_, window) => window.NewKeyDownEvent(Key.End.WithCtrl),
+            (_, window) =>
+            {
+                Assert.True(window.Document.ReadFailed);
+                Assert.Equal(DiskChange.Unchanged, window.Document.CheckDisk());
+                window.CheckExternalChange();
+                queue.WaitUntil(() => window.Document.Index.Complete);
+            });
+
+        Assert.False(session.Window.Document.IsDirty);
+        Assert.False(session.Window.Document.ReadFailed);
+        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+    }
+
+    [Fact]
+    public void A_file_changed_while_a_replace_waits_for_the_index_defers_the_check_and_the_replace_then_reports_the_change()
+    {
+        var queue = new PostQueue();
+        int[] asked = [0];
+        OpenedCsv file = _fixture.Opened("people.csv", Numbered(600));
+
+        WindowFixture.Session session = _fixture.RunWith(
+            file,
+            file.Guess.Layout!,
+            queue,
+            null,
+            null,
+            waitForIndex: false,
+            drain: false,
+            (app, _) => ReplaceAll(app, "n1", "x"),
+            (app, window) =>
+            {
+                // The index is not drained: the replace waits, and the check is deferred (no question, no reload) while it waits.
+                File.AppendAllText(file.Path, "601,n601\r\n");
+                using var guard = new DialogWatch(app, "no question", view => CountQuestion(view, ChangedTitle, asked), _ => { });
+                window.CheckExternalChange();
+            },
+            // Draining the queue completes the index, and the replace then takes its snapshot of the changed file: the change is reported.
+            (_, window) => queue.WaitUntil(() => window.Document.Index.Complete));
+
+        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
+        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal(0, asked[0]);
+        // The message is longer than the screen: the line shows its start.
+        Assert.StartsWith("The file changed on disk", session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.False(session.Window.Document.IsDirty);
+        Assert.False(session.Window.Document.IsBusy);
+    }
+
+    // The Replace dialog: Ctrl+R, the Find and Replace texts typed, and Enter (Replace all). The dialog is watched, so that one that does not open fails.
+    private static void ReplaceAll(IApplication app, string find, string replacement)
+    {
+        using var dialog = new DialogWatch(app, "the Replace dialog", view => view is ReplaceDialog, view =>
+        {
+            var replace = (ReplaceDialog)view;
+            try
+            {
+                replace.Find.Text = find;
+                replace.Replacement.Text = replacement;
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            }
+            finally
+            {
+                if (app.TopRunnableView == replace && replace is IRunnable runnable)
+                {
+                    app.RequestStop(runnable);
+                }
+            }
+        });
+        app.Keyboard.RaiseKeyDownEvent(MainWindow.ReplaceKey);
+        dialog.Finish();
+    }
+
+    // A budget of no characters: a page read evicts the page read before it, so a row of another page is read from the file when it is drawn.
+    private static readonly DocumentOptions NoPageCache = new() { PageBudgetChars = 0 };
+
+    // A header and the rows 1..rows, as "i,ni", so that the index has one page per 256 rows.
+    private static string Numbered(int rows) => "id,name\r\n" + string.Concat(Enumerable.Range(1, rows).Select(i => $"{i},n{i}\r\n"));
 
     // Counts a question of the title (a dialog that a check or a save should not open) and answers it with its last button, so that the run cannot
     // hang on it. The watch's matcher: it never matches, so the watch keeps polling until it is disposed.

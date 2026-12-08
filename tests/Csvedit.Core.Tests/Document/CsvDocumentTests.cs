@@ -137,6 +137,91 @@ public sealed class CsvDocumentTests
         Assert.Equal(2, document.RowCount);
     }
 
+    // The reason of the malformed row a read of a changed file gives (written out here, as the app shows it).
+    private const string ChangedReason = "The file changed on disk; reloading.";
+
+    // A header and 600 rows, so that the index has three pages: rows 0..255, 256..511 and 512..599.
+    private static string Numbered() => "n,v\r\n" + string.Concat(Enumerable.Range(1, 600).Select(i => $"{i},v{i}\r\n"));
+
+    // A budget of no characters: a page read evicts the page read before it, so a read of a row goes to the file again.
+    private static readonly DocumentOptions NoPageCache = new() { PageBudgetChars = 0 };
+
+    [Fact]
+    public void A_page_of_a_file_changed_on_disk_reads_as_a_malformed_row_and_is_read_again_once_the_file_is_restored()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        string path = dir.File("data.csv");
+        File.WriteAllText(path, Numbered());
+        using CsvDocument document = CsvDocument.Open(path, Layout, queue.Post, NoPageCache);
+        queue.WaitUntil(() => document.Index.Complete);
+        Assert.Equal(new[] { "1", "v1" }, document.Rows.Fields(0));
+
+        File.WriteAllText(path, "n,v\r\n1,v1\r\n");
+
+        // The page of row 300 is not held, and its read fails: the row is a malformed placeholder, and it is not cached, so the next read goes to the file.
+        Assert.Equal(new[] { string.Empty }, document.Rows.Fields(300));
+        Assert.Equal(ChangedReason, document.Rows.MalformedReason(300));
+        Assert.Equal(ChangedReason, document.Rows.MalformedReason(300));
+        Assert.True(document.Rows.IsMalformed(300));
+        Assert.True(document.ReadFailed);
+        Assert.False(document.IsDirty);
+
+        // The page of row 0 was the one held (a budget of none keeps only the page read last): it is still held, and it is not read again.
+        Assert.Equal(new[] { "1", "v1" }, document.Rows.Fields(0));
+
+        File.WriteAllText(path, Numbered());
+        Assert.Equal(new[] { "301", "v301" }, document.Rows.Fields(300));
+        Assert.Null(document.Rows.MalformedReason(300));
+    }
+
+    [Fact]
+    public void An_edit_after_a_placeholder_is_shown_throws_FileChangedException_and_changes_nothing()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        string path = dir.File("data.csv");
+        File.WriteAllText(path, Numbered());
+        using CsvDocument document = CsvDocument.Open(path, Layout, queue.Post, NoPageCache);
+        queue.WaitUntil(() => document.Index.Complete);
+        Assert.Equal(new[] { "301", "v301" }, document.Rows.Fields(300));
+        File.WriteAllText(path, "n,v\r\n1,v1\r\n");
+        Assert.Equal(ChangedReason, document.Rows.MalformedReason(0));
+
+        Assert.Throws<FileChangedException>(() => SetCell(document, 0, 1, "Z"));
+
+        Assert.False(document.IsDirty);
+        Assert.Equal(600, document.RowCount);
+        Assert.Equal(ChangedReason, document.Rows.MalformedReason(0));
+        Assert.True(document.ReadFailed);
+    }
+
+    [Fact]
+    public void A_failed_read_of_a_file_with_the_same_stat_leaves_CheckDisk_Unchanged_and_sets_ReadFailed()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        string path = dir.File("data.csv");
+        string content = Numbered();
+        File.WriteAllText(path, content);
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        using CsvDocument document = CsvDocument.Open(path, Layout, queue.Post, NoPageCache);
+        queue.WaitUntil(() => document.Index.Complete);
+
+        // The same length and write time: the line break after "598,v598" becomes two spaces, so the last page (rows 512..599) has one record fewer
+        // than the index counted, and its read reaches the end of the file early. The stat does not show the change, so CheckDisk says Unchanged.
+        File.WriteAllText(path, content.Replace("598,v598\r\n", "598,v598  "));
+        File.SetLastWriteTimeUtc(path, written);
+
+        Assert.Equal(ChangedReason, document.Rows.MalformedReason(599));
+        Assert.True(document.ReadFailed);
+        Assert.Equal(DiskChange.Unchanged, document.CheckDisk());
+
+        File.WriteAllText(path, content);
+        File.SetLastWriteTimeUtc(path, written);
+        Assert.Equal(new[] { "600", "v600" }, document.Rows.Fields(599));
+    }
+
     [Fact]
     public async Task Save_FileChangedSinceOpenBeforeAnyEdit_ThrowsAndLeavesTheFile()
     {

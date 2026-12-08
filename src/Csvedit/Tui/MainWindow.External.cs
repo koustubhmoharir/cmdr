@@ -12,7 +12,7 @@ namespace Csvedit.Tui;
 /// <remarks>
 /// <para>
 /// <b>Deferred.</b> The check is skipped, not queued, while anything else has the user: a dialog or the picker is the top runnable, an inline or
-/// multi-line editor is open, the document is busy, or a save waits for the index. The next tick checks again.
+/// multi-line editor is open, the document is busy, or a save or a replace waits for the index. The next tick checks again.
 /// </para>
 /// <para>
 /// <b>Deleted.</b> A clean document reads its rows from the file, which is gone, so it cannot go on: only Close is offered, and it returns to
@@ -59,12 +59,14 @@ internal sealed partial class MainWindow
         && _field is null
         && _job is null
         && !_savePending
+        && _replaceWaiting is null
         && !_document.IsBusy
         && App?.TopRunnableView == this;
 
     /// <summary>
     /// Checks the file for a change on disk, as the timer does, and acts on it: a clean document is reloaded, a dirty one is asked about, and a
-    /// deleted file is asked about. Skipped (not queued) while the window is not idle (see the class remarks).
+    /// deleted file is asked about. A failed read of the file (see <see cref="CsvDocument.ReadFailed"/>) counts as a change even when the stat
+    /// is the same. Skipped (not queued) while the window is not idle (see the class remarks).
     /// </summary>
     internal void CheckExternalChange()
     {
@@ -82,6 +84,12 @@ internal sealed partial class MainWindow
         {
             ShowMessage(ex.Message, error: true);
             return;
+        }
+
+        // A read of the file failed (its rows are malformed placeholders): the file changed, even when its stat does not show it now.
+        if (change == DiskChange.Unchanged && _document.ReadFailed)
+        {
+            change = DiskChange.Changed;
         }
 
         switch (change)

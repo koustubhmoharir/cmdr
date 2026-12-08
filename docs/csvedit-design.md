@@ -121,6 +121,34 @@ does: an `IGridData` over the source that maps view rows to source rows. The mat
 and stored in bounded memory (runs of row numbers, written to a temp file past a budget). Editing
 in a filtered view edits the source row. Built in Shared.Tui and enabled in both apps in the same milestone.
 
+**Filter (M7): proposal, 2026-12-08, waiting for the user's review.**
+
+- **Turning it on.** In the search bar, Alt+T toggles **Filter** (a fourth toggle, shown only by the hosts that enable it:
+  csvedit and dbx). While it is on, the grid shows only the rows with a match of the bar's pattern in the search scope
+  (the selected columns, or all). The palette has "Filter rows" and "Show all rows". The filter stays on when the bar
+  closes; the title says `filtered: 1,204 of 48,311 rows` (`filtering… 310 so far` while it is built). Alt+T again, or
+  "Show all rows", ends it, keeping the cursor on the same source row.
+- **Building.** A background walk (csvedit: over a document snapshot, like Count; dbx: over the result rows) yields the
+  matching source rows in order; the view grows as they arrive, and Esc stops the walk (the rows found so far stay). The
+  rows are kept as runs `(first, count)`; past a budget (**Assumption:** 8 MB of runs) they go to a temp file, so memory
+  stays bounded on a file where every other row matches.
+- **Shared pieces** (`Shared.Tui.Grid`): `RowFilter` (the runs, view row ↔ source row by binary search over prefix
+  counts), `FilteredGridData : IGridData` over the source data, and the filter's state in `GridSearchController`. The
+  match walk is the host's (an async source of matching row numbers). `IGridData` gains `RowNumber(row)` so that the
+  gutter shows source row numbers (1-based, as now) in a filtered view.
+- **A snapshot of the matches, as a spreadsheet filter.** An edit that makes a visible row stop matching does not hide
+  it; changing the pattern or the scope, Enter in the bar, or the palette's "Refresh filter" runs the filter again
+  (not F5, which runs the query in dbx). **csvedit edits in a filtered view:** cell edits,
+  Delete, Ctrl+X and paste of one row work on the source rows shown. Insert and Duplicate add the new rows after their
+  source row, and they are shown. Delete rows removes them from the view. Move rows (Alt+Up/Down) and a paste of more
+  than one row are refused while filtered (which rows they would cross is not visible). Undo and redo of a row operation,
+  a consolidation or a reload run the filter again.
+- **Within the filter:** F3 / Shift+F3 and Count visit the visible rows only; copy copies the visible rows of the
+  selection; Ctrl+G takes a source row number and says `Row 1,204 is hidden by the filter` when it is not shown; Replace
+  covers the visible rows (the engine gets a row set instead of a range: an extension of `ReplaceScope` and of
+  `ReplaceAll`'s record range).
+- **Saving** is unaffected: the filter is a view.
+
 ## Projects
 
 | Project | Contents |

@@ -76,6 +76,12 @@ results of an older generation are dropped.
   Cancelled when the generation is replaced or the document closed.
 - **PageCache** (UI thread): page number → decoded `CsvRecord[]`, read synchronously from the UI's own stream on a miss
   (one page is at most 1M characters, read in a few milliseconds), LRU with a budget of 64M field characters.
+- **A changed file.** A page of a `FileSource` base that cannot be read in full (the file changed on disk after it was
+  indexed) is not thrown on the UI thread: its row is a malformed placeholder with the reason "The file changed on disk;
+  reloading.", the placeholder is not cached (the next read tries again), and `CsvDocument.ReadFailed` is set, so the
+  window's disk check counts it as a change and reloads. Edits, saves, consolidations and transforms take the snapshot
+  of the file first, which throws `FileChangedException` when the file changed, so a placeholder is never written. Other
+  sources (memory, temp files) keep throwing: their failure is a real error.
 
 ### Overlay and undo within a generation (M3c)
 
