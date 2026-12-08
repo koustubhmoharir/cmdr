@@ -51,7 +51,7 @@ public sealed class RowLayoutIndentTests
     {
         foreach (bool collapsed in new[] { false, true })
         {
-            string header = RowLayout.FormatGroupRow(60, "grp", GroupMode.Parallel, false, collapsed, string.Empty, depth);
+            string header = RowLayout.FormatGroupRow(60, "grp", GroupMode.Parallel, false, collapsed, string.Empty, depth).Text;
             string glyph = collapsed ? "▸" : "▾";
 
             Assert.Equal(RowLayout.GroupGlyphColumn(depth), header.IndexOf(glyph, StringComparison.Ordinal));
@@ -152,7 +152,7 @@ public sealed class RowLayoutIndentTests
     {
         for (int width = 0; width <= 50; width++)
         {
-            string text = RowLayout.FormatGroupRow(width, "build", GroupMode.Sequential, sequenceRunning: true, collapsed: true, summary: "1 running", depth);
+            string text = RowLayout.FormatGroupRow(width, "build", GroupMode.Sequential, sequenceRunning: true, collapsed: true, summary: "1 running", depth).Text;
 
             Assert.Equal(width, TextWidth.Columns(text));
         }
@@ -161,7 +161,7 @@ public sealed class RowLayoutIndentTests
     [Fact]
     public void Group_row_starts_after_two_columns_per_depth()
     {
-        string text = RowLayout.FormatGroupRow(40, "nav", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: string.Empty, depth: 2);
+        string text = RowLayout.FormatGroupRow(40, "nav", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: string.Empty, depth: 2).Text;
 
         Assert.Equal(40, TextWidth.Columns(text));
         Assert.Equal("    ▾ nav  [parallel]", text.TrimEnd());
@@ -170,7 +170,7 @@ public sealed class RowLayoutIndentTests
     [Fact]
     public void Collapsed_nested_header_keeps_its_summary_after_the_mode()
     {
-        string text = RowLayout.FormatGroupRow(60, "deep", GroupMode.Sequential, sequenceRunning: false, collapsed: true, summary: "2 failed", depth: 1);
+        string text = RowLayout.FormatGroupRow(60, "deep", GroupMode.Sequential, sequenceRunning: false, collapsed: true, summary: "2 failed", depth: 1).Text;
 
         Assert.Equal("  ▸ deep  [sequential]  2 failed", text.TrimEnd());
     }
@@ -178,8 +178,8 @@ public sealed class RowLayoutIndentTests
     [Fact]
     public void Group_row_narrower_than_its_indent_is_blank()
     {
-        Assert.Equal("   ", RowLayout.FormatGroupRow(3, "nav", GroupMode.Parallel, false, false, string.Empty, depth: 2));
-        Assert.Equal(string.Empty, RowLayout.FormatGroupRow(0, "nav", GroupMode.Parallel, false, false, string.Empty, depth: 2));
+        Assert.Equal("   ", RowLayout.FormatGroupRow(3, "nav", GroupMode.Parallel, false, false, string.Empty, depth: 2).Text);
+        Assert.Equal(string.Empty, RowLayout.FormatGroupRow(0, "nav", GroupMode.Parallel, false, false, string.Empty, depth: 2).Text);
     }
 
     [Fact]

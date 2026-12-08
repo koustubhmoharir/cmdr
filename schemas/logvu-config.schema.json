@@ -11,6 +11,12 @@
       "type": [ "string", "null" ],
       "description": "The URL of this schema, for editors: cfgedit and VS Code use it for validation, completion and help. logvu reads the member and ignores it."
     },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "description": "The configuration format of this file. Omitted means 1. logvu refuses to open a file of a newer format than it reads, asking to upgrade."
+    },
     "envScript": {
       "$ref": "#/definitions/envScript",
       "description": "A program run each time the configuration loads. Its output, one JSON object of string values, is added to logvu's environment for logsDirectory."

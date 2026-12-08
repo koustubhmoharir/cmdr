@@ -13,6 +13,12 @@ internal sealed class LogvuConfigDocument
     [JsonPropertyName("$schema")]
     public string? Schema { get; set; }
 
+    /// <summary>
+    /// The configuration format of the file (see <see cref="LogvuConfig.FormatVersion"/>). Null means 1. A value below 1 is an error. The
+    /// loader refuses a newer format before this document is read.
+    /// </summary>
+    public int? Version { get; set; }
+
     /// <summary>The script whose output adds variables for the logs directory, or null when the file has none.</summary>
     public EnvScriptDocument? EnvScript { get; set; }
 

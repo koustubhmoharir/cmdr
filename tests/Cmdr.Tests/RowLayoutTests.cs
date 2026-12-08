@@ -142,7 +142,7 @@ public sealed class RowLayoutTests
         // A command in a group at depth d is a sibling of the groups at depth d + 1, whose ▾ and name it lines up with.
         const string groupName = "grp";
         CommandMainText command = RowLayout.FormatCommandMain(40, marked: false, "↻", "web", depth);
-        string header = RowLayout.FormatGroupRow(40, groupName, GroupMode.Parallel, false, false, string.Empty, depth + 1);
+        string header = RowLayout.FormatGroupRow(40, groupName, GroupMode.Parallel, false, false, string.Empty, depth + 1).Text;
 
         int markerColumn = header.IndexOf('▾');
         int nameColumn = header.IndexOf(groupName, StringComparison.Ordinal);
@@ -336,7 +336,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Group_row_shows_name_and_mode_in_brackets()
     {
-        string text = RowLayout.FormatGroupRow(40, "build", GroupMode.Sequential, sequenceRunning: false, collapsed: false, summary: string.Empty);
+        string text = RowLayout.FormatGroupRow(40, "build", GroupMode.Sequential, sequenceRunning: false, collapsed: false, summary: string.Empty).Text;
 
         Assert.Equal(40, TextWidth.Columns(text));
         Assert.StartsWith("▾ build  [sequential]", text);
@@ -346,7 +346,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Group_row_appends_sequence_running_while_a_sequence_runs()
     {
-        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Parallel, sequenceRunning: true, collapsed: false, summary: string.Empty);
+        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Parallel, sequenceRunning: true, collapsed: false, summary: string.Empty).Text;
 
         Assert.Equal(60, TextWidth.Columns(text));
         Assert.Contains("[parallel]", text);
@@ -356,7 +356,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Collapsed_group_row_shows_the_collapsed_glyph_and_the_summary_after_the_mode()
     {
-        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Sequential, sequenceRunning: false, collapsed: true, summary: "2 running · 1 queued");
+        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Sequential, sequenceRunning: false, collapsed: true, summary: "2 running · 1 queued").Text;
 
         Assert.Equal(60, TextWidth.Columns(text));
         Assert.StartsWith("▸ build  [sequential]  2 running · 1 queued", text);
@@ -365,7 +365,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Collapsed_group_row_puts_the_summary_before_the_sequence_marker()
     {
-        string text = RowLayout.FormatGroupRow(80, "steps", GroupMode.Sequential, sequenceRunning: true, collapsed: true, summary: "1 running · 2 queued");
+        string text = RowLayout.FormatGroupRow(80, "steps", GroupMode.Sequential, sequenceRunning: true, collapsed: true, summary: "1 running · 2 queued").Text;
 
         Assert.Equal("▸ steps  [sequential]  1 running · 2 queued  ▶ sequence running", text.TrimEnd());
     }
@@ -373,7 +373,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Collapsed_group_row_without_a_summary_has_no_trailing_text()
     {
-        string text = RowLayout.FormatGroupRow(40, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: true, summary: string.Empty);
+        string text = RowLayout.FormatGroupRow(40, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: true, summary: string.Empty).Text;
 
         Assert.Equal("▸ build  [parallel]", text.TrimEnd());
     }
@@ -381,7 +381,7 @@ public sealed class RowLayoutTests
     [Fact]
     public void Expanded_group_row_ignores_the_summary()
     {
-        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: "2 running");
+        string text = RowLayout.FormatGroupRow(60, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: "2 running").Text;
 
         Assert.StartsWith("▾ build  [parallel]", text);
         Assert.DoesNotContain("2 running", text);
@@ -390,10 +390,130 @@ public sealed class RowLayoutTests
     [Fact]
     public void Group_row_is_truncated_to_the_width()
     {
-        string text = RowLayout.FormatGroupRow(12, "a-very-long-group-name", GroupMode.Parallel, sequenceRunning: true, collapsed: false, summary: string.Empty);
+        string text = RowLayout.FormatGroupRow(12, "a-very-long-group-name", GroupMode.Parallel, sequenceRunning: true, collapsed: false, summary: string.Empty).Text;
 
         Assert.Equal(12, TextWidth.Columns(text));
         Assert.EndsWith("…", text.TrimEnd());
+    }
+
+    [Theory]
+    [InlineData(GroupMode.Parallel, "parallel")]
+    [InlineData(GroupMode.Sequential, "sequential")]
+    [InlineData(GroupMode.Exclusive, "exclusive")]
+    public void Mode_text_names_each_mode(GroupMode mode, string expected)
+    {
+        Assert.Equal(expected, RowLayout.ModeText(mode));
+    }
+
+    [Fact]
+    public void Mode_text_throws_for_an_unknown_mode()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => RowLayout.ModeText((GroupMode)99));
+    }
+
+    [Fact]
+    public void Group_row_shows_exclusive_in_brackets()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(40, "build", GroupMode.Exclusive, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(40, TextWidth.Columns(header.Text));
+        Assert.StartsWith("▾ build  [exclusive]", header.Text);
+    }
+
+    [Fact]
+    public void Mode_label_is_reported_at_its_column_with_its_text()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(40, "build", GroupMode.Exclusive, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(9, header.ModeColumn);
+        Assert.Equal("[exclusive]", header.ModeText);
+        Assert.Equal(header.ModeText, header.Text.Substring(header.ModeColumn, header.ModeText.Length));
+    }
+
+    [Fact]
+    public void Mode_label_after_a_collapsed_summary_and_before_the_sequence_marker()
+    {
+        GroupHeaderText collapsed = RowLayout.FormatGroupRow(60, "build", GroupMode.Sequential, sequenceRunning: false, collapsed: true, summary: "2 running");
+        GroupHeaderText running = RowLayout.FormatGroupRow(60, "steps", GroupMode.Sequential, sequenceRunning: true, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(9, collapsed.ModeColumn);
+        Assert.Equal("[sequential]", collapsed.ModeText);
+        Assert.Equal(9, running.ModeColumn);
+        Assert.Equal("[sequential]", running.ModeText);
+        Assert.Contains("▶ sequence running", running.Text);
+    }
+
+    [Fact]
+    public void Mode_label_is_cut_when_the_width_cuts_through_it()
+    {
+        // The label starts at column 9; a width of 14 keeps the first 13 columns of the header and an ellipsis.
+        GroupHeaderText header = RowLayout.FormatGroupRow(14, "build", GroupMode.Exclusive, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(14, TextWidth.Columns(header.Text));
+        Assert.Equal("▾ build  [exc…", header.Text);
+        Assert.Equal(9, header.ModeColumn);
+        Assert.Equal("[exc…", header.ModeText);
+    }
+
+    [Fact]
+    public void Mode_label_keeps_its_bracket_when_only_the_bracket_and_one_column_are_visible()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(11, "build", GroupMode.Exclusive, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(9, header.ModeColumn);
+        Assert.Equal("[…", header.ModeText);
+    }
+
+    [Theory]
+    [InlineData(9)]
+    [InlineData(10)]
+    public void Mode_label_is_not_visible_when_the_width_cuts_at_or_before_its_bracket(int width)
+    {
+        // At 10 the ellipsis takes the place of the bracket; the label is not visible at all.
+        GroupHeaderText header = RowLayout.FormatGroupRow(width, "build", GroupMode.Exclusive, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(width, TextWidth.Columns(header.Text));
+        Assert.Equal(-1, header.ModeColumn);
+        Assert.Equal(string.Empty, header.ModeText);
+    }
+
+    [Fact]
+    public void Mode_label_is_not_visible_when_the_name_is_cut()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(12, "a-very-long-group-name", GroupMode.Parallel, sequenceRunning: true, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(-1, header.ModeColumn);
+        Assert.Equal(string.Empty, header.ModeText);
+    }
+
+    [Fact]
+    public void Mode_label_is_hidden_for_width_zero()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(0, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: string.Empty);
+
+        Assert.Equal(string.Empty, header.Text);
+        Assert.Equal(-1, header.ModeColumn);
+        Assert.Equal(string.Empty, header.ModeText);
+    }
+
+    [Fact]
+    public void Mode_label_column_is_shifted_by_the_depth_indent()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(40, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: string.Empty, depth: 2);
+
+        Assert.Equal(40, TextWidth.Columns(header.Text));
+        Assert.Equal(4 + 9, header.ModeColumn);
+        Assert.Equal("[parallel]", header.ModeText);
+        Assert.Equal(header.ModeText, header.Text.Substring(header.ModeColumn, header.ModeText.Length));
+    }
+
+    [Fact]
+    public void Mode_label_is_hidden_when_the_row_is_narrower_than_its_indent()
+    {
+        GroupHeaderText header = RowLayout.FormatGroupRow(3, "build", GroupMode.Parallel, sequenceRunning: false, collapsed: false, summary: string.Empty, depth: 2);
+
+        Assert.Equal("   ", header.Text);
+        Assert.Equal(-1, header.ModeColumn);
     }
 
     [Fact]

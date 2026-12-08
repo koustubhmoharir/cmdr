@@ -83,6 +83,14 @@ public sealed class GroupDetailsTests : IDisposable
     }
 
     [Fact]
+    public void Exclusive_group_shows_mode_exclusive()
+    {
+        var group = Session.AddGroup(null, new GroupSettings("excl", null, GroupMode.Exclusive, null, null));
+
+        Assert.Equal("mode: exclusive", DetailsText.Plain(DetailsText.GroupLines(group, Session.ConfigDir))[0]);
+    }
+
+    [Fact]
     public void Top_group_with_a_cwd_setting_shows_setting_and_resolved_path()
     {
         IReadOnlyList<string> lines = DetailsText.Plain(DetailsText.GroupLines(Group("top"), Session.ConfigDir));

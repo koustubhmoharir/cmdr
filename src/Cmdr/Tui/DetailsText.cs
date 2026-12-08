@@ -252,7 +252,7 @@ internal static class DetailsText
         {
             Line(
                 new DetailsSpan("mode: ", DetailsStyle.Label),
-                new DetailsSpan(group.Mode == GroupMode.Sequential ? "sequential" : "parallel", DetailsStyle.Normal)),
+                new DetailsSpan(RowLayout.ModeText(group.Mode), DetailsStyle.Normal)),
         };
 
         if (group.IsReadOnly)

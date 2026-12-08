@@ -10,6 +10,12 @@
       "type": [ "string", "null" ],
       "description": "The URL of this schema. cfgedit and VS Code use it for validation, completion and help. cmdr writes it into new configuration files and keeps it when it saves."
     },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2,
+      "description": "The configuration format of this file. Omitted means 1. Needs to be 2 when a group uses mode 'exclusive'. cmdr writes the lowest format the file needs, and refuses to open a file of a newer format than it reads, asking to upgrade."
+    },
     "base": {
       "type": [ "string", "null" ],
       "pattern": "[^\\t\\n\\u000b\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]",
@@ -290,13 +296,14 @@
         },
         "mode": {
           "type": "string",
-          "enum": [ "parallel", "sequential" ],
+          "enum": [ "parallel", "sequential", "exclusive" ],
           "enumDescriptions": [
             "Enter starts all items at once.",
-            "Items run one after another in file order; a failure cancels the rest."
+            "Items run one after another in file order; a failure cancels the rest.",
+            "Only one item runs at a time; the group cannot be run as a whole. Needs \"version\": 2."
           ],
           "default": "parallel",
-          "description": "How the items are started."
+          "description": "How the items are started. 'exclusive' needs \"version\": 2 at the top of the file."
         },
         "cwd": {
           "type": [ "string", "null" ],

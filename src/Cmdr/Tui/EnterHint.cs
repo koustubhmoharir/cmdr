@@ -17,9 +17,10 @@ internal static class EnterHint
 {
     /// <summary>
     /// "Kill", "Start", or null when Enter would do nothing for these targets.
-    /// <paramref name="sequenceBlocksStart"/> is true for a sequential group whose sequence is running.
+    /// <paramref name="startBlocked"/> is true when the group refuses a start as a whole: a sequential group whose sequence is running,
+    /// or an exclusive group row.
     /// </summary>
-    public static string? Describe(IEnumerable<EnterTarget> targets, bool sequenceBlocksStart)
+    public static string? Describe(IEnumerable<EnterTarget> targets, bool startBlocked)
     {
         ArgumentNullException.ThrowIfNull(targets);
 
@@ -42,6 +43,6 @@ internal static class EnterHint
             return "Kill";
         }
 
-        return start && !sequenceBlocksStart ? "Start" : null;
+        return start && !startBlocked ? "Start" : null;
     }
 }

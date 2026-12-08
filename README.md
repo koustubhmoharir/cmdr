@@ -152,6 +152,7 @@ against the directory of the file.
 | Setting | Default | Meaning |
 |---|---|---|
 | `groups` | | The top-level groups, in display order. |
+| `version` | `1` | The config format (see [Format version](#format-version)). cmdr writes it when it saves; you only add it by hand for `"mode": "exclusive"`, which needs `2`. |
 | `bufferLines` | `10000` | Output lines kept in memory per command. |
 | `logsDir` | `logs` | Directory for log files. |
 | `base` | | Path of a base config file to import (see [Base files](#base-files)). |
@@ -166,7 +167,7 @@ against the directory of the file.
 |---|---|---|
 | `name` | | Required. Unique (case-insensitive) among its siblings. |
 | `description` | | Shown in the info pane. |
-| `mode` | `parallel` | `parallel`: Enter starts all items at once. `sequential`: items run one after another (see [Sequences](#sequences)). |
+| `mode` | `parallel` | `parallel`: Enter starts all items at once. `sequential`: items run one after another (see [Sequences](#sequences)). `exclusive`: only one item runs at a time, and the group can't be run as a whole (see [Exclusive groups](#exclusive-groups)); needs `"version": 2`. |
 | `expanded` | `true` | Whether the group starts expanded when the config is loaded. Collapsing it in the UI doesn't change the setting. |
 | `cwd` | | Working directory for everything inside; relative to the parent group's (top level: the config file's directory). May use placeholders, but not `${cwd}` or inputs (see [Environment](#environment)). |
 | `env` | | Environment variables for everything inside (see [Environment](#environment)). |
@@ -325,6 +326,15 @@ When the folder doesn't allow replacing the file (for example it is read-only, b
 overwritten in place. When cmdr runs as root, files and folders it creates (logs, a new config) are owned by the
 user who ran sudo, or by the folder's owner without sudo.
 
+### Format version
+
+`version` says which config format a file uses; without it, the format is 1. A feature that older
+versions of cmdr can't read raises it: format 2 adds `"mode": "exclusive"`. When cmdr saves, it writes
+the lowest format the file needs, so a file without newer features stays readable by older versions.
+A hand-written file that uses a newer feature without the matching `version` is reported as an error.
+A cmdr that finds a format newer than it reads refuses the file and asks you to upgrade, before reading
+anything else in it. Each base file is checked on its own.
+
 ### Editing with cfgedit
 
 A config can carry `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cmdr-config.schema.json"`
@@ -370,6 +380,18 @@ when they have all succeeded. Only one sequence runs per group at a time.
 
 Stopping the running command of a sequence cancels the sequence. Stopping a queued command cancels the
 waiting commands; the running one keeps going.
+
+### Exclusive groups
+
+An exclusive group holds alternatives, such as one dev server against different backends: only one
+of its items (a command or a nested group) runs at a time. Starting another item while one is running,
+stopping or queued in a sequence is refused with a message naming it; stop it first (Ctrl+C). Marking
+two items and pressing Enter is refused too. A nested group still runs as a whole, so a parallel group
+inside an exclusive one starts all its commands.
+
+The group itself can't be run: Enter on it starts nothing (it still force-kills what is stopping or has
+leftover processes), and Enter on a group that contains it skips it. F5 on it restarts the item that is
+running; F5 on a group that contains it restarts only that item of it, not all of them.
 
 ### Stopping
 

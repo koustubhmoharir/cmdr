@@ -44,6 +44,7 @@ label performs it. A config that does not load shows its message; when its file 
 
 | Setting | Meaning |
 |---|---|
+| `version` | Optional. The config format, a whole number; omitted means 1, the only format so far. A logvu that finds a format newer than it reads refuses the file and asks you to upgrade, before reading anything else in it. |
 | `envScript` | Optional. `{ "program", "args", "cwd", "timeoutSeconds" }`: a program run each time the config loads; its output, a JSON object of variables, is added to logvu's environment for `logsDirectory`. `program` is required. `args` (default none) take `${env:NAME}`, `${cwd}`, `${configDir}`, `${pathsep}` and `$${`. `cwd` is relative to the config file's folder (default: that folder). `timeoutSeconds` (default 30, above 0) kills the script when it runs longer. See [Environment script](#environment-script). |
 | `logsDirectory` | Required. The directory of the log files, relative to the config file. It may contain `${env:NAME}`, `${configDir}`, `${cwd}` (the config file's folder), `${pathsep}` and `$${`. A variable that is not set is an error. It may be missing; logvu waits for it. |
 | `filePrefix` | Required. A literal prefix every member's file name starts with. |

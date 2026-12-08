@@ -122,6 +122,14 @@ public sealed class GroupFormTests : IDisposable
     }
 
     [Fact]
+    public void Build_passes_the_exclusive_mode_through()
+    {
+        GroupSettings settings = GroupForm.Build(new GroupFormValues("x", null, GroupMode.Exclusive, string.Empty, string.Empty, true));
+
+        Assert.Equal(GroupMode.Exclusive, settings.Mode);
+    }
+
+    [Fact]
     public void Build_passes_the_expanded_setting_through()
     {
         Assert.False(GroupForm.Build(Values(expanded: false)).Expanded);

@@ -16,6 +16,13 @@ internal readonly record struct CommandMainText(string Text, int GlyphColumn, in
 /// </summary>
 internal readonly record struct FileHeaderText(string Text, int BaseColumn, string BaseText);
 
+/// <summary>
+/// The text of a group header: the full line (exactly the requested width, or the indent alone, or empty for width 0), and the column
+/// and text of its "[mode]" label (<c>ModeColumn</c> is the column of the "[" relative to the start of the line, and <c>ModeText</c>
+/// the label as it is visible: cut when the width cuts it. <c>ModeColumn</c> is -1 and <c>ModeText</c> empty when it is not visible).
+/// </summary>
+internal readonly record struct GroupHeaderText(string Text, int ModeColumn, string ModeText);
+
 /// <summary>Pure text layout of the command list. Every result is exactly the requested width (or empty for width 0).</summary>
 internal static class RowLayout
 {
@@ -113,29 +120,55 @@ internal static class RowLayout
         return new string(' ', shift) + body;
     }
 
+    /// <summary>The mode as the UI names it: "parallel", "sequential" or "exclusive".</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a known mode.</exception>
+    internal static string ModeText(GroupMode mode) => mode switch
+    {
+        GroupMode.Parallel => "parallel",
+        GroupMode.Sequential => "sequential",
+        GroupMode.Exclusive => "exclusive",
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, "Unknown group mode."),
+    };
+
     /// <summary>
-    /// Formats a group header: <c>"▾ &lt;name&gt;  [parallel|sequential]"</c>, followed by <c>"  ▶ sequence running"</c> while a
+    /// Formats a group header: <c>"▾ &lt;name&gt;  [parallel|sequential|exclusive]"</c>, followed by <c>"  ▶ sequence running"</c> while a
     /// sequence runs. A collapsed header shows <c>"▸"</c> and <paramref name="summary"/> after the mode. The header is indented by
-    /// <see cref="IndentOf"/> <paramref name="depth"/>. Truncated and padded to <paramref name="width"/>.
+    /// <see cref="IndentOf"/> <paramref name="depth"/>. Truncated and padded to <paramref name="width"/>. The "[mode]" label is
+    /// reported with its column and visible text (see <see cref="GroupHeaderText"/>), so that it can be drawn faint.
     /// </summary>
-    public static string FormatGroupRow(int width, string name, GroupMode mode, bool sequenceRunning, bool collapsed, string summary, int depth = 0)
+    public static GroupHeaderText FormatGroupRow(int width, string name, GroupMode mode, bool sequenceRunning, bool collapsed, string summary, int depth = 0)
     {
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(summary);
 
-        string modeText = mode == GroupMode.Sequential ? "sequential" : "parallel";
-        // The summary of a collapsed header comes before the sequence marker, so that it is the part that stays visible when narrow.
-        string text = (collapsed ? "▸ " : "▾ ") + name + "  [" + modeText + "]"
-            + (collapsed && summary.Length > 0 ? "  " + summary : string.Empty)
-            + (sequenceRunning ? "  ▶ sequence running" : string.Empty);
-
         int shift = IndentOf(depth);
         if (width <= shift)
         {
-            return new string(' ', Math.Max(width, 0));
+            return new GroupHeaderText(new string(' ', Math.Max(width, 0)), -1, string.Empty);
         }
 
-        return new string(' ', shift) + TextWidth.Fit(text, width - shift);
+        // The label follows the head ("▾ name") and two spaces. The summary of a collapsed header comes before the sequence
+        // marker, so that it is the part that stays visible when narrow.
+        string head = (collapsed ? "▸ " : "▾ ") + name + "  ";
+        string label = "[" + ModeText(mode) + "]";
+        string text = head + label
+            + (collapsed && summary.Length > 0 ? "  " + summary : string.Empty)
+            + (sequenceRunning ? "  ▶ sequence running" : string.Empty);
+
+        int room = width - shift;
+        string fitted = TextWidth.Fit(text, room);
+        int modeColumn = TextWidth.Columns(head);
+        int labelStart = head.Length;
+
+        // Fit only changes the text from its cut point on, so while the label's column is inside the room the head is unchanged and
+        // the label starts at the same char index in the fitted text. A label whose "[" the cut replaces is not visible.
+        if (modeColumn >= room || labelStart >= fitted.Length || fitted[labelStart] != '[')
+        {
+            return new GroupHeaderText(new string(' ', shift) + fitted, -1, string.Empty);
+        }
+
+        string shown = fitted.Substring(labelStart, Math.Min(label.Length, fitted.Length - labelStart));
+        return new GroupHeaderText(new string(' ', shift) + fitted, shift + modeColumn, shown);
     }
 
     /// <summary>

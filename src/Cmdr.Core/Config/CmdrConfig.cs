@@ -15,6 +15,12 @@ public class CmdrConfig
     public const int MaxGroupDepth = 16;
 
     /// <summary>
+    /// The highest configuration format this cmdr reads (see <see cref="Version"/>). A file of a newer format is refused, asking the
+    /// user to upgrade cmdr. Format 2 adds the group mode <see cref="GroupMode.Exclusive"/>.
+    /// </summary>
+    public const int FormatVersion = 2;
+
+    /// <summary>
     /// The URL of cmdr's configuration schema (<c>schemas/cmdr-config.schema.json</c>, embedded by cfgedit under this URL). A
     /// configuration cmdr creates gets it as its <see cref="Schema"/>.
     /// </summary>
@@ -28,6 +34,16 @@ public class CmdrConfig
     [JsonPropertyOrder(-1)]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Schema { get; set; }
+
+    /// <summary>
+    /// The configuration format of the file, written right after <see cref="Schema"/>. Null (omitted) means format 1. A file of a format
+    /// newer than <see cref="FormatVersion"/> is refused when it is read. <see cref="ConfigStore.Serialize"/> writes the lowest format the
+    /// content needs (see <see cref="RequiredFormatVersion"/>), so it is omitted unless a group needs a newer one.
+    /// </summary>
+    [JsonPropertyName("version")]
+    [JsonPropertyOrder(-1)]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Version { get; set; }
 
     /// <summary>
     /// Path of a base file this file imports. The base's groups and settings are loaded as well but not merged with this file's.
@@ -79,6 +95,24 @@ public class CmdrConfig
     public IReadOnlyList<string> Validate() => ValidateProblems().Select(p => p.Message).ToList();
 
     /// <summary>
+    /// The lowest configuration format the content needs: 2 when a group at any depth has mode <see cref="GroupMode.Exclusive"/>, otherwise 1.
+    /// </summary>
+    public int RequiredFormatVersion() => AnyExclusive(Groups) ? 2 : 1;
+
+    /// <summary>
+    /// Sets <see cref="Version"/> to the lowest format the content needs (see <see cref="RequiredFormatVersion"/>): null for format 1, so
+    /// that it is omitted. This is what cmdr writes, even when the file was read with a higher version that it no longer needs.
+    /// </summary>
+    public void NormalizeVersion()
+    {
+        int required = RequiredFormatVersion();
+        Version = required > 1 ? required : null;
+    }
+
+    private static bool AnyExclusive(IEnumerable<ItemSpec> items) =>
+        items.OfType<GroupSpec>().Any(g => g.Mode == GroupMode.Exclusive || AnyExclusive(g.Items));
+
+    /// <summary>
     /// Returns the validation errors as problems, in the order <see cref="Validate"/> reports them. Each problem points (as an RFC 6901
     /// pointer into the configuration's JSON) at the value it is about, or at the item or top-level member when there is no such value.
     /// A duplicate name points at the later occurrence. An empty list means the configuration is valid.
@@ -86,6 +120,11 @@ public class CmdrConfig
     public IReadOnlyList<ConfigCheckProblem> ValidateProblems()
     {
         var errors = new List<ConfigCheckProblem>();
+
+        if (Version is { } version && version < 1)
+        {
+            errors.Add(Problem("version must be 1 or more.", "/version"));
+        }
 
         if (Base is not null && string.IsNullOrWhiteSpace(Base))
         {
@@ -132,6 +171,11 @@ public class CmdrConfig
             ValidateItems(group, label, groupPointer, level: 1, errors);
         }
 
+        if ((Version ?? 1) < 2)
+        {
+            ValidateExclusiveNeedsVersion(Groups, parentPath: null, "/groups", errors);
+        }
+
         foreach (KeyValuePair<string, List<int>> dup in FindDuplicates(Groups.Select(g => g.Name)))
         {
             errors.Add(Problem(
@@ -140,6 +184,37 @@ public class CmdrConfig
         }
 
         return errors;
+    }
+
+    /// <summary>
+    /// Reports each group, at any depth, whose mode is <see cref="GroupMode.Exclusive"/> when the file is older than format 2. Names
+    /// a group by its path (<c>a › b</c>, a blank name as <c>#n</c>) and points at its <c>mode</c> member. <paramref name="itemsPointer"/>
+    /// is the pointer of the list of <paramref name="items"/>; <paramref name="parentPath"/> is the path of their parent, or null at the top.
+    /// </summary>
+    private static void ValidateExclusiveNeedsVersion(
+        IEnumerable<ItemSpec> items, string? parentPath, string itemsPointer, List<ConfigCheckProblem> errors)
+    {
+        int index = 0;
+        foreach (ItemSpec item in items)
+        {
+            if (item is GroupSpec group)
+            {
+                string name = string.IsNullOrWhiteSpace(group.Name) ? $"#{index + 1}" : group.Name;
+                string path = parentPath is null ? name : $"{parentPath} › {name}";
+                string itemPointer = JsonPointers.Append(itemsPointer, index);
+
+                if (group.Mode == GroupMode.Exclusive)
+                {
+                    errors.Add(Problem(
+                        $"Group '{path}' uses mode 'exclusive', which needs \"version\": 2 at the top of the file.",
+                        JsonPointers.Append(itemPointer, "mode")));
+                }
+
+                ValidateExclusiveNeedsVersion(group.Items, path, JsonPointers.Append(itemPointer, "items"), errors);
+            }
+
+            index++;
+        }
     }
 
     /// <summary>

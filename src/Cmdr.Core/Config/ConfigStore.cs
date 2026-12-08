@@ -474,6 +474,13 @@ public static class ConfigStore
         {
             using (JsonDocument document = JsonDocument.Parse(bytes, DocumentOptions))
             {
+                // Before anything else is read: a newer format may hold values this version does not know.
+                string? tooNew = FormatVersion.TooNew(document.RootElement, CmdrConfig.FormatVersion, "cmdr");
+                if (tooNew is not null)
+                {
+                    throw new ConfigException($"Configuration file '{path}' {tooNew}", tooNew, FormatVersion.Pointer);
+                }
+
                 RejectLegacyCommands(document.RootElement, path);
             }
 
@@ -658,12 +665,15 @@ public static class ConfigStore
 
     /// <summary>
     /// The bytes that <see cref="Save"/> writes for the configuration: indented UTF-8 JSON, no BOM, trailing newline. Two
-    /// configurations with equal bytes are saved as the same file.
+    /// configurations with equal bytes are saved as the same file. The <c>version</c> member is set first to the lowest format the
+    /// content needs (see <see cref="CmdrConfig.RequiredFormatVersion"/>), so the configuration passed in is changed: it is written as
+    /// 2 when a group is exclusive, and omitted (null) otherwise, even when it was read with 2 and no longer needs it.
     /// </summary>
     public static byte[] Serialize(CmdrConfig config)
     {
         ArgumentNullException.ThrowIfNull(config);
 
+        config.NormalizeVersion();
         return JsonSerializer.SerializeToUtf8Bytes(config, ConfigJsonContext.Default.CmdrConfig);
     }
 

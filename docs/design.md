@@ -293,6 +293,20 @@ and branches included. A command whose owner has no values fails to start (`env 
 - Enter on a group: kill-first over the whole subtree (stopping / leftovers); otherwise run it, skipping
   commands that are already running and dropping groups left with nothing to start. Refused with a
   message when the plan overlaps an active run. A sequential group takes no new start (run, command row, enclosing plan or sub-run) while a command below it is running or stopping, e.g. one a cancelled run left running.
+- Exclusive groups own no run. A child (direct item) is active while a command under it is running, stopping or busy
+  (queued or in an active run); leftovers do not count. A start (command rows, a group's plan, a restart, and the
+  predictions for inputs) is refused when, for an exclusive group at or above it, another child is active, or when it
+  would start more than one child of one exclusive group (`ExclusiveRefusalIn`/`ExclusiveRefusalAbove`, checked after
+  the other refusals and with the restart's view). Enter on a group leaves out every command below an exclusive group
+  at or under the target, so Enter on an exclusive group starts nothing (it says so) and enclosing plans skip it; the
+  kill step still applies. A group restart covers `RestartSet`: for an exclusive group only its active child (a group
+  child as its own restart set), so F5 restarts what was running there. In a restart plan an exclusive group with its
+  single child runs like a parallel group.
+- The config format: `CmdrConfig.FormatVersion` is the newest format cmdr reads (2: exclusive groups). `ConfigStore`
+  refuses a newer `version` before deserializing (`FormatVersion.TooNew` in Shared.Core, shared with logvu), so values
+  of a newer format never produce other errors and are never dropped by a save. `NormalizeVersion` sets the lowest
+  format the content needs; `Serialize` and `Session.BuildConfig` call it, so cmdr writes `version` only when needed and
+  edit-mode validation sees what a save writes. Validation reports an exclusive group in a file that declares less.
 - Ctrl+C on a group cancels every run at or below it and gracefully stops everything running below.
   On a command, it cancels the innermost run containing it (which then fails upward) and stops the
   command if it is running; on a queued command, whatever that run is currently running keeps going.

@@ -18,6 +18,12 @@ public sealed class LogvuConfig
     /// </summary>
     public const string SchemaUri = "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json";
 
+    /// <summary>
+    /// The highest configuration format logvu reads (the <c>version</c> member). A file of a newer format is refused, asking the user
+    /// to upgrade logvu.
+    /// </summary>
+    public const int FormatVersion = 1;
+
     /// <summary>The recent-history capacity used when the configuration does not set one.</summary>
     public const int DefaultRecentCapacity = 20000;
 

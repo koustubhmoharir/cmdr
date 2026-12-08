@@ -2697,12 +2697,14 @@ internal sealed class MainController : IDisposable, IListSearchHost
             _ => null,
         };
         bool sequenceRunning = hintGroup is { Mode: GroupMode.Sequential, IsSequenceRunning: true };
+        // An exclusive group row refuses a start as a whole (Session.Activate), like a running sequence.
+        bool exclusiveRow = target is GroupTarget { Group.Mode: GroupMode.Exclusive };
 
         return new ActionState(
             EditMode: IsEditMode,
             Pane: pane,
             Row: RowKindOf(focused),
-            EnterLabel: EnterHint.Describe(enterTargets, sequenceRunning),
+            EnterLabel: EnterHint.Describe(enterTargets, sequenceRunning || exclusiveRow),
             EnvScripts: EnvScriptsApplyTo(pane == CopyPane.List ? focused : ShownRow),
             CopyLabel: CopyHint.Describe(pane, hasSelection: SelectionToCopy(), hasCommand: ShownRow is not null, hasLine: _output.HasLines),
             Dirty: _session.IsDirty,

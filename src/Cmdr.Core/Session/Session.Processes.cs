@@ -115,7 +115,13 @@ public sealed partial class Session
             EnsureOwned(group);
             if (prepared.Startable.Count == 0)
             {
-                return null;
+                bool exclusive;
+                lock (_sync)
+                {
+                    exclusive = group.Mode == GroupMode.Exclusive;
+                }
+
+                return exclusive ? $"Group '{group.Name}' is exclusive: start one of its items." : null;
             }
 
             return StartGroup(group, FreezeLaunch(inputs, scripts), only: new HashSet<CommandEntry>(prepared.Startable));
@@ -140,13 +146,16 @@ public sealed partial class Session
     /// Enter on a group: if anything below it is stopping or has leftover processes, force-kills those and starts nothing.
     /// Otherwise runs the group: a sequential group runs its startable items in order (sub-groups as sub-runs); a parallel
     /// group starts its startable commands now and its sequential sub-groups as runs, and tracks nothing itself. Items that
-    /// cannot start are skipped, and groups left with nothing to start are dropped.
+    /// cannot start are skipped, and groups left with nothing to start are dropped. An exclusive group cannot run as a whole: the
+    /// commands under one (from their group up to the group run) are left out, so Enter on an exclusive group starts nothing and
+    /// reports that (see <see cref="Activate(PreparedActivation, IReadOnlyDictionary{string, string}?, ScriptValues?)"/>).
     /// </summary>
     /// <param name="inputs">Values for the input placeholders of the started commands. Null means no values.</param>
     /// <param name="scripts">The environment script values the started commands see. Null means no values.</param>
     /// <returns>
     /// A message when the group could not be started because it overlaps a running sequence, or a sequential group at or above a
-    /// part of it has a command that is still running or stopping; otherwise null.
+    /// part of it has a command that is still running or stopping, or an exclusive group has another active item; the message
+    /// "is exclusive" when the group is exclusive and has nothing to start; otherwise null.
     /// </returns>
     /// <exception cref="InvalidOperationException">The session is in edit mode.</exception>
     /// <exception cref="ArgumentException">The group does not belong to this session.</exception>
@@ -179,7 +188,7 @@ public sealed partial class Session
         lock (_sync)
         {
             killable = group.AllCommands.Where(IsKillable).ToList();
-            children = killable.Count > 0 ? new List<PlanNode>() : PlanChildren(group, e => e.Process.CanStart);
+            children = killable.Count > 0 ? new List<PlanNode>() : PlanChildren(group, e => e.Process.CanStart && !UnderExclusive(e, group));
         }
 
         if (killable.Count > 0)
@@ -407,7 +416,7 @@ public sealed partial class Session
     /// <summary>
     /// F5 on a group: cancels the runs at or below it and the enclosing runs that contain it, stops everything running below
     /// it and waits for the leaders to exit, then runs the group as Enter does (without the kill step). The restart covers the
-    /// group's commands as they are when it is called.
+    /// group's restart set as it is when it is called (see <see cref="RestartSet"/>): for an exclusive group, only its active child.
     /// Same as <see cref="PrepareRestart(GroupEntry, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>
     /// followed by <see cref="RunRestartAsync"/>.
     /// </summary>
@@ -432,7 +441,7 @@ public sealed partial class Session
 
     /// <summary>
     /// First half of <see cref="RestartAsync(GroupEntry, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>: registers a
-    /// restart of the group's commands as they are now, as pending, without stopping or starting anything. Revocation works
+    /// restart of the group's restart set as it is now (see <see cref="RestartSet"/>), as pending, without stopping or starting anything. Revocation works
     /// as for <see cref="PrepareRestart(IReadOnlyList{CommandEntry}, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>.
     /// </summary>
     /// <param name="scripts">The environment script values the started commands see. Null means no values.</param>
@@ -456,7 +465,7 @@ public sealed partial class Session
 
         lock (_sync)
         {
-            RestartOperation op = RegisterRestartLocked(group, new HashSet<CommandEntry>(group.AllCommands), ct);
+            RestartOperation op = RegisterRestartLocked(group, RestartSet(group), ct);
             return new PreparedRestart(this, op, null, Array.Empty<SequenceRun>(), values);
         }
     }
@@ -702,8 +711,9 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// The commands a restart of <paramref name="group"/> starts, as <see cref="RestartStarts(GroupEntry)"/> reports them. Empty when the
-    /// restart's start would be refused, allowing for the runs the restart cancels and the commands it stops.
+    /// The commands a restart of <paramref name="group"/> starts, as <see cref="RestartStarts(GroupEntry)"/> reports them: the commands of
+    /// <see cref="RestartSet"/> that would start after a stop. Empty when the restart's start would be refused, allowing for the runs the
+    /// restart cancels and the commands it stops.
     /// </summary>
     private IReadOnlyList<CommandEntry> RestartStartsOf(GroupEntry group)
     {
@@ -712,7 +722,8 @@ public sealed partial class Session
         bool refused = false;
         lock (_sync)
         {
-            children = PlanChildren(group, WillStartAfterStop);
+            HashSet<CommandEntry> restarted = RestartSet(group);
+            children = PlanChildren(group, e => WillStartAfterStop(e) && restarted.Contains(e));
             if (children.Count > 0)
             {
                 var view = new RestartView(
@@ -963,7 +974,8 @@ public sealed partial class Session
     /// <summary>
     /// Runs a group (see <see cref="Activate(GroupEntry, IReadOnlyDictionary{string, string}?, ScriptValues?)"/>) without the kill step. Returns a message when
     /// it is refused. With a restart operation, the restart's revocation is checked before the plan starts, and what it started is recorded in
-    /// <paramref name="starts"/>. With <paramref name="only"/>, just those commands may start.
+    /// <paramref name="starts"/>. With <paramref name="only"/>, just those commands may start. Without a restart operation (Enter), the
+    /// commands under an exclusive group are left out; a restart's commands are already those of its restart set.
     /// </summary>
     private string? StartGroup(
         GroupEntry group,
@@ -977,9 +989,13 @@ public sealed partial class Session
         lock (_sync)
         {
             ThrowIfRevokedLocked(op);
+            // Enter (no operation) leaves out what is under an exclusive group; a restart's commands are already restricted by op.
             children = PlanChildren(
                 group,
-                e => e.Process.CanStart && (op is null || op.Commands.Contains(e)) && (only is null || only.Contains(e)));
+                e => e.Process.CanStart
+                    && (op is null || op.Commands.Contains(e))
+                    && (op is not null || !UnderExclusive(e, group))
+                    && (only is null || only.Contains(e)));
             if (children.Count == 0)
             {
                 return null;
@@ -1091,6 +1107,11 @@ public sealed partial class Session
                 {
                     return nested;
                 }
+
+                if (ExclusiveRefusalIn(group, ItemsOf(node.Children), target: null, view) is { } exclusive)
+                {
+                    return exclusive;
+                }
             }
         }
 
@@ -1100,8 +1121,10 @@ public sealed partial class Session
     /// <summary>
     /// The reason <see cref="StartCommands"/> would refuse these commands, or null: a sequential group already has a run, a
     /// command is part of a running sequence, or a command of a sequential group at or above the group is still running or
-    /// stopping. With a <paramref name="view"/> (a restart's prediction), the runs it ends do not count, a queued command only
-    /// counts when no run it ends contains it, and a command it stops does not block. Caller holds <c>_sync</c>.
+    /// stopping, or an exclusive group at or above the group has another item active or would start more than one of its items
+    /// (see <see cref="ExclusiveRefusalIn"/> and <see cref="ExclusiveRefusalAbove"/>). With a <paramref name="view"/> (a restart's
+    /// prediction), the runs it ends do not count, a queued command only counts when no run it ends contains it, and a command it
+    /// stops does not block. Caller holds <c>_sync</c>.
     /// </summary>
     private string? CommandsRefusal(GroupEntry group, IReadOnlyList<CommandEntry> startable, RestartView? view = null)
     {
@@ -1116,13 +1139,25 @@ public sealed partial class Session
             return BusyMessage(busy);
         }
 
-        return startable.Count == 0 ? null : RunningRefusalAbove(group, startable[0].Spec.Name, view);
+        if (startable.Count == 0)
+        {
+            return null;
+        }
+
+        string target = startable[0].Spec.Name;
+        if (RunningRefusalAbove(group, target, view) is { } running)
+        {
+            return running;
+        }
+
+        return ExclusiveRefusalIn(group, startable, target, view) ?? ExclusiveRefusalAbove(group, target, view);
     }
 
     /// <summary>
     /// The reason <see cref="StartGroup"/> would refuse the plan of a group, or null: a sequential group already has a run, a
     /// group is part of a running sequence, a sequential group at or above the group has a command still running or stopping,
-    /// or the plan is refused by <see cref="RefusalFor"/>. With a <paramref name="view"/>, as for <see cref="CommandsRefusal"/>.
+    /// or the plan is refused by <see cref="RefusalFor"/>, or an exclusive group at or above the group, or the group itself when it is
+    /// exclusive, has another item active (see <see cref="ExclusiveRefusalIn"/>). With a <paramref name="view"/>, as for <see cref="CommandsRefusal"/>.
     /// Caller holds <c>_sync</c>.
     /// </summary>
     private string? GroupRefusal(GroupEntry group, IReadOnlyList<PlanNode> children, RestartView? view = null)
@@ -1142,7 +1177,12 @@ public sealed partial class Session
             return running;
         }
 
-        return RefusalFor(children, view);
+        if (RefusalFor(children, view) is { } planned)
+        {
+            return planned;
+        }
+
+        return ExclusiveRefusalIn(group, ItemsOf(children), target: null, view) ?? ExclusiveRefusalAbove(group, target: null, view);
     }
 
     /// <summary>
@@ -1186,6 +1226,148 @@ public sealed partial class Session
 
         string blocker = $"'{running.Spec.Name}' in sequential group '{group.Name}' is still running.";
         return target is null ? $"Cannot start: {blocker}" : $"Cannot start '{target}': {blocker}";
+    }
+
+    /// <summary>
+    /// The reason a start of <paramref name="branches"/> (items of <paramref name="group"/>) is refused by the group's exclusive mode, or null.
+    /// Only an exclusive group is checked. Starting more than one of its items at once is refused. Starting one is refused while another of
+    /// its items is active: a command of it is running or stopping, or busy (see <see cref="ActiveIn"/>). A running command is named before
+    /// a busy one. <paramref name="target"/> names the command being started; null for a group. <paramref name="view"/> is passed on as for
+    /// <see cref="RunningRefusalIn"/>, and busy commands are judged with it too. Caller holds <c>_sync</c>.
+    /// </summary>
+    private string? ExclusiveRefusalIn(GroupEntry group, IReadOnlyCollection<ItemEntry> branches, string? target, RestartView? view)
+    {
+        if (group.Mode != GroupMode.Exclusive || branches.Count == 0)
+        {
+            return null;
+        }
+
+        if (branches.Count > 1)
+        {
+            return $"Only one item of exclusive group '{group.Name}' can run at a time.";
+        }
+
+        ItemEntry branch = branches.Single();
+        List<ItemEntry> others = group.Items.Where(item => !ReferenceEquals(item, branch)).ToList();
+        string prefix = target is null ? "Cannot start: " : $"Cannot start '{target}': ";
+
+        foreach (ItemEntry other in others)
+        {
+            if (RunningIn(other, view) is { } running)
+            {
+                return $"{prefix}'{running.Spec.Name}' in exclusive group '{group.Name}' is still running.";
+            }
+        }
+
+        foreach (ItemEntry other in others)
+        {
+            if (BusyIn(other, view) is { } busy)
+            {
+                return $"{prefix}'{busy.Spec.Name}' in exclusive group '{group.Name}' is part of a running sequence.";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The reason a start of <paramref name="group"/> is refused by an exclusive group at or above it, or null. On the path up, the
+    /// child of each exclusive ancestor is the item that starts, and no other child of it may be active (see <see cref="ExclusiveRefusalIn"/>).
+    /// Caller holds <c>_sync</c>.
+    /// </summary>
+    private string? ExclusiveRefusalAbove(GroupEntry group, string? target, RestartView? view)
+    {
+        ItemEntry child = group;
+        for (GroupEntry? ancestor = group.Parent; ancestor is not null; child = ancestor, ancestor = ancestor.Parent)
+        {
+            if (ExclusiveRefusalIn(ancestor, new[] { child }, target, view) is { } refusal)
+            {
+                return refusal;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>The items that plan nodes start, in order: each node's command, or its group.</summary>
+    private static IReadOnlyCollection<ItemEntry> ItemsOf(IEnumerable<PlanNode> nodes) =>
+        nodes.Select(node => (ItemEntry?)node.Command ?? node.Group!).ToList();
+
+    /// <summary>The command itself, or every command below a group.</summary>
+    private static IEnumerable<CommandEntry> CommandsOf(ItemEntry item) =>
+        item is CommandEntry command ? new[] { command } : ((GroupEntry)item).AllCommands;
+
+    /// <summary>The first command of the item that is running or stopping, except those <paramref name="view"/> stops; null when none.</summary>
+    private static CommandEntry? RunningIn(ItemEntry item, RestartView? view) =>
+        CommandsOf(item).FirstOrDefault(entry => IsRunningOrStopping(entry) && (view is null || !view.Stopped.Contains(entry)));
+
+    /// <summary>The first command of the item that is busy (see <see cref="IsBusyCommand"/>); null when none. Caller holds <c>_sync</c>.</summary>
+    private CommandEntry? BusyIn(ItemEntry item, RestartView? view) =>
+        CommandsOf(item).FirstOrDefault(entry => IsBusyCommand(entry, view));
+
+    /// <summary>
+    /// True when an item of an exclusive group is active: a command of it is running or stopping, or busy. A command that exited with
+    /// leftover processes is not active. Caller holds <c>_sync</c>.
+    /// </summary>
+    private bool ActiveIn(ItemEntry item, RestartView? view) => RunningIn(item, view) is not null || BusyIn(item, view) is not null;
+
+    /// <summary>
+    /// True when an exclusive group is on the path from the command's group up to and including <paramref name="root"/>. Enter on the root
+    /// leaves such a command out: an exclusive group cannot run as a whole. Caller holds <c>_sync</c>.
+    /// </summary>
+    private static bool UnderExclusive(CommandEntry entry, GroupEntry root)
+    {
+        for (GroupEntry? group = entry.Group; group is not null; group = group.Parent)
+        {
+            if (group.Mode == GroupMode.Exclusive)
+            {
+                return true;
+            }
+
+            if (ReferenceEquals(group, root))
+            {
+                return false;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// The commands a restart of <paramref name="group"/> stops and starts. For an exclusive group, only its active child, the first item in
+    /// file order that is active: none when no child is, a command as itself, a group as its own restart set. Otherwise every direct
+    /// command, and the restart set of every sub-group. Caller holds <c>_sync</c>.
+    /// </summary>
+    private HashSet<CommandEntry> RestartSet(GroupEntry group)
+    {
+        var commands = new HashSet<CommandEntry>();
+        AddRestartSet(group, commands);
+        return commands;
+    }
+
+    /// <summary><see cref="RestartSet(GroupEntry)"/>, added to <paramref name="into"/>. Caller holds <c>_sync</c>.</summary>
+    private void AddRestartSet(GroupEntry group, HashSet<CommandEntry> into)
+    {
+        if (group.Mode == GroupMode.Exclusive)
+        {
+            switch (group.Items.FirstOrDefault(item => ActiveIn(item, view: null)))
+            {
+                case CommandEntry command:
+                    into.Add(command);
+                    break;
+                case GroupEntry active:
+                    AddRestartSet(active, into);
+                    break;
+            }
+
+            return;
+        }
+
+        into.UnionWith(group.Commands);
+        foreach (GroupEntry sub in group.Groups)
+        {
+            AddRestartSet(sub, into);
+        }
     }
 
     /// <summary>

@@ -18,6 +18,13 @@ internal static class LogvuConfigLoader
 {
     private static readonly byte[] Utf8Bom = [0xEF, 0xBB, 0xBF];
 
+    // The same reading rules as LogvuConfigJsonContext: comments and trailing commas are allowed.
+    private static readonly JsonDocumentOptions FormatDocumentOptions = new()
+    {
+        CommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
     /// <summary>The timeout of an <c>envScript</c> that does not set <c>timeoutSeconds</c>.</summary>
     private const int DefaultScriptTimeoutSeconds = 30;
 
@@ -90,6 +97,24 @@ internal static class LogvuConfigLoader
             bytes = bytes[Utf8Bom.Length..];
         }
 
+        // A newer format is refused before the document is deserialized, since it may hold members this version does not know.
+        // A malformed file is left to the deserializer, which reports it.
+        string? tooNew = null;
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(bytes, FormatDocumentOptions);
+            tooNew = FormatVersion.TooNew(parsed.RootElement, LogvuConfig.FormatVersion, "logvu");
+        }
+        catch (JsonException)
+        {
+            // Reported below.
+        }
+
+        if (tooNew is not null)
+        {
+            throw new LogvuConfigException($"Configuration file '{path}' {tooNew}", tooNew, FormatVersion.Pointer);
+        }
+
         LogvuConfigDocument? document;
         try
         {
@@ -140,6 +165,11 @@ internal static class LogvuConfigLoader
 
         internal LogvuConfigFile Build(LogvuConfigDocument document)
         {
+            if (document.Version is { } version && version < 1)
+            {
+                throw Error("version", $"must be 1 or more, got {version}");
+            }
+
             string configDirectory = Path.GetDirectoryName(_configPath)!;
 
             EnvScriptSpec? envScript = BuildEnvScript(document.EnvScript, configDirectory);

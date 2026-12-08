@@ -73,17 +73,43 @@ public sealed class FileRowDrawTests
         Assert.Equal("  ▾ main  [parallel]", frames[1][2]);
     }
 
+    [Fact]
+    public void The_mode_label_of_a_group_header_is_faint_and_not_bold_while_its_name_is_bold()
+    {
+        using TempChain chain = TempChain.Open();
+
+        Frame frame = Capture(chain.Session, Width, Height, controller => { })[0];
+
+        // Row 1 is the group "shared": "  ▾ " then the name at column 4, two spaces, and the "[parallel]" label at column 12.
+        Assert.Equal("  ▾ shared  [parallel]", frame.Rows[1]);
+        for (int c = 12; c < 12 + "[parallel]".Length; c++)
+        {
+            Assert.True((frame.Styles[1][c] & TextStyle.Faint) != 0, $"column {c} of the mode label is not faint");
+            Assert.True((frame.Styles[1][c] & TextStyle.Bold) == 0, $"column {c} of the mode label is bold");
+        }
+
+        Assert.True((frame.Styles[1][4] & TextStyle.Bold) != 0, "the group name is not bold");
+        Assert.True((frame.Styles[1][4] & TextStyle.Faint) == 0, "the group name is faint");
+    }
+
     /// <summary>
     /// Draws the command list of the controller over the session in a window of the given size, one frame per step. Each step runs on
     /// the UI loop before its frame. Returns the text of each row of each frame, with the trailing spaces cut.
     /// </summary>
-    private static string[][] Frames(CmdrSession session, int width, int height, params Action<MainController>[] steps)
+    private static string[][] Frames(CmdrSession session, int width, int height, params Action<MainController>[] steps) =>
+        Capture(session, width, height, steps).Select(frame => frame.Rows).ToArray();
+
+    /// <summary>One drawn frame: the text of each row, and the text style of each cell of each row.</summary>
+    private sealed record Frame(string[] Rows, TextStyle[][] Styles);
+
+    /// <summary>As <see cref="Frames"/>, and with the text style of every cell, for the same frames.</summary>
+    private static Frame[] Capture(CmdrSession session, int width, int height, params Action<MainController>[] steps)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
 
-        var frames = new List<string[]>();
+        var frames = new List<Frame>();
         using var controller = new MainController(app, session);
         controller.Build();
         CommandListSource source = (CommandListSource)typeof(MainController).GetField("_source", Members)!.GetValue(controller)!;
@@ -101,18 +127,22 @@ public sealed class FileRowDrawTests
             app.LayoutAndDraw();
             var driver = app.Driver!;
             var rows = new string[height];
+            var styles = new TextStyle[height][];
             for (int r = 0; r < height; r++)
             {
                 var text = new StringBuilder();
+                styles[r] = new TextStyle[width];
                 for (int c = 0; c < width; c++)
                 {
-                    text.Append(driver.Contents![r, c].Grapheme);
+                    Cell cell = driver.Contents![r, c];
+                    text.Append(cell.Grapheme);
+                    styles[r][c] = cell.Attribute?.Style ?? TextStyle.None;
                 }
 
                 rows[r] = text.ToString().TrimEnd();
             }
 
-            frames.Add(rows);
+            frames.Add(new Frame(rows, styles));
             frame++;
             if (frame == steps.Length)
             {

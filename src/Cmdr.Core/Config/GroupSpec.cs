@@ -14,6 +14,10 @@ public enum GroupMode
     /// <summary>Items run one after another in file order; a failure cancels the rest. Serialized as "sequential".</summary>
     [JsonStringEnumMemberName("sequential")]
     Sequential,
+
+    /// <summary>Only one item runs at a time; the group cannot be run as a whole. Needs format version 2. Serialized as "exclusive".</summary>
+    [JsonStringEnumMemberName("exclusive")]
+    Exclusive,
 }
 
 /// <summary>A named, ordered collection of items (commands and nested groups).</summary>

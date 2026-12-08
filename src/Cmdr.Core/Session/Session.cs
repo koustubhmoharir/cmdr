@@ -516,6 +516,8 @@ public sealed partial class Session : IDisposable
             }
         }
 
+        // The version that a save writes, so that validation sees what the file will hold.
+        config.NormalizeVersion();
         return config;
     }
 

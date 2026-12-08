@@ -163,6 +163,10 @@ internal sealed class CommandListSource : IListDataSource
     {
     }
 
+    /// <summary>
+    /// Draws a group header: the "▾ " or "▸ ", the name, the sequence marker and the summary bold, and the "[mode]" label faint and not
+    /// bold, after the name. The matches are drawn over the name.
+    /// </summary>
     private void RenderGroup(ListView listView, Attribute baseAttr, GroupEntry group, int col, int row, int width)
     {
         bool collapsed = _collapsed.Contains(group);
@@ -174,7 +178,15 @@ internal sealed class CommandListSource : IListDataSource
         int depth = TreeRows.ListDepth(group);
         var headerAttr = new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Bold);
         listView.SetAttribute(headerAttr);
-        listView.AddStr(RowLayout.FormatGroupRow(width, group.Name, group.Mode, group.IsSequenceRunning, collapsed, summary, depth));
+        GroupHeaderText header = RowLayout.FormatGroupRow(width, group.Name, group.Mode, group.IsSequenceRunning, collapsed, summary, depth);
+        listView.AddStr(header.Text);
+        if (header.ModeColumn >= 0)
+        {
+            // The "[mode]" label is faint and not bold, like the " (base)" marker of a file row.
+            listView.Move(col + header.ModeColumn, row);
+            listView.SetAttribute(new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Faint));
+            listView.AddStr(header.ModeText);
+        }
 
         // The name follows the "▾ " or "▸ " after the indent, and is cut to the width after that.
         int shift = RowLayout.IndentOf(depth);
