@@ -10,6 +10,30 @@ namespace Cmdr.Tui;
 /// </summary>
 internal readonly record struct CommandMainText(string Text, int GlyphColumn, int NameColumn);
 
+/// <summary>The kind of a span of a command's detail line (see <see cref="RowLayout.CommandDetailSpans"/>), for its color.</summary>
+internal enum DetailSpanKind
+{
+    /// <summary>Text drawn in the normal faint color: "not started", "preparing env…", the gaps and the ellipsis.</summary>
+    Plain,
+
+    /// <summary>The start time.</summary>
+    Time,
+
+    /// <summary>A state word of the detail, such as <c>ready</c> or <c>exit 1</c>.</summary>
+    State,
+
+    /// <summary>An elapsed time of the detail.</summary>
+    Duration,
+
+    /// <summary>A count of the detail, such as <c>2 left</c>.</summary>
+    Count,
+}
+
+/// <summary>
+/// A span of a command's detail line: its column relative to the start of the line (the indent included), its text, and its kind.
+/// </summary>
+internal readonly record struct DetailSpan(int Column, string Text, DetailSpanKind Kind);
+
 /// <summary>
 /// The text of a file row: the full line (exactly the requested width, or empty for width 0), and the column and text of its
 /// " (base)" marker (<c>BaseColumn</c> is -1 and <c>BaseText</c> empty when no marker is shown).
@@ -119,6 +143,143 @@ internal static class RowLayout
         string body = room > 0 ? TextWidth.Fit(DetailBody(status, preparing), room) : string.Empty;
         return new string(' ', shift) + body;
     }
+
+    /// <summary>
+    /// The spans of the detail line of a command, for coloring it over the text <see cref="FormatCommandDetail"/> draws. The spans
+    /// hold the same visible text: concatenated at their columns, they give the line after its indent, and the columns left between
+    /// them are spaces. A column is relative to the start of the line, so the indent is included. The start time is
+    /// <see cref="DetailSpanKind.Time"/>, the two-space gap and each part's <see cref="DetailPart.Before"/> are
+    /// <see cref="DetailSpanKind.Plain"/>, and each part is its kind. "not started" and "preparing env…" are plain. A span cut by
+    /// the width is cut to the columns that <see cref="FormatCommandDetail"/> keeps, and the ellipsis it adds at the end is a
+    /// plain span. Spans past the width are dropped. Empty for width 0.
+    /// </summary>
+    /// <param name="width">The width of the line.</param>
+    /// <param name="indent">The indent of the line, as for <see cref="FormatCommandDetail"/>.</param>
+    /// <param name="status">The status of the command, for its start time and the "not started" text.</param>
+    /// <param name="parts">The parts of the detail, as <see cref="StatusFormatter.DetailParts"/> gives them for the same status.</param>
+    /// <param name="preparing">As for <see cref="FormatCommandDetail"/>: the parts are replaced by <see cref="PreparingText"/>.</param>
+    public static IReadOnlyList<DetailSpan> CommandDetailSpans(int width, int indent, StatusText status, IReadOnlyList<DetailPart> parts, bool preparing = false)
+    {
+        ArgumentNullException.ThrowIfNull(parts);
+
+        if (width <= 0)
+        {
+            return Array.Empty<DetailSpan>();
+        }
+
+        int shift = Math.Clamp(indent, 0, width);
+        int room = width - shift;
+        if (room <= 0)
+        {
+            return Array.Empty<DetailSpan>();
+        }
+
+        // The untruncated body, with the columns relative to its start.
+        var body = new List<DetailSpan>();
+        int column = 0;
+        void Add(string text, DetailSpanKind kind)
+        {
+            if (text.Length == 0)
+            {
+                return;
+            }
+
+            body.Add(new DetailSpan(column, text, kind));
+            column += TextWidth.Columns(text);
+        }
+
+        string detail = string.Concat(parts.Select(part => part.Before + part.Text));
+        bool started = !string.IsNullOrEmpty(status.Started) && status.Started != NoValue;
+        if (!preparing && status.Kind == StatusKind.Idle)
+        {
+            Add(NotStartedText, DetailSpanKind.Plain);
+        }
+        else if (preparing)
+        {
+            if (started)
+            {
+                Add(status.Started, DetailSpanKind.Time);
+                Add("  ", DetailSpanKind.Plain);
+            }
+
+            Add(PreparingText, DetailSpanKind.Plain);
+        }
+        else
+        {
+            if (started)
+            {
+                Add(status.Started, DetailSpanKind.Time);
+            }
+
+            if (detail.Length > 0)
+            {
+                if (started)
+                {
+                    Add("  ", DetailSpanKind.Plain);
+                }
+
+                foreach (DetailPart part in parts)
+                {
+                    Add(part.Before, DetailSpanKind.Plain);
+                    Add(part.Text, SpanKindOf(part.Kind));
+                }
+            }
+        }
+
+        string bodyText = string.Concat(body.Select(span => span.Text));
+        var spans = new List<DetailSpan>(body.Count + 1);
+        if (TextWidth.Columns(bodyText) <= room)
+        {
+            spans.AddRange(body.Select(span => span with { Column = span.Column + shift }));
+            return spans;
+        }
+
+        // The cut is the one Fit makes: the kept text is the longest prefix that leaves a column for the ellipsis.
+        int keep = TextWidth.Columns(Prefix(bodyText, room - 1));
+        foreach (DetailSpan span in body)
+        {
+            if (span.Column >= keep)
+            {
+                continue;
+            }
+
+            string kept = Prefix(span.Text, keep - span.Column);
+            if (kept.Length > 0)
+            {
+                spans.Add(new DetailSpan(span.Column + shift, kept, span.Kind));
+            }
+        }
+
+        spans.Add(new DetailSpan(keep + shift, "…", DetailSpanKind.Plain));
+        return spans;
+    }
+
+    /// <summary>The longest prefix of <paramref name="text"/> whose graphemes fit in <paramref name="width"/> columns.</summary>
+    private static string Prefix(string text, int width)
+    {
+        var sb = new System.Text.StringBuilder();
+        int used = 0;
+        foreach ((int offset, int length, int w) in TextWidth.Graphemes(text))
+        {
+            if (used + w > width)
+            {
+                break;
+            }
+
+            sb.Append(text, offset, length);
+            used += w;
+        }
+
+        return sb.ToString();
+    }
+
+    private static DetailSpanKind SpanKindOf(DetailPartKind kind) => kind switch
+    {
+        DetailPartKind.State => DetailSpanKind.State,
+        DetailPartKind.Duration => DetailSpanKind.Duration,
+        DetailPartKind.Count => DetailSpanKind.Count,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown detail part kind."),
+    };
 
     /// <summary>The mode as the UI names it: "parallel", "sequential" or "exclusive".</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="mode"/> is not a known mode.</exception>

@@ -1,5 +1,8 @@
 using System.Collections;
 using System.Collections.Specialized;
+using System.Text;
+using Cmdr.Core.Config;
+using Cmdr.Core.Processes;
 using Cmdr.Core.Session;
 using Shared.Core;
 using Shared.Tui;
@@ -21,6 +24,8 @@ internal sealed class CommandListSource : IListDataSource
 
     private readonly IReadOnlySet<object> _collapsed;
     private readonly Func<CommandEntry, bool> _isPreparing;
+    private readonly Func<CommandEntry, bool> _isCommandBlocked;
+    private readonly Func<GroupEntry, bool> _isGroupBlocked;
     private IReadOnlyList<ListRow> _rows = Array.Empty<ListRow>();
     private DisplayLines _lines = DisplayLines.Build(Array.Empty<ListRow>());
 
@@ -30,11 +35,25 @@ internal sealed class CommandListSource : IListDataSource
     /// True for a command whose environment scripts are running before its start: its detail line reads "preparing env…". Read at draw
     /// time. Null means none is preparing.
     /// </param>
-    public CommandListSource(Selection selection, IReadOnlySet<object> collapsed, Func<CommandEntry, bool>? isPreparing = null)
+    /// <param name="isCommandBlocked">
+    /// True for a command that cannot start now because something else is running: its name, glyph and detail are dimmed. Read at draw
+    /// time. Null means none is blocked.
+    /// </param>
+    /// <param name="isGroupBlocked">
+    /// True for a group whose start is refused now: its name and its ▾/▸ are dimmed. Read at draw time. Null means none is blocked.
+    /// </param>
+    public CommandListSource(
+        Selection selection,
+        IReadOnlySet<object> collapsed,
+        Func<CommandEntry, bool>? isPreparing = null,
+        Func<CommandEntry, bool>? isCommandBlocked = null,
+        Func<GroupEntry, bool>? isGroupBlocked = null)
     {
         Selection = selection;
         _collapsed = collapsed;
         _isPreparing = isPreparing ?? (_ => false);
+        _isCommandBlocked = isCommandBlocked ?? (_ => false);
+        _isGroupBlocked = isGroupBlocked ?? (_ => false);
     }
 
     /// <summary>The marks shown on command rows.</summary>
@@ -91,8 +110,8 @@ internal sealed class CommandListSource : IListDataSource
         }
 
         // ListView remembers the attribute it last set and fills the rows below the last item with it without setting it
-        // again, so the attribute it set before this call is restored at the end. Otherwise the focused command's detail
-        // line, drawn last, would leave the focus colors for the empty rows below.
+        // again, so the attribute it set before this call is restored at the end. Otherwise the last attribute set here would
+        // leak into the empty rows below.
         Attribute entryAttr = listView.GetCurrentAttribute();
         try
         {
@@ -108,53 +127,30 @@ internal sealed class CommandListSource : IListDataSource
     {
         DisplayLine line = _lines.Lines[item];
 
-        // Both lines of the focused command are drawn as focused.
+        // Every cell is drawn in the normal colors. The name of the focused row is drawn on its own color (a file row's path in the
+        // focus colors, as it has none).
         bool focused = selected || line.RowIndex == _lines.LineToRow(listView.SelectedItem ?? -1);
-        Attribute baseAttr = listView.GetAttributeForRole(focused ? VisualRole.Focus : VisualRole.Normal);
+        Attribute normal = listView.GetAttributeForRole(VisualRole.Normal);
+        var paint = new RowPaint(normal, listView.GetAttributeForRole(VisualRole.Focus), focused);
         listView.Move(col, row);
-        listView.SetAttribute(baseAttr);
+        listView.SetAttribute(normal);
 
         switch (_rows[line.RowIndex])
         {
             case FileRow file:
-                RenderFile(listView, baseAttr, file.Source, col, row, width);
+                RenderFile(listView, paint, file.Source, col, row, width);
                 break;
 
             case GroupRow group:
-                RenderGroup(listView, baseAttr, group.Group, col, row, width);
+                RenderGroup(listView, paint, group.Group, col, row, width);
                 break;
 
             case CommandRow command when line.IsDetail:
-                StatusText detailStatus = StatusOf(command.Entry);
-                bool preparing = _isPreparing(command.Entry);
-                listView.SetAttribute(new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Faint));
-                listView.AddStr(RowLayout.FormatCommandDetail(
-                    width,
-                    RowLayout.CommandDetailIndent(TreeRows.ListDepth(command.Entry.Group)),
-                    detailStatus,
-                    preparing));
+                RenderDetail(listView, paint, command.Entry, col, row, width);
                 break;
 
             case CommandRow command:
-                CommandEntry entry = command.Entry;
-                StatusText status = StatusOf(entry);
-                CommandMainText text = RowLayout.FormatCommandMain(width, Selection.IsMarked(entry), status.Glyph, entry.Spec.Name, TreeRows.ListDepth(entry.Group));
-
-                listView.AddStr(text.Text);
-                if (text.GlyphColumn >= 0)
-                {
-                    Color glyphColor = StatusColors.For(status.Kind, baseAttr.Background, baseAttr.Foreground);
-                    listView.Move(col + text.GlyphColumn, row);
-                    listView.SetAttribute(new Attribute(glyphColor, baseAttr.Background, TextStyle.None));
-                    listView.AddStr(status.Glyph);
-                }
-
-                if (text.NameColumn >= 0)
-                {
-                    // The name is cut to the width after its column, so that is the room the matches are drawn in.
-                    DrawMatches(listView, baseAttr, entry, entry.Name, col + text.NameColumn, row, width - text.NameColumn);
-                }
-
+                RenderMain(listView, paint, command.Entry, col, row, width);
                 break;
         }
     }
@@ -164,19 +160,80 @@ internal sealed class CommandListSource : IListDataSource
     }
 
     /// <summary>
-    /// Draws a group header: the "▾ " or "▸ ", the name, the sequence marker and the summary bold, and the "[mode]" label faint and not
-    /// bold, after the name. The matches are drawn over the name.
+    /// Draws the main line of a command: the mark, the indent, the status glyph in its status color and the name. The name is in the
+    /// command name color, or on that color (see <see cref="ListColors.Selected"/>) when the row is focused. A blocked command's glyph
+    /// and name are dimmed.
     /// </summary>
-    private void RenderGroup(ListView listView, Attribute baseAttr, GroupEntry group, int col, int row, int width)
+    private void RenderMain(ListView listView, RowPaint paint, CommandEntry entry, int col, int row, int width)
+    {
+        StatusText status = StatusFormatter.Format(entry.Process.Snapshot, entry.IsQueued, DateTimeOffset.Now);
+        bool blocked = _isCommandBlocked(entry);
+        CommandMainText text = RowLayout.FormatCommandMain(width, Selection.IsMarked(entry), status.Glyph, entry.Spec.Name, TreeRows.ListDepth(entry.Group));
+
+        listView.AddStr(text.Text);
+        if (text.GlyphColumn >= 0)
+        {
+            Color glyphColor = StatusColors.For(status.Kind, paint.Normal.Background, paint.Normal.Foreground);
+            Attribute glyphAttr = new Attribute(glyphColor, paint.Normal.Background, TextStyle.None);
+            listView.Move(col + text.GlyphColumn, row);
+            listView.SetAttribute(blocked ? ListColors.Dim(glyphAttr) : glyphAttr);
+            listView.AddStr(status.Glyph);
+        }
+
+        if (text.NameColumn >= 0)
+        {
+            Color nameColor = ListColors.CommandName(paint.Normal.Background);
+            Attribute nameAttr = NameAttribute(paint, nameColor, TextStyle.None, blocked);
+            DrawName(listView, nameAttr, CellsOf(text.Text, text.NameColumn, width), col + text.NameColumn, row);
+
+            // The name is cut to the width after its column, so that is the room the matches are drawn in.
+            DrawMatches(listView, nameAttr, entry, entry.Name, col + text.NameColumn, row, width - text.NameColumn);
+        }
+    }
+
+    /// <summary>
+    /// Draws the detail line of a command: its text in the faint normal color, then each span of <see cref="RowLayout.CommandDetailSpans"/>
+    /// over it in its own color. A blocked command's detail is dimmed.
+    /// </summary>
+    private void RenderDetail(ListView listView, RowPaint paint, CommandEntry entry, int col, int row, int width)
+    {
+        // One instant for the text and the parts, so that they agree.
+        DateTimeOffset now = DateTimeOffset.Now;
+        ProcessSnapshot snapshot = entry.Process.Snapshot;
+        StatusText status = StatusFormatter.Format(snapshot, entry.IsQueued, now);
+        IReadOnlyList<DetailPart> parts = StatusFormatter.DetailParts(snapshot, entry.IsQueued, now);
+        bool preparing = _isPreparing(entry);
+        bool blocked = _isCommandBlocked(entry);
+        int indent = RowLayout.CommandDetailIndent(TreeRows.ListDepth(entry.Group));
+
+        Attribute faint = new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Faint);
+        listView.SetAttribute(blocked ? ListColors.Dim(faint) : faint);
+        listView.AddStr(RowLayout.FormatCommandDetail(width, indent, status, preparing));
+
+        foreach (DetailSpan span in RowLayout.CommandDetailSpans(width, indent, status, parts, preparing))
+        {
+            listView.Move(col + span.Column, row);
+            Attribute spanAttr = SpanAttribute(span.Kind, status.Kind, paint.Normal, blocked);
+            listView.SetAttribute(spanAttr);
+            listView.AddStr(span.Text);
+        }
+    }
+
+    /// <summary>
+    /// Draws a group header: the "▾ " or "▸ ", the name and the sequence marker and the summary bold, and the "[mode]" label faint and not
+    /// bold, after the name. The name is in the group's color (see <see cref="ListColors"/>), on that color when focused. A
+    /// blocked group's ▾/▸ and name are dimmed. The matches are drawn over the name.
+    /// </summary>
+    private void RenderGroup(ListView listView, RowPaint paint, GroupEntry group, int col, int row, int width)
     {
         bool collapsed = _collapsed.Contains(group);
         // A collapsed header summarises every command below it, not only the direct ones.
         string summary = collapsed
-            ? GroupSummary.Compose(group.AllCommands.Select(command => StatusOf(command).Kind))
+            ? GroupSummary.Compose(group.AllCommands.Select(command => StatusFormatter.Format(command.Process.Snapshot, command.IsQueued, DateTimeOffset.Now).Kind))
             : string.Empty;
 
         int depth = TreeRows.ListDepth(group);
-        var headerAttr = new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Bold);
+        var headerAttr = new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Bold);
         listView.SetAttribute(headerAttr);
         GroupHeaderText header = RowLayout.FormatGroupRow(width, group.Name, group.Mode, group.IsSequenceRunning, collapsed, summary, depth);
         listView.AddStr(header.Text);
@@ -184,36 +241,58 @@ internal sealed class CommandListSource : IListDataSource
         {
             // The "[mode]" label is faint and not bold, like the " (base)" marker of a file row.
             listView.Move(col + header.ModeColumn, row);
-            listView.SetAttribute(new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Faint));
+            listView.SetAttribute(new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Faint));
             listView.AddStr(header.ModeText);
         }
 
+        bool blocked = _isGroupBlocked(group);
+        Color nameColor = group.Mode == GroupMode.Exclusive
+            ? ListColors.ExclusiveGroupName(paint.Normal.Background)
+            : ListColors.GroupName(paint.Normal.Background);
+        Attribute nameAttr = NameAttribute(paint, nameColor, TextStyle.Bold, blocked);
+
         // The name follows the "▾ " or "▸ " after the indent, and is cut to the width after that.
         int shift = RowLayout.IndentOf(depth);
-        DrawMatches(listView, headerAttr, group, group.Name, col + shift + HeaderNameOffset, row, width - shift - HeaderNameOffset);
+        int nameColumn = shift + HeaderNameOffset;
+        int nameEnd = Math.Min(nameColumn + TextWidth.Columns(group.Name), width);
+        DrawName(listView, nameAttr, CellsOf(header.Text, nameColumn, nameEnd), col + nameColumn, row);
+        DrawMatches(listView, nameAttr, group, group.Name, col + nameColumn, row, width - nameColumn);
+
+        if (blocked && width > shift && header.Text.Length > shift)
+        {
+            listView.Move(col + shift, row);
+            listView.SetAttribute(ListColors.Dim(headerAttr));
+            listView.AddStr(header.Text.Substring(shift, 1));
+        }
     }
 
     /// <summary>
     /// Draws a file row like a group header: the "▾ " or "▸ " and the display path, bold, and the faint " (base)" marker after the
-    /// path when the file is a base file. The matches are cut before the marker.
+    /// path when the file is a base file. The path is in the focus colors when focused, as a file has no color of its own. The matches
+    /// are cut before the marker.
     /// </summary>
-    private void RenderFile(ListView listView, Attribute baseAttr, ConfigSource source, int col, int row, int width)
+    private void RenderFile(ListView listView, RowPaint paint, ConfigSource source, int col, int row, int width)
     {
         bool collapsed = _collapsed.Contains(source);
         FileHeaderText header = RowLayout.FormatFileRow(width, source.DisplayPath, collapsed, source.IsBase);
 
-        var headerAttr = new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Bold);
+        var headerAttr = new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Bold);
         listView.SetAttribute(headerAttr);
         listView.AddStr(header.Text);
         if (header.BaseColumn >= 0)
         {
             listView.Move(col + header.BaseColumn, row);
-            listView.SetAttribute(new Attribute(baseAttr.Foreground, baseAttr.Background, TextStyle.Faint));
+            listView.SetAttribute(new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Faint));
             listView.AddStr(header.BaseText);
         }
 
         int end = header.BaseColumn >= 0 ? header.BaseColumn : width;
-        DrawMatches(listView, headerAttr, source, source.DisplayPath, col + HeaderNameOffset, row, end - HeaderNameOffset);
+        Attribute nameAttr = paint.Focused
+            ? new Attribute(paint.Focus.Foreground, paint.Focus.Background, TextStyle.Bold)
+            : new Attribute(paint.Normal.Foreground, paint.Normal.Background, TextStyle.Bold);
+        int nameEnd = Math.Min(HeaderNameOffset + TextWidth.Columns(source.DisplayPath), end);
+        DrawName(listView, nameAttr, CellsOf(header.Text, HeaderNameOffset, nameEnd), col + HeaderNameOffset, row);
+        DrawMatches(listView, nameAttr, source, source.DisplayPath, col + HeaderNameOffset, row, end - HeaderNameOffset);
     }
 
     /// <summary>
@@ -248,6 +327,74 @@ internal sealed class CommandListSource : IListDataSource
         }
     }
 
-    private static StatusText StatusOf(CommandEntry entry) =>
-        StatusFormatter.Format(entry.Process.Snapshot, entry.IsQueued, DateTimeOffset.Now);
+    /// <summary>Draws the visible text of a name at a column, in its attribute. Nothing is drawn for empty text.</summary>
+    private static void DrawName(ListView listView, Attribute attr, string visible, int column, int row)
+    {
+        if (visible.Length == 0)
+        {
+            return;
+        }
+
+        listView.Move(column, row);
+        listView.SetAttribute(attr);
+        listView.AddStr(visible);
+    }
+
+    /// <summary>
+    /// The attribute of a group or command name: on <paramref name="color"/> when the row is focused (see <see cref="ListColors.Selected"/>,
+    /// which dims a blocked name itself), otherwise <paramref name="color"/> on the normal background, dimmed when
+    /// <paramref name="blocked"/>. The style is <paramref name="style"/> in both cases.
+    /// </summary>
+    private static Attribute NameAttribute(RowPaint paint, Color color, TextStyle style, bool blocked)
+    {
+        if (paint.Focused)
+        {
+            return ListColors.Selected(color, style, blocked);
+        }
+
+        var attr = new Attribute(color, paint.Normal.Background, style);
+        return blocked ? ListColors.Dim(attr) : attr;
+    }
+
+    /// <summary>
+    /// The attribute of a span of a detail line: the time in its color, a state in its status color, a duration in its color, a count in
+    /// the warning color, and plain text in the faint normal color. Colored spans are not faint. Dimmed when <paramref name="blocked"/>.
+    /// </summary>
+    private static Attribute SpanAttribute(DetailSpanKind kind, StatusKind status, Attribute normal, bool blocked)
+    {
+        Color background = normal.Background;
+        Attribute attr = kind switch
+        {
+            DetailSpanKind.Time => new Attribute(ListColors.Time(background), background, TextStyle.None),
+            DetailSpanKind.State => new Attribute(StatusColors.For(status, background, normal.Foreground), background, TextStyle.None),
+            DetailSpanKind.Duration => new Attribute(ListColors.Duration(background), background, TextStyle.None),
+            DetailSpanKind.Count => new Attribute(StatusColors.For(StatusKind.Warning, background, normal.Foreground), background, TextStyle.None),
+            _ => new Attribute(normal.Foreground, background, TextStyle.Faint),
+        };
+        return blocked ? ListColors.Dim(attr) : attr;
+    }
+
+    /// <summary>
+    /// The text of a line from column <paramref name="from"/> up to column <paramref name="to"/> (exclusive), without the trailing
+    /// spaces, which are the padding of the line. A grapheme that is cut by either end is left out.
+    /// </summary>
+    private static string CellsOf(string line, int from, int to)
+    {
+        var sb = new StringBuilder();
+        int column = 0;
+        foreach ((int offset, int length, int width) in TextWidth.Graphemes(line))
+        {
+            if (column >= from && column + width <= to)
+            {
+                sb.Append(line, offset, length);
+            }
+
+            column += width;
+        }
+
+        return sb.ToString().TrimEnd(' ');
+    }
+
+    /// <summary>The normal attribute of a row, the focus attribute, and whether the row is focused (its name is drawn on its own color, see <see cref="ListColors.Selected"/>).</summary>
+    private readonly record struct RowPaint(Attribute Normal, Attribute Focus, bool Focused);
 }

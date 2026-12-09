@@ -29,6 +29,16 @@ internal static class StatusColors
             return normalForeground;
         }
 
+        return Pick(bright, dark, background);
+    }
+
+    /// <summary>
+    /// Whichever of <paramref name="bright"/> and <paramref name="dark"/> contrasts more with <paramref name="background"/>. When the
+    /// background is the terminal default (<see cref="Color.None"/>, or an unset color) the contrast cannot be computed, so
+    /// <paramref name="bright"/> is picked. A tie goes to <paramref name="bright"/>.
+    /// </summary>
+    internal static Color Pick(Color bright, Color dark, Color background)
+    {
         if (background.A == 0)
         {
             return bright;

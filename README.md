@@ -314,8 +314,9 @@ Values are not remembered for the next run and are not written to the output or 
 ### Input choices
 
 `inputChoices` names, for an input, a program that lists the values it may take. The dialog then offers them:
-typing narrows the list, Down shows all of it, and Enter picks one; only a listed value is accepted (or an
-empty one, for `${input:NAME?}`).
+typing narrows the list (the part of each value that matches is underlined and bold, and the popup shows up to 8
+values), Down shows all of it, and Enter picks one; only a listed value is accepted (or an empty one, for
+`${input:NAME?}`).
 
 ```json
 "inputChoices": {
@@ -419,6 +420,8 @@ Each command takes two lines: its status glyph and name, and below it the start 
 | `✗` | Failed: non-zero exit, or failed to start. |
 | `∎` | Stopped by you (any exit code). |
 | `⚠` | Exited, but processes it started are still running. |
+
+Group names are blue, exclusive group names magenta, and command names sand-colored. In the detail line, the start time, the state, the durations and the counts each have their own color. An item that cannot start now because something else is running is dimmed. The name of the selected item is drawn on its own color, in black or white text, whichever reads better.
 
 Starting a command again clears its previous output (the log file keeps everything).
 

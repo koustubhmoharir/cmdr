@@ -129,7 +129,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
     {
         _app = app;
         _session = session;
-        _source = new CommandListSource(_selection, _collapsed, IsPreparing);
+        _source = new CommandListSource(
+            _selection,
+            _collapsed,
+            IsPreparing,
+            entry => !IsEditMode && _session.IsStartBlocked(entry),
+            group => !IsEditMode && _session.IsStartBlocked(group));
         _editFile = editFile ?? HostedEditor.Edit;
         _hostedOptions = EditOptions(_check);
         _dialogs = dialogs ?? new EditDialogs(

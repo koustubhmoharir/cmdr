@@ -1,10 +1,11 @@
-using System.Collections.ObjectModel;
 using Cmdr.Core.Session;
 using Shared.Processes;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Cmdr.Tui;
 
@@ -15,8 +16,11 @@ namespace Cmdr.Tui;
 /// </summary>
 /// <remarks>
 /// An input whose values were listed (see <c>inputChoices</c>) is a pick field: typing filters the listed values, a popup shows
-/// the matches, Up and Down move in it, and Enter or Tab puts the highlighted value into the field (Down on an empty field shows
-/// all of them). OK then accepts only a listed value, or an empty one when the input allows it. An input whose listing failed is
+/// the matches below the field (above it when there is no room below), Up and Down move in it, and Enter or Tab puts the highlighted
+/// value into the field (Down on an empty field shows all of them). The popup shows up to 8 values and scrolls to the highlighted one;
+/// the dialog is taller by as many rows as the popup needs, so the popup fits over blank rows and never covers the buttons. The
+/// matching part of each value is underlined and bold, and the highlighted value is drawn in the focus colors although the popup never
+/// has the focus. OK then accepts only a listed value, or an empty one when the input allows it. An input whose listing failed is
 /// free text, and the failure is shown under the fields. A hidden input is always free text: its choices are not shown.
 /// </remarks>
 internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
@@ -25,6 +29,20 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
     private const int MaxFieldWidth = 60;
     private const int MaxPopupRows = 8;
 
+    /// <summary>
+    /// The scheme of the popup of listed values: the values in light gray on a dark blue-gray, and the highlighted value white on the
+    /// focus blue of the dialogs, so the highlight shows although the popup never has the focus. Built once.
+    /// </summary>
+    private static readonly Scheme PopupScheme = new()
+    {
+        Normal = new Attribute(new Color(0xD0, 0xD0, 0xD0), new Color(0x2A, 0x33, 0x40)),
+        HotNormal = new Attribute(new Color(0xD0, 0xD0, 0xD0), new Color(0x2A, 0x33, 0x40)),
+        Active = new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0x26, 0x4F, 0x78)),
+        Focus = new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0x26, 0x4F, 0x78)),
+        HotFocus = new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0x26, 0x4F, 0x78)),
+        Highlight = new Attribute(new Color(0xFF, 0xFF, 0xFF), new Color(0x26, 0x4F, 0x78)),
+    };
+
     private readonly IApplication _app;
     private readonly IReadOnlyList<InputRequest> _requests;
     private readonly TextField[] _fields;
@@ -32,6 +50,9 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
     private readonly View _form;
     private readonly int _widestLabelWidth;
     private readonly int _rowCount;
+
+    // The blank rows added below the form for the popup: the longest listed list, up to MaxPopupRows; 0 without a pick field.
+    private readonly int _extraRows;
 
     // The listed values of each pick field, by request index; null for free text.
     private readonly IReadOnlyList<string>?[] _listed;
@@ -95,12 +116,13 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         }
 
         _rowCount = requests.Count + notes.Count;
+        _extraRows = Math.Min(MaxPopupRows, _listed.Where(listed => listed is not null).Select(listed => listed!.Count).DefaultIfEmpty(0).Max());
 
         // Sized from the screen at every layout, so the dialog follows the terminal when it is resized.
         Width = Dim.Func(_ => DialogWidth(_app.Screen.Width));
 
-        // Two border rows and the button area (a blank row, the buttons and their shadow).
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rowCount + 6, _app.Screen.Height)));
+        // Two border rows and the button area (a blank row, the buttons and their shadow), and the blank rows the popup needs.
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rowCount + 6 + _extraRows, _app.Screen.Height)));
 
         _fields = new TextField[requests.Count];
         _labels = new Label[requests.Count];
@@ -157,6 +179,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
 
         // Added last, so that it is drawn over the fields and the buttons. It never has the focus: the pick field keeps it.
         _popup = new ListView { X = 0, Y = 0, Width = 1, Height = 1, CanFocus = false, Visible = false };
+        _popup.SetScheme(PopupScheme);
         Add(_popup);
 
         _form.ViewportChanged += (_, _) => ResizeFields();
@@ -325,7 +348,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
 
         _popupField = index;
         _popupValues = matches;
-        _popup.Source = new ListWrapper<string>(new ObservableCollection<string>(matches));
+        _popup.Source = new ChoiceListSource(matches, _fields[index].Text ?? string.Empty);
         _popup.SelectedItem = 0;
         PlacePopup(index, matches.Count);
         _popup.Visible = true;
@@ -333,17 +356,28 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         return true;
     }
 
-    /// <summary>Puts the popup under the field's row, or above it when the dialog has no room below, over the field's width.</summary>
+    /// <summary>
+    /// Puts the popup under the field's row over the field's width, or above the row when there is more room there. Its rows are the
+    /// visible rows of the form, which end above the buttons, so it never covers them. The height is the listed count up to
+    /// <see cref="MaxPopupRows"/>, cut to the room on that side. It is laid out at once, so that the list scrolls to the highlight.
+    /// </summary>
     private void PlacePopup(int index, int count)
     {
-        int height = Math.Min(count, MaxPopupRows);
+        int visibleRows = _form.Viewport.Height;
         int row = index - _form.Viewport.Y;
-        int below = row + 1;
-        int top = below + height <= Viewport.Height ? below : Math.Max(0, row - height);
+        int roomBelow = visibleRows - (row + 1);
+        int roomAbove = row;
+        int wanted = Math.Min(count, MaxPopupRows);
+
+        bool below = roomBelow >= wanted || roomBelow >= roomAbove;
+        int height = Math.Max(1, below ? Math.Min(wanted, roomBelow) : Math.Min(wanted, roomAbove));
+        int top = below ? row + 1 : Math.Max(0, row - height);
+
         _popup.X = _fieldX;
         _popup.Y = top;
         _popup.Width = _fieldWidth;
         _popup.Height = height;
+        _popup.Layout();
     }
 
     private void ClosePopup()

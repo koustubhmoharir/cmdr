@@ -200,6 +200,124 @@ public class StatusFormatterTests
         Assert.Equal(new StatusText("✗", StatusKind.Failure, "—", "failed to start"), text);
     }
 
+    /// <summary>Asserts the parts for the inputs, and that joining them gives the Detail that Format shows.</summary>
+    private static void AssertParts(ProcessSnapshot snapshot, bool queued, DateTimeOffset now, params DetailPart[] expected)
+    {
+        IReadOnlyList<DetailPart> parts = StatusFormatter.DetailParts(snapshot, queued, now);
+
+        Assert.Equal(expected, parts);
+        Assert.Equal(StatusFormatter.Format(snapshot, queued, now).Detail, string.Concat(parts.Select(part => part.Before + part.Text)));
+    }
+
+    [Fact]
+    public void DetailParts_Starting_IsStateAndDurationSeparatedBySpace()
+    {
+        DateTimeOffset now = Started.AddMinutes(3);
+        ProcessSnapshot snapshot = Snap(ProcessState.Running, Started, readiness: ProcessReadiness.Starting, readinessSince: now.AddSeconds(-7));
+
+        AssertParts(snapshot, queued: false, now,
+            new DetailPart("starting", DetailPartKind.State),
+            new DetailPart("0:07", DetailPartKind.Duration, " "));
+    }
+
+    [Fact]
+    public void DetailParts_Ready_IsStateAndDurationSeparatedByDot()
+    {
+        DateTimeOffset now = Started.AddMinutes(12).AddSeconds(51);
+        ProcessSnapshot snapshot = Snap(ProcessState.Running, Started, readiness: ProcessReadiness.Ready, readinessSince: now.AddMinutes(-1));
+
+        AssertParts(snapshot, queued: false, now,
+            new DetailPart("ready", DetailPartKind.State),
+            new DetailPart("12:51", DetailPartKind.Duration, " · "));
+    }
+
+    [Fact]
+    public void DetailParts_Running_IsDurationOnly()
+    {
+        DateTimeOffset now = Started.AddMinutes(12).AddSeconds(51);
+
+        AssertParts(Snap(ProcessState.Running, Started), queued: false, now, new DetailPart("12:51", DetailPartKind.Duration));
+    }
+
+    [Fact]
+    public void DetailParts_Stopping_IsStateAndDurationSeparatedBySpace()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Stopping, Started, stopRequestedAt: Started.AddSeconds(10));
+
+        AssertParts(snapshot, queued: false, Started.AddSeconds(13),
+            new DetailPart("stopping", DetailPartKind.State),
+            new DetailPart("0:03", DetailPartKind.Duration, " "));
+    }
+
+    [Fact]
+    public void DetailParts_Queued_IsStateOnly()
+    {
+        AssertParts(Snap(ProcessState.NotStarted), queued: true, Started, new DetailPart("queued", DetailPartKind.State));
+    }
+
+    [Fact]
+    public void DetailParts_NotStarted_IsEmpty()
+    {
+        AssertParts(Snap(ProcessState.NotStarted), queued: false, Started);
+    }
+
+    [Fact]
+    public void DetailParts_FailedToStart_IsStateOnly()
+    {
+        AssertParts(Snap(ProcessState.FailedToStart), queued: false, Started, new DetailPart("failed to start", DetailPartKind.State));
+    }
+
+    [Fact]
+    public void DetailParts_ExitedWithLeftovers_IsExitCodeAndCount()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Exited, Started, Started.AddSeconds(5), exitCode: 1, leftovers: 2);
+
+        AssertParts(snapshot, queued: false, Started.AddMinutes(1),
+            new DetailPart("exit 1", DetailPartKind.State),
+            new DetailPart("2 left", DetailPartKind.Count, " · "));
+    }
+
+    [Fact]
+    public void DetailParts_ExitedWithUnknownLeftoverCount_CountIsQuestionMark()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Exited, Started, Started.AddSeconds(5), exitCode: 0) with { LeftoverCountUnknown = true };
+
+        AssertParts(snapshot, queued: false, Started.AddMinutes(1),
+            new DetailPart("exit 0", DetailPartKind.State),
+            new DetailPart("? left", DetailPartKind.Count, " · "));
+    }
+
+    [Fact]
+    public void DetailParts_ExitedAfterStop_IsStoppedExitCodeAndDuration()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Exited, Started, Started.AddMinutes(2).AddSeconds(3), exitCode: 255, stopRequested: true);
+
+        AssertParts(snapshot, queued: false, Started.AddHours(1),
+            new DetailPart("stopped", DetailPartKind.State),
+            new DetailPart("exit 255", DetailPartKind.State, " · "),
+            new DetailPart("2:03", DetailPartKind.Duration, " · "));
+    }
+
+    [Fact]
+    public void DetailParts_ExitedZero_IsExitCodeAndDuration()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Exited, Started, Started.AddSeconds(5), exitCode: 0);
+
+        AssertParts(snapshot, queued: false, Started.AddMinutes(1),
+            new DetailPart("exit 0", DetailPartKind.State),
+            new DetailPart("0:05", DetailPartKind.Duration, " · "));
+    }
+
+    [Fact]
+    public void DetailParts_ExitedNonZero_IsExitCodeAndDuration()
+    {
+        ProcessSnapshot snapshot = Snap(ProcessState.Exited, Started, Started.AddMinutes(2).AddSeconds(3), exitCode: 3);
+
+        AssertParts(snapshot, queued: false, Started.AddHours(1),
+            new DetailPart("exit 3", DetailPartKind.State),
+            new DetailPart("2:03", DetailPartKind.Duration, " · "));
+    }
+
     [Theory]
     [InlineData(0, "0:00")]
     [InlineData(-5, "0:00")]

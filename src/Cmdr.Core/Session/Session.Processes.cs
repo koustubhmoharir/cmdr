@@ -644,6 +644,42 @@ public sealed partial class Session
         PlanActivate(group).Requests;
 
     /// <summary>
+    /// True when the command could start by itself, but a start would be refused because of something else that is active: a
+    /// running command of a sequential group above it, or an exclusive group above it that has another item active. False when
+    /// the command cannot start now, is busy itself (queued or part of a running sequence), or nothing else holds it back. Only
+    /// reads the state: nothing is started, stopped or killed, and it works in both modes.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="entry"/> is null.</exception>
+    /// <exception cref="ArgumentException">The command does not belong to this session.</exception>
+    public bool IsStartBlocked(CommandEntry entry)
+    {
+        EnsureOwned(entry);
+        lock (_sync)
+        {
+            return entry.Process.CanStart && !IsBusyCommand(entry) && CommandsRefusal(entry.Group, new[] { entry }) is not null;
+        }
+    }
+
+    /// <summary>
+    /// True when a start of the group is refused because of something outside it: the group is a sequential group that a run
+    /// of another group has reserved, a group above it has a running command in a sequential group, or an exclusive group above it has
+    /// another item active. What runs inside the group itself does not count, and an exclusive group is not blocked just because it cannot
+    /// run as a whole. Only reads the state, in both modes.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="group"/> is null.</exception>
+    /// <exception cref="ArgumentException">The group does not belong to this session.</exception>
+    public bool IsStartBlocked(GroupEntry group)
+    {
+        EnsureOwned(group);
+        lock (_sync)
+        {
+            return IsReservedSequentialGroup(group)
+                || (group.Parent is { } parent && RunningRefusalAbove(parent, target: null) is not null)
+                || ExclusiveRefusalAbove(group, target: null, view: null) is not null;
+        }
+    }
+
+    /// <summary>
     /// The inputs that <see cref="RestartAsync(IReadOnlyList{CommandEntry}, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>
     /// would need for these targets. Restart stops the running targets first, so targets that are running or stopping are
     /// included as if they would start; whether they do depends on their exit. Empty when the restart's start would be refused,

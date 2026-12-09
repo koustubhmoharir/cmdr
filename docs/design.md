@@ -428,6 +428,9 @@ acting, or captures a snapshot and acts only on that.
   attribute it last set itself. Status glyph colors come from `StatusColors`: a bright and a dark
   variant per status, whichever has the higher WCAG contrast against the row's background (bright when
   the background is the terminal default, `Color.None`).
+- **Command list colors**: `ListColors` gives the group, exclusive group, command, start time and duration colors (the same bright/dark pick
+  as `StatusColors.Pick`); `RowLayout.CommandDetailSpans` cuts the detail line into the spans that take them, over the text of
+  `FormatCommandDetail`; items for which `Session.IsStartBlocked` is true are dimmed (`ListColors.Dim`). The focused row's name is drawn on its own color (`ListColors.Selected`: black or white text, dimmed when blocked); a focused file row's path stays in the focus colors, as a file has no color of its own.
 - **Info pane** (`DetailsView`): text from `DetailsText`, word-wrapped by `TextWidth`, with a row map
   back to logical lines (`DetailsText.WrapRows`) so a mouse selection is kept in logical coordinates
   (survives redraws) and copies wrapped lines as one line, restoring the spaces dropped at breaks. The frame
