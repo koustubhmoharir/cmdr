@@ -35,7 +35,7 @@ public sealed class WorkspaceTests
         QueryTab query = Assert.Single(tab.QueryTabs);
         Assert.Equal("Query 1", query.Title);
         Assert.Same(query, workspace.SelectedQueryTab);
-        Assert.Equal(0, tab.SelectedQuery);
+        Assert.Equal(0, tab.SelectedIndex);
         Assert.Equal(string.Empty, query.Text);
         Assert.Null(query.SavedText);
         Assert.False(query.IsModified);
@@ -92,13 +92,13 @@ public sealed class WorkspaceTests
         Assert.Equal(["Query 1", "Query 2"], Titles(workspace));
         Assert.Same(second, workspace.SelectedQueryTab);
 
-        workspace.SelectQuery(0);
+        workspace.SelectTab(0);
         QueryTab inserted = workspace.NewQuery()!;
 
         Assert.Equal(["Query 1", "Query 3", "Query 2"], Titles(workspace));
         Assert.Equal("Query 3", inserted.Title);
         Assert.Same(inserted, workspace.SelectedQueryTab);
-        Assert.Equal(1, workspace.SelectedConnectionTab!.SelectedQuery);
+        Assert.Equal(1, workspace.SelectedConnectionTab!.SelectedIndex);
     }
 
     [Fact]
@@ -108,8 +108,8 @@ public sealed class WorkspaceTests
         workspace.OpenConnection(Spec("alpha"));
         workspace.NewQuery();
         workspace.NewQuery();
-        workspace.SelectQuery(0);
-        workspace.CloseQuery();
+        workspace.SelectTab(0);
+        workspace.CloseTab();
         Assert.Equal(["Query 2", "Query 3"], Titles(workspace));
 
         QueryTab query = workspace.NewQuery()!;
@@ -150,14 +150,14 @@ public sealed class WorkspaceTests
         workspace.OpenConnection(Spec("alpha"));
         workspace.NewQuery();
         workspace.NewQuery();
-        workspace.SelectQuery(1);
+        workspace.SelectTab(1);
 
-        workspace.CloseQuery();
+        workspace.CloseTab();
 
         Assert.Equal(["Query 1", "Query 3"], Titles(workspace));
         Assert.Equal("Query 3", workspace.SelectedQueryTab!.Title);
 
-        workspace.CloseQuery();
+        workspace.CloseTab();
         Assert.Equal(["Query 1"], Titles(workspace));
         Assert.Equal("Query 1", workspace.SelectedQueryTab!.Title);
     }
@@ -168,10 +168,10 @@ public sealed class WorkspaceTests
         var workspace = new Workspace();
         ConnectionTab connection = workspace.OpenConnection(Spec("alpha"));
 
-        workspace.CloseQuery();
+        workspace.CloseTab();
 
         Assert.Empty(connection.QueryTabs);
-        Assert.Equal(-1, connection.SelectedQuery);
+        Assert.Equal(-1, connection.SelectedIndex);
         Assert.Null(workspace.SelectedQueryTab);
         Assert.Same(connection, workspace.SelectedConnectionTab);
     }
@@ -181,9 +181,9 @@ public sealed class WorkspaceTests
     {
         var workspace = new Workspace();
         workspace.OpenConnection(Spec("alpha"));
-        workspace.CloseQuery();
+        workspace.CloseTab();
 
-        workspace.CloseQuery();
+        workspace.CloseTab();
 
         Assert.Empty(workspace.SelectedConnectionTab!.QueryTabs);
     }
@@ -246,7 +246,7 @@ public sealed class WorkspaceTests
         workspace.OpenConnection(Spec("alpha"));
         workspace.NewQuery();
         workspace.NewQuery();
-        workspace.SelectQuery(0);
+        workspace.SelectTab(0);
         workspace.OpenConnection(Spec("beta"));
         workspace.NewQuery();
 
@@ -274,9 +274,9 @@ public sealed class WorkspaceTests
         var workspace = new Workspace();
         workspace.OpenConnection(Spec("alpha"));
 
-        Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SelectQuery(1));
-        Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SelectQuery(-1));
-        Assert.Equal(0, workspace.SelectedConnectionTab!.SelectedQuery);
+        Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SelectTab(1));
+        Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SelectTab(-1));
+        Assert.Equal(0, workspace.SelectedConnectionTab!.SelectedIndex);
     }
 
     [Fact]
@@ -306,15 +306,15 @@ public sealed class WorkspaceTests
         workspace.OpenConnection(Spec("alpha"));
         workspace.NewQuery();
         workspace.NewQuery();
-        workspace.SelectQuery(2);
+        workspace.SelectTab(2);
 
-        workspace.NextQuery();
+        workspace.NextTab();
         Assert.Equal("Query 1", workspace.SelectedQueryTab!.Title);
 
-        workspace.PreviousQuery();
+        workspace.PreviousTab();
         Assert.Equal("Query 3", workspace.SelectedQueryTab!.Title);
 
-        workspace.PreviousQuery();
+        workspace.PreviousTab();
         Assert.Equal("Query 2", workspace.SelectedQueryTab!.Title);
     }
 
@@ -325,8 +325,8 @@ public sealed class WorkspaceTests
 
         workspace.NextConnection();
         workspace.PreviousConnection();
-        workspace.NextQuery();
-        workspace.PreviousQuery();
+        workspace.NextTab();
+        workspace.PreviousTab();
 
         Assert.Equal(-1, workspace.SelectedConnection);
         Assert.Null(workspace.SelectedQueryTab);
@@ -337,13 +337,13 @@ public sealed class WorkspaceTests
     {
         var workspace = new Workspace();
         workspace.OpenConnection(Spec("alpha"));
-        workspace.CloseQuery();
+        workspace.CloseTab();
 
-        workspace.NextQuery();
-        workspace.PreviousQuery();
+        workspace.NextTab();
+        workspace.PreviousTab();
 
         Assert.Null(workspace.SelectedQueryTab);
-        Assert.Equal(-1, workspace.SelectedConnectionTab!.SelectedQuery);
+        Assert.Equal(-1, workspace.SelectedConnectionTab!.SelectedIndex);
     }
 
     [Fact]
@@ -380,7 +380,7 @@ public sealed class WorkspaceTests
         workspace.OpenConnection(Spec("alpha"));
         workspace.NewQuery();
         workspace.SelectedQueryTab!.Text = "b";
-        workspace.SelectQuery(0);
+        workspace.SelectTab(0);
         workspace.SelectedQueryTab!.Text = "a";
         workspace.OpenConnection(Spec("beta"));
         workspace.SelectedQueryTab!.Text = "c";
@@ -394,6 +394,135 @@ public sealed class WorkspaceTests
         var workspace = new Workspace();
 
         Assert.Throws<ArgumentNullException>(() => workspace.OpenConnection(null!));
+    }
+
+    [Fact]
+    public void Opening_a_built_in_tab_inserts_it_after_the_selected_tab_and_selects_it()
+    {
+        var workspace = new Workspace();
+        ConnectionTab connection = workspace.OpenConnection(Spec("alpha"));
+        workspace.NewQuery();
+        workspace.SelectTab(0);
+
+        BuiltInTab? tab = workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+
+        Assert.NotNull(tab);
+        Assert.Equal(["Query 1", "Tables and views", "Query 2"], connection.Tabs.Select(item => item.Title));
+        Assert.Same(tab, workspace.SelectedBuiltInTab);
+        Assert.Same(tab, workspace.SelectedTab);
+        Assert.Equal(1, connection.SelectedIndex);
+        Assert.Equal(BuiltInTabs.TablesAndViews, tab!.Kind);
+        Assert.False(tab.IsModified);
+    }
+
+    [Fact]
+    public void Opening_a_built_in_tab_that_is_open_selects_its_tab_and_adds_no_tab()
+    {
+        var workspace = new Workspace();
+        ConnectionTab connection = workspace.OpenConnection(Spec("alpha"));
+        BuiltInTab first = workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews)!;
+        workspace.SelectTab(0);
+
+        BuiltInTab? again = workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+
+        Assert.Same(first, again);
+        Assert.Equal(2, connection.Tabs.Count);
+        Assert.Same(first, workspace.SelectedTab);
+    }
+
+    [Fact]
+    public void Find_built_in_tab_gives_the_index_of_its_kind_or_minus_one_when_it_is_not_open()
+    {
+        var workspace = new Workspace();
+        var other = new BuiltInTabKind("other", "Other");
+        workspace.OpenConnection(Spec("alpha"));
+        workspace.NewQuery();
+        Assert.Equal(-1, workspace.FindBuiltInTab(BuiltInTabs.TablesAndViews));
+
+        workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+
+        Assert.Equal(2, workspace.FindBuiltInTab(BuiltInTabs.TablesAndViews));
+        Assert.Equal(-1, workspace.FindBuiltInTab(other));
+        Assert.Equal(-1, new Workspace().FindBuiltInTab(BuiltInTabs.TablesAndViews));
+    }
+
+    [Fact]
+    public void Opening_a_built_in_tab_with_no_connection_selected_returns_null_and_opens_nothing()
+    {
+        var workspace = new Workspace();
+
+        Assert.Null(workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews));
+        Assert.Empty(workspace.ConnectionTabs);
+    }
+
+    [Fact]
+    public void New_query_numbering_looks_only_at_query_tabs()
+    {
+        var workspace = new Workspace();
+        workspace.OpenConnection(Spec("alpha"));
+        workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+        workspace.SelectTab(0);
+
+        QueryTab second = workspace.NewQuery()!;
+
+        Assert.Equal("Query 2", second.Title);
+        Assert.Equal(["Query 1", "Query 2", "Tables and views"], workspace.SelectedConnectionTab!.Tabs.Select(tab => tab.Title));
+        Assert.Equal(["Query 1", "Query 2"], Titles(workspace));
+    }
+
+    [Fact]
+    public void With_a_built_in_tab_selected_there_is_no_selected_query_tab_and_with_a_query_tab_selected_there_is_no_built_in_tab()
+    {
+        var workspace = new Workspace();
+        workspace.OpenConnection(Spec("alpha"));
+        BuiltInTab tab = workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews)!;
+
+        Assert.Null(workspace.SelectedQueryTab);
+        Assert.Same(tab, workspace.SelectedBuiltInTab);
+
+        workspace.SelectTab(0);
+
+        Assert.NotNull(workspace.SelectedQueryTab);
+        Assert.Null(workspace.SelectedBuiltInTab);
+    }
+
+    [Fact]
+    public void Next_previous_select_and_close_move_over_the_query_and_built_in_tabs_together()
+    {
+        var workspace = new Workspace();
+        ConnectionTab connection = workspace.OpenConnection(Spec("alpha"));
+        workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+        workspace.NewQuery();
+
+        workspace.NextTab();
+        Assert.Equal("Query 1", workspace.SelectedTab!.Title);
+
+        workspace.PreviousTab();
+        Assert.Equal("Query 2", workspace.SelectedTab!.Title);
+
+        workspace.PreviousTab();
+        Assert.NotNull(workspace.SelectedBuiltInTab);
+
+        workspace.SelectTab(0);
+        Assert.Throws<ArgumentOutOfRangeException>(() => workspace.SelectTab(3));
+
+        workspace.SelectTab(1);
+        workspace.CloseTab();
+        Assert.Equal(["Query 1", "Query 2"], connection.Tabs.Select(tab => tab.Title));
+        Assert.Equal("Query 2", workspace.SelectedTab!.Title);
+    }
+
+    [Fact]
+    public void Modified_queries_never_include_a_built_in_tab()
+    {
+        var workspace = new Workspace();
+        workspace.OpenConnection(Spec("alpha"));
+        workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+        workspace.SelectTab(0);
+        workspace.SelectedQueryTab!.Text = "select 1";
+
+        QueryTab only = Assert.Single(workspace.ModifiedQueries);
+        Assert.Same(workspace.SelectedQueryTab, only);
     }
 
     /// <summary>The titles of the query tabs of the selected connection, or of the connection at the index.</summary>

@@ -4,6 +4,7 @@ using Dbx.Core;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Language;
+using Dbx.Core.Providers;
 using Dbx.Core.Schema;
 using Shared.Tui;
 using Shared.Tui.Grid;
@@ -16,11 +17,11 @@ using Terminal.Gui.Views;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The borderless main window. The first row holds the connection tabs and the second the query tabs of the selected connection. Below them
-/// is the editor, one <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results pane; the key hints are on the
-/// last row. Without a connection the rows below the tabs show <c>No connection open.</c>; with a connection and no query tab, the editor shows
-/// <c>No query open.</c>. The window handles the application keys (see <see cref="DbxHints"/>) before the focused view gets them, so they
-/// work from the editor too.
+/// The borderless main window. The first row holds the connection tabs and the second the tabs of the selected connection, query tabs and
+/// built-in tabs. Below them is the editor, one <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results
+/// pane; a selected built-in tab shows its <see cref="BuiltInTabView"/> in the same rows instead. The key hints are on the last row. Without a
+/// connection the rows below the tabs show <c>No connection open.</c>; with a connection and no tab, the editor shows <c>No query open.</c>.
+/// The window handles the application keys (see <see cref="DbxHints"/>) before the focused view gets them, so they work from the editor too.
 /// </summary>
 /// <remarks>
 /// The text of each query tab is kept in sync with its editor: the editor's content changes set <see cref="QueryTab.Text"/>. A message (for
@@ -43,6 +44,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly TabBar _connectionBar = new();
     private readonly TabBar _queryBar = new();
     private readonly View _panes = new();
+    private readonly View _builtIns = new();
+    private readonly Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>> _builtInTabs;
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
@@ -51,7 +54,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
     private readonly Dictionary<QueryTab, QueryEditor> _editors = new();
+    private readonly Dictionary<BuiltInTab, BuiltInTabView> _builtInViews = new();
     private QueryEditor? _shown;
+    private BuiltInTabView? _shownBuiltIn;
     private string? _message;
     private bool _startupShown;
 
@@ -65,6 +70,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="schemas">Makes the schema loader of a configuration, as <paramref name="runners"/> makes the runners: a connection tab keeps the loader it was opened with. Null for <see cref="CoreSchemaLoader"/> over the configuration's <see cref="SchemaLoader"/>, which shares its <see cref="ConnectionOpener"/> with the runners.</param>
     /// <param name="clock">The clock of the runs, for the elapsed time while a run runs. Null for the process's own clock.</param>
     /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
+    /// <param name="builtInTabs">The built-in tabs a provider offers, for the connections of the window. Null for <see cref="BuiltInTabs.For"/>. Tests pass their own.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
@@ -75,7 +81,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Func<DbxConfig, IQueryRunnerFactory>? runners = null,
         Func<DbxConfig, ISchemaLoader>? schemas = null,
         Func<TimeSpan>? clock = null,
-        Action<string>? writeRaw = null)
+        Action<string>? writeRaw = null,
+        Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>>? builtInTabs = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -87,6 +94,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _testers = testers ?? (configuration => new ConnectionTester(configuration));
         _runnerFactories = runners ?? (configuration => (IQueryRunnerFactory)new SessionQueryRunnerFactory(OpenerFor(configuration)));
         _schemaLoaders = schemas ?? (configuration => (ISchemaLoader)new CoreSchemaLoader(new SchemaLoader(OpenerFor(configuration))));
+        _builtInTabs = builtInTabs ?? BuiltInTabs.For;
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
         _clock = clock ?? ProcessClock;
@@ -115,7 +123,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _queryBar.Height = 1;
         _queryBar.TabSelected += index =>
         {
-            Workspace.SelectQuery(index);
+            Workspace.SelectTab(index);
             Refresh();
         };
         Add(_queryBar);
@@ -129,6 +137,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _panes.Y = TabRows;
         _panes.Width = Dim.Fill();
         _panes.Height = Dim.Fill(1);
+
+        // The built-in tab's views fill the rows of the panes, and only one of the two containers is visible at a time.
+        _builtIns.CanFocus = true;
+        _builtIns.X = 0;
+        _builtIns.Y = TabRows;
+        _builtIns.Width = Dim.Fill();
+        _builtIns.Height = Dim.Fill(1);
+        _builtIns.Visible = false;
+        Add(_builtIns);
         _editorArea.X = 0;
         _editorArea.Y = 0;
         _editorArea.Width = Dim.Fill();
@@ -316,11 +333,11 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             // From the search bar the palette's commands are the results pane's, and the chosen key goes to the pane (the field would type it).
             if (_search.Bar.HasFieldFocus)
             {
-                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), () => DbxHints.PaletteCommands(State()));
+                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands);
             }
             else
             {
-                CommandPalette.Show(_app, DbxHints.PaletteCommands(State()));
+                CommandPalette.Show(_app, WindowPaletteCommands());
             }
 
             return true;
@@ -369,7 +386,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 Refresh();
                 break;
             case DbxAction.CloseQuery:
-                CloseQuery();
+                CloseTab();
                 break;
             case DbxAction.CloseConnection:
                 CloseConnection();
@@ -385,11 +402,11 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 CancelQuery();
                 break;
             case DbxAction.PreviousQuery:
-                Workspace.PreviousQuery();
+                Workspace.PreviousTab();
                 Refresh();
                 break;
             case DbxAction.NextQuery:
-                Workspace.NextQuery();
+                Workspace.NextTab();
                 Refresh();
                 break;
             case DbxAction.PreviousConnection:
@@ -419,17 +436,25 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 SaveAsSelectedQuery();
                 break;
             case DbxAction.RefreshSchema:
-                RefreshSchema();
+                RefreshSelectedData();
                 break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, "The command is not handled.");
         }
     }
 
-    // Ctrl+F4: the selected query tab closes; a modified one is confirmed first, with Close as the default.
-    private void CloseQuery()
+    // Ctrl+F4: the selected tab closes. A built-in tab closes without a question, as it is never modified. A query tab is confirmed first when
+    // it has a running query or changes that are not saved, with Close as the default.
+    private void CloseTab()
     {
         SyncEditors();
+        if (Workspace.SelectedBuiltInTab is not null)
+        {
+            Workspace.CloseTab();
+            Refresh();
+            return;
+        }
+
         QueryTab? query = Workspace.SelectedQueryTab;
         if (query is null)
         {
@@ -449,8 +474,21 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return;
         }
 
-        Workspace.CloseQuery();
+        Workspace.CloseTab();
         Refresh();
+    }
+
+    // Alt+R: the selected built-in tab loads its data again; with a query tab, or none, the schema of the connection is refreshed.
+    private void RefreshSelectedData()
+    {
+        if (SelectedBuiltInView() is { } view)
+        {
+            view.RefreshData();
+        }
+        else
+        {
+            RefreshSchema();
+        }
     }
 
     // Ctrl+Shift+F4: the selected connection closes with its query tabs; the dialog says how many of them have a running query or changes that are not saved.
@@ -683,8 +721,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
     }
 
-    // Brings the views in line with the workspace: one editor per query tab (created and removed as the tabs are), the selected one shown,
-    // the tab rows, the empty states and the hints. A newly shown editor takes the focus.
+    // Brings the views in line with the workspace: one editor per query tab and one view per built-in tab (created and removed as the tabs are),
+    // the selected one shown, the tab rows, the empty states and the hints. A newly shown editor or view takes the focus.
     private void Refresh()
     {
         List<QueryTab> queries = Workspace.ConnectionTabs.SelectMany(connection => connection.QueryTabs).ToList();
@@ -706,15 +744,32 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         // A closed connection tab's schema loads are cancelled and its state dropped, as a closed query tab's run is.
         DropGoneSchemas();
 
+        // A closed built-in tab's view is shut down (its loads are cancelled), then removed and disposed.
+        List<BuiltInTab> builtIns = Workspace.ConnectionTabs.SelectMany(connection => connection.Tabs.OfType<BuiltInTab>()).ToList();
+        foreach (BuiltInTab gone in _builtInViews.Keys.Where(tab => !builtIns.Contains(tab)).ToList())
+        {
+            BuiltInTabView view = _builtInViews[gone];
+            _builtInViews.Remove(gone);
+            view.Shutdown();
+            _builtIns.Remove(view);
+            view.Dispose();
+        }
+
         foreach (ConnectionTab connection in Workspace.ConnectionTabs)
         {
             foreach (QueryTab query in connection.QueryTabs.Where(query => !_editors.ContainsKey(query)))
             {
                 AddEditor(query, connection);
             }
+
+            foreach (BuiltInTab tab in connection.Tabs.OfType<BuiltInTab>().Where(tab => !_builtInViews.ContainsKey(tab)))
+            {
+                AddBuiltInView(tab, connection);
+            }
         }
 
         QueryTab? selected = Workspace.SelectedQueryTab;
+        BuiltInTab? selectedBuiltIn = Workspace.SelectedBuiltInTab;
         QueryEditor? shown = null;
         foreach ((QueryTab query, QueryEditor editor) in _editors)
         {
@@ -726,15 +781,35 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             }
         }
 
+        BuiltInTabView? builtInShown = null;
+        foreach ((BuiltInTab tab, BuiltInTabView view) in _builtInViews)
+        {
+            bool visible = ReferenceEquals(tab, selectedBuiltIn);
+            view.Visible = visible;
+            if (visible)
+            {
+                builtInShown = view;
+            }
+        }
+
         bool connected = Workspace.SelectedConnectionTab is not null;
-        _panes.Visible = connected;
+        _panes.Visible = connected && selectedBuiltIn is null;
+        _builtIns.Visible = selectedBuiltIn is not null;
         _noConnection.Visible = !connected;
         _noQuery.Visible = connected && selected is null;
 
-        // Without a connection there is no grid to search: an open search closes, so that its bar does not stay over the empty window.
-        if (!connected)
+        // Without a connection, or with a built-in tab (which has no grid), there is no grid to search: an open search closes, so that its bar
+        // does not stay over the window.
+        if (!connected || selectedBuiltIn is not null)
         {
             _search.Close();
+        }
+
+        // A newly shown editor or built-in view takes the focus.
+        if (!ReferenceEquals(builtInShown, _shownBuiltIn))
+        {
+            _shownBuiltIn = builtInShown;
+            builtInShown?.SetFocus();
         }
 
         if (!ReferenceEquals(shown, _shown))
@@ -748,14 +823,14 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             Workspace.SelectedConnection);
         ConnectionTab? selectedConnection = Workspace.SelectedConnectionTab;
         _queryBar.Show(
-            selectedConnection?.QueryTabs.Select(query => new TabBarItem(query.Title, query.IsModified)).ToList() ?? [],
-            selectedConnection?.SelectedQuery ?? -1);
+            selectedConnection?.Tabs.Select(tab => new TabBarItem(tab.Title, tab.IsModified)).ToList() ?? [],
+            selectedConnection?.SelectedIndex ?? -1);
 
         RefreshResults();
         RefreshHints();
     }
 
-    // Shows the hints of the state, or the message in their place.
+    // Shows the hints of the state, or the message in their place. With a built-in tab selected, its view's hints come first.
     private void RefreshHints()
     {
         if (_message is { } message)
@@ -764,8 +839,26 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return;
         }
 
-        _hints.Show(DbxHints.Left(State()), DbxHints.Right);
+        Hint left = DbxHints.Left(State());
+        _hints.Show(SelectedBuiltInView()?.Hints is { } viewHints ? KeyHints.Join(viewHints, left) : left, DbxHints.Right);
     }
+
+    // The palette's commands: the selected built-in tab's view's first, then the window's available ones.
+    private IReadOnlyList<PaletteCommand> WindowPaletteCommands()
+    {
+        var commands = new List<PaletteCommand>();
+        if (SelectedBuiltInView() is { } view)
+        {
+            commands.AddRange(view.PaletteCommands);
+        }
+
+        commands.AddRange(DbxHints.PaletteCommands(State()));
+        return commands;
+    }
+
+    // The view of the selected built-in tab, or null when no built-in tab is selected.
+    private BuiltInTabView? SelectedBuiltInView() =>
+        Workspace.SelectedBuiltInTab is { } tab && _builtInViews.TryGetValue(tab, out BuiltInTabView? view) ? view : null;
 
     // The state the commands depend on: the workspace, whether the selected query tab runs a query, whether the results pane has the focus, and
     // whether it shows a result set.
@@ -800,5 +893,20 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         };
         _editorArea.Add(editor);
         _editors[query] = editor;
+    }
+
+    // The view of a built-in tab, made from the definition of its kind for the connection's provider. The view is hidden until its tab is
+    // selected. A tab is opened only from the definitions of its connection's provider, so the definition is there.
+    private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
+    {
+        BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
+        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection));
+        view.X = 0;
+        view.Y = 0;
+        view.Width = Dim.Fill();
+        view.Height = Dim.Fill();
+        view.Visible = false;
+        _builtIns.Add(view);
+        _builtInViews[tab] = view;
     }
 }

@@ -38,14 +38,17 @@ internal enum DbxAction
 }
 
 /// <summary>
-/// What the commands depend on: whether a connection and a query tab are selected, whether there is more than one of each to move between,
-/// whether the selected query tab's query runs, whether the results pane has the focus, whether the selected query tab is modified, and whether
-/// it has text.
+/// What the commands depend on: whether a connection is selected, whether a tab of it is selected (a query tab, or a built-in tab), whether a
+/// query tab is selected, whether a built-in tab is, whether there is more than one connection and more than one tab to move between, whether
+/// the selected query tab's query runs, whether the results pane has the focus, whether the selected query tab is modified, and whether it has
+/// text.
 /// </summary>
 /// <param name="Connection">A connection is selected.</param>
 /// <param name="Query">A query tab of the selected connection is selected.</param>
+/// <param name="Tab">A tab of the selected connection is selected: a query tab or a built-in tab.</param>
+/// <param name="BuiltIn">A built-in tab of the selected connection is selected.</param>
 /// <param name="MoreConnections">More than one connection is open.</param>
-/// <param name="MoreQueries">The selected connection has more than one query tab.</param>
+/// <param name="MoreTabs">The selected connection has more than one tab.</param>
 /// <param name="Running">The selected query tab has a query running.</param>
 /// <param name="Results">The results pane has the focus.</param>
 /// <param name="Savable">The selected query tab can be saved: it has changes that are not saved, or it is a built-in query (saved as a copy).</param>
@@ -54,8 +57,10 @@ internal enum DbxAction
 internal readonly record struct CommandState(
     bool Connection,
     bool Query,
+    bool Tab,
+    bool BuiltIn,
     bool MoreConnections,
-    bool MoreQueries,
+    bool MoreTabs,
     bool Running = false,
     bool Results = false,
     bool Savable = false,
@@ -74,8 +79,10 @@ internal readonly record struct CommandState(
     public static CommandState Of(Workspace workspace, bool running, bool results, bool grid = false) => new(
         workspace.SelectedConnectionTab is not null,
         workspace.SelectedQueryTab is not null,
+        workspace.SelectedTab is not null,
+        workspace.SelectedBuiltInTab is not null,
         workspace.ConnectionTabs.Count > 1,
-        workspace.SelectedConnectionTab is { } connection && connection.QueryTabs.Count > 1,
+        workspace.SelectedConnectionTab is { } connection && connection.Tabs.Count > 1,
         running,
         results,
         workspace.SelectedQueryTab is { } query && (query.IsModified || query.Source is QuerySource.BuiltIn),
@@ -112,7 +119,7 @@ internal sealed record DbxCommand(
 /// </summary>
 /// <remarks>
 /// The hints row is kept whole at 80 columns, with the right part: the commands of the query tab that are used most (new, queries, save, run)
-/// are on it; the connections key stays. The pane switch (F6), the config edit (F4) and the close of a query tab (^F4) are in the palette only,
+/// are on it; the connections key stays. The pane switch (F6), the config edit (F4) and the close of a tab (^F4) are in the palette only,
 /// which lists them with their keys. Their keys work as before.
 /// </remarks>
 internal static class DbxHints
@@ -129,16 +136,16 @@ internal static class DbxHints
     [
         new(DbxAction.Connections, "Connections", Key.O.WithCtrl, "^O", "^O Connections", _ => true),
         new(DbxAction.NewQuery, "New query", Key.N.WithCtrl, "^N", "^N New", state => state.Connection),
-        new(DbxAction.CloseQuery, "Close query", Key.F4.WithCtrl, "^F4", null, state => state.Query),
+        new(DbxAction.CloseQuery, "Close tab", Key.F4.WithCtrl, "^F4", null, state => state.Tab),
         new(DbxAction.CloseConnection, "Close connection", Key.F4.WithCtrl.WithShift, "^Shift+F4", null, state => state.Connection),
-        new(DbxAction.OpenQuery, "Open query", Key.P.WithCtrl, "^P", "^P Queries", state => state.Query),
+        new(DbxAction.OpenQuery, "Open…", Key.P.WithCtrl, "^P", "^P Open", state => state.Connection),
         new(DbxAction.Save, "Save query", Key.S.WithCtrl, "^S", "^S Save", state => state.Query && state.Savable),
         new(DbxAction.SaveAs, "Save as…", Key.S.WithAlt, "Alt+S", null, state => state.Query && state.HasText),
-        new(DbxAction.PreviousQuery, "Previous query", PreviousQueryKey, "^[", null, state => state.MoreQueries, Alternates: [Key.PageUp.WithCtrl]),
-        new(DbxAction.NextQuery, "Next query", NextQueryKey, "^]", null, state => state.MoreQueries, Alternates: [Key.PageDown.WithCtrl]),
+        new(DbxAction.PreviousQuery, "Previous tab", PreviousQueryKey, "^[", null, state => state.MoreTabs, Alternates: [Key.PageUp.WithCtrl]),
+        new(DbxAction.NextQuery, "Next tab", NextQueryKey, "^]", null, state => state.MoreTabs, Alternates: [Key.PageDown.WithCtrl]),
         new(DbxAction.PreviousConnection, "Previous connection", PreviousConnectionKey, "^Shift+[", null, state => state.MoreConnections, Alternates: [Key.PageUp.WithAlt]),
         new(DbxAction.NextConnection, "Next connection", NextConnectionKey, "^Shift+]", null, state => state.MoreConnections, Alternates: [Key.PageDown.WithAlt]),
-        new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", null, state => state.Connection),
+        new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", null, state => state.Connection && !state.BuiltIn),
         new(DbxAction.EditConfig, "Edit config", Key.F4, "F4", null, _ => true),
         new(DbxAction.Run, "Run", Key.F5, "F5", "F5 Run", state => state.Query && !state.Running),
         new(DbxAction.Cancel, "Cancel", Key.F5.WithShift, "Shift+F5", "⇧F5 Cancel", state => state.Query && state.Running),

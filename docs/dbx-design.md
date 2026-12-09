@@ -380,6 +380,145 @@ A word in more than one vocabulary list is one item: keyword, else function, els
 the same text (a column and a table both named `orders`) are separate items. The symbol keeps its colour on the
 selected row.
 
+## Built-in tabs
+
+A built-in tab is a tab of a connection, next to its query tabs, with its own layout instead of the editor and the results. The
+first one is **Tables and views**. Built-in tabs are read-only in this version.
+
+### Tabs of a connection
+
+- `ConnectionTab` holds `WorkspaceTab`s: the abstract base has `Title` and `IsModified`. `QueryTab : WorkspaceTab` is
+  unchanged; `BuiltInTab : WorkspaceTab` holds its `BuiltInTabKind` and is never modified.
+- `Workspace.OpenBuiltInTab(kind)` inserts the tab after the selected tab and selects it, as `OpenQuery` does. A connection
+  has at most one tab of a kind: opening a kind that is open selects its tab (`FindTab`, which also finds query tabs by
+  source).
+- `SelectedQueryTab` stays a `QueryTab?` and is null while a built-in tab is selected, so Run, Save, completion and the
+  parameters keep their code; `SelectedTab` gives either kind. `ModifiedQueries` never lists a built-in tab, and closing one
+  (Ctrl+F4) never asks. Built-in tabs are not saved; they last for the session.
+
+### Registry and the Open list
+
+- `BuiltInTabs.For(ProviderInfo)` (Dbx) gives the kinds a provider offers: name, description and a factory of the tab's view.
+  Tables and views is offered for every provider, through the provider's catalog (below).
+- The Ctrl+P list (titled "Open") lists the built-in tabs first, then the saved queries, then the built-in queries. A tab's row
+  has the marker `tab` at the right, as a built-in query's has `built-in`; F2 and Del on it are refused as on a built-in
+  query. Ctrl+P works whenever a connection is selected (also with a built-in tab or no tab selected). A custom Open UI may
+  come later.
+
+### Hosting
+
+- The window keeps one view per open built-in tab, in a container over the area of the editor and the results; `Refresh`
+  shows either the editor and results of the selected query tab or the selected built-in tab's view, and adds and removes the
+  views as the tabs open and close, as it does for the editors.
+- A built-in view derives from `BuiltInTabView : View` (focusable). It handles its own keys in its `OnKeyDown`; a key it
+  declines goes on to the window, as from the editor. It gives its `Hints` and `PaletteCommands` (first on the hints row and
+  in the Ctrl+F1 list), `RefreshData` (Alt+R while its tab is selected, instead of the schema refresh) and `Shutdown` (once,
+  when the tab or the window closes; cancels its loads). `BuiltInTabDefinition` pairs a kind with the factory of its view
+  (`BuiltInTabContext`: the application and the connection tab); the window takes the definitions as a constructor
+  argument, so tests register their own. The search bar closes while a built-in tab is selected (until the tab's own search).
+- `CommandState.BuiltIn` is true while a built-in tab is selected: Run, Cancel, Save, Save as, Complete and the grid's commands
+  are off; the tab, connection, Open, New, Close, F4 and Quit commands stay.
+
+### Catalogs
+
+Reading a database's objects is the job of an `IObjectCatalog` (`Dbx.Core/Catalog`), separate from the template dialect
+(`ISqlDialect`): `ListObjectsAsync` and `LoadDetailsAsync(objects)`, and what the catalog supports (metadata, row estimates,
+view definitions, column search). `ProviderInfo.Catalog` is the provider's dedicated catalog, or `GenericCatalog` when it
+has none. Loads follow the schema loader's rules: their own connection from the shared `ConnectionOpener` (never a query
+tab's session), 120 s command timeout, cancellation by token, a `DbxException` naming the connection and never the
+connection string, results tagged with the tab and a load number on the UI thread and stale ones dropped. Listing stops at
+50 000 objects, keeping what was read, and says so. System schemas and objects are left out as in `SchemaLoader`.
+
+- **`GenericCatalog`** works on any ADO.NET provider through `DbConnection.GetSchema`. It reads `MetaDataCollections` and
+  `Restrictions` first and uses the collections the provider has (`Tables`, `Views`, `Columns`, `Indexes`, `IndexColumns`,
+  `ForeignKeys`). Providers name the collections' columns differently (`TABLE_SCHEMA`, `table_schema`, ODBC `TABLE_SCHEM`)
+  and give different table types (`BASE TABLE`, `TABLE`, `VIEW`): each field is found by a list of known spellings, ignoring
+  case (the lists come from the probe of SqlClient and Npgsql, and the ODBC documentation). A section the provider does not
+  offer is shown as `not available from this provider`, not as an error. It has no metadata, no row estimates and no column
+  search.
+- **What `GetSchema` gives** (probe, 2026-12-10: SqlClient 6.1.8 on SQL Server 2019, Npgsql 10.0.3 on PostgreSQL 16). The
+  schema is restriction 2 of every collection that has one. Npgsql's `Tables` has base tables only (views only in `Views`);
+  SqlClient's has both (`BASE TABLE`, `VIEW`). `Columns`: name, ordinal, default text, `IS_NULLABLE` YES/NO, the type name
+  without length, and the length / precision / scale fields; no identity, generated or computed flag (a computed column
+  looks like a plain one). `Indexes` and `IndexColumns`: index names and their columns (SqlClient also an ordinal and
+  `CLUSTERED` / `NONCLUSTERED`); no unique or primary flag, no sort order, no filter. `ForeignKeys` (SqlClient only; Npgsql
+  answers it by name but does not list it): the constraint name and table only, no referenced table, columns or action.
+  Npgsql also answers `Constraints`, `PrimaryKey`, `UniqueKeys` and `ConstraintColumns` by name, unlisted. No comments or
+  extended properties anywhere. So the generic sections are: Columns (without identity / computed), Indexes (name and
+  columns), and constraint names where the provider lists them; the generic catalog uses only listed collections.
+- **One round trip** for the dedicated catalogs' several queries is a `DbBatch` (both providers: `CanCreateBatch` is true,
+  each command with its own parameters). A multi-statement command fails on Npgsql with positional parameters ("cannot
+  insert multiple commands into a prepared statement").
+- **Dedicated catalogs** (SQL Server, PostgreSQL) read the system catalogs: one round trip for the listing, one for each batch
+  of objects whose details are wanted. The column, primary key, unique constraint, index and table queries are ported from
+  `ckiecho/sqla` (`ddl_definition.go` and the per-provider catalog code) with their hardening and version gates (PostgreSQL
+  inheritance descendants, `attgenerated` from PG 12, `indnullsnotdistinct` through `to_jsonb` from PG 15; SQL Server
+  collations and disabled indexes), with sqla's tests as oracles. Foreign keys (outgoing and incoming), check constraints
+  and view definitions are added. Row estimates: PostgreSQL `reltuples`, SQL Server `sys.partitions`.
+- Integration tests run `GenericCatalog` on both servers too: its common fields (names, kinds, columns, nullability, index
+  columns, foreign keys) must agree with the dedicated catalog's.
+
+### Metadata
+
+Metadata is shown as stored, under its own keys; no key is treated specially.
+
+- **SQL Server:** the extended properties of the object (class 1, `minor_id` 0) and of each column (`minor_id` = column id),
+  name → value (`sql_variant` shown as text).
+- **PostgreSQL:** the comment (`obj_description`, `col_description`). A comment that is exactly one JSON object (nothing but
+  white space after it) is shown as its top-level members, each as a key with its value (a string as is, other values as
+  compact JSON). Any other comment is one key, `comment`.
+
+### The Tables and views tab
+
+```
+ Filter: ord▏                                                        37 of 412
+ ▸ ⊞ sales.customers                                              ~12 004 rows
+ ▾ ⊞ sales.orders                                              ~1 204 331 rows
+     MS_Description  One row per customer order
+     owner_team      billing
+   ▾ Columns (12)
+       #  name         type     null  default    metadata
+       1  id           bigint   no    identity
+       2  customer_id  bigint   no               MS_Description=FK to custo…
+   ▸ Indexes (3)
+   ▸ Keys (2)
+ ▸ ◫ sales.v_open_orders      MS_Description: "…all open orders…"
+```
+
+- **Outline.** One line per object: fold glyph, kind symbol (the completion's ⊞ ◫, in the same colours), `schema.name`, and
+  the row estimate where the catalog gives one. Expanded, an object shows its metadata lines, then its sections, each folding
+  on its own: **Columns** (ordinal, name, native type, nullable, default, identity / generated / computed with its expression,
+  collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
+  invalid), **Keys** (primary key, unique constraints, outgoing and incoming foreign keys with actions, check constraints),
+  **Definition** (views and materialized views). A section is laid out as a small table with its own column widths, at most
+  40 columns each, cut with `…`. Table DDL is not generated in this version.
+- **Model.** The lines come from a pure model (`CatalogOutline`, Dbx): the listing, the filter, the expansion state and the
+  loaded details give the visible lines and their cells; the view draws them. The view is not a `DataGrid` (one rectangular
+  table with its own scrolling cannot hold sections of different shapes); it reuses `TextWidth`/`DisplayWidth`, the results'
+  value viewer, and the patterns of cfgedit's tree view (fold glyphs, wheel by 3 lines, lines laid out as they are drawn).
+- **Loading.** The listing loads when the tab opens. An object's details load the first time it is expanded; objects expanded
+  while a load runs are sent together in the next one. Meanwhile the object shows `loading…` under it; a failure is shown
+  there too (and the object can be expanded again to retry). Details are kept until Alt+R, which loads the listing again and
+  drops them.
+- **Filter.** The field above the outline. Its words (separated by spaces) must all match, ignoring case, each one the
+  schema, the name, `schema.name` or a value of the object's metadata. A row matched only through its metadata shows a dim
+  snippet of the matching value after its name. The count (`37 of 412`) is at the right of the filter row.
+- **Search** (as in cfgedit and the results grid): Ctrl+F opens the window's search bar (`Shared.Tui.SearchBar`, with
+  `SearchPattern`'s case, word and regex options and `SearchHistory`); F3 and Shift+F3 go to the next and previous match
+  after the cursor, wrapping and saying so. It searches the text of the outline that is loaded — the object lines, metadata
+  and loaded sections, collapsed ones included — and going to a match expands what hides it. Matches are highlighted; Esc
+  clears the query, then closes the bar, keeping the last query for F3. The search never sends a query to the server.
+- **Column search** (dedicated catalogs only): Alt+C switches the filter to searching columns on the server. After a pause in
+  typing, a parameterised query finds the objects with a column whose name or metadata matches the text (`LIKE`, escaped by
+  the dialect); a newer search cancels the older one and stale results are dropped. The matching objects are listed with the
+  matching columns as a dim snippet. With `GenericCatalog`, Alt+C says that the provider does not support it.
+- **Keys.** The filter has the focus when the tab opens. Down moves into the outline; Up on the first line goes back to the
+  filter; a printable key in the outline is typed into the filter; Tab switches between the two. In the outline: Up, Down,
+  PgUp, PgDn, Home, End move the cursor line; Right or Enter expands, Left collapses or moves to the parent; Shift+Right expands
+  an object with all its sections; Enter on a line with cut values shows them in full in the value viewer; Ctrl+C copies the
+  line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways. Keys are checked in a
+  real terminal with the pty driver.
+
 ## Projects
 
 - `src/Dbx.Core`: config, edits, masking, secrets, templates, providers, sessions, execution, built-in queries. No

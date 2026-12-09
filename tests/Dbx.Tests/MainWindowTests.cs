@@ -39,6 +39,7 @@ public sealed class MainWindowTests : IDisposable
     private (DbxConfig? Value, string? Error) _reloadResult;
     private readonly MainWindow _window;
     private readonly FakeConnectionTester _tester = new();
+    private readonly List<CountingTabView> _views = [];
     private bool _disposed;
 
     public MainWindowTests()
@@ -52,7 +53,14 @@ public sealed class MainWindowTests : IDisposable
         _app.Driver!.SetScreenSize(Width, Height);
         DbxConfig config = ConfigFixtures.At(_path, "alpha", "beta");
         _reloadResult = (config, null);
-        _window = new MainWindow(_app, config, EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
+        _window = new MainWindow(
+            _app,
+            config,
+            EditFile,
+            Reload,
+            _ => _tester,
+            schemas: _ => new FakeSchemaLoader(),
+            builtInTabs: _ => [new BuiltInTabDefinition(BuiltInTabs.TablesAndViews, "A test tab.", _ => CreateView())]);
     }
 
     [Fact]
@@ -90,7 +98,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" Query 1 │", screen.Text(1));
         Assert.Equal(" Results " + new string('─', Width - " Results ".Length), screen.Text(DividerRow));
         Assert.Equal("No results yet.", screen.Text(ResultsRow));
-        Assert.StartsWith("^O Connections  ^N New  ^P Queries  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("^O Connections  ^N New  ^P Open  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
@@ -406,7 +414,7 @@ public sealed class MainWindowTests : IDisposable
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => Press(Key.N.WithCtrl),
             () => Press(Key.N.WithCtrl),
-            () => ChooseInPalette("previous query"),
+            () => ChooseInPalette("previous tab"),
             () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
             () => ChooseInPalette("next connection"),
@@ -666,8 +674,8 @@ public sealed class MainWindowTests : IDisposable
                 watch.Finish();
             });
 
-        IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"], expected);
+        IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false)).Select(command => command.Name).ToList();
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -871,7 +879,124 @@ public sealed class MainWindowTests : IDisposable
     }
 
     /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
+    [Fact]
+    public void Opening_the_built_in_tab_from_the_open_list_shows_its_view_and_hides_the_editor_and_the_results()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Single(_views);
+        Assert.True(_views[0].Visible);
+        Assert.True(_views[0].HasFocus);
+        Assert.False(_window.EditorFor(_window.Workspace.ConnectionTabs[0].QueryTabs[0])!.Visible);
+        Assert.Null(_window.Workspace.SelectedQueryTab);
+        Assert.DoesNotContain("Results", string.Concat(Enumerable.Range(0, Height).Select(screen.Text)), StringComparison.Ordinal);
+        Assert.DoesNotContain("No results yet.", string.Concat(Enumerable.Range(0, Height).Select(screen.Text)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Opening_the_built_in_tab_again_from_the_open_list_selects_it_and_adds_no_second_tab_or_view()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Press(Key.N.WithCtrl),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+
+        Assert.Equal(3, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+        Assert.Equal(1, _window.Workspace.SelectedConnectionTab.SelectedIndex);
+        Assert.Single(_views);
+    }
+
+    [Fact]
+    public void Ctrl_F4_closes_the_built_in_tab_without_a_question_and_shuts_its_view_down_once()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Press(Key.F4.WithCtrl));
+
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+        Assert.Equal(1, _views[0].Shutdowns);
+        Assert.Equal(0, _window.Workspace.SelectedConnectionTab.SelectedIndex);
+        Assert.Equal(0, _views[0].Refreshes);
+    }
+
+    [Fact]
+    public void F5_on_the_built_in_tab_runs_nothing_and_says_nothing()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Press(Key.F5));
+
+        Assert.Null(_window.Workspace.SelectedQueryTab);
+        Assert.Null(_window.Message);
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.QueryTabs);
+    }
+
+    [Fact]
+    public void The_built_in_views_hints_come_first_on_the_hints_row_and_its_commands_come_first_in_the_palette()
+    {
+        string drawn = string.Empty;
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () =>
+            {
+                using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
+                Press(CommandPalette.OpenKey);
+                watch.Finish();
+            });
+
+        Assert.StartsWith("F7 Test  ^O Connections  ^N New  ^P Open", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+        Assert.Contains("Test command", drawn, StringComparison.Ordinal);
+        Assert.True(drawn.IndexOf("Test command", StringComparison.Ordinal) < drawn.IndexOf("Connections", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Alt_R_on_the_built_in_tab_calls_its_views_RefreshData()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Press(Key.R.WithAlt));
+
+        Assert.Equal(1, _views[0].Refreshes);
+    }
+
+    [Fact]
+    public void Closing_the_connection_shuts_its_built_in_views_down()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Press(Key.F4.WithCtrl.WithShift));
+
+        Assert.Empty(_window.Workspace.ConnectionTabs);
+        Assert.Equal(1, _views[0].Shutdowns);
+    }
+
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
+
+    // Makes the view of a built-in tab for the tests, and keeps it for the assertions.
+    private CountingTabView CreateView()
+    {
+        var view = new CountingTabView();
+        _views.Add(view);
+        return view;
+    }
+
+    // Plays the steps in the dialogs that the key opens; the key returns when they have all run, and the steps' failures are rethrown.
+    private void PressAndPlay(Key key, params PlayerStep[] steps)
+    {
+        using var player = new DialogPlayer(_app, null, steps);
+        player.Start();
+        Press(key);
+        player.Finish();
+    }
 
     /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
     private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
@@ -963,6 +1088,30 @@ public sealed class MainWindowTests : IDisposable
         _window.Dispose();
         _app.Dispose();
         Directory.Delete(_folder, recursive: true);
+    }
+
+    // The view of a built-in tab for the tests: it has one key hint and one palette command, and it counts its refreshes and shut-downs.
+    private sealed class CountingTabView : BuiltInTabView
+    {
+        private static readonly IReadOnlyList<PaletteCommand> Commands = [new PaletteCommand("Test command", Key.F7, "F7")];
+
+        /// <summary>How many times the data was loaded again.</summary>
+        public int Refreshes { get; private set; }
+
+        /// <summary>How many times the view was shut down.</summary>
+        public int Shutdowns { get; private set; }
+
+        /// <inheritdoc/>
+        public override Hint? Hints => KeyHints.Bound(Key.F7, "F7 Test");
+
+        /// <inheritdoc/>
+        public override IReadOnlyList<PaletteCommand> PaletteCommands => Commands;
+
+        /// <inheritdoc/>
+        public override void RefreshData() => Refreshes++;
+
+        /// <inheritdoc/>
+        public override void Shutdown() => Shutdowns++;
     }
 
     /// <summary>

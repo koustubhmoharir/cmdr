@@ -7,10 +7,10 @@ using Terminal.Gui.Views;
 
 namespace Dbx.Tui;
 
-/// <summary>What the Open query list was asked to do with the entry it chose: open it, rename it, or remove it.</summary>
+/// <summary>What the Open list was asked to do with the entry it chose: open it, rename it, or remove it.</summary>
 internal enum QueryListAction
 {
-    /// <summary>Open the query in a query tab (Enter).</summary>
+    /// <summary>Open the entry: a query in a query tab, or a built-in tab (Enter).</summary>
     Open,
 
     /// <summary>Rename the saved query (F2).</summary>
@@ -20,16 +20,17 @@ internal enum QueryListAction
     Remove,
 }
 
-/// <summary>What the Open query list returns: the action and the index of the entry in the list's entries.</summary>
+/// <summary>What the Open list returns: the action and the index of the entry in the list's entries.</summary>
 /// <param name="Action">The action.</param>
 /// <param name="Entry">The index of the entry.</param>
 internal sealed record QueryListChoice(QueryListAction Action, int Entry);
 
 /// <summary>
-/// The Open query list (Ctrl+P): a filter field over the connection's saved queries and built-in queries (see <see cref="QueryListRows"/>). Up,
-/// Down, PgUp, PgDn, Home and End move the selection while the filter has the focus. Enter returns <see cref="QueryListAction.Open"/> for the
-/// selected entry; F2 and Del return <see cref="QueryListAction.Rename"/> and <see cref="QueryListAction.Remove"/> for a saved query. On a built-in
-/// query, F2 and Del say that built-in queries cannot be renamed or removed, and the list stays open. Esc returns nothing.
+/// The Open list (Ctrl+P): a filter field over the connection's built-in tabs, saved queries and built-in queries (see
+/// <see cref="QueryListRows"/>). Up, Down, PgUp, PgDn, Home and End move the selection while the filter has the focus. Enter returns
+/// <see cref="QueryListAction.Open"/> for the selected entry; F2 and Del return <see cref="QueryListAction.Rename"/> and
+/// <see cref="QueryListAction.Remove"/> for a saved query. On a built-in tab or a built-in query, F2 and Del say that it cannot be renamed or
+/// removed, and the list stays open. Esc returns nothing.
 /// </summary>
 /// <remarks>
 /// The keys are taken before the filter field and the list see them, so that Del removes a query and does not delete the filter's text. A
@@ -44,8 +45,9 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
     private const int MaxWidth = 72;
     private const int ChromeRows = 5;
 
-    // The message of F2 and Del on a built-in query.
+    // The messages of F2 and Del on a built-in query and on a built-in tab.
     private const string BuiltInMessage = "Built-in queries cannot be renamed or removed.";
+    private const string BuiltInTabMessage = "Built-in tabs cannot be renamed or removed.";
 
     private readonly IApplication _app;
     private readonly IReadOnlyList<QueryListEntry> _entries;
@@ -58,7 +60,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
 
     /// <summary>Creates the list for the entries. It is shown when it is run.</summary>
     /// <param name="app">The running application: the messages it shows run on it.</param>
-    /// <param name="entries">The entries of the connection, saved queries first.</param>
+    /// <param name="entries">The entries of the connection: built-in tabs first, then saved queries, then built-in queries.</param>
     /// <param name="initialEntry">The entry selected at the start, with an empty filter.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public QueryListDialog(IApplication app, IReadOnlyList<QueryListEntry> entries, int initialEntry)
@@ -67,7 +69,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
         ArgumentNullException.ThrowIfNull(entries);
         _app = app;
         _entries = entries;
-        Title = "Open query";
+        Title = "Open";
 
         // Sized from the screen at every layout, and tall enough for every entry, so that a filter does not resize it.
         Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, app.Screen.Width)));
@@ -173,7 +175,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
     private static bool IsListKey(Key key) =>
         key == Key.CursorUp || key == Key.CursorDown || key == Key.PageUp || key == Key.PageDown || key == Key.Home || key == Key.End;
 
-    // Ends the list with the action on the selected entry. A built-in query is refused for a rename or a removal, and the list stays open.
+    // Ends the list with the action on the selected entry. A built-in tab or query is refused for a rename or a removal, and the list stays open.
     private void Choose(QueryListAction action)
     {
         int? entry = SelectedEntry();
@@ -184,7 +186,15 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
 
         if (action != QueryListAction.Open && _entries[index].IsBuiltIn)
         {
-            Confirm.Choose(_app, "Built-in query", BuiltInMessage, "OK");
+            if (_entries[index] is TabEntry)
+            {
+                Confirm.Choose(_app, "Built-in tab", BuiltInTabMessage, "OK");
+            }
+            else
+            {
+                Confirm.Choose(_app, "Built-in query", BuiltInMessage, "OK");
+            }
+
             return;
         }
 

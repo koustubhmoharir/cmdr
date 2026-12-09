@@ -88,9 +88,11 @@ public sealed class SavedQueryTests : IDisposable
             })));
 
         int builtIns = BuiltInQueries.For(_window.Workspace.SelectedConnectionTab!.Spec.ProviderInfo).Count;
-        Assert.Equal(4 + builtIns, rows.Length);
-        Assert.Equal(new[] { "Users", "Recent orders", "Counts", "Maybe" }, rows.Take(4).ToArray());
-        Assert.All(rows.Skip(4), row => Assert.EndsWith(" built-in", row, StringComparison.Ordinal));
+        Assert.Equal(1 + 4 + builtIns, rows.Length);
+        Assert.StartsWith("Tables and views", rows[0], StringComparison.Ordinal);
+        Assert.EndsWith(" tab", rows[0], StringComparison.Ordinal);
+        Assert.Equal(new[] { "Users", "Recent orders", "Counts", "Maybe" }, rows.Skip(1).Take(4).ToArray());
+        Assert.All(rows.Skip(5), row => Assert.EndsWith(" built-in", row, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -116,9 +118,17 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            {
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+            })),
             () => Assert.Equal(2, Tabs().Count),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            {
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+            })));
 
         QueryTab selected = _window.Workspace.SelectedQueryTab!;
         Assert.Equal("Users", selected.Title);
@@ -126,7 +136,7 @@ public sealed class SavedQueryTests : IDisposable
         Assert.Equal(new QuerySource.Saved("Users"), selected.Source);
         Assert.False(selected.IsModified);
         Assert.Equal(2, Tabs().Count);
-        Assert.Equal(1, _window.Workspace.SelectedConnectionTab!.SelectedQuery);
+        Assert.Equal(1, _window.Workspace.SelectedConnectionTab!.SelectedIndex);
     }
 
     [Fact]
@@ -157,6 +167,7 @@ public sealed class SavedQueryTests : IDisposable
                 Key.P.WithCtrl,
                 PlayerStep.On<QueryListDialog>(_ =>
                 {
+                    Press(Key.CursorDown);
                     Press(Key.CursorDown);
                     Press(Key.CursorDown);
                     Press(Key.F2);
@@ -210,12 +221,14 @@ public sealed class SavedQueryTests : IDisposable
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
                 Key.P.WithCtrl,
                 PlayerStep.On<QueryListDialog>(_ =>
                 {
+                    Press(Key.CursorDown);
                     Press(Key.CursorDown);
                     Press(Key.Delete);
                 }),
@@ -242,7 +255,11 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            {
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+            })),
             () => Editor().Text = "select 9",
             () => Press(Key.S.WithCtrl));
 
@@ -259,7 +276,11 @@ public sealed class SavedQueryTests : IDisposable
         string message = string.Empty;
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            {
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+            })),
             () => Editor().Text = "select 9",
             () =>
             {
@@ -407,6 +428,7 @@ public sealed class SavedQueryTests : IDisposable
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
@@ -432,6 +454,7 @@ public sealed class SavedQueryTests : IDisposable
             () => Open("alpha"),
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
             {
+                Press(Key.CursorDown);
                 Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
@@ -463,6 +486,7 @@ public sealed class SavedQueryTests : IDisposable
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
@@ -493,6 +517,7 @@ public sealed class SavedQueryTests : IDisposable
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
@@ -520,6 +545,7 @@ public sealed class SavedQueryTests : IDisposable
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(
@@ -544,6 +570,7 @@ public sealed class SavedQueryTests : IDisposable
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
             {
                 Press(Key.CursorDown);
+                Press(Key.CursorDown);
                 Press(Key.Enter);
             })),
             () => PressAndPlay(Key.F5, PlayerStep.On<ParametersDialog>(dialog => Press(Key.Esc))));
@@ -556,7 +583,11 @@ public sealed class SavedQueryTests : IDisposable
     {
         Run(
             () => Open("alpha"),
-            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
+            {
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+            })),
             () => Press(Key.F5));
 
         FakeRun run = _factory.Made[0].Runs[0];
@@ -595,6 +626,68 @@ public sealed class SavedQueryTests : IDisposable
         JsonNode? declarations = JsonNode.Parse(File.ReadAllText(_path))?["connections"]?["alpha"]?["queries"]?["Column list"]?["parameters"];
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("{\"schema\": {\"default\": \"public\"}, \"table\": {}}"), declarations));
         Assert.Empty(_factory.Made);
+    }
+
+    [Fact]
+    public void Enter_on_the_built_in_tab_row_opens_its_tab_and_a_second_Enter_selects_it_without_a_second_tab()
+    {
+        Run(
+            () => Open("alpha"),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedTab!.Title),
+            () => Assert.IsType<BuiltInTab>(_window.Workspace.SelectedTab),
+            () => Assert.Null(_window.Workspace.SelectedQueryTab),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
+
+        Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+        Assert.Equal(1, _window.Workspace.SelectedConnectionTab.SelectedIndex);
+        Assert.Equal(["Query 1", "Tables and views"], _window.Workspace.SelectedConnectionTab.Tabs.Select(tab => tab.Title));
+    }
+
+    [Fact]
+    public void F2_and_Del_on_the_built_in_tab_row_say_it_cannot_be_renamed_or_removed_and_the_list_stays_open()
+    {
+        var messages = new List<string>();
+        Run(
+            () => Open("alpha"),
+            () => PressAndPlay(
+                Key.P.WithCtrl,
+                PlayerStep.On<QueryListDialog>(_ => Press(Key.F2)),
+                PlayerStep.Titled("Built-in tab", dialog =>
+                {
+                    messages.Add(dialog.Text);
+                    Choose(dialog, "OK");
+                }),
+                PlayerStep.On<QueryListDialog>(_ => Press(Key.Esc))),
+            () => PressAndPlay(
+                Key.P.WithCtrl,
+                PlayerStep.On<QueryListDialog>(_ => Press(Key.Delete)),
+                PlayerStep.Titled("Built-in tab", dialog =>
+                {
+                    messages.Add(dialog.Text);
+                    Choose(dialog, "OK");
+                }),
+                PlayerStep.On<QueryListDialog>(_ => Press(Key.Esc))));
+
+        Assert.Equal(["Built-in tabs cannot be renamed or removed.", "Built-in tabs cannot be renamed or removed."], messages);
+        Assert.Equal(new[] { "Users", "Recent orders", "Counts", "Maybe" }, SavedNames());
+    }
+
+    [Fact]
+    public void The_filter_matches_the_built_in_tab_row_by_its_name()
+    {
+        string[] rows = [];
+        Run(
+            () => Open("alpha"),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(dialog =>
+            {
+                dialog.FilterBox.Text = "and views";
+                rows = dialog.RowLabels.ToArray();
+                Press(Key.Esc);
+            })));
+
+        Assert.Single(rows);
+        Assert.StartsWith("Tables and views", rows[0], StringComparison.Ordinal);
     }
 
     private void Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);

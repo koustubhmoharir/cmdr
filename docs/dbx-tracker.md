@@ -66,6 +66,23 @@ See [Highlighting and completion](dbx-design.md#highlighting-and-completion).
 
 - [x] Cursor row background across the line (`CursorRow`); frozen columns by a click on a separator or Alt+F; pty check.
 
+## M10. Built-in tabs: Tables and views
+
+See [Built-in tabs](dbx-design.md#built-in-tabs).
+
+- [x] Step 1: `WorkspaceTab` / `BuiltInTab` in the workspace; `BuiltInTabs` registry; Open list entries (tabs first, `tab`
+      marker); window hosting with a stub view; `CommandState.BuiltIn`; merged hints and palette.
+- [x] Step 2: probe `GetSchema` collections and their columns on SqlClient and Npgsql; several result sets with parameters
+      in one round trip on both.
+- [ ] Step 3: `IObjectCatalog`, `GenericCatalog` (unit tests on faked collections, integration tests on both servers).
+- [ ] Step 4: dedicated SQL Server and PostgreSQL catalogs (sqla queries ported; foreign keys, checks, view definitions,
+      metadata, row estimates); generic / dedicated agreement test.
+- [ ] Step 5: `CatalogOutline` model and the outline view: filter, folding, batched lazy loads, sideways scroll, value
+      viewer, copy; pty check.
+- [ ] Step 6: search in the outline (Ctrl+F, F3, Shift+F3) with the shared search bar.
+- [ ] Step 7: column search on the server (Alt+C), dedicated catalogs only.
+- [ ] Step 8: `dbx.md` user guide.
+
 ## Follow-ups found on the way
 
 - [ ] Completion: names in other databases (`db.schema.`), and completion inside a quoted name being typed (`[ord`, `"Ord`).

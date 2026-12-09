@@ -295,6 +295,14 @@ internal sealed partial class MainWindow
             }
 
             _runs.Clear();
+
+            // The views of the built-in tabs are shut down here; the base disposes them with the window.
+            foreach (BuiltInTabView view in _builtInViews.Values)
+            {
+                view.Shutdown();
+            }
+
+            _builtInViews.Clear();
         }
 
         base.Dispose(disposing);

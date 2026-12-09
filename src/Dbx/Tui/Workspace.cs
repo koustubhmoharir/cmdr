@@ -18,10 +18,31 @@ public abstract record QuerySource
 }
 
 /// <summary>
+/// A tab of a connection: a query tab or a built-in tab. It has the title the tab row shows, and whether it has changes that are not saved.
+/// </summary>
+public abstract class WorkspaceTab
+{
+    /// <summary>Creates a tab with its title.</summary>
+    /// <param name="title">The title, as the tab row shows it.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="title"/> is <c>null</c>.</exception>
+    protected WorkspaceTab(string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        Title = title;
+    }
+
+    /// <summary>The title of the tab, as shown in the tab row.</summary>
+    public string Title { get; protected set; }
+
+    /// <summary>Whether the tab has changes that are not saved.</summary>
+    public abstract bool IsModified { get; }
+}
+
+/// <summary>
 /// A query tab: a title, the text, the source the text came from and the text that source holds. An ad hoc tab (no source) has no saved
 /// text, and it is modified once its text is not empty; a tab with a source is modified when its text differs from its saved text. Pure.
 /// </summary>
-public sealed class QueryTab
+public sealed class QueryTab : WorkspaceTab
 {
     /// <summary>Creates a query tab.</summary>
     /// <param name="title">The title, such as <c>Query 1</c> or the name of the query it came from.</param>
@@ -30,16 +51,13 @@ public sealed class QueryTab
     /// <param name="savedText">The text the source holds, or null for an ad hoc tab. Set exactly when <paramref name="source"/> is.</param>
     /// <exception cref="ArgumentException">A source is given without its saved text, or the saved text without a source.</exception>
     internal QueryTab(string title, string text, QuerySource? source, string? savedText)
+        : base(title)
     {
-        Title = title;
         Text = text;
         Source = source;
         SavedText = savedText;
         CheckSource(source, savedText);
     }
-
-    /// <summary>The title of the tab, as shown in the query tab row.</summary>
-    public string Title { get; private set; }
 
     /// <summary>The text of the query as the tab holds it, including the changes not yet saved.</summary>
     public string Text { get; internal set; }
@@ -54,7 +72,7 @@ public sealed class QueryTab
     /// Whether the tab has changes that are not saved: for a tab with a source, its text differs from the saved text; for an ad hoc tab,
     /// its text is not empty.
     /// </summary>
-    public bool IsModified => Source is null ? Text.Length > 0 : Text != SavedText;
+    public override bool IsModified => Source is null ? Text.Length > 0 : Text != SavedText;
 
     /// <summary>
     /// Makes the tab hold another source: its title, the source and the text it holds. The text of the tab does not change.
@@ -82,14 +100,44 @@ public sealed class QueryTab
 }
 
 /// <summary>
-/// A connection tab: an open connection, with the title it is shown under, and its query tabs. The selected query is an index into
-/// <see cref="QueryTabs"/>, or -1 when the connection has no query tab.
+/// The kind of a built-in tab. The id is the kind's identity: a connection has at most one tab of a kind. The name is the title of the tab and
+/// the name of the kind in the Open list.
+/// </summary>
+/// <param name="Id">The stable identity of the kind, such as <c>tables-and-views</c>.</param>
+/// <param name="Name">The name of the kind, such as <c>Tables and views</c>.</param>
+public sealed record BuiltInTabKind(string Id, string Name);
+
+/// <summary>
+/// A built-in tab of a connection: a tab with its own view in place of the editor and the results. It is read-only, so it is never modified,
+/// and it is not saved: it lasts for the session. Its title is the name of its kind.
+/// </summary>
+public sealed class BuiltInTab : WorkspaceTab
+{
+    /// <summary>Creates a built-in tab of a kind.</summary>
+    /// <param name="kind">The kind of the tab.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="kind"/> is <c>null</c>.</exception>
+    internal BuiltInTab(BuiltInTabKind kind)
+        : base((kind ?? throw new ArgumentNullException(nameof(kind))).Name)
+    {
+        Kind = kind;
+    }
+
+    /// <summary>The kind of the tab.</summary>
+    public BuiltInTabKind Kind { get; }
+
+    /// <summary>Always false: a built-in tab has no text to change.</summary>
+    public override bool IsModified => false;
+}
+
+/// <summary>
+/// A connection tab: an open connection, with the title it is shown under, and its tabs, the query tabs and the built-in tabs in tab order.
+/// The selected tab is an index into <see cref="Tabs"/>, or -1 when the connection has no tab.
 /// </summary>
 public sealed class ConnectionTab
 {
-    private readonly List<QueryTab> _queries = [];
+    private readonly List<WorkspaceTab> _tabs = [];
 
-    /// <summary>Creates a connection tab with no query tabs.</summary>
+    /// <summary>Creates a connection tab with no tabs.</summary>
     /// <param name="title">The title: the connection's name, or the name with a number when it is open more than once.</param>
     /// <param name="spec">The connection, as the configuration file gave it when it was opened.</param>
     internal ConnectionTab(string title, ConnectionSpec spec)
@@ -104,19 +152,22 @@ public sealed class ConnectionTab
     /// <summary>The connection, as the configuration file gave it when it was opened.</summary>
     public ConnectionSpec Spec { get; }
 
-    /// <summary>The query tabs of the connection, in tab order.</summary>
-    public IReadOnlyList<QueryTab> QueryTabs => _queries;
+    /// <summary>The tabs of the connection, query tabs and built-in tabs, in tab order.</summary>
+    public IReadOnlyList<WorkspaceTab> Tabs => _tabs;
 
-    /// <summary>The index of the selected query tab in <see cref="QueryTabs"/>, or -1 when there is none.</summary>
-    public int SelectedQuery { get; internal set; } = -1;
+    /// <summary>The query tabs of the connection, in tab order: the tabs of <see cref="Tabs"/> that are query tabs.</summary>
+    public IReadOnlyList<QueryTab> QueryTabs => _tabs.OfType<QueryTab>().ToList();
 
-    /// <summary>The query tabs, for the workspace to change.</summary>
-    internal List<QueryTab> Queries => _queries;
+    /// <summary>The index of the selected tab in <see cref="Tabs"/>, or -1 when there is none.</summary>
+    public int SelectedIndex { get; internal set; } = -1;
+
+    /// <summary>The tabs, for the workspace to change.</summary>
+    internal List<WorkspaceTab> TabList => _tabs;
 }
 
 /// <summary>
-/// The open connections and their query tabs, and which of them is selected. Connections and queries are kept in tab order. The selection
-/// of a connection is an index into <see cref="ConnectionTabs"/>, or -1 when none is open. Pure: it has no view and no database.
+/// The open connections and their tabs, and which of them is selected. Connections and tabs are kept in tab order. The selection of a
+/// connection is an index into <see cref="ConnectionTabs"/>, or -1 when none is open. Pure: it has no view and no database.
 /// </summary>
 public sealed class Workspace
 {
@@ -134,12 +185,19 @@ public sealed class Workspace
     /// <summary>The selected connection, or null when none is open.</summary>
     public ConnectionTab? SelectedConnectionTab => SelectedConnection >= 0 ? _connections[SelectedConnection] : null;
 
-    /// <summary>The selected query tab of the selected connection, or null when there is none.</summary>
-    public QueryTab? SelectedQueryTab => SelectedConnectionTab is { SelectedQuery: >= 0 } connection
-        ? connection.QueryTabs[connection.SelectedQuery]
-        : null;
+    /// <summary>The selected tab of the selected connection, a query tab or a built-in tab, or null when there is none.</summary>
+    public WorkspaceTab? SelectedTab => SelectedConnectionTab is { SelectedIndex: >= 0 } connection ? connection.Tabs[connection.SelectedIndex] : null;
 
-    /// <summary>All query tabs with changes that are not saved, across all connections, in tab order.</summary>
+    /// <summary>The selected query tab of the selected connection, or null when there is none or a built-in tab is selected.</summary>
+    public QueryTab? SelectedQueryTab => SelectedTab as QueryTab;
+
+    /// <summary>The selected built-in tab of the selected connection, or null when there is none or a query tab is selected.</summary>
+    public BuiltInTab? SelectedBuiltInTab => SelectedTab as BuiltInTab;
+
+    /// <summary>
+    /// All query tabs with changes that are not saved, across all connections, in tab order. A built-in tab is never listed: it is never
+    /// modified.
+    /// </summary>
     public IReadOnlyList<QueryTab> ModifiedQueries =>
         _connections.SelectMany(connection => connection.QueryTabs).Where(query => query.IsModified).ToList();
 
@@ -156,16 +214,16 @@ public sealed class Workspace
         ArgumentNullException.ThrowIfNull(spec);
 
         var connection = new ConnectionTab(ConnectionTitle(spec.Name), spec);
-        connection.Queries.Add(new QueryTab(FirstQueryTitle, string.Empty, null, null));
-        connection.SelectedQuery = 0;
+        connection.TabList.Add(new QueryTab(FirstQueryTitle, string.Empty, null, null));
+        connection.SelectedIndex = 0;
         _connections.Add(connection);
         SelectedConnection = _connections.Count - 1;
         return connection;
     }
 
     /// <summary>
-    /// Adds a query tab to the selected connection, after the selected query tab, and selects it. Its title is <c>Query N</c>, where N is the
-    /// smallest number of at least 1 that no <c>Query N</c> tab of the connection uses. Does nothing when no connection is selected.
+    /// Adds a query tab to the selected connection, after the selected tab, and selects it. Its title is <c>Query N</c>, where N is the
+    /// smallest number of at least 1 that no <c>Query N</c> query tab of the connection uses. Does nothing when no connection is selected.
     /// </summary>
     /// <returns>The new query tab, or null when no connection is selected.</returns>
     public QueryTab? NewQuery()
@@ -182,15 +240,13 @@ public sealed class Workspace
         }
 
         var query = new QueryTab("Query " + number, string.Empty, null, null);
-        int position = connection.SelectedQuery + 1;
-        connection.Queries.Insert(position, query);
-        connection.SelectedQuery = position;
+        InsertAfterSelected(connection, query);
         return query;
     }
 
     /// <summary>
-    /// Opens a query tab for a saved or built-in query after the selected query tab of the selected connection, and selects it. Its text is
-    /// the query's SQL, and the saved text is the same SQL. Does nothing when no connection is selected.
+    /// Opens a query tab for a saved or built-in query after the selected tab of the selected connection, and selects it. Its text is the
+    /// query's SQL, and the saved text is the same SQL. Does nothing when no connection is selected.
     /// </summary>
     /// <param name="source">The query's source.</param>
     /// <param name="title">The title of the tab: the query's name.</param>
@@ -208,42 +264,78 @@ public sealed class Workspace
         }
 
         var query = new QueryTab(title, sql, source, sql);
-        int position = connection.SelectedQuery + 1;
-        connection.Queries.Insert(position, query);
-        connection.SelectedQuery = position;
+        InsertAfterSelected(connection, query);
         return query;
     }
 
     /// <summary>
-    /// The index in the selected connection's query tabs of the tab with the source, or -1 when no tab of it is open (or no connection is
+    /// Opens a built-in tab of a kind after the selected tab of the selected connection, and selects it. A connection has at most one tab of a
+    /// kind: when the kind is open, its tab is selected instead, and nothing is added. Does nothing when no connection is selected.
+    /// </summary>
+    /// <param name="kind">The kind of the tab.</param>
+    /// <returns>The tab that is opened or selected, or null when no connection is selected.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="kind"/> is <c>null</c>.</exception>
+    public BuiltInTab? OpenBuiltInTab(BuiltInTabKind kind)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        if (SelectedConnectionTab is not { } connection)
+        {
+            return null;
+        }
+
+        int existing = FindBuiltInTab(kind);
+        if (existing >= 0)
+        {
+            connection.SelectedIndex = existing;
+            return (BuiltInTab)connection.Tabs[existing];
+        }
+
+        var tab = new BuiltInTab(kind);
+        InsertAfterSelected(connection, tab);
+        return tab;
+    }
+
+    /// <summary>
+    /// The index in the selected connection's tabs of the query tab with the source, or -1 when no tab of it is open (or no connection is
     /// selected).
     /// </summary>
     /// <param name="source">The source to find.</param>
     public int FindQuery(QuerySource source)
     {
         ArgumentNullException.ThrowIfNull(source);
-        return SelectedConnectionTab is { } connection ? connection.QueryTabs.ToList().FindIndex(query => source.Equals(query.Source)) : -1;
+        return SelectedConnectionTab is { } connection ? connection.Tabs.ToList().FindIndex(tab => tab is QueryTab query && source.Equals(query.Source)) : -1;
     }
 
     /// <summary>
-    /// Closes the selected query tab of the selected connection. The tab to its right is selected, or the one to its left when it was the last;
-    /// with no query tab left, none is selected. Does nothing when there is no selected query tab.
+    /// The index in the selected connection's tabs of the built-in tab of the kind, or -1 when it is not open (or no connection is selected).
     /// </summary>
-    public void CloseQuery()
+    /// <param name="kind">The kind to find.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="kind"/> is <c>null</c>.</exception>
+    public int FindBuiltInTab(BuiltInTabKind kind)
     {
-        if (SelectedConnectionTab is not { SelectedQuery: >= 0 } connection)
+        ArgumentNullException.ThrowIfNull(kind);
+        return SelectedConnectionTab is { } connection ? connection.Tabs.ToList().FindIndex(tab => tab is BuiltInTab built && built.Kind == kind) : -1;
+    }
+
+    /// <summary>
+    /// Closes the selected tab of the selected connection, a query tab or a built-in tab. The tab to its right is selected, or the one to its
+    /// left when it was the last; with no tab left, none is selected. Does nothing when there is no selected tab.
+    /// </summary>
+    public void CloseTab()
+    {
+        if (SelectedConnectionTab is not { SelectedIndex: >= 0 } connection)
         {
             return;
         }
 
-        int index = connection.SelectedQuery;
-        connection.Queries.RemoveAt(index);
-        connection.SelectedQuery = connection.Queries.Count == 0 ? -1 : Math.Min(index, connection.Queries.Count - 1);
+        int index = connection.SelectedIndex;
+        connection.TabList.RemoveAt(index);
+        connection.SelectedIndex = connection.TabList.Count == 0 ? -1 : Math.Min(index, connection.TabList.Count - 1);
     }
 
     /// <summary>
-    /// Closes the selected connection with its query tabs. The connection to its right is selected, or the one to its left when it was the
-    /// last; with no connection left, none is selected. Does nothing when no connection is selected.
+    /// Closes the selected connection with its tabs. The connection to its right is selected, or the one to its left when it was the last;
+    /// with no connection left, none is selected. Does nothing when no connection is selected.
     /// </summary>
     public void CloseConnection()
     {
@@ -269,22 +361,22 @@ public sealed class Workspace
         SelectedConnection = index;
     }
 
-    /// <summary>Selects the query tab at the index in the selected connection. Does nothing when no connection is selected.</summary>
-    /// <param name="index">The index in the connection's <see cref="ConnectionTab.QueryTabs"/>.</param>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not the index of a query tab of the selected connection.</exception>
-    public void SelectQuery(int index)
+    /// <summary>Selects the tab at the index in the selected connection. Does nothing when no connection is selected.</summary>
+    /// <param name="index">The index in the connection's <see cref="ConnectionTab.Tabs"/>.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is not the index of a tab of the selected connection.</exception>
+    public void SelectTab(int index)
     {
         if (SelectedConnectionTab is not { } connection)
         {
             return;
         }
 
-        if (index < 0 || index >= connection.QueryTabs.Count)
+        if (index < 0 || index >= connection.Tabs.Count)
         {
-            throw new ArgumentOutOfRangeException(nameof(index), index, "There is no query tab at this index.");
+            throw new ArgumentOutOfRangeException(nameof(index), index, "There is no tab at this index.");
         }
 
-        connection.SelectedQuery = index;
+        connection.SelectedIndex = index;
     }
 
     /// <summary>Selects the next connection tab, wrapping around from the last to the first. Does nothing when none is open.</summary>
@@ -305,22 +397,30 @@ public sealed class Workspace
         }
     }
 
-    /// <summary>Selects the next query tab of the selected connection, wrapping around. Does nothing when there is none.</summary>
-    public void NextQuery()
+    /// <summary>Selects the next tab of the selected connection, wrapping around. Does nothing when there is none.</summary>
+    public void NextTab()
     {
-        if (SelectedConnectionTab is { QueryTabs.Count: > 0 } connection)
+        if (SelectedConnectionTab is { Tabs.Count: > 0 } connection)
         {
-            connection.SelectedQuery = (connection.SelectedQuery + 1) % connection.QueryTabs.Count;
+            connection.SelectedIndex = (connection.SelectedIndex + 1) % connection.Tabs.Count;
         }
     }
 
-    /// <summary>Selects the previous query tab of the selected connection, wrapping around. Does nothing when there is none.</summary>
-    public void PreviousQuery()
+    /// <summary>Selects the previous tab of the selected connection, wrapping around. Does nothing when there is none.</summary>
+    public void PreviousTab()
     {
-        if (SelectedConnectionTab is { QueryTabs.Count: > 0 } connection)
+        if (SelectedConnectionTab is { Tabs.Count: > 0 } connection)
         {
-            connection.SelectedQuery = (connection.SelectedQuery - 1 + connection.QueryTabs.Count) % connection.QueryTabs.Count;
+            connection.SelectedIndex = (connection.SelectedIndex - 1 + connection.Tabs.Count) % connection.Tabs.Count;
         }
+    }
+
+    // Inserts a tab after the selected tab of the connection (at the start when none is selected), and selects it.
+    private static void InsertAfterSelected(ConnectionTab connection, WorkspaceTab tab)
+    {
+        int position = connection.SelectedIndex + 1;
+        connection.TabList.Insert(position, tab);
+        connection.SelectedIndex = position;
     }
 
     // The name itself when no open connection has it, else the smallest "name (k)" with k of at least 2 that no open connection has.

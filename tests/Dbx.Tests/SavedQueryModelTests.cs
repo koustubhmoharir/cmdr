@@ -96,13 +96,13 @@ public sealed class SavedQueryModelTests
         var workspace = new Workspace();
         workspace.OpenConnection(WorkspaceTests.Spec("alpha"));
         workspace.NewQuery();
-        workspace.SelectQuery(0);
+        workspace.SelectTab(0);
 
         QueryTab? opened = workspace.OpenQuery(new QuerySource.Saved("Users"), "Users", "select 1");
 
         Assert.NotNull(opened);
         Assert.Equal(["Query 1", "Users", "Query 2"], workspace.SelectedConnectionTab!.QueryTabs.Select(tab => tab.Title));
-        Assert.Equal(1, workspace.SelectedConnectionTab.SelectedQuery);
+        Assert.Equal(1, workspace.SelectedConnectionTab.SelectedIndex);
         Assert.False(opened.IsModified);
         Assert.Equal(1, workspace.FindQuery(new QuerySource.Saved("Users")));
         Assert.Equal(-1, workspace.FindQuery(new QuerySource.BuiltIn("Users")));
@@ -118,19 +118,20 @@ public sealed class SavedQueryModelTests
     }
 
     [Fact]
-    public void The_entries_list_the_saved_queries_in_file_order_then_the_built_in_ones_in_their_order()
+    public void The_entries_list_the_built_in_tabs_first_then_the_saved_queries_in_file_order_then_the_built_in_queries()
     {
         DbxConfig config = DbxConfigFile.Parse(
             "dbx.json",
             """{ "connections": { "alpha": { "provider": "Npgsql", "connectionString": "Host=h;Database=a", "queries": { "Zeta": { "sql": "select 1" }, "Alpha": { "sql": "select 2" } } } } }""");
 
-        IReadOnlyList<QueryListEntry> entries = QueryListRows.Entries(config, config.Find("alpha")!);
+        IReadOnlyList<QueryListEntry> entries = QueryListRows.Entries(config, config.Find("alpha")!, [BuiltInTabs.TablesAndViews]);
 
         var builtIns = BuiltInQueries.For(config.Find("alpha")!.ProviderInfo);
-        Assert.Equal(["Zeta", "Alpha"], entries.Take(2).Select(entry => entry.Name));
-        Assert.Equal(builtIns.Select(builtIn => builtIn.Name), entries.Skip(2).Select(entry => entry.Name));
-        Assert.All(entries.Take(2), entry => Assert.False(entry.IsBuiltIn));
-        Assert.All(entries.Skip(2), entry => Assert.True(entry.IsBuiltIn));
+        Assert.Equal(["Tables and views", "Zeta", "Alpha"], entries.Take(3).Select(entry => entry.Name));
+        Assert.Equal(builtIns.Select(builtIn => builtIn.Name), entries.Skip(3).Select(entry => entry.Name));
+        Assert.IsType<TabEntry>(entries[0]);
+        Assert.All(entries.Skip(1).Take(2), entry => Assert.False(entry.IsBuiltIn));
+        Assert.All(entries.Skip(3), entry => Assert.True(entry.IsBuiltIn));
     }
 
     [Fact]
@@ -139,7 +140,7 @@ public sealed class SavedQueryModelTests
         DbxConfig config = DbxConfigFile.Parse("dbx.json", """{ "connections": { "alpha": { "provider": "Npgsql", "connectionString": "Host=h;Database=a" } } }""");
         var other = ConfigFixtures.Config("gone").Connections[0];
 
-        IReadOnlyList<QueryListEntry> entries = QueryListRows.Entries(config, other);
+        IReadOnlyList<QueryListEntry> entries = QueryListRows.Entries(config, other, []);
 
         Assert.Equal(BuiltInQueries.For(other.ProviderInfo).Count, entries.Count);
     }
@@ -149,8 +150,8 @@ public sealed class SavedQueryModelTests
     {
         var entries = new List<QueryListEntry>
         {
-            new("Users", new QuerySource.Saved("Users"), "select 1", []),
-            new("Tables", new QuerySource.BuiltIn("Tables"), "select 2", []),
+            new QueryEntry("Users", new QuerySource.Saved("Users"), "select 1", []),
+            new QueryEntry("Tables", new QuerySource.BuiltIn("Tables"), "select 2", []),
         };
 
         IReadOnlyList<QueryListRow> rows = QueryListRows.Rows(entries, string.Empty, 30);
@@ -161,19 +162,48 @@ public sealed class SavedQueryModelTests
     }
 
     [Fact]
+    public void A_built_in_tab_row_has_the_tab_marker_at_the_right_laid_out_as_a_built_in_query_row_is()
+    {
+        var entries = new List<QueryListEntry>
+        {
+            new TabEntry("Tables and views", BuiltInTabs.TablesAndViews),
+            new QueryEntry("Users", new QuerySource.Saved("Users"), "select 1", []),
+        };
+
+        IReadOnlyList<QueryListRow> rows = QueryListRows.Rows(entries, string.Empty, 30);
+
+        Assert.Equal(new QueryListRow(0, "Tables and views" + new string(' ', 30 - "Tables and views".Length - "tab".Length - 1) + " tab"), rows[0]);
+        Assert.Equal(new QueryListRow(1, "Users"), rows[1]);
+    }
+
+    [Fact]
     public void The_filter_matches_a_substring_of_the_name_ignoring_case_and_keeps_entry_indexes()
     {
         var entries = new List<QueryListEntry>
         {
-            new("Users", new QuerySource.Saved("Users"), "select 1", []),
-            new("Recent Orders", new QuerySource.Saved("Recent Orders"), "select 2", []),
-            new("Order lines", new QuerySource.BuiltIn("Order lines"), "select 3", []),
+            new QueryEntry("Users", new QuerySource.Saved("Users"), "select 1", []),
+            new QueryEntry("Recent Orders", new QuerySource.Saved("Recent Orders"), "select 2", []),
+            new QueryEntry("Order lines", new QuerySource.BuiltIn("Order lines"), "select 3", []),
         };
 
         IReadOnlyList<QueryListRow> rows = QueryListRows.Rows(entries, "ORDER", 40);
 
         Assert.Equal([1, 2], rows.Select(row => row.Entry));
         Assert.Empty(QueryListRows.Rows(entries, "nothing", 40));
+    }
+
+    [Fact]
+    public void The_filter_matches_built_in_tab_entries_by_their_name_too()
+    {
+        var entries = new List<QueryListEntry>
+        {
+            new TabEntry("Tables and views", BuiltInTabs.TablesAndViews),
+            new QueryEntry("Users", new QuerySource.Saved("Users"), "select 1", []),
+        };
+
+        IReadOnlyList<QueryListRow> rows = QueryListRows.Rows(entries, "TABLES", 40);
+
+        Assert.Equal([0], rows.Select(row => row.Entry));
     }
 
     [Fact]

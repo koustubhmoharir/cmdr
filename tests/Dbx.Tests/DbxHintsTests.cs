@@ -11,9 +11,9 @@ namespace Dbx.Tests;
 /// </summary>
 public sealed class DbxHintsTests
 {
-    private static readonly CommandState None = new(Connection: false, Query: false, MoreConnections: false, MoreQueries: false);
-    private static readonly CommandState ConnectionOnly = new(Connection: true, Query: false, MoreConnections: false, MoreQueries: false);
-    private static readonly CommandState WithQuery = new(Connection: true, Query: true, MoreConnections: false, MoreQueries: false);
+    private static readonly CommandState None = new(Connection: false, Query: false, Tab: false, BuiltIn: false, MoreConnections: false, MoreTabs: false);
+    private static readonly CommandState ConnectionOnly = new(Connection: true, Query: false, Tab: false, BuiltIn: false, MoreConnections: false, MoreTabs: false);
+    private static readonly CommandState WithQuery = new(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false);
 
     [Fact]
     public void With_no_connection_the_hints_are_connections_only()
@@ -26,31 +26,31 @@ public sealed class DbxHintsTests
     {
         string left = DbxHints.Left(WithQuery).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Queries  F5 Run", left);
+        Assert.Equal("^O Connections  ^N New  ^P Open  F5 Run", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
     [Fact]
-    public void With_a_connection_and_no_query_the_new_hint_is_the_only_query_hint()
+    public void With_a_connection_and_no_query_the_new_and_open_hints_are_the_only_tab_hints()
     {
-        Assert.Equal("^O Connections  ^N New", DbxHints.Left(ConnectionOnly).Text);
+        Assert.Equal("^O Connections  ^N New  ^P Open", DbxHints.Left(ConnectionOnly).Text);
     }
 
     [Fact]
     public void The_modified_query_shows_the_save_hint_and_the_row_still_fits_in_80_columns()
     {
-        var modified = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Savable: true, HasText: true);
+        var modified = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Savable: true, HasText: true);
 
         string left = DbxHints.Left(modified).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Queries  ^S Save  F5 Run", left);
+        Assert.Equal("^O Connections  ^N New  ^P Open  ^S Save  F5 Run", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
     [Fact]
     public void The_save_as_key_is_not_on_the_hints_row_but_is_in_the_palette_when_the_query_has_text()
     {
-        var withText = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, HasText: true);
+        var withText = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, HasText: true);
 
         Assert.DoesNotContain("Alt+S", DbxHints.Left(withText).Text, StringComparison.Ordinal);
         Assert.Contains(new PaletteCommand("Save as…", Key.S.WithAlt, "Alt+S"), DbxHints.PaletteCommands(withText));
@@ -60,7 +60,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void The_save_query_key_is_available_only_when_the_query_is_modified()
     {
-        var unchanged = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, HasText: true);
+        var unchanged = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, HasText: true);
 
         Assert.DoesNotContain("Save query", Names(DbxHints.PaletteCommands(unchanged)));
         Assert.DoesNotContain("^S Save", DbxHints.Left(unchanged).Text, StringComparison.Ordinal);
@@ -101,7 +101,7 @@ public sealed class DbxHintsTests
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -117,21 +117,21 @@ public sealed class DbxHintsTests
     [Fact]
     public void The_palette_lists_the_movement_commands_only_when_there_is_something_to_move_between()
     {
-        var more = new CommandState(Connection: true, Query: true, MoreConnections: true, MoreQueries: true);
+        var more = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: true, MoreTabs: true);
 
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close query", "Close connection", "Open query", "Previous query", "Next query", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"],
             Names(commands));
-        Assert.Equal(new PaletteCommand("Previous query", new Key('[').WithCtrl, "^["), commands[5]);
+        Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[5]);
         Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
     }
 
     [Fact]
     public void Every_hinted_key_is_a_palette_command_in_every_state()
     {
-        for (int bits = 0; bits < 256; bits++)
+        for (int bits = 0; bits < 512; bits++)
         {
             CommandState state = StateOf(bits);
             IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(state);
@@ -146,7 +146,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void A_hinted_command_is_available_exactly_when_its_hint_is_shown()
     {
-        for (int bits = 0; bits < 256; bits++)
+        for (int bits = 0; bits < 512; bits++)
         {
             CommandState state = StateOf(bits);
             string hints = DbxHints.Left(state).Text;
@@ -161,26 +161,26 @@ public sealed class DbxHintsTests
     [Fact]
     public void While_a_query_runs_the_hint_is_Cancel_and_otherwise_it_is_Run()
     {
-        var running = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Running: true);
-        var idle = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false);
+        var running = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Running: true);
+        var idle = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false);
 
         Assert.Contains("⇧F5 Cancel", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
-        Assert.Equal(["Connections", "New query", "Close query", "Close connection", "Open query", "Switch pane", "Edit config", "Cancel", "Complete", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Complete", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
     }
 
     [Fact]
     public void With_the_results_pane_focused_its_hints_come_first_and_its_commands_are_in_the_palette()
     {
-        var state = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true);
+        var state = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true);
 
         Assert.StartsWith("Enter Value  ^C Copy  ^O Connections", DbxHints.Left(state).Text, StringComparison.Ordinal);
         Assert.Contains("Value", Names(DbxHints.PaletteCommands(state)));
         Assert.Contains("Copy", Names(DbxHints.PaletteCommands(state)));
         Assert.Contains("Previous result", Names(DbxHints.PaletteCommands(state)));
-        Assert.DoesNotContain("Value", Names(DbxHints.PaletteCommands(new CommandState(true, true, false, false))));
+        Assert.DoesNotContain("Value", Names(DbxHints.PaletteCommands(new CommandState(true, true, true, false, false, false))));
     }
 
     [Fact]
@@ -197,7 +197,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void In_every_state_at_most_one_command_of_a_key_is_available_so_one_key_runs_one_command()
     {
-        for (int bits = 0; bits < 256; bits++)
+        for (int bits = 0; bits < 512; bits++)
         {
             CommandState state = StateOf(bits);
             IEnumerable<DbxCommand> available = DbxHints.Commands.Where(command => command.Available(state));
@@ -234,7 +234,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void Only_the_canonical_tab_keys_are_in_the_palette()
     {
-        IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(new CommandState(true, true, true, true));
+        IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, true));
 
         Assert.DoesNotContain(palette, command => command.Key == Key.PageUp.WithCtrl || command.Key == Key.PageDown.WithAlt);
         Assert.DoesNotContain(palette, command => command.KeyText.Contains("PgUp", StringComparison.Ordinal) || command.KeyText.Contains("PgDn", StringComparison.Ordinal));
@@ -315,7 +315,7 @@ public sealed class DbxHintsTests
 
         workspace.OpenConnection(WorkspaceTests.Spec("beta"));
         workspace.NewQuery();
-        Assert.Equal(new CommandState(true, true, true, true), CommandState.Of(workspace));
+        Assert.Equal(new CommandState(true, true, true, false, true, true), CommandState.Of(workspace));
     }
 
     [Fact]
@@ -335,12 +335,12 @@ public sealed class DbxHintsTests
     [Fact]
     public void With_a_result_set_shown_in_the_focused_pane_the_find_hint_is_on_the_row_and_the_other_grid_commands_are_not()
     {
-        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
+        var grid = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true, Grid: true);
 
         Assert.Contains("^F Find", DbxHints.Left(grid).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("F3", DbxHints.Left(grid).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("^Space", DbxHints.Left(grid).Text, StringComparison.Ordinal);
-        Assert.DoesNotContain("^F Find", DbxHints.Left(new CommandState(true, true, false, false, Results: true)).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("^F Find", DbxHints.Left(new CommandState(true, true, true, false, false, false, Results: true)).Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -358,8 +358,8 @@ public sealed class DbxHintsTests
     [Fact]
     public void The_grid_commands_are_in_the_palette_with_their_keys_only_when_a_result_set_is_shown_in_the_focused_pane()
     {
-        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
-        var messages = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true);
+        var grid = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true, Grid: true);
+        var messages = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true);
 
         Assert.Contains(new PaletteCommand("Find", Key.F.WithCtrl, "^F"), DbxHints.PaletteCommands(grid));
         Assert.Contains(new PaletteCommand("Find next", Key.F3, "F3"), DbxHints.PaletteCommands(grid));
@@ -391,7 +391,7 @@ public sealed class DbxHintsTests
     [Fact]
     public void Ctrl_Space_is_Complete_for_the_window_and_Select_column_only_with_a_grid_shown_in_the_focused_pane()
     {
-        var grid = new CommandState(Connection: true, Query: true, MoreConnections: false, MoreQueries: false, Results: true, Grid: true);
+        var grid = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: false, Results: true, Grid: true);
         DbxCommand? found = DbxHints.Find(Key.Space.WithCtrl);
 
         Assert.Equal(DbxAction.Complete, found!.Action);
@@ -401,16 +401,62 @@ public sealed class DbxHintsTests
         Assert.False(DbxHints.Commands.Single(command => command.Action == DbxAction.SelectColumn).Available(WithQuery));
     }
 
-    // The state of the bits of a number: the six flags of the first version of the states, and the two of the saved queries.
-    private static CommandState StateOf(int bits) => new(
-        Connection: (bits & 1) != 0,
-        Query: (bits & 2) != 0,
-        MoreConnections: (bits & 4) != 0,
-        MoreQueries: (bits & 8) != 0,
-        Running: (bits & 16) != 0,
-        Results: (bits & 32) != 0,
-        Savable: (bits & 64) != 0,
-        HasText: (bits & 128) != 0);
+    [Fact]
+    public void With_a_built_in_tab_selected_Run_Save_Save_as_Complete_and_Switch_pane_are_unavailable()
+    {
+        var workspace = new Dbx.Tui.Workspace();
+        workspace.OpenConnection(WorkspaceTests.Spec("alpha"));
+        workspace.OpenBuiltInTab(BuiltInTabs.TablesAndViews);
+        CommandState state = CommandState.Of(workspace);
+
+        Assert.True(state.BuiltIn);
+        Assert.False(state.Query);
+        foreach (DbxAction action in new[] { DbxAction.Run, DbxAction.Save, DbxAction.SaveAs, DbxAction.Complete, DbxAction.SwitchPane })
+        {
+            Assert.False(DbxHints.Commands.Single(command => command.Action == action).Available(state), action.ToString());
+        }
+
+        Assert.DoesNotContain("F5 Run", DbxHints.Left(state).Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Run", Names(DbxHints.PaletteCommands(state)));
+        Assert.DoesNotContain("Switch pane", Names(DbxHints.PaletteCommands(state)));
+    }
+
+    [Fact]
+    public void Open_is_available_with_a_connection_and_no_tab_and_its_hint_is_Open()
+    {
+        Assert.Contains("^P Open", DbxHints.Left(ConnectionOnly).Text, StringComparison.Ordinal);
+        Assert.Contains("Open…", Names(DbxHints.PaletteCommands(ConnectionOnly)));
+        Assert.DoesNotContain("Open…", Names(DbxHints.PaletteCommands(None)));
+    }
+
+    [Fact]
+    public void Close_tab_is_available_with_a_built_in_tab_and_is_named_and_keyed_as_a_tab_close()
+    {
+        var builtIn = new CommandState(Connection: true, Query: false, Tab: true, BuiltIn: true, MoreConnections: false, MoreTabs: false);
+
+        Assert.True(DbxHints.Commands.Single(command => command.Action == DbxAction.CloseQuery).Available(builtIn));
+        Assert.Contains(new PaletteCommand("Close tab", Key.F4.WithCtrl, "^F4"), DbxHints.PaletteCommands(builtIn));
+        Assert.DoesNotContain("Close query", Names(DbxHints.PaletteCommands(builtIn)));
+    }
+
+    // The state of the bits of a number: the six flags of the first version of the states, the two of the saved queries, and the built-in tab
+    // (bit 256), which is selected in place of a query tab, so the query flag is off with it.
+    private static CommandState StateOf(int bits)
+    {
+        bool builtIn = (bits & 256) != 0;
+        bool query = (bits & 2) != 0 && !builtIn;
+        return new(
+            Connection: (bits & 1) != 0,
+            Query: query,
+            Tab: query || builtIn,
+            BuiltIn: builtIn,
+            MoreConnections: (bits & 4) != 0,
+            MoreTabs: (bits & 8) != 0,
+            Running: (bits & 16) != 0,
+            Results: (bits & 32) != 0,
+            Savable: (bits & 64) != 0,
+            HasText: (bits & 128) != 0);
+    }
 
     private static List<string> Names(IReadOnlyList<PaletteCommand> commands) => commands.Select(command => command.Name).ToList();
 }
