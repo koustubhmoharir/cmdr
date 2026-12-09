@@ -500,7 +500,8 @@ public sealed class EnvScriptStartTests
         app.Init("ansi");
         var seen = new List<ProcessState>();
         using var prompt = new DialogDriver(app, dialog => HasButton(dialog, "Stop and wait"), () => true, "_Stop and wait", "the Stop prompt");
-        var quit = new QuitFlow(app, f.Session, () => true, () => seen.Add(State(c)));
+        var quit = new QuitFlow(
+            app, f.Session, "Quit", () => true, () => seen.Add(State(c)), (title, message, choices) => Shared.Tui.Confirm.Choose(app, title, message, choices));
 
         Assert.True(quit.Run());
 

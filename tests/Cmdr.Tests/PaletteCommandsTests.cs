@@ -99,7 +99,7 @@ public sealed class PaletteCommandsTests
         IReadOnlyList<string> names = Names(PaletteCommands.Build(state));
 
         Assert.Equal(
-            new[] { "Start", "Stop", "Restart", "Mark", "Mark all", "Toggle log", "Clear output", "Copy command", "Maximize output", "Edit mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Quit" },
+            new[] { "Start", "Stop", "Restart", "Mark", "Mark all", "Toggle log", "Clear output", "Copy command", "Maximize output", "Edit mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Open config", "Quit" },
             names);
     }
 
@@ -143,7 +143,7 @@ public sealed class PaletteCommandsTests
         Assert.DoesNotContain("Clear output", names);
         Assert.DoesNotContain("Copy command", names);
         Assert.DoesNotContain("Start", names);
-        Assert.Equal(new[] { "Maximize output", "Edit mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Quit" }, names);
+        Assert.Equal(new[] { "Maximize output", "Edit mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Open config", "Quit" }, names);
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class PaletteCommandsTests
 
         IReadOnlyList<string> names = Names(PaletteCommands.Build(state));
 
-        Assert.Equal(new[] { "Edit", "New command", "New group", "Delete", "Move up", "Move down", "Save", "Run mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Quit" }, names);
+        Assert.Equal(new[] { "Edit", "New command", "New group", "Delete", "Move up", "Move down", "Save", "Run mode", "Edit config", "Find", "Find next", "Find previous", "Next pane", "Previous pane", "Open config", "Quit" }, names);
     }
 
     [Fact]

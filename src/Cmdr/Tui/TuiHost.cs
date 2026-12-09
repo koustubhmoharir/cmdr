@@ -33,14 +33,17 @@ internal static class TuiHost
         return session;
     }
 
-    /// <summary>Shows the main window for a session. Disposes the session when the window closes, or when the application cannot start.</summary>
-    public static void RunMain(Session session)
+    /// <summary>
+    /// Shows the main window for a session. Disposes the session when the window closes, or when the application cannot start. Ctrl+O in
+    /// the window shows the recent-configs picker over <paramref name="recent"/> (see <see cref="PickOverWindow"/>).
+    /// </summary>
+    public static void RunMain(Session session, RecentFiles? recent)
     {
         ArgumentNullException.ThrowIfNull(session);
 
         using (session)
         {
-            WithApp(app => ShowMain(app, session));
+            WithApp(app => ShowMain(app, session, recent));
         }
     }
 
@@ -61,6 +64,20 @@ internal static class TuiHost
             KeyHints.Plain(" Quit")));
 
     /// <summary>
+    /// The key hints of the picker shown over the main window with Ctrl+O: the picker's hints, with Esc Back and Ctrl+Q Quit at the end
+    /// (Esc leaves the picker and the window stays; Ctrl+Q quits the application).
+    /// </summary>
+    internal static readonly Hint OpenPickerHints = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Open"),
+        KeyHints.Bound(Key.F2, "F2 Edit"),
+        KeyHints.Bound(Key.F4, "F4 Config"),
+        KeyHints.Bound(Key.Delete, "Del Remove"),
+        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
+        KeyHints.Plain("0-9 Select"),
+        KeyHints.Bound(Key.Esc, "Esc Back"),
+        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    /// <summary>
     /// The recent-configs picker as cmdr shows it. Enter opens the selected config in run mode; a file that does not exist is first
     /// offered for creation (No stays in the picker, Yes opens it in edit mode). F2 opens the selected config in edit mode, without
     /// asking for a missing file, which opens with an empty list. Ctrl+O opens a config chosen in a file dialog in run mode (the
@@ -70,24 +87,28 @@ internal static class TuiHost
     /// <param name="recent">The recent list, or null when there is no store. Opened files and removals are saved to its store.</param>
     /// <param name="editFile">The hosted editor, or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
     /// <param name="showError">Shows an error (title, message), or null for an error dialog. Tests pass their own.</param>
+    /// <param name="title">The picker's title.</param>
+    /// <param name="hints">The picker's bottom row, or null for <see cref="PickerHints"/>.</param>
     internal static RecentPicker<Session> CreatePicker(
         IApplication app,
         RecentFiles? recent,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
-        Action<string, string>? showError = null)
+        Action<string, string>? showError = null,
+        string title = "Recent configs",
+        Hint? hints = null)
     {
         ArgumentNullException.ThrowIfNull(app);
 
         // One check for the picker, as the window keeps one: F4 edits a file in cfgedit and comes back to the picker.
         var check = new CmdrConfigCheck();
         Func<IApplication, string, HostedEditorOptions, HostedEditResult> edit = editFile ?? HostedEditor.Edit;
-        Action<string, string> error = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
+        Action<string, string> error = showError ?? ((heading, message) => MessageBox.ErrorQuery(app, heading, message, "_OK"));
         return new RecentPicker<Session>(
             app,
             recent,
             path => OpenInRunMode(app, path),
-            "Recent configs",
-            PickerHints,
+            title,
+            hints ?? PickerHints,
             openFile: true,
             new PickerOpen<Session>(Key.F2, path => TryLoad(path, SessionMode.Edit)),
             action: new PickerAction(Key.F4, path => EditInCfgedit(app, check, path, edit, error)));
@@ -132,7 +153,7 @@ internal static class TuiHost
 
             using (session)
             {
-                ShowMain(app, session);
+                ShowMain(app, session, recent);
             }
         });
     }
@@ -174,8 +195,22 @@ internal static class TuiHost
 
         using (session)
         {
-            ShowMain(app, session);
+            ShowMain(app, session, recent);
         }
+    }
+
+    // Ctrl+O in the main window (MainController.OpenConfig): the picker titled "Open config", over the window. Chosen returns the
+    // session the picker opened; Quit is Ctrl+Q in the picker; otherwise Esc left it (Back).
+    private static (PickOutcome Outcome, Session? Session) PickOverWindow(IApplication app, RecentFiles? recent)
+    {
+        using var picker = CreatePicker(app, recent, title: "Open config", hints: OpenPickerHints);
+        app.Run(picker);
+        if (picker.Opened is { } session)
+        {
+            return (PickOutcome.Chosen, session);
+        }
+
+        return (picker.QuitRequested ? PickOutcome.Quit : PickOutcome.Back, null);
     }
 
     // Enter in the picker: a file that does not exist is first offered for creation, and a No leaves the picker as it is (no value, no
@@ -211,11 +246,11 @@ internal static class TuiHost
 
     // The main window for a session, on an initialized application. Esc keeps its default Quit binding so dialogs can still
     // be cancelled with it. In the main window the list, info and output views consume Esc (it does nothing there) before
-    // it reaches that binding; Ctrl+Q quits (MainController).
-    // A window that stops with a successor (a save in the hosted editor, F4) is replaced by one for the successor, in the same
-    // mode, with the selection restored. The replaced session is disposed; the last one is disposed on every path. Disposing a
-    // session twice is harmless, so the callers' own disposal of the session they passed still holds.
-    private static void ShowMain(IApplication app, Session session)
+    // it reaches that binding; Ctrl+Q quits (MainController). Ctrl+O shows the picker over the window (PickOverWindow).
+    // A window that stops with a successor (a save in the hosted editor, F4, or a config opened with Ctrl+O) is replaced by one
+    // for the successor, with the selection restored (a picked config has none). The replaced session is disposed; the last one
+    // is disposed on every path. Disposing a session twice is harmless, so the callers' own disposal of the session they passed still holds.
+    private static void ShowMain(IApplication app, Session session, RecentFiles? recent)
     {
         Session current = session;
         try
@@ -225,7 +260,7 @@ internal static class TuiHost
             {
                 Session? successor;
                 MainController.RowPath? nextSelection;
-                using (var controller = new MainController(app, current))
+                using (var controller = new MainController(app, current, pickConfig: () => PickOverWindow(app, recent)))
                 {
                     controller.Build();
                     if (selection is not null)

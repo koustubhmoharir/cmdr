@@ -340,6 +340,10 @@ and branches included. A command whose owner has no values fails to start (`env 
   (`Session.Load`) before it stops; the window stops with that session as `Successor`, and `TuiHost.ShowMain` shows a
   new window for it, in the same mode, with the selection restored by `RowPath` (names from the top, or the file's path).
   A failed load keeps the window and its session. The picker's F4 is `PickerAction` (Shared.Tui): the picker stays.
+- Ctrl+O (`MainController.OpenConfig`) runs the close steps of Ctrl+Q with the dialogs titled "Open" (`QuitFlow`), then shows
+  the recent-configs picker over the window (`TuiHost.PickOverWindow`). A chosen config replaces the window through `Successor`,
+  Ctrl+Q in the picker quits, and Esc goes back to the window. The close steps run before the picker (the user's choice), so after
+  Esc the window's commands stay stopped and a discarded change is still unsaved in the window.
 
 ## Threading and ownership
 

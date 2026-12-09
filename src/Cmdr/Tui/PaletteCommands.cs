@@ -98,6 +98,7 @@ internal static class PaletteCommands
     private static readonly PaletteCommand FindPreviousCommand = new("Find previous", Key.F3.WithShift, "⇧F3");
     private static readonly PaletteCommand NextPaneCommand = new("Next pane", Key.Tab, "Tab");
     private static readonly PaletteCommand PreviousPaneCommand = new("Previous pane", Key.Tab.WithShift, "⇧Tab");
+    private static readonly PaletteCommand OpenConfigCommand = new("Open config", Key.O.WithCtrl, "^O");
     private static readonly PaletteCommand QuitCommand = new("Quit", Key.Q.WithCtrl, "^Q");
     private static readonly IReadOnlyList<PaletteCommand> Tail =
     [
@@ -106,6 +107,7 @@ internal static class PaletteCommands
         FindPreviousCommand,
         NextPaneCommand,
         PreviousPaneCommand,
+        OpenConfigCommand,
         QuitCommand,
     ];
 

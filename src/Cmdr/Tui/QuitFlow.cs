@@ -1,5 +1,4 @@
 using Cmdr.Core.Session;
-using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -19,21 +18,27 @@ internal sealed class QuitFlow
 
     private readonly IApplication _app;
     private readonly Session _session;
+    private readonly string _title;
     private readonly Func<bool> _save;
     private readonly Action _onStopping;
+    private readonly Func<string, string, string[], int?> _choose;
 
-    /// <param name="app">The application, for the dialogs and the timer.</param>
+    /// <param name="app">The application, for the waiting dialog and the timer.</param>
     /// <param name="session">The session being quit.</param>
+    /// <param name="title">The title of every dialog of the flow: "Quit", or "Open" when the flow runs before the picker.</param>
     /// <param name="save">Saves the session, showing any error. Returns false when the save failed.</param>
     /// <param name="onStopping">
     /// Called just before the quit stops the commands: cancels anything that would start more. Not called when the user backs out.
     /// </param>
-    public QuitFlow(IApplication app, Session session, Func<bool> save, Action onStopping)
+    /// <param name="choose">Shows a question (title, message, buttons) and returns the index of the button, or null when cancelled.</param>
+    public QuitFlow(IApplication app, Session session, string title, Func<bool> save, Action onStopping, Func<string, string, string[], int?> choose)
     {
         _app = app;
         _session = session;
+        _title = title;
         _save = save;
         _onStopping = onStopping;
+        _choose = choose;
     }
 
     /// <summary>
@@ -57,7 +62,7 @@ internal sealed class QuitFlow
         }
 
         string text = $"{active} command(s) are running or have leftover processes.";
-        int? choice = Confirm.Choose(_app, "Quit", text, "_Stop and wait", "_Force kill", "_Cancel");
+        int? choice = _choose(_title, text, ["_Stop and wait", "_Force kill", "_Cancel"]);
         switch (choice)
         {
             case 0:
@@ -77,7 +82,7 @@ internal sealed class QuitFlow
     private bool ResolveUnsaved()
     {
         string file = Path.GetFileName(_session.ConfigPath);
-        int? choice = Confirm.Choose(_app, "Quit", $"Save changes to {file}?", "_Save", "_Discard", "_Cancel");
+        int? choice = _choose(_title, $"Save changes to {file}?", ["_Save", "_Discard", "_Cancel"]);
         return choice switch
         {
             0 => _save(),
@@ -92,7 +97,7 @@ internal sealed class QuitFlow
     /// </summary>
     private bool WaitForProcesses()
     {
-        using var dialog = new WaitDialog(_app, _session.ActiveEntries.Count, _session.ForceKillAll);
+        using var dialog = new WaitDialog(_app, _title, _session.ActiveEntries.Count, _session.ForceKillAll);
 
         object? timer = _app.AddTimeout(PollInterval, () =>
         {
@@ -132,11 +137,11 @@ internal sealed class QuitFlow
         private readonly Action _forceKill;
         private readonly Label _text;
 
-        public WaitDialog(IApplication app, int remaining, Action forceKill)
+        public WaitDialog(IApplication app, string title, int remaining, Action forceKill)
         {
             _app = app;
             _forceKill = forceKill;
-            Title = "Quit";
+            Title = title;
             Width = 56;
             Height = 7;
 

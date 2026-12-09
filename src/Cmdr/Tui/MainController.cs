@@ -98,21 +98,34 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private readonly HostedEditorOptions _hostedOptions;
     private readonly EditDialogs _dialogs;
 
+    // Ctrl+O (see OpenConfig): the picker, or null when the window has none.
+    private readonly Func<(PickOutcome Outcome, Session? Session)>? _pickConfig;
+
     /// <summary>
     /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the hosted editor for a file (F4); null
     /// uses <see cref="HostedEditor.Edit"/>. Tests pass their own.
     /// </summary>
-    public MainController(IApplication app, Session session, Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null)
-        : this(app, session, editFile, dialogs: null)
+    /// <param name="pickConfig">
+    /// Shows the recent-configs picker for Ctrl+O, after the close steps have passed, and returns what it did. Null means Ctrl+O does
+    /// nothing. The host passes it; see <see cref="OpenConfig"/>.
+    /// </param>
+    public MainController(
+        IApplication app,
+        Session session,
+        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
+        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null)
+        : this(app, session, editFile, dialogs: null, pickConfig)
     {
     }
 
     /// <param name="dialogs">The dialogs the edit flow shows, or null for the shared ones. Tests pass their own, so that they need no modal dialog.</param>
+    /// <param name="pickConfig">The picker for Ctrl+O (see the public constructor), or null for none. Tests pass their own.</param>
     internal MainController(
         IApplication app,
         Session session,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile,
-        EditDialogs? dialogs)
+        EditDialogs? dialogs,
+        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null)
     {
         _app = app;
         _session = session;
@@ -122,6 +135,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _dialogs = dialogs ?? new EditDialogs(
             (title, message, choices) => Confirm.Choose(app, title, message, choices),
             (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
+        _pickConfig = pickConfig;
     }
 
     /// <summary>The dialogs of the edit flow: a choice (the index of the button, or null when cancelled) and an error message.</summary>
@@ -264,6 +278,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         if (key == Key.Q.WithCtrl)
         {
             RequestQuit();
+            return true;
+        }
+
+        if (key == Key.O.WithCtrl)
+        {
+            OpenConfig();
             return true;
         }
 
@@ -2429,11 +2449,52 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// </summary>
     private void RequestQuit()
     {
-        bool quit;
+        if (RunCloseFlow("Quit"))
+        {
+            // The quit steps have closed their dialogs, so the current session is the main window.
+            _app.RequestStop();
+        }
+    }
+
+    /// <summary>
+    /// Ctrl+O: the close steps of Ctrl+Q, with the dialogs titled "Open", and then the recent-configs picker. Cancelling or failing a step
+    /// shows nothing more. Chosen stops this window with the picked session as <see cref="Successor"/>; Quit in the picker stops it with no
+    /// successor; Back leaves the window as it is. With no picker, Ctrl+O does nothing.
+    /// </summary>
+    private void OpenConfig()
+    {
+        if (_pickConfig is null || !RunCloseFlow("Open"))
+        {
+            return;
+        }
+
+        (PickOutcome outcome, Session? session) = _pickConfig();
+        switch (outcome)
+        {
+            case PickOutcome.Chosen when session is not null:
+                Successor = session;
+                SuccessorSelection = null;
+                _app.RequestStop();
+                break;
+            case PickOutcome.Quit:
+                _app.RequestStop();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Runs the close steps (unsaved changes, then running commands) with the dialogs titled <paramref name="title"/>. Returns true when
+    /// the window may close. A start still waiting for its environment scripts keeps waiting while they are open, and its completion is held
+    /// (see <see cref="CompletePreparation"/>): backing out leaves the start to go ahead. A committed close cancels the starts first
+    /// (<see cref="QuitFlow"/> calls <see cref="CancelAllPreparations"/> before it stops the commands), so that none starts after it.
+    /// </summary>
+    private bool RunCloseFlow(string title)
+    {
+        bool close;
         _quitting = true;
         try
         {
-            quit = new QuitFlow(_app, _session, Save, CancelAllPreparations).Run();
+            close = new QuitFlow(_app, _session, title, Save, CancelAllPreparations, _dialogs.Choose).Run();
         }
         finally
         {
@@ -2441,11 +2502,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             RunDeferredCompletions();
         }
 
-        if (quit)
-        {
-            // The quit steps have closed their dialogs, so the current session is the main window.
-            _app.RequestStop();
-        }
+        return close;
     }
 
     /// <summary>

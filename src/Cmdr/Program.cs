@@ -74,7 +74,7 @@ static int OpenConfig(string configPath, SessionMode mode)
         return 1;
     }
 
-    TuiHost.RunMain(session);
+    TuiHost.RunMain(session, recent);
     return 0;
 }
 
