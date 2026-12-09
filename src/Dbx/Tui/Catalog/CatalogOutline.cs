@@ -13,7 +13,7 @@ namespace Dbx.Tui;
 /// cached by that version and the width, so a redraw with no change gives the same list. The visible objects (the listing with the
 /// filter applied) are cached until the listing or the filter changes, so opening an object does not filter the listing again.
 /// </remarks>
-internal sealed class CatalogOutline
+internal sealed partial class CatalogOutline
 {
     /// <summary>The space between a name and the estimate or snippet after it.</summary>
     private const int Gap = 2;

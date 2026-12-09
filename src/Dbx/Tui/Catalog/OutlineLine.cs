@@ -88,4 +88,7 @@ internal sealed record OutlineLine(
 {
     /// <summary>The display width of the line, in columns: the sum of its spans' widths.</summary>
     public int Width => Spans.Sum(span => TextWidth.Columns(span.Text));
+
+    /// <summary>The text of the line: its spans' text in order, as the view draws it before the cut to the width.</summary>
+    public string Text => string.Concat(Spans.Select(span => span.Text));
 }

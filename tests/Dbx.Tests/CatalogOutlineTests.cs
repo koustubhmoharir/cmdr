@@ -850,6 +850,151 @@ public sealed class CatalogOutlineTests
         Assert.Equal(4, outline.Lines(40).Count);
     }
 
+    [Fact]
+    public void Search_targets_are_in_outline_order_and_hold_the_loaded_text_of_collapsed_objects()
+    {
+        CatalogOutline outline = Searched();
+
+        // The collapsed objects contribute their loaded metadata, rows and definition lines; orders' details are not loaded, so it is its name alone.
+        Assert.Equal(
+            new[]
+            {
+                "sales.customers Name 0: sales.customers",
+                "sales.customers Metadata 0: MS_Description|One row",
+                "sales.customers Metadata 1: owner_team|billing",
+                "sales.customers TableRow 0: 1|id|bigint|||||",
+                "sales.orders Name 0: sales.orders",
+                "sales.v_open_orders Name 0: sales.v_open_orders",
+                "sales.v_open_orders DefinitionLine 0: select 1",
+                "sales.v_open_orders DefinitionLine 1:     from t",
+            },
+            outline.Targets().Select(Describe).ToList());
+        Assert.Equal(0, outline.ObjectLinesBuilt);
+    }
+
+    [Fact]
+    public void A_filter_limits_the_search_targets_to_the_objects_it_shows()
+    {
+        CatalogOutline outline = Searched();
+
+        // "customers" matches the object's name only; the view and the table, whose names do not hold it, are not searched.
+        outline.SetFilter("customers");
+
+        Assert.Equal(
+            new[]
+            {
+                "sales.customers Name 0: sales.customers",
+                "sales.customers Metadata 0: MS_Description|One row",
+                "sales.customers Metadata 1: owner_team|billing",
+                "sales.customers TableRow 0: 1|id|bigint|||||",
+            },
+            outline.Targets().Select(Describe).ToList());
+    }
+
+    [Fact]
+    public void FindTarget_goes_to_the_next_or_previous_target_after_the_cursor_and_wraps_at_the_ends()
+    {
+        CatalogOutline outline = Searched();
+
+        // "bill" is in one target only: the metadata entry owner_team = billing of customers, which is the object of line 0.
+        static bool Bill(OutlineTarget target) => target.Texts.Any(text => text.Contains("bill", StringComparison.OrdinalIgnoreCase));
+
+        OutlineTarget? found = outline.FindTarget(outline.PositionOfLine(0, 80), next: true, Bill, out bool wrapped);
+        Assert.Equal((OutlinePart.Metadata, 1, false), (found!.Part, found.Index, wrapped));
+
+        found = outline.FindTarget(outline.PositionOfLine(1, 80), next: true, Bill, out wrapped);
+        Assert.Equal((OutlinePart.Metadata, 1, true), (found!.Part, found.Index, wrapped));
+
+        found = outline.FindTarget(outline.PositionOfLine(1, 80), next: false, Bill, out wrapped);
+        Assert.Equal((OutlinePart.Metadata, 1, false), (found!.Part, found.Index, wrapped));
+
+        found = outline.FindTarget(outline.PositionOfLine(0, 80), next: false, Bill, out wrapped);
+        Assert.Equal((OutlinePart.Metadata, 1, true), (found!.Part, found.Index, wrapped));
+
+        Assert.Null(outline.FindTarget(outline.PositionOfLine(0, 80), next: true, target => target.Texts.Any(text => text == "zzz"), out wrapped));
+        Assert.False(wrapped);
+    }
+
+    [Fact]
+    public void Reveal_opens_the_section_that_hides_a_row_and_the_object_that_hides_a_metadata_entry()
+    {
+        var customers = Ref("sales", "customers");
+        CatalogOutline outline = Loaded(Obj("sales", "customers", CatalogObjectKind.Table));
+        outline.SetDetails(Details(
+            customers,
+            columns: [new CatalogColumn(1, "id", "bigint", false, null, null, null, [])],
+            indexes: [new CatalogIndex("ix_zebra", "BTREE", false, false, [new CatalogIndexColumn("id", false)], [], null, false)],
+            metadata: [new MetadataEntry("owner_team", "billing")]));
+
+        // The Indexes section is closed: its row is found, and revealing it opens the object and the section and gives the row's line.
+        OutlineTarget row = outline.Targets().Single(target => target.Part == OutlinePart.TableRow && target.Section == CatalogSection.Indexes);
+        Assert.False(outline.IsExpanded(customers));
+
+        int line = outline.Reveal(row, 80);
+
+        Assert.True(outline.IsExpanded(customers));
+        Assert.True(outline.IsSectionExpanded(customers, CatalogSection.Indexes));
+        Assert.Contains("ix_zebra", Text(outline.Lines(80)[line]), StringComparison.Ordinal);
+
+        // A metadata entry of a closed object: the object opens, and the entry's line is the first one under the object's line.
+        CatalogOutline closed = Loaded(Obj("sales", "customers", CatalogObjectKind.Table));
+        closed.SetDetails(Details(customers, metadata: [new MetadataEntry("owner_team", "billing")]));
+        OutlineTarget metadata = closed.Targets().Single(target => target.Part == OutlinePart.Metadata);
+
+        int metadataLine = closed.Reveal(metadata, 80);
+
+        Assert.True(closed.IsExpanded(customers));
+        Assert.Equal(closed.LineOf(customers) + 1, metadataLine);
+        Assert.Equal("    owner_team  billing", Text(closed.Lines(80)[metadataLine]));
+
+        // An object's name opens nothing.
+        CatalogOutline named = Loaded(Obj("sales", "customers", CatalogObjectKind.Table));
+        Assert.Equal(0, named.Reveal(named.Targets().Single(), 80));
+        Assert.False(named.IsExpanded(customers));
+    }
+
+    [Fact]
+    public void A_search_over_fifty_thousand_collapsed_objects_builds_no_line_and_reads_no_details_it_does_not_have()
+    {
+        var objects = new CatalogObject[50_000];
+        for (int i = 0; i < objects.Length; i++)
+        {
+            objects[i] = Obj("s", "t" + i.ToString(CultureInfo.InvariantCulture), CatalogObjectKind.Table);
+        }
+
+        CatalogOutline outline = Loaded(new CatalogListing(objects, Capped: false));
+        var needle = Ref("s", "t42000");
+        outline.SetDetails(Details(needle, columns: [new CatalogColumn(1, "needle_col", "int", false, null, null, null, [])]));
+
+        OutlineTarget? found = outline.FindTarget(new OutlinePosition(-1, 0, 0), next: true, target => target.Texts.Any(text => text.Contains("needle")), out bool wrapped);
+
+        Assert.Equal(needle, found!.Object);
+        Assert.Equal(OutlinePart.TableRow, found.Part);
+        Assert.False(wrapped);
+        Assert.Equal(0, outline.ObjectLinesBuilt);
+    }
+
+    // The outline of the search tests: three objects, with the loaded details of customers (its metadata and one column) and of a view with a
+    // two-line definition. Orders' details are not loaded. Nothing is open.
+    private static CatalogOutline Searched()
+    {
+        var customers = Ref("sales", "customers");
+        var view = Ref("sales", "v_open_orders");
+        CatalogOutline outline = Loaded(
+            Obj("sales", "customers", CatalogObjectKind.Table),
+            Obj("sales", "orders", CatalogObjectKind.Table),
+            Obj("sales", "v_open_orders", CatalogObjectKind.View));
+        outline.SetDetails(Details(
+            customers,
+            columns: [new CatalogColumn(1, "id", "bigint", false, null, null, null, [])],
+            metadata: [new MetadataEntry("MS_Description", "One row"), new MetadataEntry("owner_team", "billing")]));
+        outline.SetDetails(Details(view, definition: "select 1\n\tfrom t"));
+        return outline;
+    }
+
+    private static string Describe(OutlineTarget target) =>
+        $"{OutlineFilter.Qualified(target.Object)} {target.Part} {target.Index}: {string.Join("|", target.Texts)}";
+
     private static CatalogObjectRef Ref(string? schema, string name) => new(schema, name);
 
     private static CatalogColumn Column(int ordinal) =>

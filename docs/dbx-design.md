@@ -415,7 +415,7 @@ first one is **Tables and views**. Built-in tabs are read-only in this version.
   in the Ctrl+F1 list), `RefreshData` (Alt+R while its tab is selected, instead of the schema refresh) and `Shutdown` (once,
   when the tab or the window closes; cancels its loads). `BuiltInTabDefinition` pairs a kind with the factory of its view
   (`BuiltInTabContext`: the application and the connection tab); the window takes the definitions as a constructor
-  argument, so tests register their own. The search bar closes while a built-in tab is selected (until the tab's own search).
+  argument, so tests register their own. The window's search bar closes while a built-in tab is selected; a tab has its own.
 - `CommandState.BuiltIn` is true while a built-in tab is selected: Run, Cancel, Save, Save as, Complete and the grid's commands
   are off; the tab, connection, Open, New, Close, F4 and Quit commands stay.
 
@@ -506,11 +506,12 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
 - **Filter.** The field above the outline. Its words (separated by spaces) must all match, ignoring case, each one the
   schema, the name, `schema.name` or a value of the object's metadata. A row matched only through its metadata shows a dim
   snippet of the matching value after its name. The count (`37 of 412`) is at the right of the filter row.
-- **Search** (as in cfgedit and the results grid): Ctrl+F opens the window's search bar (`Shared.Tui.SearchBar`, with
-  `SearchPattern`'s case, word and regex options and `SearchHistory`); F3 and Shift+F3 go to the next and previous match
-  after the cursor, wrapping and saying so. It searches the text of the outline that is loaded — the object lines, metadata
-  and loaded sections, collapsed ones included — and going to a match expands what hides it. Matches are highlighted; Esc
-  clears the query, then closes the bar, keeping the last query for F3. The search never sends a query to the server.
+- **Search** (as in cfgedit and the results grid): Ctrl+F opens the tab's own search bar on its last row
+  (`Shared.Tui.SearchBar`, with `SearchPattern`'s case, word and regex options and `SearchHistory`); F3 and Shift+F3 go to
+  the next and previous match after the cursor, wrapping and saying so. It searches the text of the outline that is loaded
+  — the object names, and the metadata, sections and definitions of objects whose details are loaded, collapsed ones
+  included — and going to a match expands what hides it. Matches are highlighted; Esc clears the query, then closes the
+  bar, keeping the last query for F3. The search never sends a query to the server.
 - **Column search** (dedicated catalogs only): Alt+C switches the filter to searching columns on the server. After a pause in
   typing, a parameterised query finds the objects with a column whose name or metadata matches the text (`LIKE`, escaped by
   the dialect); a newer search cancels the older one and stale results are dropped. The matching objects are listed with the

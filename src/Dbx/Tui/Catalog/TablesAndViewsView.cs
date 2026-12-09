@@ -28,7 +28,7 @@ namespace Dbx.Tui;
 /// the object's line, and found again after the change. The filter's change puts the cursor on the first line.
 /// </para>
 /// </remarks>
-internal sealed class TablesAndViewsView : BuiltInTabView
+internal sealed partial class TablesAndViewsView : BuiltInTabView
 {
     /// <summary>The label before the filter.</summary>
     private const string FilterLabel = "Filter: ";
@@ -50,6 +50,9 @@ internal sealed class TablesAndViewsView : BuiltInTabView
         new PaletteCommand("Filter", Key.Tab, "Tab"),
         new PaletteCommand("Scroll left", Key.CursorLeft.WithCtrl, "^←"),
         new PaletteCommand("Scroll right", Key.CursorRight.WithCtrl, "^→"),
+        new PaletteCommand("Find", Key.F.WithCtrl, "^F"),
+        new PaletteCommand("Find next", Key.F3, "F3"),
+        new PaletteCommand("Find previous", Key.F3.WithShift, "Shift+F3"),
     ];
 
     private readonly IApplication _app;
@@ -94,6 +97,7 @@ internal sealed class TablesAndViewsView : BuiltInTabView
         _area = new OutlineArea(this) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _filter.ValueChanged += (_, _) => Change(() => _outline.SetFilter(_filter.Text), first: true);
         Add(label, _filter, _area);
+        InitSearch();
 
         _outline.SetListingLoading();
         StartListing(announce: false);
@@ -102,6 +106,7 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     /// <inheritdoc/>
     public override Hint? Hints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
+        KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.CursorRight, "←→ Fold"),
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
         KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"));
@@ -298,8 +303,10 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     /// <summary>The lines of the outline for the outline's width, so that the object lines fit the view.</summary>
     internal IReadOnlyList<OutlineLine> Lines() => _outline.Lines(_area.Viewport.Width);
 
-    // The rows of the outline that are shown: at least one, so that the cursor's line is kept in view before the view is laid out.
-    private int ViewHeight => Math.Max(1, _area.Viewport.Height);
+    // The rows of the outline that are shown: the view's rows less the filter's row and the search bar's row while it is open. At least one, so
+    // that the cursor's line is kept in view before the view is laid out. Computed here, not read from the outline's viewport, because the bar's
+    // row is taken as soon as the search opens, before the next layout.
+    private int ViewHeight => Math.Max(1, Viewport.Height - 1 - (_searchOpen ? 1 : 0));
 
     /// <summary>The first column shown, kept within the widest visible line; the drawing asks for it.</summary>
     internal int ClampedLeft()
@@ -326,6 +333,7 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     private void Change(Action change, bool first = false)
     {
         (CatalogObjectRef? Object, int Offset) anchor = Anchor();
+        _currentMatch = -1;
         change();
         if (first)
         {
@@ -348,6 +356,7 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     private void Mutate(Action change)
     {
         (CatalogObjectRef? Object, int Offset) anchor = Anchor();
+        _currentMatch = -1;
         change();
         Restore(anchor);
         UpdateFilterWidth();
@@ -462,6 +471,11 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     // focus; Esc clears the text when it has some. Returns true for a key it handled.
     private bool OnFilterKey(Key key)
     {
+        if (OnSearchKey(key))
+        {
+            return true;
+        }
+
         if (key == Key.Enter || key == Key.CursorDown || key == Key.PageDown || key == Key.Tab)
         {
             _ = _area.SetFocus();
@@ -489,6 +503,17 @@ internal sealed class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
+        if (OnSearchKey(key))
+        {
+            return true;
+        }
+
+        if (key == Key.Esc && _searchOpen)
+        {
+            CloseSearch();
+            return true;
+        }
+
         if (key == Key.Tab)
         {
             _ = _filter.SetFocus();

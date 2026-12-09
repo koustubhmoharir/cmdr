@@ -1,6 +1,7 @@
 using Dbx.Core.Catalog;
 using Dbx.Core.Providers;
 using Dbx.Tui;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -79,7 +80,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.Contains("~12 004 rows", screen.Text(customers), StringComparison.Ordinal);
         Assert.Contains("~1 204 331 rows", screen.Text(screen.RowOf("sales.orders")), StringComparison.Ordinal);
         Assert.True(screen.RowOf("sales.v_open_orders") > screen.RowOf("sales.orders"));
-        Assert.StartsWith("Enter Open  ←→ Fold  ^C Copy  Alt+R Refresh", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("Enter Open  ^F Find  ←→ Fold  ^C Copy  Alt+R Refresh", screen.Text(HintsRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -391,6 +392,220 @@ public sealed class TablesAndViewsTests : IDisposable
 
         Assert.True(View.Outline.IsExpanded(customers));
         Assert.Single(_loader.Details);
+    }
+
+    [Fact]
+    public void Ctrl_F_opens_the_search_bar_on_the_last_row_with_its_field_focused()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.F.WithCtrl),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.True(View.SearchOpen);
+        Assert.True(View.SearchBox.HasFieldFocus);
+        Assert.Equal(HintsRow - 1, screen.RowOf("Find: "));
+        Assert.Equal(FilterRow, screen.RowOf("Filter: "));
+    }
+
+    [Fact]
+    public void Typing_a_query_highlights_its_matches_in_the_outline_lines_and_the_current_match_is_dropped()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), Table("sales", "customer_notes"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("customer"),
+        ]);
+
+        int customers = LineWith("sales.customers");
+        int orders = LineWith("sales.orders");
+        Assert.Equal(new SearchMatch(10, 8), Assert.Single(View.MatchesOf(customers)));
+        Assert.Empty(View.MatchesOf(orders));
+        Assert.Equal(-1, View.CurrentMatchLine);
+    }
+
+    [Fact]
+    public void F3_moves_to_the_next_match_and_opens_the_collapsed_section_that_holds_it()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(WithIndex(customers, "ix_zebra")),
+            () => Press(Key.CursorLeft),
+            () => Press(Key.F.WithCtrl),
+            () => Type("zebra"),
+            () => Press(Key.F3),
+        ]);
+
+        Assert.True(View.Outline.IsExpanded(customers));
+        Assert.True(View.Outline.IsSectionExpanded(customers, CatalogSection.Indexes));
+        Assert.Contains("ix_zebra", View.Lines()[View.CursorLine].Text, StringComparison.Ordinal);
+        Assert.Equal(View.CursorLine, View.CurrentMatchLine);
+        Assert.Single(View.MatchesOf(View.CursorLine));
+    }
+
+    [Fact]
+    public void Shift_F3_goes_back_to_the_previous_match()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), Table("sales", "customer_notes"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("customer"),
+            () => Press(Key.F3),
+            () => Assert.Equal(LineWith("sales.customer_notes"), View.CursorLine),
+            () => Press(Key.F3.WithShift),
+        ]);
+
+        Assert.Equal(LineWith("sales.customers"), View.CursorLine);
+    }
+
+    [Fact]
+    public void Going_past_the_last_match_wraps_to_the_first_and_says_so()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "customer_notes"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("customer"),
+            () => Press(Key.F3),
+            () => Press(Key.F3),
+        ]);
+
+        Assert.Equal(LineWith("sales.customers"), View.CursorLine);
+        Assert.Contains("Search wrapped", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_query_with_no_match_says_so_and_moves_nothing()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("qqq"),
+            () => Press(Key.F3),
+        ]);
+
+        Assert.Equal(0, View.CursorLine);
+        Assert.Contains("No matches", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_invalid_regex_shows_its_status_in_the_bar_and_matches_nothing()
+    {
+        TerminalScreen screen = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.F.WithCtrl),
+            () => Press(Key.R.WithAlt),
+            () => Type("("),
+        ]).Last();
+
+        Assert.Contains("invalid pattern", screen.Text(screen.RowOf("Find: ")), StringComparison.Ordinal);
+        Assert.Empty(View.MatchesOf(LineWith("sales.customers")));
+    }
+
+    [Fact]
+    public void Esc_clears_the_query_and_a_second_Esc_closes_the_bar()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("abc"),
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.True(View.SearchOpen);
+                Assert.Equal(string.Empty, View.SearchBox.Query.Text);
+            },
+            () => Press(Key.Esc),
+        ]);
+
+        Assert.False(View.SearchOpen);
+        Assert.Equal(-1, Find(screens[^1], "Find: "));
+    }
+
+    [Fact]
+    public void Esc_in_the_outline_closes_the_bar_and_Tab_from_the_field_gives_the_outline_the_focus()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("cust"),
+            () => Press(Key.Tab),
+            () => Assert.False(View.SearchBox.HasFieldFocus),
+            () => Press(Key.Esc),
+        ]);
+
+        Assert.False(View.SearchOpen);
+        Assert.False(View.FilterBox.HasFocus);
+    }
+
+    [Fact]
+    public void F3_with_the_bar_closed_reopens_it_with_the_last_query_and_moves()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), Table("sales", "customer_notes"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("customer"),
+            () => Press(Key.Esc),
+            () => Press(Key.Esc),
+            () => Assert.False(View.SearchOpen),
+            () => Press(Key.F3),
+        ]);
+
+        Assert.True(View.SearchOpen);
+        Assert.Equal("customer", View.SearchBox.Query.Text);
+        Assert.Equal(LineWith("sales.customer_notes"), View.CursorLine);
+    }
+
+    [Fact]
+    public void A_search_never_loads_the_details_of_an_object_that_has_none()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.F.WithCtrl),
+            () => Type("zebra"),
+            () => Press(Key.F3),
+        ]);
+
+        Assert.Empty(_loader.Details);
+        Assert.Contains("No matches", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    // The details of a table with one column and one index of the name, so that the index's row can be searched in its closed section.
+    private static CatalogDetails WithIndex(CatalogObjectRef obj, string index) => new(
+        obj,
+        [],
+        [Column(1, "id", "bigint", false)],
+        [new CatalogIndex(index, "BTREE", false, false, [new CatalogIndexColumn("id", false)], [], null, false)],
+        [],
+        null);
+
+    // The line of the outline whose text contains the text, or -1 when none does.
+    private int LineWith(string text)
+    {
+        IReadOnlyList<OutlineLine> lines = View.Lines();
+        for (int i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].Text.Contains(text, StringComparison.Ordinal))
+            {
+                return i;
+            }
+        }
+
+        return -1;
     }
 
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);

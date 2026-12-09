@@ -114,6 +114,28 @@ internal static class OutlineLines
         return lines;
     }
 
+    /// <summary>
+    /// The rows of a section's table, each cell's full value, in the order the outline draws them. The search reads these rather than the
+    /// cut text. Empty for a section that is not available or has no rows.
+    /// </summary>
+    /// <param name="details">The loaded details of the object.</param>
+    /// <param name="section">The section: Columns, Indexes or Keys. The definition is not a table.</param>
+    public static IReadOnlyList<string[]> SectionRows(CatalogDetails details, CatalogSection section) => section switch
+    {
+        CatalogSection.Columns when details.Columns is { } columns => ColumnTable(columns).Rows,
+        CatalogSection.Indexes when details.Indexes is { } indexes => IndexTable(indexes).Rows,
+        CatalogSection.Keys when details.Keys is { } keys => KeyTable(keys).Rows,
+        _ => [],
+    };
+
+    /// <summary>
+    /// The lines of a view's definition as the outline draws them: a new line is <c>\n</c> or <c>\r\n</c>, and a tab is four spaces, so the
+    /// layout does not depend on the terminal's tab stops.
+    /// </summary>
+    /// <param name="definition">The definition text.</param>
+    public static IReadOnlyList<string> DefinitionLines(string definition) =>
+        definition.Replace("\r\n", "\n").Split('\n').Select(text => text.Replace("\t", "    ")).ToList();
+
     private static void AddDefinition(List<OutlineLine> lines, CatalogObjectRef obj, string? definition, bool expanded)
     {
         if (definition is null)
@@ -128,11 +150,10 @@ internal static class OutlineLines
             return;
         }
 
-        // Tabs are drawn as four spaces, so the layout does not depend on the terminal's tab stops.
-        foreach (string text in definition.Replace("\r\n", "\n").Split('\n'))
+        foreach (string text in DefinitionLines(definition))
         {
             lines.Add(Line(OutlineLineKind.Text, 2, obj, CatalogSection.Definition, false, false,
-                Spans(ContentIndent, Span(text.Replace("\t", "    "), OutlineRole.Value)), null));
+                Spans(ContentIndent, Span(text, OutlineRole.Value)), null));
         }
     }
 

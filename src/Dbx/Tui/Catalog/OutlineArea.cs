@@ -1,4 +1,5 @@
 using System.Text;
+using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.App;
@@ -60,36 +61,57 @@ internal sealed class OutlineArea : View
 
             bool onCursor = HasFocus && index == cursor;
             Attribute fill = onCursor ? new Attribute(normal.Foreground, band) : normal;
+
+            // The matches of the open search in this line's text, with the current match's line in the active colours. A match is drawn in the
+            // match colours even on the cursor's line, since the current match is often there.
+            IReadOnlyList<SearchMatch> hits = _owner.MatchesOf(index);
+            bool current = index == _owner.CurrentMatchLine;
             int drawn = 0;
             int column = 0;
+            int offset = 0;
+            int hit = 0;
 
-            // Each span is drawn as a run of its graphemes that fall in the visible columns. The visible graphemes of a line are contiguous, so the
-            // runs follow each other on the row.
+            // Each span is drawn as runs of its graphemes that fall in the visible columns, a run for each stretch with one attribute. The visible
+            // graphemes of a line are contiguous, so the runs follow each other on the row.
             foreach (OutlineSpan span in lines[index].Spans)
             {
                 Attribute attribute = RoleAttribute(span.Role, normal);
-                if (onCursor)
-                {
-                    attribute = RowStripe.Apply(attribute, normal.Background, band);
-                }
-
                 var run = new StringBuilder();
-                foreach ((int offset, int length, int cells) in TextWidth.Graphemes(span.Text))
+                Attribute? runAttribute = null;
+                foreach ((int graphemeOffset, int length, int cells) in TextWidth.Graphemes(span.Text))
                 {
+                    // The matches are in order and do not overlap, so the first one not yet passed is the only one that can hold this grapheme.
+                    int at = offset + graphemeOffset;
+                    while (hit < hits.Count && hits[hit].End <= at)
+                    {
+                        hit++;
+                    }
+
+                    bool matched = hit < hits.Count && hits[hit].Start < at + length;
                     if (column >= left && column + cells <= left + width)
                     {
-                        run.Append(span.Text, offset, length);
+                        Attribute cell = matched
+                            ? current ? SearchColors.Active(attribute) : SearchColors.Match(attribute)
+                            : onCursor ? RowStripe.Apply(attribute, normal.Background, band) : attribute;
+                        if (runAttribute is { } previous && !previous.Equals(cell))
+                        {
+                            DrawRun(run, previous);
+                        }
+
+                        runAttribute = cell;
+                        run.Append(span.Text, graphemeOffset, length);
                         drawn += cells;
                     }
 
                     column += cells;
                 }
 
-                if (run.Length > 0)
+                if (runAttribute is { } last)
                 {
-                    SetAttribute(attribute);
-                    AddStr(run.ToString());
+                    DrawRun(run, last);
                 }
+
+                offset += span.Text.Length;
             }
 
             if (drawn < width)
@@ -100,6 +122,19 @@ internal sealed class OutlineArea : View
         }
 
         return true;
+    }
+
+    // Draws the text of a run in its attribute and empties the run. A run with no text draws nothing.
+    private void DrawRun(StringBuilder run, Attribute attribute)
+    {
+        if (run.Length == 0)
+        {
+            return;
+        }
+
+        SetAttribute(attribute);
+        AddStr(run.ToString());
+        run.Clear();
     }
 
     // The attribute of a span's role on the view's background: the dim grey for the secondary text, the kind symbol in the code colour, the
