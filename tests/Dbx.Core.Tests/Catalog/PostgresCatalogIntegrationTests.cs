@@ -229,6 +229,101 @@ public sealed class PostgresCatalogIntegrationTests
         });
     }
 
+    [PostgresFact]
+    public async Task A_column_search_finds_the_objects_with_a_column_whose_name_matches_ignoring_case_and_lists_it_once_per_column()
+    {
+        await WithSearchFixtureAsync(async (search, opener) =>
+        {
+            // The upper-cased text matches the lower-cased column name of the table and of the view; the table's other column does not match.
+            CatalogColumnSearch result = await new CatalogLoader(opener).SearchColumnsAsync(search.Spec, "NEEDLE_" + search.Id, NoCancel);
+
+            Assert.Equal(
+                [(search.Name, "needle_" + search.Id), (search.View, "needle_" + search.Id)],
+                Ours(result, search));
+            Assert.False(result.Capped);
+        });
+    }
+
+    [PostgresFact]
+    public async Task A_column_search_matches_the_column_comment_as_stored_ignoring_case()
+    {
+        await WithSearchFixtureAsync(async (search, opener) =>
+        {
+            CatalogColumnSearch result = await new CatalogLoader(opener).SearchColumnsAsync(search.Spec, "SALES TEAM " + search.Id, NoCancel);
+
+            Assert.Equal([(search.Comment, "info")], Ours(result, search));
+        });
+    }
+
+    [PostgresFact]
+    public async Task A_column_search_matches_the_wildcard_characters_literally()
+    {
+        await WithSearchFixtureAsync(async (search, opener) =>
+        {
+            var loader = new CatalogLoader(opener);
+
+            // Each text is matched as it is written: % is not any text, _ is not any character, \ is a backslash.
+            Assert.Equal([(search.Literal, "a%b" + search.Id)], Ours(await loader.SearchColumnsAsync(search.Spec, "a%b" + search.Id, NoCancel), search));
+            Assert.Equal([(search.Literal, "a_b" + search.Id)], Ours(await loader.SearchColumnsAsync(search.Spec, "a_b" + search.Id, NoCancel), search));
+            Assert.Equal([(search.Literal, "a\\b" + search.Id)], Ours(await loader.SearchColumnsAsync(search.Spec, "a\\b" + search.Id, NoCancel), search));
+        });
+    }
+
+    [PostgresFact]
+    public async Task A_column_search_does_not_match_object_comments_or_system_objects_and_empty_text_is_no_search()
+    {
+        await WithSearchFixtureAsync(async (search, opener) =>
+        {
+            var loader = new CatalogLoader(opener);
+
+            // The table's own comment is metadata of the object, not of a column.
+            Assert.Empty(Ours(await loader.SearchColumnsAsync(search.Spec, "Object only " + search.Id, NoCancel), search));
+
+            // The catalog's own tables have columns with this name; none of the system objects may be returned.
+            CatalogColumnSearch system = await loader.SearchColumnsAsync(search.Spec, "relname", NoCancel);
+            Assert.DoesNotContain(system.Matches, match => match.Ref.Schema is "pg_catalog" or "information_schema");
+
+            CatalogColumnSearch empty = await loader.SearchColumnsAsync(search.Spec, string.Empty, NoCancel);
+            Assert.Empty(empty.Matches);
+            Assert.False(empty.Capped);
+        });
+    }
+
+    [PostgresFact]
+    public async Task A_column_search_keeps_the_first_objects_in_listing_order_and_says_so()
+    {
+        await WithSearchFixtureAsync(async (search, opener) =>
+        {
+            CatalogColumnSearch capped = await new CatalogLoader(opener, 1).SearchColumnsAsync(search.Spec, "NEEDLE_" + search.Id, NoCancel);
+
+            Assert.True(capped.Capped);
+            Assert.Equal([search.Name], capped.Matches.Select(match => match.Ref.Name));
+        });
+    }
+
+    // The matching objects of the fixture, as (name, its matching columns joined by ", "), in the result's order.
+    private static (string Name, string Columns)[] Ours(CatalogColumnSearch result, SearchFixture search) =>
+        result.Matches
+            .Where(match => search.Names.Contains(match.Ref.Name))
+            .Select(match => (match.Ref.Name, string.Join(", ", match.Columns)))
+            .ToArray();
+
+    // Runs a test on a fresh search fixture, and drops its objects afterwards whether the test passed or not.
+    private static async Task WithSearchFixtureAsync(Func<SearchFixture, ConnectionOpener, Task> test)
+    {
+        SearchFixture fixture = SearchFixture.Create();
+        var opener = new ConnectionOpener(ConnectionFixtures.Config(null));
+        try
+        {
+            await ExecuteAsync(opener, fixture.Spec, fixture.CreateStatements());
+            await test(fixture, opener);
+        }
+        finally
+        {
+            await ExecuteAsync(opener, fixture.Spec, fixture.DropStatements());
+        }
+    }
+
     // Runs a test on a fresh fixture, and drops the fixture's objects afterwards whether the test passed or not.
     private static async Task WithFixtureAsync(Func<Fixture, ConnectionOpener, Task> test)
     {
@@ -254,9 +349,12 @@ public sealed class PostgresCatalogIntegrationTests
         return details[reference];
     }
 
-    private static async Task ExecuteAsync(ConnectionOpener opener, Fixture fixture, IReadOnlyList<string> statements)
+    private static Task ExecuteAsync(ConnectionOpener opener, Fixture fixture, IReadOnlyList<string> statements) =>
+        ExecuteAsync(opener, fixture.Spec, statements);
+
+    private static async Task ExecuteAsync(ConnectionOpener opener, ConnectionSpec spec, IReadOnlyList<string> statements)
     {
-        await using OpenedConnection opened = await opener.OpenAsync(fixture.Spec, NoCancel);
+        await using OpenedConnection opened = await opener.OpenAsync(spec, NoCancel);
         foreach (string sql in statements)
         {
             using DbCommand command = opened.Connection.CreateCommand();
@@ -295,6 +393,65 @@ public sealed class PostgresCatalogIntegrationTests
             key.OnUpdate,
             key.Definition,
             key.Incoming);
+
+    /// <summary>
+    /// The objects of the column search tests, with names unique to the test: a table with a column named after the id (and an
+    /// object comment that must not match), a table whose column has a comment, a table whose column names hold the wildcard characters,
+    /// and a view with a column named after the id.
+    /// </summary>
+    private sealed class SearchFixture
+    {
+        private SearchFixture(ConnectionSpec spec, string id)
+        {
+            Spec = spec;
+            Id = id;
+            Name = "dbx_cat_name_" + id;
+            Comment = "dbx_cat_comment_" + id;
+            Literal = "dbx_cat_lit_" + id;
+            View = "dbx_cat_view_" + id;
+        }
+
+        public ConnectionSpec Spec { get; }
+
+        public string Id { get; }
+
+        public string Name { get; }
+
+        public string Comment { get; }
+
+        public string Literal { get; }
+
+        public string View { get; }
+
+        public IReadOnlySet<string> Names => new HashSet<string>(StringComparer.Ordinal) { Name, Comment, Literal, View };
+
+        public static SearchFixture Create()
+        {
+            string id = Guid.NewGuid().ToString("N");
+            var spec = new ConnectionSpec(TestDatabases.Database, KnownProviders.PostgreSql.InvariantName, KnownProviders.PostgreSql, TestDatabases.PostgresConnectionString(), [], []);
+            return new SearchFixture(spec, id);
+        }
+
+        public IReadOnlyList<string> CreateStatements() =>
+        [
+            $"create table {Q(Name)} ({Q("needle_" + Id)} integer, x integer)",
+            $"comment on table {Q(Name)} is 'Object only {Id}'",
+            $"create table {Q(Comment)} (info integer, plain integer)",
+            $"comment on column {Q(Comment)}.info is 'Sales Team {Id}'",
+            $"create table {Q(Literal)} ({Q("a%b" + Id)} integer, {Q("axb" + Id)} integer, {Q("a_b" + Id)} integer, {Q("a\\b" + Id)} integer)",
+            $"create view {Q(View)} as select 1 as {Q("needle_" + Id)}",
+        ];
+
+        public IReadOnlyList<string> DropStatements() =>
+        [
+            $"drop view if exists {Q(View)}",
+            $"drop table if exists {Q(Literal)}",
+            $"drop table if exists {Q(Comment)}",
+            $"drop table if exists {Q(Name)}",
+        ];
+
+        private static string Q(string name) => "\"" + name + "\"";
+    }
 
     /// <summary>The objects a test creates: their names, and the statements that create and drop them.</summary>
     private sealed class Fixture

@@ -55,12 +55,16 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         new PaletteCommand("Find previous", Key.F3.WithShift, "Shift+F3"),
     ];
 
+    private static readonly PaletteCommand ColumnSearchCommand = new("Column search", Key.C.WithAlt, "Alt+C");
+    private static readonly IReadOnlyList<PaletteCommand> CommandsWithColumnSearch = [.. Commands, ColumnSearchCommand];
+
     private readonly IApplication _app;
     private readonly ConnectionTab _connection;
     private readonly ICatalogLoader _catalog;
     private readonly Action<string> _copy;
     private readonly Action<string> _showMessage;
     private readonly CatalogOutline _outline;
+    private readonly Label _label;
     private readonly FilterField _filter;
     private readonly OutlineArea _area;
 
@@ -92,11 +96,11 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _showMessage = context.ShowMessage;
         _outline = new CatalogOutline(_catalog.CapabilitiesOf(_connection.Spec));
 
-        var label = new Label { X = 0, Y = 0, Text = FilterLabel };
+        _label = new Label { X = 0, Y = 0, Text = FilterLabel };
         _filter = new FilterField(OnFilterKey) { X = FilterLabel.Length, Y = 0, Width = Dim.Fill(), Height = 1 };
         _area = new OutlineArea(this) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
-        _filter.ValueChanged += (_, _) => Change(() => _outline.SetFilter(_filter.Text), first: true);
-        Add(label, _filter, _area);
+        _filter.ValueChanged += (_, _) => OnFilterTextChanged();
+        Add(_label, _filter, _area);
         InitSearch();
 
         _outline.SetListingLoading();
@@ -112,7 +116,8 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"));
 
     /// <inheritdoc/>
-    public override IReadOnlyList<PaletteCommand> PaletteCommands => Commands;
+    public override IReadOnlyList<PaletteCommand> PaletteCommands =>
+        _outline.Capabilities.HasFlag(CatalogCapabilities.ColumnSearch) ? CommandsWithColumnSearch : Commands;
 
     /// <summary>The line the cursor is on, for the tests and the outline's drawing.</summary>
     internal int CursorLine => _cursor;
@@ -138,11 +143,14 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _cancel = new CancellationTokenSource();
         _generation++;
         _detailsRunning = false;
+
+        // In column mode the search runs again once the listing has loaded (see ListingLoaded).
+        StopColumnSearch();
         Change(_outline.Reset);
         StartListing(announce: true);
     }
 
-    /// <summary>Cancels the loads. A late result is dropped, so nothing changes after the tab closes.</summary>
+    /// <summary>Cancels the loads and the column search, and removes its pause. A late result is dropped, so nothing changes after the tab closes.</summary>
     public override void Shutdown()
     {
         if (_shutdown)
@@ -152,6 +160,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
         _shutdown = true;
         _cancel.Cancel();
+        StopColumnSearch();
     }
 
     /// <inheritdoc/>
@@ -198,6 +207,11 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         if (announce)
         {
             Announce(listing);
+        }
+
+        if (_columnMode)
+        {
+            StartColumnSearch();
         }
     }
 
@@ -471,7 +485,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     // focus; Esc clears the text when it has some. Returns true for a key it handled.
     private bool OnFilterKey(Key key)
     {
-        if (OnSearchKey(key))
+        if (OnColumnKey(key) || OnSearchKey(key))
         {
             return true;
         }
@@ -503,7 +517,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
-        if (OnSearchKey(key))
+        if (OnColumnKey(key) || OnSearchKey(key))
         {
             return true;
         }

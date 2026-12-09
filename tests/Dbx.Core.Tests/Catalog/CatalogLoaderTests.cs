@@ -24,7 +24,7 @@ public sealed class CatalogLoaderTests
         var loader = new CatalogLoader(new ConnectionOpener(ConnectionFixtures.Config(null)));
 
         Assert.Equal(
-            CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions,
+            CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions | CatalogCapabilities.ColumnSearch,
             loader.CapabilitiesOf(Unreachable));
     }
 

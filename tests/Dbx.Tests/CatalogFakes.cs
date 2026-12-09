@@ -85,6 +85,50 @@ internal sealed class FakeDetailsLoad
 }
 
 /// <summary>
+/// One column search of the fake catalog: the text asked for and the token, and a gate that the test completes with <see cref="Complete"/> or
+/// <see cref="Fail"/>. The gate does not follow the token, as the listing's does not.
+/// </summary>
+internal sealed class FakeSearchLoad
+{
+    /// <summary>Creates the record of a search.</summary>
+    /// <param name="spec">The connection asked for.</param>
+    /// <param name="text">The text asked for.</param>
+    /// <param name="token">The token of the search.</param>
+    public FakeSearchLoad(ConnectionSpec spec, string text, CancellationToken token)
+    {
+        Spec = spec;
+        Text = text;
+        Token = token;
+        Gate = new TaskCompletionSource<CatalogColumnSearch>();
+    }
+
+    /// <summary>The connection the search was asked for.</summary>
+    public ConnectionSpec Spec { get; }
+
+    /// <summary>The text the search was asked for.</summary>
+    public string Text { get; }
+
+    /// <summary>The token the view cancelled or did not cancel.</summary>
+    public CancellationToken Token { get; }
+
+    /// <summary>The gate of the search's task.</summary>
+    public TaskCompletionSource<CatalogColumnSearch> Gate { get; }
+
+    /// <summary>Completes the search with the matches.</summary>
+    /// <param name="matches">The matching objects, in listing order.</param>
+    /// <param name="capped">Whether more objects matched than the cap.</param>
+    public void Complete(IReadOnlyList<CatalogColumnMatch> matches, bool capped = false) => Gate.TrySetResult(new CatalogColumnSearch(matches, capped));
+
+    /// <summary>Fails the search with a <see cref="DbxException"/> of the message.</summary>
+    /// <param name="message">The message.</param>
+    public void Fail(string message) => Gate.TrySetException(new DbxException(message));
+
+    /// <summary>Fails the search with any exception.</summary>
+    /// <param name="error">The exception.</param>
+    public void Fail(Exception error) => Gate.TrySetException(error);
+}
+
+/// <summary>
 /// A catalog loader whose loads end when the test says so. Each load is recorded, in order, with its spec, its objects and its token. A load
 /// that the test does not complete stays pending.
 /// </summary>
@@ -96,8 +140,11 @@ internal sealed class FakeCatalogLoader : ICatalogLoader
     /// <summary>The details loads asked of this loader, in order.</summary>
     public List<FakeDetailsLoad> Details { get; } = [];
 
+    /// <summary>The column searches asked of this loader, in order.</summary>
+    public List<FakeSearchLoad> Searches { get; } = [];
+
     /// <summary>What the fake catalog gives beyond names, columns, indexes and keys.</summary>
-    public CatalogCapabilities Capabilities { get; set; } = CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions;
+    public CatalogCapabilities Capabilities { get; set; } = CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions | CatalogCapabilities.ColumnSearch;
 
     /// <inheritdoc/>
     public CatalogCapabilities CapabilitiesOf(ConnectionSpec spec) => Capabilities;
@@ -120,6 +167,14 @@ internal sealed class FakeCatalogLoader : ICatalogLoader
         Details.Add(load);
         return load.Gate.Task;
     }
+
+    /// <inheritdoc/>
+    public Task<CatalogColumnSearch> SearchColumnsAsync(ConnectionSpec spec, string text, CancellationToken token)
+    {
+        var load = new FakeSearchLoad(spec, text, token);
+        Searches.Add(load);
+        return load.Gate.Task;
+    }
 }
 
 /// <summary>Builders of the catalog records the tests use.</summary>
@@ -138,6 +193,9 @@ internal static class CatalogFixtures
 
     /// <summary>The reference of an object.</summary>
     public static CatalogObjectRef Ref(string schema, string name) => new(schema, name);
+
+    /// <summary>An object with a matching column, and the matching columns in ordinal order.</summary>
+    public static CatalogColumnMatch Match(string schema, string name, params string[] columns) => new(new CatalogObjectRef(schema, name), columns);
 
     /// <summary>A column: its ordinal, name, type and nullability.</summary>
     public static CatalogColumn Column(int ordinal, string name, string type, bool? nullable, string? defaultText = null) =>

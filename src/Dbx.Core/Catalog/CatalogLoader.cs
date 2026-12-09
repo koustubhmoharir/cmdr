@@ -106,5 +106,42 @@ public sealed class CatalogLoader
         }
     }
 
+    /// <summary>
+    /// Finds the tables and views with a column whose name or metadata contains the text, ignoring case. Empty text is no search: the
+    /// result is empty and no connection is opened.
+    /// </summary>
+    /// <param name="spec">The connection to search.</param>
+    /// <param name="text">The text to find.</param>
+    /// <param name="cancellationToken">Cancels the search.</param>
+    /// <returns>The objects with a matching column, in listing order, at most the object cap.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="spec"/> or <paramref name="text"/> is null.</exception>
+    /// <exception cref="NotSupportedException">The provider's catalog has no column search; the UI checks <see cref="CatalogCapabilities.ColumnSearch"/> first.</exception>
+    /// <exception cref="DbxException">The connection could not be opened, or the database failed while the search ran.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
+    public async Task<CatalogColumnSearch> SearchColumnsAsync(ConnectionSpec spec, string text, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        ArgumentNullException.ThrowIfNull(text);
+        if (text.Length == 0)
+        {
+            return new CatalogColumnSearch([], false);
+        }
+
+        IObjectCatalog catalog = ObjectCatalogs.For(spec.ProviderInfo);
+        await using OpenedConnection opened = await opener.OpenAsync(spec, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await catalog.SearchColumnsAsync(opened.Connection, text, objectCap, cancellationToken).ConfigureAwait(false);
+        }
+        catch (DbException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
+        catch (DbException ex)
+        {
+            throw new DbxException(Message(spec, "could not read the catalog: " + ex.Message), ex);
+        }
+    }
+
     private static string Message(ConnectionSpec spec, string detail) => $"connection '{spec.Name}': {detail}";
 }

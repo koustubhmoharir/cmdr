@@ -80,8 +80,8 @@ See [Built-in tabs](dbx-design.md#built-in-tabs).
 - [x] Step 5: `CatalogOutline` model and the outline view: filter, folding, batched lazy loads, sideways scroll, value
       viewer, copy; pty check.
 - [x] Step 6: search in the outline (Ctrl+F, F3, Shift+F3) with the shared search bar.
-- [ ] Step 7: column search on the server (Alt+C), dedicated catalogs only.
-- [ ] Step 8: `dbx.md` user guide.
+- [x] Step 7: column search on the server (Alt+C), dedicated catalogs only.
+- [x] Step 8: `dbx.md` user guide.
 
 ## Follow-ups found on the way
 

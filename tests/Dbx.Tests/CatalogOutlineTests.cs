@@ -621,6 +621,69 @@ public sealed class CatalogOutlineTests
     }
 
     [Fact]
+    public void A_column_search_shows_only_the_objects_with_a_match_in_listing_order_with_their_columns_and_the_count()
+    {
+        CatalogOutline outline = Loaded(
+            Obj("sales", "customers", CatalogObjectKind.Table, 12004),
+            Obj("sales", "orders", CatalogObjectKind.Table, 1204331),
+            Obj("sales", "v_open", CatalogObjectKind.View, null));
+
+        // The name filter does not apply while the column search is in effect: "zzz" matches no name.
+        outline.SetFilter("zzz");
+        outline.SetColumnSearch([
+            new CatalogColumnMatch(Ref("sales", "orders"), ["id", "customer_id"]),
+            new CatalogColumnMatch(Ref("sales", "v_open"), ["customer_id"]),
+        ]);
+
+        // The snippet of the columns replaces the estimate; "▸ ⊞ sales.orders" is 16 columns, so two spaces and the snippet follow it.
+        Assert.Equal(
+            new[] { "▸ ⊞ sales.orders  columns: id, customer_id", "▸ ◫ sales.v_open  columns: customer_id" },
+            Texts(outline.Lines(80)));
+        Assert.Equal(2, outline.VisibleCount);
+        Assert.Equal("2 of 3", outline.CountText);
+
+        // At width 30 the snippet is cut to the space left: 12 columns, 11 of text and an ellipsis.
+        Assert.Equal("▸ ⊞ sales.orders  columns: id…", Texts(outline.Lines(30))[0]);
+    }
+
+    [Fact]
+    public void A_capped_column_search_says_how_many_it_shows_and_searching_replaces_the_count_while_it_runs()
+    {
+        CatalogOutline outline = Loaded(
+            Obj("sales", "customers", CatalogObjectKind.Table, 12004),
+            Obj("sales", "orders", CatalogObjectKind.Table, 1204331),
+            Obj("sales", "v_open", CatalogObjectKind.View, null));
+
+        outline.SetColumnSearch([new CatalogColumnMatch(Ref("sales", "orders"), ["id"]), new CatalogColumnMatch(Ref("sales", "v_open"), ["id"])], capped: true);
+        Assert.Equal("2 of 3 (first 2)", outline.CountText);
+
+        outline.SetColumnSearching(true);
+        Assert.Equal("searching…", outline.CountText);
+
+        outline.SetColumnSearching(false);
+        Assert.Equal("2 of 3 (first 2)", outline.CountText);
+    }
+
+    [Fact]
+    public void Clearing_the_column_search_restores_the_name_filter_and_the_estimates()
+    {
+        CatalogOutline outline = Loaded(
+            Obj("sales", "customers", CatalogObjectKind.Table, 12004),
+            Obj("sales", "orders", CatalogObjectKind.Table, 1204331),
+            Obj("sales", "v_open", CatalogObjectKind.View, null));
+
+        outline.SetFilter("orders");
+        outline.SetColumnSearch([new CatalogColumnMatch(Ref("sales", "customers"), ["id"]), new CatalogColumnMatch(Ref("sales", "v_open"), ["id"])]);
+        Assert.Equal(new[] { "▸ ⊞ sales.customers  columns: id", "▸ ◫ sales.v_open  columns: id" }, Texts(outline.Lines(80)));
+
+        // Back to the name filter: only sales.orders matches "orders", and its estimate is right-aligned again (16 + 49 + 15 = 80 columns).
+        outline.SetColumnSearch(null);
+        Assert.Equal(new[] { "▸ ⊞ sales.orders" + Spaces(49) + "~1 204 331 rows" }, Texts(outline.Lines(80)));
+        Assert.Equal("1 of 3", outline.CountText);
+        Assert.Equal(1, outline.VisibleCount);
+    }
+
+    [Fact]
     public void Reset_loads_the_listing_again_and_asks_for_the_details_of_the_open_objects_again_keeping_them_open()
     {
         CatalogOutline outline = Loaded(Obj("sales", "customers", CatalogObjectKind.Table, null));

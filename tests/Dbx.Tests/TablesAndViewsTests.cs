@@ -608,6 +608,230 @@ public sealed class TablesAndViewsTests : IDisposable
         return -1;
     }
 
+    [Fact]
+    public void Alt_C_switches_the_filter_label_to_columns_and_the_palette_offers_column_search()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Assert.Contains("Column search", View.PaletteCommands.Select(command => command.Name)),
+            () => Press(Key.C.WithAlt),
+        ]);
+
+        Assert.True(View.ColumnMode);
+        TerminalScreen screen = screens[^1];
+        Assert.StartsWith("Columns: ", screen.Text(FilterRow), StringComparison.Ordinal);
+        Assert.Equal(FilterRow, screen.RowOf("Columns: "));
+        Assert.Empty(_loader.Searches);
+    }
+
+    [Fact]
+    public void Typing_in_the_column_mode_starts_one_search_after_the_pause_with_the_text()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("needle"),
+            () => Assert.True(View.SearchPending),
+            () => Assert.Empty(_loader.Searches),
+            () => View.FireSearchPause(),
+        ]);
+
+        Assert.False(View.SearchPending);
+        FakeSearchLoad search = Assert.Single(_loader.Searches);
+        Assert.Equal("needle", search.Text);
+        Assert.False(search.Token.IsCancellationRequested);
+    }
+
+    [Fact]
+    public void Typing_again_cancels_the_running_search_and_only_the_newer_result_applies()
+    {
+        TerminalScreen screen = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("ord"),
+            () => View.FireSearchPause(),
+            () => Type("ers"),
+            () => View.FireSearchPause(),
+            () => _loader.Searches[0].Complete([Match("sales", "customers", "id")]),
+            () => _loader.Searches[1].Complete([Match("sales", "orders", "customer_id")]),
+        ]).Last();
+
+        Assert.Equal(["ord", "orders"], _loader.Searches.Select(search => search.Text));
+        Assert.True(_loader.Searches[0].Token.IsCancellationRequested);
+        Assert.False(_loader.Searches[1].Token.IsCancellationRequested);
+        Assert.Equal(-1, Find(screen, "sales.customers"));
+        Assert.Equal(OutlineRow, screen.RowOf("sales.orders"));
+    }
+
+    [Fact]
+    public void A_column_search_result_narrows_the_outline_to_its_objects_with_their_columns_and_counts_them()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers", 12004), Table("sales", "orders", 1204331), View("sales", "v_open_orders"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("cust"),
+            () => View.FireSearchPause(),
+            () => _loader.Searches[0].Complete([Match("sales", "customers", "customer_id", "email")], capped: true),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(-1, Find(screen, "sales.orders"));
+        int row = screen.RowOf("sales.customers");
+        Assert.Equal(OutlineRow, row);
+        Assert.Contains("columns: customer_id, email", screen.Text(row), StringComparison.Ordinal);
+        Assert.EndsWith("1 of 3 (first 1)", screen.Text(FilterRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_running_search_shows_searching_in_the_count()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("x"),
+            () => View.FireSearchPause(),
+        ]);
+
+        Assert.EndsWith("searching…", screens[^1].Text(FilterRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Empty_text_shows_every_object_again_and_starts_no_search()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), View("sales", "v_open_orders"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("x"),
+            () => View.FireSearchPause(),
+            () => _loader.Searches[0].Complete([Match("sales", "customers", "x")]),
+            () => Press(Key.Esc),
+        ]);
+
+        Assert.Single(_loader.Searches);
+        Assert.False(View.SearchPending);
+        Assert.EndsWith("3", screens[^1].Text(FilterRow), StringComparison.Ordinal);
+        Assert.Equal(OutlineRow, screens[^1].RowOf("sales.customers"));
+        Assert.Equal(OutlineRow + 2, screens[^1].RowOf("sales.v_open_orders"));
+    }
+
+    [Fact]
+    public void A_failed_search_shows_its_message_and_the_outline_keeps_what_it_had()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("x"),
+            () => View.FireSearchPause(),
+            () => _loader.Searches[0].Fail("permission denied for table orders"),
+        ]);
+
+        Assert.Equal("permission denied for table orders", _window.Message);
+        Assert.Equal("2", View.Outline.CountText);
+        Assert.Equal(2, View.Outline.VisibleCount);
+    }
+
+    [Fact]
+    public void A_failure_that_is_not_a_database_error_in_a_search_shows_its_type()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("x"),
+            () => View.FireSearchPause(),
+            () => _loader.Searches[0].Fail(new InvalidOperationException("boom")),
+        ]);
+
+        Assert.Equal("unexpected error: InvalidOperationException", _window.Message);
+    }
+
+    [Fact]
+    public void Alt_C_without_column_search_says_the_provider_does_not_support_it_and_the_palette_does_not_offer_it()
+    {
+        _loader.Capabilities = CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions;
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Assert.DoesNotContain("Column search", View.PaletteCommands.Select(command => command.Name)),
+            () => Press(Key.C.WithAlt),
+        ]);
+
+        Assert.False(View.ColumnMode);
+        Assert.Equal("Column search is not supported by this provider.", _window.Message);
+        Assert.Empty(_loader.Searches);
+    }
+
+    [Fact]
+    public void Alt_C_again_restores_the_name_filter_and_its_text_and_cancels_the_search_and_the_column_text_is_kept()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), View("sales", "v_open_orders"))),
+            () => Type("orders"),
+            () => Press(Key.C.WithAlt),
+            () => Assert.Equal(string.Empty, View.FilterBox.Text),
+            () => Type("abc"),
+            () => View.FireSearchPause(),
+            () => Press(Key.C.WithAlt),
+            () => Assert.False(View.ColumnMode),
+            () => Assert.Equal("orders", View.FilterBox.Text),
+            () => Assert.True(_loader.Searches[0].Token.IsCancellationRequested),
+            () => Press(Key.C.WithAlt),
+        ]);
+
+        // The name filter's text is back, and the column text is the one the field had when the mode was left: the next entry searches it.
+        Assert.True(View.ColumnMode);
+        Assert.StartsWith("Columns: ", screens[^1].Text(FilterRow), StringComparison.Ordinal);
+        Assert.Equal(["abc"], _loader.Searches.Skip(1).Select(search => search.Text));
+        Assert.Equal("abc", View.FilterBox.Text);
+    }
+
+    [Fact]
+    public void Alt_R_keeps_the_column_mode_and_runs_the_search_again_after_the_listing_loads()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("cust"),
+            () => View.FireSearchPause(),
+            () => Press(Key.R.WithAlt),
+            () => Assert.True(_loader.Searches[0].Token.IsCancellationRequested),
+            () => Assert.Single(_loader.Searches),
+            () => _loader.Listings[1].Complete(Listing(Table("sales", "customers"))),
+            () => Assert.Equal(2, _loader.Searches.Count),
+        ]);
+
+        Assert.True(View.ColumnMode);
+        Assert.Equal("cust", _loader.Searches[1].Text);
+    }
+
+    [Fact]
+    public void Closing_the_tab_removes_the_pause_and_cancels_a_running_search()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.C.WithAlt),
+            () => Type("cu"),
+            () => View.FireSearchPause(),
+            () => Type("st"),
+            () => Assert.True(View.SearchPending),
+            () => Press(Key.F4.WithCtrl),
+        ]);
+
+        Assert.False(View.SearchPending);
+        Assert.Single(_loader.Searches);
+        Assert.True(_loader.Searches[0].Token.IsCancellationRequested);
+    }
+
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 
     // The row that shows the text, or -1 when no row does (TerminalScreen.RowOf throws instead).

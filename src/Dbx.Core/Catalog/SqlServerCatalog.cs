@@ -29,7 +29,7 @@ public sealed class SqlServerCatalog : IObjectCatalog
 
     /// <inheritdoc/>
     public CatalogCapabilities Capabilities =>
-        CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions;
+        CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions | CatalogCapabilities.ColumnSearch;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -91,6 +91,34 @@ public sealed class SqlServerCatalog : IObjectCatalog
         }
 
         return result;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One query. The pattern is <see cref="SqlServerDialect"/>'s contains pattern for the text (wildcards and brackets escaped), bound as a
+    /// parameter. A column matches on its name, or on any extended property value of the column (converted to <c>nvarchar(max)</c>); both
+    /// sides are lowered before the <c>like</c>, so the match ignores case whatever the collation. The objects are the listing's.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="text"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="objectCap"/> is negative.</exception>
+    public async Task<CatalogColumnSearch> SearchColumnsAsync(DbConnection connection, string text, int objectCap, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentOutOfRangeException.ThrowIfNegative(objectCap);
+        if (text.Length == 0)
+        {
+            return new CatalogColumnSearch([], false);
+        }
+
+        string pattern = SqlServerDialect.Instance.MakeLikePattern(text, LikePattern.Contains, quotesAndEscapeChar: false);
+        var columns = new Dictionary<CatalogObjectRef, List<string>>();
+        var query = new CatalogQuery(
+            ColumnSearchSql,
+            [("pattern", pattern), ("cap", objectCap + 1L)],
+            (reader, cancellation) => ReadColumnMatchesAsync(reader, columns, cancellation));
+        await CatalogBatch.RunAsync(connection, [query], token).ConfigureAwait(false);
+        return CatalogColumnSearch.Of(columns, objectCap);
     }
 
     /// <summary>The kind of an object, from its <c>sys.objects.type</c>, trimmed: <c>U</c> a user table, <c>V</c> a view.</summary>
@@ -225,6 +253,42 @@ public sealed class SqlServerCatalog : IObjectCatalog
                      upper(o.name) collate Latin1_General_BIN2, o.name collate Latin1_General_BIN2
         ) o
         left join sys.extended_properties ep on ep.class = 1 and ep.major_id = o.object_id and ep.minor_id = 0
+        """;
+
+    /// <summary>
+    /// The column search. The derived table picks the listing's objects that have a matching column, in the listing's order (the same
+    /// ordering as <see cref="ListSql"/>), up to the cap plus one; the outer query gives their matching columns in column order. A column
+    /// matches on its name or on an extended property value of the column, both lowered and compared with <c>like</c> against the bound
+    /// <c>@pattern</c>, which escapes the wildcards and brackets with a backslash.
+    /// </summary>
+    private const string ColumnSearchSql = """
+        select o.schema_name, o.object_name, o.object_type, c.name, c.column_id
+        from (
+            select top (@cap) s.name as schema_name, o.name as object_name, o.object_id, rtrim(o.type) as object_type
+            from sys.objects o
+            join sys.schemas s on s.schema_id = o.schema_id
+            where o.type in ('U', 'V') and o.is_ms_shipped = 0 and s.name not in ('sys', 'INFORMATION_SCHEMA')
+              and exists (
+                  select 1
+                  from sys.columns m
+                  where m.object_id = o.object_id
+                    and (lower(m.name) like lower(@pattern) escape '\'
+                         or exists (
+                             select 1
+                             from sys.extended_properties ep
+                             where ep.class = 1 and ep.major_id = m.object_id and ep.minor_id = m.column_id
+                               and lower(convert(nvarchar(max), ep.value)) like lower(@pattern) escape '\')))
+            order by upper(s.name) collate Latin1_General_BIN2, s.name collate Latin1_General_BIN2,
+                     upper(o.name) collate Latin1_General_BIN2, o.name collate Latin1_General_BIN2
+        ) o
+        join sys.columns c on c.object_id = o.object_id
+        where lower(c.name) like lower(@pattern) escape '\'
+           or exists (
+               select 1
+               from sys.extended_properties ep
+               where ep.class = 1 and ep.major_id = c.object_id and ep.minor_id = c.column_id
+                 and lower(convert(nvarchar(max), ep.value)) like lower(@pattern) escape '\')
+        order by o.object_id, c.column_id
         """;
 
     /// <summary>The object row: its type, trimmed. Its absence means the object is not in the database (or is a system object).</summary>
@@ -396,6 +460,25 @@ public sealed class SqlServerCatalog : IObjectCatalog
     /// <summary>Quotes a name in brackets, doubling a <c>]</c>, as the dialect does.</summary>
     /// <param name="name">The name.</param>
     private static string Quote(string name) => SqlServerDialect.Instance.QuoteIdentifier(name);
+
+    /// <summary>Reads the column search rows into <paramref name="columns"/>: schema, name, object type, column name, column id.</summary>
+    /// <param name="reader">The reader of the search query.</param>
+    /// <param name="columns">The matching columns of each object, in the order the rows come.</param>
+    /// <param name="token">Cancels the read.</param>
+    private static async Task ReadColumnMatchesAsync(DbDataReader reader, Dictionary<CatalogObjectRef, List<string>> columns, CancellationToken token)
+    {
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            var reference = new CatalogObjectRef(reader.GetString(0), reader.GetString(1));
+            if (!columns.TryGetValue(reference, out List<string>? names))
+            {
+                names = [];
+                columns[reference] = names;
+            }
+
+            names.Add(reader.GetString(3));
+        }
+    }
 
     /// <summary>Reads the listing rows: schema, name, object id, type, row estimate, then one property per row.</summary>
     /// <param name="reader">The reader of the listing query.</param>

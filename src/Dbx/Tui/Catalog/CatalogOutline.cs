@@ -40,6 +40,12 @@ internal sealed partial class CatalogOutline
 
     private IReadOnlyDictionary<CatalogObjectRef, int> _visibleIndex = new Dictionary<CatalogObjectRef, int>();
 
+    // The column search in effect: the matching columns of each object, or null when none is (the name filter then applies). Its capped flag
+    // and whether a search runs are shown in the count.
+    private IReadOnlyDictionary<CatalogObjectRef, IReadOnlyList<string>>? _columns;
+    private bool _columnsCapped;
+    private bool _columnsSearching;
+
     private long _version;
     private OutlineLayout? _layout;
     private long _layoutVersion = -1;
@@ -89,6 +95,18 @@ internal sealed partial class CatalogOutline
             if (_listing is null)
             {
                 return string.Empty;
+            }
+
+            if (_columnsSearching)
+            {
+                return "searching…";
+            }
+
+            if (_columns is not null)
+            {
+                // A capped search says how many of its matches are shown: the cap is the number of matches shown.
+                return ResultsStatus.Group(VisibleCount) + " of " + ResultsStatus.Group(TotalCount)
+                    + (_columnsCapped ? " (first " + ResultsStatus.Group(VisibleCount) + ")" : string.Empty);
             }
 
             return _words.Count == 0
@@ -230,6 +248,31 @@ internal sealed partial class CatalogOutline
         Changed();
     }
 
+    /// <summary>
+    /// Sets the column search: while it is in effect, the visible objects are the listing's objects that have a match, in listing order, and the
+    /// name filter does not apply. Each of them shows its matching columns in the line.
+    /// </summary>
+    /// <param name="matches">The matching objects; null when the column search is not in effect (every object shows, filtered by the name).</param>
+    /// <param name="capped">True when the search stopped at its cap; the count then says so.</param>
+    public void SetColumnSearch(IReadOnlyList<CatalogColumnMatch>? matches, bool capped = false)
+    {
+        _columns = matches?.ToDictionary(match => match.Ref, match => match.Columns);
+        _columnsCapped = capped && matches is not null;
+        _visibleOf = null;
+        Changed();
+    }
+
+    /// <summary>Whether a column search runs: the count shows <c>searching…</c> while it does.</summary>
+    /// <param name="searching">True while the search runs.</param>
+    public void SetColumnSearching(bool searching)
+    {
+        if (_columnsSearching != searching)
+        {
+            _columnsSearching = searching;
+            Changed();
+        }
+    }
+
     /// <summary>Sets the filter text. Its words must all match each object shown.</summary>
     /// <param name="text">The filter text; empty or white space shows every object.</param>
     /// <exception cref="ArgumentNullException"><paramref name="text"/> is null.</exception>
@@ -363,9 +406,12 @@ internal sealed partial class CatalogOutline
 
         if (!ReferenceEquals(_visibleOf, _listing) || _visibleFilter != _filter)
         {
-            _visible = _words.Count == 0
-                ? _listing.Objects
-                : _listing.Objects.Where(obj => OutlineFilter.Matches(obj, _words)).ToList();
+            // A column search, when it is in effect, replaces the name filter: its objects are the ones with a match.
+            _visible = _columns is not null
+                ? _listing.Objects.Where(obj => _columns.ContainsKey(obj.Ref)).ToList()
+                : _words.Count == 0
+                    ? _listing.Objects
+                    : _listing.Objects.Where(obj => OutlineFilter.Matches(obj, _words)).ToList();
 
             // A new dictionary, not an update: a layout built earlier keeps the index it was built with.
             var index = new Dictionary<CatalogObjectRef, int>(_visible.Count);
@@ -441,7 +487,7 @@ internal sealed partial class CatalogOutline
         };
         int used = spans.Sum(span => TextWidth.Columns(span.Text));
 
-        string? snippet = _words.Count == 0 ? null : OutlineFilter.Snippet(obj, _words);
+        string? snippet = _columns is not null ? ColumnSnippet(obj) : _words.Count == 0 ? null : OutlineFilter.Snippet(obj, _words);
         if (snippet is not null)
         {
             int room = width - used - Gap;
@@ -464,6 +510,12 @@ internal sealed partial class CatalogOutline
 
         return new OutlineLine(OutlineLineKind.Object, 0, obj.Ref, null, true, expanded, spans, null);
     }
+
+    // The snippet of an object with matching columns: its columns, in ordinal order, as the search found them. Null for an object with no match.
+    private string? ColumnSnippet(CatalogObject obj) =>
+        _columns is not null && _columns.TryGetValue(obj.Ref, out IReadOnlyList<string>? names)
+            ? TextWidth.Clean("columns: " + string.Join(", ", names))
+            : null;
 
     private static string RowsText(long rows) =>
         rows == 1 ? "~1 row" : "~" + ResultsStatus.Group(rows) + " rows";

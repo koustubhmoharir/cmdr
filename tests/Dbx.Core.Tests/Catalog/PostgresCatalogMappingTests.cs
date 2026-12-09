@@ -70,7 +70,7 @@ public sealed class PostgresCatalogMappingTests
     public void PostgreSQL_has_the_metadata_row_estimate_and_view_definition_capabilities()
     {
         Assert.Equal(
-            CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions,
+            CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions | CatalogCapabilities.ColumnSearch,
             new PostgresCatalog().Capabilities);
     }
 

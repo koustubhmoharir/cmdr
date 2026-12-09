@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Dbx.Core.Templates;
 
 namespace Dbx.Core.Catalog;
 
@@ -20,7 +21,7 @@ public sealed class PostgresCatalog : IObjectCatalog
 {
     /// <inheritdoc/>
     public CatalogCapabilities Capabilities =>
-        CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions;
+        CatalogCapabilities.Metadata | CatalogCapabilities.RowEstimates | CatalogCapabilities.ViewDefinitions | CatalogCapabilities.ColumnSearch;
 
     /// <inheritdoc/>
     /// <remarks>
@@ -83,6 +84,34 @@ public sealed class PostgresCatalog : IObjectCatalog
         }
 
         return result;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// One query. The pattern is <see cref="PostgresDialect"/>'s contains pattern for the text (wildcards escaped), bound as a parameter;
+    /// a column matches on its name or its comment as stored, ignoring case (<c>ilike</c>). The objects are the listing's, so the
+    /// system schemas and the temporary schemas are left out.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="text"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="objectCap"/> is negative.</exception>
+    public async Task<CatalogColumnSearch> SearchColumnsAsync(DbConnection connection, string text, int objectCap, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentOutOfRangeException.ThrowIfNegative(objectCap);
+        if (text.Length == 0)
+        {
+            return new CatalogColumnSearch([], false);
+        }
+
+        string pattern = PostgresDialect.Instance.MakeLikePattern(text, LikePattern.Contains, quotesAndEscapeChar: false);
+        var columns = new Dictionary<CatalogObjectRef, List<string>>();
+        var query = new CatalogQuery(
+            ColumnSearchSql,
+            [("pattern", pattern), ("cap", objectCap + 1L)],
+            (reader, cancellation) => ReadColumnMatchesAsync(reader, columns, cancellation));
+        await CatalogBatch.RunAsync(connection, [query], token).ConfigureAwait(false);
+        return CatalogColumnSearch.Of(columns, objectCap);
     }
 
     /// <summary>The kind of a relation, from its <c>pg_class.relkind</c>.</summary>
@@ -204,6 +233,34 @@ public sealed class PostgresCatalog : IObjectCatalog
           and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp\_%'
         order by upper(n.nspname) collate "C", n.nspname collate "C", upper(c.relname) collate "C", c.relname collate "C"
         limit @cap
+        """;
+
+    /// <summary>
+    /// The column search. The inner query picks the listing's relations that have a matching column, in the listing's order, up to the cap
+    /// plus one (the same ordering as <see cref="ListSql"/>); the outer query gives their matching columns in ordinal order. A column
+    /// matches on its name or its comment, both compared with <c>ilike</c> against the bound <c>@pattern</c>, which escapes the wildcards
+    /// with a backslash.
+    /// </summary>
+    private const string ColumnSearchSql = """
+        select o.schema_name, o.object_name, o.relkind::text, a.attname::text
+        from (
+            select n.nspname as schema_name, c.relname as object_name, c.oid, c.relkind
+            from pg_catalog.pg_class c
+            join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+            where c.relkind in ('r', 'p', 'v', 'm', 'f')
+              and n.nspname not in ('pg_catalog', 'information_schema')
+              and n.nspname not like 'pg\_toast%' and n.nspname not like 'pg\_temp\_%'
+              and exists (
+                  select 1
+                  from pg_catalog.pg_attribute m
+                  where m.attrelid = c.oid and m.attnum > 0 and not m.attisdropped
+                    and (m.attname::text ilike @pattern escape '\' or col_description(c.oid, m.attnum) ilike @pattern escape '\'))
+            order by upper(n.nspname) collate "C", n.nspname collate "C", upper(c.relname) collate "C", c.relname collate "C"
+            limit @cap
+        ) o
+        join pg_catalog.pg_attribute a on a.attrelid = o.oid and a.attnum > 0 and not a.attisdropped
+        where a.attname::text ilike @pattern escape '\' or col_description(o.oid, a.attnum) ilike @pattern escape '\'
+        order by o.oid, a.attnum
         """;
 
     /// <summary>The table row: its kind and its comment. Its absence means the object is not in the database.</summary>
@@ -339,6 +396,25 @@ public sealed class PostgresCatalog : IObjectCatalog
             var reference = new CatalogObjectRef(reader.GetString(0), reader.GetString(1));
             long? estimate = reader.IsDBNull(4) ? null : reader.GetInt64(4);
             found.Add(new CatalogObject(reference, KindOf(reader.GetString(2)), PostgresComments.Parse(Text(reader, 3)), estimate));
+        }
+    }
+
+    /// <summary>Reads the column search rows into <paramref name="columns"/>: schema, name, relation kind, then one matching column per row.</summary>
+    /// <param name="reader">The reader of the search query.</param>
+    /// <param name="columns">The matching columns of each object, in the order the rows come.</param>
+    /// <param name="token">Cancels the read.</param>
+    private static async Task ReadColumnMatchesAsync(DbDataReader reader, Dictionary<CatalogObjectRef, List<string>> columns, CancellationToken token)
+    {
+        while (await reader.ReadAsync(token).ConfigureAwait(false))
+        {
+            var reference = new CatalogObjectRef(reader.GetString(0), reader.GetString(1));
+            if (!columns.TryGetValue(reference, out List<string>? names))
+            {
+                names = [];
+                columns[reference] = names;
+            }
+
+            names.Add(reader.GetString(3));
         }
     }
 

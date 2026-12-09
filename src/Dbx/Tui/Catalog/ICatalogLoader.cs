@@ -29,6 +29,13 @@ internal interface ICatalogLoader
         ConnectionSpec spec,
         IReadOnlyList<CatalogObjectRef> objects,
         CancellationToken token);
+
+    /// <summary>Finds the tables and views with a column whose name or metadata contains the text. Only for a catalog with column search.</summary>
+    /// <param name="spec">The connection to search.</param>
+    /// <param name="text">The text to find; empty text is no search.</param>
+    /// <param name="token">Cancels the search.</param>
+    /// <returns>The matching objects. Errors are a <see cref="Dbx.Core.DbxException"/> in the task; cancellation cancels the task.</returns>
+    Task<CatalogColumnSearch> SearchColumnsAsync(ConnectionSpec spec, string text, CancellationToken token);
 }
 
 /// <summary>The loader of the application: a <see cref="CatalogLoader"/> of the configuration, which opens its connections through the shared opener.</summary>
@@ -56,4 +63,8 @@ internal sealed class CoreCatalogLoader : ICatalogLoader
         ConnectionSpec spec,
         IReadOnlyList<CatalogObjectRef> objects,
         CancellationToken token) => _loader.LoadDetailsAsync(spec, objects, token);
+
+    /// <inheritdoc/>
+    public Task<CatalogColumnSearch> SearchColumnsAsync(ConnectionSpec spec, string text, CancellationToken token) =>
+        _loader.SearchColumnsAsync(spec, text, token);
 }

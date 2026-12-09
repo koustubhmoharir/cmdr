@@ -100,6 +100,15 @@ public sealed class GenericCatalog : IObjectCatalog
         return result;
     }
 
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Not supported: the generic catalog reads no metadata, so there is no metadata to search. The UI does not offer the search to a
+    /// catalog without <see cref="CatalogCapabilities.ColumnSearch"/>.
+    /// </remarks>
+    /// <exception cref="NotSupportedException">Always: the generic catalog has no column search.</exception>
+    public Task<CatalogColumnSearch> SearchColumnsAsync(DbConnection connection, string text, int objectCap, CancellationToken token) =>
+        throw new NotSupportedException("column search is not supported by this provider");
+
     // Null when the database has no row for the object in Tables, Views or Columns: the object is not in the database.
     private static async Task<CatalogDetails?> DetailsOfAsync(GenericSchemaReader reader, CatalogObjectRef obj, CancellationToken token)
     {

@@ -106,14 +106,14 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 |---|---|
 | Ctrl+O | Connections: open, add, edit, remove, test |
 | Ctrl+N | New query tab |
-| Ctrl+P | Open a saved or built-in query of the connection |
+| Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
 | F5 | Run the selection, or the whole text |
 | Shift+F5 | Cancel the running query |
 | Ctrl+S | Save the query (a new or built-in one asks for a name) |
 | Alt+S | Save as… |
-| Ctrl+F4 | Close the query tab |
+| Ctrl+F4 | Close the tab |
 | Ctrl+Shift+F4 | Close the connection |
-| Ctrl+[ / Ctrl+] | Previous / next query tab (Ctrl+PgUp / Ctrl+PgDn work too) |
+| Ctrl+[ / Ctrl+] | Previous / next tab (Ctrl+PgUp / Ctrl+PgDn work too) |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |
 | Tab / Shift+Tab | Move between the editor, the results and Messages (see below) |
 | F6 | Switch between the editor and the results |
@@ -181,7 +181,58 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 ### Queries
 
-Ctrl+P lists the connection's saved queries and the provider's built-in ones (tables, views, columns and indexes of a
-table, routines, sizes or row counts, sessions). Type to filter; Enter opens the query in a new tab; F2 renames and Del
+Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views)), then its saved
+queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts,
+sessions). Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
 value used in the tab or the declared default.
+
+### Tables and views
+
+The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of the connection's database and shows each
+one's details in place. It is read-only. It works on every provider; SQL Server and PostgreSQL show the most.
+
+```
+ Filter: ord▏                                                        37 of 412
+ ▸ ⊞ sales.customers                                              ~12 004 rows
+ ▾ ⊞ sales.orders                                              ~1 204 331 rows
+     MS_Description  One row per customer order
+   ▾ Columns (12)
+       #  name         type     null  default    metadata
+       1  id           bigint                    MS_Description=Order number
+   ▸ Indexes (3)
+   ▸ Keys (2)
+ ▸ ◫ sales.v_open_orders      MS_Description: "…all open orders…"
+```
+
+- **Objects.** ⊞ is a table (also a partitioned or foreign table), ◫ a view (also a materialized view). The row count is the
+  database's estimate (PostgreSQL `reltuples` after ANALYZE, SQL Server's partition counts).
+- **Details** load when an object is first expanded: its metadata, then **Columns** (type, nullability, default,
+  identity / generated / computed, a collation that differs from the default, metadata), **Indexes** (kind, unique,
+  primary, columns with their order, included columns, filter, disabled), **Keys** (primary key, unique constraints,
+  foreign keys in both directions — `← FK` is another table's key that references this one — and checks) and, for a view,
+  its **Definition**. A section the provider cannot give says `not available from this provider`.
+- **Metadata** is shown as stored. SQL Server: the extended properties (such as `MS_Description`). PostgreSQL: the
+  comment; a comment that is one JSON object is shown as its members, one key each.
+- **Filter.** The field above the list. Every word typed must appear in the schema, the name, `schema.name` or a metadata
+  value. An object found through its metadata shows the matching value after its name.
+- **Column search** (SQL Server and PostgreSQL): Alt+C switches the field to `Columns:` — the database is searched for
+  columns whose name or metadata contains the text, and the list shows the tables and views that have one, with the
+  matching columns. Alt+C again goes back to the filter.
+- **Search.** Ctrl+F opens a search bar at the bottom of the tab (case, whole word and regex options); F3 and Shift+F3 go to
+  the next and previous match. It searches what is loaded: the names, and the details of the objects that were expanded,
+  folded parts included. Esc clears the search, then closes the bar.
+
+| Key | Action |
+|---|---|
+| Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
+| Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
+| Shift+Right | Expand the object with all its sections |
+| Enter | Expand or collapse; on a row, show its values in full |
+| Ctrl+C | Copy the line (a row's values separated by tabs) |
+| Ctrl+Left / Ctrl+Right | Scroll wide lines sideways (Shift+wheel too) |
+| Ctrl+F, F3, Shift+F3 | Search, next, previous |
+| Alt+C | Column search on / off |
+| Alt+R | Load the list again (expanded objects load their details again) |
+| Esc | In the filter: clear it |
+
