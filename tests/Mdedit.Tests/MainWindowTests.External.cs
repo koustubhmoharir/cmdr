@@ -7,12 +7,19 @@ namespace Mdedit.Tests;
 /// <summary>
 /// The window's check for a change on disk, called directly as its timer calls it: a clean file reloads (quietly when there was no undo history,
 /// with a message and as one undo step when there was) in both modes; a dirty file asks Keep mine (the default) or Reload; a deleted file asks
-/// Keep or Close; a check waits while a dialog is open; and a failed check is shown once.
+/// Keep or Close; a check waits while a dialog is open; and a failed check is shown once. A reload keeps the folds of the sections it did not
+/// change, in both modes, and undoes as one step.
 /// </summary>
 public sealed partial class MainWindowTests
 {
     // The text that replaces the file's text when a test changes the file on disk.
     private const string Changed = "# Two\n\nBeta.\n";
+
+    // Four sections, each with a paragraph. The folds of sections B and C (units 1 and 2) hide the text between their headings and the next.
+    private const string FourSections = "# A\n\nAlpha one.\n\n# B\n\nBeta one.\n\n# C\n\nGamma one.\n\n# D\n\nDelta one.\n";
+
+    // FourSections with a change in section A and one in section D.
+    private const string FourSectionsChanged = "# A\n\nAlpha two.\n\n# B\n\nBeta one.\n\n# C\n\nGamma one.\n\n# D\n\nDelta two.\n";
 
     [Fact]
     public void A_clean_file_changed_on_disk_reloads_in_view_mode_quietly_when_there_was_no_history()
@@ -313,6 +320,130 @@ public sealed partial class MainWindowTests
         Assert.False(changedDialogOpened);
         Assert.False(session.Window.Stopped);
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
+    public void A_reload_with_changes_in_two_sections_keeps_the_folds_of_the_sections_between_them_in_view_mode()
+    {
+        OpenedFile file = OpenedBytes("notes.md", Bytes(FourSections));
+
+        Session session = RunWith(
+            file,
+            40,
+            12,
+            null,
+            null,
+            (_, window) =>
+            {
+                window.View.ToggleFold(window.View.Units[1]);
+                window.View.ToggleFold(window.View.Units[2]);
+            },
+            (_, window) =>
+            {
+                File.WriteAllText(file.Path, FourSectionsChanged);
+                window.CheckExternalChange();
+            });
+
+        Assert.Equal(FourSectionsChanged, session.Window.Editor.Buffer.Text);
+        Assert.Equal([false, true, true, false], session.Window.View.Units.Select(session.Window.View.IsFolded));
+    }
+
+    [Fact]
+    public void A_reload_of_the_same_text_with_CRLF_line_endings_keeps_the_folds_in_view_mode()
+    {
+        OpenedFile file = OpenedBytes("notes.md", Bytes(FourSections));
+        string crlf = FourSections.Replace("\n", "\r\n", StringComparison.Ordinal);
+
+        Session session = RunWith(
+            file,
+            40,
+            12,
+            null,
+            null,
+            (_, window) =>
+            {
+                window.View.ToggleFold(window.View.Units[1]);
+                window.View.ToggleFold(window.View.Units[2]);
+            },
+            (_, window) =>
+            {
+                File.WriteAllText(file.Path, crlf);
+                window.CheckExternalChange();
+            });
+
+        Assert.Equal([false, true, true, false], session.Window.View.Units.Select(session.Window.View.IsFolded));
+        Assert.Equal(crlf, session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
+    public void A_reload_with_changes_in_two_sections_keeps_the_folds_of_the_editor_and_the_view_in_edit_mode()
+    {
+        OpenedFile file = OpenedBytes("notes.md", Bytes(FourSections));
+        var editorFolds = new List<bool>();
+
+        Session session = RunWith(
+            file,
+            40,
+            12,
+            null,
+            null,
+            (_, window) =>
+            {
+                window.View.ToggleFold(window.View.Units[1]);
+                window.View.ToggleFold(window.View.Units[2]);
+            },
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) =>
+            {
+                File.WriteAllText(file.Path, FourSectionsChanged);
+                window.CheckExternalChange();
+                editorFolds = window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList();
+            },
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+
+        // The editor's folds are the anchors that survived the reload. Its pending fold update cannot run inside the harness's steps, so the
+        // folds are read before it; leaving edit mode updates them, and the view takes the editor's folds.
+        Assert.Equal([false, true, true, false], editorFolds);
+        Assert.Equal(FourSectionsChanged, session.Window.Editor.Buffer.Text);
+        Assert.Equal([false, true, true, false], session.Window.View.Units.Select(session.Window.View.IsFolded));
+    }
+
+    [Fact]
+    public void A_reload_in_edit_mode_with_changes_in_two_sections_after_saved_edits_undoes_as_one_step()
+    {
+        OpenedFile file = OpenedBytes("notes.md", Bytes(FourSections));
+        string edited = string.Empty;
+        string reloaded = string.Empty;
+
+        Session session = RunWith(
+            file,
+            40,
+            12,
+            null,
+            null,
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) =>
+            {
+                window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
+                Type(window, "Z");
+            },
+            (_, window) =>
+            {
+                window.NewKeyDownEvent(Key.S.WithCtrl);
+                edited = window.Editor.Buffer.Text;
+            },
+            (_, window) =>
+            {
+                File.WriteAllText(file.Path, FourSectionsChanged);
+                window.CheckExternalChange();
+                reloaded = window.Editor.Buffer.Text;
+            },
+            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
+
+        Assert.Equal(FourSectionsChanged, reloaded);
+        Assert.Equal(edited, session.Window.Editor.Buffer.Text);
+        Assert.Equal(FourSectionsChanged, File.ReadAllText(file.Path));
     }
 
     [Fact]

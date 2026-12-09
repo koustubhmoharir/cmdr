@@ -268,8 +268,8 @@ The fold units are sections (a heading and everything up to the next heading of 
 - Folding moves a cursor inside the unit to its heading or fence line. Search, Ctrl+T from edit mode, link anchors (M4)
   and the outline (M4) unfold what they land in.
 - Fold state is a set of folded units identified by their start in the source, held as anchors that move with edits, so
-  folds survive typing in either mode. After a reload from disk a fold is kept when a unit with the same heading text and
-  level (or the same fence line) is found at the same ordinal; otherwise it is dropped.
+  folds survive typing in either mode. A reload from disk replaces only the lines that differ (a line diff, `TextDiff`),
+  so a fold is kept unless its heading or fence line itself changed; a change of more than 1000 lines is one replacement.
 - Edit mode shows the same units as editor folds (the editor's `FoldingManager`), sharing the state (M3).
 
 ## Copy

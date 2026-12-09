@@ -6,8 +6,7 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The file decisions without a terminal: the save's bytes and its question about a changed file, the unsaved-changes flow of a quit or a
-/// switch, the check for a change on disk with each answer, and the one replacement that turns the buffer into the file's text. The answers
-/// are delegates, and a delegate that must not be asked fails the test.
+/// switch, and the check for a change on disk with each answer. The answers are delegates, and a delegate that must not be asked fails the test.
 /// </summary>
 public sealed class DocumentControllerTests : IDisposable
 {
@@ -235,29 +234,6 @@ public sealed class DocumentControllerTests : IDisposable
         Assert.Equal(ExternalOutcome.Failed, first.Outcome);
         Assert.Contains("is a folder", first.Error, StringComparison.Ordinal);
         Assert.Equal(ExternalOutcome.None, second.Outcome);
-    }
-
-    [Theory]
-    [InlineData("abc", "abc", 3, 0, "")]
-    [InlineData("abc", "abXc", 2, 0, "X")]
-    [InlineData("abXc", "abc", 2, 1, "")]
-    [InlineData("one two three", "one 2 three", 4, 3, "2")]
-    [InlineData("", "new", 0, 0, "new")]
-    [InlineData("gone", "", 0, 4, "")]
-    public void The_replacement_keeps_the_text_around_the_first_and_last_difference(string current, string target, int start, int removed, string inserted)
-    {
-        Assert.Equal((start, removed, inserted), MainWindow.DiffMiddle(current, target));
-    }
-
-    [Fact]
-    public void The_replacement_never_splits_a_surrogate_pair()
-    {
-        // The two emoji share their high surrogate, so the difference starts at its low surrogate: the pair is replaced whole.
-        (int start, int removed, string inserted) = MainWindow.DiffMiddle("a\U0001F600b", "a\U0001F601b");
-
-        Assert.Equal(1, start);
-        Assert.Equal("\U0001F601", inserted);
-        Assert.Equal(2, removed);
     }
 
     private DocumentController Controller(string path) => new(TextFile.Open(path, (bytes, full) => SourceText.Decode(bytes, full)));

@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Mdedit.Core.Editing;
 using Mdedit.Core.Render;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -1204,9 +1205,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // ----- Text and file -----
 
     /// <summary>
-    /// Replaces the buffer's text with the file's text, as one undo step: only the part that differs is replaced, so the caret, the selection
-    /// and the folds (which are anchors in the buffer) keep their offsets where the text around them did not change. In view mode the view is
-    /// rendered from the new text now; in edit mode it is rendered when the view is shown again. Returns true when the undo history had steps.
+    /// Replaces the buffer's text with the file's text, as one undo step: only the lines that differ are replaced, and within them only the
+    /// characters that differ, so the caret, the selection and the folds (which are anchors in the buffer) keep their places where their lines
+    /// did not change. In view mode the view is rendered from the new text now; in edit mode it is rendered when the view is shown again.
+    /// Returns true when the undo history had steps.
     /// </summary>
     private bool ReplaceBufferWithFile()
     {
@@ -1215,13 +1217,15 @@ internal sealed partial class MainWindow : Window, ISearchHost
         bool hadHistory = buffer.UndoStack.CanUndo;
         string current = buffer.Text;
         string target = _opened.File.Text.Text;
-        (int start, int removed, string inserted) = DiffMiddle(current, target);
+        IReadOnlyList<(int Start, int Removed, string Inserted)> replacements = TextDiff.Replacements(current, target);
 
         buffer.UndoStack.StartUndoGroup();
         try
         {
-            if (removed > 0 || inserted.Length > 0)
+            // From the last to the first, so that each replacement's offset is still the one in the text it was computed from.
+            for (int i = replacements.Count - 1; i >= 0; i--)
             {
+                (int start, int removed, string inserted) = replacements[i];
                 buffer.Replace(start, removed, inserted);
             }
         }
@@ -1238,41 +1242,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
         RefreshDirty();
         ShowStatus();
         return hadHistory;
-    }
-
-    /// <summary>
-    /// The one replacement that turns <paramref name="current"/> into <paramref name="target"/>: the text before and after the first and last
-    /// difference is kept, so the rest of the text does not move. A surrogate pair is never split.
-    /// </summary>
-    /// <returns>The offset of the replacement, how many characters it removes, and the text it inserts.</returns>
-    internal static (int Start, int Removed, string Inserted) DiffMiddle(string current, string target)
-    {
-        int shorter = Math.Min(current.Length, target.Length);
-        int prefix = 0;
-        while (prefix < shorter && current[prefix] == target[prefix])
-        {
-            prefix++;
-        }
-
-        if (prefix > 0 && prefix < current.Length && char.IsHighSurrogate(current[prefix - 1]))
-        {
-            prefix--;
-        }
-
-        int suffix = 0;
-        while (suffix < shorter - prefix && current[^(suffix + 1)] == target[^(suffix + 1)])
-        {
-            suffix++;
-        }
-
-        if (suffix > 0 && char.IsLowSurrogate(current[^suffix]))
-        {
-            suffix--;
-        }
-
-        int removed = current.Length - prefix - suffix;
-        string inserted = target.Substring(prefix, target.Length - prefix - suffix);
-        return (prefix, removed, inserted);
     }
 
     // ----- External changes -----

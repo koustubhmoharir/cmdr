@@ -251,8 +251,9 @@ Cancel exits without creating anything.
 
 mdedit checks the file once a second, so a change made by another program shows up without a save. A change to a file with
 no unsaved edits reloads it. The reload is an undo step: Ctrl+Z goes back to the text before it, and a message says the file
-was reloaded (there is no message when there was nothing to undo). The caret, the selection and the folds stay where the text
-around them did not change.
+was reloaded (there is no message when there was nothing to undo). Only the lines that changed are replaced, so the caret,
+the selection and the folds stay where their lines did not change, also when the change was in several places or only in
+the line endings.
 
 A change to a file with unsaved edits asks whether to reload it or keep your changes; the default is Keep mine. Reloading
 keeps your edits as an undo step. Keep mine leaves your document as it is, and Ctrl+S then overwrites the file without
