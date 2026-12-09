@@ -37,6 +37,9 @@ internal sealed partial class MainWindow
             case ReadAction.ScrollTableRight:
                 _view.ScrollTableAtCaret(RenderedView.ScrollColumns);
                 break;
+            case ReadAction.FollowLink when _view.CaretLink is { } link:
+                FollowLink(link);
+                break;
         }
 
         return true;

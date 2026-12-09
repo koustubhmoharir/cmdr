@@ -229,7 +229,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Backspace_in_read_mode_changes_nothing_and_says_the_text_is_read_only()
+    public void Backspace_in_read_mode_with_no_previous_file_changes_nothing_and_says_so()
     {
         Session session = Run(
             Opened("notes.md", Sentence),
@@ -240,7 +240,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Backspace));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.NoPreviousFile, session.Screens[^1].Text(MessageRow));
     }
 
     [Fact]
@@ -631,6 +631,68 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
+    public void The_shifted_keys_H_J_K_L_select_as_Shift_with_the_arrows_does()
+    {
+        OpenedFile file = Opened("notes.md", TwoLines);
+
+        foreach ((string bare, Key arrow, string from) in new[]
+                 {
+                     ("H", Key.CursorLeft, "beta"),
+                     ("J", Key.CursorDown, "beta"),
+                     ("K", Key.CursorUp, "delta"),
+                     ("L", Key.CursorRight, "beta"),
+                 })
+        {
+            Assert.Equal(
+                StateAfter(file, At(TwoLines, from), Read, Press(arrow.WithShift)),
+                StateAfter(file, At(TwoLines, from), Read, Typed(bare)));
+
+            Session session = Run(file, ReadWidth, ReadHeight, At(TwoLines, from), Read, Typed(bare));
+            Assert.NotNull(session.Window.View.SelectionRange);
+        }
+    }
+
+    [Fact]
+    public void The_shifted_W_and_B_select_by_word_as_Ctrl_Shift_Right_and_Left_do()
+    {
+        OpenedFile file = Opened("notes.md", Sentence);
+
+        Assert.Equal(
+            StateAfter(file, At(Sentence, "beta"), Read, Press(Key.CursorRight.WithCtrl.WithShift)),
+            StateAfter(file, At(Sentence, "beta"), Read, Typed("W")));
+        Assert.Equal(
+            StateAfter(file, At(Sentence, "gamma"), Read, Press(Key.CursorLeft.WithCtrl.WithShift)),
+            StateAfter(file, At(Sentence, "gamma"), Read, Typed("B")));
+
+        Session session = Run(file, ReadWidth, ReadHeight, At(Sentence, "beta"), Read, Typed("W"));
+        Assert.NotNull(session.Window.View.SelectionRange);
+    }
+
+    [Fact]
+    public void Ctrl_J_and_Ctrl_K_scroll_without_moving_the_caret_as_Ctrl_Down_and_Ctrl_Up_do()
+    {
+        OpenedFile file = Opened("notes.md", Paged);
+
+        // The caret on the second line: a scroll keeps it on screen only when its row stays inside the viewport.
+        Assert.Equal(
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.CursorDown.WithCtrl)),
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.J.WithCtrl)));
+        Assert.Equal(
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.CursorDown.WithCtrl), Press(Key.CursorUp.WithCtrl)),
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.J.WithCtrl), Press(Key.K.WithCtrl)));
+
+        // A Unix terminal's Ctrl+J is a line feed, which the driver reads as Ctrl+Enter: in read mode it scrolls too.
+        Assert.Equal(
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.CursorDown.WithCtrl)),
+            StateAfter(file, At(Paged, "Line 2."), Read, Press(Key.Enter.WithCtrl)));
+
+        Session before = Run(file, ReadWidth, ReadHeight, At(Paged, "Line 2."), Read);
+        Session after = Run(file, ReadWidth, ReadHeight, At(Paged, "Line 2."), Read, Press(Key.J.WithCtrl));
+        Assert.Equal(before.Window.View.TopLine + 1, after.Window.View.TopLine);
+        Assert.Equal(before.Window.View.CursorOffset, after.Window.View.CursorOffset);
+    }
+
+    [Fact]
     public void The_bare_Space_pages_down_as_PageDown_does_and_the_bare_g_and_G_go_to_the_ends_as_Ctrl_Home_and_Ctrl_End_do()
     {
         OpenedFile file = Opened("notes.md", Paged);
@@ -793,14 +855,15 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_bare_Enter_follows_the_link_at_the_caret_as_Ctrl_Enter_does()
+    public void The_bare_Enter_follows_the_link_at_the_caret_as_Ctrl_Enter_does_in_view_mode()
     {
         OpenedFile file = Opened("notes.md", AnchorLink);
         int link = Index(AnchorLink, "down");
 
+        // The screens differ in the title's [view] tag only, so the caret is compared.
         Assert.Equal(
-            StateAfter(file, At(AnchorLink, "down"), Read, Press(Key.Enter.WithCtrl)),
-            StateAfter(file, At(AnchorLink, "down"), Read, Press(Key.Enter)));
+            StateAfter(file, At(AnchorLink, "down"), Press(Key.Enter.WithCtrl)).Caret,
+            StateAfter(file, At(AnchorLink, "down"), Read, Press(Key.Enter)).Caret);
         Assert.NotEqual(link, StateAfter(file, At(AnchorLink, "down"), Read, Press(Key.Enter)).Caret);
     }
 

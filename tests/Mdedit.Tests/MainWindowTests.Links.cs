@@ -553,7 +553,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_bare_H_goes_back_and_the_bare_L_goes_forward_in_read_mode()
+    public void Ctrl_H_goes_back_and_Ctrl_L_goes_forward_in_read_mode()
     {
         string dir = NewFolder();
         string notesPath = Write(dir, "notes.md", Small);
@@ -564,7 +564,7 @@ public sealed partial class MainWindowTests
         Session wentBack = RunLinkedWith(
             MdeditHost.Load(otherPath),
             back: back,
-            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.H.WithShift)]);
+            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.H.WithCtrl)]);
 
         Assert.Equal(Path.GetFullPath(notesPath), wentBack.Window.SwitchTo!.Path);
         Assert.Equal(0, back.Count);
@@ -574,11 +574,34 @@ public sealed partial class MainWindowTests
             wentBack.Window.SwitchTo!,
             back: back,
             restore: wentBack.Window.RestoreTo,
-            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.L.WithShift)]);
+            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.L.WithCtrl)]);
 
         Assert.Equal(Path.GetFullPath(otherPath), wentForward.Window.SwitchTo!.Path);
         Assert.Equal(1, back.Count);
         Assert.Equal(0, back.ForwardCount);
+    }
+
+    // Backspace, and Ctrl+Backspace, which is how the driver reads a Unix terminal's Ctrl+H (0x08).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Backspace_and_Ctrl_Backspace_go_back_in_read_mode(bool ctrl)
+    {
+        string dir = NewFolder();
+        string notesPath = Write(dir, "notes.md", Small);
+        string otherPath = Write(dir, "other.md", Other);
+        var back = new BackStack();
+        back.Push(new BackEntry(Path.GetFullPath(notesPath), 0, 0));
+        Key key = ctrl ? Key.Backspace.WithCtrl : Key.Backspace;
+
+        Session wentBack = RunLinkedWith(
+            MdeditHost.Load(otherPath),
+            back: back,
+            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(key)]);
+
+        Assert.Equal(Path.GetFullPath(notesPath), wentBack.Window.SwitchTo!.Path);
+        Assert.Equal(0, back.Count);
+        Assert.Equal(1, back.ForwardCount);
     }
 
     // The window of a link test at 40 by 12 (the height can be given), with the steps of the test.

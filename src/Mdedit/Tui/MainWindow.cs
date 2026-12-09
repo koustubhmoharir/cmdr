@@ -39,7 +39,8 @@ namespace Mdedit.Tui;
 /// <b>Read mode.</b> Ctrl+R shows the view read-only: it is view mode with <see cref="_reading"/> set, and edit mode never is. From edit mode it
 /// goes through view mode, so the caret and the selection carry over. Every key and paste that would change the text is refused with
 /// <see cref="ReadOnlyMessage"/> (see <see cref="RefuseReadOnly"/>), while copy, search, folding, links, the outline and the other commands work.
-/// The bare keys of <see cref="ReadKeys"/> (h, j, k, l, w, b, Space, g, G, /, n, N, :, c, C, z, 0 to 6, o, Enter, H, L, <, > and e) run the
+/// The keys of <see cref="ReadKeys"/> (h, j, k, l and H, J, K, L, w, b and W, B, Ctrl+J, Ctrl+K, Space, g, G, /, n, N, :, c, C, z, 0 to 6, o,
+/// Enter, Ctrl+H or Backspace, Ctrl+L, <, > and e) run the
 /// commands they stand for, as their modifier keys do; e leaves read mode for view mode (see <see cref="ShowEditableView"/>). A plain click on a
 /// link follows it, as a Ctrl+click does in view mode. Ctrl+E goes to edit mode from read mode. The window opens in read mode when the run's
 /// <see cref="DisplayOptions.ReadMode"/> is set and it would open in view mode; the user's switches between the modes write the choice back, and a

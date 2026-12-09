@@ -122,7 +122,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_read_row_names_the_bare_keys_most_important_first_then_Alt_L_and_Shift_F1()
     {
-        Assert.Equal("e Edit  / Find  c Copy  z Fold  o Outline  : Line  H Back  Alt+L Lines  ⇧F1 Path", MdeditHints.Read.Text);
+        Assert.Equal("e Edit  / Find  c Copy  z Fold  o Outline  : Line  ^H Back  Alt+L Lines  ⇧F1 Path", MdeditHints.Read.Text);
     }
 
     [Fact]

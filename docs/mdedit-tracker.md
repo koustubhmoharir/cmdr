@@ -114,4 +114,6 @@ The first version is M0–M3.
       Alt+Left / Alt+Right. Forward history: Alt+Right, cleared by a new link and by Ctrl+O.
 - [x] Startup: read mode by default; `-e` / `--edit` opens the editable view and `-s` / `--source` edit mode, with or
       without a file; two flags or an unknown option is a usage error.
+- [x] Shift with h/j/k/l/w/b selects; Ctrl+J / Ctrl+K scroll without moving the caret; Back and Forward move to Ctrl+H
+      (with Backspace as its alias, since Unix terminals send Ctrl+H as Backspace) and Ctrl+L.
 - [ ] Windows acceptance pass. *(Windows)*

@@ -76,13 +76,16 @@ editable view is what the other sections call view mode; this section and the mo
 `e` leaves read mode for the editable view, at the same place. Ctrl+E goes from read mode to edit mode, and Ctrl+R returns
 to read mode from either of the others.
 
-In read mode the letters, digits, punctuation and Space are commands, the bare keys below. They are the same commands as the
-modifier keys in the other tables, and the palette (Ctrl+F1) lists them with their bare keys.
+In read mode the letters, digits, punctuation and Space are commands, the bare keys below, and so are a few Ctrl letters.
+They are the same commands as the modifier keys in the other tables, and the palette (Ctrl+F1) lists them with their keys.
 
 | Key | Command (its modifier key) |
 |---|---|
 | h, j, k, l | Left, down, up, right (the arrow keys) |
+| H, J, K, L | Select left, down, up, right (Shift with the arrow keys) |
 | w, b | Next / previous word (Ctrl+Right / Ctrl+Left) |
+| W, B | Select to the next / previous word (Ctrl+Shift+Right / Ctrl+Shift+Left) |
+| Ctrl+J, Ctrl+K | Scroll down / up a row without moving the caret (Ctrl+Down / Ctrl+Up), as long as the caret stays on screen. A terminal sends Ctrl+J as a line feed, which mdedit cannot tell from Ctrl+Enter, so in read mode Ctrl+Enter scrolls too: Enter follows a link |
 | Space | Page down (PgDn). Shift+Space is not page up: a terminal sends it as a space, so use PgUp |
 | g, G | Document start / end (Ctrl+Home / Ctrl+End) |
 | `/` | Find (Ctrl+F). `n` and `N` find the next and the previous match (F3 and Shift+F3) |
@@ -92,16 +95,16 @@ modifier keys in the other tables, and the palette (Ctrl+F1) lists them with the
 | 0 | Fold every section and code block, or unfold them all (Alt+0) |
 | 1 to 6 | Show the headings down to that level (Alt+1 to Alt+6) |
 | o | Outline (Alt+O) |
-| H, L | Back and forward (Alt+Left and Alt+Right) |
-| Enter | Follow the link under the caret (Ctrl+Enter). Nothing happens off a link |
+| Ctrl+H, Ctrl+L | Back and forward (Alt+Left and Alt+Right). Backspace and Ctrl+Backspace also go back: a terminal sends Ctrl+H as a backspace |
+| Enter | Follow the link under the caret (Ctrl+Enter in the editable view). Nothing happens off a link |
 | `<`, `>` | Scroll the table at the caret left or right, in a table only |
 | e | Leave read mode for the editable view |
 
 The Ctrl and Alt keys of the rendered view keep working in read mode, as listed in the Keys table: Ctrl+F, Ctrl+G, Ctrl+S,
 Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Ctrl+E, Ctrl+R, Ctrl+F1, Shift+F1, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
-Tab and Shift+Tab (between links, or cells in a table), Ctrl+Enter and the movement keys. Copying a selection works.
+Tab and Shift+Tab (between links, or cells in a table), and the movement keys (Ctrl+Enter scrolls, see Ctrl+J above). Copying a selection works.
 
-These are refused with `Read-only: e to edit`: a typed character, Enter, Backspace, Delete, Ctrl+V, a terminal paste,
+These are refused with `Read-only: e to edit`: a typed character, Enter, Delete, Ctrl+V, a terminal paste,
 Ctrl+X, Ctrl+Z and Ctrl+Y, F2 and the table edits (moving a row or a column). The right-click menu has no Cut, Paste or
 table items.
 

@@ -331,6 +331,12 @@ Decided with the user (2026-12-09), on top of the M6 decisions above:
 - **One table drives the keys.** `ReadKeys` lists each bare key with the command it stands for: a modifier key that the view
   already has, or a command of its own (`e`). The read-mode hints (`MdeditHints.Read`) and the read-mode palette
   (`MdeditHints.ReadCommands`) are built from the same entries, so a key cannot be listed in one and missing from another.
+- **Shift selects, Ctrl scrolls and navigates** (user, 2026-12-09). H J K L, W and B select as Shift with the arrows and
+  Ctrl+Shift+Right/Left do; Ctrl+J and Ctrl+K scroll a row as Ctrl+Down and Ctrl+Up do. Back and Forward are Ctrl+H and
+  Ctrl+L. On Unix terminals the driver never gives Ctrl+H or Ctrl+J: 0x08 arrives as Ctrl+Backspace and the line feed 0x0A
+  as Ctrl+Enter. So the entries have aliases (`ReadKey.Aliases`): Back has Ctrl+Backspace and Backspace (as in a browser;
+  Backspace in read mode goes back instead of being refused), and Scroll down has Ctrl+Enter, so in read mode Ctrl+Enter
+  scrolls and Enter follows a link (`ReadAction.FollowLink`, not sent as Ctrl+Enter).
 - **The run's mode is kept in `DisplayOptions.ReadMode`.** It is on in read mode and off in the editable view and in edit
   mode. A new window of the run opens in read mode when it is on and the window would open in the view, so Ctrl+O, a followed
   link, and Alt+Left and Alt+Right keep the mode the user chose. A new or large file opening in edit mode does not change it.
