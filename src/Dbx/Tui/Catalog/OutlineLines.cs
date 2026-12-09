@@ -1,0 +1,322 @@
+using System.Globalization;
+using Dbx.Core.Catalog;
+using Dbx.Core.Language;
+using Shared.Tui;
+
+namespace Dbx.Tui;
+
+/// <summary>
+/// The lines below an object's line: its metadata, its sections and their tables, the definition text, and the status lines. Each
+/// builder is pure: it gives the lines of its part from the data it is given, in the layout of the outline. Indents: a line under an
+/// object starts four columns in (under the object's name), and a section's content six (under the section's name).
+/// </summary>
+internal static class OutlineLines
+{
+    /// <summary>The widest a table cell may be, in columns; a longer value is cut with an ellipsis.</summary>
+    public const int MaxCellWidth = 40;
+
+    private const string OpenGlyph = "▾";
+    private const string ClosedGlyph = "▸";
+    private const string Separator = "  ";
+    private const string NotAvailable = " — not available from this provider";
+    private const int ChildIndent = 4;
+    private const int FoldIndent = 2;
+    private const int ContentIndent = 6;
+
+    /// <summary>The symbol of an object's kind: the completion's table or view symbol.</summary>
+    /// <param name="kind">The kind of the object.</param>
+    public static string KindSymbol(CatalogObjectKind kind) => kind is CatalogObjectKind.View or CatalogObjectKind.MaterializedView
+        ? CompletionKinds.Of(CompletionItemKind.View).Symbol
+        : CompletionKinds.Of(CompletionItemKind.Table).Symbol;
+
+    /// <summary>The fold glyph of a line: open or closed.</summary>
+    /// <param name="expanded">True when the line is open.</param>
+    public static string Fold(bool expanded) => expanded ? OpenGlyph : ClosedGlyph;
+
+    /// <summary>A status line: a listing or details message, with its role. Depth 0 for the listing, 1 under an object.</summary>
+    /// <param name="depth">The depth of the line.</param>
+    /// <param name="obj">The object the status is about; null for the listing.</param>
+    /// <param name="text">The text of the status.</param>
+    /// <param name="role">The role of the text: <see cref="OutlineRole.Message"/> or <see cref="OutlineRole.Error"/>.</param>
+    public static OutlineLine Status(int depth, CatalogObjectRef? obj, string text, OutlineRole role) =>
+        new(OutlineLineKind.Message, depth, obj, null, false, false, Spans(depth == 0 ? 0 : ChildIndent, Span(text, role)), null);
+
+    /// <summary>The metadata lines of an object: each key padded to the longest key, then the value's first line.</summary>
+    /// <param name="obj">The object.</param>
+    /// <param name="entries">The metadata, in stored order.</param>
+    public static List<OutlineLine> Metadata(CatalogObjectRef obj, IReadOnlyList<MetadataEntry> entries)
+    {
+        var lines = new List<OutlineLine>();
+        if (entries.Count == 0)
+        {
+            return lines;
+        }
+
+        int keyWidth = entries.Max(entry => TextWidth.Columns(entry.Key));
+        foreach (MetadataEntry entry in entries)
+        {
+            // A value of more than one line shows its first line and an ellipsis. Trimming first keeps a trailing new line from counting.
+            string value = entry.Value.Trim();
+            int cut = value.IndexOfAny(['\r', '\n']);
+            string shown = cut < 0 ? value : value[..cut] + "…";
+            lines.Add(Line(OutlineLineKind.Metadata, 1, obj, null, false, false,
+                Spans(ChildIndent, Span(TextWidth.Fit(entry.Key, keyWidth) + Separator, OutlineRole.Dim), Span(shown, OutlineRole.Value)),
+                null));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The lines of an expanded object whose details are loaded: its metadata, then its sections in order (Columns, Indexes, Keys,
+    /// then Definition for a view or materialized view).
+    /// </summary>
+    /// <param name="obj">The object.</param>
+    /// <param name="kind">The kind of the object, from the listing: it decides whether the definition is shown.</param>
+    /// <param name="details">The loaded details.</param>
+    /// <param name="expanded">The sections that are open.</param>
+    public static List<OutlineLine> Details(CatalogObjectRef obj, CatalogObjectKind kind, CatalogDetails details, IReadOnlySet<CatalogSection> expanded)
+    {
+        var lines = Metadata(obj, details.Metadata);
+
+        if (details.Columns is null)
+        {
+            lines.Add(NotAvailableLine(obj, CatalogSection.Columns, "Columns" + NotAvailable));
+        }
+        else
+        {
+            AddTable(lines, obj, CatalogSection.Columns, "Columns", ColumnTable(details.Columns), expanded);
+        }
+
+        if (details.Indexes is null)
+        {
+            lines.Add(NotAvailableLine(obj, CatalogSection.Indexes, "Indexes" + NotAvailable));
+        }
+        else
+        {
+            AddTable(lines, obj, CatalogSection.Indexes, "Indexes", IndexTable(details.Indexes), expanded);
+        }
+
+        if (details.Keys is null)
+        {
+            lines.Add(NotAvailableLine(obj, CatalogSection.Keys, "Keys" + NotAvailable));
+        }
+        else
+        {
+            AddTable(lines, obj, CatalogSection.Keys, "Keys", KeyTable(details.Keys), expanded);
+        }
+
+        if (kind is CatalogObjectKind.View or CatalogObjectKind.MaterializedView)
+        {
+            AddDefinition(lines, obj, details.Definition, expanded.Contains(CatalogSection.Definition));
+        }
+
+        return lines;
+    }
+
+    private static void AddDefinition(List<OutlineLine> lines, CatalogObjectRef obj, string? definition, bool expanded)
+    {
+        if (definition is null)
+        {
+            lines.Add(NotAvailableLine(obj, CatalogSection.Definition, "Definition — not available"));
+            return;
+        }
+
+        lines.Add(SectionLine(obj, CatalogSection.Definition, "Definition", canFold: true, expanded));
+        if (!expanded)
+        {
+            return;
+        }
+
+        // Tabs are drawn as four spaces, so the layout does not depend on the terminal's tab stops.
+        foreach (string text in definition.Replace("\r\n", "\n").Split('\n'))
+        {
+            lines.Add(Line(OutlineLineKind.Text, 2, obj, CatalogSection.Definition, false, false,
+                Spans(ContentIndent, Span(text.Replace("\t", "    "), OutlineRole.Value)), null));
+        }
+    }
+
+    // A section line with a count. An empty table cannot fold, and a table with items is folded open or closed.
+    private static void AddTable(List<OutlineLine> lines, CatalogObjectRef obj, CatalogSection section, string name, Table table, IReadOnlySet<CatalogSection> expanded)
+    {
+        if (table.Rows.Count == 0)
+        {
+            lines.Add(SectionLine(obj, section, name + " (0)", canFold: false, expanded: false));
+            return;
+        }
+
+        bool open = expanded.Contains(section);
+        lines.Add(SectionLine(obj, section, name + " (" + table.Rows.Count.ToString(CultureInfo.InvariantCulture) + ")", canFold: true, open));
+        if (open)
+        {
+            lines.AddRange(TableLines(obj, section, table));
+        }
+    }
+
+    private static OutlineLine SectionLine(CatalogObjectRef obj, CatalogSection section, string text, bool canFold, bool expanded)
+    {
+        List<OutlineSpan> spans = canFold
+            ? Spans(FoldIndent, Span(Fold(expanded), OutlineRole.Fold), Span(" ", OutlineRole.Dim), Span(text, OutlineRole.Header))
+            : Spans(ChildIndent, Span(text, OutlineRole.Header));
+        return Line(OutlineLineKind.Section, 1, obj, section, canFold, expanded, spans, null);
+    }
+
+    private static OutlineLine NotAvailableLine(CatalogObjectRef obj, CatalogSection section, string text) =>
+        Line(OutlineLineKind.Section, 1, obj, section, false, false, Spans(ChildIndent, Span(text, OutlineRole.Message)), null);
+
+    // The table's lines: a header, then one row per item. A column whose cells are all empty is left out, header and all. Each
+    // column is as wide as its widest text, at most MaxCellWidth; the last column is not padded.
+    private static IEnumerable<OutlineLine> TableLines(CatalogObjectRef obj, CatalogSection section, Table table)
+    {
+        int[] kept = Enumerable.Range(0, table.Headers.Length)
+            .Where(column => table.Rows.Any(row => !string.IsNullOrWhiteSpace(row[column])))
+            .ToArray();
+        int[] widths = kept.Select(column => Math.Min(
+            MaxCellWidth,
+            Math.Max(TextWidth.Columns(table.Headers[column]), table.Rows.Max(row => TextWidth.Columns(row[column]))))).ToArray();
+
+        var headerSpans = new List<OutlineSpan>();
+        for (int i = 0; i < kept.Length; i++)
+        {
+            headerSpans.Add(Span(Cell(table.Headers[kept[i]], widths[i], last: i == kept.Length - 1), OutlineRole.Header));
+        }
+
+        yield return Line(OutlineLineKind.TableHeader, 2, obj, section, false, false, Spans(ContentIndent, [.. headerSpans]), null);
+
+        foreach (string[] row in table.Rows)
+        {
+            var spans = new List<OutlineSpan>();
+            for (int i = 0; i < kept.Length; i++)
+            {
+                spans.Add(Span(Cell(row[kept[i]], widths[i], last: i == kept.Length - 1), OutlineRole.Value));
+            }
+
+            var cells = kept.Select(column => (table.Headers[column], row[column])).ToList();
+            yield return Line(OutlineLineKind.TableRow, 2, obj, section, false, false, Spans(ContentIndent, [.. spans]), cells);
+        }
+    }
+
+    private static string Cell(string text, int width, bool last) =>
+        last ? TextWidth.Truncate(text, width) : TextWidth.Fit(text, width) + Separator;
+
+    private static Table ColumnTable(IReadOnlyList<CatalogColumn> columns) => new(
+        ["#", "name", "type", "null", "default", "generation", "collation", "metadata"],
+        columns.Select(column => new[]
+        {
+            column.Ordinal.ToString(CultureInfo.InvariantCulture),
+            column.Name,
+            column.DataType,
+            Nullability(column.Nullable),
+            column.Default ?? string.Empty,
+            column.Generation ?? string.Empty,
+            column.Collation ?? string.Empty,
+            string.Join("; ", column.Metadata.Select(entry => entry.Key + "=" + entry.Value)),
+        }).ToList());
+
+    private static string Nullability(bool? nullable) => nullable switch
+    {
+        true => "null",
+        false => string.Empty,
+        null => "?",
+    };
+
+    private static Table IndexTable(IReadOnlyList<CatalogIndex> indexes) => new(
+        ["name", "kind", "unique", "primary", "columns", "include", "filter", "disabled"],
+        indexes.Select(index => new[]
+        {
+            index.Name,
+            index.Kind ?? string.Empty,
+            index.Unique == true ? "unique" : string.Empty,
+            index.Primary == true ? "primary" : string.Empty,
+            string.Join(", ", index.Columns.Select(column => column.Descending == true ? column.Name + " desc" : column.Name)),
+            string.Join(", ", index.Includes),
+            index.Filter ?? string.Empty,
+            index.Disabled == true ? "disabled" : string.Empty,
+        }).ToList());
+
+    private static Table KeyTable(IReadOnlyList<CatalogKey> keys) => new(
+        ["kind", "name", "columns", "references", "on delete", "on update", "definition"],
+        keys.Select(key => new[]
+        {
+            KeyKindText(key),
+            key.Name,
+            string.Join(", ", key.Columns),
+            References(key),
+            key.OnDelete ?? string.Empty,
+            key.OnUpdate ?? string.Empty,
+            key.Definition ?? string.Empty,
+        }).ToList());
+
+    private static string KeyKindText(CatalogKey key)
+    {
+        if (key.Incoming)
+        {
+            return "← FK";
+        }
+
+        return key.Kind switch
+        {
+            CatalogKeyKind.PrimaryKey => "PK",
+            CatalogKeyKind.Unique => "UNIQUE",
+            CatalogKeyKind.ForeignKey => "FK",
+            CatalogKeyKind.Check => "CHECK",
+            _ => "OTHER",
+        };
+    }
+
+    // The table a key references (for an incoming key, the table that references this one) with its columns in parentheses.
+    private static string References(CatalogKey key)
+    {
+        if (key.Referenced is null)
+        {
+            return string.Empty;
+        }
+
+        string table = OutlineFilter.Qualified(key.Referenced);
+        return key.ReferencedColumns.Count == 0 ? table : table + " (" + string.Join(", ", key.ReferencedColumns) + ")";
+    }
+
+    // The spans of a line after its indent. Empty spans are dropped, and so are trailing spaces: a padded last cell or an empty
+    // value would otherwise leave spaces that nothing shows.
+    private static List<OutlineSpan> Spans(int indent, params OutlineSpan[] spans)
+    {
+        var list = new List<OutlineSpan>(spans.Length + 1);
+        if (indent > 0)
+        {
+            list.Add(new OutlineSpan(new string(' ', indent), OutlineRole.Dim));
+        }
+
+        list.AddRange(spans.Where(span => span.Text.Length > 0));
+        while (list.Count > 0)
+        {
+            OutlineSpan last = list[^1];
+            string trimmed = last.Text.TrimEnd(' ');
+            if (trimmed.Length == 0)
+            {
+                list.RemoveAt(list.Count - 1);
+                continue;
+            }
+
+            list[^1] = last with { Text = trimmed };
+            break;
+        }
+
+        return list;
+    }
+
+    private static OutlineSpan Span(string text, OutlineRole role) => new(TextWidth.Clean(text), role);
+
+    private static OutlineLine Line(
+        OutlineLineKind kind,
+        int depth,
+        CatalogObjectRef obj,
+        CatalogSection? section,
+        bool canFold,
+        bool expanded,
+        List<OutlineSpan> spans,
+        IReadOnlyList<(string Header, string Value)>? cells) =>
+        new(kind, depth, obj, section, canFold, expanded, spans, cells);
+
+    /// <summary>A table: its headers, and one row of cells for each item, in the headers' order.</summary>
+    private sealed record Table(string[] Headers, IReadOnlyList<string[]> Rows);
+}
