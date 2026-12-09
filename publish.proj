@@ -1,0 +1,56 @@
+<Project DefaultTargets="Publish">
+
+  <!--
+    Publishes every application in one MSBuild run, for publish.ps1:
+
+      dotnet msbuild publish.proj -restore -p:Rids=linux-x64%3Bwin-x64
+
+    (%3B is an escaped ';': a plain ';' or ',' would split the -p switch.) Each application is published to
+    publish/<rid>/ (PublishRoot overrides publish/), with the publish settings of its own project file.
+
+    One run restores the graph of all applications once and builds each shared project (Terminal.Gui, Shared.*,
+    Cfgedit.Tui, ...) once, where a dotnet publish per application restored, evaluated and checked all of them again
+    for every application. The libraries are RID-agnostic (the SDK does not pass RuntimeIdentifier on to them), so
+    with several RIDs they are still built once; only the applications are built per RID. For the same reason the
+    output folder is passed as one root for all RIDs (CmdrPublishRoot, see Directory.Build.targets) and not as a
+    per-RID PublishDir.
+  -->
+
+  <PropertyGroup>
+    <Configuration Condition="'$(Configuration)' == ''">Release</Configuration>
+    <PublishRoot Condition="'$(PublishRoot)' == ''">$(MSBuildThisFileDirectory)publish</PublishRoot>
+    <!-- The list as given on the command line keeps its separators escaped. -->
+    <_Rids>$([MSBuild]::Unescape('$(Rids)'))</_Rids>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Full paths: NuGet matches the restore entry points by full path. -->
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Cmdr/Cmdr.csproj" />
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Logvu/Logvu.csproj" />
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Cfgedit/Cfgedit.csproj" />
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Mdedit/Mdedit.csproj" />
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Csvedit/Csvedit.csproj" />
+    <PublishApp Include="$(MSBuildThisFileDirectory)src/Dbx/Dbx.csproj" />
+
+    <PublishRid Include="$(_Rids)" />
+  </ItemGroup>
+
+  <!--
+    Restore (-restore): one NuGet restore of the graph of all applications, through NuGet's own Restore target with
+    these entry points. They restore for every RID at once (RuntimeIdentifiers), so that each RID's publish finds its
+    runtime assets.
+  -->
+  <ItemGroup>
+    <RestoreGraphProjectInputItems Include="@(PublishApp)" AdditionalProperties="RuntimeIdentifiers=$([MSBuild]::Escape('$(_Rids)'))" />
+  </ItemGroup>
+  <Import Project="$(MSBuildToolsPath)/NuGet.targets" />
+
+  <Target Name="Publish">
+    <Error Condition="'$(Rids)' == ''" Text="Give the runtime identifiers to publish for, for example -p:Rids=linux-x64%3Bwin-x64" />
+
+    <!-- One batch per RID, the applications of a batch in parallel. -->
+    <MSBuild Projects="@(PublishApp)" Targets="Publish" BuildInParallel="true"
+             Properties="Configuration=$(Configuration);RuntimeIdentifier=%(PublishRid.Identity);CmdrPublishRoot=$(PublishRoot)" />
+  </Target>
+
+</Project>

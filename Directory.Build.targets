@@ -1,0 +1,13 @@
+<Project>
+
+  <!--
+    publish.proj (publish.ps1) publishes every application in one MSBuild run and passes the output root as
+    CmdrPublishRoot. Each application publishes to <root>/<rid>/. The root is the same for every application and RID,
+    so the shared libraries, which receive it as a global property too, are still built only once; a per-RID
+    PublishDir passed globally would build them again for every RID.
+  -->
+  <PropertyGroup Condition="'$(CmdrPublishRoot)' != '' and '$(RuntimeIdentifier)' != ''">
+    <PublishDir>$([MSBuild]::EnsureTrailingSlash('$(CmdrPublishRoot)'))$(RuntimeIdentifier)/</PublishDir>
+  </PropertyGroup>
+
+</Project>

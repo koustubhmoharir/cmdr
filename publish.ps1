@@ -9,6 +9,8 @@
 # Install: on Windows, publish/<rid> is added to the user PATH (new terminals pick it up). On Linux,
 # ~/.local/bin/cmdr, ~/.local/bin/logvu, ~/.local/bin/cfgedit, ~/.local/bin/mdedit, ~/.local/bin/csvedit and ~/.local/bin/dbx become symbolic links to the published executables.
 #
+# The applications are listed in publish.proj, which publishes them all in one MSBuild run.
+#
 # Works from a fresh clone: it first fetches the Terminal.Gui submodule (a fork that both build from source)
 # at the commit this repository records. Needs git and the .NET 10 SDK.
 param(
@@ -43,12 +45,10 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-foreach ($rid in $rids) {
-    foreach ($project in 'Cmdr', 'Logvu', 'Cfgedit', 'Mdedit', 'Csvedit', 'Dbx') {
-        dotnet publish "$PSScriptRoot/src/$project" -c Release -r $rid -o "$PSScriptRoot/publish/$rid"
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    }
-}
+# One MSBuild run for every application and RID (publish.proj): one restore, and each shared project built once.
+# %3B is an escaped ';', which would otherwise split the -p switch.
+dotnet msbuild "$PSScriptRoot/publish.proj" -restore -m "-p:Rids=$($rids -join '%3B')"
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 if ($NoInstall) {
     exit 0
