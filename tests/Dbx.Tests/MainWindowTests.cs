@@ -954,6 +954,10 @@ public sealed class MainWindowTests : IDisposable
         Assert.StartsWith("F7 Test  ^O Connections  ^N New  ^P Open", screens[^1].Text(HintsRow), StringComparison.Ordinal);
         Assert.Contains("Test command", drawn, StringComparison.Ordinal);
         Assert.True(drawn.IndexOf("Test command", StringComparison.Ordinal) < drawn.IndexOf("Connections", StringComparison.Ordinal));
+
+        // The window's Refresh schema has the key of the view's Test refresh, so the palette lists only the view's.
+        Assert.Contains("Test refresh", drawn, StringComparison.Ordinal);
+        Assert.DoesNotContain("Refresh schema", drawn, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1093,7 +1097,8 @@ public sealed class MainWindowTests : IDisposable
     // The view of a built-in tab for the tests: it has one key hint and one palette command, and it counts its refreshes and shut-downs.
     private sealed class CountingTabView : BuiltInTabView
     {
-        private static readonly IReadOnlyList<PaletteCommand> Commands = [new PaletteCommand("Test command", Key.F7, "F7")];
+        private static readonly IReadOnlyList<PaletteCommand> Commands =
+            [new PaletteCommand("Test command", Key.F7, "F7"), new PaletteCommand("Test refresh", Key.R.WithAlt, "Alt+R")];
 
         /// <summary>How many times the data was loaded again.</summary>
         public int Refreshes { get; private set; }

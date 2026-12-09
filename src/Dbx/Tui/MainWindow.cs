@@ -860,7 +860,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             commands.AddRange(view.PaletteCommands);
         }
 
-        commands.AddRange(DbxHints.PaletteCommands(State()));
+        // A window command whose key the view's commands already list is left out: the view names what the key does in the tab (Alt+R is the
+        // tab's Refresh there, not Refresh schema).
+        commands.AddRange(DbxHints.PaletteCommands(State()).Where(command => !commands.Any(own => own.Key == command.Key)));
         return commands;
     }
 
