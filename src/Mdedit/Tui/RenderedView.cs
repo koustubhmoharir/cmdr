@@ -68,6 +68,9 @@ internal sealed partial class RenderedView : View
     private SourceRange? _range;
     private int _press;
     private bool _dragging;
+
+    // The link under the press, while the press has not dragged: a release with no drag clicks it (see LinkClicked).
+    private LinkInfo? _pressLink;
     private ImmutableArray<SourceRange> _matches = ImmutableArray<SourceRange>.Empty;
     private int _active = -1;
 
@@ -589,6 +592,7 @@ internal sealed partial class RenderedView : View
 
         _press = _offset;
         _dragging = true;
+        _pressLink = CaretLink;
         if (App is { } && !App.Mouse.IsGrabbed(this))
         {
             App.Mouse.GrabMouse(this);
@@ -641,6 +645,12 @@ internal sealed partial class RenderedView : View
             _anchor = _press;
         }
 
+        // A motion that moves the cursor makes the press a drag, which selects and does not click a link; a jitter within the cell does not.
+        if (_offset != _press)
+        {
+            _pressLink = null;
+        }
+
         Settle(before, topBefore);
         return true;
     }
@@ -655,6 +665,13 @@ internal sealed partial class RenderedView : View
 
         _dragging = false;
         App?.Mouse.UngrabMouse();
+        if (_pressLink is { } link)
+        {
+            // The release ends the click on the link: it is raised after the mouse is released, since the window may leave the view.
+            _pressLink = null;
+            LinkClicked?.Invoke(link);
+        }
+
         return true;
     }
 

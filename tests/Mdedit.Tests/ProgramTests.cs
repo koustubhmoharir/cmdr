@@ -12,9 +12,12 @@ namespace Mdedit.Tests;
 public sealed class ProgramTests : IDisposable
 {
     private const string Usage =
-        "usage: mdedit <file>\n" +
-        "       mdedit               pick a recently used file\n" +
-        "       mdedit --version\n";
+        "usage: mdedit [-e | -s] <file>\n" +
+        "       mdedit [-e | -s]      pick a recently used file\n" +
+        "       mdedit --version\n" +
+        "flags: -e, --edit     open in the editable view\n" +
+        "       -s, --source   open in the source editor\n" +
+        "       no flag        open in read mode\n";
 
     private readonly string _store = Path.Combine(Path.GetTempPath(), $"mdedit-store-{Guid.NewGuid():N}.json");
     private readonly string _dir = Path.Combine(Path.GetTempPath(), $"mdedit-program-{Guid.NewGuid():N}");
@@ -25,7 +28,7 @@ public sealed class ProgramTests : IDisposable
         var stdout = new StringWriter();
         var stderr = new StringWriter();
 
-        int code = Program.Run(["--version"], stdout, stderr, _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), () => null);
+        int code = Program.Run(["--version"], stdout, stderr, NoPicker, NoWindow, NoNew, () => null);
 
         Assert.Equal(0, code);
         Assert.StartsWith("mdedit ", stdout.ToString());
@@ -40,7 +43,7 @@ public sealed class ProgramTests : IDisposable
         var stdout = new StringWriter();
         var stderr = new StringWriter();
 
-        int code = Program.Run([], stdout, stderr, recent => { pickers++; shown = recent; }, (_, _) => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), () => RecentFiles.Load(_store));
+        int code = Program.Run([], stdout, stderr, (recent, _) => { pickers++; shown = recent; }, NoWindow, NoNew, () => RecentFiles.Load(_store));
 
         Assert.Equal(0, code);
         Assert.Equal(1, pickers);
@@ -54,18 +57,96 @@ public sealed class ProgramTests : IDisposable
     [InlineData("--bogus")]
     [InlineData("")]
     [InlineData("-")]
+    [InlineData("-x")]
     [InlineData("README.md", "extra.md")]
     [InlineData("--version", "README.md")]
+    [InlineData("-e", "-s")]
+    [InlineData("--edit", "--source")]
+    [InlineData("-e", "--edit")]
+    [InlineData("-s", "-e", "README.md")]
+    [InlineData("-e", "README.md", "extra.md")]
+    [InlineData("-e", "--version")]
     public void Usage_errors_print_usage_to_stderr_and_return_2_without_a_window(params string[] args)
     {
         var stdout = new StringWriter();
         var stderr = new StringWriter();
 
-        int code = Program.Run(args, stdout, stderr, _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), () => null);
+        int code = Program.Run(args, stdout, stderr, NoPicker, NoWindow, NoNew, () => null);
 
         Assert.Equal(2, code);
         Assert.Equal(string.Empty, stdout.ToString());
         Assert.Equal(Usage, stderr.ToString().Replace("\r\n", "\n"));
+    }
+
+    [Fact]
+    public void A_file_with_no_flag_opens_in_read_mode()
+    {
+        string path = TempFile("notes.md", "# Notes\n");
+        StartMode? mode = null;
+
+        int code = Program.Run([path], new StringWriter(), new StringWriter(), NoPicker, (_, _, chosen) => mode = chosen, NoNew, () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(StartMode.Read, mode);
+    }
+
+    [Theory]
+    [InlineData("-e", "View")]
+    [InlineData("--edit", "View")]
+    [InlineData("-s", "Source")]
+    [InlineData("--source", "Source")]
+    public void A_flag_before_the_file_sets_the_mode_the_window_starts_in(string flag, string expected)
+    {
+        string path = TempFile("notes.md", "# Notes\n");
+        StartMode? mode = null;
+
+        int code = Program.Run([flag, path], new StringWriter(), new StringWriter(), NoPicker, (_, _, chosen) => mode = chosen, NoNew, () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(Enum.Parse<StartMode>(expected), mode);
+    }
+
+    [Fact]
+    public void A_flag_after_the_file_is_read_the_same_way()
+    {
+        string path = TempFile("notes.md", "# Notes\n");
+        StartMode? mode = null;
+
+        int code = Program.Run([path, "--source"], new StringWriter(), new StringWriter(), NoPicker, (_, _, chosen) => mode = chosen, NoNew, () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(StartMode.Source, mode);
+    }
+
+    [Theory]
+    [InlineData("", "Read")]
+    [InlineData("-e", "View")]
+    [InlineData("--source", "Source")]
+    public void A_flag_with_no_file_shows_the_picker_in_the_mode_and_no_flag_shows_it_in_read_mode(string flag, string expected)
+    {
+        string[] args = flag == "" ? [] : [flag];
+        StartMode? mode = null;
+        int pickers = 0;
+
+        int code = Program.Run(args, new StringWriter(), new StringWriter(), (_, chosen) => { pickers++; mode = chosen; }, NoWindow, NoNew, () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(1, pickers);
+        Assert.Equal(Enum.Parse<StartMode>(expected), mode);
+    }
+
+    [Theory]
+    [InlineData("-e", "View")]
+    [InlineData("--source", "Source")]
+    public void A_flag_with_a_new_path_runs_the_new_file_flow_in_the_mode(string flag, string expected)
+    {
+        string missing = Path.Combine(_dir, "missing.md");
+        StartMode? mode = null;
+
+        int code = Program.Run([flag, missing], new StringWriter(), new StringWriter(), NoPicker, NoWindow, (_, _, chosen) => mode = chosen, () => null);
+
+        Assert.Equal(0, code);
+        Assert.Equal(Enum.Parse<StartMode>(expected), mode);
     }
 
     [Fact]
@@ -80,9 +161,9 @@ public sealed class ProgramTests : IDisposable
             [missing],
             new StringWriter(),
             new StringWriter(),
-            _ => throw new InvalidOperationException(),
-            (_, _) => windows++,
-            (path, recent) =>
+            NoPicker,
+            (_, _, _) => windows++,
+            (path, recent, _) =>
             {
                 created = path;
                 loader = recent;
@@ -101,7 +182,7 @@ public sealed class ProgramTests : IDisposable
         Directory.CreateDirectory(_dir);
         var stderr = new StringWriter();
 
-        int code = Program.Run([_dir], new StringWriter(), stderr, _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), () => null);
+        int code = Program.Run([_dir], new StringWriter(), stderr, NoPicker, NoWindow, NoNew, () => null);
 
         Assert.Equal(1, code);
         Assert.Equal($"mdedit: {Path.GetFullPath(_dir)}: is a directory\n", stderr.ToString().Replace("\r\n", "\n"));
@@ -113,7 +194,7 @@ public sealed class ProgramTests : IDisposable
         string path = TempFile("broken.md", [(byte)'a', (byte)'\n', (byte)'b', 0xFF, (byte)'\n']);
         var stderr = new StringWriter();
 
-        int code = Program.Run([path], new StringWriter(), stderr, _ => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), (_, _) => throw new InvalidOperationException(), () => null);
+        int code = Program.Run([path], new StringWriter(), stderr, NoPicker, NoWindow, NoNew, () => null);
 
         Assert.Equal(1, code);
         Assert.Equal($"mdedit: {path}:2:1: not valid UTF-8 at byte 3\n", stderr.ToString().Replace("\r\n", "\n"));
@@ -130,13 +211,13 @@ public sealed class ProgramTests : IDisposable
             [path],
             new StringWriter(),
             new StringWriter(),
-            _ => throw new InvalidOperationException(),
-            (file, recent) =>
+            NoPicker,
+            (file, recent, _) =>
             {
                 opened.Add(file);
                 recorded = recent;
             },
-            (_, _) => throw new InvalidOperationException(),
+            NoNew,
             () => RecentFiles.Load(_store));
 
         Assert.Equal(0, code);
@@ -154,12 +235,19 @@ public sealed class ProgramTests : IDisposable
         RecentFiles? recorded = RecentFiles.Load(_store);
         int windows = 0;
 
-        int code = Program.Run([path], new StringWriter(), new StringWriter(), _ => throw new InvalidOperationException(), (_, recent) => { windows++; recorded = recent; }, (_, _) => throw new InvalidOperationException(), () => null);
+        int code = Program.Run([path], new StringWriter(), new StringWriter(), NoPicker, (_, recent, _) => { windows++; recorded = recent; }, NoNew, () => null);
 
         Assert.Equal(0, code);
         Assert.Equal(1, windows);
         Assert.Null(recorded);
     }
+
+    // The fakes of the host's actions for the tests that must not reach them.
+    private static void NoPicker(RecentFiles? _, StartMode __) => throw new InvalidOperationException();
+
+    private static void NoWindow(OpenedFile _, RecentFiles? __, StartMode ___) => throw new InvalidOperationException();
+
+    private static void NoNew(string _, Func<RecentFiles?> __, StartMode ___) => throw new InvalidOperationException();
 
     private string TempFile(string name, string content) => TempFile(name, Encoding.UTF8.GetBytes(content));
 

@@ -112,6 +112,79 @@ public sealed class MdeditHintsTests
     }
 
     [Fact]
+    public void Forward_is_listed_only_when_there_is_a_file_to_go_forward_to_and_only_outside_a_table()
+    {
+        Assert.Contains(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: true), command => command.Name == "Forward" && command.KeyText == "Alt+→");
+        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false), command => command.Name == "Forward");
+        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: true, canGoBack: false, canGoForward: true), command => command.Name == "Forward");
+    }
+
+    [Fact]
+    public void The_read_row_names_the_bare_keys_most_important_first_then_Alt_L_and_Shift_F1()
+    {
+        Assert.Equal("e Edit  / Find  c Copy  z Fold  o Outline  : Line  H Back  Alt+L Lines  ⇧F1 Path", MdeditHints.Read.Text);
+    }
+
+    [Fact]
+    public void Every_key_of_the_read_row_is_a_read_command()
+    {
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true);
+
+        Assert.All(MdeditHints.Read.Targets, target => Assert.Contains(target.Key, commands.Select(command => command.Key)));
+    }
+
+    [Fact]
+    public void Every_read_key_is_listed_with_its_bare_key_as_its_label_where_the_caret_is_in_its_place()
+    {
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true);
+
+        foreach (ReadKey entry in ReadKeys.All)
+        {
+            Assert.Contains(commands, command => command.Name == entry.Name && command.Key == entry.Bare && command.KeyText == entry.KeyText);
+        }
+    }
+
+    [Fact]
+    public void The_read_commands_list_no_editing_command_and_no_read_mode_entry()
+    {
+        IReadOnlyList<string> names = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true).Select(command => command.Name).ToList();
+
+        foreach (string editing in new[] { "Cut", "Paste", "Undo", "Redo", "Read mode", "Edit cell", "Table menu", "Move row up", "Move column left" })
+        {
+            Assert.DoesNotContain(editing, names);
+        }
+    }
+
+    [Fact]
+    public void Follow_link_Back_and_Forward_are_read_commands_only_when_they_apply()
+    {
+        IReadOnlyList<string> none = MdeditHints.ReadCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
+        IReadOnlyList<string> all = MdeditHints.ReadCommands(onLink: true, inTable: false, canGoBack: true, canGoForward: true).Select(command => command.Name).ToList();
+
+        Assert.DoesNotContain("Follow link", none);
+        Assert.Contains("Follow link", all);
+        Assert.DoesNotContain("Back", none);
+        Assert.Contains("Back", all);
+        Assert.DoesNotContain("Forward", none);
+        Assert.Contains("Forward", all);
+    }
+
+    [Fact]
+    public void The_table_scroll_keys_are_read_commands_only_in_a_table_and_next_cell_replaces_next_link()
+    {
+        IReadOnlyList<string> inTable = MdeditHints.ReadCommands(onLink: false, inTable: true, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
+        IReadOnlyList<string> outside = MdeditHints.ReadCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
+
+        Assert.Contains("Scroll table left", inTable);
+        Assert.Contains("Scroll table right", inTable);
+        Assert.DoesNotContain("Scroll table left", outside);
+        Assert.Contains("Next cell", inTable);
+        Assert.DoesNotContain("Next link", inTable);
+        Assert.Contains("Next link", outside);
+        Assert.DoesNotContain("Next cell", outside);
+    }
+
+    [Fact]
     public void The_view_commands_list_the_headings_levels_one_to_six_on_Alt_1_to_Alt_6()
     {
         IReadOnlyList<PaletteCommand> commands = MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false);

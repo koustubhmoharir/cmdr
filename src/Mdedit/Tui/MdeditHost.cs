@@ -25,8 +25,9 @@ internal static class MdeditHost
     /// </summary>
     /// <param name="file">The file to show first.</param>
     /// <param name="recent">The recent list that the picker uses, or null when there is no store location.</param>
+    /// <param name="mode">The mode the run starts in (see <see cref="StartMode"/>).</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static void Run(OpenedFile file, RecentFiles? recent)
+    public static void Run(OpenedFile file, RecentFiles? recent, StartMode mode)
     {
         ArgumentNullException.ThrowIfNull(file);
 
@@ -35,8 +36,8 @@ internal static class MdeditHost
         {
             app.Init();
             AppLook.Apply();
-            var display = new DisplayOptions();
-            RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back, display));
+            DisplayOptions display = StartDisplay(mode);
+            RunDocuments(FirstVisit(file, mode), (visit, back) => RunDocument(app, visit, recent, back, display));
         }
         finally
         {
@@ -49,7 +50,8 @@ internal static class MdeditHost
     /// picker. The terminal is restored before this returns.
     /// </summary>
     /// <param name="recent">The recent list, or null when there is no store location.</param>
-    public static void RunPicker(RecentFiles? recent)
+    /// <param name="mode">The mode the file chosen in the picker opens in (see <see cref="StartMode"/>).</param>
+    public static void RunPicker(RecentFiles? recent, StartMode mode)
     {
         IApplication app = Application.Create();
         try
@@ -59,8 +61,8 @@ internal static class MdeditHost
 
             if (StartPicker(app, recent) is { } file)
             {
-                var display = new DisplayOptions();
-                RunDocuments(new Visit(file), (visit, back) => RunDocument(app, visit, recent, back, display));
+                DisplayOptions display = StartDisplay(mode);
+                RunDocuments(FirstVisit(file, mode), (visit, back) => RunDocument(app, visit, recent, back, display));
             }
         }
         finally
@@ -75,8 +77,9 @@ internal static class MdeditHost
     /// </summary>
     /// <param name="path">The path of the file to create.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
+    /// <param name="mode">The mode of the run (see <see cref="StartMode"/>). The new file itself opens in edit mode.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static void RunNew(string path, Func<RecentFiles?> loadRecent)
+    public static void RunNew(string path, Func<RecentFiles?> loadRecent, StartMode mode)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(loadRecent);
@@ -86,7 +89,7 @@ internal static class MdeditHost
         {
             app.Init();
             AppLook.Apply();
-            NewFileFlow(app, path, loadRecent, new DisplayOptions());
+            NewFileFlow(app, path, loadRecent, StartDisplay(mode));
         }
         finally
         {
@@ -131,6 +134,21 @@ internal static class MdeditHost
         return !File.Exists(full) && !Directory.Exists(full);
     }
 
+    /// <summary>
+    /// The display choices of a run that starts in <paramref name="mode"/>: read mode is on for no flag, and off for <c>-e</c> and <c>-s</c>
+    /// (so the next window of the run opens in the editable view, as it does after the user leaves read mode).
+    /// </summary>
+    /// <param name="mode">The mode the run starts in.</param>
+    internal static DisplayOptions StartDisplay(StartMode mode) => new() { ReadMode = mode == StartMode.Read };
+
+    /// <summary>
+    /// The first document of a run that starts in <paramref name="mode"/>: it opens in the source editor for <c>-s</c> (see
+    /// <see cref="MainWindow"/>), and otherwise in the mode that <see cref="StartDisplay"/> gives.
+    /// </summary>
+    /// <param name="file">The file to show first.</param>
+    /// <param name="mode">The mode the run starts in.</param>
+    internal static Visit FirstVisit(OpenedFile file, StartMode mode) => new(file, StartInSource: mode == StartMode.Source);
+
     /// <summary>The action that records a new file in the recent list, for the window's first successful save.</summary>
     /// <param name="path">The file to record.</param>
     /// <param name="loadRecent">Loads the recent list, or returns null when there is no store.</param>
@@ -164,7 +182,8 @@ internal static class MdeditHost
     /// <param name="Fragment">The fragment of the link that opened the file: the window starts at that heading.</param>
     /// <param name="Restore">The caret and top line that a Back returns to: the window starts there.</param>
     /// <param name="OnFirstSave">Runs after the first successful save of the file (see <see cref="MainWindow"/>).</param>
-    internal sealed record Visit(OpenedFile File, string? Fragment = null, BackEntry? Restore = null, Action? OnFirstSave = null);
+    /// <param name="StartInSource">The window opens in the source editor, as the <c>-s</c> flag asks (see <see cref="MainWindow"/>).</param>
+    internal sealed record Visit(OpenedFile File, string? Fragment = null, BackEntry? Restore = null, Action? OnFirstSave = null, bool StartInSource = false);
 
     /// <summary>
     /// Loads a file for a picker: the file, or the message to show when it does not load.
@@ -260,7 +279,8 @@ internal static class MdeditHost
             back: back,
             fragment: visit.Fragment,
             restore: visit.Restore,
-            display: display))
+            display: display,
+            startInSource: visit.StartInSource))
         {
             app.Run(window);
             returnToPicker = window.ReturnToPicker;

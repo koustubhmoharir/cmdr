@@ -24,15 +24,26 @@ namespace Mdedit.Tui;
 /// view mode: the window has nothing to go back to here (see <b>Links</b> for Alt+Left).
 /// </para>
 /// <para>
-/// <b>Links.</b> In view mode Tab and Shift+Tab move between links, Ctrl+Enter and a Ctrl+click follow one, and Alt+Left goes back to the file a
-/// followed link left. A file link stops the window with <see cref="SwitchTo"/> set, as Ctrl+O does; the host shows the file in a new window
-/// (see <c>MainWindow.Navigation.cs</c>).
+/// <b>Links.</b> In view mode Tab and Shift+Tab move between links, Ctrl+Enter and a Ctrl+click follow one, and Alt+Left and Alt+Right go back and
+/// forward through the files that followed links left. A file link stops the window with <see cref="SwitchTo"/> set, as Ctrl+O does; the host shows
+/// the file in a new window (see <c>MainWindow.Navigation.cs</c>).
 /// </para>
 /// <para>
-/// <b>Modes.</b> The window opens in view mode, except for a new file (one that does not exist yet), which opens in edit mode, and a large file
-/// (over <see cref="LargeFileBytes"/> on disk), which opens in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
+/// <b>Modes.</b> The window opens in view mode, or in read mode when the run's <see cref="DisplayOptions.ReadMode"/> is set (see <b>Read mode</b>), or
+/// in edit mode when the host starts it in the source editor (<c>-s</c>). A new file (one that does not exist yet) opens in edit mode, and a large file
+/// (over <see cref="LargeFileBytes"/> on disk) in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
 /// rendered from the buffer when the buffer's version moved since its last render (see <see cref="RenderBuffer"/>). Ctrl+Z and Ctrl+Y undo
 /// and redo the buffer in view mode; in edit mode the editor's own keys do it.
+/// </para>
+/// <para>
+/// <b>Read mode.</b> Ctrl+R shows the view read-only: it is view mode with <see cref="_reading"/> set, and edit mode never is. From edit mode it
+/// goes through view mode, so the caret and the selection carry over. Every key and paste that would change the text is refused with
+/// <see cref="ReadOnlyMessage"/> (see <see cref="RefuseReadOnly"/>), while copy, search, folding, links, the outline and the other commands work.
+/// The bare keys of <see cref="ReadKeys"/> (h, j, k, l, w, b, Space, g, G, /, n, N, :, c, C, z, 0 to 6, o, Enter, H, L, <, > and e) run the
+/// commands they stand for, as their modifier keys do; e leaves read mode for view mode (see <see cref="ShowEditableView"/>). A plain click on a
+/// link follows it, as a Ctrl+click does in view mode. Ctrl+E goes to edit mode from read mode. The window opens in read mode when the run's
+/// <see cref="DisplayOptions.ReadMode"/> is set and it would open in view mode; the user's switches between the modes write the choice back, and a
+/// new or large file opening in edit mode does not.
 /// </para>
 /// <para>
 /// <b>Line numbers.</b> Both modes show the source line numbers at the left of the document: the view has a gutter
@@ -120,6 +131,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The key that switches between view mode and edit mode.</summary>
     internal static readonly Key ModeKey = Key.E.WithCtrl;
 
+    /// <summary>The key that shows the view read-only (read mode), from view mode or edit mode. It does nothing in read mode.</summary>
+    internal static readonly Key ReadKey = Key.R.WithCtrl;
+
+    /// <summary>The message of an edit refused in read mode: the text does not change.</summary>
+    internal const string ReadOnlyMessage = "Read-only: e to edit";
+
     // The title of the question that a large file's view render asks first.
     private const string LargeFileTitle = "Large file";
 
@@ -151,6 +168,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     // True in edit mode, when the editor is shown instead of the view.
     private bool _editing;
+
+    // True in read mode: the view is shown, and the keys and pastes that would change the text are refused. Never set in edit mode.
+    private bool _reading;
 
     // The buffer's version that the view was rendered from, or -1 before the first render of a large file.
     private int _renderedVersion;
@@ -187,6 +207,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// The display choices of the run (see <see cref="DisplayOptions"/>), shared with the other windows of the run. Null gives the window
     /// choices of its own, with the line numbers on.
     /// </param>
+    /// <param name="startInSource">
+    /// Opens the window in edit mode even where it would open in read mode (the <c>-s</c> flag). The run's <see cref="DisplayOptions.ReadMode"/>
+    /// is not changed, so only the first window of a run is given it. False for none.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
@@ -198,7 +222,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         BackStack? back = null,
         string? fragment = null,
         BackEntry? restore = null,
-        DisplayOptions? display = null)
+        DisplayOptions? display = null,
+        bool startInSource = false)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
@@ -262,6 +287,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _view.ContextMenuRequested += ShowContextMenu;
         _view.PasteRequested += PasteInView;
         _view.LinkActivated += FollowLink;
+        _view.LinkClicked += FollowClickedLink;
         _editor.BufferChanged += OnBufferChanged;
         _editor.CaretChanged += (_, _) =>
         {
@@ -272,8 +298,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         };
         _editor.KeyPressed += ClearMessage;
 
-        // A new file (one that does not exist yet) opens in edit mode, as does a large file, which says so.
-        bool editing = large || !file.File.Exists;
+        // A new file (one that does not exist yet) opens in edit mode, as does a large file, which says so, and the first window of a -s run.
+        bool editing = large || !file.File.Exists || startInSource;
         _renderedVersion = large ? -1 : _editor.Version;
         if (editing)
         {
@@ -289,6 +315,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
         else
         {
+            // The run's read mode applies only where the window would open in view mode.
+            _reading = _display.ReadMode;
             _view.SetFocus();
         }
 
@@ -308,6 +336,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>Whether the window is in edit mode (the editor is shown), for the tests.</summary>
     internal bool InEditMode => _editing;
+
+    /// <summary>Whether the window is in read mode (the view is shown read-only), for the tests.</summary>
+    internal bool InReadMode => _reading;
 
     /// <summary>Whether the file is larger than the size that opens in edit mode.</summary>
     private bool IsLarge => _opened.File.Bytes.Length > _largeFileBytes;
@@ -352,7 +383,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
-    /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply.
+    /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply. Ctrl+R shows read
+    /// mode from view or edit mode; in read mode those editing keys are refused with <see cref="ReadOnlyMessage"/> and nothing else changes.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -395,6 +427,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == ReadKey)
+        {
+            ShowRead();
+            return true;
+        }
+
         if (key == Key.S.WithCtrl)
         {
             Save();
@@ -420,6 +458,19 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (_editing)
         {
             return HandleEditKey(key) || base.OnKeyDown(key);
+        }
+
+        // The read mode's bare keys run the commands they stand for, before the typed characters are refused (see MainWindow.ReadMode.cs).
+        if (_reading && HandleReadKey(key))
+        {
+            return true;
+        }
+
+        // Refused before anything else runs, so that Ctrl+X does not copy the selection it then refuses to cut.
+        if (_reading && IsTextChangingKey(key))
+        {
+            RefuseReadOnly();
+            return true;
         }
 
         // Ctrl+Z drops a pending insertion before it undoes anything; any other command ends the typing run (see ViewEditing).
@@ -555,6 +606,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         EndRun();
         _view.SetPending(null);
         _editing = true;
+        _reading = false;
+        _display.ReadMode = false;
         _view.Visible = false;
         _editor.Visible = true;
         _editor.SetFocus();
@@ -564,6 +617,70 @@ internal sealed partial class MainWindow : Window, ISearchHost
         ShowHints();
         ShowStatus();
     }
+
+    /// <summary>
+    /// Ctrl+R: shows the view read-only, with the caret and the selection where they are. From edit mode the view is shown first (see
+    /// <see cref="ShowView"/>), and read mode is not entered when that declines a large file's render. Does nothing in read mode.
+    /// </summary>
+    private void ShowRead()
+    {
+        if (_reading)
+        {
+            return;
+        }
+
+        if (_editing)
+        {
+            ShowView();
+            if (_editing)
+            {
+                return;
+            }
+        }
+
+        EndRun();
+        _view.SetPending(null);
+        SetReading(true);
+    }
+
+    /// <summary>
+    /// Leaves read mode for view mode, where the text can be edited again: the view stays, with its caret, and the run's choice is cleared. Does
+    /// nothing outside read mode.
+    /// </summary>
+    internal void ShowEditableView()
+    {
+        if (_reading)
+        {
+            SetReading(false);
+        }
+    }
+
+    /// <summary>Sets read mode on or off, with the run's choice and the title, the hints and the status that follow it.</summary>
+    private void SetReading(bool reading)
+    {
+        _reading = reading;
+        _display.ReadMode = reading;
+        UpdateTitle();
+        ShowHints();
+        ShowStatus();
+    }
+
+    /// <summary>
+    /// Refuses an edit in read mode: the message is shown, the undo run ends, and the text does not change. Callers return at once, before they
+    /// write anything.
+    /// </summary>
+    private void RefuseReadOnly()
+    {
+        EndRun();
+        ShowMessage(ReadOnlyMessage, error: true);
+    }
+
+    /// <summary>
+    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+V, Ctrl+X, Ctrl+Z
+    /// and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
+    /// </summary>
+    private static bool IsTextChangingKey(Key key) =>
+        RenderedView.IsEditKey(key) || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl;
 
     /// <summary>
     /// Shows the view, rendered from the buffer when its text moved since the last render, with the cursor at the editor's caret and the
@@ -602,6 +719,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
 
         _editing = false;
+        _reading = false;
+        _display.ReadMode = false;
         _editor.Visible = false;
         _view.Visible = true;
         _view.SetFocus();
@@ -722,12 +841,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// The title bar's title: the file name, <c> *</c> when the text differs from the file, and the down-arrow glyph <c> ▾</c> that marks the name
-    /// as clickable (the clickable part, see <see cref="TitleBar.SetTitle"/>), then <c> [edit]</c> in edit mode.
+    /// as clickable (the clickable part, see <see cref="TitleBar.SetTitle"/>), then <c> [edit]</c> in edit mode, or <c> [view]</c> in read mode.
     /// </summary>
-    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : string.Empty);
+    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : _reading ? " [view]" : string.Empty);
 
     /// <summary>The key hints of the current mode, with the palette's key and Quit at the right.</summary>
-    private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : MdeditHints.View, MdeditHints.Right);
+    private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : _reading ? MdeditHints.Read : MdeditHints.View, MdeditHints.Right);
 
     // ----- Line numbers -----
 
@@ -863,8 +982,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// Opens the context menu at a screen position, the mouse's for a right-click and the cursor's for the menu key. The entries are Copy
     /// text and Copy Markdown; Cut when there is a selection, and Paste when the application clipboard holds text; Fold or Unfold (labelled by
     /// the state of the unit at that position), Unfold all inside, and Fold section (the section around the caret) when they apply; and the
-    /// table items (see <see cref="TableItems"/>) when the caret is in a table cell. The menu is built for each opening, since its entries
-    /// depend on the position.
+    /// table items (see <see cref="TableItems"/>) when the caret is in a table cell. Read mode has none of the editing entries (Cut, Paste and the
+    /// table items). The menu is built for each opening, since its entries depend on the position.
     /// </summary>
     /// <param name="screen">The position of the menu's top-left corner, on the screen.</param>
     private void ShowContextMenu(Point screen)
@@ -874,12 +993,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
             new MenuItem(commandText: "Copy text", action: () => CopyView(markdown: false)),
             new MenuItem(commandText: "Copy Markdown", action: () => CopyView(markdown: true)),
         };
-        if (_view.SelectionRange is not null)
+        // Read mode has no edits, so its menu has no Cut, Paste or table items (see MainWindow.Tables.cs), which are the edits of the menu.
+        if (!_reading && _view.SelectionRange is not null)
         {
             items.Add(new MenuItem(commandText: "Cut", action: () => CutSelection()));
         }
 
-        if (ClipboardHasText())
+        if (!_reading && ClipboardHasText())
         {
             items.Add(new MenuItem(commandText: "Paste", action: () => PasteFromClipboard()));
         }
@@ -896,7 +1016,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             items.Add(new MenuItem(commandText: "Fold section", action: () => _view.FoldSection(section)));
         }
 
-        if (_view.TableCellAtCaret() is { } cell)
+        if (!_reading && _view.TableCellAtCaret() is { } cell)
         {
             items.AddRange(TableItems(cell));
         }

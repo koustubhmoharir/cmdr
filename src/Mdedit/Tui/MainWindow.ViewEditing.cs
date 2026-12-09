@@ -246,6 +246,13 @@ internal sealed partial class MainWindow
     /// <param name="typedSpace">Whether the typed text is a space.</param>
     private void ApplyViewEdit(ViewEditResult result, RunKind kind, object? shared, bool typedSpace)
     {
+        // The keys and the paste are refused in read mode before they get here; this keeps a read-mode window from writing the buffer anyway.
+        if (_reading)
+        {
+            RefuseReadOnly();
+            return;
+        }
+
         switch (result)
         {
             case ViewEditResult.Refusal refusal:

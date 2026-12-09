@@ -1,8 +1,9 @@
 # mdedit
 
 A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
-and links look as they will read, and the source is one key away (Ctrl+E), in the same window with the same undo history.
-You move a cursor through the rendered text, select, search and copy, and you edit the source. Ctrl+S saves the file, and
+and links look as they will read. A file opens in read mode, where the text cannot change (see Read mode). `e` makes the
+rendered text editable, and Ctrl+E shows the source (edit mode), in the same window with the same undo history. You move a
+cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
 Ctrl+Q and Ctrl+O ask before they leave unsaved changes (see Saving).
 
 Runs on Linux and Windows. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10
@@ -18,12 +19,18 @@ dotnet publish src/Mdedit -c Release -r win-x64      # or linux-x64 → mdedit(.
 ## Usage
 
 ```sh
-mdedit <file>
-mdedit
+mdedit [-e | -s] <file>
+mdedit [-e | -s]
 mdedit --version
 ```
 
-`mdedit <file>` opens the file. A path that does not exist asks to create it (see New files). `mdedit` alone shows the
+`mdedit <file>` opens the file in read mode (see Read mode). The flags choose the mode the run starts in: `-e` or `--edit`
+opens the editable view, and `-s` or `--source` opens edit mode, the source editor. A new file and a large file open in
+edit mode whatever the flag. A flag may come before or after the file, and with no file it sets the mode of the file that
+the picker opens. Two flags, or an unknown option, are a usage error. The mode then carries over to the next file of the
+session (see Read mode).
+
+A path that does not exist asks to create it (see New files). `mdedit` alone shows the
 recently used files: Enter opens the selected one, a number selects by position, Ctrl+O opens a file through a file dialog
 that starts in the selected file's folder, or the current directory when the list is empty, and Ctrl+Q quits. A file that cannot be read is reported as `mdedit: <path>: <message>` and mdedit exits with status 1; a
 usage error exits with status 2.
@@ -47,8 +54,8 @@ Install › Linux
 ^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold   ^Q Quit
 ```
 
-- **Title bar** (first row): the file name, then ` *` while the text differs from the file as it was read, then ` [edit]`
-  in edit mode. On the right, the scroll position (`Top`, `Bot`, `All` or a percentage; `line:col` of the caret in edit
+- **Title bar** (first row): the file name, then ` *` while the text differs from the file as it was read, then the mode:
+  ` [view]` in read mode, nothing in the editable view, and ` [edit]` in edit mode. On the right, the scroll position (`Top`, `Bot`, `All` or a percentage; `line:col` of the caret in edit
   mode) and the number of lines of the document. The count includes the empty line after a final line break, as the
   line numbers do.
 - **Line numbers** (on at the start): the source line of each row, in a dim column at the left. In view mode a row shows
@@ -57,9 +64,56 @@ Install › Linux
   for the rest of the session (other files opened with Ctrl+O or by a link included).
 - **Message line**: the path of the headings above the top line, on a darker band and starting with `§`. A message (such as
   `Copied text`) replaces it for a few seconds or until the next key.
-- The last line lists the main keys.
+- The last line lists the main keys of the mode: read mode has its own (see Read mode), and so has edit mode (see Edit mode).
+
+## Read mode
+
+A file opens in read mode: the rendered text, read-only, with ` [view]` in the title. Typing and every other key that would
+change the text is refused with `Read-only: e to edit` on the message line, and nothing changes. Searching, copying,
+folding, following links, the outline, Go to line and the command palette work as they do in the editable view. The
+editable view is what the other sections call view mode; this section and the mode names say where read mode differs.
+
+`e` leaves read mode for the editable view, at the same place. Ctrl+E goes from read mode to edit mode, and Ctrl+R returns
+to read mode from either of the others.
+
+In read mode the letters, digits, punctuation and Space are commands, the bare keys below. They are the same commands as the
+modifier keys in the other tables, and the palette (Ctrl+F1) lists them with their bare keys.
+
+| Key | Command (its modifier key) |
+|---|---|
+| h, j, k, l | Left, down, up, right (the arrow keys) |
+| w, b | Next / previous word (Ctrl+Right / Ctrl+Left) |
+| Space | Page down (PgDn). Shift+Space is not page up: a terminal sends it as a space, so use PgUp |
+| g, G | Document start / end (Ctrl+Home / Ctrl+End) |
+| `/` | Find (Ctrl+F). `n` and `N` find the next and the previous match (F3 and Shift+F3) |
+| `:` | Go to line (Ctrl+G) |
+| c, C | Copy text (Ctrl+C), or copy Markdown (Alt+C) |
+| z | Fold or unfold the section or code block at the caret (Alt+Z) |
+| 0 | Fold every section and code block, or unfold them all (Alt+0) |
+| 1 to 6 | Show the headings down to that level (Alt+1 to Alt+6) |
+| o | Outline (Alt+O) |
+| H, L | Back and forward (Alt+Left and Alt+Right) |
+| Enter | Follow the link under the caret (Ctrl+Enter). Nothing happens off a link |
+| `<`, `>` | Scroll the table at the caret left or right, in a table only |
+| e | Leave read mode for the editable view |
+
+The Ctrl and Alt keys of the rendered view keep working in read mode, as listed in the Keys table: Ctrl+F, Ctrl+G, Ctrl+S,
+Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Ctrl+E, Ctrl+R, Ctrl+F1, Shift+F1, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
+Tab and Shift+Tab (between links, or cells in a table), Ctrl+Enter and the movement keys. Copying a selection works.
+
+These are refused with `Read-only: e to edit`: a typed character, Enter, Backspace, Delete, Ctrl+V, a terminal paste,
+Ctrl+X, Ctrl+Z and Ctrl+Y, F2 and the table edits (moving a row or a column). The right-click menu has no Cut, Paste or
+table items.
+
+A plain click on a link follows it, as Ctrl+click does in the editable view. A click elsewhere places the caret.
+
+The mode carries over. The next file of the session opens in the mode the last window was in: read mode after read mode,
+and the editable view or edit mode after either of those. A new or large file opens in edit mode and does not change the
+choice. The `-e` and `-s` flags start a run in the editable view or edit mode (see Usage).
 
 ## Keys
+
+The keys of the rendered view. Read mode adds the bare keys and refuses the edits (see Read mode).
 
 | Key | |
 |---|---|
@@ -82,17 +136,19 @@ Install › Linux
 | Terminal paste | The text that the terminal pastes (bracketed paste) is inserted as Markdown source, as Ctrl+V inserts the clipboard's. In edit mode the editor takes it |
 | Alt+Z | Fold or unfold the section or code block under the caret (see Folding) |
 | Alt+1–Alt+6 / Alt+0 | Show the headings down to that level, folding the deeper sections; Alt+0 folds every section and code block, or unfolds them all when one is folded |
-| Letters, digits, punctuation, Space | Type the character at the caret (see Editing in the view). Letters and digits are no longer commands |
+| Letters, digits, punctuation, Space | Type the character at the caret (see Editing in the view). In read mode they are the bare keys of Read mode instead, and nothing is typed |
 | Enter | Split the block at the caret, or start a new block below or above it, or replace the selection (see Editing in the view). In a table cell, Enter moves the caret down a row, or adds a row below the last one |
 | F2 | In a table cell, open the cell's field (see Tables) |
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
 | Ctrl+Enter | Follow the link under the caret (see Links). Ctrl+J does the same |
 | Shift+F10 | Open the menu at the cursor |
-| Ctrl+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). Ctrl+T does nothing |
+| Ctrl+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. Ctrl+T does nothing |
+| Ctrl+R | Read mode: the rendered view, read-only (see Read mode) |
 | Ctrl+S | Save the file (see Saving) |
-| Ctrl+Z / Ctrl+Y | Undo / redo the source, in either mode (see Edit mode) |
+| Ctrl+Z / Ctrl+Y | Undo / redo the source, in the editable view and in edit mode (see Edit mode). Refused in read mode |
 | Esc | Close the search bar |
 | Ctrl+O | Open another file |
+| Alt+Left / Alt+Right | Back / forward through the files that followed links (see Links). In a table in the editable view, Alt+Left and Alt+Right move the column instead |
 | Alt+O | Open the outline of the headings (see Outline) |
 | Ctrl+Q | Quit |
 
@@ -113,6 +169,7 @@ be read, Ctrl+V says that the clipboard is not available here.
 | Click on a table's `◂` / `▸` | Scroll the table by eight columns toward that side; the caret stays where it is |
 | Click on a `▾` / `▸` glyph, or on a `… n lines` summary | Fold or unfold that section or code block; a click on the heading's text places the caret as usual |
 | Click | Place the caret before the character under the mouse, and clear the selection. A click past the text of a paragraph's last line puts the caret at its end |
+| Click on a link, in read mode | Follows the link (see Links). In the editable view the click only places the caret |
 | Drag | Select from the press to the caret under the mouse; the selection stops before that character. Above or below the view, the text scrolls one line for each move |
 | Double-click | Select the word under the mouse, from its first character to its last (nothing on a space) |
 | Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Show the File path dialog (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
@@ -355,7 +412,7 @@ menu has Fold or Unfold for the unit at the mouse.
 
 ## Links
 
-In view mode the links of the document are the places the caret goes to with Tab. The message line shows the URL of the link
+In the rendered view (read mode and the editable view) the links of the document are the places the caret goes to with Tab. The message line shows the URL of the link
 under the caret in place of the heading path, with an arrow in front.
 
 | Key | |
@@ -363,10 +420,11 @@ under the caret in place of the heading path, with an arrow in front.
 | Tab / Shift+Tab | The caret goes to the next / previous link, in the order of the text. Links that a fold hides are skipped. Past the last link, Tab wraps to the first one with a message, and Shift+Tab past the first wraps to the last. A document with no link says so. In a table, Tab moves to the next cell instead (see Tables) |
 | Ctrl+Enter | Follow the link under the caret (see below). Terminals that send Ctrl+Enter as a line feed also follow it with Ctrl+J. Enter edits the text instead (see Editing in the view) |
 | Alt+Left | Go back to the file that the last followed link left (see Back) |
+| Alt+Right | Go forward again, to the file that Back left (see Forward) |
 
 | Mouse | |
 |---|---|
-| Ctrl+click on a link | Follow the link. The caret goes to the clicked link. A plain click on a link only places the caret |
+| Ctrl+click on a link | Follow the link. The caret goes to the clicked link. A plain click on a link only places the caret, except in read mode, where it follows the link too (see Read mode) |
 
 A link goes where its destination says:
 
@@ -382,8 +440,12 @@ A link goes where its destination says:
 **Back.** Each followed file link remembers where it was left: the file, the caret and the top line. Alt+Left goes back to
 the last of them, with the caret and the top line where they were. The unsaved-changes question comes first, as it does for
 a followed link. Going back takes the place off the list, so Alt+Left again goes to the one before, and with none left it says
-"No previous file". Ctrl+O, when a file is chosen, clears the list. A file that cannot be read any more is reported, and its
+"No previous file". Ctrl+O, when a file is chosen, clears both lists. A file that cannot be read any more is reported, and its
 place is dropped from the list.
+
+**Forward.** Going back also puts the place that was left on a forward list, and Alt+Right goes to the last of those, with the
+caret and the top line where they were, as Back does in reverse. The place left goes back on the back list. A followed link
+clears the forward list, since it starts a new path. With no file to go forward to, Alt+Right says "No next file".
 
 ## Command palette
 

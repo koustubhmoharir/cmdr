@@ -30,6 +30,17 @@ internal static class MdeditHints
         KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
 
     /// <summary>
+    /// The key hints of read mode: the bare keys that have a hint (see <see cref="ReadKey.Hint"/>), most important first, then the line numbers and
+    /// the file path. The keys are bound to the bare keys, so a click on a label runs the key as a typed key does.
+    /// </summary>
+    public static Hint Read { get; } = KeyHints.Join(
+        [
+            .. ReadKeys.All.Where(entry => entry.Hint is not null).Select(entry => KeyHints.Bound(entry.Bare, $"{entry.KeyText} {entry.Hint}")),
+            KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
+            KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"),
+        ]);
+
+    /// <summary>
     /// The key hints of edit mode: the view, the save, the find, the word wrap, the fold, the outline, go to line and the line numbers, then the
     /// file path (the rarest, so it is cut first), then the quit key at the right.
     /// </summary>
@@ -69,17 +80,19 @@ internal static class MdeditHints
 
     /// <summary>
     /// The commands of the palette in view mode, in the order they are listed. In a table cell, Next and Previous cell (Tab and Shift+Tab) take
-    /// the place of Next and Previous link, and the table commands are listed; Back is listed only outside a table cell, where Alt+Left goes back.
-    /// Follow link is listed on a link.
+    /// the place of Next and Previous link, and the table commands are listed; Back and Forward are listed only outside a table cell, where
+    /// Alt+Left and Alt+Right go back and forward. Follow link is listed on a link.
     /// </summary>
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
     /// <param name="canGoBack">Whether the back stack has a file to go back to.</param>
-    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, bool canGoBack)
+    /// <param name="canGoForward">Whether the forward list has a file to go forward to.</param>
+    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, bool canGoBack, bool canGoForward = false)
     {
         var commands = new List<PaletteCommand>
         {
             new("Edit source", MainWindow.ModeKey, "^E"),
+            new("Read mode", MainWindow.ReadKey, "^R"),
             new("Save", Key.S.WithCtrl, "^S"),
             new("Find", Key.F.WithCtrl, "^F"),
             new("Find next", Key.F3, "F3"),
@@ -128,9 +141,17 @@ internal static class MdeditHints
             commands.Add(new PaletteCommand("Move column left", Key.CursorLeft.WithAlt, "Alt+←"));
             commands.Add(new PaletteCommand("Move column right", Key.CursorRight.WithAlt, "Alt+→"));
         }
-        else if (canGoBack)
+        else
         {
-            commands.Add(new PaletteCommand("Back", Key.CursorLeft.WithAlt, "Alt+←"));
+            if (canGoBack)
+            {
+                commands.Add(new PaletteCommand("Back", Key.CursorLeft.WithAlt, "Alt+←"));
+            }
+
+            if (canGoForward)
+            {
+                commands.Add(new PaletteCommand("Forward", Key.CursorRight.WithAlt, "Alt+→"));
+            }
         }
 
         commands.Add(new PaletteCommand("Context menu", PopoverMenu.DefaultKey, "⇧F10"));
@@ -141,12 +162,60 @@ internal static class MdeditHints
     }
 
     /// <summary>
+    /// The commands of the palette in read mode: the read-mode keys of <see cref="ReadKeys"/> that apply here, with the bare key as their label, then
+    /// the commands that keep their modifier keys. Read mode has no editing commands and no Read mode entry (the mode is already in).
+    /// </summary>
+    /// <param name="onLink">Whether the caret is on a link.</param>
+    /// <param name="inTable">Whether the caret is in a table cell.</param>
+    /// <param name="canGoBack">Whether the back stack has a file to go back to.</param>
+    /// <param name="canGoForward">Whether the forward list has a file to go forward to.</param>
+    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable, bool canGoBack, bool canGoForward)
+    {
+        var commands = new List<PaletteCommand>();
+        foreach (ReadKey entry in ReadKeys.All.Where(entry => Applies(entry.When, onLink, inTable, canGoBack, canGoForward)))
+        {
+            commands.Add(new PaletteCommand(entry.Name, entry.Bare, entry.KeyText));
+        }
+
+        commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "^E"));
+        commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
+        commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
+        commands.Add(new PaletteCommand("Context menu", PopoverMenu.DefaultKey, "⇧F10"));
+        if (inTable)
+        {
+            commands.Add(new PaletteCommand("Next cell", Key.Tab, "Tab"));
+            commands.Add(new PaletteCommand("Previous cell", Key.Tab.WithShift, "⇧Tab"));
+        }
+        else
+        {
+            commands.Add(new PaletteCommand("Next link", Key.Tab, "Tab"));
+            commands.Add(new PaletteCommand("Previous link", Key.Tab.WithShift, "⇧Tab"));
+        }
+
+        commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
+        return commands;
+    }
+
+    // Whether a read-mode key is listed for the caret's place and the back and forward lists.
+    private static bool Applies(ReadWhen when, bool onLink, bool inTable, bool canGoBack, bool canGoForward) => when switch
+    {
+        ReadWhen.Link => onLink,
+        ReadWhen.Table => inTable,
+        ReadWhen.Back => canGoBack,
+        ReadWhen.Forward => canGoForward,
+        _ => true,
+    };
+
+    /// <summary>
     /// The commands of the palette in edit mode, in the order they are listed. Undo and Redo are the editor's own keys (Ctrl+Z and Ctrl+Y, bound
     /// by the text area), so the palette raises them into the editor.
     /// </summary>
     public static IReadOnlyList<PaletteCommand> EditCommands() =>
     [
         new("View", MainWindow.ModeKey, "^E"),
+        new("Read mode", MainWindow.ReadKey, "^R"),
         new("Save", Key.S.WithCtrl, "^S"),
         new("Find", Key.F.WithCtrl, "^F"),
         new("Find next", Key.F3, "F3"),

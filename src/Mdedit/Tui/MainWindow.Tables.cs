@@ -14,7 +14,8 @@ namespace Mdedit.Tui;
 /// <para>
 /// <b>Edits.</b> Each operation of <see cref="TableEdit"/> returns one replacement of the text. It is applied to the buffer as one change (one
 /// undo step), the view is rendered from the new text, and the caret goes to the operation's target cell. A refusal shows its message on the
-/// message line and changes nothing; in the field the field stays open with its text.
+/// message line and changes nothing; in the field the field stays open with its text. In read mode the field, the table menu and the operations
+/// are refused with <see cref="ReadOnlyMessage"/>; moving between cells and scrolling the table are not edits and work there.
 /// </para>
 /// <para>
 /// <b>The field.</b> It is a child of the view, over the cell's first screen line. Enter commits, Esc cancels, Tab and Shift+Tab commit and open the
@@ -50,6 +51,12 @@ internal sealed partial class MainWindow
     private bool HandleTableKey(Key key)
     {
         if (_editing)
+        {
+            return false;
+        }
+
+        // In read mode the column moves are refused, so Alt+Left and Alt+Right are left to the links, where they go back and forward.
+        if (_reading && (key == Key.CursorLeft.WithAlt || key == Key.CursorRight.WithAlt))
         {
             return false;
         }
@@ -119,7 +126,10 @@ internal sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Opens the inline field on the caret's cell. Returns false, and does nothing, when the caret is not in a table cell.</summary>
+    /// <summary>
+    /// Opens the inline field on the caret's cell. Returns false, and does nothing, when the caret is not in a table cell. In read mode the field
+    /// is refused, since its commit writes the cell.
+    /// </summary>
     private bool OpenCellAtCaret()
     {
         if (_view.TableCellAtCaret() is not { } cell)
@@ -127,11 +137,20 @@ internal sealed partial class MainWindow
             return false;
         }
 
+        if (_reading)
+        {
+            RefuseReadOnly();
+            return true;
+        }
+
         OpenCellField(cell);
         return true;
     }
 
-    /// <summary>Applies an operation at the caret's cell. Returns false, and does nothing, when the caret is not in a table cell.</summary>
+    /// <summary>
+    /// Applies an operation at the caret's cell. Returns false, and does nothing, when the caret is not in a table cell. In read mode the
+    /// operation is refused: every table operation writes the table.
+    /// </summary>
     private bool ApplyAtCaret(TableOperation operation)
     {
         if (_view.TableCellAtCaret() is not { } cell)
@@ -139,16 +158,31 @@ internal sealed partial class MainWindow
             return false;
         }
 
+        if (_reading)
+        {
+            RefuseReadOnly();
+            return true;
+        }
+
         ApplyOperation(cell, operation);
         return true;
     }
 
-    /// <summary>Opens the table menu at the caret, or says that the caret is not in a table.</summary>
+    /// <summary>
+    /// Opens the table menu at the caret, or says that the caret is not in a table. Every item of the menu edits the table, so in a table cell read
+    /// mode refuses the menu.
+    /// </summary>
     private void ShowTableMenu()
     {
         if (_view.TableCellAtCaret() is not { } cell)
         {
             ShowMessage(NotInTable, error: true);
+            return;
+        }
+
+        if (_reading)
+        {
+            RefuseReadOnly();
             return;
         }
 
@@ -211,6 +245,13 @@ internal sealed partial class MainWindow
         if (result.IsRefused)
         {
             ShowMessage(result.Refusal!, error: true);
+            return null;
+        }
+
+        // The table keys and the menu are refused in read mode before they get here; this keeps a read-mode window from writing the buffer anyway.
+        if (_reading)
+        {
+            RefuseReadOnly();
             return null;
         }
 

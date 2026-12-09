@@ -104,3 +104,14 @@ The first version is M0–M3.
 - [x] Line numbers in both modes, Alt+L, on by default, kept for the run. (3ecd2a1)
 - [x] Ctrl+G go to line, in both modes. (3f82438)
 - [ ] Windows acceptance pass. *(Windows)*
+
+## Read mode
+
+- [x] A file opens read-only (`[view]` tag): Ctrl+R from either mode, `e` to the editable view, Ctrl+E to edit mode. The
+      bare keys of `ReadKeys` run their commands, and every edit is refused with `Read-only: e to edit`. The hints row and
+      the palette come from the same table. A plain click follows a link.
+- [x] The run's choice (`DisplayOptions.ReadMode`) carries the mode over to the next file, through Ctrl+O, links and
+      Alt+Left / Alt+Right. Forward history: Alt+Right, cleared by a new link and by Ctrl+O.
+- [x] Startup: read mode by default; `-e` / `--edit` opens the editable view and `-s` / `--source` edit mode, with or
+      without a file; two flags or an unknown option is a usage error.
+- [ ] Windows acceptance pass. *(Windows)*

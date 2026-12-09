@@ -21,6 +21,12 @@ internal sealed partial class RenderedView
     /// </summary>
     public event Action<LinkInfo>? LinkActivated;
 
+    /// <summary>
+    /// Raised by a plain click on a link cell: a left press on the link, and the release with no drag from it. The window follows the link in read
+    /// mode only; in view mode a plain click places the cursor and nothing else, so the window ignores this event there. A drag from a link selects.
+    /// </summary>
+    public event Action<LinkInfo>? LinkClicked;
+
     /// <summary>The link under the caret, or null when the caret is not on a link cell.</summary>
     public LinkInfo? CaretLink => HasCursor ? LinkAt(_line, _cell) : null;
 

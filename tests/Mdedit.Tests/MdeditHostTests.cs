@@ -115,6 +115,26 @@ public sealed class MdeditHostTests : IDisposable
         Assert.Equal([(first.Path, null, null, 0), (second.Path, "Intro", entry, 1)], seen);
     }
 
+    [Theory]
+    [InlineData("Read", true)]
+    [InlineData("View", false)]
+    [InlineData("Source", false)]
+    public void The_run_is_in_read_mode_only_when_no_flag_chose_otherwise(string mode, bool readMode)
+    {
+        Assert.Equal(readMode, MdeditHost.StartDisplay(Enum.Parse<StartMode>(mode)).ReadMode);
+    }
+
+    [Fact]
+    public void Only_a_source_start_opens_the_first_window_in_the_source_editor()
+    {
+        OpenedFile file = Opened("a.md");
+
+        Assert.False(MdeditHost.FirstVisit(file, StartMode.Read).StartInSource);
+        Assert.False(MdeditHost.FirstVisit(file, StartMode.View).StartInSource);
+        Assert.True(MdeditHost.FirstVisit(file, StartMode.Source).StartInSource);
+        Assert.Same(file, MdeditHost.FirstVisit(file, StartMode.Read).File);
+    }
+
     private OpenedFile Opened(string name)
     {
         string path = TempFile(name, "text");

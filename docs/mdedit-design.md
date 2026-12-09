@@ -4,7 +4,7 @@ mdedit is a .NET 10 terminal viewer and editor for Markdown files on Windows and
 cfgedit, uses the repository's Terminal.Gui fork, and follows cfgedit's patterns: the recent-files picker, Ctrl+O, exact
 saving, the external-change check, the unsaved-changes flow, the hints line and the message line.
 
-A file opens **rendered** (view mode). Ctrl+E switches to the **source** (edit mode), a text editor with Markdown syntax
+A file opens **rendered**, in read mode (see Read mode). Ctrl+E switches to the **source** (edit mode), a text editor with Markdown syntax
 colouring, and back, keeping the cursor on the same character. Saving writes the source exactly as edited.
 
 Decisions (user, 2026-11-26): the shared file layer moves to Shared.Core; Ctrl+T toggling is enough for now, but the
@@ -95,7 +95,8 @@ Install
 ```
 
 - **No pane border:** the document takes every column, and every row between the title bar and the message line.
-- **Title bar** (first row, bar colours): the file name; `*` when unsaved; `[edit]` in edit mode. On the right the scroll
+- **Title bar** (first row, bar colours): the file name; `*` when unsaved; `[view]` in read mode, `[edit]` in edit mode, and no
+  tag in the editable view. On the right the scroll
   position in view mode or `line:col` in edit mode, then the document's line count (`n lines`, the buffer's count).
 - **Line numbers:** on at the start, Alt+L toggles them in both modes for the rest of the run (the host's `DisplayOptions`).
   Edit mode uses the editor's line-number gutter. View mode has its own gutter left of the view: the source line of each
@@ -103,7 +104,7 @@ Install
   cell are blank); its width follows the digits of the line count.
 - **Message line:** in view mode, the headings the top of the view is under, on a darker band and starting with `§`. Messages
   ("Saved", errors) appear there as in cfgedit.
-- **Hints line:** from Shared.Tui, per mode.
+- **Hints line:** from Shared.Tui, per mode: read mode's row is built from `ReadKeys` (see Read mode).
 
 ## Keys
 
@@ -315,6 +316,31 @@ Decisions for M6 (user, 2026-11-26):
   are the exception: they never grow at their end, so text typed after a link is outside it.
 - **Paste inserts Markdown source**, so pasted `**x**` is bold and pasted lines can make paragraphs or items; the result is
   checked like every edit, and a paste that would break the structure around it (inside a table cell, say) is refused.
+
+## Read mode
+
+Decided with the user (2026-12-09), on top of the M6 decisions above:
+
+- **Read mode is the default.** A file opens in read mode unless a flag starts the run otherwise: `-e` or `--edit` in the
+  editable view, `-s` or `--source` in edit mode. A new or large file opens in edit mode whatever the flag. The host chooses
+  the start (`MdeditHost.StartDisplay`); `DisplayOptions.ReadMode` itself defaults to off, which the window tests rely on.
+- **Letters are commands in read mode only.** The editable view stays editable, with a modifier for every command (the
+  2026-11-26 decision). In read mode, the bare keys of `ReadKeys` run first, and a typed character that is not one of them is
+  refused with `Read-only: e to edit` (`MainWindow.HandleReadKey`, then `RefuseReadOnly`). Every key that changes the text is
+  refused the same way, with nothing changed.
+- **One table drives the keys.** `ReadKeys` lists each bare key with the command it stands for: a modifier key that the view
+  already has, or a command of its own (`e`). The read-mode hints (`MdeditHints.Read`) and the read-mode palette
+  (`MdeditHints.ReadCommands`) are built from the same entries, so a key cannot be listed in one and missing from another.
+- **The run's mode is kept in `DisplayOptions.ReadMode`.** It is on in read mode and off in the editable view and in edit
+  mode. A new window of the run opens in read mode when it is on and the window would open in the view, so Ctrl+O, a followed
+  link, and Alt+Left and Alt+Right keep the mode the user chose. A new or large file opening in edit mode does not change it.
+  The choice is not saved to disk.
+- **Start in the source.** `-s` gives the first window `startInSource` (a `MainWindow` constructor flag, carried on the first
+  `Visit` only). The window opens in edit mode and the run's choice stays off, so the next file opens in the editable view.
+- **Forward history.** Alt+Right is the reverse of Back (`BackStack`'s forward list): Back puts the place it leaves on the
+  forward list, a followed link clears that list, and Ctrl+O clears both lists, as it starts a new run.
+- **Clicks.** In read mode a plain click on a link follows it, as Ctrl+click does in the editable view; a drag selects and
+  follows nothing.
 
 ## Saving and external changes
 

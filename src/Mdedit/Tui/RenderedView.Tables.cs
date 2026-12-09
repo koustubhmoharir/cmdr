@@ -264,4 +264,11 @@ internal sealed partial class RenderedView
         int y = mouse.Position?.Y ?? 0;
         return InView(y) && ScrollBlock(LineAtRow(y), delta);
     }
+
+    /// <summary>
+    /// Scrolls the table block at the caret by a number of columns, as a press on its edge marker does (see <see cref="PressMarker"/>); the
+    /// window's read-mode keys use it. Returns false, and changes nothing, when the caret is not in a scrolling block.
+    /// </summary>
+    /// <param name="delta">The columns to move by; negative to the left.</param>
+    internal bool ScrollTableAtCaret(int delta) => HasCursor && ScrollBlock(_line, delta);
 }

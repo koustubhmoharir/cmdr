@@ -5,23 +5,29 @@ using Terminal.Gui.Input;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The links of the window, in view mode: the message line shows the link under the caret, Tab and Shift+Tab move between links, Ctrl+Enter (or Ctrl+J)
-/// and a Ctrl+click follow one, and Alt+Left goes back to the file that a followed link left. Enter edits the text, so it does not follow.
+/// The links of the window, in view mode and read mode: the message line shows the link under the caret, Tab and Shift+Tab move between links, Ctrl+Enter
+/// (or Ctrl+J) and a Ctrl+click follow one, and Alt+Left and Alt+Right go back and forward through the files that followed links left. Enter edits the
+/// text in view mode, so it does not follow there; read mode has its own keys (see <c>MainWindow.ReadMode.cs</c>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Following.</b> An anchor goes to the heading in this window (see <see cref="HeadingAnchors"/>). A URL is copied with OSC 52, as Copy is,
 /// and mdedit opens nothing itself. A file is loaded first (a load error is shown and the window stays), then the unsaved-changes flow of
-/// Ctrl+O runs (Cancel keeps the window); on success the window pushes the place it leaves on the back stack, sets <see cref="SwitchTo"/> and
-/// <see cref="GoToFragment"/>, and stops. The host shows the file in a new window, which starts at the fragment's heading.
+/// Ctrl+O runs (Cancel keeps the window); on success the window pushes the place it leaves on the back list (which clears the forward list), sets
+/// <see cref="SwitchTo"/> and <see cref="GoToFragment"/>, and stops. The host shows the file in a new window, which starts at the fragment's heading.
 /// </para>
 /// <para>
-/// <b>Back.</b> Alt+Left takes the place on top of the back stack. The file is loaded from disk first; a load error is shown and the entry is
-/// dropped. Otherwise the unsaved-changes flow runs, and on success the window stops with <see cref="SwitchTo"/> and <see cref="RestoreTo"/>
-/// set: the new window starts with the caret and the top line where the entry had them, as far as the file's text allows.
+/// <b>Back.</b> Alt+Left takes the place on top of the back list. The file is loaded from disk first; a load error is shown and the entry is
+/// dropped. Otherwise the unsaved-changes flow runs, and on success the window takes the entry off the back list, puts the place it leaves on the
+/// forward list, and stops with <see cref="SwitchTo"/> and <see cref="RestoreTo"/> set: the new window starts with the caret and the top
+/// line where the entry had them, as far as the file's text allows.
 /// </para>
 /// <para>
-/// <b>The stack.</b> It is shared with the host for one run of documents (see <see cref="BackStack"/>). Ctrl+O clears it when a file is chosen
+/// <b>Forward.</b> Alt+Right is the reverse of Back: it takes the place on top of the forward list, loads its file the same way, and moves the place
+/// it leaves to the back list. With nothing to go forward to, it says <see cref="NoNextFile"/>.
+/// </para>
+/// <para>
+/// <b>The history.</b> It is shared with the host for one run of documents (see <see cref="BackStack"/>). Ctrl+O clears it when a file is chosen
 /// and the document is left; a quit or a load error does not.
 /// </para>
 /// </remarks>
@@ -38,6 +44,9 @@ internal sealed partial class MainWindow
 
     /// <summary>The message after Alt+Left with no file to go back to.</summary>
     internal const string NoPreviousFile = "No previous file";
+
+    /// <summary>The message after Alt+Right with no file to go forward to.</summary>
+    internal const string NoNextFile = "No next file";
 
     /// <summary>The message after Ctrl+Enter or Ctrl+click on a link with no destination.</summary>
     internal const string EmptyLink = "Empty link";
@@ -61,8 +70,8 @@ internal sealed partial class MainWindow
     public string? GoToFragment { get; private set; }
 
     /// <summary>
-    /// The place that a Back returns to, when Alt+Left opened the window's successor (see <see cref="SwitchTo"/>), or null. The host gives it to
-    /// the next window as its restore point.
+    /// The place that a Back or a Forward returns to, when Alt+Left or Alt+Right opened the window's successor (see <see cref="SwitchTo"/>), or null.
+    /// The host gives it to the next window as its restore point.
     /// </summary>
     public BackEntry? RestoreTo { get; private set; }
 
@@ -70,8 +79,9 @@ internal sealed partial class MainWindow
     internal string LeftStatus() => _view.CaretLink is { } link ? LinkArrow + link.Url : HeadingPath();
 
     /// <summary>
-    /// The window's link keys in view mode: Tab and Shift+Tab (with the message of a wrap), Ctrl+Enter and Ctrl+J on a link, and Alt+Left. Returns false
-    /// for a key it does not bind. The view has already taken the keys it moves the caret with.
+    /// The window's link keys in view mode and read mode: Tab and Shift+Tab (with the message of a wrap), Ctrl+Enter and Ctrl+J on a link, and Alt+Left
+    /// and Alt+Right (back and forward). Returns false for a key it does not bind. The view has already taken the keys it moves the caret with, and
+    /// in a table the table keys come first (so Alt+Right moves the column there in view mode).
     /// </summary>
     private bool HandleLinkKey(Key key)
     {
@@ -96,6 +106,12 @@ internal sealed partial class MainWindow
         if (key == Key.CursorLeft.WithAlt)
         {
             GoBack();
+            return true;
+        }
+
+        if (key == Key.CursorRight.WithAlt)
+        {
+            GoForward();
             return true;
         }
 
@@ -190,15 +206,18 @@ internal sealed partial class MainWindow
             return;
         }
 
-        _back.Push(new BackEntry(CurrentPath, _view.CursorOffset, _view.TopOffset));
+        _back.Push(Here());
         SwitchTo = file;
         GoToFragment = fragment;
         Stop();
     }
 
+    /// <summary>The place the window is in now: its file, the caret and the top line. What Back and Forward leave, and a followed link leaves.</summary>
+    private BackEntry Here() => new(CurrentPath, _view.CursorOffset, _view.TopOffset);
+
     /// <summary>
-    /// Alt+Left: the file on top of the back stack is loaded and the window stops for it, with the caret and the top line restored. With an
-    /// empty stack, or when the file does not load (the entry is then dropped), the message says so.
+    /// Alt+Left: the file on top of the back list is loaded and the window stops for it, with the caret and the top line restored; the place it
+    /// leaves goes on the forward list. With an empty list, or when the file does not load (the entry is then dropped), the message says so.
     /// </summary>
     private void GoBack()
     {
@@ -222,6 +241,40 @@ internal sealed partial class MainWindow
         }
 
         _back.Pop();
+        _back.PushForward(Here());
+        SwitchTo = file;
+        RestoreTo = entry;
+        Stop();
+    }
+
+    /// <summary>
+    /// Alt+Right: the reverse of <see cref="GoBack"/>. The file on top of the forward list is loaded and the window stops for it, with its caret and
+    /// top line restored; the place it leaves goes on the back list. With an empty list, or when the file does not load (the entry is then dropped),
+    /// the message says so.
+    /// </summary>
+    private void GoForward()
+    {
+        if (_back.PeekForward() is not { } entry)
+        {
+            ShowMessage(NoNextFile, error: true);
+            return;
+        }
+
+        (OpenedFile? file, string? error) = _loadFile(entry.Path);
+        if (file is null)
+        {
+            _back.PopForward();
+            ShowMessage(error ?? "the file cannot be read", error: true);
+            return;
+        }
+
+        if (CloseOrKeep("Open") != CloseOutcome.Closed)
+        {
+            return;
+        }
+
+        _back.PopForward();
+        _back.PushBack(Here());
         SwitchTo = file;
         RestoreTo = entry;
         Stop();

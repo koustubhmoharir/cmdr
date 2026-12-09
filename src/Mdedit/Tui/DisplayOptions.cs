@@ -11,4 +11,11 @@ internal sealed class DisplayOptions
     /// default, and toggled with Alt+L.
     /// </summary>
     public bool LineNumbers { get; set; } = true;
+
+    /// <summary>
+    /// Whether the window opens in read mode: the rendered view, read-only (see <see cref="MainWindow"/>). Off by default. A new file or a
+    /// large file still opens in edit mode. The window keeps the choice up to date as the user switches modes (on when it enters read mode,
+    /// off when it enters view mode or edit mode), so the next window of the run opens in the same kind of mode.
+    /// </summary>
+    public bool ReadMode { get; set; }
 }

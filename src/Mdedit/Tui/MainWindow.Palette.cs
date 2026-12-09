@@ -3,16 +3,31 @@ using Shared.Tui;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The command palette of the window: Ctrl+F1 opens it in both modes (see <see cref="CommandPalette"/>). The commands it lists are those of the
-/// current mode and state (see <see cref="MdeditHints.ViewCommands"/> and <see cref="MdeditHints.EditCommands"/>), and the one chosen runs as its
-/// key does, once the palette has closed.
+/// The command palette of the window: Ctrl+F1 opens it in every mode (see <see cref="CommandPalette"/>). The commands it lists are those of the
+/// current mode and state (see <see cref="MdeditHints.ViewCommands"/>, <see cref="MdeditHints.ReadCommands"/> and
+/// <see cref="MdeditHints.EditCommands"/>), and the one chosen runs as its key does, once the palette has closed.
 /// </summary>
 internal sealed partial class MainWindow
 {
-    /// <summary>The commands the palette lists now: those of edit mode, or those of view mode for the caret's link, table cell and back stack.</summary>
-    private IReadOnlyList<PaletteCommand> PaletteCommands() => _editing
-        ? MdeditHints.EditCommands()
-        : MdeditHints.ViewCommands(onLink: _view.CaretLink is not null, inTable: _view.TableCellAtCaret() is not null, canGoBack: _back.Peek() is not null);
+    /// <summary>
+    /// The commands the palette lists now: those of edit mode, those of read mode, or those of view mode, for the caret's link and table cell and for
+    /// the back and forward lists. Each mode's list takes its labels from its keys (see <see cref="MdeditHints.ReadCommands"/>).
+    /// </summary>
+    private IReadOnlyList<PaletteCommand> PaletteCommands()
+    {
+        if (_editing)
+        {
+            return MdeditHints.EditCommands();
+        }
+
+        bool onLink = _view.CaretLink is not null;
+        bool inTable = _view.TableCellAtCaret() is not null;
+        bool canGoBack = _back.Peek() is not null;
+        bool canGoForward = _back.PeekForward() is not null;
+        return _reading
+            ? MdeditHints.ReadCommands(onLink, inTable, canGoBack, canGoForward)
+            : MdeditHints.ViewCommands(onLink, inTable, canGoBack, canGoForward);
+    }
 
     /// <summary>
     /// Ctrl+F1: shows the palette over the window, and runs the command chosen. While the search field has the focus, the focus first goes

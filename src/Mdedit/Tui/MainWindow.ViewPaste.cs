@@ -88,12 +88,19 @@ internal sealed partial class MainWindow
     /// <summary>
     /// Writes text at the caret, or over the selection, as Markdown source (see <see cref="ViewEdit.Paste"/>), as one undo step that ends the typing
     /// run. The pending insertion is written in front of the text. A refusal with an empty message (empty text) changes nothing and shows nothing.
-    /// A paste into a folded head is refused, as typing there is.
+    /// A paste into a folded head is refused, as typing there is. In read mode the paste is refused with <see cref="ReadOnlyMessage"/>: a terminal
+    /// paste reaches here without a key, so the key check does not cover it.
     /// </summary>
     /// <param name="text">The sanitized text to paste.</param>
     private void PasteInView(string text)
     {
         EndRun();
+        if (_reading)
+        {
+            RefuseReadOnly();
+            return;
+        }
+
         if (text.Length == 0 || RefusedOnFoldedHead())
         {
             return;

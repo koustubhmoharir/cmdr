@@ -409,6 +409,178 @@ public sealed partial class MainWindowTests
         Assert.Equal(0, back.Count);
     }
 
+    [Fact]
+    public void Alt_Right_after_Alt_Left_goes_forward_to_the_file_Back_left_with_its_caret()
+    {
+        string dir = NewFolder();
+        string notesPath = Write(dir, "notes.md", "See [other](other.md#part) here.\n");
+        string otherPath = Write(dir, "other.md", Other);
+        var back = new BackStack();
+        int part = Index(Other, "Part text");
+
+        Session followed = RunLinkedWith(
+            MdeditHost.Load(notesPath),
+            back: back,
+            steps: [(_, window) => window.View.PlaceCaret(Index("See [other](other.md#part) here.\n", "other"), null), (_, window) => window.NewKeyDownEvent(Key.Enter.WithCtrl)]);
+        Session wentBack = RunLinkedWith(
+            followed.Window.SwitchTo!,
+            back: back,
+            steps: [(_, window) => window.View.PlaceCaret(part, null), (_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt)]);
+
+        Assert.Equal(Path.GetFullPath(notesPath), wentBack.Window.SwitchTo!.Path);
+        Assert.Equal(1, back.ForwardCount);
+
+        Session wentForward = RunLinkedWith(
+            wentBack.Window.SwitchTo!,
+            back: back,
+            restore: wentBack.Window.RestoreTo,
+            steps: [(_, window) => window.NewKeyDownEvent(Key.CursorRight.WithAlt)]);
+
+        Assert.True(wentForward.Window.Stopped);
+        Assert.Equal(Path.GetFullPath(otherPath), wentForward.Window.SwitchTo!.Path);
+        Assert.Equal(part, wentForward.Window.RestoreTo!.CaretOffset);
+        Assert.Equal(Path.GetFullPath(otherPath), wentForward.Window.RestoreTo!.Path);
+        Assert.Equal(1, back.Count);
+        Assert.Equal(0, back.ForwardCount);
+
+        Session arrived = RunLinkedWith(wentForward.Window.SwitchTo!, restore: wentForward.Window.RestoreTo);
+
+        Assert.Equal(part, arrived.Window.View.CursorOffset);
+    }
+
+    [Fact]
+    public void Following_a_new_link_after_Back_clears_the_forward_list()
+    {
+        const string text = "See [other](other.md) and [third](third.md).\n";
+        string dir = NewFolder();
+        string notesPath = Write(dir, "notes.md", text);
+        Write(dir, "other.md", Other);
+        Write(dir, "third.md", "# Third\n");
+        var back = new BackStack();
+
+        Session followed = RunLinkedWith(
+            MdeditHost.Load(notesPath),
+            back: back,
+            steps: [(_, window) => window.View.PlaceCaret(Index(text, "other"), null), (_, window) => window.NewKeyDownEvent(Key.Enter.WithCtrl)]);
+        Session wentBack = RunLinkedWith(followed.Window.SwitchTo!, back: back, steps: [(_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt)]);
+        Assert.Equal(1, back.ForwardCount);
+
+        Session third = RunLinkedWith(
+            wentBack.Window.SwitchTo!,
+            back: back,
+            restore: wentBack.Window.RestoreTo,
+            steps: [(_, window) => window.View.PlaceCaret(Index(text, "third"), null), (_, window) => window.NewKeyDownEvent(Key.Enter.WithCtrl)]);
+
+        Assert.Equal(Path.Combine(dir, "third.md"), third.Window.SwitchTo!.Path);
+        Assert.Equal(0, back.ForwardCount);
+        Assert.Equal(1, back.Count);
+    }
+
+    [Fact]
+    public void Ctrl_O_with_a_file_chosen_clears_the_forward_list_too()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+        OpenedFile second = Opened("second.md", Long);
+        var back = new BackStack();
+        back.Push(new BackEntry(file.Path, 0, 0));
+        back.PushForward(new BackEntry(second.Path, 0, 0));
+
+        Session session = RunLinkedWith(
+            file,
+            pick: () => (PickOutcome.Chosen, second),
+            back: back,
+            steps: [(_, window) => window.NewKeyDownEvent(Key.O.WithCtrl)]);
+
+        Assert.Same(second, session.Window.SwitchTo);
+        Assert.Equal(0, back.Count);
+        Assert.Equal(0, back.ForwardCount);
+    }
+
+    [Fact]
+    public void Alt_Right_with_no_file_to_go_forward_to_says_No_next_file()
+    {
+        OpenedFile file = Opened("notes.md", Small);
+
+        Session session = RunLinkedWith(file, back: new BackStack(), steps: [(_, window) => window.NewKeyDownEvent(Key.CursorRight.WithAlt)]);
+
+        Assert.False(session.Window.Stopped);
+        Assert.Equal(MainWindow.NoNextFile, session.Screens[^1].Text(10));
+    }
+
+    [Fact]
+    public void Alt_Right_in_a_view_mode_table_moves_the_column_and_does_not_go_forward()
+    {
+        OpenedFile file = Opened("notes.md", Plain);
+        var back = new BackStack();
+        back.PushForward(new BackEntry(Path.GetFullPath(file.Path), 0, 0));
+
+        Session session = RunLinkedWith(
+            file,
+            back: back,
+            width: 60,
+            height: 14,
+            steps: [(_, window) => window.View.PlaceCaret(Index(Plain, "1"), null), (_, window) => window.NewKeyDownEvent(Key.CursorRight.WithAlt)]);
+
+        Assert.False(session.Window.Stopped);
+        Assert.StartsWith("| b | a |", session.Window.Editor.Buffer.Text, StringComparison.Ordinal);
+        Assert.Equal(1, back.ForwardCount);
+    }
+
+    [Fact]
+    public void Alt_Left_in_a_read_mode_table_goes_back_and_moves_no_column()
+    {
+        string dir = NewFolder();
+        string notesPath = Write(dir, "notes.md", Plain);
+        string otherPath = Write(dir, "other.md", Other);
+        var back = new BackStack();
+        back.Push(new BackEntry(Path.GetFullPath(otherPath), 0, 0));
+
+        Session session = RunLinkedWith(
+            MdeditHost.Load(notesPath),
+            back: back,
+            width: 60,
+            height: 14,
+            steps:
+            [
+                (_, window) => window.View.PlaceCaret(Index(Plain, "1"), null),
+                (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
+                (_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt),
+            ]);
+
+        Assert.True(session.Window.Stopped);
+        Assert.Equal(Path.GetFullPath(otherPath), session.Window.SwitchTo!.Path);
+        Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
+    }
+
+    [Fact]
+    public void The_bare_H_goes_back_and_the_bare_L_goes_forward_in_read_mode()
+    {
+        string dir = NewFolder();
+        string notesPath = Write(dir, "notes.md", Small);
+        string otherPath = Write(dir, "other.md", Other);
+        var back = new BackStack();
+        back.Push(new BackEntry(Path.GetFullPath(notesPath), 0, 0));
+
+        Session wentBack = RunLinkedWith(
+            MdeditHost.Load(otherPath),
+            back: back,
+            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.H.WithShift)]);
+
+        Assert.Equal(Path.GetFullPath(notesPath), wentBack.Window.SwitchTo!.Path);
+        Assert.Equal(0, back.Count);
+        Assert.Equal(1, back.ForwardCount);
+
+        Session wentForward = RunLinkedWith(
+            wentBack.Window.SwitchTo!,
+            back: back,
+            restore: wentBack.Window.RestoreTo,
+            steps: [(_, window) => window.NewKeyDownEvent(MainWindow.ReadKey), (_, window) => window.NewKeyDownEvent(Key.L.WithShift)]);
+
+        Assert.Equal(Path.GetFullPath(otherPath), wentForward.Window.SwitchTo!.Path);
+        Assert.Equal(1, back.Count);
+        Assert.Equal(0, back.ForwardCount);
+    }
+
     // The window of a link test at 40 by 12 (the height can be given), with the steps of the test.
     private static Session RunLinked(OpenedFile file, params Action<IApplication, MainWindow>[] steps) => RunLinkedWith(file, steps: steps);
 
