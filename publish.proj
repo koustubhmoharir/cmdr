@@ -24,13 +24,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Full paths: NuGet matches the restore entry points by full path. -->
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Cmdr/Cmdr.csproj" />
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Logvu/Logvu.csproj" />
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Cfgedit/Cfgedit.csproj" />
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Mdedit/Mdedit.csproj" />
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Csvedit/Csvedit.csproj" />
-    <PublishApp Include="$(MSBuildThisFileDirectory)src/Dbx/Dbx.csproj" />
+    <!--
+      Full paths with the platform's separators (NormalizePath): NuGet matches the restore entry points by full path, against the
+      MSBuildProjectFullPath each project reports, and a path with a / on Windows warned NU1503 for every application.
+    -->
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Cmdr/Cmdr.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Logvu/Logvu.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Cfgedit/Cfgedit.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Mdedit/Mdedit.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Csvedit/Csvedit.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Dbx/Dbx.csproj'))" />
 
     <PublishRid Include="$(_Rids)" />
   </ItemGroup>
