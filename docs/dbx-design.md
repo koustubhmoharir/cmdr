@@ -422,9 +422,10 @@ first one is **Tables and views**. Built-in tabs are read-only in this version.
 ### Catalogs
 
 Reading a database's objects is the job of an `IObjectCatalog` (`Dbx.Core/Catalog`), separate from the template dialect
-(`ISqlDialect`): `ListObjectsAsync` and `LoadDetailsAsync(objects)`, and what the catalog supports (metadata, row estimates,
-view definitions, column search). `ProviderInfo.Catalog` is the provider's dedicated catalog, or `GenericCatalog` when it
-has none. Loads follow the schema loader's rules: their own connection from the shared `ConnectionOpener` (never a query
+(`ISqlDialect`). A catalog works on an open `DbConnection`: `ListObjectsAsync` and `LoadDetailsAsync(objects)`, and its
+`Capabilities` (metadata, row estimates, view definitions, column search). `ObjectCatalogs.For(ProviderInfo)` gives the
+provider's dedicated catalog, or `GenericCatalog` when it has none. `CatalogLoader` (over the shared `ConnectionOpener`)
+opens the connection, picks the catalog and turns provider errors into `DbxException`s. Loads follow the schema loader's rules: their own connection from the shared `ConnectionOpener` (never a query
 tab's session), 120 s command timeout, cancellation by token, a `DbxException` naming the connection and never the
 connection string, results tagged with the tab and a load number on the UI thread and stale ones dropped. Listing stops at
 50 000 objects, keeping what was read, and says so. System schemas and objects are left out as in `SchemaLoader`.
@@ -435,7 +436,9 @@ connection string, results tagged with the tab and a load number on the UI threa
   and give different table types (`BASE TABLE`, `TABLE`, `VIEW`): each field is found by a list of known spellings, ignoring
   case (the lists come from the probe of SqlClient and Npgsql, and the ODBC documentation). A section the provider does not
   offer is shown as `not available from this provider`, not as an error. It has no metadata, no row estimates and no column
-  search.
+  search. A collection with a table restriction is read per object (restricted by the provider's restriction numbers, from
+  `Restrictions`); any other is read once per load and filtered in memory. `GetSchema` takes no command timeout, so only
+  cancellation stops a slow one.
 - **What `GetSchema` gives** (probe, 2026-12-10: SqlClient 6.1.8 on SQL Server 2019, Npgsql 10.0.3 on PostgreSQL 16). The
   schema is restriction 2 of every collection that has one. Npgsql's `Tables` has base tables only (views only in `Views`);
   SqlClient's has both (`BASE TABLE`, `VIEW`). `Columns`: name, ordinal, default text, `IS_NULLABLE` YES/NO, the type name

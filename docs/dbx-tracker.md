@@ -74,7 +74,7 @@ See [Built-in tabs](dbx-design.md#built-in-tabs).
       marker); window hosting with a stub view; `CommandState.BuiltIn`; merged hints and palette.
 - [x] Step 2: probe `GetSchema` collections and their columns on SqlClient and Npgsql; several result sets with parameters
       in one round trip on both.
-- [ ] Step 3: `IObjectCatalog`, `GenericCatalog` (unit tests on faked collections, integration tests on both servers).
+- [x] Step 3: `IObjectCatalog`, `GenericCatalog` (unit tests on faked collections, integration tests on both servers).
 - [ ] Step 4: dedicated SQL Server and PostgreSQL catalogs (sqla queries ported; foreign keys, checks, view definitions,
       metadata, row estimates); generic / dedicated agreement test.
 - [ ] Step 5: `CatalogOutline` model and the outline view: filter, folding, batched lazy loads, sideways scroll, value
