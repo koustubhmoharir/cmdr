@@ -12,7 +12,11 @@ namespace Dbx.Core.Catalog;
 /// <param name="OnDelete">The delete action of a foreign key (for example <c>CASCADE</c>); null when not given.</param>
 /// <param name="OnUpdate">The update action of a foreign key; null when not given.</param>
 /// <param name="Definition">The expression of a check constraint; null when not given.</param>
-/// <param name="Incoming">True when the constraint is a foreign key of another table that references this one.</param>
+/// <param name="Incoming">
+/// True when the constraint is a foreign key of another table that references this one. Such a key is held as the catalog reads it, from the
+/// referencing side: <paramref name="Columns"/> are the referencing table's columns, <paramref name="Referenced"/> is the referencing table
+/// (the other table, as for an outgoing key), and <paramref name="ReferencedColumns"/> are this table's columns.
+/// </param>
 public sealed record CatalogKey(
     string Name,
     CatalogKeyKind Kind,

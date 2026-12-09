@@ -1,0 +1,460 @@
+using Dbx.Core.Catalog;
+using Dbx.Core.Providers;
+using Dbx.Tui;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.Testing;
+using static Dbx.Tests.CatalogFixtures;
+
+namespace Dbx.Tests;
+
+/// <summary>
+/// The Tables and views tab in the main window at 80 by 24 with the fake driver and a fake catalog: the listing and its count, the filter, the
+/// loads of details (one at a time, with the failures and the retries), the keys of the outline, the copies, the scrolls and the tab's close.
+/// </summary>
+[Collection("Terminal GUI")]
+public sealed class TablesAndViewsTests : IDisposable
+{
+    private const int Width = 80;
+    private const int Height = 24;
+
+    // The filter row is the first row of the built-in tab; the outline is the rows below it; the hints are on the last row.
+    private const int FilterRow = 2;
+    private const int OutlineRow = 3;
+    private const int HintsRow = Height - 1;
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
+    private readonly string _path;
+    private readonly IApplication _app;
+    private readonly FakeCatalogLoader _loader = new();
+    private readonly List<TablesAndViewsView> _views = [];
+    private readonly List<string> _written = [];
+    private readonly MainWindow _window;
+    private bool _disposed;
+
+    public TablesAndViewsTests()
+    {
+        Directory.CreateDirectory(_folder);
+        _path = Path.Combine(_folder, "dbx.json");
+        File.WriteAllText(_path, "{}");
+
+        _app = Application.Create();
+        _app.Init("ansi");
+        _app.Driver!.SetScreenSize(Width, Height);
+        _window = new MainWindow(
+            _app,
+            ConfigFixtures.At(_path, "alpha", "beta"),
+            schemas: _ => new FakeSchemaLoader(),
+            catalogs: _ => _loader,
+            writeRaw: sequence => _written.Add(sequence),
+            builtInTabs: Tracked);
+    }
+
+    /// <summary>The view of the last Tables and views tab made.</summary>
+    private TablesAndViewsView View => _views[^1];
+
+    /// <summary>The steps that open the Tables and views tab of the connection "alpha": the connection, then the Open list's first entry.</summary>
+    private Action[] OpenTab() =>
+    [
+        () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+        () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+    ];
+
+    [Fact]
+    public void The_listing_loads_when_the_tab_opens_and_its_objects_and_count_are_drawn()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers", 12004), Table("sales", "orders", 1204331), View("sales", "v_open_orders"))),
+        ]);
+
+        Assert.Equal(OutlineRow, screens[2].RowOf("loading…"));
+        Assert.Single(_loader.Listings);
+        TerminalScreen screen = screens[^1];
+        Assert.StartsWith("Filter: ", screen.Text(FilterRow), StringComparison.Ordinal);
+        Assert.EndsWith("3", screen.Text(FilterRow), StringComparison.Ordinal);
+        int customers = screen.RowOf("sales.customers");
+        Assert.Equal(OutlineRow, customers);
+        Assert.Contains("~12 004 rows", screen.Text(customers), StringComparison.Ordinal);
+        Assert.Contains("~1 204 331 rows", screen.Text(screen.RowOf("sales.orders")), StringComparison.Ordinal);
+        Assert.True(screen.RowOf("sales.v_open_orders") > screen.RowOf("sales.orders"));
+        Assert.StartsWith("Enter Open  ←→ Fold  ^C Copy  Alt+R Refresh", screen.Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Typing_in_the_filter_narrows_the_listing_and_updates_the_count()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers", 12004), Table("sales", "orders", 1204331), View("sales", "v_open_orders"))),
+            () => Type("customers"),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal("customers", View.FilterBox.Text);
+        Assert.EndsWith("1 of 3", screen.Text(FilterRow), StringComparison.Ordinal);
+        Assert.Equal(OutlineRow, screen.RowOf("sales.customers"));
+        Assert.Equal(-1, Find(screen, "sales.orders"));
+    }
+
+    [Fact]
+    public void Down_from_the_filter_focuses_the_outline_and_Up_on_the_first_line_goes_back_to_the_filter()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Assert.True(View.FilterBox.HasFocus),
+            () => Press(Key.CursorDown),
+            () => Assert.False(View.FilterBox.HasFocus),
+            () => Press(Key.CursorUp),
+        ]);
+
+        Assert.True(View.FilterBox.HasFocus);
+    }
+
+    [Fact]
+    public void Right_expands_an_object_and_asks_for_its_details_once_and_the_next_load_serves_what_was_opened_while_it_ran()
+    {
+        var customers = Ref("sales", "customers");
+        var orders = Ref("sales", "orders");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+        ]);
+
+        // Customers was loading, so orders, opened while that load ran, waits for the next load, which starts when the first one ends.
+        Assert.Equal(2, _loader.Details.Count);
+        Assert.Equal([customers], _loader.Details[0].Objects);
+        Assert.Equal([orders], _loader.Details[1].Objects);
+    }
+
+    [Fact]
+    public void Details_arriving_draw_the_columns_table_with_its_section_count()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true))),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.True(screen.RowOf("Columns (2)") > OutlineRow);
+        Assert.True(screen.RowOf("customer_id") > screen.RowOf("Columns (2)"));
+        Assert.Contains("bigint", screen.Text(screen.RowOf("id")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_failed_details_load_shows_its_error_and_Right_again_retries_it()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Fail("connection 'alpha': could not read the catalog: boom"),
+            () => Press(Key.CursorRight),
+        ]);
+
+        Assert.True(screens[6].RowOf("boom") > OutlineRow);
+        Assert.Equal(2, _loader.Details.Count);
+        Assert.Equal([customers], _loader.Details[1].Objects);
+    }
+
+    [Fact]
+    public void An_object_the_database_no_longer_has_shows_not_found()
+    {
+        TerminalScreen screen = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "dropped"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(),
+        ]).Last();
+
+        Assert.True(screen.RowOf("not found (dropped?)") > OutlineRow);
+    }
+
+    [Fact]
+    public void Left_on_a_table_row_goes_to_its_section()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorLeft),
+        ]);
+
+        // The Left from the row is on the section (line 1: the object, then the Columns section).
+        Assert.Equal(1, View.CursorLine);
+        Assert.True(View.Outline.IsExpanded(customers));
+    }
+
+    [Fact]
+    public void Left_on_an_open_section_closes_it_and_Left_on_an_open_object_closes_the_object()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorLeft),
+            () => Press(Key.CursorLeft),
+            () => Press(Key.CursorLeft),
+        ]);
+
+        // Left on the open Columns section closes it, so its rows are hidden; Left on the closed section goes to the object; Left on the open object closes it.
+        Assert.True(Find(screens[^3], "Columns (1)") > OutlineRow);
+        Assert.Equal(-1, Find(screens[^3], "bigint"));
+        Assert.False(View.Outline.IsExpanded(customers));
+        Assert.Equal(0, View.CursorLine);
+        Assert.Equal(-1, Find(screens[^1], "Columns (1)"));
+    }
+
+    [Fact]
+    public void Enter_on_a_table_row_opens_the_value_dialog_with_its_title_and_closes_with_Esc()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.Enter, PlayerStep.On<ValueDialog>(dialog =>
+            {
+                Assert.Equal("sales.customers — Columns", dialog.Title);
+                Press(Key.Esc);
+            })),
+        ]);
+
+        Assert.Equal(3, View.CursorLine);
+    }
+
+    [Fact]
+    public void Ctrl_C_copies_the_row_cells_tab_separated_as_an_OSC_52_sequence()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true, "0"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.C.WithCtrl),
+        ]);
+
+        // The first row: the ordinal, the name, the type, the nullability (empty for NOT NULL) and the default, which is kept for the second row's value.
+        Assert.Contains(Osc52.Build("1\tid\tbigint\t\t"), _written);
+    }
+
+    [Fact]
+    public void A_printable_key_in_the_outline_goes_to_the_filter_and_takes_the_focus()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(new Key('c')),
+        ]);
+
+        Assert.Equal("c", View.FilterBox.Text);
+        Assert.True(View.FilterBox.HasFocus);
+    }
+
+    [Fact]
+    public void Alt_R_loads_the_listing_again_and_says_the_counts()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.R.WithAlt),
+            () => _loader.Listings[1].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"), View("sales", "v_open_orders"))),
+        ]);
+
+        Assert.Equal(2, _loader.Listings.Count);
+        Assert.Contains("Tables and views of alpha: 2 tables, 1 view", screens[^1].Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Closing_the_tab_cancels_its_load_and_a_late_result_changes_nothing()
+    {
+        Run([
+            .. OpenTab(),
+            () => Press(Key.F4.WithCtrl),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+        ]);
+
+        Assert.True(_loader.Listings[0].Token.IsCancellationRequested);
+        Assert.Equal(ListingState.Loading, View.Outline.ListingState);
+        Assert.Null(_window.Message);
+    }
+
+    [Fact]
+    public void A_failure_that_is_not_a_database_error_shows_its_type_in_the_outline()
+    {
+        TerminalScreen screen = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Fail(new InvalidOperationException("x")),
+        ]).Last();
+
+        Assert.True(screen.RowOf("unexpected error: InvalidOperationException") == OutlineRow);
+    }
+
+    [Fact]
+    public void Ctrl_Right_scrolls_a_wide_line_sideways_by_eight_columns()
+    {
+        string name = string.Concat(Enumerable.Range(0, 30).Select(i => $"{i:00}_"));
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", name))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight.WithCtrl),
+        ]);
+
+        Assert.Contains("sales.00_01_", screens[^2].Text(OutlineRow), StringComparison.Ordinal);
+        Assert.DoesNotContain("sales.", screens[^1].Text(OutlineRow), StringComparison.Ordinal);
+        Assert.Contains("00_01_", screens[^1].Text(OutlineRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_cursor_stays_on_its_object_when_details_arrive_for_an_object_above_it()
+    {
+        var first = Ref("sales", "customers");
+        var second = Ref("sales", "orders");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => _loader.Details[0].Complete(Details(first, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true))),
+        ]);
+
+        Assert.Equal(second, View.Lines()[View.CursorLine].Object);
+        Assert.Equal(View.Outline.LineOf(second), View.CursorLine);
+        Assert.True(View.CursorLine > 2);
+    }
+
+    [Fact]
+    public void Shift_Right_opens_the_object_with_all_its_sections()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight.WithShift),
+        ]);
+
+        Assert.True(View.Outline.IsExpanded(customers));
+        Assert.True(View.Outline.IsSectionExpanded(customers, CatalogSection.Indexes));
+        Assert.True(View.Outline.IsSectionExpanded(customers, CatalogSection.Keys));
+        Assert.Single(_loader.Details);
+    }
+
+    [Fact]
+    public void A_click_on_the_fold_glyph_of_an_object_opens_it()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Click(0, OutlineRow),
+        ]);
+
+        Assert.True(View.Outline.IsExpanded(customers));
+        Assert.Single(_loader.Details);
+    }
+
+    private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
+
+    // The row that shows the text, or -1 when no row does (TerminalScreen.RowOf throws instead).
+    private static int Find(TerminalScreen screen, string text)
+    {
+        for (int row = 0; row < Height; row++)
+        {
+            if (screen.Text(row).Contains(text, StringComparison.Ordinal))
+            {
+                return row;
+            }
+        }
+
+        return -1;
+    }
+
+    // The tab's view is made by the window's definition of the kind, and kept for the assertions.
+    private IReadOnlyList<BuiltInTabDefinition> Tracked(ProviderInfo provider) =>
+        BuiltInTabs.For(provider).Select(definition => definition with
+        {
+            Create = context =>
+            {
+                var view = (TablesAndViewsView)definition.Create(context);
+                _views.Add(view);
+                return view;
+            },
+        }).ToList();
+
+    // Types the text into the focused view, one key at a time, as the terminal does.
+    private void Type(string text)
+    {
+        foreach (char ch in text)
+        {
+            Press(new Key(ch));
+        }
+    }
+
+    // Plays the steps in the dialogs that the key opens; the key returns when they have all run, and the steps' failures are rethrown.
+    private void PressAndPlay(Key key, params PlayerStep[] steps)
+    {
+        using var player = new DialogPlayer(_app, null, steps);
+        player.Start();
+        Press(key);
+        player.Finish();
+    }
+
+    /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
+    private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
+    private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));
+
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        _window.Dispose();
+        _app.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+}

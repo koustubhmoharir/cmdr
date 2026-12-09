@@ -38,10 +38,18 @@ internal abstract class BuiltInTabView : View
     }
 }
 
-/// <summary>What the view of a built-in tab is made with: the running application, and the connection tab the view is for.</summary>
+/// <summary>What the view of a built-in tab is made with.</summary>
 /// <param name="App">The running application.</param>
 /// <param name="Connection">The connection tab that holds the built-in tab.</param>
-internal sealed record BuiltInTabContext(IApplication App, ConnectionTab Connection);
+/// <param name="Catalog">The catalog loader of the window's configuration, as it is when the view is made.</param>
+/// <param name="Copy">Copies text to the clipboard, as the window's copies do (with their message).</param>
+/// <param name="ShowMessage">Shows a message on the hints row, until the next key.</param>
+internal sealed record BuiltInTabContext(
+    IApplication App,
+    ConnectionTab Connection,
+    ICatalogLoader Catalog,
+    Action<string> Copy,
+    Action<string> ShowMessage);
 
 /// <summary>
 /// A built-in tab that a provider offers: its kind, its description, and the factory of its view, which is made for each tab that is opened.
@@ -52,8 +60,8 @@ internal sealed record BuiltInTabContext(IApplication App, ConnectionTab Connect
 internal sealed record BuiltInTabDefinition(BuiltInTabKind Kind, string Description, Func<BuiltInTabContext, BuiltInTabView> Create);
 
 /// <summary>
-/// The built-in tabs of the application: the kinds, and the definitions a provider offers. Tables and views is offered for every provider. Its
-/// view is a placeholder until the provider's catalog of objects is there to read.
+/// The built-in tabs of the application: the kinds, and the definitions a provider offers. Tables and views is offered for every provider, through
+/// the provider's catalog (<see cref="ICatalogLoader"/>).
 /// </summary>
 internal static class BuiltInTabs
 {
@@ -71,20 +79,7 @@ internal static class BuiltInTabs
             new BuiltInTabDefinition(
                 TablesAndViews,
                 "The tables and views of the connection.",
-                _ => new PlaceholderTabView("Tables and views is not implemented yet.")),
+                context => new TablesAndViewsView(context)),
         ];
-    }
-}
-
-/// <summary>The view of a built-in tab that is not implemented yet: its text, centred in the tab.</summary>
-internal sealed class PlaceholderTabView : BuiltInTabView
-{
-    /// <summary>Creates the view with its text.</summary>
-    /// <param name="text">The text to centre.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="text"/> is <c>null</c>.</exception>
-    public PlaceholderTabView(string text)
-    {
-        ArgumentNullException.ThrowIfNull(text);
-        Add(new CenteredText(text) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() });
     }
 }

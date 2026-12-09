@@ -1,6 +1,7 @@
 using Cfgedit.Core;
 using Cfgedit.Tui;
 using Dbx.Core;
+using Dbx.Core.Catalog;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Language;
@@ -46,6 +47,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly View _panes = new();
     private readonly View _builtIns = new();
     private readonly Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>> _builtInTabs;
+    private readonly Func<DbxConfig, ICatalogLoader> _catalogLoaders;
+    private ICatalogLoader _catalogLoader = null!;
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
@@ -71,6 +74,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="clock">The clock of the runs, for the elapsed time while a run runs. Null for the process's own clock.</param>
     /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
     /// <param name="builtInTabs">The built-in tabs a provider offers, for the connections of the window. Null for <see cref="BuiltInTabs.For"/>. Tests pass their own.</param>
+    /// <param name="catalogs">Makes the catalog loader of a configuration, for the Tables and views tab: a view keeps the loader it was made with. Null for <see cref="CoreCatalogLoader"/> over a <see cref="CatalogLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
@@ -82,7 +86,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Func<DbxConfig, ISchemaLoader>? schemas = null,
         Func<TimeSpan>? clock = null,
         Action<string>? writeRaw = null,
-        Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>>? builtInTabs = null)
+        Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>>? builtInTabs = null,
+        Func<DbxConfig, ICatalogLoader>? catalogs = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -95,8 +100,10 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _runnerFactories = runners ?? (configuration => (IQueryRunnerFactory)new SessionQueryRunnerFactory(OpenerFor(configuration)));
         _schemaLoaders = schemas ?? (configuration => (ISchemaLoader)new CoreSchemaLoader(new SchemaLoader(OpenerFor(configuration))));
         _builtInTabs = builtInTabs ?? BuiltInTabs.For;
+        _catalogLoaders = catalogs ?? (configuration => new CoreCatalogLoader(new CatalogLoader(OpenerFor(configuration))));
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
+        _catalogLoader = _catalogLoaders(config);
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
@@ -696,6 +703,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Config = config;
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
+        _catalogLoader = _catalogLoaders(config);
     }
 
     // The file loader for a config after a save: the config, or the message of the error.
@@ -900,7 +908,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
     {
         BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
-        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection));
+        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection, _catalogLoader, CopyText, ShowMessage));
         view.X = 0;
         view.Y = 0;
         view.Width = Dim.Fill();

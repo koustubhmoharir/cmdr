@@ -366,7 +366,7 @@ public sealed class CatalogOutlineTests
                 new CatalogKey("pk_t", CatalogKeyKind.PrimaryKey, ["id"], null, [], null, null, null, false),
                 new CatalogKey("uq_code", CatalogKeyKind.Unique, ["code"], null, [], null, null, null, false),
                 new CatalogKey("fk_customer", CatalogKeyKind.ForeignKey, ["customer_id"], customers, ["id"], "CASCADE", "NO ACTION", null, false),
-                new CatalogKey("fk_item", CatalogKeyKind.ForeignKey, ["id"], items, ["t_id"], null, null, null, true),
+                new CatalogKey("fk_item", CatalogKeyKind.ForeignKey, ["t_id"], items, ["id"], null, null, null, true),
                 new CatalogKey("ck_total", CatalogKeyKind.Check, [], null, [], null, null, "total >= 0", false),
                 new CatalogKey("x", CatalogKeyKind.Other, [], null, [], null, null, null, false),
             ],
@@ -380,6 +380,7 @@ public sealed class CatalogOutlineTests
             new[] { "PK", "UNIQUE", "FK", "← FK", "CHECK", "OTHER" },
             rows.Select(row => row.Cells![0].Value));
         Assert.Equal(("references", "sales.customers (id)"), rows[2].Cells![3]);
+        Assert.Equal(("columns", "id"), rows[3].Cells![2]);
         Assert.Equal(("references", "sales.order_items (t_id)"), rows[3].Cells![3]);
         Assert.Equal(("on delete", "CASCADE"), rows[2].Cells![4]);
         Assert.Equal(("definition", "total >= 0"), rows[4].Cells![6]);
@@ -395,7 +396,7 @@ public sealed class CatalogOutlineTests
             [],
             [],
             [],
-            [new CatalogKey("fk_items_order", CatalogKeyKind.ForeignKey, ["id"], Ref("sales", "order_items"), ["order_id"], null, null, null, true)],
+            [new CatalogKey("fk_items_order", CatalogKeyKind.ForeignKey, ["order_id"], Ref("sales", "order_items"), ["id"], null, null, null, true)],
             null));
 
         outline.Expand(customers);

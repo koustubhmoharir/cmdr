@@ -77,7 +77,7 @@ See [Built-in tabs](dbx-design.md#built-in-tabs).
 - [x] Step 3: `IObjectCatalog`, `GenericCatalog` (unit tests on faked collections, integration tests on both servers).
 - [x] Step 4: dedicated SQL Server and PostgreSQL catalogs (sqla queries ported; foreign keys, checks, view definitions,
       metadata, row estimates); generic / dedicated agreement test.
-- [ ] Step 5: `CatalogOutline` model and the outline view: filter, folding, batched lazy loads, sideways scroll, value
+- [x] Step 5: `CatalogOutline` model and the outline view: filter, folding, batched lazy loads, sideways scroll, value
       viewer, copy; pty check.
 - [ ] Step 6: search in the outline (Ctrl+F, F3, Shift+F3) with the shared search bar.
 - [ ] Step 7: column search on the server (Alt+C), dedicated catalogs only.

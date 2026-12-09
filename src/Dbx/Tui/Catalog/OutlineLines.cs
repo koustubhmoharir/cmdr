@@ -240,7 +240,7 @@ internal static class OutlineLines
         {
             KeyKindText(key),
             key.Name,
-            string.Join(", ", key.Columns),
+            string.Join(", ", key.Incoming ? key.ReferencedColumns : key.Columns),
             References(key),
             key.OnDelete ?? string.Empty,
             key.OnUpdate ?? string.Empty,
@@ -264,7 +264,9 @@ internal static class OutlineLines
         };
     }
 
-    // The table a key references (for an incoming key, the table that references this one) with its columns in parentheses.
+    // The other table of a key with its columns in parentheses. An outgoing key's other table is the one it references, with the referenced
+    // columns. An incoming key is held from the referencing side (its Columns are the referencing table's, its ReferencedColumns this
+    // table's), so the row shows this table's columns under columns and the referencing table with its own columns here.
     private static string References(CatalogKey key)
     {
         if (key.Referenced is null)
@@ -273,7 +275,8 @@ internal static class OutlineLines
         }
 
         string table = OutlineFilter.Qualified(key.Referenced);
-        return key.ReferencedColumns.Count == 0 ? table : table + " (" + string.Join(", ", key.ReferencedColumns) + ")";
+        IReadOnlyList<string> columns = key.Incoming ? key.Columns : key.ReferencedColumns;
+        return columns.Count == 0 ? table : table + " (" + string.Join(", ", columns) + ")";
     }
 
     // The spans of a line after its indent. Empty spans are dropped, and so are trailing spaces: a padded last cell or an empty
