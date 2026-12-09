@@ -107,7 +107,7 @@ public sealed class GenericCatalogIntegrationTests
         await setup.CreateAsync();
         try
         {
-            CatalogListing listing = await new CatalogLoader(setup.Opener).ListObjectsAsync(fixture.Spec, CancellationToken.None);
+            CatalogListing listing = await setup.ListAsync(fixture, CatalogLoader.DefaultObjectCap);
 
             Assert.Contains((fixture.Schema, fixture.Parent, CatalogObjectKind.Table), listing.Objects.Select(Entry));
             Assert.Contains((fixture.Schema, fixture.Child, CatalogObjectKind.Table), listing.Objects.Select(Entry));
@@ -129,10 +129,8 @@ public sealed class GenericCatalogIntegrationTests
         await setup.CreateAsync();
         try
         {
-            var loader = new CatalogLoader(setup.Opener);
-
             IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details =
-                await loader.LoadDetailsAsync(fixture.Spec, [fixture.ParentRef, fixture.ChildRef], CancellationToken.None);
+                await setup.DetailsAsync(fixture, [fixture.ParentRef, fixture.ChildRef]);
 
             Assert.Equal(fixture.ExpectedParentColumns, Columns(details[fixture.ParentRef].Columns));
             Assert.Equal(fixture.ExpectedChildColumns, Columns(details[fixture.ChildRef].Columns));
@@ -150,8 +148,7 @@ public sealed class GenericCatalogIntegrationTests
         await setup.CreateAsync();
         try
         {
-            IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details =
-                await new CatalogLoader(setup.Opener).LoadDetailsAsync(fixture.Spec, [fixture.ViewRef], CancellationToken.None);
+            IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details = await setup.DetailsAsync(fixture, [fixture.ViewRef]);
 
             CatalogDetails view = details[fixture.ViewRef];
             Assert.Equal(fixture.ExpectedViewColumns, Columns(view.Columns));
@@ -173,7 +170,7 @@ public sealed class GenericCatalogIntegrationTests
         try
         {
             IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details =
-                await new CatalogLoader(setup.Opener).LoadDetailsAsync(fixture.Spec, [fixture.ParentRef, fixture.ChildRef], CancellationToken.None);
+                await setup.DetailsAsync(fixture, [fixture.ParentRef, fixture.ChildRef]);
 
             Assert.Equal(fixture.ExpectedParentIndexes, Indexes(details[fixture.ParentRef].Indexes));
             Assert.Equal(fixture.ExpectedChildIndexes, Indexes(details[fixture.ChildRef].Indexes));
@@ -207,10 +204,8 @@ public sealed class GenericCatalogIntegrationTests
         {
             var missing = new CatalogObjectRef(fixture.Schema, "dbx_missing_" + Guid.NewGuid().ToString("N"));
 
-            IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details = await new CatalogLoader(setup.Opener).LoadDetailsAsync(
-                fixture.Spec,
-                [fixture.ParentRef, missing, fixture.ParentRef],
-                CancellationToken.None);
+            IReadOnlyDictionary<CatalogObjectRef, CatalogDetails> details =
+                await setup.DetailsAsync(fixture, [fixture.ParentRef, missing, fixture.ParentRef]);
 
             Assert.Single(details);
             Assert.True(details.ContainsKey(fixture.ParentRef));
@@ -249,7 +244,7 @@ public sealed class GenericCatalogIntegrationTests
         try
         {
             // The fixture has three objects in the default schema alone, so a cap of two is always reached.
-            CatalogListing listing = await new CatalogLoader(setup.Opener, 2).ListObjectsAsync(fixture.Spec, CancellationToken.None);
+            CatalogListing listing = await setup.ListAsync(fixture, 2);
 
             Assert.True(listing.Capped);
             Assert.Equal(2, listing.Objects.Count);
@@ -415,6 +410,32 @@ public sealed class GenericCatalogIntegrationTests
         public Task CreateAsync() => ExecuteAsync(fixture.CreateStatements());
 
         public Task DropAsync() => ExecuteAsync(fixture.DropStatements());
+
+        // On PostgreSQL the loader gives the dedicated catalog, so these tests read it through the generic catalog directly.
+        // Elsewhere the loader gives the generic catalog, and it is used as the product uses it.
+        public async Task<CatalogListing> ListAsync(Fixture fixture, int objectCap)
+        {
+            if (!fixture.Postgres)
+            {
+                return await new CatalogLoader(Opener, objectCap).ListObjectsAsync(fixture.Spec, CancellationToken.None);
+            }
+
+            await using OpenedConnection opened = await Opener.OpenAsync(fixture.Spec, CancellationToken.None);
+            return await new GenericCatalog().ListObjectsAsync(opened.Connection, objectCap, CancellationToken.None);
+        }
+
+        public async Task<IReadOnlyDictionary<CatalogObjectRef, CatalogDetails>> DetailsAsync(
+            Fixture fixture,
+            IReadOnlyList<CatalogObjectRef> objects)
+        {
+            if (!fixture.Postgres)
+            {
+                return await new CatalogLoader(Opener).LoadDetailsAsync(fixture.Spec, objects, CancellationToken.None);
+            }
+
+            await using OpenedConnection opened = await Opener.OpenAsync(fixture.Spec, CancellationToken.None);
+            return await new GenericCatalog().LoadDetailsAsync(opened.Connection, objects, CancellationToken.None);
+        }
 
         private async Task ExecuteAsync(IReadOnlyList<string> statements)
         {

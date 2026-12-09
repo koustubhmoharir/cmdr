@@ -436,7 +436,7 @@ public sealed class GenericCatalogTests
         CatalogListing listing = await Catalog.ListObjectsAsync(fake, 10, CancellationToken.None);
 
         Assert.Equal(
-            new[] { ("main", "lines", CatalogObjectKind.Table), ("main", "orders", CatalogObjectKind.Table) },
+            new (string?, string, CatalogObjectKind)[] { ("main", "lines", CatalogObjectKind.Table), ("main", "orders", CatalogObjectKind.Table) },
             listing.Objects.Select(obj => (obj.Ref.Schema, obj.Ref.Name, obj.Kind)));
     }
 
@@ -643,13 +643,15 @@ public sealed class GenericCatalogTests
     }
 
     [Fact]
-    public void The_provider_selects_the_generic_catalog_for_every_provider_and_one_instance_serves_them_all()
+    public void The_provider_selects_the_generic_catalog_for_a_provider_without_a_dedicated_one_and_one_instance_serves_it()
     {
         IObjectCatalog postgres = ObjectCatalogs.For(KnownProviders.PostgreSql);
         IObjectCatalog sqlServer = ObjectCatalogs.For(KnownProviders.SqlServer);
 
-        Assert.IsType<GenericCatalog>(postgres);
-        Assert.Same(postgres, sqlServer);
+        // PostgreSQL has its own catalog now; SQL Server still uses the generic one until its dedicated catalog exists.
+        Assert.IsType<PostgresCatalog>(postgres);
+        Assert.IsType<GenericCatalog>(sqlServer);
+        Assert.Same(sqlServer, ObjectCatalogs.For(KnownProviders.SqlServer));
         Assert.Throws<ArgumentNullException>(() => ObjectCatalogs.For(null!));
     }
 

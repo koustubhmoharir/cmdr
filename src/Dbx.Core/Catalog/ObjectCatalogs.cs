@@ -7,9 +7,11 @@ public static class ObjectCatalogs
 {
     // One instance serves every connection: a catalog holds no state.
     private static readonly GenericCatalog Generic = new();
+    private static readonly PostgresCatalog PostgreSql = new();
 
     /// <summary>
-    /// The catalog for a provider. Every provider uses the generic catalog for now; a provider with a dedicated catalog is chosen here.
+    /// The catalog for a provider: the PostgreSQL catalog for PostgreSQL, and the generic catalog for every other provider until
+    /// SQL Server gets its own.
     /// </summary>
     /// <param name="provider">The provider of the connection.</param>
     /// <returns>The catalog to read the connection with.</returns>
@@ -17,6 +19,11 @@ public static class ObjectCatalogs
     public static IObjectCatalog For(ProviderInfo provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
+        if (string.Equals(provider.InvariantName, KnownProviders.PostgreSql.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            return PostgreSql;
+        }
+
         return Generic;
     }
 }
