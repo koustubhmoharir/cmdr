@@ -62,7 +62,7 @@ public sealed class GenericCatalog : IObjectCatalog
         }
 
         List<CatalogObject> ordered = found.Values
-            .OrderBy(obj => obj.Ref, Comparer<CatalogObjectRef>.Create(CompareRefs))
+            .OrderBy(obj => obj.Ref, CatalogOrder.Refs)
             .ToList();
         return new CatalogListing(ordered.Take(objectCap).ToList(), ordered.Count > objectCap);
     }
@@ -169,24 +169,6 @@ public sealed class GenericCatalog : IObjectCatalog
             || schema.Equals("sys", StringComparison.OrdinalIgnoreCase)
             || schema.StartsWith("pg_toast", StringComparison.OrdinalIgnoreCase)
             || schema.StartsWith("pg_temp_", StringComparison.OrdinalIgnoreCase));
-
-    // Ordinal ignoring case, then ordinal; a null schema sorts first.
-    private static int CompareRefs(CatalogObjectRef left, CatalogObjectRef right)
-    {
-        int bySchema = CompareText(left.Schema, right.Schema);
-        return bySchema != 0 ? bySchema : CompareText(left.Name, right.Name);
-    }
-
-    private static int CompareText(string? left, string? right)
-    {
-        if (left is null || right is null)
-        {
-            return left is null ? (right is null ? 0 : -1) : 1;
-        }
-
-        int ignoringCase = string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
-        return ignoringCase != 0 ? ignoringCase : string.CompareOrdinal(left, right);
-    }
 
     private static List<DataRow> RowsOf(DataTable? table, CatalogObjectRef obj) =>
         table is null ? [] : DataRowFields.ForObject(table, obj);

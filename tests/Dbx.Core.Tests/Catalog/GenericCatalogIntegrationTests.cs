@@ -9,7 +9,8 @@ using Dbx.Core.Tests.Connections;
 namespace Dbx.Core.Tests.Catalog;
 
 /// <summary>
-/// The catalog loader on the dedicated <c>dbx_tests</c> databases, with the generic catalog. Each test creates a parent table (primary
+/// The generic catalog on the dedicated <c>dbx_tests</c> databases, read directly on both servers (the loader gives the dedicated catalogs
+/// of PostgreSQL and SQL Server; the cancellation test still goes through the loader, which is the same for every catalog). Each test creates a parent table (primary
 /// key, unique constraint, default), a child table (foreign key, computed column, composite index) and a view, all with unique names in
 /// the default schema, and drops them in <c>finally</c>. Visible skips when the databases are not configured.
 /// </summary>
@@ -411,15 +412,9 @@ public sealed class GenericCatalogIntegrationTests
 
         public Task DropAsync() => ExecuteAsync(fixture.DropStatements());
 
-        // On PostgreSQL the loader gives the dedicated catalog, so these tests read it through the generic catalog directly.
-        // Elsewhere the loader gives the generic catalog, and it is used as the product uses it.
+        // The loader gives the dedicated catalog for PostgreSQL and SQL Server, so these tests read the generic catalog directly on both.
         public async Task<CatalogListing> ListAsync(Fixture fixture, int objectCap)
         {
-            if (!fixture.Postgres)
-            {
-                return await new CatalogLoader(Opener, objectCap).ListObjectsAsync(fixture.Spec, CancellationToken.None);
-            }
-
             await using OpenedConnection opened = await Opener.OpenAsync(fixture.Spec, CancellationToken.None);
             return await new GenericCatalog().ListObjectsAsync(opened.Connection, objectCap, CancellationToken.None);
         }
@@ -428,11 +423,6 @@ public sealed class GenericCatalogIntegrationTests
             Fixture fixture,
             IReadOnlyList<CatalogObjectRef> objects)
         {
-            if (!fixture.Postgres)
-            {
-                return await new CatalogLoader(Opener).LoadDetailsAsync(fixture.Spec, objects, CancellationToken.None);
-            }
-
             await using OpenedConnection opened = await Opener.OpenAsync(fixture.Spec, CancellationToken.None);
             return await new GenericCatalog().LoadDetailsAsync(opened.Connection, objects, CancellationToken.None);
         }

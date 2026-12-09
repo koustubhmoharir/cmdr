@@ -78,6 +78,6 @@ public sealed class PostgresCatalogMappingTests
     public void The_catalog_of_PostgreSQL_is_the_PostgreSQL_catalog_and_other_providers_get_the_generic_one()
     {
         Assert.IsType<PostgresCatalog>(ObjectCatalogs.For(KnownProviders.PostgreSql));
-        Assert.IsType<GenericCatalog>(ObjectCatalogs.For(KnownProviders.SqlServer));
+        Assert.IsType<GenericCatalog>(ObjectCatalogs.For(KnownProviders.PostgreSql with { InvariantName = "Some.Other.Provider" }));
     }
 }

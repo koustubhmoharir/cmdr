@@ -647,10 +647,13 @@ public sealed class GenericCatalogTests
     {
         IObjectCatalog postgres = ObjectCatalogs.For(KnownProviders.PostgreSql);
         IObjectCatalog sqlServer = ObjectCatalogs.For(KnownProviders.SqlServer);
+        IObjectCatalog other = ObjectCatalogs.For(KnownProviders.SqlServer with { InvariantName = "Some.Other.Provider" });
 
-        // PostgreSQL has its own catalog now; SQL Server still uses the generic one until its dedicated catalog exists.
+        // PostgreSQL and SQL Server have their own catalogs; any other provider uses the generic one.
         Assert.IsType<PostgresCatalog>(postgres);
-        Assert.IsType<GenericCatalog>(sqlServer);
+        Assert.IsType<SqlServerCatalog>(sqlServer);
+        Assert.IsType<GenericCatalog>(other);
+        Assert.Same(other, ObjectCatalogs.For(KnownProviders.SqlServer with { InvariantName = "Some.Other.Provider" }));
         Assert.Same(sqlServer, ObjectCatalogs.For(KnownProviders.SqlServer));
         Assert.Throws<ArgumentNullException>(() => ObjectCatalogs.For(null!));
     }

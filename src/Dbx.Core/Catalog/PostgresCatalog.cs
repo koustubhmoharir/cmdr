@@ -37,7 +37,7 @@ public sealed class PostgresCatalog : IObjectCatalog
         var query = new CatalogQuery(ListSql, [("cap", objectCap + 1L)], (reader, cancellation) => ReadListingAsync(reader, found, cancellation));
         await CatalogBatch.RunAsync(connection, [query], token).ConfigureAwait(false);
 
-        List<CatalogObject> ordered = found.OrderBy(obj => obj.Ref, Comparer<CatalogObjectRef>.Create(CompareRefs)).ToList();
+        List<CatalogObject> ordered = found.OrderBy(obj => obj.Ref, CatalogOrder.Refs).ToList();
         return new CatalogListing(ordered.Take(objectCap).ToList(), ordered.Count > objectCap);
     }
 
@@ -322,29 +322,6 @@ public sealed class PostgresCatalog : IObjectCatalog
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = @schema and c.relname = @name and c.relkind in ('v', 'm')
         """;
-
-    /// <summary>Orders references by schema, then name: ordinal ignoring case, then ordinal, as <see cref="GenericCatalog"/> does.</summary>
-    /// <param name="left">The first reference.</param>
-    /// <param name="right">The second reference.</param>
-    private static int CompareRefs(CatalogObjectRef left, CatalogObjectRef right)
-    {
-        int bySchema = CompareText(left.Schema, right.Schema);
-        return bySchema != 0 ? bySchema : CompareText(left.Name, right.Name);
-    }
-
-    /// <summary>Compares two names ordinal ignoring case, then ordinal; a null name sorts first.</summary>
-    /// <param name="left">The first name.</param>
-    /// <param name="right">The second name.</param>
-    private static int CompareText(string? left, string? right)
-    {
-        if (left is null || right is null)
-        {
-            return left is null ? (right is null ? 0 : -1) : 1;
-        }
-
-        int ignoringCase = string.Compare(left, right, StringComparison.OrdinalIgnoreCase);
-        return ignoringCase != 0 ? ignoringCase : string.CompareOrdinal(left, right);
-    }
 
     /// <summary>The text of a column that may be NULL; null for NULL.</summary>
     /// <param name="reader">The reader, positioned on a row.</param>
