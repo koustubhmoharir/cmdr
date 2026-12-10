@@ -83,6 +83,19 @@ See [Built-in tabs](dbx-design.md#built-in-tabs).
 - [x] Step 7: column search on the server (Alt+C), dedicated catalogs only.
 - [x] Step 8: `dbx.md` user guide.
 
+## M11. Activity (sessions of the server)
+
+See [Activity](dbx-design.md#the-activity-tab) and the [user guide](dbx.md#activity).
+
+- [x] Step 1: `ActivityLoader` in Dbx.Core for PostgreSQL and SQL Server, the ordering and filters, stops with refusals as
+      outcomes, `QuerySession.ServerSessionId` (commit 980aef9).
+- [x] Step 2: same-server check (`ActivityServers`) and the tab lookup of the window; `IQueryRunner.ServerSessionId`
+      (pending commit).
+- [x] Step 3: the Activity tab: grid, database box, search, 5 s refresh, pause, stop menu and confirmation, go to the query
+      tab, copy, full query, palette and hints; unit tests; pty check on PostgreSQL and SQL Server.
+- [x] Step 4: `dbx.md` user guide and `dbx-design.md` section.
+- [ ] Not yet: SQL Server lists no sessions without `VIEW SERVER STATE` (see the follow-up below).
+
 ## Follow-ups found on the way
 
 - [ ] Completion: names in other databases (`db.schema.`), and completion inside a quoted name being typed (`[ord`, `"Ord`).

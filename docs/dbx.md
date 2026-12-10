@@ -183,7 +183,7 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 ### Queries
 
-Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views)), then its saved
+Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views) and [Activity](#activity)), then its saved
 queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts,
 sessions). Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
@@ -246,4 +246,44 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 | Alt+R | Load the list again (expanded objects load their details again) |
 | Alt+S | Statement of the object: a menu for a table (Select, Insert, Update, Delete), the select of a view |
 | Esc | In the filter: clear it |
+
+### Activity
+
+The **Activity** tab (Ctrl+P, after Tables and views) lists the sessions on the connection's server: what each one runs,
+how long, what it waits for and which session blocks it. It is offered for PostgreSQL and SQL Server connections. It
+reloads every 5 seconds while it is shown, and it is read-only except for stopping a session.
+
+```
+ Database: All databases          ▾  Search:
+  Session │ Tab     │ Database  │ User     │ Host         │ State  │ Wait             │ Blocked by │ Running for │ Query
+1   13075 │ Query 1 │ dbx_tests │ dbx_test │ 10.89.0.5/32 │ active │ Timeout: PgSleep │            │ 00:16       │ select pg_sleep(60)
+1 of 1 sessions · updated 01:09:56 · Other users' queries are hidden: pg_read_all_stats is needed.
+```
+
+- **Rows.** Longest running first; idle sessions last. Running for is the time on the server's clock (`d.hh:mm:ss`,
+  `hh:mm:ss` or `mm:ss`); the Query column shows the query text, cut to one line (Enter shows all of it).
+- **Tab.** When a query of this session runs in one of dbx's query tabs, the tab's name; `alpha ▸ Query 1` when the tab
+  is of another connection to the same server. dbx's own sessions show nothing.
+- **Database box and search.** The box lists the databases of the sessions; choose one to show its sessions only. The
+  search field keeps the sessions whose query text has every typed word, ignoring case.
+- **Visibility.** The status row says what the login may see. Without `VIEW SERVER STATE`, SQL Server shows a login only
+  the session that asks, which is dbx's own and is left out, so the list is empty, even for the login's other sessions;
+  without `pg_read_all_stats` (PostgreSQL) other users' queries are hidden. Grant the permission to see every session.
+- **Stop.** On PostgreSQL, Ctrl+C offers **Cancel query** (the default) or **Kill session**. On SQL Server it asks to
+  confirm the kill (Kill is the default). A refusal by the server is shown in the status row; the list refreshes after
+  a stop. dbx's own loader session is never listed.
+- **Go to tab.** Ctrl+G opens the query tab that runs the selected session, on the same server only. A session of another
+  server is not one of dbx's tabs.
+- **Keys.** Ctrl+C stop; Ctrl+Y copy menu (query text, cell, row, session id); Ctrl+G go to tab; Enter show the query;
+  Alt+P pause or resume the refresh; Alt+R refresh now. Tab goes round the box, the search field and the list.
+
+| Key | Action |
+|---|---|
+| Ctrl+C | Stop the selected session (PostgreSQL: cancel the query or kill; SQL Server: kill, after a confirmation) |
+| Ctrl+Y | Copy the query text, the cell, the row or the session id |
+| Ctrl+G | Go to the query tab that runs the session |
+| Enter | Show the query in full |
+| Alt+P | Pause or resume the refresh |
+| Alt+R | Refresh now |
+| Tab / Shift+Tab | Next / previous: the box, the search field, the list |
 

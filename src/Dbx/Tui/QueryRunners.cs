@@ -11,6 +11,12 @@ namespace Dbx.Tui;
 /// </summary>
 internal interface IQueryRunner : IAsyncDisposable
 {
+    /// <summary>
+    /// The server's id of the runner's session (the SQL Server session id or the PostgreSQL backend process id), or null when no connection is
+    /// open. Read from any thread; the Activity tab uses it to find the query tab that owns a session.
+    /// </summary>
+    int? ServerSessionId { get; }
+
     /// <summary>Runs the text and reports the run to the sink. Errors are reported to the sink, not thrown.</summary>
     /// <param name="text">The text to run.</param>
     /// <param name="firstLine">The editor line of the first line of <paramref name="text"/>, one-based.</param>
@@ -41,6 +47,9 @@ internal sealed class SessionQueryRunner : IQueryRunner
         ArgumentNullException.ThrowIfNull(session);
         _session = session;
     }
+
+    /// <inheritdoc/>
+    public int? ServerSessionId => _session.ServerSessionId;
 
     /// <inheritdoc/>
     public Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token) =>

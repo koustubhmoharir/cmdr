@@ -64,6 +64,9 @@ internal sealed class FakeQueryRunner : IQueryRunner
     /// <summary>Completes when the runner is disposed.</summary>
     public Task Disposing => _disposed.Task;
 
+    /// <summary>The server session the runner reports; null for none, as before a connection is open. Set by the test.</summary>
+    public int? ServerSessionId { get; set; }
+
     /// <inheritdoc/>
     public Task RunAsync(string text, int firstLine, ParameterValues? values, IExecutionSink sink, CancellationToken token)
     {

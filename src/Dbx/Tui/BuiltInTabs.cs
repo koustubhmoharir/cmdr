@@ -1,3 +1,4 @@
+using Dbx.Core.Activity;
 using Dbx.Core.Providers;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -45,13 +46,24 @@ internal abstract class BuiltInTabView : View
 /// <param name="Copy">Copies text to the clipboard, as the window's copies do (with their message).</param>
 /// <param name="ShowMessage">Shows a message on the hints row, until the next key.</param>
 /// <param name="OpenQuery">Opens a query tab with generated text (its title, then its text) after the selected tab, and shows it with the focus.</param>
+/// <param name="Activity">The activity loader of the window's configuration, as it is when the view is made.</param>
+/// <param name="FindSessionTab">Finds the query tab of this window that runs a server session (by its id) on the same server as the connection, or null.</param>
+/// <param name="GoToTab">Selects a query tab of this window (its connection and tab) and gives its editor the focus.</param>
 internal sealed record BuiltInTabContext(
     IApplication App,
     ConnectionTab Connection,
     ICatalogLoader Catalog,
     Action<string> Copy,
     Action<string> ShowMessage,
-    Action<string, string> OpenQuery);
+    Action<string, string> OpenQuery,
+    IActivityLoader Activity,
+    Func<int, TabOwner?> FindSessionTab,
+    Action<TabOwner> GoToTab);
+
+/// <summary>A query tab of a connection tab, which owns a server session: the connection the tab is in, and the tab.</summary>
+/// <param name="Connection">The connection tab that holds the query tab.</param>
+/// <param name="Tab">The query tab whose runner holds the session.</param>
+internal sealed record TabOwner(ConnectionTab Connection, QueryTab Tab);
 
 /// <summary>
 /// A built-in tab that a provider offers: its kind, its description, and the factory of its view, which is made for each tab that is opened.
@@ -63,12 +75,16 @@ internal sealed record BuiltInTabDefinition(BuiltInTabKind Kind, string Descript
 
 /// <summary>
 /// The built-in tabs of the application: the kinds, and the definitions a provider offers. Tables and views is offered for every provider, through
-/// the provider's catalog (<see cref="ICatalogLoader"/>).
+/// the provider's catalog (<see cref="ICatalogLoader"/>). Activity is offered for a provider with an activity view (<see cref="ActivityMonitors"/>),
+/// through the activity loader (<see cref="IActivityLoader"/>).
 /// </summary>
 internal static class BuiltInTabs
 {
     /// <summary>The Tables and views tab: the tables and views of a connection.</summary>
     public static BuiltInTabKind TablesAndViews { get; } = new("tables-and-views", "Tables and views");
+
+    /// <summary>The Activity tab: the sessions on the server, what each runs and for how long. Offered only for a provider with an activity view.</summary>
+    public static BuiltInTabKind Activity { get; } = new("activity", "Activity");
 
     /// <summary>The built-in tabs a provider offers, in the order the Open list shows them.</summary>
     /// <param name="provider">The provider of the connection.</param>
@@ -76,12 +92,21 @@ internal static class BuiltInTabs
     public static IReadOnlyList<BuiltInTabDefinition> For(ProviderInfo provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        return
-        [
-            new BuiltInTabDefinition(
+        var tabs = new List<BuiltInTabDefinition>
+        {
+            new(
                 TablesAndViews,
                 "The tables and views of the connection.",
                 context => new TablesAndViewsView(context)),
-        ];
+        };
+        if (ActivityMonitors.Supports(provider))
+        {
+            tabs.Add(new BuiltInTabDefinition(
+                Activity,
+                "The sessions on the server: what they run and for how long.",
+                context => new ActivityView(context)));
+        }
+
+        return tabs;
     }
 }

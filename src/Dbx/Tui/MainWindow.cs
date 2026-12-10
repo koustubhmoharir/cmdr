@@ -1,6 +1,7 @@
 using Cfgedit.Core;
 using Cfgedit.Tui;
 using Dbx.Core;
+using Dbx.Core.Activity;
 using Dbx.Core.Catalog;
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
@@ -49,6 +50,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>> _builtInTabs;
     private readonly Func<DbxConfig, ICatalogLoader> _catalogLoaders;
     private ICatalogLoader _catalogLoader = null!;
+    private readonly Func<DbxConfig, IActivityLoader> _activityLoaders;
+    private IActivityLoader _activityLoader = null!;
     private readonly View _editorArea = new();
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
@@ -75,6 +78,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
     /// <param name="builtInTabs">The built-in tabs a provider offers, for the connections of the window. Null for <see cref="BuiltInTabs.For"/>. Tests pass their own.</param>
     /// <param name="catalogs">Makes the catalog loader of a configuration, for the Tables and views tab: a view keeps the loader it was made with. Null for <see cref="CoreCatalogLoader"/> over a <see cref="CatalogLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
+    /// <param name="activities">Makes the activity loader of a configuration, for the Activity tab: a view keeps the loader it was made with. Null for <see cref="CoreActivityLoader"/> over an <see cref="ActivityLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
@@ -87,7 +91,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Func<TimeSpan>? clock = null,
         Action<string>? writeRaw = null,
         Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>>? builtInTabs = null,
-        Func<DbxConfig, ICatalogLoader>? catalogs = null)
+        Func<DbxConfig, ICatalogLoader>? catalogs = null,
+        Func<DbxConfig, IActivityLoader>? activities = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -101,9 +106,11 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _schemaLoaders = schemas ?? (configuration => (ISchemaLoader)new CoreSchemaLoader(new SchemaLoader(OpenerFor(configuration))));
         _builtInTabs = builtInTabs ?? BuiltInTabs.For;
         _catalogLoaders = catalogs ?? (configuration => new CoreCatalogLoader(new CatalogLoader(OpenerFor(configuration))));
+        _activityLoaders = activities ?? (configuration => new CoreActivityLoader(new ActivityLoader(OpenerFor(configuration))));
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
         _catalogLoader = _catalogLoaders(config);
+        _activityLoader = _activityLoaders(config);
         _clock = clock ?? ProcessClock;
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
@@ -724,6 +731,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _runnerFactory = _runnerFactories(config);
         _schemaLoader = _schemaLoaders(config);
         _catalogLoader = _catalogLoaders(config);
+        _activityLoader = _activityLoaders(config);
     }
 
     // The file loader for a config after a save: the config, or the message of the error.
@@ -930,7 +938,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
     {
         BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
-        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection, _catalogLoader, CopyText, ShowMessage, OpenGeneratedQuery));
+        var context = new BuiltInTabContext(
+            _app,
+            connection,
+            _catalogLoader,
+            CopyText,
+            ShowMessage,
+            OpenGeneratedQuery,
+            _activityLoader,
+            session => FindSessionTab(connection, session),
+            GoToTab);
+        BuiltInTabView view = definition.Create(context);
         view.X = 0;
         view.Y = 0;
         view.Width = Dim.Fill();
@@ -950,5 +968,44 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
 
         Refresh();
+    }
+
+    // The query tab that runs a server session, for the Activity tab of a connection: a query tab of any connection tab of the window on the
+    // same server (see ActivityServers.SameServer), whose runner holds the session. A tab that has not run has no session. Null when none does.
+    private TabOwner? FindSessionTab(ConnectionTab from, int sessionId)
+    {
+        foreach (ConnectionTab connection in Workspace.ConnectionTabs)
+        {
+            if (!ActivityServers.SameServer(connection.Spec, from.Spec))
+            {
+                continue;
+            }
+
+            foreach (QueryTab query in connection.QueryTabs)
+            {
+                if (_runs.TryGetValue(query, out QueryRun? run) && run.Runner?.ServerSessionId == sessionId)
+                {
+                    return new TabOwner(connection, query);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    // Selects the connection and the query tab of an owner, and gives the tab's editor the focus. A tab that is no longer open is left alone.
+    private void GoToTab(TabOwner owner)
+    {
+        int connection = Workspace.ConnectionTabs.ToList().IndexOf(owner.Connection);
+        int tab = owner.Connection.Tabs.ToList().IndexOf(owner.Tab);
+        if (connection < 0 || tab < 0)
+        {
+            return;
+        }
+
+        Workspace.SelectConnection(connection);
+        Workspace.SelectTab(tab);
+        Refresh();
+        EditorFor(owner.Tab)?.SetFocus();
     }
 }

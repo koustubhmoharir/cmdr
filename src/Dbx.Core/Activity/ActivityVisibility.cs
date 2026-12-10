@@ -9,7 +9,8 @@ public enum ActivityVisibility
     Full,
 
     /// <summary>
-    /// The login sees only its own sessions (SQL Server without <c>VIEW SERVER STATE</c>). Other sessions are not in the load.
+    /// SQL Server without <c>VIEW SERVER STATE</c>: the server shows the login only the session that asks, which is the monitoring
+    /// connection and is left out, so the load lists no session; other sessions of the same login are not shown either.
     /// </summary>
     OwnSessionsOnly,
 
