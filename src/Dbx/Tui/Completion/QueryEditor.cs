@@ -22,10 +22,10 @@ namespace Dbx.Tui;
 /// <para>
 /// The editor does not insert a typed character or run a command inside <see cref="OnKeyDown"/>: the framework does that after the override
 /// returns (a bound command, or the typed text in <c>OnKeyDownNotHandled</c>). So the popup is recomputed where the change happens, in the
-/// content-change and caret-change events. A content change that a typed printable key made, inserting exactly one character, may open a closed
-/// popup in suggesting mode when the result opens by itself; any other change (a paste, an undo, a Backspace, a programmatic change) only
-/// refilters an open popup. An open popup closes when a selection is made or nothing is offered, when the editor loses the focus, and when it
-/// becomes invisible.
+/// content-change and caret-change events. A content change that a typed printable key made, inserting exactly one character in place of
+/// nothing or of the selection it replaced, may open a closed popup in suggesting mode when the result opens by itself; any other change
+/// (a paste, an undo, a Backspace, a programmatic change) only refilters an open popup. An open popup closes when a selection is made or
+/// nothing is offered, when the editor loses the focus, and when it becomes invisible.
 /// </para>
 /// <para>
 /// The schema of the connection comes through a callback, so the completion can use it when it is loaded. A typed character that does not open
@@ -60,10 +60,10 @@ internal sealed class QueryEditor : TextArea
     // open by itself when the schema arrives, while the text and the caret are the same. Null when there is none.
     private (int Version, int Caret)? _pendingOpening;
 
-    // What the key being handled was, for the change it may make: a printable key, with the selection it started with and the text's length.
-    // The change comes after OnKeyDown returns, so these are read by the content-change event, and cleared when it has been read.
+    // What the key being handled was, for the change it may make: a printable key, with the length of the selection it replaces and the text's
+    // length. The change comes after OnKeyDown returns, so these are read by the content-change event, and cleared when it has been read.
     private bool _keyTyped;
-    private bool _keyHadSelection;
+    private int _selectionLengthBeforeKey;
     private int _lengthBeforeKey;
 
     // Set while an accept replaces the range, so that the change it makes does not reopen the popup.
@@ -130,7 +130,7 @@ internal sealed class QueryEditor : TextArea
     {
         // Every key starts a new change, so the flags describe this key, even when it changes nothing.
         _keyTyped = IsTypedCharacter(key);
-        _keyHadSelection = HasSelection;
+        _selectionLengthBeforeKey = SelectionLength;
         _lengthBeforeKey = Document?.TextLength ?? 0;
 
         if (key == CompleteKey)
@@ -285,12 +285,13 @@ internal sealed class QueryEditor : TextArea
     private static bool IsTypedCharacter(Key key) => !key.IsCtrl && !key.IsAlt && key.TryGetPrintableRune(out _);
 
     /// <summary>
-    /// Runs after the text changed. The change is a typed character when the key being handled was a printable key with no selection, and the
-    /// text grew by exactly one character. The flags are cleared once they have been read.
+    /// Runs after the text changed. The change is a typed character when the key being handled was a printable key, and the text is one
+    /// character longer than it was without the selection the key replaced: a key typed over a selection counts, as the character it types.
+    /// A paste or any other change does not. The flags are cleared once they have been read.
     /// </summary>
     private void OnContentChanged()
     {
-        bool typedCharacter = _keyTyped && !_keyHadSelection && Document?.TextLength == _lengthBeforeKey + 1;
+        bool typedCharacter = _keyTyped && Document?.TextLength == _lengthBeforeKey - _selectionLengthBeforeKey + 1;
         _keyTyped = false;
         _contentVersion++;
         if (!_accepting)

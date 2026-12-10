@@ -21,6 +21,11 @@ namespace Shared.Tui;
 /// application clipboard does not when there is no desktop session. The editor's own handlers still do everything they did, and the text
 /// goes to the terminal only when they report that they ran.
 /// </para>
+/// <para>
+/// Ctrl+Left and Ctrl+Right, and Shift with them, do not cross the line breaks: at the end of a line Ctrl+Right moves to the start of the
+/// next line, at the start of a line Ctrl+Left moves to the end of the line above, and otherwise the editor's word move stops at the end or
+/// the start of the caret's line. The word deletes (Ctrl+Backspace, Ctrl+Delete and Ctrl+W) are not changed.
+/// </para>
 /// </summary>
 public class TextArea : Terminal.Gui.Editor.Editor
 {
@@ -87,6 +92,10 @@ public class TextArea : Terminal.Gui.Editor.Editor
         WrapCopy(Command.Cut);
         WrapKill(Command.CutToEndOfLine);
         WrapKill(Command.CutToStartOfLine);
+        WrapWordMove(Command.WordLeft, forward: false);
+        WrapWordMove(Command.WordRight, forward: true);
+        WrapWordMove(Command.WordLeftExtend, forward: false);
+        WrapWordMove(Command.WordRightExtend, forward: true);
     }
 
     /// <summary>
@@ -127,6 +136,53 @@ public class TextArea : Terminal.Gui.Editor.Editor
             if (result == true && !readOnly && App?.Clipboard is { } clipboard && clipboard.TryGetClipboardData(out string text) && text.Length > 0)
             {
                 SendToTerminal(text);
+            }
+
+            return result;
+        });
+    }
+
+    /// <summary>
+    /// Wraps the editor's handler for a word move, so that the move does not cross the line breaks. At the end of the caret's line, a
+    /// rightward move goes to the start of the next line; at the start of the line, a leftward move goes to the end of the line above;
+    /// there is no line to go to at the ends of the document, so nothing moves. Otherwise the editor's handler runs and the caret is
+    /// clamped to the caret's line. The handler runs first, so that the extend commands set the selection anchor as the editor does, and
+    /// the caret is then placed at the target.
+    /// </summary>
+    /// <param name="command">The command: <see cref="Command.WordLeft"/>, <see cref="Command.WordRight"/> or their extend variants.</param>
+    /// <param name="forward">True for the rightward commands, false for the leftward ones.</param>
+    private void WrapWordMove(Command command, bool forward)
+    {
+        CommandImplementation original = GetRegisteredCommand(this, command);
+        AddCommand(command, ctx =>
+        {
+            if (Document is not { } document)
+            {
+                return original(ctx);
+            }
+
+            DocumentLine line = document.GetLineByOffset(CaretOffset);
+            bool atLineEnd = forward && CaretOffset == line.EndOffset;
+            bool atLineStart = !forward && CaretOffset == line.Offset;
+            bool? result = original(ctx);
+
+            int target;
+            if (atLineEnd && line.NextLine is { } next)
+            {
+                target = next.Offset;
+            }
+            else if (atLineStart && line.PreviousLine is { } previous)
+            {
+                target = previous.EndOffset;
+            }
+            else
+            {
+                target = forward ? Math.Min(CaretOffset, line.EndOffset) : Math.Max(CaretOffset, line.Offset);
+            }
+
+            if (CaretOffset != target)
+            {
+                CaretOffset = target;
             }
 
             return result;

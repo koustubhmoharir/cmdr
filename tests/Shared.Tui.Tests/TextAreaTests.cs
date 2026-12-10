@@ -328,6 +328,232 @@ public sealed class TextAreaTests
     }
 
     [Fact]
+    public void Ctrl_Right_at_the_end_of_a_line_moves_to_the_start_of_the_next_line()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 3;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(6, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_Left_at_the_start_of_a_line_moves_to_the_end_of_the_line_above()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 6;
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_Right_mid_line_keeps_the_editor_word_move_and_stops_at_the_line_end()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 0;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(3, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_Left_mid_line_keeps_the_editor_word_move()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 5;
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl);
+                Assert.Equal(3, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl);
+                Assert.Equal(0, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_Right_at_the_end_of_the_document_and_Ctrl_Left_at_its_start_do_nothing()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab\ncd";
+                f.Area.CaretOffset = 5;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+                Assert.Equal("ab\ncd", f.Area.Text);
+            },
+            () =>
+            {
+                f.Area.CaretOffset = 0;
+                f.Press(Key.CursorLeft.WithCtrl);
+                Assert.Equal(0, f.Area.CaretOffset);
+                Assert.Equal("ab\ncd", f.Area.Text);
+            });
+    }
+
+    [Fact]
+    public void Shift_Ctrl_Right_selects_to_the_line_end_and_then_across_the_line_break()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 3;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl.WithShift);
+                Assert.Equal("cd", f.Area.SelectedText);
+                Assert.Equal(5, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl.WithShift);
+                Assert.Equal("cd\n", f.Area.SelectedText);
+                Assert.Equal(3, f.Area.SelectionStart);
+                Assert.Equal(6, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Shift_Ctrl_Left_selects_to_the_line_start_and_then_across_the_line_break()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\nef gh";
+                f.Area.CaretOffset = 6;
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl.WithShift);
+                Assert.Equal("\n", f.Area.SelectedText);
+                Assert.Equal(5, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl.WithShift);
+                Assert.Equal("cd\n", f.Area.SelectedText);
+                Assert.Equal(3, f.Area.SelectionStart);
+                Assert.Equal(3, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_Right_and_Ctrl_Left_stop_at_the_line_ends_with_CRLF_line_breaks()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\r\nef gh";
+                f.Area.CaretOffset = 3;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl);
+                Assert.Equal(7, f.Area.CaretOffset);
+            },
+            () =>
+            {
+                f.Press(Key.CursorLeft.WithCtrl);
+                Assert.Equal(5, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void Shift_Ctrl_Right_with_CRLF_line_breaks_selects_to_the_line_end_and_then_past_the_break()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "ab cd\r\nef gh";
+                f.Area.CaretOffset = 3;
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl.WithShift);
+                Assert.Equal("cd", f.Area.SelectedText);
+            },
+            () =>
+            {
+                f.Press(Key.CursorRight.WithCtrl.WithShift);
+                Assert.Equal("cd\r\n", f.Area.SelectedText);
+                Assert.Equal(7, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
     public void Ctrl_Y_redoes_and_Ctrl_R_does_not()
     {
         using var f = new Fixture();

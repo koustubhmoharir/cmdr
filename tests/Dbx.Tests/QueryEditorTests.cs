@@ -1,5 +1,6 @@
 using System.Drawing;
 using Dbx.Core.Config;
+using Dbx.Core.Schema;
 using Dbx.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -24,9 +25,12 @@ public sealed class QueryEditorTests : IDisposable
     private const int EditorTop = 2;
     private const int PopupTop = 3;
 
+    private static readonly SchemaObject SalesOrders = new("sales", "orders", SchemaObjectKind.Table);
+
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
     private readonly string _path;
     private readonly IApplication _app;
+    private readonly FakeSchemaLoader _loader = new();
     private readonly MainWindow _window;
     private bool _disposed;
 
@@ -43,7 +47,7 @@ public sealed class QueryEditorTests : IDisposable
             _app,
             ConfigFixtures.At(_path, "alpha", "beta"),
             runners: _ => new FakeQueryRunnerFactory(),
-            schemas: _ => new FakeSchemaLoader(),
+            schemas: _ => _loader,
             builtInTabs: _ => []);
     }
 
@@ -318,6 +322,64 @@ public sealed class QueryEditorTests : IDisposable
     }
 
     [Fact]
+    public void A_dot_typed_over_a_selected_dot_and_column_opens_the_columns_of_the_alias()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _loader.NamesLoads[0].Complete(SalesNames()),
+            () => Press(Key.N.WithCtrl),
+            () => ShownEditor().Text = "select o.id from sales.orders o",
+            () => _loader.ColumnLoads[0].Complete(SalesColumns()),
+            () => SelectInEditor(".id"),
+            () => Type("."));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("select o. from sales.orders o", editor.Text);
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(CompletionMode.Suggesting, editor.Completion.Mode);
+        Assert.Equal(new[] { "id", "total" }, editor.Completion.Result!.Items.Select(item => item.Text));
+    }
+
+    [Fact]
+    public void A_letter_typed_over_a_selection_opens_the_popup_as_it_does_without_one()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _loader.NamesLoads[0].Complete(SalesNames()),
+            () => Press(Key.N.WithCtrl),
+            () => ShownEditor().Text = "sx",
+            () => ShownEditor().SelectRange(1, 1),
+            () => Type("e"));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("se", editor.Text);
+        Assert.True(editor.Completion.IsOpen);
+        Assert.Equal(CompletionMode.Suggesting, editor.Completion.Mode);
+        Assert.Equal("security", editor.Completion.SelectedItem);
+    }
+
+    [Fact]
+    public void A_paste_of_a_dot_over_a_selection_does_not_open_the_columns()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _loader.NamesLoads[0].Complete(SalesNames()),
+            () => Press(Key.N.WithCtrl),
+            () => ShownEditor().Text = "select o.id from sales.orders o",
+            () => _loader.ColumnLoads[0].Complete(SalesColumns()),
+            () => SelectInEditor(".id"),
+            () =>
+            {
+                _app.Driver!.Clipboard = new TextClipboard(".");
+                Press(Key.V.WithCtrl);
+            });
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("select o. from sales.orders o", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+    }
+
+    [Fact]
     public void One_Ctrl_Z_after_an_accept_restores_the_typed_word()
     {
         Run(
@@ -446,6 +508,24 @@ public sealed class QueryEditorTests : IDisposable
             Press(new Key(c));
         }
     }
+
+    /// <summary>Selects the first occurrence of a text in the shown editor, with the caret at its end.</summary>
+    /// <param name="text">The text to select.</param>
+    private void SelectInEditor(string text)
+    {
+        QueryEditor editor = ShownEditor();
+        int start = editor.Text.IndexOf(text, StringComparison.Ordinal);
+        editor.SelectRange(start, text.Length);
+    }
+
+    /// <summary>The names of a schema with one table, <c>sales.orders</c>, for the alias tests.</summary>
+    private static DbSchema SalesNames() => new(["sales"], [SalesOrders], [], ["sales"], objectCapReached: false);
+
+    /// <summary>The columns of <c>sales.orders</c>, <c>id</c> and <c>total</c>.</summary>
+    private static Dictionary<SchemaObject, IReadOnlyList<SchemaColumn>> SalesColumns() => new()
+    {
+        [SalesOrders] = [new SchemaColumn("id", "integer", 1), new SchemaColumn("total", "numeric", 2)],
+    };
 
     /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
     private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));
