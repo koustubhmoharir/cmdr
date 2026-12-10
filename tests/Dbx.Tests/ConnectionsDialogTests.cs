@@ -1,5 +1,6 @@
 using Dbx.Core.Config;
 using Dbx.Core.Connections;
+using Dbx.Core.Providers;
 using Dbx.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -299,7 +300,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
-                edit.ProviderChoice.Value = 1;
+                edit.ProviderChoice.Choose(1);
                 edit.ConnectionField.Text = "Host=gamma;Database=g";
                 Choose(edit, "OK");
             }),
@@ -317,6 +318,95 @@ public sealed class ConnectionsDialogTests : IDisposable
     }
 
     [Fact]
+    public void Down_on_the_provider_opens_the_list_of_providers_with_the_current_one_highlighted_and_Esc_closes_only_the_list()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.ProviderChoice.SetFocus();
+                Press(Key.CursorDown);
+                Assert.True(edit.ProviderChoice.Picker!.IsOpen);
+                Assert.Equal(KnownProviders.All.Select(provider => provider.DisplayName), edit.ProviderChoice.Picker.Shown);
+                Assert.Equal(KnownProviders.All[0].DisplayName, edit.ProviderChoice.Picker.Highlighted);
+
+                // The first Esc closes the list and leaves the dialog open; the list is closed, so the dialog is still shown to press Cancel.
+                Press(Key.Esc);
+                Assert.False(edit.ProviderChoice.Picker.IsOpen);
+                Assert.Equal(0, edit.ProviderChoice.Index);
+                Choose(edit, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void Down_Down_Enter_on_the_provider_picks_the_second_provider_without_saving_and_the_dialog_stays_open()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.ProviderChoice.SetFocus();
+                Press(Key.CursorDown);
+                Press(Key.CursorDown);
+                Press(Key.Enter);
+
+                Assert.False(edit.ProviderChoice.Picker!.IsOpen);
+                Assert.Equal(1, edit.ProviderChoice.Index);
+                Assert.Equal(KnownProviders.All[1].DisplayName, edit.ProviderChoice.Label);
+                Assert.Equal(before, File.ReadAllText(_path));
+                Choose(edit, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void Esc_with_the_provider_list_open_closes_only_the_list_and_a_second_Esc_cancels()
+    {
+        string before = File.ReadAllText(_path);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.ProviderChoice.SetFocus();
+                Press(Key.CursorDown);
+                Assert.True(edit.ProviderChoice.Picker!.IsOpen);
+
+                Press(Key.Esc);
+
+                // The dialog is still open here: the step goes on to check it, then the second Esc cancels it.
+                Assert.False(edit.ProviderChoice.Picker.IsOpen);
+                Assert.Equal(0, edit.ProviderChoice.Index);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(2, d.Config.Connections.Count);
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(before, File.ReadAllText(_path));
+    }
+
+    [Fact]
     public void F2_edits_the_selected_connection_with_its_string_masked_and_a_rename_is_saved()
     {
         using ConnectionsDialog dialog = Open(Config());
@@ -329,7 +419,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             {
                 Assert.Equal("alpha", edit.NameField.Text);
                 Assert.Equal("Host=postgres;Database=alpha;Password=********;", edit.ConnectionField.Text);
-                Assert.Equal(1, edit.ProviderChoice.Value);
+                Assert.Equal(1, edit.ProviderChoice.Index);
                 edit.NameField.Text = "alpha-dev";
                 Choose(edit, "OK");
             }),
@@ -358,7 +448,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
-                edit.ProviderChoice.Value = 1;
+                edit.ProviderChoice.Choose(1);
                 edit.ConnectionField.Text = "Host=gamma;Database=g";
                 Choose(edit, "^T Test");
             }),

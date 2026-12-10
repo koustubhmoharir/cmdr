@@ -38,7 +38,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     private readonly ConnectionSpec? _existing;
     private readonly IConnectionTester _tester;
     private readonly TextField _name;
-    private readonly OptionSelector _provider;
+    private readonly ChoiceBox _provider;
     private readonly TextField _connection;
     private readonly OptionSelector _mode;
     private readonly TextField _password;
@@ -74,7 +74,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
 
         int initialProvider = Math.Max(0, KnownProviders.All.ToList().FindIndex(
             provider => existing is not null && string.Equals(provider.InvariantName, existing.ProviderInfo.InvariantName, StringComparison.OrdinalIgnoreCase)));
-        _provider = Choice(1, ProviderLabels(), initialProvider);
+        _provider = new ChoiceBox(ProviderLabels(), initialProvider) { X = FieldX, Y = 1, Width = Dim.Fill() };
 
         // The stored string starts masked: the hidden password is kept by ConnectionDraft unless a new one is typed.
         _connection = Field(2, existing is null ? string.Empty : ConnectionStringMask.Mask(existing.ProviderInfo, existing.ConnectionString));
@@ -102,7 +102,6 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
 
         // No letter is a hotkey here: the dialog and its selectors assign none, so a letter typed in a field reaches the field.
         AssignHotKeys = false;
-        _provider.AssignHotKeys = false;
         _mode.AssignHotKeys = false;
 
         Add(Caption("Name", 0), _name, Caption("Provider", 1), _provider, Caption("Connection string", 2), _connection,
@@ -126,6 +125,9 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
         AddButton(cancel);
         AddButton(_okButton);
 
+        // Attached last, so that the provider's drop-down is drawn over the rows below it.
+        _provider.Attach(this);
+
         // Terminal.Gui makes the last button the default; Enter must mean OK.
         _okButton.IsDefault = true;
         _testButton.IsDefault = false;
@@ -135,8 +137,8 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     /// <summary>The name field.</summary>
     internal TextField NameField => _name;
 
-    /// <summary>The provider choice: the index in <see cref="KnownProviders.All"/>.</summary>
-    internal OptionSelector ProviderChoice => _provider;
+    /// <summary>The provider choice, a drop-down: its <see cref="ChoiceBox.Index"/> is the index in <see cref="KnownProviders.All"/>.</summary>
+    internal ChoiceBox ProviderChoice => _provider;
 
     /// <summary>The connection string field.</summary>
     internal TextField ConnectionField => _connection;
@@ -294,7 +296,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     // set first, since a change of mode clears the password field.
     private void TakePassword()
     {
-        ProviderInfo provider = KnownProviders.All[Math.Clamp(_provider.Value ?? 0, 0, KnownProviders.All.Count - 1)];
+        ProviderInfo provider = KnownProviders.All[Math.Clamp(_provider.Index, 0, KnownProviders.All.Count - 1)];
         (string Text, string? Password, string? Keyword)? taken = ConnectionDraft.ExtractPassword(provider, _connection.Text);
         if (taken is not { } extracted)
         {
@@ -319,7 +321,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     // The draft of the fields. Returns false, with the problem in the draft, when the connection string or the password is wrong.
     private bool ComputeDraft(out DraftResult draft, out ProviderInfo provider)
     {
-        provider = KnownProviders.All[Math.Clamp(_provider.Value ?? 0, 0, KnownProviders.All.Count - 1)];
+        provider = KnownProviders.All[Math.Clamp(_provider.Index, 0, KnownProviders.All.Count - 1)];
 
         // A keyword taken with a password is forgotten when the provider no longer has it (the provider was changed after the paste).
         if (_passwordKeyword is not null && !provider.PasswordKeywords.Contains(_passwordKeyword, StringComparer.OrdinalIgnoreCase))

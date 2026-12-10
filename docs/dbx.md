@@ -168,7 +168,8 @@ selected connection (it is tested first; a failure stays in the dialog), Ctrl+T 
 removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
 `********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
 (`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
-same from any field.
+same from any field. The Provider is a drop-down: Down or a click opens the list of providers, and Enter, Tab or a
+click picks one.
 
 A password written in the connection string is moved to the Password field when the string is pasted into it, or when
 the field loses the focus: every `Password=` or `PWD=` pair (the provider's password keywords) is taken out of the string,
