@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using Cmdr.Tui;
 using Cmdr.Core.Session;
 using Shared.Processes;
@@ -11,8 +12,9 @@ using Terminal.Gui.Views;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// The pick fields of the input dialog: the popup of the listed values (typing filters it, Down opens it, Up and Down move, Enter and Tab accept,
-/// Esc closes it), OK accepting only a listed value, a failed listing as free text with its message, and a hidden input with no list.
+/// The pick fields of the input dialog: the popup of the listed values (typing filters it, Down opens it, Up and Down move, Enter, Tab
+/// and a click accept, leaving the cursor at the end of the value, Esc closes it), OK accepting only a listed value, a failed listing as
+/// free text with its message, and a hidden input with no list.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class InputDialogPickerTests
@@ -65,9 +67,57 @@ public sealed class InputDialogPickerTests
         Assert.True(field.NewKeyDownEvent(Key.Enter));
 
         Assert.Equal("beta", field.Text);
+        Assert.Equal(field.Text.Length, field.InsertionPoint);
         Assert.Empty(dialog.PopupValues);
         // OK would have accepted this value, so a result means that Enter pressed it.
         Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void A_click_on_a_row_of_the_popup_puts_the_value_in_the_field_like_Enter_and_does_not_press_OK()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 40);
+        using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Listed(Values)));
+        ExceptionDispatchInfo? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                TextField field = Fields(dialog)[0];
+                field.SetFocus();
+                field.NewKeyDownEvent(Key.CursorDown);
+                app.LayoutAndDraw();
+
+                // The second row of the popup, through the application's mouse routing: a press, then the click on release.
+                ListView popup = Popup(dialog);
+                System.Drawing.Rectangle screen = popup.FrameToScreen();
+                var position = new System.Drawing.Point(screen.X + 1, screen.Y + 1 - popup.Viewport.Y);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = position });
+                app.LayoutAndDraw();
+
+                Assert.Equal("beta", field.Text);
+                Assert.Equal(field.Text.Length, field.InsertionPoint);
+                Assert.Empty(dialog.PopupValues);
+                Assert.True(field.HasFocus);
+                // OK would have accepted this value, so a result means that the click pressed it.
+                Assert.Null(dialog.Result);
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                app.RequestStop(dialog);
+            }
+
+            return false;
+        });
+        app.Run(dialog);
+        failure?.Throw();
     }
 
     [Fact]
@@ -82,6 +132,7 @@ public sealed class InputDialogPickerTests
         Assert.True(field.NewKeyDownEvent(Key.Tab));
 
         Assert.Equal("alpha", field.Text);
+        Assert.Equal(field.Text.Length, field.InsertionPoint);
         Assert.Empty(dialog.PopupValues);
     }
 

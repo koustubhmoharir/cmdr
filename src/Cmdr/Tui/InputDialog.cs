@@ -17,7 +17,8 @@ namespace Cmdr.Tui;
 /// <remarks>
 /// An input whose values were listed (see <c>inputChoices</c>) is a pick field: typing filters the listed values, a popup shows
 /// the matches below the field (above it when there is no room below), Up and Down move in it, and Enter or Tab puts the highlighted
-/// value into the field (Down on an empty field shows all of them). The popup shows up to 8 values and scrolls to the highlighted one;
+/// value into the field, as does a click on a value, with the cursor at its end (Down on an empty field shows all of them). The popup
+/// shows up to 8 values and scrolls to the highlighted one;
 /// the dialog is taller by as many rows as the popup needs, so the popup fits over blank rows and never covers the buttons. The
 /// matching part of each value is underlined and bold, and the highlighted value is drawn in the focus colors although the popup never
 /// has the focus. OK then accepts only a listed value, or an empty one when the input allows it. An input whose listing failed is
@@ -180,6 +181,15 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         // Added last, so that it is drawn over the fields and the buttons. It never has the focus: the pick field keeps it.
         _popup = new ListView { X = 0, Y = 0, Width = 1, Height = 1, CanFocus = false, Visible = false };
         _popup.SetScheme(PopupScheme);
+
+        // A click on a row activates it (the list selects the row first), and puts that value in, as Enter does.
+        _popup.Activated += (_, e) =>
+        {
+            if (e.Value?.Binding is MouseBinding && _popupField >= 0)
+            {
+                AcceptHighlighted(_popupField);
+            }
+        };
         Add(_popup);
 
         _form.ViewportChanged += (_, _) => ResizeFields();
@@ -387,7 +397,10 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         _popupValues = Array.Empty<string>();
     }
 
-    /// <summary>Puts the highlighted value into the field and closes the popup. The field keeps the focus.</summary>
+    /// <summary>
+    /// Puts the highlighted value into the field and closes the popup. The field keeps the focus, and its cursor goes to the end of the
+    /// value, which is scrolled into view.
+    /// </summary>
     private void AcceptHighlighted(int index)
     {
         string? value = PopupHighlighted;
@@ -406,6 +419,9 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         {
             _accepting = false;
         }
+
+        // MoveEnd, unlike setting InsertionPoint, scrolls the field so that the cursor is visible.
+        _fields[index].MoveEnd();
     }
 
     /// <summary>OK, or Enter in a field: validate, and close only when the values are accepted.</summary>

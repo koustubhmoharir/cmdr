@@ -315,7 +315,7 @@ Values are not remembered for the next run and are not written to the output or 
 
 `inputChoices` names, for an input, a program that lists the values it may take. The dialog then offers them:
 typing narrows the list (the part of each value that matches is underlined and bold, and the popup shows up to 8
-values), Down shows all of it, and Enter picks one; only a listed value is accepted (or an empty one, for
+values), Down shows all of it, and Enter or a click picks one; only a listed value is accepted (or an empty one, for
 `${input:NAME?}`).
 
 ```json
