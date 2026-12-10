@@ -98,12 +98,6 @@ public static class SqlCompletion
     /// <summary>The words that the placeholder context offers after the <c>^</c> sigil.</summary>
     private static readonly string[] KeywordPlaceholders = ["now", "true", "false"];
 
-    /// <summary>The SQL Server keywords, compared ignoring case, for quoting.</summary>
-    private static readonly HashSet<string> SqlServerKeywordSet = new(SqlVocabulary.SqlServer.Keywords, StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>The PostgreSQL keywords, compared ignoring case, for quoting.</summary>
-    private static readonly HashSet<string> PostgreSqlKeywordSet = new(SqlVocabulary.PostgreSql.Keywords, StringComparer.OrdinalIgnoreCase);
-
     /// <summary>A candidate item before the word filter: the text to insert, the name it is matched by, and its kind.</summary>
     /// <param name="Text">The text to insert, or null for a name of the schema, which is quoted as it needs once it passes the filter.</param>
     /// <param name="Name">The unquoted name, which the typed word is matched against.</param>
@@ -596,21 +590,7 @@ public static class SqlCompletion
     /// <param name="name">The unquoted name.</param>
     /// <param name="vocabulary">The vocabulary, which gives the dialect.</param>
     /// <returns>The text to insert.</returns>
-    private static string Quote(string name, SqlVocabulary vocabulary)
-    {
-        bool plain = name.Length > 0
-            && (char.IsLetter(name[0]) || name[0] == '_')
-            && name.All(SqlScanner.IsWordChar);
-        HashSet<string> keywords = vocabulary.Dialect == SqlDialectKind.SqlServer ? SqlServerKeywordSet : PostgreSqlKeywordSet;
-        bool upperOnPostgres = vocabulary.Dialect == SqlDialectKind.PostgreSql && name.Any(char.IsUpper);
-        if (plain && !keywords.Contains(name) && !upperOnPostgres)
-        {
-            return name;
-        }
-
-        ISqlDialect dialect = vocabulary.Dialect == SqlDialectKind.SqlServer ? SqlServerDialect.Instance : PostgresDialect.Instance;
-        return dialect.QuoteIdentifier(name);
-    }
+    private static string Quote(string name, SqlVocabulary vocabulary) => SqlNames.Identifier(name, vocabulary.Dialect);
 
     /// <summary>
     /// The items whose names start with the typed word (ignoring case), distinct by text and kind, in <see cref="Order"/>. A schema name is

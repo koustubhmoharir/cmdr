@@ -249,30 +249,17 @@ internal static class OutlineLines
     // Names are matched exactly. Empty when the table has neither.
     private static IReadOnlyDictionary<string, string> KeyPositions(CatalogDetails details)
     {
-        var key = new List<(string Name, string Arrow)>();
-        CatalogIndex? primary = details.Indexes?.FirstOrDefault(index => index.Primary == true);
-        if (primary is not null)
+        IReadOnlyList<CatalogKeyColumn> key = CatalogPrimaryKey.Columns(details);
+        var positions = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < key.Count; i++)
         {
-            key.AddRange(primary.Columns.Select(column => (column.Name, column.Descending switch
+            string arrow = key[i].Descending switch
             {
                 true => "↓",
                 false => "↑",
                 null => string.Empty,
-            })));
-        }
-        else
-        {
-            CatalogKey? primaryKey = details.Keys?.FirstOrDefault(found => !found.Incoming && found.Kind == CatalogKeyKind.PrimaryKey);
-            if (primaryKey is not null)
-            {
-                key.AddRange(primaryKey.Columns.Select(name => (name, string.Empty)));
-            }
-        }
-
-        var positions = new Dictionary<string, string>(StringComparer.Ordinal);
-        for (int i = 0; i < key.Count; i++)
-        {
-            positions.TryAdd(key[i].Name, (i + 1).ToString(CultureInfo.InvariantCulture) + key[i].Arrow);
+            };
+            positions.TryAdd(key[i].Name, (i + 1).ToString(CultureInfo.InvariantCulture) + arrow);
         }
 
         return positions;
