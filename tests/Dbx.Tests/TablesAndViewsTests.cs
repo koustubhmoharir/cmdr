@@ -979,7 +979,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Alt_S_on_a_table_asks_for_the_statement_and_Insert_opens_it_after_the_selected_tab()
+    public void Alt_S_on_a_table_opens_the_statement_menu_and_Insert_opens_it_after_the_selected_tab()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true));
@@ -989,12 +989,9 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message =>
-            {
-                Assert.Equal("sales.customers", message.Text);
-                Assert.Equal("Select", DefaultOf(message));
-                Answer(message, "Insert");
-            })),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1006,7 +1003,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Enter_in_the_statement_chooser_picks_Select_the_default()
+    public void Enter_in_the_statement_menu_picks_Select_the_first_entry()
     {
         var customers = Ref("sales", "customers");
         var details = Details(customers, Column(1, "id", "bigint", false));
@@ -1016,11 +1013,8 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message =>
-            {
-                Assert.Equal("Select", DefaultOf(message));
-                Press(Key.Enter);
-            })),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.Enter),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1029,24 +1023,52 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void Esc_in_the_statement_chooser_opens_nothing()
+    public void Alt_S_on_a_table_shows_the_four_statements_in_order_on_the_row_below_the_cursor_line_at_the_name()
     {
         var customers = Ref("sales", "customers");
-        Run([
+        List<TerminalScreen> screens = Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Press(Key.Esc))),
+            () => Press(Key.S.WithAlt),
         ]);
 
+        TerminalScreen screen = screens[^1];
+        int cursorRow = OutlineRow + View.CursorLine - View.FirstLine;
+        int select = screen.RowOf("Select");
+        Assert.Equal(cursorRow + 1, select);
+        Assert.Equal(select + 1, screen.RowOf("Insert"));
+        Assert.Equal(select + 2, screen.RowOf("Update"));
+        Assert.Equal(select + 3, screen.RowOf("Delete"));
+        // The menu's left edge is at the name's column; its entries are drawn one column in from the edge.
+        int name = screen.Text(cursorRow).IndexOf("sales.customers", StringComparison.Ordinal);
+        Assert.Equal(name + 1, screen.Text(select).IndexOf("Select", StringComparison.Ordinal));
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+    }
+
+    [Fact]
+    public void Esc_in_the_statement_menu_opens_nothing()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.Esc),
+        ]);
+
+        Assert.DoesNotContain("Insert", AllText(screens[^1]), StringComparison.Ordinal);
         Assert.Null(SelectedQuery());
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
     }
 
     [Fact]
-    public void Alt_S_on_a_view_opens_its_select_at_once_without_a_chooser()
+    public void Alt_S_on_a_view_opens_its_select_at_once_without_a_menu()
     {
         var orders = Ref("sales", "v_open_orders");
         var details = Details(orders, Column(1, "order_id", "bigint", false));
@@ -1077,7 +1099,10 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Update"))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
         ]);
 
         Assert.Equal("update customers", SelectedQuery()!.Title);
@@ -1093,7 +1118,9 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
             () =>
             {
                 Assert.Single(_loader.Details);
@@ -1115,7 +1142,8 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Select"))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.Enter),
             () => _loader.Details[0].Fail("connection 'alpha': could not read the catalog: boom"),
         ]);
 
@@ -1134,7 +1162,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(new CatalogDetails(customers, [], null, null, null, null)),
-            // No chooser: the message is shown without a dialog, so the key returns at once.
+            // No menu: the message is shown at once, and the key opens nothing.
             () => Press(Key.S.WithAlt),
         ]);
 
@@ -1163,8 +1191,13 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Update"))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
             () => _loader.Details[0].Complete(details),
         ]);
 
@@ -1182,7 +1215,9 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
+            () => Press(Key.S.WithAlt),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
             () => Press(Key.CursorLeft),
             () => _loader.Details[0].Complete(details),
         ]);
@@ -1207,12 +1242,8 @@ public sealed class TablesAndViewsTests : IDisposable
     // The dialect of the connection "alpha", as the statements are written in it.
     private static SqlDialectKind? DialectOfAlpha => SqlVocabulary.For(WorkspaceTests.Spec("alpha").ProviderInfo.Dialect)?.Dialect;
 
-    // Presses the button of a message box with the label, as the user does.
-    private static void Answer(Dialog dialog, string label) =>
-        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
-
-    // The label of the default button of a message box, without its mnemonic.
-    private static string? DefaultOf(Dialog dialog) => dialog.Buttons.FirstOrDefault(button => button.IsDefault)?.Text.TrimStart('_');
+    // The text of every row of a screen, one line each, for the assertions that a text is not drawn anywhere.
+    private static string AllText(TerminalScreen screen) => string.Join("\n", Enumerable.Range(0, Height).Select(screen.Text));
 
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 

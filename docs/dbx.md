@@ -224,8 +224,8 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
   the next and previous match. It searches what is loaded: the names, and the details of the objects that were expanded,
   folded parts included. Esc clears the search, then closes the bar.
 - **Statements.** Alt+S on an object's line opens a query tab after the selected one, titled `select`, `insert`, `update` or
-  `delete` with the table's name, holding a statement of the table, unmodified until it is edited. A table asks which
-  statement first (Select is the default); a view gets its select at once. The select is aliased, every column, with a
+  `delete` with the table's name, holding a statement of the table, unmodified until it is edited. A table opens a
+  menu of its statements (Select is the first entry); a view gets its select at once. The select is aliased, every column, with a
   commented `where` and `order by` on the primary key. The insert leaves out the generated columns. The update and the
   delete filter on the primary key. Each value is a `null` placeholder, so an unedited update or delete changes no row; a
   table without a primary key gets `1 = 0` in its place. If the object's details are not loaded yet, Alt+S loads them
@@ -242,6 +242,6 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 | Ctrl+F, F3, Shift+F3 | Search, next, previous |
 | Alt+C | Column search on / off |
 | Alt+R | Load the list again (expanded objects load their details again) |
-| Alt+S | Statement of the object: a chooser for a table (Select, Insert, Update, Delete), the select of a view |
+| Alt+S | Statement of the object: a menu for a table (Select, Insert, Update, Delete), the select of a view |
 | Esc | In the filter: clear it |
 

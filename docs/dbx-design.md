@@ -527,7 +527,7 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   PgUp, PgDn, Home, End move the cursor line; Right or Enter expands, Left collapses or moves to the parent; Shift+Right expands
   an object with all its sections; Enter on a line with cut values shows them in full in the value viewer; Ctrl+C copies the
   line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways; Alt+S writes a
-  statement of the object into a new query tab, the text from `StatementScripts` (Dbx.Core), after a chooser for a table.
+  statement of the object into a new query tab, the text from `StatementScripts` (Dbx.Core), after a menu of the statements for a table.
   Keys are checked in a real terminal with the pty driver.
 
 ## Projects

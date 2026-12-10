@@ -158,7 +158,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private readonly EditorFolds _folds;
     private readonly DocumentSearch _search;
     private ImmutableArray<OutlineEntry> _outline;
-    private PopoverMenu? _menu;
+    private readonly PopupMenu _menu = new();
     private Action? _cancelExpiry;
 
     // The timer of the folds' update that is pending, or null (see ScheduleFoldUpdate).
@@ -1022,33 +1022,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             items.AddRange(TableItems(cell));
         }
 
-        ShowMenu(items, screen);
-    }
-
-    /// <summary>
-    /// Shows a menu at a screen position, in place of the one that is open. It is registered with the application's popovers, which take the
-    /// keys while it is open.
-    /// </summary>
-    /// <param name="items">The entries.</param>
-    /// <param name="screen">The position of the menu's top-left corner, on the screen.</param>
-    private void ShowMenu(List<MenuItem> items, Point screen)
-    {
-        DisposeMenu();
-        _menu = new PopoverMenu(items);
-        App?.Popovers?.Register(_menu);
-        _menu.MakeVisible(screen);
-    }
-
-    /// <summary>Hides the context menu, if one was opened, and removes it from the application's popovers.</summary>
-    private void DisposeMenu()
-    {
-        if (_menu is { } menu)
-        {
-            menu.Visible = false;
-            App?.Popovers?.DeRegister(menu);
-            menu.Dispose();
-            _menu = null;
-        }
+        _menu.Show(App, items, screen);
     }
 
     /// <inheritdoc/>
@@ -1082,7 +1056,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         {
             StopExternalTimer();
             CancelFoldTimer();
-            DisposeMenu();
+            _menu.Dispose();
         }
 
         base.Dispose(disposing);
@@ -1412,7 +1386,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// True when no save or close flow runs, no dialog, picker, context menu or table cell field is open, and this window is the application's top runnable.
     /// A dialog or the picker is a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && _menu is not { Visible: true } && App?.TopRunnableView == this;
+    private bool IsIdle => !_flowing && _cellField is null && !_menu.IsOpen && App?.TopRunnableView == this;
 
     /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
     private T InFlow<T>(Func<T> flow)

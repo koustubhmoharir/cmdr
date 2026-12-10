@@ -2,14 +2,16 @@ using Dbx.Core.Catalog;
 using Dbx.Core.Language;
 using Shared.Tui;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
+using Point = System.Drawing.Point;
 
 namespace Dbx.Tui;
 
 /// <summary>
 /// The statements of the Tables and views tab. Alt+S on an object's line writes a statement of the table in a query tab after the selected
-/// one (<see cref="StatementScripts"/>): a table asks for the statement first (select, insert, update or delete, select by default), a view
-/// gets its select at once. The object's details are needed for the statement: when they are not loaded, the object is opened (as Right
-/// does), and the statement opens when its details arrive.
+/// one (<see cref="StatementScripts"/>): a table opens a menu of the statements (select, insert, update or delete, select first), a view gets
+/// its select at once. The object's details are needed for the statement: when they are not loaded, the object is opened (as Right does),
+/// and the statement opens when its details arrive.
 /// </summary>
 /// <remarks>
 /// The pending request is one: a newer Alt+S replaces it. It is dropped when its object is collapsed, when the listing is refreshed, or when the
@@ -20,7 +22,7 @@ internal sealed partial class TablesAndViewsView
     /// <summary>The message of a table whose details the provider gave with no columns.</summary>
     private const string NoColumnsMessage = "The provider does not list this table's columns.";
 
-    /// <summary>The statements, in the order the chooser shows them: its first button is the default.</summary>
+    /// <summary>The statements, in the order the menu shows them: its first entry is the default.</summary>
     private enum StatementKind
     {
         Select,
@@ -37,6 +39,9 @@ internal sealed partial class TablesAndViewsView
     // The statement request waiting for its object's details, or null when none waits.
     private PendingStatement? _pending;
 
+    // The menu of a table's statements, open while the user chooses one. Shutdown closes it.
+    private readonly PopupMenu _menu = new();
+
     // The keys of the statements: Alt+S writes the statement of the cursor's object. Returns true for the key.
     private bool OnStatementKey(Key key)
     {
@@ -49,8 +54,8 @@ internal sealed partial class TablesAndViewsView
         return true;
     }
 
-    // Alt+S: on an object's line, a table asks which statement (the chooser's default is Select), and a view writes its select. A line with no
-    // object does nothing.
+    // Alt+S: on an object's line, a table opens the menu of its statements (Select is the first entry), and a view writes its select. A line
+    // with no object does nothing.
     private void Statement()
     {
         IReadOnlyList<OutlineLine> lines = Lines();
@@ -72,19 +77,30 @@ internal sealed partial class TablesAndViewsView
             return;
         }
 
-        StatementKind kind = StatementKind.Select;
         if (listed.Kind is CatalogObjectKind.Table or CatalogObjectKind.PartitionedTable or CatalogObjectKind.ForeignTable)
         {
-            int? choice = Confirm.Choose(_app, "Statement", OutlineFilter.Qualified(obj), "Select", "Insert", "Update", "Delete");
-            if (choice is null)
-            {
-                return;
-            }
-
-            kind = (StatementKind)choice.Value;
+            _menu.Show(_app, StatementItems(obj), StatementMenuPosition(lines, obj));
+            return;
         }
 
-        Request(obj, kind);
+        Request(obj, StatementKind.Select);
+    }
+
+    // The entries of the statement menu of a table: one for each kind, in the order of the enum.
+    private List<MenuItem> StatementItems(CatalogObjectRef obj) =>
+        Enum.GetValues<StatementKind>()
+            .Select(kind => new MenuItem(commandText: kind.ToString(), action: () => Request(obj, kind)))
+            .ToList();
+
+    // The menu's top-left corner: on the row below the cursor's line, at the column where the object's name starts on the object's own line. A
+    // column row of an expanded table has the table's menu under the table's name, scrolled as the outline is. The menu is moved to fit the screen.
+    private Point StatementMenuPosition(IReadOnlyList<OutlineLine> lines, CatalogObjectRef obj)
+    {
+        // The object's line is found through the outline's index: the lines are built only when read, so a search would build them all.
+        int index = _outline.LineOf(obj);
+        OutlineLine? objectLine = index >= 0 && index < lines.Count ? lines[index] : null;
+        int column = objectLine?.Spans.TakeWhile(span => span.Role != OutlineRole.Name).Sum(span => TextWidth.Columns(span.Text)) ?? 0;
+        return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), _cursor - _top + 1));
     }
 
     // The statement of an object: written at once when its details are loaded, else requested. A request replaces the pending one, and the

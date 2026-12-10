@@ -186,7 +186,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ShowMenu(TableItems(cell), _view.CursorScreenPosition);
+        _menu.Show(App, TableItems(cell), _view.CursorScreenPosition);
     }
 
     /// <summary>

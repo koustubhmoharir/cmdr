@@ -155,7 +155,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         StartListing(announce: true);
     }
 
-    /// <summary>Cancels the loads and the column search, and removes its pause. A late result is dropped, so nothing changes after the tab closes.</summary>
+    /// <summary>Cancels the loads, closes the statement menu, and cancels the column search and removes its pause. A late result is dropped, so nothing changes after the tab closes.</summary>
     public override void Shutdown()
     {
         if (_shutdown)
@@ -166,6 +166,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _shutdown = true;
         _cancel.Cancel();
         _pending = null;
+        _menu.Close();
         StopColumnSearch();
     }
 
