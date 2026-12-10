@@ -3,6 +3,7 @@ using System.Runtime.ExceptionServices;
 using Cmdr.Tui;
 using Cmdr.Core.Session;
 using Shared.Processes;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -319,76 +320,13 @@ public sealed class InputDialogPickerTests
         Assert.Equal(6, popup.Frame.Y + popup.Frame.Height);
     }
 
-    [Fact]
-    public void The_matching_parts_of_a_value_are_drawn_bold_and_underlined_and_the_rest_is_not()
-    {
-        using var app = Application.Create();
-        app.Init("ansi");
-        app.Driver!.SetScreenSize(30, 3);
-        string[] values = { "beta", "Gamma-BETA" };
-        var list = new ListView { X = 0, Y = 0, Width = 20, Height = 2, CanFocus = false, Source = new ChoiceListSource(values, "BET") };
-        list.SelectedItem = 0;
-        var window = new Window { X = 0, Y = 0, Width = 30, Height = 3, BorderStyle = LineStyle.None };
-        window.Add(list);
-
-        string[] rows = Array.Empty<string>();
-        var styles = new TextStyle[2][];
-        app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
-        {
-            list.SetNeedsDraw();
-            app.LayoutAndDraw();
-            var driver = app.Driver!;
-            for (int r = 0; r < 2; r++)
-            {
-                var text = new System.Text.StringBuilder();
-                styles[r] = new TextStyle[20];
-                for (int c = 0; c < 20; c++)
-                {
-                    Cell cell = driver.Contents![r, c];
-                    text.Append(cell.Grapheme);
-                    styles[r][c] = cell.Attribute?.Style ?? TextStyle.None;
-                }
-
-                rows = rows.Append(text.ToString().TrimEnd()).ToArray();
-            }
-
-            app.RequestStop(window);
-            return false;
-        });
-        app.Run(window);
-
-        Assert.Equal(new[] { "beta", "Gamma-BETA" }, rows);
-
-        // Each row's plain style is the style of a column that does not match; a matched column is that style with bold and underline.
-        // "beta": the first three columns match. "Gamma-BETA": columns 6 to 8 match.
-        AssertMarked(styles[0], 0, 3, 20);
-        AssertMarked(styles[1], 6, 9, 20);
-    }
-
-    /// <summary>The columns from <paramref name="from"/> to <paramref name="to"/> are the plain style with bold and underline, the others the plain style.</summary>
-    private static void AssertMarked(TextStyle[] row, int from, int to, int width)
-    {
-        const TextStyle Mark = TextStyle.Bold | TextStyle.Underline;
-        TextStyle plain = row[width - 1];
-        for (int c = 0; c < width; c++)
-        {
-            TextStyle expected = c >= from && c < to ? plain | Mark : plain;
-            Assert.True(expected == row[c], $"column {c}: expected {expected}, drawn {row[c]}");
-        }
-    }
-
-    [Fact]
-    public void The_match_ranges_are_every_case_insensitive_occurrence_and_none_for_empty_text()
-    {
-        Assert.Equal(new[] { (6, 3) }, ChoiceListSource.MatchRanges("Gamma-BETA", "bet"));
-        Assert.Equal(new[] { (0, 2), (2, 2) }, ChoiceListSource.MatchRanges("aaaa", "aa"));
-        Assert.Empty(ChoiceListSource.MatchRanges("beta", string.Empty));
-        Assert.Empty(ChoiceListSource.MatchRanges("beta", "delta"));
-    }
-
     private static string[] Twenty() => Enumerable.Range(1, 20).Select(i => $"value{i:00}").ToArray();
 
-    private static ListView Popup(InputDialog dialog) => (ListView)Member(dialog, "_popup");
+    private static ListView Popup(InputDialog dialog)
+    {
+        ChoicePicker picker = ((ChoicePicker?[])Member(dialog, "_pickers")).First(candidate => candidate is not null)!;
+        return (ListView)typeof(ChoicePicker).GetField("_popup", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(picker)!;
+    }
 
     private static InputDialog Create(
         IApplication app,

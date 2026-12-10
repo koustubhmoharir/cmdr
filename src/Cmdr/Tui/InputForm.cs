@@ -56,18 +56,6 @@ internal static class InputForm
         return errors;
     }
 
-    /// <summary>
-    /// The listed values that match the text: those that contain it, ignoring case, in the order listed. Empty text matches all of them.
-    /// Pure.
-    /// </summary>
-    public static IReadOnlyList<string> Matching(IReadOnlyList<string> values, string text)
-    {
-        ArgumentNullException.ThrowIfNull(values);
-        ArgumentNullException.ThrowIfNull(text);
-
-        return values.Where(value => value.Contains(text, StringComparison.OrdinalIgnoreCase)).ToList();
-    }
-
     /// <summary>The values by input name, for <see cref="Cmdr.Core.Session.Session.Activate"/> and the restart. Pure.</summary>
     /// <exception cref="ArgumentException">The lists have different lengths.</exception>
     public static IReadOnlyDictionary<string, string> Values(IReadOnlyList<InputRequest> requests, IReadOnlyList<string> values)

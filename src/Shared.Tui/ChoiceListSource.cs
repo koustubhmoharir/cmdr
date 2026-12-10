@@ -1,19 +1,18 @@
 using System.Collections;
 using System.Collections.Specialized;
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Views;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Cmdr.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The rows of the input dialog's popup of listed values. Each value is drawn in the row's attribute (Active for the highlighted row,
+/// The rows of a <see cref="ChoicePicker"/>'s popup of values. Each value is drawn in the row's attribute (Active for the highlighted row,
 /// Normal for the others), and the parts that match the field's text are drawn bold and underlined on top of it. The matching is the
-/// one of <see cref="InputForm.Matching"/>: a case-insensitive substring, every occurrence marked. An empty text marks nothing. Values
+/// one of <see cref="Matching"/>: a case-insensitive substring, every occurrence marked. An empty text marks nothing. Values
 /// wider than the popup are cut at the last grapheme that fits. UI thread only.
 /// </summary>
-internal sealed class ChoiceListSource : IListDataSource
+public sealed class ChoiceListSource : IListDataSource
 {
     private readonly IReadOnlyList<string> _values;
     private readonly string _text;
@@ -76,6 +75,37 @@ internal sealed class ChoiceListSource : IListDataSource
 
     public void Dispose()
     {
+    }
+
+    /// <summary>
+    /// The values that match the text: those that contain it, ignoring case, in the order given. Empty text matches all of them. Pure.
+    /// </summary>
+    /// <param name="values">The values to match, in order.</param>
+    /// <param name="text">The text to look for.</param>
+    public static IReadOnlyList<string> Matching(IReadOnlyList<string> values, string text)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(text);
+
+        return MatchingPositions(values, text).Select(position => values[position]).ToList();
+    }
+
+    /// <summary>The positions in <paramref name="values"/> of the values that match <paramref name="text"/>, in order. Pure.</summary>
+    internal static IReadOnlyList<int> MatchingPositions(IReadOnlyList<string> values, string text)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        ArgumentNullException.ThrowIfNull(text);
+
+        var positions = new List<int>();
+        for (int position = 0; position < values.Count; position++)
+        {
+            if (values[position].Contains(text, StringComparison.OrdinalIgnoreCase))
+            {
+                positions.Add(position);
+            }
+        }
+
+        return positions;
     }
 
     /// <summary>The character ranges of <paramref name="value"/> that match <paramref name="text"/>, left to right, without overlap. Pure.</summary>

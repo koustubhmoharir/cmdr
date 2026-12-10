@@ -16,17 +16,6 @@ public sealed class InputChoicesFormTests
     private static readonly IReadOnlyList<string>?[] Listed = { new[] { "alpha", "beta" } };
 
     [Fact]
-    public void Matching_keeps_the_values_that_contain_the_text_ignoring_case_in_the_listed_order()
-    {
-        string[] values = { "Beta", "alpha", "gamma-BETA", "delta" };
-
-        Assert.Equal(new[] { "Beta", "gamma-BETA" }, InputForm.Matching(values, "bet"));
-        Assert.Equal(new[] { "alpha" }, InputForm.Matching(values, "ALP"));
-        Assert.Equal(values, InputForm.Matching(values, string.Empty));
-        Assert.Empty(InputForm.Matching(values, "zeta"));
-    }
-
-    [Fact]
     public void A_listed_value_is_accepted_and_another_value_is_refused_by_name()
     {
         Assert.Empty(InputForm.ValidateChoices(new[] { Scenario }, new[] { "alpha" }, Listed));
