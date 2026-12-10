@@ -239,14 +239,18 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     internal GridSearchController Search => _search;
 
     /// <summary>
-    /// Opens a connection as a new connection tab, selects it and shows its first query tab. The next step's connections dialog calls this.
+    /// Opens a connection as a new connection tab and selects it. Its one tab is the Tables and views tab when the provider offers it, else the
+    /// first query tab, <c>Query 1</c>. The next step's connections dialog calls this.
     /// </summary>
     /// <param name="spec">The connection to open.</param>
     /// <returns>The new connection tab.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="spec"/> is <c>null</c>.</exception>
     public ConnectionTab OpenConnection(ConnectionSpec spec)
     {
-        ConnectionTab tab = Workspace.OpenConnection(spec);
+        ArgumentNullException.ThrowIfNull(spec);
+
+        bool offersTables = _builtInTabs(spec.ProviderInfo).Any(definition => definition.Kind == BuiltInTabs.TablesAndViews);
+        ConnectionTab tab = Workspace.OpenConnection(spec, offersTables ? BuiltInTabs.TablesAndViews : null);
         OpenSchema(tab);
         Refresh();
         return tab;

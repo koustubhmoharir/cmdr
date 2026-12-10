@@ -96,7 +96,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 
 ```
  sk-dev* │ mssql │                              ← connections (Ctrl+Shift+[ / Ctrl+Shift+])
- Query 1* │ Tables │ Users by type │            ← query tabs of the selected connection (Ctrl+[ / Ctrl+])
+ Tables and views* │ Query 1 │ Users by type │  ← tabs of the selected connection (Ctrl+[ / Ctrl+])
  select * from {{.schema}}.{{users}}            ← the editor
  Result 1 │ Result 2 │ Messages ──── 12 rows · 0.04 s
  …                                              ← the results
@@ -190,7 +190,8 @@ value used in the tab or the declared default.
 ### Tables and views
 
 The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of the connection's database and shows each
-one's details in place. It is read-only. It works on every provider; SQL Server and PostgreSQL show the most.
+one's details in place. It is read-only. It works on every provider; SQL Server and PostgreSQL show the most. A connection
+opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 
 ```
  Filter: ord▏                                                        37 of 412

@@ -149,7 +149,7 @@ session. Values are converted to the declared type and sent as parameters, never
 
 ```
  sk-dev* │ mssql │                                   ← connection tabs (one selected)
- Query 1 │ Tables* │ Users by type │                 ← query tabs of the selected connection
+ Tables and views* │ Query 1 │ Users by type │  ← tabs of the selected connection
 ┌──────────────────────────────────────────────────┐
 │ select * from …            (TextArea editor)     │
 ├──────────────────────────────────────────────────┤
@@ -389,6 +389,8 @@ first one is **Tables and views**. Built-in tabs are read-only in this version.
 
 - `ConnectionTab` holds `WorkspaceTab`s: the abstract base has `Title` and `IsModified`. `QueryTab : WorkspaceTab` is
   unchanged; `BuiltInTab : WorkspaceTab` holds its `BuiltInTabKind` and is never modified.
+- A connection opens on the Tables and views tab, as its only tab and selected, when its provider offers it (the window passes the
+  kind to `Workspace.OpenConnection`); otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 - `Workspace.OpenBuiltInTab(kind)` inserts the tab after the selected tab and selects it, as `OpenQuery` does. A connection
   has at most one tab of a kind: opening a kind that is open selects its tab (`FindTab`, which also finds query tabs by
   source).

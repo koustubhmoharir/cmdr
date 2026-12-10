@@ -202,19 +202,20 @@ public sealed class Workspace
         _connections.SelectMany(connection => connection.QueryTabs).Where(query => query.IsModified).ToList();
 
     /// <summary>
-    /// Opens a connection after the last one, with one query tab, <c>Query 1</c>, and selects it. A connection name that is already open
-    /// is titled with a number: <c>name (2)</c>, <c>name (3)</c>, and so on, the smallest number not in use. The name itself is used when no
-    /// open tab has it.
+    /// Opens a connection after the last one, and selects it. Its only tab is a built-in tab of <paramref name="firstTab"/> when that kind is
+    /// given, else one query tab, <c>Query 1</c>. A connection name that is already open is titled with a number: <c>name (2)</c>,
+    /// <c>name (3)</c>, and so on, the smallest number not in use. The name itself is used when no open tab has it.
     /// </summary>
     /// <param name="spec">The connection to open.</param>
+    /// <param name="firstTab">The kind of the built-in tab the connection opens with, or null to open with the query tab <c>Query 1</c>.</param>
     /// <returns>The new connection tab.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="spec"/> is <c>null</c>.</exception>
-    public ConnectionTab OpenConnection(ConnectionSpec spec)
+    public ConnectionTab OpenConnection(ConnectionSpec spec, BuiltInTabKind? firstTab = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
 
         var connection = new ConnectionTab(ConnectionTitle(spec.Name), spec);
-        connection.TabList.Add(new QueryTab(FirstQueryTitle, string.Empty, null, null));
+        connection.TabList.Add(firstTab is null ? new QueryTab(FirstQueryTitle, string.Empty, null, null) : new BuiltInTab(firstTab));
         connection.SelectedIndex = 0;
         _connections.Add(connection);
         SelectedConnection = _connections.Count - 1;

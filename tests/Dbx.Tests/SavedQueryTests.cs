@@ -55,6 +55,10 @@ public sealed class SavedQueryTests : IDisposable
     private readonly IApplication _app;
     private readonly MainWindow _window;
     private readonly FakeQueryRunnerFactory _factory = new();
+
+    // Whether the provider offers its built-in tabs (the Tables and views tab) to the window. Off until a connection is open, so that it opens
+    // with Query 1; the Open list offers them from then on.
+    private bool _offersBuiltIns;
     private bool _disposed;
 
     public SavedQueryTests()
@@ -72,7 +76,8 @@ public sealed class SavedQueryTests : IDisposable
             runners: _ => _factory,
             schemas: _ => new FakeSchemaLoader(),
             clock: () => TimeSpan.Zero,
-            writeRaw: _ => { });
+            writeRaw: _ => { },
+            builtInTabs: provider => _offersBuiltIns ? BuiltInTabs.For(provider) : []);
     }
 
     [Fact]
@@ -703,7 +708,12 @@ public sealed class SavedQueryTests : IDisposable
         player.Finish();
     }
 
-    private void Open(string name) => _window.OpenConnection(_window.Config.Find(name)!);
+    // Opens the connection on Query 1; the built-in tabs are offered from here on, so the Open list lists them.
+    private void Open(string name)
+    {
+        _window.OpenConnection(_window.Config.Find(name)!);
+        _offersBuiltIns = true;
+    }
 
     // The query tabs of the selected connection.
     private List<QueryTab> Tabs() => _window.Workspace.SelectedConnectionTab!.QueryTabs.ToList();

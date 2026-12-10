@@ -43,7 +43,8 @@ public sealed class QueryEditorTests : IDisposable
             _app,
             ConfigFixtures.At(_path, "alpha", "beta"),
             runners: _ => new FakeQueryRunnerFactory(),
-            schemas: _ => new FakeSchemaLoader());
+            schemas: _ => new FakeSchemaLoader(),
+            builtInTabs: _ => []);
     }
 
     [Fact]

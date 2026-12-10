@@ -40,6 +40,10 @@ public sealed class MainWindowTests : IDisposable
     private readonly MainWindow _window;
     private readonly FakeConnectionTester _tester = new();
     private readonly List<CountingTabView> _views = [];
+
+    // Whether the provider of the window offers the test's Tables and views tab. Off by default, so that a connection opens with Query 1; a test
+    // that needs the tab turns it on before it opens a connection, or before the Open list is shown.
+    private bool _offersTestTab;
     private bool _disposed;
 
     public MainWindowTests()
@@ -60,7 +64,7 @@ public sealed class MainWindowTests : IDisposable
             Reload,
             _ => _tester,
             schemas: _ => new FakeSchemaLoader(),
-            builtInTabs: _ => [new BuiltInTabDefinition(BuiltInTabs.TablesAndViews, "A test tab.", _ => CreateView())]);
+            builtInTabs: _ => _offersTestTab ? [new BuiltInTabDefinition(BuiltInTabs.TablesAndViews, "A test tab.", _ => CreateView())] : []);
     }
 
     [Fact]
@@ -878,12 +882,56 @@ public sealed class MainWindowTests : IDisposable
         Assert.True(_window.QuitRequested);
     }
 
-    /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
+    [Fact]
+    public void A_connection_whose_provider_offers_the_tables_and_views_tab_opens_on_only_that_tab_and_shows_its_view()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _offersTestTab = true,
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")));
+
+        ConnectionTab connection = _window.Workspace.SelectedConnectionTab!;
+        BuiltInTab tab = Assert.IsType<BuiltInTab>(Assert.Single(connection.Tabs));
+        Assert.Equal(BuiltInTabs.TablesAndViews, tab.Kind);
+        Assert.Same(tab, _window.Workspace.SelectedBuiltInTab);
+        Assert.Empty(connection.QueryTabs);
+        Assert.Equal(" Tables and views │", screens[^1].Text(1));
+        Assert.Single(_views);
+        Assert.True(_views[0].Visible);
+        Assert.True(_views[0].HasFocus);
+    }
+
+    [Fact]
+    public void A_connection_whose_provider_offers_no_built_in_tab_opens_on_query_1()
+    {
+        List<TerminalScreen> screens = Run(() => _window.OpenConnection(WorkspaceTests.Spec("alpha")));
+
+        Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
+        Assert.Null(_window.Workspace.SelectedBuiltInTab);
+        Assert.Empty(_views);
+        Assert.Equal(" Query 1 │", screens[^1].Text(1));
+    }
+
+    [Fact]
+    public void Ctrl_N_after_opening_on_the_tables_and_views_tab_adds_Query_1_after_it()
+    {
+        Run(
+            () => _offersTestTab = true,
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl));
+
+        ConnectionTab connection = _window.Workspace.SelectedConnectionTab!;
+        Assert.IsType<BuiltInTab>(connection.Tabs[0]);
+        Assert.Equal(["Query 1"], Titles());
+        Assert.Same(connection.QueryTabs[0], _window.Workspace.SelectedQueryTab);
+        Assert.Equal(1, connection.SelectedIndex);
+    }
+
     [Fact]
     public void Opening_the_built_in_tab_from_the_open_list_shows_its_view_and_hides_the_editor_and_the_results()
     {
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
 
         TerminalScreen screen = screens[^1];
@@ -901,6 +949,7 @@ public sealed class MainWindowTests : IDisposable
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.N.WithCtrl),
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))));
@@ -915,6 +964,7 @@ public sealed class MainWindowTests : IDisposable
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F4.WithCtrl));
 
@@ -929,6 +979,7 @@ public sealed class MainWindowTests : IDisposable
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F5));
 
@@ -943,6 +994,7 @@ public sealed class MainWindowTests : IDisposable
         string drawn = string.Empty;
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () =>
             {
@@ -965,6 +1017,7 @@ public sealed class MainWindowTests : IDisposable
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.R.WithAlt));
 
@@ -976,6 +1029,7 @@ public sealed class MainWindowTests : IDisposable
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _offersTestTab = true,
             () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
             () => Press(Key.F4.WithCtrl.WithShift));
 
@@ -983,6 +1037,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(1, _views[0].Shutdowns);
     }
 
+    /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 
     // Makes the view of a built-in tab for the tests, and keeps it for the assertions.

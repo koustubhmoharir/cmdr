@@ -55,7 +55,8 @@ public sealed class QueryRunTests : IDisposable
             runners: _ => _factory,
             schemas: _ => new FakeSchemaLoader(),
             clock: () => _now,
-            writeRaw: sequence => _written.Add(sequence));
+            writeRaw: sequence => _written.Add(sequence),
+            builtInTabs: _ => []);
     }
 
     [Fact]

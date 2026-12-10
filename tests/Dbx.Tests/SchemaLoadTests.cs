@@ -50,7 +50,8 @@ public sealed class SchemaLoadTests : IDisposable
             _app,
             ConfigFixtures.At(_path, "alpha", "beta"),
             runners: _ => _runners,
-            schemas: _ => _loader);
+            schemas: _ => _loader,
+            builtInTabs: _ => []);
     }
 
     [Fact]

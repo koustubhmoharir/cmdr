@@ -42,6 +42,33 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public void Opening_a_connection_with_a_built_in_kind_adds_only_that_built_in_tab_and_selects_it()
+    {
+        var workspace = new Workspace();
+
+        ConnectionTab tab = workspace.OpenConnection(Spec("alpha"), BuiltInTabs.TablesAndViews);
+
+        BuiltInTab built = Assert.IsType<BuiltInTab>(Assert.Single(tab.Tabs));
+        Assert.Equal(BuiltInTabs.TablesAndViews, built.Kind);
+        Assert.Equal("Tables and views", built.Title);
+        Assert.Empty(tab.QueryTabs);
+        Assert.Same(built, workspace.SelectedBuiltInTab);
+        Assert.Null(workspace.SelectedQueryTab);
+        Assert.Equal(0, tab.SelectedIndex);
+        Assert.Equal(0, workspace.SelectedConnection);
+    }
+
+    [Fact]
+    public void Opening_a_connection_without_a_built_in_kind_adds_query_1_and_no_built_in_tab()
+    {
+        var workspace = new Workspace();
+
+        ConnectionTab tab = workspace.OpenConnection(Spec("alpha"), null);
+
+        Assert.Equal("Query 1", Assert.IsType<QueryTab>(Assert.Single(tab.Tabs)).Title);
+    }
+
+    [Fact]
     public void Connections_open_after_the_last_one_and_the_new_one_is_selected()
     {
         var workspace = new Workspace();
