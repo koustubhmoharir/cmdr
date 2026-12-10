@@ -103,15 +103,15 @@ public sealed class OutlineColorsTests
     public void The_section_name_and_the_table_header_are_bright_on_a_dark_or_unset_base()
     {
         Assert.Equal(Bright, OutlineColors.SectionName(Dark));
-        Assert.Equal(new Color(0x6F, 0xB7, 0xAE), OutlineColors.TableHeader(Dark));
+        Assert.Equal(new Color(0xE5, 0xC0, 0x7B), OutlineColors.TableHeader(Dark));
         Assert.Equal(Bright, OutlineColors.SectionName(Color.None));
-        Assert.Equal(new Color(0x6F, 0xB7, 0xAE), OutlineColors.TableHeader(Color.None));
+        Assert.Equal(new Color(0xE5, 0xC0, 0x7B), OutlineColors.TableHeader(Color.None));
     }
 
     [Fact]
     public void The_section_name_and_the_table_header_are_dark_on_a_white_base()
     {
         Assert.Equal(DarkName, OutlineColors.SectionName(White));
-        Assert.Equal(new Color(0x2E, 0x6B, 0x64), OutlineColors.TableHeader(White));
+        Assert.Equal(new Color(0x8A, 0x6D, 0x1F), OutlineColors.TableHeader(White));
     }
 }

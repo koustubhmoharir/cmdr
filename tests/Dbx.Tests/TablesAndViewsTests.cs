@@ -188,7 +188,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Terminal.Gui.Drawing.Attribute section = CellOf(screen, OutlineRow + 1, "Columns");
         Assert.Equal(new Color(0x8F, 0xA3, 0xB8), section.Foreground);
         Assert.False(section.Style.HasFlag(TextStyle.Bold));
-        Assert.Equal(new Color(0x6F, 0xB7, 0xAE), CellOf(screen, OutlineRow + 2, "name").Foreground);
+        Assert.Equal(new Color(0xE5, 0xC0, 0x7B), CellOf(screen, OutlineRow + 2, "name").Foreground);
 
         // The ordinal is dim, the name is in the normal colour, and the type is in the code colour.
         Assert.Equal(TablesAndViewsView.DimText, CellOf(screen, OutlineRow + 3, "1").Foreground);

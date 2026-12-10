@@ -19,8 +19,8 @@ internal static class OutlineColors
 {
     private static readonly Color SectionNameBright = new(0x8F, 0xA3, 0xB8);
     private static readonly Color SectionNameDark = new(0x4F, 0x62, 0x75);
-    private static readonly Color TableHeaderBright = new(0x6F, 0xB7, 0xAE);
-    private static readonly Color TableHeaderDark = new(0x2E, 0x6B, 0x64);
+    private static readonly Color TableHeaderBright = new(0xE5, 0xC0, 0x7B);
+    private static readonly Color TableHeaderDark = new(0x8A, 0x6D, 0x1F);
 
     /// <summary>
     /// The background the outline's variant colours are picked against: the normal background when it is explicit, else the terminal's default
