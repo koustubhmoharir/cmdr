@@ -1,4 +1,5 @@
 using Dbx.Core.Catalog;
+using Dbx.Core.Language;
 using Dbx.Core.Providers;
 using Dbx.Tui;
 using Shared.Core;
@@ -7,6 +8,7 @@ using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
+using Terminal.Gui.Views;
 using static Dbx.Tests.CatalogFixtures;
 
 namespace Dbx.Tests;
@@ -975,6 +977,242 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.Single(_loader.Searches);
         Assert.True(_loader.Searches[0].Token.IsCancellationRequested);
     }
+
+    [Fact]
+    public void Alt_S_on_a_table_asks_for_the_statement_and_Insert_opens_it_after_the_selected_tab()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false), Column(2, "customer_id", "bigint", true));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(details),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message =>
+            {
+                Assert.Equal("sales.customers", message.Text);
+                Assert.Equal("Select", DefaultOf(message));
+                Answer(message, "Insert");
+            })),
+        ]);
+
+        QueryTab query = SelectedQuery()!;
+        Assert.Equal("insert customers", query.Title);
+        Assert.Equal(StatementScripts.Insert(details, DialectOfAlpha), query.Text);
+        Assert.False(query.IsModified);
+        Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+        Assert.Equal(1, _window.Workspace.SelectedConnectionTab.SelectedIndex);
+    }
+
+    [Fact]
+    public void Enter_in_the_statement_chooser_picks_Select_the_default()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(details),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message =>
+            {
+                Assert.Equal("Select", DefaultOf(message));
+                Press(Key.Enter);
+            })),
+        ]);
+
+        QueryTab query = SelectedQuery()!;
+        Assert.Equal("select customers", query.Title);
+        Assert.Equal(StatementScripts.Select(details, DialectOfAlpha), query.Text);
+    }
+
+    [Fact]
+    public void Esc_in_the_statement_chooser_opens_nothing()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Press(Key.Esc))),
+        ]);
+
+        Assert.Null(SelectedQuery());
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+    }
+
+    [Fact]
+    public void Alt_S_on_a_view_opens_its_select_at_once_without_a_chooser()
+    {
+        var orders = Ref("sales", "v_open_orders");
+        var details = Details(orders, Column(1, "order_id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(View("sales", "v_open_orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.S.WithAlt),
+            () => Assert.Single(_loader.Details),
+            () => _loader.Details[0].Complete(details),
+        ]);
+
+        Assert.Equal("select v_open_orders", SelectedQuery()!.Title);
+        Assert.Equal(StatementScripts.Select(details, DialectOfAlpha), SelectedQuery()!.Text);
+    }
+
+    [Fact]
+    public void Alt_S_on_a_column_row_of_an_expanded_table_works_on_that_table()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(details),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Update"))),
+        ]);
+
+        Assert.Equal("update customers", SelectedQuery()!.Title);
+        Assert.Equal(StatementScripts.Update(details, DialectOfAlpha), SelectedQuery()!.Text);
+    }
+
+    [Fact]
+    public void Alt_S_on_a_table_whose_details_are_not_loaded_asks_for_them_and_opens_the_statement_when_they_arrive()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
+            () =>
+            {
+                Assert.Single(_loader.Details);
+                Assert.Equal([customers], _loader.Details[0].Objects);
+                Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+            },
+            () => _loader.Details[0].Complete(details),
+        ]);
+
+        Assert.Equal("insert customers", SelectedQuery()!.Title);
+        Assert.Equal(StatementScripts.Insert(details, DialectOfAlpha), SelectedQuery()!.Text);
+    }
+
+    [Fact]
+    public void A_failed_details_load_for_a_statement_shows_its_error_and_opens_nothing()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Select"))),
+            () => _loader.Details[0].Fail("connection 'alpha': could not read the catalog: boom"),
+        ]);
+
+        Assert.Equal("connection 'alpha': could not read the catalog: boom", _window.Message);
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+        Assert.Equal([customers], _loader.Details[0].Objects);
+    }
+
+    [Fact]
+    public void Details_with_no_columns_show_the_message_at_once_and_open_nothing()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(new CatalogDetails(customers, [], null, null, null, null)),
+            // No chooser: the message is shown without a dialog, so the key returns at once.
+            () => Press(Key.S.WithAlt),
+        ]);
+
+        Assert.Equal("The provider does not list this table's columns.", _window.Message);
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+    }
+
+    [Fact]
+    public void Alt_S_on_a_status_line_does_nothing()
+    {
+        Run([
+            .. OpenTab(),
+            () => Press(Key.S.WithAlt),
+        ]);
+
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+        Assert.Empty(_loader.Details);
+    }
+
+    [Fact]
+    public void A_newer_Alt_S_replaces_the_pending_statement()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Update"))),
+            () => _loader.Details[0].Complete(details),
+        ]);
+
+        Assert.Single(_loader.Details);
+        Assert.Equal("update customers", SelectedQuery()!.Title);
+        Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+    }
+
+    [Fact]
+    public void Collapsing_the_object_drops_its_pending_statement()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "id", "bigint", false));
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Titled("Statement", message => Answer(message, "Insert"))),
+            () => Press(Key.CursorLeft),
+            () => _loader.Details[0].Complete(details),
+        ]);
+
+        Assert.Null(SelectedQuery());
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+    }
+
+    [Fact]
+    public void The_palette_offers_the_statement_key_on_Alt_S()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Assert.Equal(Key.S.WithAlt, View.PaletteCommands.Single(command => command.Name == "Statement…").Key),
+        ]);
+    }
+
+    // The statement the tab's query tab holds, or null when the selected tab is not a query tab.
+    private QueryTab? SelectedQuery() => _window.Workspace.SelectedQueryTab;
+
+    // The dialect of the connection "alpha", as the statements are written in it.
+    private static SqlDialectKind? DialectOfAlpha => SqlVocabulary.For(WorkspaceTests.Spec("alpha").ProviderInfo.Dialect)?.Dialect;
+
+    // Presses the button of a message box with the label, as the user does.
+    private static void Answer(Dialog dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
+
+    // The label of the default button of a message box, without its mnemonic.
+    private static string? DefaultOf(Dialog dialog) => dialog.Buttons.FirstOrDefault(button => button.IsDefault)?.Text.TrimStart('_');
 
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 

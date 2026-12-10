@@ -526,8 +526,9 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   filter; a printable key in the outline is typed into the filter; Tab switches between the two. In the outline: Up, Down,
   PgUp, PgDn, Home, End move the cursor line; Right or Enter expands, Left collapses or moves to the parent; Shift+Right expands
   an object with all its sections; Enter on a line with cut values shows them in full in the value viewer; Ctrl+C copies the
-  line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways. Keys are checked in a
-  real terminal with the pty driver.
+  line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways; Alt+S writes a
+  statement of the object into a new query tab, the text from `StatementScripts` (Dbx.Core), after a chooser for a table.
+  Keys are checked in a real terminal with the pty driver.
 
 ## Projects
 

@@ -385,6 +385,60 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public void Opening_text_adds_an_unmodified_query_after_the_selected_tab_and_selects_it()
+    {
+        var workspace = new Workspace();
+        ConnectionTab connection = workspace.OpenConnection(Spec("alpha"));
+        workspace.NewQuery();
+        workspace.SelectTab(0);
+
+        QueryTab opened = workspace.OpenText("select customers", "select 1")!;
+
+        Assert.Equal(["Query 1", "select customers", "Query 2"], Titles(workspace));
+        Assert.Same(opened, workspace.SelectedQueryTab);
+        Assert.Equal(1, connection.SelectedIndex);
+        Assert.Equal("select 1", opened.Text);
+        Assert.Null(opened.Source);
+        Assert.False(opened.IsModified);
+        Assert.Empty(workspace.ModifiedQueries);
+    }
+
+    [Fact]
+    public void Editing_opened_text_makes_its_query_modified()
+    {
+        var workspace = new Workspace();
+        workspace.OpenConnection(Spec("alpha"));
+        QueryTab opened = workspace.OpenText("delete customers", "delete from customers")!;
+
+        opened.Text = "delete from customers where id = 1";
+
+        Assert.True(opened.IsModified);
+        Assert.Same(opened, Assert.Single(workspace.ModifiedQueries));
+    }
+
+    [Fact]
+    public void Opening_text_with_no_connection_selected_returns_null_and_opens_nothing()
+    {
+        var workspace = new Workspace();
+
+        Assert.Null(workspace.OpenText("select customers", "select 1"));
+        Assert.Null(workspace.SelectedTab);
+    }
+
+    [Fact]
+    public void A_new_query_with_text_typed_into_it_is_modified_as_before()
+    {
+        var workspace = new Workspace();
+        workspace.OpenConnection(Spec("alpha"));
+        QueryTab query = workspace.NewQuery()!;
+
+        query.Text = "select 1";
+
+        Assert.Null(query.SavedText);
+        Assert.True(query.IsModified);
+    }
+
+    [Fact]
     public void A_saved_query_is_modified_when_its_text_differs_from_the_saved_text()
     {
         var query = new QueryTab("Users", "select 1", new QuerySource.Saved("Users"), "select 1");

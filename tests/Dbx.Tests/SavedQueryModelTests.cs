@@ -57,10 +57,23 @@ public sealed class SavedQueryModelTests
     }
 
     [Fact]
-    public void A_tab_given_a_source_without_its_saved_text_is_refused_and_so_is_saved_text_without_a_source()
+    public void A_tab_given_a_source_without_its_saved_text_is_refused()
     {
         Assert.Throws<ArgumentException>(() => new QueryTab("Users", "select 1", new QuerySource.Saved("Users"), null));
-        Assert.Throws<ArgumentException>(() => new QueryTab("Query 1", string.Empty, null, "select 1"));
+    }
+
+    [Fact]
+    public void An_ad_hoc_tab_with_a_baseline_text_is_unmodified_until_its_text_is_edited()
+    {
+        var query = new QueryTab("select customers", "select 1", null, "select 1");
+        Assert.Null(query.Source);
+        Assert.False(query.IsModified);
+
+        query.Text = "select 1 -- changed";
+        Assert.True(query.IsModified);
+
+        query.Text = "select 1";
+        Assert.False(query.IsModified);
     }
 
     [Fact]

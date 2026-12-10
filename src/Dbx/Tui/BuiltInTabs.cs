@@ -44,12 +44,14 @@ internal abstract class BuiltInTabView : View
 /// <param name="Catalog">The catalog loader of the window's configuration, as it is when the view is made.</param>
 /// <param name="Copy">Copies text to the clipboard, as the window's copies do (with their message).</param>
 /// <param name="ShowMessage">Shows a message on the hints row, until the next key.</param>
+/// <param name="OpenQuery">Opens a query tab with generated text (its title, then its text) after the selected tab, and shows it with the focus.</param>
 internal sealed record BuiltInTabContext(
     IApplication App,
     ConnectionTab Connection,
     ICatalogLoader Catalog,
     Action<string> Copy,
-    Action<string> ShowMessage);
+    Action<string> ShowMessage,
+    Action<string, string> OpenQuery);
 
 /// <summary>
 /// A built-in tab that a provider offers: its kind, its description, and the factory of its view, which is made for each tab that is opened.

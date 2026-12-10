@@ -47,6 +47,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         new PaletteCommand("Expand all", Key.CursorRight.WithShift, "⇧→"),
         new PaletteCommand("Copy line", Key.C.WithCtrl, "^C"),
         new PaletteCommand("Refresh", Key.R.WithAlt, "Alt+R"),
+        new PaletteCommand("Statement…", Key.S.WithAlt, "Alt+S"),
         new PaletteCommand("Filter", Key.Tab, "Tab"),
         new PaletteCommand("Scroll left", Key.CursorLeft.WithCtrl, "^←"),
         new PaletteCommand("Scroll right", Key.CursorRight.WithCtrl, "^→"),
@@ -63,6 +64,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     private readonly ICatalogLoader _catalog;
     private readonly Action<string> _copy;
     private readonly Action<string> _showMessage;
+    private readonly Action<string, string> _openQuery;
     private readonly CatalogOutline _outline;
     private readonly Label _label;
     private readonly FilterField _filter;
@@ -94,6 +96,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _catalog = context.Catalog;
         _copy = context.Copy;
         _showMessage = context.ShowMessage;
+        _openQuery = context.OpenQuery;
         _outline = new CatalogOutline(_catalog.CapabilitiesOf(_connection.Spec));
 
         _label = new Label { X = 0, Y = 0, Text = FilterLabel };
@@ -113,7 +116,8 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.CursorRight, "←→ Fold"),
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
-        KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"));
+        KeyHints.Bound(Key.R.WithAlt, "Alt+R Refresh"),
+        KeyHints.Bound(Key.S.WithAlt, "Alt+S Statement"));
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
@@ -143,6 +147,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _cancel = new CancellationTokenSource();
         _generation++;
         _detailsRunning = false;
+        _pending = null;
 
         // In column mode the search runs again once the listing has loaded (see ListingLoaded).
         StopColumnSearch();
@@ -160,6 +165,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
         _shutdown = true;
         _cancel.Cancel();
+        _pending = null;
         StopColumnSearch();
     }
 
@@ -285,6 +291,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
                     _outline.SetDetailsFailed(obj, message);
                 }
             });
+            CompletePending();
             return;
         }
 
@@ -303,6 +310,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
                 }
             }
         });
+        CompletePending();
     }
 
     // The text of a failed load: a DbxException's message, or the type of any other exception, as the schema's messages say.
@@ -485,7 +493,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     // focus; Esc clears the text when it has some. Returns true for a key it handled.
     private bool OnFilterKey(Key key)
     {
-        if (OnColumnKey(key) || OnSearchKey(key))
+        if (OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -517,7 +525,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
-        if (OnColumnKey(key) || OnSearchKey(key))
+        if (OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -689,6 +697,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
             {
                 if (line.Expanded)
                 {
+                    ForgetPendingOf(obj);
                     _outline.Collapse(obj);
                 }
                 else

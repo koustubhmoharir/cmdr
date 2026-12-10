@@ -64,7 +64,7 @@ public sealed class MainWindowTests : IDisposable
             Reload,
             _ => _tester,
             schemas: _ => new FakeSchemaLoader(),
-            builtInTabs: _ => _offersTestTab ? [new BuiltInTabDefinition(BuiltInTabs.TablesAndViews, "A test tab.", _ => CreateView())] : []);
+            builtInTabs: _ => _offersTestTab ? [new BuiltInTabDefinition(BuiltInTabs.TablesAndViews, "A test tab.", CreateView)] : []);
     }
 
     [Fact]
@@ -1037,13 +1037,33 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(1, _views[0].Shutdowns);
     }
 
+    [Fact]
+    public void A_built_in_tab_opens_a_query_tab_with_generated_text_after_its_tab_unmodified_and_the_editor_shows_it()
+    {
+        _offersTestTab = true;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ => Press(Key.Enter))),
+            () => _views[0].OpenQuery("select customers", "select 1"));
+
+        ConnectionTab connection = _window.Workspace.SelectedConnectionTab!;
+        QueryTab query = _window.Workspace.SelectedQueryTab!;
+        Assert.Equal(["Tables and views", "select customers"], connection.Tabs.Select(tab => tab.Title).ToList());
+        Assert.Equal(1, connection.SelectedIndex);
+        Assert.Equal("select customers", query.Title);
+        Assert.Equal("select 1", query.Text);
+        Assert.False(query.IsModified);
+        Assert.Equal("select 1", _window.EditorFor(query)!.Text);
+        Assert.True(_window.EditorFor(query)!.HasFocus);
+    }
+
     /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 
     // Makes the view of a built-in tab for the tests, and keeps it for the assertions.
-    private CountingTabView CreateView()
+    private CountingTabView CreateView(BuiltInTabContext context)
     {
-        var view = new CountingTabView();
+        var view = new CountingTabView(context);
         _views.Add(view);
         return view;
     }
@@ -1150,7 +1170,7 @@ public sealed class MainWindowTests : IDisposable
     }
 
     // The view of a built-in tab for the tests: it has one key hint and one palette command, and it counts its refreshes and shut-downs.
-    private sealed class CountingTabView : BuiltInTabView
+    private sealed class CountingTabView(BuiltInTabContext context) : BuiltInTabView
     {
         private static readonly IReadOnlyList<PaletteCommand> Commands =
             [new PaletteCommand("Test command", Key.F7, "F7"), new PaletteCommand("Test refresh", Key.R.WithAlt, "Alt+R")];
@@ -1160,6 +1180,11 @@ public sealed class MainWindowTests : IDisposable
 
         /// <summary>How many times the view was shut down.</summary>
         public int Shutdowns { get; private set; }
+
+        /// <summary>Asks the window for a query tab with generated text, as the view's statements do.</summary>
+        /// <param name="title">The title of the tab.</param>
+        /// <param name="text">The text of the tab.</param>
+        public void OpenQuery(string title, string text) => context.OpenQuery(title, text);
 
         /// <inheritdoc/>
         public override Hint? Hints => KeyHints.Bound(Key.F7, "F7 Test");

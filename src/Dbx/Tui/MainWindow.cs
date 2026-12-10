@@ -914,7 +914,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
     {
         BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
-        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection, _catalogLoader, CopyText, ShowMessage));
+        BuiltInTabView view = definition.Create(new BuiltInTabContext(_app, connection, _catalogLoader, CopyText, ShowMessage, OpenGeneratedQuery));
         view.X = 0;
         view.Y = 0;
         view.Width = Dim.Fill();
@@ -922,5 +922,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         view.Visible = false;
         _builtIns.Add(view);
         _builtInViews[tab] = view;
+    }
+
+    // A built-in tab's request for a query tab with generated text: the tab opens after the selected one, unmodified, and the editor shows it
+    // with the focus, as a new query does.
+    private void OpenGeneratedQuery(string title, string text)
+    {
+        if (Workspace.OpenText(title, text) is null)
+        {
+            return;
+        }
+
+        Refresh();
     }
 }

@@ -40,7 +40,8 @@ public abstract class WorkspaceTab
 
 /// <summary>
 /// A query tab: a title, the text, the source the text came from and the text that source holds. An ad hoc tab (no source) has no saved
-/// text, and it is modified once its text is not empty; a tab with a source is modified when its text differs from its saved text. Pure.
+/// text, unless it was made with a baseline text (a generated statement), and it is modified when its text differs from that baseline, or,
+/// with no baseline, once its text is not empty. A tab with a source is modified when its text differs from its saved text. Pure.
 /// </summary>
 public sealed class QueryTab : WorkspaceTab
 {
@@ -48,8 +49,11 @@ public sealed class QueryTab : WorkspaceTab
     /// <param name="title">The title, such as <c>Query 1</c> or the name of the query it came from.</param>
     /// <param name="text">The text of the query.</param>
     /// <param name="source">Where the text came from, or null for an ad hoc tab.</param>
-    /// <param name="savedText">The text the source holds, or null for an ad hoc tab. Set exactly when <paramref name="source"/> is.</param>
-    /// <exception cref="ArgumentException">A source is given without its saved text, or the saved text without a source.</exception>
+    /// <param name="savedText">
+    /// The text the source holds, or null. A tab with a source has it. An ad hoc tab has none, or a baseline text it is unmodified against (a
+    /// generated statement).
+    /// </param>
+    /// <exception cref="ArgumentException">A source is given without its saved text.</exception>
     internal QueryTab(string title, string text, QuerySource? source, string? savedText)
         : base(title)
     {
@@ -65,22 +69,25 @@ public sealed class QueryTab : WorkspaceTab
     /// <summary>Where the text came from: a saved or a built-in query. Null for an ad hoc tab.</summary>
     public QuerySource? Source { get; private set; }
 
-    /// <summary>The text the source holds (the saved SQL, or the built-in SQL), or null for an ad hoc tab.</summary>
+    /// <summary>
+    /// The text the source holds (the saved SQL, or the built-in SQL), or the baseline text of an ad hoc tab that was made with one; null for
+    /// an ad hoc tab with none.
+    /// </summary>
     public string? SavedText { get; private set; }
 
     /// <summary>
-    /// Whether the tab has changes that are not saved: for a tab with a source, its text differs from the saved text; for an ad hoc tab,
-    /// its text is not empty.
+    /// Whether the tab has changes that are not saved: for a tab with a source, its text differs from the saved text; for an ad hoc tab with a
+    /// baseline text, its text differs from it; for an ad hoc tab with none, its text is not empty.
     /// </summary>
-    public override bool IsModified => Source is null ? Text.Length > 0 : Text != SavedText;
+    public override bool IsModified => Source is null && SavedText is null ? Text.Length > 0 : Text != SavedText;
 
     /// <summary>
     /// Makes the tab hold another source: its title, the source and the text it holds. The text of the tab does not change.
     /// </summary>
     /// <param name="source">The new source, or null to make the tab ad hoc.</param>
     /// <param name="title">The new title.</param>
-    /// <param name="savedText">The text the new source holds, or null with no source.</param>
-    /// <exception cref="ArgumentException">A source is given without its saved text, or the saved text without a source.</exception>
+    /// <param name="savedText">The text the new source holds; null with no source, or the baseline text of an ad hoc tab.</param>
+    /// <exception cref="ArgumentException">A source is given without its saved text.</exception>
     internal void ChangeSource(QuerySource? source, string title, string? savedText)
     {
         CheckSource(source, savedText);
@@ -89,12 +96,12 @@ public sealed class QueryTab : WorkspaceTab
         SavedText = savedText;
     }
 
-    // A tab has a source exactly when it has the saved text of that source.
+    // A tab with a source has the saved text of that source. An ad hoc tab may have a baseline text, so it needs no saved text.
     private static void CheckSource(QuerySource? source, string? savedText)
     {
-        if ((source is null) != (savedText is null))
+        if (source is not null && savedText is null)
         {
-            throw new ArgumentException("A query tab has a source exactly when it has the text of that source.");
+            throw new ArgumentException("A query tab with a source has the text of that source.");
         }
     }
 }
@@ -265,6 +272,29 @@ public sealed class Workspace
         }
 
         var query = new QueryTab(title, sql, source, sql);
+        InsertAfterSelected(connection, query);
+        return query;
+    }
+
+    /// <summary>
+    /// Opens an ad hoc query tab with generated text after the selected tab of the selected connection, and selects it. The text is the
+    /// baseline the tab is unmodified against: the tab is modified once its text is edited, and not before. Does nothing when no connection is
+    /// selected.
+    /// </summary>
+    /// <param name="title">The title of the tab, such as <c>select customers</c>.</param>
+    /// <param name="text">The generated text.</param>
+    /// <returns>The new query tab, or null when no connection is selected.</returns>
+    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    public QueryTab? OpenText(string title, string text)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        ArgumentNullException.ThrowIfNull(text);
+        if (SelectedConnectionTab is not { } connection)
+        {
+            return null;
+        }
+
+        var query = new QueryTab(title, text, null, text);
         InsertAfterSelected(connection, query);
         return query;
     }
