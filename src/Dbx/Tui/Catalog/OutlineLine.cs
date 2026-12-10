@@ -43,8 +43,17 @@ internal enum OutlineRole
     /// <summary>Secondary text: a metadata key, a row estimate, a filter snippet, and padding.</summary>
     Dim,
 
-    /// <summary>A section's name or the header of a table.</summary>
-    Header,
+    /// <summary>A section's name and count, such as "Columns (5)", or "Definition".</summary>
+    SectionName,
+
+    /// <summary>The header row of a section's table: the column names.</summary>
+    TableHeader,
+
+    /// <summary>The name cell of a row of the Columns table.</summary>
+    ColumnName,
+
+    /// <summary>The type cell of a row of the Columns table.</summary>
+    ColumnType,
 
     /// <summary>A value: a metadata value, a table cell, or a line of a definition.</summary>
     Value,

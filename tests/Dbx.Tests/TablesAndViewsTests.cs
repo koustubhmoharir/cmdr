@@ -4,6 +4,7 @@ using Dbx.Tui;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Testing;
 using static Dbx.Tests.CatalogFixtures;
@@ -155,6 +156,128 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
+    public void The_outline_colours_its_names_section_headers_and_column_cells_by_role()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            // The cursor goes to orders, which is below the open customers, so no checked line is under the cursor.
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(OutlineRow, screen.RowOf("sales.customers"));
+        Assert.Equal(OutlineRow + 1, screen.RowOf("Columns (1)"));
+        Assert.Equal(OutlineRow + 2, screen.RowOf("name"));
+        Assert.Equal(OutlineRow + 3, screen.RowOf("bigint"));
+
+        // The fill of an unselected row is the normal attribute, which the view draws in the terminal's own colours here.
+        Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
+
+        // The object's name is bold in the normal colours; the section's name and the table header have their own colours, not bold.
+        Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
+        Assert.Equal(normal.Foreground, name.Foreground);
+        Assert.True(name.Style.HasFlag(TextStyle.Bold));
+        Terminal.Gui.Drawing.Attribute section = CellOf(screen, OutlineRow + 1, "Columns");
+        Assert.Equal(new Color(0x8F, 0xA3, 0xB8), section.Foreground);
+        Assert.False(section.Style.HasFlag(TextStyle.Bold));
+        Assert.Equal(new Color(0x6F, 0xB7, 0xAE), CellOf(screen, OutlineRow + 2, "name").Foreground);
+
+        // The ordinal is dim, the name is in the normal colour, and the type is in the code colour.
+        Assert.Equal(TablesAndViewsView.DimText, CellOf(screen, OutlineRow + 3, "1").Foreground);
+        Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "id").Foreground);
+        Assert.Equal(View.GetAttributeForRole(VisualRole.CodeType).Foreground, CellOf(screen, OutlineRow + 3, "bigint").Foreground);
+    }
+
+    [Fact]
+    public void With_the_outline_focused_the_cursor_object_shows_its_text_on_its_own_colours_and_the_rest_of_the_line_is_plain()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(OutlineRow, screen.RowOf("sales.customers"));
+        Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
+        Terminal.Gui.Drawing.Attribute focus = View.GetAttributeForRole(VisualRole.Focus);
+
+        // The name's text has no colour of its own here, so it is drawn in the focus colours, in bold.
+        Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
+        Assert.Equal(focus.Background, name.Background);
+        Assert.Equal(focus.Foreground, name.Foreground);
+        Assert.True(name.Style.HasFlag(TextStyle.Bold));
+
+        // The fold glyph is on its own dim colour; the space after it is the line's text gap and keeps the normal background.
+        Assert.Equal(TablesAndViewsView.DimText, screen.Cells[OutlineRow][0].Attribute.Background);
+        Assert.Equal(normal.Background, screen.Cells[OutlineRow][1].Attribute.Background);
+        Assert.Equal(normal.Background, screen.Cells[OutlineRow][Width - 1].Attribute.Background);
+    }
+
+    [Fact]
+    public void With_the_outline_focused_the_cursor_column_row_shows_its_type_on_the_code_colour_and_the_padding_stays_plain()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        int row = OutlineRow + 3;
+        Assert.Equal(row, screen.RowOf("bigint"));
+        Color code = View.GetAttributeForRole(VisualRole.CodeType).Foreground;
+        Assert.Equal(code, CellOf(screen, row, "bigint").Background);
+
+        // The name has no colour of its own here, so it is drawn in the focus colours.
+        Terminal.Gui.Drawing.Attribute focus = View.GetAttributeForRole(VisualRole.Focus);
+        Assert.Equal(focus.Background, CellOf(screen, row, "id").Background);
+
+        // The name "id" is padded to the width of its column: the padding after it is not in the name's text, so it keeps the normal background.
+        Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
+        int idColumn = screen.Text(row).IndexOf("id", StringComparison.Ordinal);
+        Assert.Equal(normal.Background, screen.Cells[row][idColumn + 3].Attribute.Background);
+    }
+
+    [Fact]
+    public void Without_the_focus_the_cursor_line_is_drawn_as_the_others()
+    {
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorUp),
+        ]);
+
+        TerminalScreen screen = screens[^1];
+        Assert.True(View.FilterBox.HasFocus);
+        Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
+        Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
+        Assert.Equal(normal.Background, name.Background);
+        Assert.Equal(normal.Foreground, name.Foreground);
+    }
+
+    [Fact]
     public void A_failed_details_load_shows_its_error_and_Right_again_retries_it()
     {
         var customers = Ref("sales", "customers");
@@ -270,8 +393,8 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.C.WithCtrl),
         ]);
 
-        // The first row: the ordinal, the name, the type, the nullability (empty for NOT NULL) and the default, which is kept for the second row's value.
-        Assert.Contains(Osc52.Build("1\tid\tbigint\t\t"), _written);
+        // The first row: the ordinal, the name, the type, the nullability ("not null") and the default, which is empty for this row.
+        Assert.Contains(Osc52.Build("1\tid\tbigint\tnot null\t"), _written);
     }
 
     [Fact]
@@ -286,6 +409,20 @@ public sealed class TablesAndViewsTests : IDisposable
 
         Assert.Equal("c", View.FilterBox.Text);
         Assert.True(View.FilterBox.HasFocus);
+    }
+
+    [Fact]
+    public void Typing_on_after_a_printable_key_in_the_outline_appends_to_the_filter_and_does_not_replace_it()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(new Key('a')),
+            () => Press(new Key('b')),
+        ]);
+
+        Assert.Equal("ab", View.FilterBox.Text);
     }
 
     [Fact]
@@ -833,6 +970,14 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
+
+    // The attribute of the cell where the text starts on a row of the screen; the text must be on the row.
+    private static Terminal.Gui.Drawing.Attribute CellOf(TerminalScreen screen, int row, string text)
+    {
+        int column = screen.Text(row).IndexOf(text, StringComparison.Ordinal);
+        Assert.True(column >= 0, $"\"{text}\" is not on row {row}.");
+        return screen.Cells[row][column].Attribute;
+    }
 
     // The row that shows the text, or -1 when no row does (TerminalScreen.RowOf throws instead).
     private static int Find(TerminalScreen screen, string text)

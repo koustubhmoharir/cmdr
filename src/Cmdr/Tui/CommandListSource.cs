@@ -161,7 +161,7 @@ internal sealed class CommandListSource : IListDataSource
 
     /// <summary>
     /// Draws the main line of a command: the mark, the indent, the status glyph in its status color and the name. The name is in the
-    /// command name color, or on that color (see <see cref="ListColors.Selected"/>) when the row is focused. A blocked command's glyph
+    /// command name color, or on that color (see <see cref="SelectionColors.OnOwnColor"/>) when the row is focused. A blocked command's glyph
     /// and name are dimmed.
     /// </summary>
     private void RenderMain(ListView listView, RowPaint paint, CommandEntry entry, int col, int row, int width)
@@ -341,7 +341,7 @@ internal sealed class CommandListSource : IListDataSource
     }
 
     /// <summary>
-    /// The attribute of a group or command name: on <paramref name="color"/> when the row is focused (see <see cref="ListColors.Selected"/>,
+    /// The attribute of a group or command name: on <paramref name="color"/> when the row is focused (see <see cref="SelectionColors.OnOwnColor"/>,
     /// which dims a blocked name itself), otherwise <paramref name="color"/> on the normal background, dimmed when
     /// <paramref name="blocked"/>. The style is <paramref name="style"/> in both cases.
     /// </summary>
@@ -349,7 +349,7 @@ internal sealed class CommandListSource : IListDataSource
     {
         if (paint.Focused)
         {
-            return ListColors.Selected(color, style, blocked);
+            return SelectionColors.OnOwnColor(color, style, blocked);
         }
 
         var attr = new Attribute(color, paint.Normal.Background, style);
@@ -395,6 +395,6 @@ internal sealed class CommandListSource : IListDataSource
         return sb.ToString().TrimEnd(' ');
     }
 
-    /// <summary>The normal attribute of a row, the focus attribute, and whether the row is focused (its name is drawn on its own color, see <see cref="ListColors.Selected"/>).</summary>
+    /// <summary>The normal attribute of a row, the focus attribute, and whether the row is focused (its name is drawn on its own color, see <see cref="SelectionColors.OnOwnColor"/>).</summary>
     private readonly record struct RowPaint(Attribute Normal, Attribute Focus, bool Focused);
 }

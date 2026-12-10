@@ -1,6 +1,7 @@
 using Cmdr.Core.Session;
 using Cmdr.Tui;
 using Terminal.Gui.Drawing;
+using static Shared.Tui.ColorContrast;
 
 namespace Cmdr.Tests;
 
@@ -11,28 +12,6 @@ public sealed class StatusColorsTests
     private static readonly Color NormalForeground = new(0x12, 0x34, 0x56);
 
     private static readonly Color BrightWarning = new(0xE5, 0xA5, 0x0A);
-
-    [Fact]
-    public void Contrast_of_black_and_white_is_21()
-    {
-        Assert.Equal(21.0, StatusColors.ContrastRatio(White, Black), 2);
-    }
-
-    [Fact]
-    public void Contrast_of_a_color_with_itself_is_1()
-    {
-        Assert.Equal(1.0, StatusColors.ContrastRatio(NormalForeground, NormalForeground), 6);
-    }
-
-    [Fact]
-    public void Contrast_is_symmetric()
-    {
-        Color other = new(0x10, 0x7C, 0x10);
-        Assert.Equal(
-            StatusColors.ContrastRatio(other, White),
-            StatusColors.ContrastRatio(White, other),
-            6);
-    }
 
     [Theory]
     [MemberData(nameof(BrightVariants))]
@@ -53,8 +32,8 @@ public sealed class StatusColorsTests
     public void Dark_variant_has_enough_contrast_on_white(StatusKind kind, Color dark)
     {
         Assert.True(
-            StatusColors.ContrastRatio(dark, White) >= 4.5,
-            $"{kind} dark variant has contrast {StatusColors.ContrastRatio(dark, White):0.00} on white.");
+            ContrastRatio(dark, White) >= 4.5,
+            $"{kind} dark variant has contrast {ContrastRatio(dark, White):0.00} on white.");
     }
 
     [Theory]

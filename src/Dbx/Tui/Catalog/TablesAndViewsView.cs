@@ -588,11 +588,14 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
             return true;
         }
 
-        // A printable key starts a filter: it is appended to the text, and the filter takes the focus.
+        // A printable key starts a filter: it is appended to the text, and the filter takes the focus. A field that takes the focus
+        // selects its text, so the selection is cleared and the caret goes to the end, or the next key would replace the text.
         if (!key.IsCtrl && !key.IsAlt && key.AsRune.Value != 0 && !Rune.IsControl(key.AsRune))
         {
             _filter.Text += key.AsRune.ToString();
             _ = _filter.SetFocus();
+            _filter.ClearAllSelection();
+            _filter.InsertionPoint = GraphemeHelper.GetGraphemeCount(_filter.Text);
             return true;
         }
 

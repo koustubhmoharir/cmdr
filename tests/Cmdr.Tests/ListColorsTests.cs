@@ -90,52 +90,6 @@ public sealed class ListColorsTests
     }
 
     [Fact]
-    public void Selected_on_a_light_name_color_has_black_text_on_that_color()
-    {
-        Attribute selected = ListColors.Selected(new Color(0xE8, 0xD8, 0xB0), TextStyle.None, blocked: false);
-
-        Assert.Equal(new Color(0xE8, 0xD8, 0xB0), selected.Background);
-        Assert.Equal(Black, selected.Foreground);
-    }
-
-    [Fact]
-    public void Selected_on_a_dark_name_color_has_white_text_on_that_color()
-    {
-        Attribute selected = ListColors.Selected(new Color(0x1F, 0x5F, 0xAF), TextStyle.None, blocked: false);
-
-        Assert.Equal(new Color(0x1F, 0x5F, 0xAF), selected.Background);
-        Assert.Equal(White, selected.Foreground);
-    }
-
-    [Fact]
-    public void Selected_blocked_mixes_the_background_halfway_with_black_and_uses_light_gray_where_white_would_be_picked()
-    {
-        // E8D8B0 halved is (116, 108, 88), where white reads better than black.
-        Attribute selected = ListColors.Selected(new Color(0xE8, 0xD8, 0xB0), TextStyle.None, blocked: true);
-
-        Assert.Equal(new Color(116, 108, 88), selected.Background);
-        Assert.Equal(new Color(0xC0, 0xC0, 0xC0), selected.Foreground);
-    }
-
-    [Fact]
-    public void Selected_blocked_keeps_black_text_where_black_reads_better()
-    {
-        // White halved is (128, 128, 128), where black reads better than white.
-        Attribute selected = ListColors.Selected(White, TextStyle.None, blocked: true);
-
-        Assert.Equal(new Color(128, 128, 128), selected.Background);
-        Assert.Equal(Black, selected.Foreground);
-    }
-
-    [Fact]
-    public void Selected_keeps_the_style_and_adds_no_faint()
-    {
-        Attribute selected = ListColors.Selected(new Color(0xD6, 0x70, 0xD6), TextStyle.Bold, blocked: true);
-
-        Assert.Equal(TextStyle.Bold, selected.Style);
-    }
-
-    [Fact]
     public void Status_color_of_a_kind_on_black_is_still_its_bright_variant()
     {
         Assert.Equal(new Color(ColorName16.BrightYellow), StatusColors.For(StatusKind.Running, Black, White));

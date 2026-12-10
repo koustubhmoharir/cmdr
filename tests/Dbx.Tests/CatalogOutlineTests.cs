@@ -98,8 +98,8 @@ public sealed class CatalogOutlineTests
 
         outline.Expand(orders);
 
-        // The key column is as wide as the longest key (14). The Columns table drops the null, default and collation columns, which
-        // are empty for every row. Indexes is closed by default, and Keys is not available from this provider.
+        // The key column is as wide as the longest key (14). The Columns table drops the collation column, which is empty for every row,
+        // and keeps the null and default columns. Indexes is closed by default, and Keys is not available from this provider.
         Assert.Equal(
             new[]
             {
@@ -107,9 +107,9 @@ public sealed class CatalogOutlineTests
                 "    MS_Description  One row per customer order",
                 "    owner_team" + Spaces(6) + "billing",
                 "  ▾ Columns (2)",
-                "      #  name" + Spaces(9) + "type" + Spaces(4) + "generation" + Spaces(2) + "metadata",
-                "      1  id" + Spaces(11) + "bigint  identity",
-                "      2  customer_id  bigint" + Spaces(14) + "MS_Description=FK to customer",
+                "      #  name" + Spaces(9) + "type" + Spaces(4) + "null" + Spaces(6) + "default" + Spaces(2) + "generation" + Spaces(2) + "metadata",
+                "      1  id" + Spaces(11) + "bigint  not null" + Spaces(11) + "identity",
+                "      2  customer_id  bigint  not null" + Spaces(23) + "MS_Description=FK to customer",
                 "  ▸ Indexes (1)",
                 "    Keys — not available from this provider",
             },
@@ -235,15 +235,71 @@ public sealed class CatalogOutlineTests
             {
                 "▾ ⊞ s.t",
                 "  ▾ Columns (1)",
-                "      #  name  type  default",
-                "      1  a" + Spaces(5) + "int" + Spaces(3) + cut,
+                "      #  name  type  null      default",
+                "      1  a" + Spaces(5) + "int" + Spaces(3) + "not null" + Spaces(2) + cut,
                 "    Indexes (0)",
                 "    Keys (0)",
             },
             Texts(outline.Lines(80)));
 
         OutlineLine row = outline.Lines(80)[3];
-        Assert.Equal(("default", longDefault), row.Cells![3]);
+        Assert.Equal(("default", longDefault), row.Cells![4]);
+    }
+
+    [Fact]
+    public void A_not_null_column_shows_not_null()
+    {
+        CatalogOutline outline = Loaded(Obj("s", "t", CatalogObjectKind.Table, null));
+        var t = Ref("s", "t");
+        outline.SetDetails(new CatalogDetails(t, [], [new CatalogColumn(1, "a", "int", false, null, null, null, [])], [], [], null));
+
+        outline.Expand(t);
+
+        OutlineLine row = outline.Lines(80)[3];
+        Assert.Equal(("null", "not null"), row.Cells![3]);
+        Assert.Equal("      1  a     int   not null", Texts(outline.Lines(80))[3]);
+    }
+
+    [Fact]
+    public void A_table_whose_columns_have_no_default_still_has_the_default_header()
+    {
+        CatalogOutline outline = Loaded(Obj("s", "t", CatalogObjectKind.Table, null));
+        var t = Ref("s", "t");
+        outline.SetDetails(new CatalogDetails(t, [], [new CatalogColumn(1, "a", "int", true, null, null, null, [])], [], [], null));
+
+        outline.Expand(t);
+
+        Assert.Equal(
+            new[]
+            {
+                "▾ ⊞ s.t",
+                "  ▾ Columns (1)",
+                "      #  name  type  null  default",
+                "      1  a     int   null",
+                "    Indexes (0)",
+                "    Keys (0)",
+            },
+            Texts(outline.Lines(80)));
+    }
+
+    [Fact]
+    public void A_table_whose_columns_are_all_of_unknown_nullability_shows_a_question_mark_for_each()
+    {
+        CatalogOutline outline = Loaded(Obj("s", "t", CatalogObjectKind.Table, null));
+        var t = Ref("s", "t");
+        outline.SetDetails(new CatalogDetails(
+            t,
+            [],
+            [new CatalogColumn(1, "a", "int", null, null, null, null, []), new CatalogColumn(2, "b", "int", null, null, null, null, [])],
+            [],
+            [],
+            null));
+
+        outline.Expand(t);
+
+        IReadOnlyList<OutlineLine> rows = outline.Lines(80).Where(line => line.Kind == OutlineLineKind.TableRow).ToList();
+        Assert.Equal(("null", "?"), rows[0].Cells![3]);
+        Assert.Equal(("null", "?"), rows[1].Cells![3]);
     }
 
     [Fact]
@@ -292,8 +348,8 @@ public sealed class CatalogOutlineTests
 
         IReadOnlyList<OutlineLine> lines = outline.Lines(80);
         Assert.Equal("▾ ⊞ a b", Text(lines[0]));
-        Assert.Equal("      #  name  type", Text(lines[2]));
-        Assert.Equal("      1  x y   int", Text(lines[3]));
+        Assert.Equal("      #  name  type  null      default", Text(lines[2]));
+        Assert.Equal("      1  x y   int   not null", Text(lines[3]));
 
         // The cell keeps the value as the database gives it.
         Assert.Equal(("name", "x\ty"), lines[3].Cells![1]);
@@ -532,8 +588,8 @@ public sealed class CatalogOutlineTests
             {
                 "▾ ⊞ t",
                 "  ▾ Columns (1)",
-                "      #  name  type",
-                "      1  a     int",
+                "      #  name  type  null      default",
+                "      1  a     int   not null",
                 "  ▾ Indexes (1)",
                 "      name  columns",
                 "      ix    id",
@@ -749,10 +805,33 @@ public sealed class CatalogOutlineTests
         Assert.Equal(OutlineRole.Dim, lines[1].Spans[0].Role);
         Assert.Equal(OutlineRole.Dim, lines[1].Spans[1].Role);
         Assert.Equal(OutlineRole.Value, lines[1].Spans[^1].Role);
-        Assert.Equal(OutlineRole.Header, lines[3].Spans.Last().Role);
+        Assert.Equal(OutlineRole.TableHeader, lines[3].Spans.Last().Role);
         Assert.Equal(OutlineRole.Value, lines[4].Spans[^1].Role);
         Assert.True(lines[2].CanFold);
         Assert.Equal(CatalogSection.Columns, lines[2].Section);
+        Assert.Equal(OutlineRole.SectionName, lines[2].Spans[^1].Role);
+    }
+
+    [Fact]
+    public void A_columns_row_has_its_ordinal_dim_its_name_and_type_in_their_roles_and_its_other_cells_as_values()
+    {
+        CatalogOutline outline = Loaded(Obj(null, "t", CatalogObjectKind.Table, 5));
+        var t = Ref(null, "t");
+        outline.SetDetails(new CatalogDetails(t, [], [new CatalogColumn(1, "id", "bigint", false, null, null, null, [])], [], [], null));
+        outline.Expand(t);
+
+        // The object, its Columns section, the table header, then the row.
+        OutlineLine row = outline.Lines(80)[3];
+
+        Assert.Equal(OutlineLineKind.TableRow, row.Kind);
+        // The indent, then the ordinal (dim), the name, the type, and the null column, whose trailing spaces are not spans.
+        Assert.Equal(
+            new[] { OutlineRole.Dim, OutlineRole.Dim, OutlineRole.ColumnName, OutlineRole.ColumnType, OutlineRole.Value },
+            row.Spans.Select(span => span.Role));
+        Assert.Equal("1", row.Spans[1].Text.TrimEnd(' '));
+        Assert.Equal("id", row.Spans[2].Text.TrimEnd(' '));
+        Assert.Equal("bigint", row.Spans[3].Text.TrimEnd(' '));
+        Assert.Equal("not null", row.Spans[4].Text);
     }
 
     [Fact]
@@ -925,7 +1004,7 @@ public sealed class CatalogOutlineTests
                 "sales.customers Name 0: sales.customers",
                 "sales.customers Metadata 0: MS_Description|One row",
                 "sales.customers Metadata 1: owner_team|billing",
-                "sales.customers TableRow 0: 1|id|bigint|||||",
+                "sales.customers TableRow 0: 1|id|bigint|not null||||",
                 "sales.orders Name 0: sales.orders",
                 "sales.v_open_orders Name 0: sales.v_open_orders",
                 "sales.v_open_orders DefinitionLine 0: select 1",
@@ -949,7 +1028,7 @@ public sealed class CatalogOutlineTests
                 "sales.customers Name 0: sales.customers",
                 "sales.customers Metadata 0: MS_Description|One row",
                 "sales.customers Metadata 1: owner_team|billing",
-                "sales.customers TableRow 0: 1|id|bigint|||||",
+                "sales.customers TableRow 0: 1|id|bigint|not null||||",
             },
             outline.Targets().Select(Describe).ToList());
     }

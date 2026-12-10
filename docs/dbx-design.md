@@ -494,7 +494,10 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
   invalid), **Keys** (primary key, unique constraints, outgoing and incoming foreign keys with actions, check constraints),
   **Definition** (views and materialized views). A section is laid out as a small table with its own column widths, at most
-  40 columns each, cut with `…`. Table DDL is not generated in this version.
+  40 columns each, cut with `…`. Table DDL is not generated in this version. Colours: names in bold, section names and table
+  headers in their own bright or dark colour (`OutlineColors`), column types in the code colour, ordinals dim; while the
+  outline has the focus, the text of the cursor's line is drawn on its own colour, as the commands pane selects, and its
+  padding and the fill stay plain.
 - **Model.** The lines come from a pure model (`CatalogOutline`, Dbx): the listing, the filter, the expansion state and the
   loaded details give the visible lines and their cells; the view draws them. The view is not a `DataGrid` (one rectangular
   table with its own scrolling cannot hold sections of different shapes); it reuses `TextWidth`/`DisplayWidth`, the results'

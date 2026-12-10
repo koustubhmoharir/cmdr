@@ -1,7 +1,6 @@
 using System.Text;
 using Shared.Core;
 using Shared.Tui;
-using Shared.Tui.Grid;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -12,8 +11,9 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// The outline of the Tables and views tab: the lines from the owner's first line, each cut from the owner's first column to the view's width
-/// and filled with spaces to the right edge. The cursor's line takes the cursor's background while the outline has the focus. The keys and the
-/// mouse go to the owner first (<see cref="TablesAndViewsView.OnOutlineKey"/>, <see cref="TablesAndViewsView.OnOutlineMouse"/>).
+/// and filled with spaces to the right edge. While the outline has the focus, the text of the cursor's line is drawn on its own colours (see
+/// <see cref="OutlineColors.Chip"/>). The keys and the mouse go to the owner first (<see cref="TablesAndViewsView.OnOutlineKey"/>,
+/// <see cref="TablesAndViewsView.OnOutlineMouse"/>).
 /// </summary>
 internal sealed class OutlineArea : View
 {
@@ -43,8 +43,10 @@ internal sealed class OutlineArea : View
         IReadOnlyList<OutlineLine> lines = _owner.Lines();
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
 
-        // The cursor's background is shown only while the outline has the focus; without it the cursor's line is drawn as the others.
-        Color band = CursorRow.For(normal, App?.Driver?.DefaultAttribute);
+        // The text of the cursor's line is drawn on its own colours only while the outline has the focus; without it the line is drawn as the others.
+        Attribute focus = GetAttributeForRole(VisualRole.Focus);
+        Attribute? terminalDefaults = App?.Driver?.DefaultAttribute;
+        Color variantBase = OutlineColors.Base(normal, terminalDefaults);
         int left = _owner.ClampedLeft();
         int top = _owner.FirstLine;
         int cursor = _owner.CursorLine;
@@ -60,7 +62,6 @@ internal sealed class OutlineArea : View
             }
 
             bool onCursor = HasFocus && index == cursor;
-            Attribute fill = onCursor ? new Attribute(normal.Foreground, band) : normal;
 
             // The matches of the open search in this line's text, with the current match's line in the active colours. A match is drawn in the
             // match colours even on the cursor's line, since the current match is often there.
@@ -75,7 +76,13 @@ internal sealed class OutlineArea : View
             // graphemes of a line are contiguous, so the runs follow each other on the row.
             foreach (OutlineSpan span in lines[index].Spans)
             {
-                Attribute attribute = RoleAttribute(span.Role, normal);
+                Attribute attribute = RoleAttribute(span.Role, normal, variantBase);
+
+                // The text of a span is from its first non-space character to its last. Its spaces at either end keep the normal attribute, and a span
+                // of spaces alone has no text, so it is not selected.
+                int textStart = span.Text.Length - span.Text.TrimStart(' ').Length;
+                int textEnd = span.Text.TrimEnd(' ').Length;
+                Attribute selected = OutlineColors.Chip(attribute, terminalDefaults, focus);
                 var run = new StringBuilder();
                 Attribute? runAttribute = null;
                 foreach ((int graphemeOffset, int length, int cells) in TextWidth.Graphemes(span.Text))
@@ -90,9 +97,10 @@ internal sealed class OutlineArea : View
                     bool matched = hit < hits.Count && hits[hit].Start < at + length;
                     if (column >= left && column + cells <= left + width)
                     {
+                        bool inText = onCursor && graphemeOffset >= textStart && graphemeOffset < textEnd;
                         Attribute cell = matched
                             ? current ? SearchColors.Active(attribute) : SearchColors.Match(attribute)
-                            : onCursor ? RowStripe.Apply(attribute, normal.Background, band) : attribute;
+                            : inText ? selected : attribute;
                         if (runAttribute is { } previous && !previous.Equals(cell))
                         {
                             DrawRun(run, previous);
@@ -116,7 +124,7 @@ internal sealed class OutlineArea : View
 
             if (drawn < width)
             {
-                SetAttribute(fill);
+                SetAttribute(normal);
                 AddStr(new string(' ', width - drawn));
             }
         }
@@ -137,13 +145,17 @@ internal sealed class OutlineArea : View
         run.Clear();
     }
 
-    // The attribute of a span's role on the view's background: the dim grey for the secondary text, the kind symbol in the code colour, the
-    // headers in bold, the errors in the status colour, and the names and values in the normal colours.
-    private Attribute RoleAttribute(OutlineRole role, Attribute normal) => role switch
+    // The attribute of a span's role on the view's background: the dim grey for the secondary text, the kind symbol and the column types in the
+    // code colour, the object names in bold, the section names and table headers in their own colours, the errors in the status colour, and
+    // the other names and values in the normal colours.
+    // The variant colours are picked against variantBase (see OutlineColors.Base).
+    private Attribute RoleAttribute(OutlineRole role, Attribute normal, Color variantBase) => role switch
     {
         OutlineRole.Fold or OutlineRole.Dim or OutlineRole.Message or OutlineRole.Null => new Attribute(TablesAndViewsView.DimText, normal.Background),
-        OutlineRole.KindSymbol => new Attribute(GetAttributeForRole(VisualRole.CodeType).Foreground, normal.Background),
-        OutlineRole.Header => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
+        OutlineRole.KindSymbol or OutlineRole.ColumnType => new Attribute(GetAttributeForRole(VisualRole.CodeType).Foreground, normal.Background),
+        OutlineRole.Name => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
+        OutlineRole.SectionName => new Attribute(OutlineColors.SectionName(variantBase), normal.Background),
+        OutlineRole.TableHeader => new Attribute(OutlineColors.TableHeader(variantBase), normal.Background),
         OutlineRole.Error => new Attribute(StatusColors.Error, normal.Background),
         _ => normal,
     };

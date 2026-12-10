@@ -177,20 +177,20 @@ internal static class OutlineLines
     private static OutlineLine SectionLine(CatalogObjectRef obj, CatalogSection section, string text, bool canFold, bool expanded)
     {
         List<OutlineSpan> spans = canFold
-            ? Spans(FoldIndent, Span(Fold(expanded), OutlineRole.Fold), Span(" ", OutlineRole.Dim), Span(text, OutlineRole.Header))
-            : Spans(ChildIndent, Span(text, OutlineRole.Header));
+            ? Spans(FoldIndent, Span(Fold(expanded), OutlineRole.Fold), Span(" ", OutlineRole.Dim), Span(text, OutlineRole.SectionName))
+            : Spans(ChildIndent, Span(text, OutlineRole.SectionName));
         return Line(OutlineLineKind.Section, 1, obj, section, canFold, expanded, spans, null);
     }
 
     private static OutlineLine NotAvailableLine(CatalogObjectRef obj, CatalogSection section, string text) =>
         Line(OutlineLineKind.Section, 1, obj, section, false, false, Spans(ChildIndent, Span(text, OutlineRole.Message)), null);
 
-    // The table's lines: a header, then one row per item. A column whose cells are all empty is left out, header and all. Each
-    // column is as wide as its widest text, at most MaxCellWidth; the last column is not padded.
+    // The table's lines: a header, then one row per item. A column whose cells are all empty is left out, header and all, unless the
+    // table keeps it. Each column is as wide as its widest text, at most MaxCellWidth; the last column is not padded.
     private static IEnumerable<OutlineLine> TableLines(CatalogObjectRef obj, CatalogSection section, Table table)
     {
         int[] kept = Enumerable.Range(0, table.Headers.Length)
-            .Where(column => table.Rows.Any(row => !string.IsNullOrWhiteSpace(row[column])))
+            .Where(column => table.AlwaysKept?.Contains(column) == true || table.Rows.Any(row => !string.IsNullOrWhiteSpace(row[column])))
             .ToArray();
         int[] widths = kept.Select(column => Math.Min(
             MaxCellWidth,
@@ -199,7 +199,7 @@ internal static class OutlineLines
         var headerSpans = new List<OutlineSpan>();
         for (int i = 0; i < kept.Length; i++)
         {
-            headerSpans.Add(Span(Cell(table.Headers[kept[i]], widths[i], last: i == kept.Length - 1), OutlineRole.Header));
+            headerSpans.Add(Span(Cell(table.Headers[kept[i]], widths[i], last: i == kept.Length - 1), OutlineRole.TableHeader));
         }
 
         yield return Line(OutlineLineKind.TableHeader, 2, obj, section, false, false, Spans(ContentIndent, [.. headerSpans]), null);
@@ -209,7 +209,8 @@ internal static class OutlineLines
             var spans = new List<OutlineSpan>();
             for (int i = 0; i < kept.Length; i++)
             {
-                spans.Add(Span(Cell(row[kept[i]], widths[i], last: i == kept.Length - 1), OutlineRole.Value));
+                OutlineRole role = table.Roles?[kept[i]] ?? OutlineRole.Value;
+                spans.Add(Span(Cell(row[kept[i]], widths[i], last: i == kept.Length - 1), role));
             }
 
             var cells = kept.Select(column => (table.Headers[column], row[column])).ToList();
@@ -220,6 +221,8 @@ internal static class OutlineLines
     private static string Cell(string text, int width, bool last) =>
         last ? TextWidth.Truncate(text, width) : TextWidth.Fit(text, width) + Separator;
 
+    // The null and default columns are always kept: a column without a default or with only NOT NULL cells still says so. The ordinal is dim,
+    // and the name and the type have their own colours; the other cells are values.
     private static Table ColumnTable(IReadOnlyList<CatalogColumn> columns) => new(
         ["#", "name", "type", "null", "default", "generation", "collation", "metadata"],
         columns.Select(column => new[]
@@ -232,12 +235,14 @@ internal static class OutlineLines
             column.Generation ?? string.Empty,
             column.Collation ?? string.Empty,
             string.Join("; ", column.Metadata.Select(entry => entry.Key + "=" + entry.Value)),
-        }).ToList());
+        }).ToList(),
+        new HashSet<int> { 3, 4 },
+        [OutlineRole.Dim, OutlineRole.ColumnName, OutlineRole.ColumnType, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value]);
 
     private static string Nullability(bool? nullable) => nullable switch
     {
         true => "null",
-        false => string.Empty,
+        false => "not null",
         null => "?",
     };
 
@@ -341,6 +346,10 @@ internal static class OutlineLines
         IReadOnlyList<(string Header, string Value)>? cells) =>
         new(kind, depth, obj, section, canFold, expanded, spans, cells);
 
-    /// <summary>A table: its headers, and one row of cells for each item, in the headers' order.</summary>
-    private sealed record Table(string[] Headers, IReadOnlyList<string[]> Rows);
+    /// <summary>
+    /// A table: its headers, and one row of cells for each item, in the headers' order. <paramref name="AlwaysKept"/> are the indexes of
+    /// the columns that are drawn even when all their cells are empty; null keeps only the columns with a value. <paramref name="Roles"/>
+    /// are the roles of the cells by column index, one for each header; null gives every cell a <see cref="OutlineRole.Value"/>.
+    /// </summary>
+    private sealed record Table(string[] Headers, IReadOnlyList<string[]> Rows, IReadOnlySet<int>? AlwaysKept = null, OutlineRole[]? Roles = null);
 }
