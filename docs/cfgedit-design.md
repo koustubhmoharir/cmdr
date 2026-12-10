@@ -265,7 +265,8 @@ stays in edit mode.
 
 **Add dialog.** It asks only what the context needs. In a JSON object: key, then type. In a JSON array: type. In XML:
 element / attribute / text / comment, then the name. A new node copies the shape of the selected sibling when one exists
-(`a` on an `<add key value/>` creates `<add key="" value=""/>`, with focus on the first value).
+(`a` on an `<add key value/>` creates `<add key="" value=""/>`, with focus on the first value). The kind is a drop-down: Down or a click opens the list of the
+kinds the place allows, and Enter, Tab or a click picks one.
 
 ## Table editor
 

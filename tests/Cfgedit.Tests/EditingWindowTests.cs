@@ -1328,6 +1328,17 @@ public sealed partial class EditingWindowTests : IDisposable
 
     private static string Drawn(TerminalScreen screen) => string.Join("\n", Enumerable.Range(0, screen.Cells.Count).Select(screen.Text));
 
+    /// <summary>
+    /// The kind row of the Add dialog: the "Kind:" label, the kind and the ▾ of the drop-down on one row. The ▾ is looked for on that row
+    /// only, since the window's own title row shows one too.
+    /// </summary>
+    private static void AssertKindRow(TerminalScreen screen, string kind)
+    {
+        string row = screen.Text(screen.RowOf("Kind:"));
+        Assert.Contains(kind, row, StringComparison.Ordinal);
+        Assert.Contains("▾", row, StringComparison.Ordinal);
+    }
+
     private TerminalScreen OpenMultiLine(OpenedFile file, int width, int height)
     {
         TerminalScreen? shown = null;

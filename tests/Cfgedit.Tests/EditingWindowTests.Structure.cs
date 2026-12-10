@@ -1290,7 +1290,7 @@ public sealed partial class EditingWindowTests
 
         Assert.NotNull(shown);
         string drawn = Drawn(shown!);
-        Assert.Contains("Kind: < string >", drawn, StringComparison.Ordinal);
+        AssertKindRow(shown!, "string");
         Assert.True(shown!.RowOf("Key:") < shown.RowOf("Cancel"), drawn);
         Assert.True(shown.RowOf("Cancel") == shown.RowOf("OK"), drawn);
     }
@@ -1421,7 +1421,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.NotNull(addShown);
-        Assert.Contains("Kind: < string >", Drawn(addShown!), StringComparison.Ordinal);
+        AssertKindRow(addShown!, "string");
         Assert.True(addShown!.RowOf("Key:") < addShown.RowOf("Cancel"), Drawn(addShown));
         Assert.NotNull(nameShown);
         Assert.True(nameShown!.RowOf("Name:") < nameShown.RowOf("Cancel"), Drawn(nameShown));

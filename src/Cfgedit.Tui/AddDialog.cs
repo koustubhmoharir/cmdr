@@ -1,4 +1,5 @@
 using Cfgedit.Core.Model;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -9,12 +10,14 @@ namespace Cfgedit.Tui;
 
 /// <summary>
 /// The Add dialog: a kind chosen from the kinds the place allows, then the key or name the kind takes and the text a comment takes.
-/// Left and Right (or Space) on the kind change it. OK passes the request to the apply function; an error it returns is shown above
-/// the buttons and the dialog stays open with the values as typed. Cancel and Esc close it. OK is the default.
+/// The kind is a drop-down: Down or a click on it opens the list of the kinds, with the current one highlighted, and Enter, Tab or a
+/// click on a row picks one; Esc closes the list and, with the list closed, cancels the dialog. OK passes the request to the apply
+/// function; an error it returns is shown above the buttons and the dialog stays open with the values as typed. Cancel closes it. OK
+/// is the default.
 /// </summary>
 /// <remarks>
-/// The kind is a single row, not a list, so that the key field, the text field and the error all fit a 40 by 12 screen. The dialog is
-/// sized from the screen at every layout.
+/// The kind is a single row, not a list, so that the key field, the text field and the error all fit a 40 by 12 screen: the list
+/// opens over the rows below the kind and is cut to the room the dialog has. The dialog is sized from the screen at every layout.
 /// </remarks>
 internal sealed class AddDialog : Dialog<bool>
 {
@@ -30,6 +33,8 @@ internal sealed class AddDialog : Dialog<bool>
     private readonly DocNode _parent;
     private readonly Func<AddRequest, string?> _apply;
     private readonly KindChooser _kind;
+    private readonly ChoicePicker _kindPicker;
+    private readonly Label _kindLabel;
     private readonly Label _nameLabel;
     private readonly TextField _name;
     private readonly Label _textLabel;
@@ -49,13 +54,14 @@ internal sealed class AddDialog : Dialog<bool>
         Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, _app.Screen.Height)));
 
         int initialIndex = initial is null ? 0 : kinds.ToList().IndexOf(initial.Value);
-        _kind = new KindChooser(kinds, initialIndex) { X = 0, Y = 0, Width = Dim.Fill() };
+        _kindLabel = new Label { X = 0, Y = 0, Width = LabelWidth, Height = 1, Text = "Kind:" };
+        _kind = new KindChooser(kinds, initialIndex) { X = LabelWidth, Y = 0, Width = Dim.Fill() };
         _nameLabel = new Label { X = 0, Y = 1, Width = LabelWidth, Height = 1 };
         _name = new TextField { X = LabelWidth, Y = 1, Width = Dim.Fill(), Height = 1, Text = name ?? string.Empty };
         _textLabel = new Label { X = 0, Y = 2, Width = LabelWidth, Height = 1, Text = "Text:" };
         _text = new TextField { X = LabelWidth, Y = 2, Width = Dim.Fill(), Height = 1 };
         _error = new Label { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Text = string.Empty };
-        Add(_kind, _nameLabel, _name, _textLabel, _text, _error);
+        Add(_kindLabel, _kind, _nameLabel, _name, _textLabel, _text, _error);
 
         var cancel = new Button { Text = "_Cancel" };
         var ok = new Button { Text = "_OK" };
@@ -70,6 +76,10 @@ internal sealed class AddDialog : Dialog<bool>
         // Terminal.Gui makes the last button added the default; Enter means OK.
         ok.IsDefault = true;
         cancel.IsDefault = false;
+
+        // Added last, so that the list is drawn over the rows below the kind. Accepting a kind changes the chooser, which raises Changed.
+        _kindPicker = ChoicePicker.ForList(this, _kind, kinds.Select(AddKinds.Label).ToList(), () => _kind.Index);
+        _kindPicker.Accepted += _kind.Choose;
 
         _kind.Changed += ShowFieldsForKind;
         ShowFieldsForKind();
@@ -99,6 +109,9 @@ internal sealed class AddDialog : Dialog<bool>
 
     /// <summary>The kind chooser, for the tests.</summary>
     internal View KindView => _kind;
+
+    /// <summary>The picker of the kind's drop-down: its popup is open between Down and the pick, for the tests.</summary>
+    internal ChoicePicker KindPicker => _kindPicker;
 
     /// <summary>
     /// Shows the dialog and returns when it closes. Returns true when the apply function accepted the request, and false when the
@@ -194,7 +207,9 @@ internal sealed class AddDialog : Dialog<bool>
     }
 
     /// <summary>
-    /// The kind row: the name of the kind between angle brackets, changed with Left, Right or Space. It takes the focus with Tab like a field.
+    /// The kind: the label of the kind, with a ▾ in the last column, drawn after the "Kind:" label. Down or a click opens its drop-down
+    /// (see <see cref="ChoicePicker"/>); it takes the focus with Tab like a field, and it is not a text field, so that a click reaches the
+    /// picker.
     /// </summary>
     private sealed class KindChooser : View
     {
@@ -213,25 +228,18 @@ internal sealed class AddDialog : Dialog<bool>
         /// <summary>The kind shown.</summary>
         public AddKind Kind => _kinds[_index];
 
+        /// <summary>The index of the kind shown, in the kinds the dialog offers.</summary>
+        public int Index => _index;
+
         /// <summary>Raised after the kind changes.</summary>
         public event Action? Changed;
 
-        /// <inheritdoc/>
-        protected override bool OnKeyDown(Key key)
+        /// <summary>Shows the kind at <paramref name="index"/> and raises <see cref="Changed"/>.</summary>
+        public void Choose(int index)
         {
-            if (key == Key.CursorRight || key == Key.Space)
-            {
-                Step(1);
-                return true;
-            }
-
-            if (key == Key.CursorLeft)
-            {
-                Step(-1);
-                return true;
-            }
-
-            return base.OnKeyDown(key);
+            _index = index;
+            SetNeedsDraw();
+            Changed?.Invoke();
         }
 
         /// <inheritdoc/>
@@ -239,15 +247,17 @@ internal sealed class AddDialog : Dialog<bool>
         {
             SetAttribute(GetAttributeForRole(HasFocus ? VisualRole.Focus : VisualRole.Normal));
             Move(0, 0);
-            AddStr("Kind: < " + AddKinds.Label(Kind) + " >");
-            return true;
-        }
 
-        private void Step(int delta)
-        {
-            _index = (_index + delta + _kinds.Count) % _kinds.Count;
-            SetNeedsDraw();
-            Changed?.Invoke();
+            // The ▾ takes the last column; the label is cut to the columns before it, without splitting a character.
+            int room = Math.Max(0, Viewport.Width - 1);
+            string label = TextWidth.Truncate(AddKinds.Label(Kind), room);
+            AddStr(label + new string(' ', room - TextWidth.Columns(label)));
+            if (Viewport.Width > 0)
+            {
+                AddStr("▾");
+            }
+
+            return true;
         }
     }
 }

@@ -254,6 +254,224 @@ public sealed partial class EditingWindowTests
         Assert.Equal(new AddRequest(AddKind.Number, "port", string.Empty), applied);
     }
 
+    // The kind of the Add dialog is a drop-down: Down or a click opens the kinds, Down, Up, Enter, Tab or a click on a row picks one, and Esc
+    // closes the list before it cancels the dialog. Left, Right and Space do nothing to it.
+    [Fact]
+    public void Down_on_the_kind_opens_the_list_of_kinds_with_the_current_one_highlighted()
+    {
+        var shown = new List<string>();
+        bool open = false;
+        string? highlighted = null;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(DialogWidth, DialogHeight);
+        using (var watch = new DialogWatch(
+                   app,
+                   "the add dialog",
+                   view => view is AddDialog,
+                   view =>
+                   {
+                       var dialog = (AddDialog)view;
+                       dialog.KindView.SetFocus();
+                       view.NewKeyDownEvent(Key.CursorDown);
+                       open = dialog.KindPicker.IsOpen;
+                       shown.AddRange(dialog.KindPicker.Shown);
+                       highlighted = dialog.KindPicker.Highlighted;
+                   },
+                   "Cancel"))
+        {
+            AddDialog.Ask(app, "Add to $", [AddKind.String, AddKind.Number, AddKind.Object], AddParent(), _ => null, initial: AddKind.Number);
+            watch.Finish();
+        }
+
+        Assert.True(open);
+        Assert.Equal(new[] { "string", "number", "object" }, shown);
+        Assert.Equal("number", highlighted);
+    }
+
+    [Fact]
+    public void Down_Down_and_Enter_on_the_kind_picks_the_next_kind_closes_the_list_and_keeps_the_dialog_open()
+    {
+        AddRequest? applied = null;
+        bool openAfterEnter = true;
+        bool stillOpenAfterEnter = false;
+        AddKind? kind = null;
+        bool nameShown = true;
+        bool textShown = false;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(DialogWidth, DialogHeight);
+        bool result;
+        using (var watch = new DialogWatch(
+                   app,
+                   "the add dialog",
+                   view => view is AddDialog,
+                   view =>
+                   {
+                       var dialog = (AddDialog)view;
+                       dialog.KindView.SetFocus();
+                       view.NewKeyDownEvent(Key.CursorDown);
+                       view.NewKeyDownEvent(Key.CursorDown);
+                       view.NewKeyDownEvent(Key.Enter);
+                       openAfterEnter = dialog.KindPicker.IsOpen;
+                       stillOpenAfterEnter = ReferenceEquals(app.TopRunnableView, dialog);
+                       kind = dialog.Kind;
+                       nameShown = dialog.NameField.Visible;
+                       textShown = dialog.TextField.Visible;
+                   },
+                   "Cancel"))
+        {
+            // A line comment takes no key and a text, so the rows follow it. The dialog is cancelled by its button, so OK never applied.
+            result = AddDialog.Ask(app, "Add to $", [AddKind.String, AddKind.LineComment, AddKind.Object], AddParent(), request =>
+            {
+                applied = request;
+                return null;
+            }, initial: AddKind.String);
+            watch.Finish();
+        }
+
+        Assert.False(openAfterEnter);
+        Assert.True(stillOpenAfterEnter);
+        Assert.Equal(AddKind.LineComment, kind);
+        Assert.False(nameShown);
+        Assert.True(textShown);
+        Assert.False(result);
+        Assert.Null(applied);
+    }
+
+    [Fact]
+    public void Esc_with_the_kind_list_open_closes_only_the_list_and_a_second_Esc_cancels_the_dialog()
+    {
+        bool openBefore = false;
+        bool openAfterFirstEsc = true;
+        bool stillOpenAfterFirstEsc = false;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(DialogWidth, DialogHeight);
+        bool result;
+        using (var watch = new DialogWatch(
+                   app,
+                   "the add dialog",
+                   view => view is AddDialog,
+                   view =>
+                   {
+                       var dialog = (AddDialog)view;
+                       dialog.KindView.SetFocus();
+                       view.NewKeyDownEvent(Key.CursorDown);
+                       openBefore = dialog.KindPicker.IsOpen;
+                       view.NewKeyDownEvent(Key.Esc);
+                       openAfterFirstEsc = dialog.KindPicker.IsOpen;
+                       stillOpenAfterFirstEsc = ReferenceEquals(app.TopRunnableView, dialog);
+                       view.NewKeyDownEvent(Key.Esc);
+                   },
+                   null))
+        {
+            result = AddDialog.Ask(app, "Add to $", [AddKind.String, AddKind.Number], AddParent(), _ => null);
+            watch.Finish();
+        }
+
+        Assert.True(openBefore);
+        Assert.False(openAfterFirstEsc);
+        Assert.True(stillOpenAfterFirstEsc);
+        Assert.False(result);
+    }
+
+    [Fact]
+    public void Left_Right_and_Space_on_the_kind_do_not_change_it()
+    {
+        var kinds = new List<AddKind>();
+        bool opened = false;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(DialogWidth, DialogHeight);
+        using (var watch = new DialogWatch(
+                   app,
+                   "the add dialog",
+                   view => view is AddDialog,
+                   view =>
+                   {
+                       var dialog = (AddDialog)view;
+                       dialog.KindView.SetFocus();
+                       foreach (Key key in new[] { Key.CursorRight, Key.CursorLeft, Key.Space })
+                       {
+                           view.NewKeyDownEvent(key);
+                           kinds.Add(dialog.Kind);
+                       }
+
+                       opened = dialog.KindPicker.IsOpen;
+                   },
+                   "Cancel"))
+        {
+            AddDialog.Ask(app, "Add to $", [AddKind.String, AddKind.Number, AddKind.Object], AddParent(), _ => null);
+            watch.Finish();
+        }
+
+        Assert.Equal(new[] { AddKind.String, AddKind.String, AddKind.String }, kinds);
+        Assert.False(opened);
+    }
+
+    [Fact]
+    public void A_click_on_the_kind_opens_the_list_and_a_click_on_a_row_picks_that_kind()
+    {
+        bool openAfterClick = false;
+        var shownAfterClick = new List<string>();
+        bool openAfterRowClick = true;
+        AddKind? kind = null;
+        bool stillOpen = false;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(DialogWidth, DialogHeight);
+        bool result;
+        using (var watch = new DialogWatch(
+                   app,
+                   "the add dialog",
+                   view => view is AddDialog,
+                   view =>
+                   {
+                       var dialog = (AddDialog)view;
+                       app.LayoutAndDraw();
+                       System.Drawing.Rectangle anchor = dialog.KindView.FrameToScreen();
+                       Click(app, new System.Drawing.Point(anchor.X + 1, anchor.Y));
+                       app.LayoutAndDraw();
+                       openAfterClick = dialog.KindPicker.IsOpen;
+                       shownAfterClick.AddRange(dialog.KindPicker.Shown);
+
+                       // The second row of the list, "number", through the application's mouse routing.
+                       Terminal.Gui.Views.ListView popup = dialog.GetSubViews().OfType<Terminal.Gui.Views.ListView>().Single();
+                       System.Drawing.Rectangle screen = popup.FrameToScreen();
+                       Click(app, new System.Drawing.Point(screen.X + 1, screen.Y + 1 - popup.Viewport.Y));
+                       app.LayoutAndDraw();
+                       openAfterRowClick = dialog.KindPicker.IsOpen;
+                       kind = dialog.Kind;
+                       stillOpen = ReferenceEquals(app.TopRunnableView, dialog);
+                   },
+                   "Cancel"))
+        {
+            result = AddDialog.Ask(app, "Add to $", [AddKind.String, AddKind.Number, AddKind.Object], AddParent(), _ => null);
+            watch.Finish();
+        }
+
+        Assert.True(openAfterClick);
+        Assert.Equal(new[] { "string", "number", "object" }, shownAfterClick);
+        Assert.False(openAfterRowClick);
+        Assert.Equal(AddKind.Number, kind);
+        Assert.True(stillOpen);
+        Assert.False(result);
+    }
+
+    private static DocNode AddParent()
+    {
+        ConfigDocument document = ConfigDocument.Load(Encoding.UTF8.GetBytes("{}"), null, Formats.FromName("json")!);
+        return document.Resolve(NodePath.Empty.Append(new ItemStep(0)))!;
+    }
+
+    // A press and then a click at the screen position, as the terminal sends them.
+    private static void Click(IApplication app, System.Drawing.Point position)
+    {
+        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
+        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = position });
+    }
+
     // Three properties: one plain, one required, one deprecated; the object allows other names.
     private static ChildSuggestions PropertySuggestions() =>
         new(
