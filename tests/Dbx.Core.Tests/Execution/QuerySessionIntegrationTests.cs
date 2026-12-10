@@ -145,6 +145,18 @@ public sealed class QuerySessionIntegrationTests
     }
 
     [PostgresFact]
+    public async Task Server_session_id_is_the_backend_pid_once_open_and_null_after_dispose_on_PostgreSQL()
+    {
+        await AssertServerSessionIdAsync(Target.PostgreSql, "select pg_backend_pid() as id");
+    }
+
+    [SqlServerFact]
+    public async Task Server_session_id_is_the_spid_once_open_and_null_after_dispose_on_SQL_Server()
+    {
+        await AssertServerSessionIdAsync(Target.SqlServer, "select @@SPID as id");
+    }
+
+    [PostgresFact]
     public async Task Broken_connection_is_reopened_on_the_next_run_on_PostgreSQL()
     {
         await AssertReopenAsync(Target.PostgreSql);
@@ -367,6 +379,24 @@ public sealed class QuerySessionIntegrationTests
         Assert.Equal(new[] { "2" }, second.ResultSets.Single().Rows.Select(row => ValueText.Format(row[0])));
         Assert.NotSame(before, session.OpenConnection);
         Assert.Equal(System.Data.ConnectionState.Open, session.OpenConnection!.State);
+    }
+
+    // The id is null before the first run. After a run it is the id the server reports for the run's own session (idSql selects it), read
+    // from the session's connection without a round trip. Dispose clears it.
+    private static async Task AssertServerSessionIdAsync(Target target, string idSql)
+    {
+        await using QuerySession session = new(Opener(), target.Spec());
+        Assert.Null(session.ServerSessionId);
+
+        ExecutionRecorder sink = await RunAsync(session, idSql);
+
+        Assert.Null(sink.Summary!.Error);
+        int serverId = Convert.ToInt32(sink.ResultSets[0].Rows[0][0]);
+        Assert.True(serverId > 0);
+        Assert.Equal(serverId, session.ServerSessionId);
+
+        await session.DisposeAsync();
+        Assert.Null(session.ServerSessionId);
     }
 
     private static async Task AssertVariablesAsync(Target target)

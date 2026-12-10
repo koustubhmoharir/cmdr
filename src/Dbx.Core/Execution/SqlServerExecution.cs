@@ -53,4 +53,11 @@ internal sealed class SqlServerExecution : IProviderExecution
 
         return null;
     }
+
+    /// <inheritdoc />
+    /// <remarks>SqlClient's <see cref="SqlConnection.ServerProcessId"/> is the session id, read from the open connection.</remarks>
+    public int? ServerSessionId(DbConnection connection) =>
+        connection is SqlConnection { State: System.Data.ConnectionState.Open } sqlConnection && sqlConnection.ServerProcessId > 0
+            ? sqlConnection.ServerProcessId
+            : null;
 }

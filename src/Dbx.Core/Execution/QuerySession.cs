@@ -42,6 +42,9 @@ public sealed class QuerySession : IAsyncDisposable
     private readonly CancellationTokenSource _closing = new();
     private readonly List<long> _pendingCounts = new();
     private OpenedConnection? _opened;
+    // The server's id of _opened, or 0 for none (server ids are positive). Written on the run's thread and read from any thread, so it is
+    // an int accessed with Volatile, not a nullable that a read could tear.
+    private int _serverSessionId;
     private IDisposable? _messageSubscription;
     private IExecutionSink? _sink;
     private bool _disposed;
@@ -76,6 +79,25 @@ public sealed class QuerySession : IAsyncDisposable
 
     /// <summary>The connection the session holds, or null before the first run and after a failed open. Tests close it to break the session.</summary>
     internal DbConnection? OpenConnection => _opened?.Connection;
+
+    /// <summary>
+    /// The server's id of the session's open connection (the SQL Server session id or the PostgreSQL backend process id), or null when no
+    /// connection is open: before the first run, after <see cref="DisposeAsync"/>, after the connection was closed, and after a run that
+    /// left the connection broken. The id is read from the connection when it is opened, so reading it costs no round trip.
+    /// </summary>
+    /// <remarks>
+    /// Thread-safe: the id is stored in an <c>int</c> accessed with <see cref="Volatile"/>, so a read from the UI thread while a run is on
+    /// another thread gets either the id or null, never a torn value. The value may be one run behind a connection that broke during a
+    /// run, until the run ends.
+    /// </remarks>
+    public int? ServerSessionId
+    {
+        get
+        {
+            int id = Volatile.Read(ref _serverSessionId);
+            return id > 0 ? id : null;
+        }
+    }
 
     /// <summary>
     /// Runs the text without parameter values. A text with parameters fails with a message naming them; use the overload with values.
@@ -184,6 +206,11 @@ public sealed class QuerySession : IAsyncDisposable
         {
             _sink = null;
             _pendingCounts.Clear();
+            if (_opened is { } held && held.Connection.State != ConnectionState.Open)
+            {
+                Volatile.Write(ref _serverSessionId, 0);
+            }
+
             _gate.Release();
         }
     }
@@ -373,12 +400,14 @@ public sealed class QuerySession : IAsyncDisposable
         await CloseConnectionAsync().ConfigureAwait(false);
         OpenedConnection opened = await _opener.OpenAsync(_spec, token).ConfigureAwait(false);
         _opened = opened;
+        Volatile.Write(ref _serverSessionId, _provider.ServerSessionId(opened.Connection) ?? 0);
         _messageSubscription = _provider.SubscribeMessages(opened.Connection, OnServerMessage);
         return opened;
     }
 
     private async Task CloseConnectionAsync()
     {
+        Volatile.Write(ref _serverSessionId, 0);
         _messageSubscription?.Dispose();
         _messageSubscription = null;
         if (_opened is { } old)

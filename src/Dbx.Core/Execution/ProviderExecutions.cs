@@ -31,5 +31,7 @@ internal static class ProviderExecutions
         }
 
         public int? ErrorLine(DbException exception, string sentText) => null;
+
+        public int? ServerSessionId(DbConnection connection) => null;
     }
 }

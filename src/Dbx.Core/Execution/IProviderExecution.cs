@@ -39,4 +39,11 @@ internal interface IProviderExecution
     /// <param name="exception">The provider's exception.</param>
     /// <param name="sentText">The SQL text that was sent for the command.</param>
     int? ErrorLine(DbException exception, string sentText);
+
+    /// <summary>
+    /// The server's id of an open connection: the session id (SQL Server <c>SPID</c>) or the backend process id (PostgreSQL). Null for a
+    /// provider that has none, and for a connection that is not open. Makes no round trip to the server.
+    /// </summary>
+    /// <param name="connection">The connection, as opened.</param>
+    int? ServerSessionId(DbConnection connection);
 }

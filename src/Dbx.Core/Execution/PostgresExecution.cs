@@ -69,6 +69,13 @@ internal sealed class PostgresExecution : IProviderExecution
         return null;
     }
 
+    /// <inheritdoc />
+    /// <remarks>Npgsql's <see cref="NpgsqlConnection.ProcessID"/> is the backend's process id, read from the open connection.</remarks>
+    public int? ServerSessionId(DbConnection connection) =>
+        connection is NpgsqlConnection { State: System.Data.ConnectionState.Open } npgsqlConnection && npgsqlConnection.ProcessID > 0
+            ? npgsqlConnection.ProcessID
+            : null;
+
     private static bool CountsRows(StatementType type) =>
         type is StatementType.Insert or StatementType.Update or StatementType.Delete or StatementType.Merge
             or StatementType.Copy or StatementType.Fetch or StatementType.Move;
