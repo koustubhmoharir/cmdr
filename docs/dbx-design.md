@@ -482,9 +482,9 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
      MS_Description  One row per customer order
      owner_team      billing
    ▾ Columns (12)
-       #  name         type     null  default    metadata
-       1  id           bigint   no    identity
-       2  customer_id  bigint   no               MS_Description=FK to custo…
+      pk  name         type     null  default    metadata
+      1↑  id           bigint   no    identity
+          customer_id  bigint   no               MS_Description=FK to custo…
    ▸ Indexes (3)
    ▸ Keys (2)
  ▸ ◫ sales.v_open_orders      MS_Description: "…all open orders…"
@@ -492,12 +492,13 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
 
 - **Outline.** One line per object: fold glyph, kind symbol (the completion's ⊞ ◫, in the same colours), `schema.name`, and
   the row estimate where the catalog gives one. Expanded, an object shows its metadata lines, then its sections, each folding
-  on its own: **Columns** (ordinal, name, native type, nullable, default, identity / generated / computed with its expression,
-  collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
+  on its own: **Columns** (`pk`: a key column's position in the primary key with ↑ / ↓ for its direction, from the primary
+  index, or without the arrow from the primary key; name, native type, nullable, default, identity / generated / computed
+  with its expression, collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
   invalid), **Keys** (primary key, unique constraints, outgoing and incoming foreign keys with actions, check constraints),
   **Definition** (views and materialized views). A section is laid out as a small table with its own column widths, at most
   40 columns each, cut with `…`. Table DDL is not generated in this version. Colours: names in bold, section names and table
-  headers in their own bright or dark colour (`OutlineColors`), column types in the code colour, ordinals dim; while the
+  headers in their own bright or dark colour (`OutlineColors`), column types in the code colour; while the
   outline has the focus, the text of the cursor's line is drawn on its own colour, as the commands pane selects, and its
   padding and the fill stay plain.
 - **Model.** The lines come from a pure model (`CatalogOutline`, Dbx): the listing, the filter, the expansion state and the

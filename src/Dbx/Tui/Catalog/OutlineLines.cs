@@ -85,7 +85,7 @@ internal static class OutlineLines
         }
         else
         {
-            AddTable(lines, obj, CatalogSection.Columns, "Columns", ColumnTable(details.Columns), expanded);
+            AddTable(lines, obj, CatalogSection.Columns, "Columns", ColumnTable(details), expanded);
         }
 
         if (details.Indexes is null)
@@ -122,7 +122,7 @@ internal static class OutlineLines
     /// <param name="section">The section: Columns, Indexes or Keys. The definition is not a table.</param>
     public static IReadOnlyList<string[]> SectionRows(CatalogDetails details, CatalogSection section) => section switch
     {
-        CatalogSection.Columns when details.Columns is { } columns => ColumnTable(columns).Rows,
+        CatalogSection.Columns when details.Columns is not null => ColumnTable(details).Rows,
         CatalogSection.Indexes when details.Indexes is { } indexes => IndexTable(indexes).Rows,
         CatalogSection.Keys when details.Keys is { } keys => KeyTable(keys).Rows,
         _ => [],
@@ -221,23 +221,62 @@ internal static class OutlineLines
     private static string Cell(string text, int width, bool last) =>
         last ? TextWidth.Truncate(text, width) : TextWidth.Fit(text, width) + Separator;
 
-    // The null and default columns are always kept: a column without a default or with only NOT NULL cells still says so. The ordinal is dim,
-    // and the name and the type have their own colours; the other cells are values.
-    private static Table ColumnTable(IReadOnlyList<CatalogColumn> columns) => new(
-        ["#", "name", "type", "null", "default", "generation", "collation", "metadata"],
-        columns.Select(column => new[]
+    // The null and default columns are always kept: a column without a default or with only NOT NULL cells still says so. The primary-key
+    // position is a value, and the name and the type have their own colours; the other cells are values too.
+    private static Table ColumnTable(CatalogDetails details)
+    {
+        IReadOnlyList<CatalogColumn> columns = details.Columns ?? [];
+        IReadOnlyDictionary<string, string> positions = KeyPositions(details);
+        return new(
+            ["pk", "name", "type", "null", "default", "generation", "collation", "metadata"],
+            columns.Select(column => new[]
+            {
+                positions.GetValueOrDefault(column.Name, string.Empty),
+                column.Name,
+                column.DataType,
+                Nullability(column.Nullable),
+                column.Default ?? string.Empty,
+                column.Generation ?? string.Empty,
+                column.Collation ?? string.Empty,
+                string.Join("; ", column.Metadata.Select(entry => entry.Key + "=" + entry.Value)),
+            }).ToList(),
+            new HashSet<int> { 3, 4 },
+            [OutlineRole.Value, OutlineRole.ColumnName, OutlineRole.ColumnType, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value]);
+    }
+
+    // The position of each primary-key column, one-based, with an arrow for its direction: ↑ ascending, ↓ descending, none when the direction
+    // is not known. The first primary index gives the order and the directions; without one, the outgoing primary key gives the order only.
+    // Names are matched exactly. Empty when the table has neither.
+    private static IReadOnlyDictionary<string, string> KeyPositions(CatalogDetails details)
+    {
+        var key = new List<(string Name, string Arrow)>();
+        CatalogIndex? primary = details.Indexes?.FirstOrDefault(index => index.Primary == true);
+        if (primary is not null)
         {
-            column.Ordinal.ToString(CultureInfo.InvariantCulture),
-            column.Name,
-            column.DataType,
-            Nullability(column.Nullable),
-            column.Default ?? string.Empty,
-            column.Generation ?? string.Empty,
-            column.Collation ?? string.Empty,
-            string.Join("; ", column.Metadata.Select(entry => entry.Key + "=" + entry.Value)),
-        }).ToList(),
-        new HashSet<int> { 3, 4 },
-        [OutlineRole.Dim, OutlineRole.ColumnName, OutlineRole.ColumnType, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value]);
+            key.AddRange(primary.Columns.Select(column => (column.Name, column.Descending switch
+            {
+                true => "↓",
+                false => "↑",
+                null => string.Empty,
+            })));
+        }
+        else
+        {
+            CatalogKey? primaryKey = details.Keys?.FirstOrDefault(found => !found.Incoming && found.Kind == CatalogKeyKind.PrimaryKey);
+            if (primaryKey is not null)
+            {
+                key.AddRange(primaryKey.Columns.Select(name => (name, string.Empty)));
+            }
+        }
+
+        var positions = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (int i = 0; i < key.Count; i++)
+        {
+            positions.TryAdd(key[i].Name, (i + 1).ToString(CultureInfo.InvariantCulture) + key[i].Arrow);
+        }
+
+        return positions;
+    }
 
     private static string Nullability(bool? nullable) => nullable switch
     {

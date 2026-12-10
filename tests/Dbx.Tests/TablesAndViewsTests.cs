@@ -164,7 +164,13 @@ public sealed class TablesAndViewsTests : IDisposable
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
-            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => _loader.Details[0].Complete(new CatalogDetails(
+                customers,
+                [],
+                [Column(1, "id", "bigint", false)],
+                [new CatalogIndex("pk_customers", "BTREE", true, true, [new CatalogIndexColumn("id", false)], [], null, false)],
+                [],
+                null)),
             // The cursor goes to orders, which is below the open customers, so no checked line is under the cursor.
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
@@ -190,8 +196,8 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.False(section.Style.HasFlag(TextStyle.Bold));
         Assert.Equal(new Color(0xE5, 0xC0, 0x7B), CellOf(screen, OutlineRow + 2, "name").Foreground);
 
-        // The ordinal is dim, the name is in the normal colour, and the type is in the code colour.
-        Assert.Equal(TablesAndViewsView.DimText, CellOf(screen, OutlineRow + 3, "1").Foreground);
+        // The primary-key position is in the normal colour, the name is in the normal colour too, and the type is in the code colour.
+        Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "1↑").Foreground);
         Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "id").Foreground);
         Assert.Equal(View.GetAttributeForRole(VisualRole.CodeType).Foreground, CellOf(screen, OutlineRow + 3, "bigint").Foreground);
     }
@@ -393,8 +399,9 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.C.WithCtrl),
         ]);
 
-        // The first row: the ordinal, the name, the type, the nullability ("not null") and the default, which is empty for this row.
-        Assert.Contains(Osc52.Build("1\tid\tbigint\tnot null\t"), _written);
+        // The first row: the name, the type, the nullability ("not null") and the default, which is empty for this row. The table has no
+        // primary key, so it has no pk column to copy.
+        Assert.Contains(Osc52.Build("id\tbigint\tnot null\t"), _written);
     }
 
     [Fact]

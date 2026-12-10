@@ -199,8 +199,8 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
  ▾ ⊞ sales.orders                                              ~1 204 331 rows
      MS_Description  One row per customer order
    ▾ Columns (12)
-       #  name         type     null  default    metadata
-       1  id           bigint                    MS_Description=Order number
+      pk  name         type     null  default    metadata
+      1↑  id           bigint                    MS_Description=Order number
    ▸ Indexes (3)
    ▸ Keys (2)
  ▸ ◫ sales.v_open_orders      MS_Description: "…all open orders…"
