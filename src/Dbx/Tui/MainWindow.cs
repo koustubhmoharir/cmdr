@@ -409,6 +409,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             case DbxAction.Complete:
                 CompleteInEditor();
                 break;
+            case DbxAction.ToggleComment:
+                ToggleCommentInEditor();
+                break;
             case DbxAction.Cancel:
                 CancelQuery();
                 break;
@@ -591,6 +594,19 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
 
         editor.SetFocus();
         editor.OpenCompletion();
+    }
+
+    // Ctrl+K from the palette, or with the editor not focused: the shown editor takes the focus and toggles its lines. With the editor focused the
+    // editor takes the key itself (QueryEditor.OnKeyDown), so this runs only for the other way in.
+    private void ToggleCommentInEditor()
+    {
+        if (_shown is not { } editor)
+        {
+            return;
+        }
+
+        editor.SetFocus();
+        editor.ToggleComment();
     }
 
     // F6: from the results to the editor, and from the editor (or anywhere else) to the results.

@@ -395,6 +395,162 @@ public sealed class QueryEditorTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_K_comments_the_caret_line_and_a_second_Ctrl_K_uncomments_it()
+    {
+        // Each press toggles once: the editor takes Ctrl+K, so the window does not run the command a second time.
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\nbeta\ngamma", caret: 8),
+            () => Press(Key.K.WithCtrl),
+            () => Assert.Equal("alpha\n-- beta\ngamma", ShownEditor().Text),
+            () => Press(Key.K.WithCtrl),
+            () => Assert.Equal("alpha\nbeta\ngamma", ShownEditor().Text));
+
+        Assert.Equal(8, ShownEditor().CaretOffset);
+    }
+
+    [Fact]
+    public void Ctrl_K_with_a_multi_line_selection_comments_its_lines_and_keeps_the_selection_on_its_text()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\nbeta\ngamma", caret: 0),
+            () => ShownEditor().SelectRange(0, 10),
+            () => Press(Key.K.WithCtrl));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("-- alpha\n-- beta\ngamma", editor.Text);
+        Assert.Equal("-- alpha\n-- beta", editor.SelectedText);
+        Assert.Equal(16, editor.CaretOffset);
+    }
+
+    [Fact]
+    public void A_backward_selection_is_restored_forward_with_the_caret_at_its_end()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\nbeta\ngamma", caret: 10),
+            () =>
+            {
+                for (int i = 0; i < 10; i++)
+                {
+                    Press(Key.CursorLeft.WithShift);
+                }
+            },
+            () => Press(Key.K.WithCtrl));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("-- alpha\n-- beta\ngamma", editor.Text);
+        Assert.Equal(0, editor.SelectionStart);
+        Assert.Equal(16, editor.SelectionEnd);
+        Assert.Equal(16, editor.CaretOffset);
+    }
+
+    [Fact]
+    public void A_selection_ending_at_column_0_of_the_next_line_leaves_that_line_out()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\nbeta\ngamma", caret: 0),
+            () => ShownEditor().SelectRange(0, 6),
+            () => Press(Key.K.WithCtrl));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("-- alpha\nbeta\ngamma", editor.Text);
+        Assert.Equal("-- alpha\n", editor.SelectedText);
+    }
+
+    [Fact]
+    public void One_Ctrl_Z_after_a_comment_restores_the_lines()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\nbeta\ngamma", caret: 0),
+            () => ShownEditor().SelectRange(0, 16),
+            () => Press(Key.K.WithCtrl),
+            () => Assert.Equal("-- alpha\n-- beta\n-- gamma", ShownEditor().Text),
+            () => Press(Key.Z.WithCtrl));
+
+        Assert.Equal("alpha\nbeta\ngamma", ShownEditor().Text);
+    }
+
+    [Fact]
+    public void Ctrl_K_in_a_read_only_editor_changes_nothing()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha", caret: 2),
+            () => ShownEditor().ReadOnly = true,
+            () => Press(Key.K.WithCtrl));
+
+        Assert.Equal("alpha", ShownEditor().Text);
+        Assert.Equal(2, ShownEditor().CaretOffset);
+    }
+
+    [Fact]
+    public void Ctrl_K_on_a_blank_line_puts_the_prefix_at_its_start()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("alpha\n\ngamma", caret: 6),
+            () => Press(Key.K.WithCtrl));
+
+        Assert.Equal("alpha\n-- \ngamma", ShownEditor().Text);
+        Assert.Equal(9, ShownEditor().CaretOffset);
+    }
+
+    [Fact]
+    public void The_caret_stays_on_its_character_when_the_prefix_is_removed()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("-- alpha", caret: 7),
+            () => Press(Key.K.WithCtrl));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("alpha", editor.Text);
+        Assert.Equal(4, editor.CaretOffset);
+        Assert.Equal('a', editor.Text[editor.CaretOffset]);
+    }
+
+    [Fact]
+    public void A_caret_inside_the_removed_prefix_goes_to_the_start_of_the_line()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => SetEditor("-- alpha", caret: 1),
+            () => Press(Key.K.WithCtrl));
+
+        Assert.Equal("alpha", ShownEditor().Text);
+        Assert.Equal(0, ShownEditor().CaretOffset);
+    }
+
+    [Fact]
+    public void Ctrl_K_closes_an_open_completion_popup_and_does_not_reopen_it()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Type("se"),
+            () => Assert.True(ShownEditor().Completion.IsOpen),
+            () => Press(Key.K.WithCtrl));
+
+        QueryEditor editor = ShownEditor();
+        Assert.Equal("-- se", editor.Text);
+        Assert.False(editor.Completion.IsOpen);
+        Assert.False(editor.Popup.Visible);
+    }
+
+    [Fact]
     public void A_click_on_a_row_inserts_its_item()
     {
         Run(
@@ -507,6 +663,16 @@ public sealed class QueryEditorTests : IDisposable
         {
             Press(new Key(c));
         }
+    }
+
+    /// <summary>Sets the text of the shown editor and puts the caret at an offset, for the tests of the editor's commands.</summary>
+    /// <param name="text">The text.</param>
+    /// <param name="caret">The caret's offset.</param>
+    private void SetEditor(string text, int caret)
+    {
+        QueryEditor editor = ShownEditor();
+        editor.Text = text;
+        editor.CaretOffset = caret;
     }
 
     /// <summary>Selects the first occurrence of a text in the shown editor, with the caret at its end.</summary>

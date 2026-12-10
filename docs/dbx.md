@@ -109,6 +109,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 | Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
 | F5 | Run the selection, or the whole text |
 | Shift+F5 | Cancel the running query |
+| Ctrl+K | Comment or uncomment the selected lines (the caret's line without a selection) with `--` |
 | Ctrl+S | Save the query (a new or built-in one asks for a name) |
 | Alt+S | Save as… |
 | Ctrl+F4 | Close the tab |

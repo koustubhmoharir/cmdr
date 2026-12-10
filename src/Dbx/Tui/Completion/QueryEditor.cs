@@ -1,6 +1,7 @@
 using System.Drawing;
 using Dbx.Core.Language;
 using Dbx.Core.Schema;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
@@ -39,11 +40,21 @@ namespace Dbx.Tui;
 /// current straight after a key. So the popup is placed when the change is made and again after each draw of the editor (<see cref="View.DrawComplete"/>),
 /// and the second placement is the one that counts on screen.
 /// </para>
+/// <para>
+/// Ctrl+K comments or uncomments the lines of the selection, or the caret's line without a selection, with <c>--</c> (see <see cref="ToggleComment"/>).
+/// It is taken in <see cref="OnKeyDown"/> before the editor sees it; the editor binds nothing to Ctrl+K itself.
+/// </para>
 /// </remarks>
 internal sealed class QueryEditor : TextArea
 {
     /// <summary>The key that opens the completion, in committing mode.</summary>
     private static readonly Key CompleteKey = Key.Space.WithCtrl;
+
+    /// <summary>The key that comments or uncomments the lines, as <see cref="ToggleComment"/> does.</summary>
+    private static readonly Key CommentKey = Key.K.WithCtrl;
+
+    /// <summary>The SQL line comment that <see cref="ToggleComment"/> writes and removes.</summary>
+    private const string CommentPrefix = "--";
 
     private readonly SqlVocabulary? _vocabulary;
     private readonly Func<IReadOnlyCollection<string>> _variables;
@@ -139,6 +150,12 @@ internal sealed class QueryEditor : TextArea
             return true;
         }
 
+        if (key == CommentKey)
+        {
+            ToggleComment();
+            return true;
+        }
+
         if (_session.IsOpen && HandleOpenPopupKey(key))
         {
             return true;
@@ -205,6 +222,123 @@ internal sealed class QueryEditor : TextArea
     {
         _session.Close();
         UpdatePopup();
+    }
+
+    /// <summary>
+    /// Comments the lines of the selection with <c>--</c>, or uncomments them when every non-blank one is commented (see <see cref="LineComments"/>).
+    /// The lines are those the selection touches, except that a selection that ends at column 0 of a line after its first line leaves that line out;
+    /// without a selection they are the caret's line. Nothing is done when the editor is read-only or has no document.
+    /// </summary>
+    /// <remarks>
+    /// The edits are one undo step, and they close an open completion popup without opening one: the change is not a typed character. The caret
+    /// and the selection stay on the characters they were on. A position after an edit moves with the text, and a position inside removed text
+    /// (the prefix and its space) goes to where the removal was. A caret at an insertion moves past the inserted prefix, so it stays on its
+    /// character. The selection's start at an insertion stays before the prefix, and its end moves past it, so the selection covers each of its
+    /// lines with the prefix. The selection is made forward, with the caret at its end, even when it was made backward: the editor has no call that
+    /// sets the caret at the start of a selection without clearing it.
+    /// </remarks>
+    internal void ToggleComment()
+    {
+        TextDocument? document = Document;
+        if (ReadOnly || document is null)
+        {
+            return;
+        }
+
+        CloseCompletion();
+        _keyTyped = false;
+        ClearAdditionalCarets();
+
+        bool hadSelection = HasSelection;
+        int caret = CaretOffset;
+        int selectionStart = SelectionStart;
+        int selectionEnd = SelectionEnd;
+
+        DocumentLine first = document.GetLineByOffset(hadSelection ? selectionStart : caret);
+        DocumentLine last = document.GetLineByOffset(hadSelection ? selectionEnd : caret);
+        if (hadSelection && last != first && selectionEnd == last.Offset)
+        {
+            last = last.PreviousLine ?? first;
+        }
+
+        var lines = new List<DocumentLine>();
+        var texts = new List<string>();
+        DocumentLine line = first;
+        while (true)
+        {
+            lines.Add(line);
+            texts.Add(document.GetText(line.Offset, line.Length));
+            if (line == last)
+            {
+                break;
+            }
+
+            line = line.NextLine!;
+        }
+
+        // The edits are positioned in the document before any change is made, and applied from the last one to the first, so that each
+        // position is still valid when its edit is made.
+        IReadOnlyList<LineEdit> edits = LineComments.Toggle(texts, 0, texts.Count - 1, CommentPrefix);
+        var changes = edits
+            .Select(edit => (Offset: lines[edit.Line].Offset + edit.Column, Remove: edit.RemoveLength, Insert: edit.Insert))
+            .ToList();
+
+        document.UndoStack.StartUndoGroup();
+        try
+        {
+            for (int i = changes.Count - 1; i >= 0; i--)
+            {
+                (int offset, int remove, string insert) = changes[i];
+                document.Replace(offset, remove, insert);
+            }
+        }
+        finally
+        {
+            document.UndoStack.EndUndoGroup();
+        }
+
+        if (hadSelection)
+        {
+            int start = MapOffset(selectionStart, changes, beforeInsertion: true);
+            int end = MapOffset(selectionEnd, changes);
+            SelectRange(start, end - start);
+        }
+        else
+        {
+            CaretOffset = MapOffset(caret, changes);
+        }
+
+        UpdatePopup();
+    }
+
+    /// <summary>
+    /// The offset in the document after the edits of a toggle, for a position that was at <paramref name="offset"/> before them. The edits are in
+    /// ascending order of offset and do not overlap. A position after an edit moves by the edit's change in length; a position inside the removed
+    /// text goes to the start of the removal; a position at an insertion moves past the inserted text, so that it stays on the same characters.
+    /// </summary>
+    /// <param name="offset">The position before the edits.</param>
+    /// <param name="edits">The edits: the offset, the length removed there and the text inserted there, in ascending order of offset.</param>
+    /// <param name="beforeInsertion">Whether a position at an insertion stays before the inserted text, instead of moving past it.</param>
+    /// <returns>The position after the edits.</returns>
+    private static int MapOffset(int offset, IReadOnlyList<(int Offset, int Remove, string Insert)> edits, bool beforeInsertion = false)
+    {
+        int delta = 0;
+        foreach ((int at, int remove, string insert) in edits)
+        {
+            if (offset < at)
+            {
+                break;
+            }
+
+            if (offset < at + remove || (beforeInsertion && offset == at))
+            {
+                return at + delta;
+            }
+
+            delta += insert.Length - remove;
+        }
+
+        return offset + delta;
     }
 
     /// <summary>

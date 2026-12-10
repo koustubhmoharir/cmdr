@@ -679,7 +679,7 @@ public sealed class MainWindowTests : IDisposable
             });
 
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Refresh schema", "Quit"], expected);
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Toggle comment", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);

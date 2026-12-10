@@ -776,6 +776,34 @@ public sealed class TextAreaTests
     }
 
     [Fact]
+    public void Ctrl_K_does_nothing_in_a_plain_text_area_and_the_kill_to_the_end_of_the_line_stays_on_its_command()
+    {
+        // The text area has no key for Ctrl+K: the key changes nothing, and the query editor takes it for its comment. The kill to the end of the
+        // line (Command.CutToEndOfLine) is still there for the applications that bind it.
+        using var f = new Fixture();
+        var written = new List<string>();
+        f.Area.WriteRaw = written.Add;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "hello world";
+                f.Area.CaretOffset = 6;
+            },
+            () =>
+            {
+                f.Press(Key.K.WithCtrl);
+                Assert.Equal("hello world", f.Area.Text);
+                Assert.Equal(6, f.Area.CaretOffset);
+                Assert.Empty(written);
+                Assert.Equal(string.Empty, f.Clipboard.GetClipboardData());
+                f.Area.InvokeCommand(Command.CutToEndOfLine);
+                Assert.Equal("hello ", f.Area.Text);
+            });
+    }
+
+    [Fact]
     public void Cut_when_read_only_keeps_the_text_and_writes_nothing()
     {
         using var f = new Fixture();
