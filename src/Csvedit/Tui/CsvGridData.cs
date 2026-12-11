@@ -50,6 +50,7 @@ internal sealed class CsvGridData : IGridData
     private readonly bool[] _rightAligned;
     private readonly Dictionary<int, string> _formulaNames;
     private readonly FormulaEngine? _engine;
+    private readonly Action? _beforeFormulaDraw;
 
     /// <summary>
     /// Creates the data over the rows, with a fixed number of columns, and decides the numeric columns from the rows that exist now.
@@ -58,8 +59,10 @@ internal sealed class CsvGridData : IGridData
     /// <param name="map">The columns in the view.</param>
     /// <param name="formulas">The current formula column definitions.</param>
     /// <param name="engine">The engine that publishes computed values on the UI thread.</param>
+    /// <param name="beforeFormulaDraw">Synchronizes page demand with the viewport before drawing a formula.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public CsvGridData(IDocumentRows rows, ColumnMap map, FormulaSet? formulas = null, FormulaEngine? engine = null)
+    public CsvGridData(IDocumentRows rows, ColumnMap map, FormulaSet? formulas = null, FormulaEngine? engine = null,
+        Action? beforeFormulaDraw = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(map);
@@ -67,6 +70,7 @@ internal sealed class CsvGridData : IGridData
         _map = map;
         _formulaNames = formulas?.Columns.ToDictionary(column => column.Id, column => column.Name) ?? [];
         _engine = engine;
+        _beforeFormulaDraw = beforeFormulaDraw;
         SampledRows = Math.Min(GridLayout.WidthSampleRows, rows.RowCount);
         _rightAligned = Numeric(rows, map.FileColumnCount, SampledRows);
     }
@@ -173,6 +177,7 @@ internal sealed class CsvGridData : IGridData
         ColumnId id = _map[viewColumn];
         if (id.IsFormula)
         {
+            _beforeFormulaDraw?.Invoke();
             return _engine?.TryGetValue(id.Index, row, out FormulaValue value) == true ? Display(value.ToText()) : Pending;
         }
 
@@ -246,7 +251,7 @@ internal sealed class CsvGridData : IGridData
 
     /// <summary>Returns a formula's raw value, or null while it is unavailable.</summary>
     private string? FormulaText(int id, int row) =>
-        _engine?.TryGetValue(id, row, out FormulaValue value) == true ? value.ToText() : null;
+        _engine?.TryGetPublishedValue(id, row, out FormulaValue value) == true ? value.ToText() : null;
 
     /// <summary>Returns the raw text of a field, or empty text if it is missing.</summary>
     private static string FieldText(IReadOnlyList<string> fields, int column) =>
@@ -263,6 +268,7 @@ internal sealed class CsvGridData : IGridData
         ColumnId id = _map[viewColumn];
         if (id.IsFormula)
         {
+            _beforeFormulaDraw?.Invoke();
             if (_engine?.TryGetValue(id.Index, row, out FormulaValue value) != true)
             {
                 return GridCellStyle.Dim;
@@ -327,7 +333,7 @@ internal sealed class CsvGridData : IGridData
         bool hasNumber = false;
         for (int row = 0; row < SampledRows; row++)
         {
-            if (!_engine.TryGetValue(column.Index, row, out FormulaValue value) ||
+            if (!_engine.TryGetPublishedValue(column.Index, row, out FormulaValue value) ||
                 value.Kind is not (FormulaValueKind.Number or FormulaValueKind.Blank))
             {
                 return false;

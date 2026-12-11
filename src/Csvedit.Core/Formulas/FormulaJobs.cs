@@ -6,7 +6,7 @@ namespace Csvedit.Core.Formulas;
 internal static class FormulaJobs
 {
     // A value contains a kind, a double and a string reference; account for alignment on a 64-bit process.
-    private const int BytesPerValue = 24;
+    internal const int BytesPerValue = 24;
 
     /// <summary>The result of a full-mode job, including its cell-read count.</summary>
     /// <param name="State">The final state available for publication.</param>
@@ -40,7 +40,9 @@ internal static class FormulaJobs
         try
         {
             using SnapshotReader reader = snapshot.OpenReader();
-            cells = new SnapshotCells(snapshot, reader, map, results, options.FormulaWorkLimit);
+            cells = new SnapshotCells(snapshot, reader, map, options.FormulaWorkLimit,
+                (column, row) => results.TryGetValue(column, out FormulaValue[]? values)
+                    ? values[row] : FormulaValue.ReferenceError);
             var workspace = new FormulaEvaluator.Workspace(cacheInvariantRanges: true);
             foreach (ColumnId column in map.View)
             {
@@ -65,9 +67,9 @@ internal static class FormulaJobs
 
             return new(FormulaEngineState.Ready, cells.CellReads, results);
         }
-        catch (WorkLimitException)
+        catch (WorkLimitException exception)
         {
-            return new(FormulaEngineState.TooCostly, cells!.CellReads, Message: "Formula too costly for this file");
+            return new(FormulaEngineState.TooCostly, cells!.CellReads, Message: exception.Message);
         }
         catch (Exception exception) when (exception is IOException or ObjectDisposedException or UnauthorizedAccessException)
         {
@@ -80,12 +82,12 @@ internal static class FormulaJobs
         new(FormulaEngineState.OverBudget, reads, Message: "Formula results exceed the memory budget");
 
     /// <summary>Stops evaluation before a cell read would exceed the job's limit.</summary>
-    private sealed class WorkLimitException : Exception;
+    internal sealed class WorkLimitException() : Exception("Formula too costly for this file");
 
     /// <summary>Reads the job's snapshot and formula values through the current view.</summary>
-    private sealed class SnapshotCells(
+    internal sealed class SnapshotCells(
         DocumentSnapshot snapshot, SnapshotReader reader, ColumnMap map,
-        Dictionary<int, FormulaValue[]> results, long workLimit) : IFormulaCells
+        long workLimit, Func<int, int, FormulaValue> formulaCell, Action<ColumnId, int>? onRead = null) : IFormulaCells
     {
         private int _cachedRow;
         private ReplaceRow? _cachedRecord;
@@ -107,12 +109,11 @@ internal static class FormulaJobs
         {
             if (CellReads == workLimit) throw new WorkLimitException();
             CellReads++;
+            onRead?.Invoke(column, row - 1);
 
             if (column.IsFormula)
             {
-                return results.TryGetValue(column.Index, out FormulaValue[]? values)
-                    ? values[row - 1]
-                    : FormulaValue.ReferenceError;
+                return formulaCell(column.Index, row - 1);
             }
 
             if (_cachedRow != row)

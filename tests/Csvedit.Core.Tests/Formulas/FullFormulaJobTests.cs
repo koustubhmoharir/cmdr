@@ -26,10 +26,7 @@ public sealed class FullFormulaJobTests
             int fileColumns = random.Next(1, 5);
             int formulaCount = random.Next(1, 4);
             int entryRow = random.Next(2, rowCount + 2);
-            string[][] table = Enumerable.Range(0, rowCount)
-                .Select(row => Enumerable.Range(0, row == 0 ? fileColumns : random.Next(1, fileColumns + 1))
-                    .Select(_ => samples[random.Next(samples.Length)]).ToArray())
-                .ToArray();
+            string[][] table = RandomTable(random, rowCount, fileColumns, samples);
             string csv = string.Join("\n", table.Select(row => string.Join(",", row.Select(field => $"\"{field}\"")))) + "\n";
             string[] texts = Enumerable.Range(0, formulaCount)
                 .Select(column => RandomFormula(random, fileColumns + column, entryRow))
@@ -52,6 +49,55 @@ public sealed class FullFormulaJobTests
             }
         }
     }
+
+    /// <summary>Compares live pages with the full evaluator, including the boundaries of pages and the document.</summary>
+    [Theory]
+    [InlineData(1789)]
+    [InlineData(64231)]
+    [InlineData(90017)]
+    public void LivePagesMatchFullModeOnRandomDocuments(int seed)
+    {
+        using var directory = new TempFolder();
+        var random = new Random(seed);
+        string[] samples = ["", "2", "-1", " 4e1 ", "hello", "😀ab", "0", "a,b", "1.25"];
+        var options = new DocumentOptions { MemorySnapshotLimit = 1 };
+        for (int example = 0; example < 5; example++)
+        {
+            var queue = new PostQueue();
+            int rows = random.Next(790, 1300);
+            int fileColumns = random.Next(1, 5);
+            int entry = random.Next(12, rows - 12);
+            string[][] table = RandomTable(random, rows, fileColumns, samples);
+            string csv = string.Join("\n", table.Select(row => string.Join(",", row.Select(field => $"\"{field}\"")))) + "\n";
+            string[] formulas = Enumerable.Range(0, 4)
+                .Select(column => RandomFormula(random, fileColumns + column, entry, liveOnly: true)).ToArray();
+            using CsvDocument document = FormulaTestDocument.Open(directory.File($"basic-{example}.csv"), queue, csv, options);
+            Assert.Equal(FormulaMode.Basic, document.FormulaMode);
+            ColumnMap map = FormulaTestDocument.Install(document, fileColumns, entry, formulas);
+            DocumentSnapshot snapshot = document.Snapshot();
+            Dictionary<int, FormulaRules.Rule> rules = FormulaRules.Classify(snapshot.Formulas, map);
+            Assert.All(rules.Values, rule => Assert.True(rule.Live));
+            FormulaJobs.Outcome full = FormulaJobs.Evaluate(snapshot, map, options, default);
+            Assert.Equal(FormulaEngineState.Ready, full.State);
+            foreach (int page in new[] { 0, 1, 2, (rows - 1) / FormulaPageJobs.PageSize }.Distinct())
+            {
+                int first = page * FormulaPageJobs.PageSize;
+                int last = Math.Min(rows - 1, first + FormulaPageJobs.PageSize - 1);
+                FormulaPageJobs.Page live = FormulaPageJobs.Evaluate(snapshot, map, rules, first, last, rules.Keys, options, default);
+                foreach (int id in rules.Keys)
+                {
+                    Assert.Equal(full.Values![id][first..(last + 1)], live.Values[id]);
+                }
+            }
+        }
+    }
+
+    /// <summary>Generates file rows with a full first row and possible missing fields thereafter.</summary>
+    private static string[][] RandomTable(Random random, int rows, int columns, string[] samples) =>
+        Enumerable.Range(0, rows)
+            .Select(row => Enumerable.Range(0, row == 0 ? columns : random.Next(1, columns + 1))
+                .Select(_ => samples[random.Next(samples.Length)]).ToArray())
+            .ToArray();
 
     /// <summary>Checks a relative running total, an absolute own-column read and captured row edits.</summary>
     [Fact]
@@ -161,7 +207,7 @@ public sealed class FullFormulaJobTests
     }
 
     /// <summary>Generates a small formula using earlier columns and optionally the previous row of its owner.</summary>
-    private static string RandomFormula(Random random, int owner, int row)
+    private static string RandomFormula(Random random, int owner, int row, bool liveOnly = false)
     {
         char left = (char)('A' + random.Next(owner));
         char other = (char)('A' + random.Next(owner));
@@ -174,6 +220,10 @@ public sealed class FullFormulaJobTests
         {
             0 => $"={reference}",
             1 => $"={signed}({reference}{op}{additional})",
+            2 when liveOnly => $"={left}${random.Next(1, 900)}+{reference}",
+            3 when liveOnly => $"=SUM({left}{row + 7}:{other}{row - 5})",
+            4 when liveOnly => $"=LEN({left}${random.Next(1, 900)}&{reference})",
+            5 when liveOnly => $"=SUM({reference},{left}{row - 9}:{other}{row - 7})",
             2 => $"={own}{row - 1}+{reference}",
             3 => $"=SUM({left}:{other})",
             4 => $"=SUM({left}${random.Next(1, 5)}:{other}{row},{reference})",

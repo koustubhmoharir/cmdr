@@ -14,7 +14,7 @@ public enum FormulaEngineState
     /// <summary>A calculation is running or waiting for the superseded job to exit.</summary>
     Computing,
 
-    /// <summary>All formula values are available.</summary>
+    /// <summary>The full results or the requested live pages are available.</summary>
     Ready,
 
     /// <summary>Calculation would exceed the cell-read limit.</summary>
@@ -25,13 +25,10 @@ public enum FormulaEngineState
 
     /// <summary>The calculation failed and a message is available.</summary>
     Failed,
-
-    /// <summary>The file is in basic mode, which this engine does not yet evaluate.</summary>
-    BasicModeNotSupported,
 }
 
 /// <summary>Runs and publishes one document's formula jobs. Use this engine only on the UI thread.</summary>
-public sealed class FormulaEngine : IDisposable
+public sealed partial class FormulaEngine : IDisposable
 {
     private readonly CsvDocument _document;
     private readonly Action<Action> _post;
@@ -72,30 +69,36 @@ public sealed class FormulaEngine : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(map);
 
-        var key = new JobKey(_document.Version, _document.Formulas.Revision, map, map.Count);
+        var key = new JobKey(_document.Version, _document.Formulas.Revision, map, _document.FormulaMode);
         bool keyChanged = _key != key;
+        bool rulesChanged = _key is not { } previous || previous.Mode != key.Mode ||
+            previous.FormulaRevision != key.FormulaRevision || previous.Map != map;
         _key = key;
         if (keyChanged)
         {
             _values = null;
             _running?.Cancellation.Cancel();
+            ClearBasic();
+            if (rulesChanged) ClassifyBasic(key);
         }
 
         if (_document.Formulas.Columns.IsEmpty)
         {
             Publish(FormulaEngineState.NoFormulas);
         }
-        else if (_document.FormulaMode == FormulaMode.Basic)
-        {
-            Publish(FormulaEngineState.BasicModeNotSupported);
-        }
         else if (_document.Index.Failure is { } failure)
         {
+            _pendingCopy?.Completion.TrySetException(failure);
+            _pendingCopy = null;
             Publish(FormulaEngineState.Failed, failure.Message);
         }
         else if (!_document.Index.Complete)
         {
             Publish(FormulaEngineState.WaitingForIndex);
+        }
+        else if (key.Mode == FormulaMode.Basic)
+        {
+            UpdateBasic(keyChanged);
         }
         else if (keyChanged || State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
         {
@@ -112,6 +115,7 @@ public sealed class FormulaEngine : IDisposable
     {
         value = FormulaValue.Blank;
         if (_disposed || _key is not { } key || !IsCurrent(key) || row < 0) return false;
+        if (key.Mode == FormulaMode.Basic) return TryGetBasicValue(formulaId, row, out value);
 
         if (_values is not null && _values.TryGetValue(formulaId, out FormulaValue[]? column) && row < column.Length)
         {
@@ -136,6 +140,9 @@ public sealed class FormulaEngine : IDisposable
         _disposed = true;
         _values = null;
         _running?.Cancellation.Cancel();
+        ClearBasic();
+        _rules = [];
+        _liveColumns = [];
     }
 
     /// <summary>Captures the current inputs and starts a calculation over the snapshot.</summary>
@@ -193,7 +200,7 @@ public sealed class FormulaEngine : IDisposable
 
     /// <summary>Checks the live document identity before consuming results for the requested key.</summary>
     private bool IsCurrent(JobKey key) =>
-        key.Version == _document.Version && key.FormulaRevision == _document.Formulas.Revision;
+        key.Version == _document.Version && key.FormulaRevision == _document.Formulas.Revision && key.Mode == _document.FormulaMode;
 
     /// <summary>Publishes the new state and notifies the window if the state or message changed.</summary>
     private void Publish(FormulaEngineState state, string? message = null, Dictionary<int, FormulaValue[]>? values = null)
@@ -206,7 +213,7 @@ public sealed class FormulaEngine : IDisposable
     }
 
     /// <summary>Identifies the document data, definitions and immutable view used for a calculation.</summary>
-    private readonly record struct JobKey(long Version, long FormulaRevision, ColumnMap Map, int ColumnCount);
+    private readonly record struct JobKey(long Version, long FormulaRevision, ColumnMap Map, FormulaMode Mode);
 
     /// <summary>Identifies the one active calculation and its cancellation source.</summary>
     private sealed record RunningJob(JobKey Key, CancellationTokenSource Cancellation);

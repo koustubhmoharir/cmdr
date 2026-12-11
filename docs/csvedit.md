@@ -166,7 +166,10 @@ columns. Reloading the same file or changing its layout keeps the formulas and c
 - Formulas support numbers, double-quoted text, parentheses, `+`, `-`, `*`, `/`, `^` and `&` (join text). The functions
   are `LEN`, `LEFT`, `RIGHT`, `MID` and `SUM`. Use ranges such as `A1:B3` or `A:A` inside `SUM`.
 - Full mode (files up to 64 MB with the default limit) computes values after the file is read and updates them after edits.
-  Formula definitions can be edited in basic mode. Values are currently unavailable in that mode.
+  Basic mode computes live values for visible rows and updates them after edits. A formula is stored if its relative
+  reach exceeds 256 rows, it references its own column, or it uses a whole-column range, a range with a fixed row, or
+  a range outside the live limits. A single fixed cell such as `A$7` can be live. Stored columns show a dim `…` and
+  give the reason in the status line. Copying a stored column requires recalculation support.
 - Use Ctrl+C or Alt+C to copy values in view order and paste them into file columns. A copy can wait for calculation, and
   Esc cancels the wait. Ctrl+Enter shows the computed value whole. Delete and Ctrl+X refuse selections containing formulas,
   and paste refuses blocks that would cover a formula column. Find, Count and Replace work on file columns only.

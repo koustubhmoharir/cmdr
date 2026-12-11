@@ -34,6 +34,9 @@ public readonly record struct FormulaValue
     /// <summary>A non-finite numeric result.</summary>
     public static FormulaValue NumberError { get; } = new(FormulaValueKind.Error, 0, "#NUM!");
 
+    /// <summary>A read of a formula value that has yet to be calculated.</summary>
+    internal static FormulaValue Unavailable { get; } = new(FormulaValueKind.Error, 0, "…");
+
     /// <summary>The value's kind.</summary>
     public FormulaValueKind Kind { get; }
 

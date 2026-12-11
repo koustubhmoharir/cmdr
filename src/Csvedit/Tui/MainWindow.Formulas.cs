@@ -15,9 +15,6 @@ internal sealed partial class MainWindow
     /// <summary>The palette carrier for Insert formula column right.</summary>
     internal static readonly Key InsertFormulaRightKey = Key.F8.WithAlt;
 
-    /// <summary>The reason formula values are missing in basic mode.</summary>
-    private const string BasicFormulaValues = "Formula values are unavailable in basic mode";
-
     private FormulaField? _formulaField;
     private FormulaEngineState _lastFormulaState;
 
@@ -59,28 +56,40 @@ internal sealed partial class MainWindow
         RefreshBars();
     }
 
-    /// <summary>Gets the reason formula values cannot be copied or displayed, if any.</summary>
-    private string? FormulaUnavailableMessage() =>
-        _formulaEngine.State == FormulaEngineState.BasicModeNotSupported ? BasicFormulaValues : _formulaEngine.Message;
+    /// <summary>Synchronizes formula page requests with the grid position after it has scrolled for drawing.</summary>
+    private void UpdateFormulaViewport()
+    {
+        GridPosition position = _model.Position;
+        _formulaEngine.SetPageViewport(position.FirstRow, position.FirstColumn, _grid.Viewport.Width, _grid.Viewport.Height,
+            position.FrozenColumns);
+    }
 
     /// <summary>Shows a formula's raw name, cell value and A1 expression in the status line.</summary>
     private string FormulaCursorText(int row, int column)
     {
-        if (FormulaUnavailableMessage() is { } unavailable)
+        int id = _model.Map[column].Index;
+        if (_formulaEngine.ColumnKind(id) is { Kind: FormulaColumnKind.Stored, Reason: { } reason })
+        {
+            return $"Stored column ({reason})";
+        }
+
+        if (_formulaEngine.Message is { } unavailable)
         {
             return unavailable;
         }
 
         string name = CsvGridData.Display(_model.Data.ColumnRawName(column)!);
-        if (_formulaEngine.State != FormulaEngineState.Ready)
+        if (!_formulaEngine.TryGetPublishedValue(id, row, out FormulaValue value) &&
+            (_document.FormulaMode == FormulaMode.Basic || _formulaEngine.State != FormulaEngineState.Ready))
         {
             return $"{name}: …";
         }
 
-        Formula formula = _document.Formulas.Columns.First(item => item.Id == _model.Map[column].Index).Formula;
+        Formula formula = _document.Formulas.Columns.First(item => item.Id == id).Formula;
         FormulaDisplay shown = FormulaFormatter.Format(formula, _model.Map.View, row + 1);
         string rowNote = shown.Row == row + 1 ? string.Empty : FormattableString.Invariant($" (row {shown.Row})");
-        return $"{name}: {_model.Data.CellText(row, column)} · {CsvGridData.Display(shown.Text)}{rowNote}";
+        string text = row < _document.RowCount ? CsvGridData.Display(value.ToText()) : "…";
+        return $"{name}: {text} · {CsvGridData.Display(shown.Text)}{rowNote}";
     }
 
     /// <summary>Shows the reference row throughout an edit that started on a different row.</summary>

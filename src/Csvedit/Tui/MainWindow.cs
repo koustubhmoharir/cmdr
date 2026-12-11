@@ -156,7 +156,7 @@ internal sealed partial class MainWindow : Window
         _watchDisk = watchDisk;
         _document = OpenDocument(layout);
         _formulaEngine = CreateFormulaEngine(_document);
-        _model = new CsvGridModel(_document, _formulaEngine);
+        _model = new CsvGridModel(_document, _formulaEngine, UpdateFormulaViewport);
         _savedFrozen = frozenColumns;
         _pendingFrozen = frozenColumns > 0 ? frozenColumns : null;
 
@@ -571,13 +571,13 @@ internal sealed partial class MainWindow : Window
         CancelCount(message: false);
         DropPendingWork();
         bool copyWasWaiting = _formulaCopy is not null;
-        _formulaCopy = null;
+        DropFormulaCopy();
         _formulaEngine.Dispose();
         _document.Dispose();
         _document = next;
         _formulaEngine = CreateFormulaEngine(next);
         _lastFormulaState = FormulaEngineState.NoFormulas;
-        _model = new CsvGridModel(next, _formulaEngine);
+        _model = new CsvGridModel(next, _formulaEngine, UpdateFormulaViewport);
         _grid.Show(_model);
         _pendingCursor = cursor;
         _pendingFrozen = frozen > 0 ? frozen : null;
@@ -742,6 +742,7 @@ internal sealed partial class MainWindow : Window
             CancelCount(message: false);
             CancelRunningReplace();
             CancelRunningColumns();
+            DropFormulaCopy();
             _formulaEngine.Dispose();
             _document.Dispose();
         }

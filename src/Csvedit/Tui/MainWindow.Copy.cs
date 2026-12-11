@@ -44,7 +44,8 @@ internal sealed partial class MainWindow
     private FormulaCopy? _formulaCopy;
 
     /// <summary>Captures the cells, their view and the versions a waiting copy depends on.</summary>
-    private sealed record FormulaCopy(GridRange Range, CsvGridData Data, bool AsCsv, long Version, long FormulaRevision);
+    private sealed record FormulaCopy(GridRange Range, CsvGridData Data, bool AsCsv, long Version, long FormulaRevision,
+        ColumnMap? BasicMap = null, CancellationTokenSource? Cancellation = null);
 
     /// <summary>The copy, value and scroll keys. Returns false for a key they do not bind.</summary>
     private bool HandleCopyKey(Key key)
@@ -98,9 +99,27 @@ internal sealed partial class MainWindow
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
         CsvGridData data = _model.Data;
-        _formulaCopy = null;
-        if (Enumerable.Range(range.FirstColumn, range.ColumnCount).Any(column => _model.Map[column].IsFormula))
+        DropFormulaCopy();
+        int[] formulaIds = Enumerable.Range(range.FirstColumn, range.ColumnCount).Select(column => _model.Map[column])
+            .Where(column => column.IsFormula).Select(column => column.Index).ToArray();
+        if (formulaIds.Length > 0)
         {
+            if (_document.FormulaMode == FormulaMode.Basic)
+            {
+                if (formulaIds.Any(id => _formulaEngine.ColumnKind(id).Kind == FormulaColumnKind.Stored))
+                {
+                    ShowMessage(FormulaEngine.StoredValuesPending, error: true);
+                    return false;
+                }
+
+                var copy = new FormulaCopy(range, data, asCsv, _document.Version, _document.Formulas.Revision,
+                    _model.Map, new CancellationTokenSource());
+                _formulaCopy = copy;
+                ShowMessage(CsvGridData.ComputingFormulas + " Esc cancels", error: false);
+                _ = RunBasicCopy(copy, formulaIds, _document.Layout);
+                return false;
+            }
+
             if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
             {
                 _formulaCopy = new FormulaCopy(range, data, asCsv, _document.Version, _document.Formulas.Revision);
@@ -108,7 +127,7 @@ internal sealed partial class MainWindow
                 return false;
             }
 
-            if (FormulaUnavailableMessage() is { } message)
+            if (_formulaEngine.Message is { } message)
             {
                 ShowMessage(message, error: true);
                 return false;
@@ -126,6 +145,12 @@ internal sealed partial class MainWindow
         string? text = asCsv
             ? CsvCopy.Csv(range, textOf, layout.Delimiter, layout.QuoteAll, layout.Newline)
             : CsvCopy.Tab(range, textOf);
+        return PublishCopy(range, asCsv, text);
+    }
+
+    /// <summary>Writes the completed copy or reports that the serializer reached its limit.</summary>
+    private bool PublishCopy(GridRange range, bool asCsv, string? text)
+    {
         if (text is null)
         {
             ShowMessage(TooLargeToCopyCells, error: true);
@@ -138,6 +163,77 @@ internal sealed partial class MainWindow
         return true;
     }
 
+    /// <summary>Serializes a basic-mode selection from one snapshot and posts its completion to the window.</summary>
+    private async Task RunBasicCopy(FormulaCopy copy, int[] formulaIds, CsvLayout layout)
+    {
+        string? text = null;
+        string? error = null;
+        try
+        {
+            text = await _formulaEngine.CopyLiveAsync(copy.Range.FirstRow, copy.Range.LastRow, formulaIds,
+                (snapshot, read, token) => SerializeBasicCopy(copy, layout, snapshot, read, token),
+                (done, total) =>
+                {
+                    if (ReferenceEquals(_formulaCopy, copy) && !Stopped)
+                    {
+                        ShowMessage(FormattableString.Invariant($"{CsvGridData.ComputingFormulas} {done}/{total} pages · Esc cancels"),
+                            error: false);
+                    }
+                }, copy.Cancellation!.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            error = CopyDataChanged;
+        }
+        catch (Exception exception)
+        {
+            error = exception.Message;
+        }
+
+        _invoke(() =>
+        {
+            copy.Cancellation!.Dispose();
+            if (!ReferenceEquals(_formulaCopy, copy)) return;
+            _formulaCopy = null;
+            if (_disposed || Stopped) return;
+            if (!IsCurrentCopy(copy)) ShowMessage(CopyDataChanged, error: true);
+            else if (error is not null) ShowMessage(error, error: true);
+            else PublishCopy(copy.Range, copy.AsCsv, text);
+        });
+    }
+
+    /// <summary>Reads file and formula values on the copy worker and applies the clipboard text limit.</summary>
+    private static string? SerializeBasicCopy(FormulaCopy copy, CsvLayout layout, DocumentSnapshot snapshot,
+        Func<int, int, FormulaValue> read, CancellationToken cancellation)
+    {
+        using SnapshotReader reader = snapshot.OpenReader();
+        int previousRow = -1;
+        IReadOnlyList<string> fields = [];
+        return copy.AsCsv
+            ? CsvCopy.Csv(copy.Range, Text, layout.Delimiter, layout.QuoteAll, layout.Newline)
+            : CsvCopy.Tab(copy.Range, Text);
+
+        string Text(int row, int column)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            ColumnId id = copy.BasicMap![column];
+            if (id.IsFormula) return read(id.Index, row).ToText();
+
+            if (previousRow != row)
+            {
+                fields = snapshot.Fields(row, reader);
+                previousRow = row;
+            }
+
+            return id.Index < fields.Count ? fields[id.Index] : string.Empty;
+        }
+    }
+
+    /// <summary>Checks the captured document versions and, for a background copy, the captured view.</summary>
+    private bool IsCurrentCopy(FormulaCopy copy) =>
+        copy.Version == _document.Version && copy.FormulaRevision == _document.Formulas.Revision &&
+        (copy.BasicMap is null || ReferenceEquals(copy.BasicMap, _model.Map));
+
     /// <summary>Drops a superseded copy or completes it once the engine settles.</summary>
     private bool FinishFormulaCopy()
     {
@@ -146,9 +242,9 @@ internal sealed partial class MainWindow
             return false;
         }
 
-        if (copy.Version != _document.Version || copy.FormulaRevision != _document.Formulas.Revision)
+        if (!IsCurrentCopy(copy))
         {
-            _formulaCopy = null;
+            DropFormulaCopy();
             // Let the command that changed the document finish reporting its own result first.
             _invoke(() =>
             {
@@ -160,13 +256,15 @@ internal sealed partial class MainWindow
             return false;
         }
 
+        if (copy.BasicMap is not null) return false;
+
         if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
         {
             return false;
         }
 
         _formulaCopy = null;
-        if (FormulaUnavailableMessage() is { } message)
+        if (_formulaEngine.Message is { } message)
         {
             ShowMessage(message, error: true);
             return true;
@@ -176,7 +274,15 @@ internal sealed partial class MainWindow
         return true;
     }
 
-    /// <summary>Cancels a waiting copy without interrupting calculation.</summary>
+    /// <summary>Drops a pending copy and cancels any private page calculation it started.</summary>
+    private void DropFormulaCopy()
+    {
+        CancellationTokenSource? cancellation = _formulaCopy?.Cancellation;
+        _formulaCopy = null;
+        cancellation?.Cancel();
+    }
+
+    /// <summary>Cancels a waiting copy without interrupting grid calculation.</summary>
     private bool CancelFormulaCopy()
     {
         if (_formulaCopy is null)
@@ -184,7 +290,7 @@ internal sealed partial class MainWindow
             return false;
         }
 
-        _formulaCopy = null;
+        DropFormulaCopy();
         ShowMessage("Copy cancelled", error: false);
         return true;
     }
@@ -213,17 +319,20 @@ internal sealed partial class MainWindow
     // Ctrl+Enter: the cursor cell's whole value in the value viewer, titled with the column's name. Its Ctrl+C copies the text.
     private void ShowValue()
     {
-        if (_model.Layout.RowCount > 0 && _model.Map[_model.Position.Column].IsFormula)
+        if (_model.Layout.RowCount > 0 && _model.Map[_model.Position.Column] is { IsFormula: true } formula)
         {
-            if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
+            if (_formulaEngine.ColumnKind(formula.Index).Kind == FormulaColumnKind.Stored)
             {
-                ShowMessage(CsvGridData.ComputingFormulas, error: false);
+                ShowMessage(FormulaEngine.StoredValuesPending, error: true);
                 return;
             }
 
-            if (_formulaEngine.State == FormulaEngineState.BasicModeNotSupported)
+            bool pending = _document.FormulaMode == FormulaMode.Basic
+                ? !_formulaEngine.TryGetPublishedValue(formula.Index, _model.Position.Row, out _)
+                : _formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex;
+            if (pending)
             {
-                ShowMessage(BasicFormulaValues, error: true);
+                ShowMessage(CsvGridData.ComputingFormulas, error: false);
                 return;
             }
         }

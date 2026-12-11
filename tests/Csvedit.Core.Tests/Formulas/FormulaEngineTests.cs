@@ -285,8 +285,11 @@ public sealed class FormulaEngineTests
         using var engine = new FormulaEngine(reopened, queue.Post);
         engine.Update(map);
 
-        Assert.Equal(FormulaEngineState.BasicModeNotSupported, engine.State);
+        Assert.Equal(FormulaEngineState.Ready, engine.State);
         Assert.False(engine.TryGetValue(0, 0, out _));
+        queue.WaitUntil(() => engine.State == FormulaEngineState.Ready);
+        Assert.True(engine.TryGetValue(0, 0, out FormulaValue value));
+        Assert.Equal("larger", value.ToText());
     }
 
     /// <summary>An unsaved file is full mode until the size of its first saved file base is available.</summary>

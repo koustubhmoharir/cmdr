@@ -363,27 +363,54 @@ public sealed class FormulaColumnTests : IDisposable
             });
     }
 
-    /// <summary>Checks the basic-mode placeholder and message without allocating a large test file.</summary>
+    /// <summary>Checks drawing, editing, scrolling and copying live and stored columns in basic mode.</summary>
     [Fact]
-    public void Basic_mode_keeps_formula_cells_pending_and_shows_the_mode_message()
+    public void Basic_mode_draws_live_pages_and_refuses_stored_values()
     {
-        OpenedCsv file = _fixture.Opened("basic.csv", Data);
+        string csv = "amount,price,units\n" + string.Concat(Enumerable.Range(1, 800).Select(row => $"{row},4,1\n"));
+        OpenedCsv file = _fixture.Opened("basic.csv", csv);
         WindowFixture.Session session = _fixture.Run(file, _queue, new DocumentOptions { MemorySnapshotLimit = 1 }, null,
             (app, window) =>
             {
                 var clipboard = SetClipboard(app, "original");
                 Assert.Equal(FormulaMode.Basic, window.Document.FormulaMode);
-                Insert(app, window, left: false, "=1");
+                Insert(app, window, left: false, "=A1*2");
                 Assert.Equal("…", window.Model.Layout.Data.CellText(0, 1));
                 Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 1));
-                Press(app, MainWindow.CopyKey);
-                Assert.Equal("Formula values are unavailable in basic mode", Message(app, window));
-                Assert.Equal(0, clipboard.Writes);
+                WaitForValue(window, 0, 1, "2");
+                GoTo(app, "650:2");
+                Assert.Equal(CsvGridData.ComputingFormulas, window.Model.Data.FullText(649, 1));
+                Screen(app, window);
+                _queue.WaitUntil(() => window.Model.Data.FullText(649, 1) == "1300");
                 Press(app, Key.CursorLeft);
-                Assert.Equal("A amount: 2", Message(app, window));
+                Press(app, MainWindow.EditKey);
+                Commit(app, window, "8");
+                WaitForValue(window, 649, 1, "16");
+                // The selection includes rows outside the pages drawn around the cursor.
+                window.Model.Position.AnchorRow = 255;
+                window.Model.Position.AnchorColumn = 0;
+                window.Model.Position.Row = 649;
+                window.Model.Position.Column = 1;
+                Press(app, MainWindow.CopyKey);
+                Assert.Contains("Esc cancels", Message(app, window), StringComparison.Ordinal);
+                _queue.WaitUntil(() => clipboard.Writes == 1);
+                Assert.StartsWith("256\t512\n257\t514\n", clipboard.Text, StringComparison.Ordinal);
+                Assert.EndsWith("\n8\t16", clipboard.Text, StringComparison.Ordinal);
+                Assert.Equal(395, clipboard.Text.Split('\n').Length);
+                window.Model.Position.ClearRange();
+                GoTo(app, "1:2");
+                Insert(app, window, left: false, "=SUM(A:A)");
+                Assert.Contains("ƒ", window.Model.Layout.Data.Header(2), StringComparison.Ordinal);
+                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 2));
+                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 2));
+                Assert.Contains("whole-column range", Message(app, window), StringComparison.Ordinal);
+                Press(app, MainWindow.CopyKey);
+                Assert.Equal(FormulaEngine.StoredValuesPending, Message(app, window));
+                Assert.Equal(1, clipboard.Writes);
+                Press(app, Key.CursorLeft);
                 Press(app, Key.CursorRight);
             });
-        Assert.Contains("unavailable in basic mode", session.Screens[^1].Text(WindowFixture.MessageRow), StringComparison.Ordinal);
+        Assert.Equal("Stored column (whole-column range)", session.Screens[^1].Text(WindowFixture.MessageRow));
     }
 
     /// <summary>Checks insertion and deferred calculation before the index has delivered its first data rows.</summary>

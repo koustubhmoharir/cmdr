@@ -182,15 +182,20 @@ the window treats that as stale and runs it again on a new snapshot.
 - **History**. `FormulaSet` is immutable and contains the definitions, their positions between file columns, and a
   revision. `CsvDocument.EditFormulas` records a formula change in overlay history without making the CSV dirty.
   Generations carry their starting sets, and file-column transforms install the rewritten set with the new generation.
-- **Evaluation**. Each window owns a `FormulaEngine` for its current document. It waits for the index, then starts
-  one full-mode job over a `DocumentSnapshot`. `FormulaJobs` computes columns left to right and rows top to bottom,
-  and enforces work and result-size limits. The key includes the document version, formula revision and immutable
-  `ColumnMap`. The engine cancels superseded work and publishes current results on the UI thread. Basic mode currently
-  keeps only the definitions.
+- **Evaluation**. Each window owns a `FormulaEngine` for its current document. It waits for the index and runs one
+  calculation at a time over a `DocumentSnapshot`. In full mode, `FormulaJobs` computes every column left to right
+  and rows top to bottom under work and result-size limits. In basic mode, `FormulaRules` classifies columns in view
+  order. `FormulaPageJobs` propagates required rows right to left, then computes live columns left to right. It merges
+  overlapping or adjacent intervals and keeps distant fixed rows in separate intervals. The grid requests 256-row
+  pages on demand and the engine caches the results within a least-recently-used memory budget. The key includes the
+  document version, formula revision, mode and immutable `ColumnMap`. The engine cancels superseded work and
+  publishes current results on the UI thread.
 - **Window**. `CsvGridModel` uses `ColumnMap` to keep positions and selections attached to column identities.
   `CsvGridData` shows the engine's result or a pending mark and supplies raw text to the value viewer and bounded
-  `CsvCopy` serializers. A waiting copy captures its rectangle, view and versions. Engine publication redraws the grid,
-  updates computed alignment and settles waiting copies.
+  `CsvCopy` serializers. A waiting copy captures its rectangle, view and versions. In basic mode, the serializer
+  streams the selection through private formula pages and stops at the clipboard limit. Stored columns show a
+  placeholder and their classification reason, and refuse copy until recalculation is available. Engine publication
+  redraws the grid and updates computed alignment. A publication redraw preserves page demand for the same viewport.
 - **Commands**. Find, Count and Replace project their scope into file columns. Find maps results through its starting
   map and drops them when the view or document changes. Delete, Cut and Paste check the view before editing. Go to uses
   raw names in view order. A same-file reopen passes the formula set to `CsvDocument.Open`, while Ctrl+O opens a separate

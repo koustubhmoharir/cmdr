@@ -21,6 +21,7 @@ internal sealed class CsvGridModel : IGridModel
 
     private readonly CsvDocument _document;
     private readonly FormulaEngine _engine;
+    private readonly Action? _beforeFormulaDraw;
     private CsvGridData _data;
     private GridLayout _layout;
     private GridColumnSelection _selection;
@@ -33,16 +34,18 @@ internal sealed class CsvGridModel : IGridModel
     /// <summary>Lays out the document's cells as they are now, with the cursor on the first cell.</summary>
     /// <param name="document">The document, which stays open while the model shows it.</param>
     /// <param name="engine">The engine owned by the document's window.</param>
+    /// <param name="beforeFormulaDraw">Updates page demand to match the viewport.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
-    public CsvGridModel(CsvDocument document, FormulaEngine engine)
+    public CsvGridModel(CsvDocument document, FormulaEngine engine, Action? beforeFormulaDraw = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         _document = document;
         _engine = engine;
+        _beforeFormulaDraw = beforeFormulaDraw;
         Position = new GridPosition();
         Map = new ColumnMap(ColumnCountOf(document), document.Formulas.Placements);
         _formulaRevision = document.Formulas.Revision;
-        _data = new CsvGridData(document.Rows, Map, document.Formulas, _engine);
+        _data = new CsvGridData(document.Rows, Map, document.Formulas, _engine, _beforeFormulaDraw);
         _complete = document.Index.Complete;
         _layout = CreateLayout();
         _selection = new GridColumnSelection(_data.ColumnCount);
@@ -158,7 +161,7 @@ internal sealed class CsvGridModel : IGridModel
         }
 
         _formulaRevision = formulas.Revision;
-        _data = new CsvGridData(_document.Rows, Map, formulas, _engine);
+        _data = new CsvGridData(_document.Rows, Map, formulas, _engine, _beforeFormulaDraw);
         _layout = CreateLayout();
         if (ReferenceEquals(previous, Map) && mapFileColumn is null)
         {
