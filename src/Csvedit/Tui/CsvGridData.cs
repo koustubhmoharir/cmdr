@@ -18,6 +18,9 @@ namespace Csvedit.Tui;
 /// </remarks>
 internal sealed class CsvGridData : IGridData
 {
+    /// <summary>The message for a pending formula value.</summary>
+    internal const string ComputingFormulas = "Computing formulas…";
+
     // The mark of a cell the row does not have.
     private const string Missing = "·";
     private const string Pending = "…";
@@ -190,20 +193,64 @@ internal sealed class CsvGridData : IGridData
         return Display(fields[column]);
     }
 
-    /// <summary>The raw value of a cell, as the file holds it (with its edits): empty for a cell the row does not have.</summary>
+    /// <summary>The raw name of a formula or file header, or null for an unnamed file column.</summary>
+    public string? ColumnRawName(int viewColumn)
+    {
+        ColumnId id = _map[viewColumn];
+        if (id.IsFormula)
+        {
+            return _formulaNames[id.Index];
+        }
+
+        IReadOnlyList<string> header = _rows.HeaderFields;
+        return id.Index < header.Count ? header[id.Index] : null;
+    }
+
+    /// <summary>The raw text of a file cell or computed value, with empty text for a missing cell.</summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="viewColumn">The view column, zero-based.</param>
     public string FullText(int row, int viewColumn)
     {
-        // F4b-2: Expose computed values to copy and the value viewer.
-        if (_map.FileColumn(viewColumn) is not { } column)
+        ColumnId id = _map[viewColumn];
+        if (id.IsFormula)
         {
-            return string.Empty;
+            return FormulaText(id.Index, row) ?? ComputingFormulas;
         }
 
         IReadOnlyList<string> fields = _rows.Fields(row);
-        return column < fields.Count ? fields[column] : string.Empty;
+        return FieldText(fields, id.Index);
     }
+
+    /// <summary>Creates a raw cell reader that resolves each copied file row only once.</summary>
+    public Func<int, int, string> CopyReader()
+    {
+        int previousRow = -1;
+        IReadOnlyList<string> fields = [];
+        return (row, column) =>
+        {
+            ColumnId id = _map[column];
+            if (id.IsFormula)
+            {
+                return FormulaText(id.Index, row) ?? string.Empty;
+            }
+
+            if (row != previousRow)
+            {
+                fields = _rows.Fields(row);
+                previousRow = row;
+            }
+
+            return FieldText(fields, id.Index);
+        };
+    }
+
+    /// <summary>Returns a formula's raw value, or null while it is unavailable.</summary>
+    private string? FormulaText(int id, int row) =>
+        _engine?.TryGetValue(id, row, out FormulaValue value) == true ? value.ToText() : null;
+
+    /// <summary>Returns the raw text of a field, or empty text if it is missing.</summary>
+    private static string FieldText(IReadOnlyList<string> fields, int column) =>
+        column < fields.Count ? fields[column] : string.Empty;
 
     /// <summary>
     /// How a cell is drawn: dim when the row does not have it; edited when an edit set it or its row was inserted; marked when its value is

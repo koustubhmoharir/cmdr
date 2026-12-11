@@ -15,10 +15,11 @@ internal sealed partial class MainWindow
     /// <summary>The palette carrier for Insert formula column right.</summary>
     internal static readonly Key InsertFormulaRightKey = Key.F8.WithAlt;
 
-    /// <summary>The temporary message for an action deferred to F4b-2.</summary>
-    private const string FormulaActionUnavailable = "Not available on formula columns yet";
+    /// <summary>The reason formula values are missing in basic mode.</summary>
+    private const string BasicFormulaValues = "Formula values are unavailable in basic mode";
 
     private FormulaField? _formulaField;
+    private FormulaEngineState _lastFormulaState;
 
     /// <summary>The column beside or under the field, with the A1 row and text captured when editing began.</summary>
     private sealed record FormulaField(ColumnId Anchor, bool? InsertLeft, int ShownRow, string Original);
@@ -34,7 +35,8 @@ internal sealed partial class MainWindow
     /// <summary>Redraws on publication and updates alignment when the engine settles.</summary>
     private void OnFormulaEngineChanged(object? sender, EventArgs args)
     {
-        if (_formulaEngine.State != FormulaEngineState.Computing)
+        FormulaEngineState state = _formulaEngine.State;
+        if (state != FormulaEngineState.Computing)
         {
             GridLayout previous = _model.Layout;
             _model.RefreshFormulaAlignment();
@@ -44,8 +46,41 @@ internal sealed partial class MainWindow
             }
         }
 
+        bool failed = state is FormulaEngineState.TooCostly or FormulaEngineState.OverBudget or FormulaEngineState.Failed;
+        bool stateChanged = state != _lastFormulaState;
+        _lastFormulaState = state;
+        bool finishedCopy = FinishFormulaCopy();
+        if (failed && stateChanged && !finishedCopy && _formulaEngine.Message is { } message)
+        {
+            ShowMessage(message, error: true);
+        }
+
         _grid.Redraw();
         RefreshBars();
+    }
+
+    /// <summary>Gets the reason formula values cannot be copied or displayed, if any.</summary>
+    private string? FormulaUnavailableMessage() =>
+        _formulaEngine.State == FormulaEngineState.BasicModeNotSupported ? BasicFormulaValues : _formulaEngine.Message;
+
+    /// <summary>Shows a formula's raw name, cell value and A1 expression in the status line.</summary>
+    private string FormulaCursorText(int row, int column)
+    {
+        if (FormulaUnavailableMessage() is { } unavailable)
+        {
+            return unavailable;
+        }
+
+        string name = CsvGridData.Display(_model.Data.ColumnRawName(column)!);
+        if (_formulaEngine.State != FormulaEngineState.Ready)
+        {
+            return $"{name}: …";
+        }
+
+        Formula formula = _document.Formulas.Columns.First(item => item.Id == _model.Map[column].Index).Formula;
+        FormulaDisplay shown = FormulaFormatter.Format(formula, _model.Map.View, row + 1);
+        string rowNote = shown.Row == row + 1 ? string.Empty : FormattableString.Invariant($" (row {shown.Row})");
+        return $"{name}: {_model.Data.CellText(row, column)} · {CsvGridData.Display(shown.Text)}{rowNote}";
     }
 
     /// <summary>Shows the reference row throughout an edit that started on a different row.</summary>

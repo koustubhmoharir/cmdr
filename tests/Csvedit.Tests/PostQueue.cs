@@ -16,6 +16,17 @@ internal sealed class PostQueue
     /// <summary>The delegate to pass as the window's invoke.</summary>
     public Action<Action> Post => _queue.Enqueue;
 
+    /// <summary>Waits for and applies exactly one UI post.</summary>
+    public void ApplyNext()
+    {
+        if (!SpinWait.SpinUntil(() => !_queue.IsEmpty, Timeout) || !_queue.TryDequeue(out Action? action))
+        {
+            throw new TimeoutException("No UI post arrived in time.");
+        }
+
+        action();
+    }
+
     /// <summary>Runs every queued action, in order, on the calling thread.</summary>
     public void Drain()
     {

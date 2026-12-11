@@ -540,14 +540,19 @@ internal sealed partial class MainWindow
             return;
         }
 
+        GridRange range = _grid.SelectedRange ?? CursorRange();
+        if (FileClearRange(range) is not { } fileRange)
+        {
+            return;
+        }
+
         if (_readOnly)
         {
             ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
-        GridRange range = _grid.SelectedRange ?? CursorRange();
-        if (FileClearRange(range) is not { } fileRange || !CopySelection(asCsv: false) || !ClearRange(fileRange))
+        if (!CopySelection(asCsv: false) || !ClearRange(fileRange))
         {
             return;
         }
@@ -561,10 +566,9 @@ internal sealed partial class MainWindow
     private GridRange? FileClearRange(GridRange range)
     {
         IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
-        // F4b-2: Give Delete and Cut their formula-specific refusal.
         if (columns.Count != range.ColumnCount)
         {
-            ShowMessage(FormulaActionUnavailable, error: true);
+            ShowMessage("Formula cells cannot be cleared", error: true);
             return null;
         }
 
@@ -607,7 +611,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_readOnly)
+        if (_readOnly && !_model.Map.HasFormulas)
         {
             ShowMessage(ReadOnlyMessage, error: true);
             return;
@@ -615,7 +619,7 @@ internal sealed partial class MainWindow
 
         if (App?.Clipboard is not { } clipboard || !clipboard.TryGetClipboardData(out string text))
         {
-            ShowMessage(ClipboardUnavailable, error: true);
+            ShowMessage(_readOnly ? ReadOnlyMessage : ClipboardUnavailable, error: true);
             return;
         }
 
@@ -629,7 +633,7 @@ internal sealed partial class MainWindow
     /// <param name="text">The text pasted.</param>
     internal void PasteText(string text)
     {
-        if (_readOnly)
+        if (_readOnly && !_model.Map.HasFormulas)
         {
             ShowMessage(ReadOnlyMessage, error: true);
             return;
@@ -638,16 +642,21 @@ internal sealed partial class MainWindow
         (IReadOnlyList<IReadOnlyList<string>>? rows, string? error) = CsvPaste.Parse(text, _document.Layout);
         if (rows is null)
         {
-            ShowMessage(error ?? CsvPaste.Empty, error: true);
+            ShowMessage(_readOnly ? ReadOnlyMessage : error ?? CsvPaste.Empty, error: true);
             return;
         }
 
         CursorCell(out int row, out int column);
-        // F4b-2: Give both paste paths their formula-specific footprint refusal.
         int existingWidth = Math.Min(rows.Max(cells => cells.Count), _model.Map.Count - column);
         if (Enumerable.Range(column, existingWidth).Any(view => _model.Map[view].IsFormula))
         {
-            ShowMessage(FormulaActionUnavailable, error: true);
+            ShowMessage("Paste would cover a formula column", error: true);
+            return;
+        }
+
+        if (_readOnly)
+        {
+            ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
@@ -739,7 +748,6 @@ internal sealed partial class MainWindow
             notes.Append(" · malformed: ").Append(reason);
         }
 
-        // F4b-2: Show formula status in place of the file-cell truncation note.
         if (_model.Map.FileColumn(column) is { } fileColumn && _document.Rows.Cell(row, fileColumn).HasFlag(CellState.Truncated))
         {
             notes.Append(TruncatedNote);

@@ -252,6 +252,7 @@ internal sealed partial class MainWindow : Window
         _model.Refresh();
         ApplyPending();
         _formulaEngine.Update(_model.Map);
+        FinishFormulaCopy();
         if (!ReferenceEquals(previousLayout, _model.Layout))
         {
             FollowField();
@@ -261,7 +262,10 @@ internal sealed partial class MainWindow : Window
         if (_document.Failure is { } failure && !ReferenceEquals(failure, _failureShown))
         {
             _failureShown = failure;
-            ShowMessage(failure.Message, error: true);
+            if (_formulaEngine.Message != failure.Message)
+            {
+                ShowMessage(failure.Message, error: true);
+            }
         }
 
         StartWaiting();
@@ -287,6 +291,11 @@ internal sealed partial class MainWindow : Window
     protected override bool OnKeyDown(Key key)
     {
         ClearMessage();
+
+        if (key == Key.Esc && CancelFormulaCopy())
+        {
+            return true;
+        }
 
         if (_savePending && key == Key.Esc)
         {
@@ -423,8 +432,7 @@ internal sealed partial class MainWindow : Window
     {
         _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
-        _message.SetStatus(FormulaEditorStatus() ?? _formulaEngine.Message ??
-            (_formulaEngine.State == FormulaEngineState.BasicModeNotSupported ? "Formula values are unavailable in basic mode" : CursorText()));
+        _message.SetStatus(FormulaEditorStatus() ?? CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
 
@@ -444,13 +452,18 @@ internal sealed partial class MainWindow : Window
     private string CursorText()
     {
         GridLayout layout = _model.Layout;
+        int column = Math.Clamp(_model.Position.Column, 0, layout.ColumnCount - 1);
+        if (_model.Map[column].IsFormula)
+        {
+            return FormulaCursorText(Math.Max(0, _model.Position.Row), column);
+        }
+
         if (layout.RowCount == 0)
         {
             return string.Empty;
         }
 
         int row = Math.Clamp(_model.Position.Row, 0, layout.RowCount - 1);
-        int column = Math.Clamp(_model.Position.Column, 0, layout.ColumnCount - 1);
         return $"{layout.Data.Header(column)}: {layout.Data.CellText(row, column)}{CellNotes(row, column)}";
     }
 
@@ -541,7 +554,7 @@ internal sealed partial class MainWindow : Window
         CsvDocument next;
         try
         {
-            next = OpenDocument(layout);
+            next = OpenDocument(layout, _document.Formulas);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -557,11 +570,13 @@ internal sealed partial class MainWindow : Window
         CloseField();
         CancelCount(message: false);
         DropPendingWork();
-        // F4b-2: Carry the formula set across reloads and layout changes.
+        bool copyWasWaiting = _formulaCopy is not null;
+        _formulaCopy = null;
         _formulaEngine.Dispose();
         _document.Dispose();
         _document = next;
         _formulaEngine = CreateFormulaEngine(next);
+        _lastFormulaState = FormulaEngineState.NoFormulas;
         _model = new CsvGridModel(next, _formulaEngine);
         _grid.Show(_model);
         _pendingCursor = cursor;
@@ -577,6 +592,11 @@ internal sealed partial class MainWindow : Window
         else if (message is not null)
         {
             ShowMessage(message, error: false);
+        }
+
+        if (copyWasWaiting)
+        {
+            ShowMessage(CopyDataChanged, error: true);
         }
 
         return true;
@@ -604,7 +624,7 @@ internal sealed partial class MainWindow : Window
     // Opens the document of the file with a layout: an unsaved document while the file does not exist yet (a new file), else the file. The posts
     // of the document are applied only while it is the window's document, so the batches of a document that was reopened are dropped. The file
     // is checked for write access here, so that the read-only state follows every (re)open; it is not checked for a new file.
-    private CsvDocument OpenDocument(CsvLayout layout)
+    private CsvDocument OpenDocument(CsvLayout layout, FormulaSet? initialFormulas = null)
     {
         bool create = _isNew && !File.Exists(_opened.Path);
         bool readOnly = !create && !CanWrite(_opened.Path);
@@ -619,7 +639,7 @@ internal sealed partial class MainWindow : Window
         });
         document = create
             ? CsvDocument.CreateNew(_opened.Path, layout, post, _options)
-            : CsvDocument.Open(_opened.Path, layout, post, _options);
+            : CsvDocument.Open(_opened.Path, layout, post, _options, initialFormulas);
         _readOnly = readOnly;
         return document;
     }

@@ -12,7 +12,8 @@ public sealed class CsvCopyTests
     // Three rows of three fields, the last one short of its third field.
     private static readonly string[][] Rows = [["1", "Ann", "10.5"], ["2", "Bob", "7"], ["3"]];
 
-    private static IReadOnlyList<string> Fields(int row) => Rows[row];
+    /// <summary>Reads the test file's cell text, including missing fields.</summary>
+    private static string CellText(int row, int column) => column < Rows[row].Length ? Rows[row][column] : string.Empty;
 
     [Fact]
     public void A_tab_separated_value_with_a_tab_a_line_break_or_a_quote_is_quoted_and_its_quotes_doubled()
@@ -25,7 +26,7 @@ public sealed class CsvCopyTests
     [Fact]
     public void A_tab_copy_joins_the_fields_with_tabs_and_the_rows_with_line_feeds_and_a_missing_cell_is_empty()
     {
-        string? text = CsvCopy.Tab(new GridRange(0, 0, 2, 2), Fields);
+        string? text = CsvCopy.Tab(new GridRange(0, 0, 2, 2), CellText);
 
         Assert.Equal("1\tAnn\t10.5\n2\tBob\t7\n3\t\t", text);
     }
@@ -33,7 +34,7 @@ public sealed class CsvCopyTests
     [Fact]
     public void A_tab_copy_of_some_columns_takes_only_those_columns()
     {
-        string? text = CsvCopy.Tab(new GridRange(0, 1, 1, 2), Fields);
+        string? text = CsvCopy.Tab(new GridRange(0, 1, 1, 2), CellText);
 
         Assert.Equal("Ann\t10.5\nBob\t7", text);
     }
@@ -43,7 +44,7 @@ public sealed class CsvCopyTests
     {
         string[][] rows = [["a;b", "c"], ["x", "y"]];
 
-        string? text = CsvCopy.Csv(new GridRange(0, 0, 1, 1), row => rows[row], ';', quoteAll: false, newline: "\r\n");
+        string? text = CsvCopy.Csv(new GridRange(0, 0, 1, 1), (row, column) => rows[row][column], ';', quoteAll: false, newline: "\r\n");
 
         Assert.Equal("\"a;b\";c\r\nx;y", text);
     }
@@ -53,7 +54,7 @@ public sealed class CsvCopyTests
     {
         string[][] rows = [["a", "b"]];
 
-        string? text = CsvCopy.Csv(new GridRange(0, 0, 0, 1), row => rows[row], ',', quoteAll: true, newline: "\n");
+        string? text = CsvCopy.Csv(new GridRange(0, 0, 0, 1), (row, column) => rows[row][column], ',', quoteAll: true, newline: "\n");
 
         Assert.Equal("\"a\",\"b\"", text);
     }
@@ -65,8 +66,8 @@ public sealed class CsvCopyTests
         string[][] rows = [["12345"]];
         string[][] over = [["123456"]];
 
-        Assert.Equal("12345", CsvCopy.Tab(new GridRange(0, 0, 0, 0), row => rows[row], maxBytes: 10));
-        Assert.Null(CsvCopy.Tab(new GridRange(0, 0, 0, 0), row => over[row], maxBytes: 10));
+        Assert.Equal("12345", CsvCopy.Tab(new GridRange(0, 0, 0, 0), (row, column) => rows[row][column], maxBytes: 10));
+        Assert.Null(CsvCopy.Tab(new GridRange(0, 0, 0, 0), (row, column) => over[row][column], maxBytes: 10));
     }
 
     [Fact]
@@ -78,10 +79,10 @@ public sealed class CsvCopyTests
 
         string? text = CsvCopy.Tab(
             new GridRange(0, 0, 999, 0),
-            _ =>
+            (_, _) =>
             {
                 reads++;
-                return [row];
+                return row;
             },
             maxBytes: 100);
 

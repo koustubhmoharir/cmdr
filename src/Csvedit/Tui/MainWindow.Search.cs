@@ -44,8 +44,14 @@ internal sealed partial class MainWindow : IGridSearchHost
     /// <summary>The message of a search that is typed nothing (Alt+N with an empty bar).</summary>
     internal const string TypeASearch = "Type a search first (Ctrl+F).";
 
+    /// <summary>The message when a search or replace scope contains only formulas.</summary>
+    private const string FindFileColumnsOnly = "Find covers file columns only";
+
     // The count running, or null. Its completion applies only while it is the running one.
     private CancellationTokenSource? _counting;
+
+    private (long Version, ColumnMap? Map) _searchModel;
+    private long _searchVersion;
 
     /// <summary>The search and count keys. Returns false for a key they do not bind (Esc, when nothing is searched, is the window's).</summary>
     private bool HandleSearchKey(Key key)
@@ -103,13 +109,14 @@ internal sealed partial class MainWindow : IGridSearchHost
         CancellationToken cancellation)
     {
         ColumnMap map = _model.Map;
-        IReadOnlyList<int> fileColumns = SearchFileColumns(columns);
-        // F4b-2: Start from the formula's gap in the direction of the search.
-        if (map.FileColumn(cursor.Column) is not { } fileColumn)
+        IReadOnlyList<int> fileColumns = map.FileColumns(columns);
+        if (fileColumns.Count == 0)
         {
-            return Task.FromException<(GridCell?, bool)>(new InvalidOperationException(FormulaActionUnavailable));
+            return Task.FromException<(GridCell?, bool)>(new InvalidOperationException(FindFileColumnsOnly));
         }
 
+        // The search excludes its starting column. From a gap, include the adjacent file column in the search direction.
+        int fileColumn = map.FileColumn(cursor.Column) ?? map.GapOf(cursor.Column) + (next ? 0 : 1);
         DocumentSnapshot snapshot = _document.Snapshot();
         return FindInSnapshotAsync(snapshot, map, pattern, fileColumns, cursor.Row, fileColumn, next, cancellation);
     }
@@ -140,35 +147,35 @@ internal sealed partial class MainWindow : IGridSearchHost
             _search.Open(focusBar: false);
         }
 
+        CancelCount(message: false);
+        IReadOnlyList<int> columns = _model.Map.FileColumns(_model.Selection.SearchColumns);
+        if (columns.Count == 0)
+        {
+            ShowMessage(FindFileColumnsOnly, error: true);
+            return;
+        }
+
         if (_search.Pattern is not { } pattern)
         {
             ShowMessage(_search.Bar.Query.Text.Length == 0 ? TypeASearch : GridSearchController.InvalidPattern, error: true);
             return;
         }
 
-        CancelCount(message: false);
         DocumentSnapshot snapshot = _document.Snapshot();
-        IReadOnlyList<int> columns = SearchFileColumns(_model.Selection.SearchColumns);
+        long version = SearchVersion;
         var counting = new CancellationTokenSource();
         _counting = counting;
         ShowMessage(Counting, error: false);
         Task<long> task = DocumentSearch.CountRowsAsync(snapshot, pattern, columns, counting.Token);
         task.ContinueWith(
-            finished => _invoke(() => FinishCount(counting, snapshot, finished)),
+            finished => _invoke(() => FinishCount(counting, version, finished)),
             CancellationToken.None,
             TaskContinuationOptions.None,
             TaskScheduler.Default);
     }
 
-    /// <summary>Projects a Find or Count scope from view columns to file columns.</summary>
-    private IReadOnlyList<int> SearchFileColumns(IReadOnlyList<int> viewColumns)
-    {
-        // F4b-2: Refuse a scope with only formula columns with "Find covers file columns only".
-        return _model.Map.FileColumns(viewColumns);
-    }
-
-    // Applies a finished count on the UI thread: a count that is no longer the running one is dropped, and so is one whose document has changed.
-    private void FinishCount(CancellationTokenSource counting, DocumentSnapshot snapshot, Task<long> finished)
+    /// <summary>Applies the count only while its request and search model are current.</summary>
+    private void FinishCount(CancellationTokenSource counting, long version, Task<long> finished)
     {
         if (_disposed || !ReferenceEquals(_counting, counting))
         {
@@ -176,7 +183,7 @@ internal sealed partial class MainWindow : IGridSearchHost
         }
 
         _counting = null;
-        if (finished.IsCanceled || snapshot.Version != _document.Version)
+        if (finished.IsCanceled || version != SearchVersion)
         {
             return;
         }
@@ -261,6 +268,22 @@ internal sealed partial class MainWindow : IGridSearchHost
         RefreshBars();
     }
 
-    /// <summary>The version of the document: a search that started on one version drops its result when the document has changed.</summary>
-    long IGridSearchHost.ModelVersion => _document.Version;
+    /// <inheritdoc/>
+    long IGridSearchHost.ModelVersion => SearchVersion;
+
+    /// <summary>Identifies the document version and view map used to launch a search.</summary>
+    private long SearchVersion
+    {
+        get
+        {
+            var current = (_document.Version, _model.Map);
+            if (_searchModel != current)
+            {
+                _searchModel = current;
+                _searchVersion++;
+            }
+
+            return _searchVersion;
+        }
+    }
 }

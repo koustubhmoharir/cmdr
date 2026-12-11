@@ -58,7 +58,7 @@ internal sealed partial class MainWindow
     private sealed record ReplaceTarget(GridRange? Rectangle, IReadOnlyList<int>? Columns);
 
     // A replace that was answered: the query and the replacement, and the scope it runs over.
-    private sealed record ReplaceRequest(SearchQuery Query, string Replacement, ReplaceTarget Target);
+    private sealed record ReplaceRequest(SearchQuery Query, string Replacement, GridRange? Rectangle, IReadOnlyList<int>? FileColumns);
 
     /// <summary>Ctrl+R and Ctrl+H: opens the Replace dialog. Returns false for a key it does not bind.</summary>
     private bool HandleReplaceKey(Key key)
@@ -103,6 +103,17 @@ internal sealed partial class MainWindow
     // job or another replace runs; a file whose index failed cannot be replaced.
     private void ShowReplaceDialog()
     {
+        ReplaceTarget target = CurrentTarget();
+        IEnumerable<int>? viewColumns = target.Rectangle is { } range
+            ? Enumerable.Range(range.FirstColumn, range.ColumnCount)
+            : target.Columns;
+        IReadOnlyList<int>? fileColumns = viewColumns is null ? null : _model.Map.FileColumns(viewColumns);
+        if (fileColumns is { Count: 0 })
+        {
+            ShowMessage(FindFileColumnsOnly, error: true);
+            return;
+        }
+
         if (_readOnly)
         {
             ShowMessage(ReadOnlyMessage, error: true);
@@ -128,7 +139,6 @@ internal sealed partial class MainWindow
         }
 
         // The dialog starts with the query the search uses now (the last one, when the bar is closed), and steps through the bar's terms.
-        ReplaceTarget target = CurrentTarget();
         (SearchQuery Query, string Replacement)? answer = ReplaceDialog.Ask(Ui, _search.CurrentQuery, ScopeText(target), _search.Bar.History);
         RefreshBars();
         if (answer is not { } chosen)
@@ -138,7 +148,7 @@ internal sealed partial class MainWindow
 
         // The Find text and the options are the search's afterwards, so that F3 finds what was replaced.
         _search.SetQuery(chosen.Query);
-        var request = new ReplaceRequest(chosen.Query, chosen.Replacement, target);
+        var request = new ReplaceRequest(chosen.Query, chosen.Replacement, target.Rectangle, fileColumns);
         if (!_document.Index.Complete)
         {
             _replaceWaiting = request;
@@ -189,19 +199,12 @@ internal sealed partial class MainWindow
         first == last ? FormattableString.Invariant($"{word} {first:N0}") : FormattableString.Invariant($"{word}s {first:N0}–{last:N0}");
 
     /// <summary>The scope of a replace as the document takes it: the rows and columns, with the document's rows counted now (its index is complete).</summary>
-    private ReplaceScope ScopeOf(ReplaceTarget target)
+    private ReplaceScope ScopeOf(ReplaceRequest request)
     {
-        // F4b-2: Refuse a scope with only formula columns with "Find covers file columns only".
-        if (target.Rectangle is { } rectangle)
-        {
-            return new ReplaceScope(rectangle.FirstRow, rectangle.RowCount,
-                _model.Map.FileColumns(Enumerable.Range(rectangle.FirstColumn, rectangle.ColumnCount)));
-        }
-
-        IReadOnlyList<int> columns = target.Columns is { } selected
-            ? _model.Map.FileColumns(selected)
-            : Enumerable.Range(0, _model.Map.FileColumnCount).ToArray();
-        return new ReplaceScope(0, _document.RowCount, columns);
+        IReadOnlyList<int> columns = request.FileColumns ?? Enumerable.Range(0, _model.Map.FileColumnCount).ToArray();
+        return request.Rectangle is { } rectangle
+            ? new ReplaceScope(rectangle.FirstRow, rectangle.RowCount, columns)
+            : new ReplaceScope(0, _document.RowCount, columns);
     }
 
     // Starts the replace of a request over a document whose index is complete. The pattern is compiled here; the job's progress and its completion
@@ -219,7 +222,7 @@ internal sealed partial class MainWindow
         Task<ReplaceResult> task;
         try
         {
-            task = _document.ReplaceAsync(pattern, request.Replacement, ScopeOf(request.Target), rows => ShowProgress(ReplacingText(rows)), cancel.Token);
+            task = _document.ReplaceAsync(pattern, request.Replacement, ScopeOf(request), rows => ShowProgress(ReplacingText(rows)), cancel.Token);
         }
         catch (FileChangedException)
         {

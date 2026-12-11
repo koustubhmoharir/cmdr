@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.Input;
@@ -36,6 +37,14 @@ internal sealed partial class MainWindow
 
     /// <summary>The message of a copy over <see cref="CsvCopy.MaxBytes"/>.</summary>
     internal const string TooLargeToCopyCells = "The selection is too large to copy (over 64 MB).";
+
+    /// <summary>The message when a copy's captured data or definitions are superseded.</summary>
+    private const string CopyDataChanged = "Copy cancelled: the data changed";
+
+    private FormulaCopy? _formulaCopy;
+
+    /// <summary>Captures the cells, their view and the versions a waiting copy depends on.</summary>
+    private sealed record FormulaCopy(GridRange Range, CsvGridData Data, bool AsCsv, long Version, long FormulaRevision);
 
     /// <summary>The copy, value and scroll keys. Returns false for a key they do not bind.</summary>
     private bool HandleCopyKey(Key key)
@@ -88,19 +97,35 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        // F4b-2: Copy computed values in view order and wait for pending cells.
-        IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
-        if (columns.Count != range.ColumnCount)
+        CsvGridData data = _model.Data;
+        _formulaCopy = null;
+        if (Enumerable.Range(range.FirstColumn, range.ColumnCount).Any(column => _model.Map[column].IsFormula))
         {
-            ShowMessage(FormulaActionUnavailable, error: true);
-            return false;
+            if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
+            {
+                _formulaCopy = new FormulaCopy(range, data, asCsv, _document.Version, _document.Formulas.Revision);
+                ShowMessage(CsvGridData.ComputingFormulas + " Esc cancels", error: false);
+                return false;
+            }
+
+            if (FormulaUnavailableMessage() is { } message)
+            {
+                ShowMessage(message, error: true);
+                return false;
+            }
         }
 
-        var fileRange = new GridRange(range.FirstRow, columns[0], range.LastRow, columns[^1]);
+        return CopyRange(range, data, asCsv);
+    }
+
+    /// <summary>Serializes the scoped cells in view order and publishes the text if it fits.</summary>
+    private bool CopyRange(GridRange range, CsvGridData data, bool asCsv)
+    {
         CsvLayout layout = _document.Layout;
+        Func<int, int, string> textOf = data.CopyReader();
         string? text = asCsv
-            ? CsvCopy.Csv(fileRange, row => _document.Rows.Fields(row), layout.Delimiter, layout.QuoteAll, layout.Newline)
-            : CsvCopy.Tab(fileRange, row => _document.Rows.Fields(row));
+            ? CsvCopy.Csv(range, textOf, layout.Delimiter, layout.QuoteAll, layout.Newline)
+            : CsvCopy.Tab(range, textOf);
         if (text is null)
         {
             ShowMessage(TooLargeToCopyCells, error: true);
@@ -110,6 +135,57 @@ internal sealed partial class MainWindow
         long cells = (long)range.RowCount * range.ColumnCount;
         string noun = cells == 1 ? "1 cell" : $"{cells:N0} cells";
         CopyText(text, asCsv ? $"Copied {noun} as CSV" : $"Copied {noun}");
+        return true;
+    }
+
+    /// <summary>Drops a superseded copy or completes it once the engine settles.</summary>
+    private bool FinishFormulaCopy()
+    {
+        if (Stopped || _formulaCopy is not { } copy)
+        {
+            return false;
+        }
+
+        if (copy.Version != _document.Version || copy.FormulaRevision != _document.Formulas.Revision)
+        {
+            _formulaCopy = null;
+            // Let the command that changed the document finish reporting its own result first.
+            _invoke(() =>
+            {
+                if (!_disposed && !Stopped && _formulaCopy is null)
+                {
+                    ShowMessage(CopyDataChanged, error: true);
+                }
+            });
+            return false;
+        }
+
+        if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
+        {
+            return false;
+        }
+
+        _formulaCopy = null;
+        if (FormulaUnavailableMessage() is { } message)
+        {
+            ShowMessage(message, error: true);
+            return true;
+        }
+
+        CopyRange(copy.Range, copy.Data, copy.AsCsv);
+        return true;
+    }
+
+    /// <summary>Cancels a waiting copy without interrupting calculation.</summary>
+    private bool CancelFormulaCopy()
+    {
+        if (_formulaCopy is null)
+        {
+            return false;
+        }
+
+        _formulaCopy = null;
+        ShowMessage("Copy cancelled", error: false);
         return true;
     }
 
@@ -137,11 +213,19 @@ internal sealed partial class MainWindow
     // Ctrl+Enter: the cursor cell's whole value in the value viewer, titled with the column's name. Its Ctrl+C copies the text.
     private void ShowValue()
     {
-        // F4b-2: Display the full computed value, waiting for publication if needed.
-        if (_model.Map[_model.Position.Column].IsFormula)
+        if (_model.Layout.RowCount > 0 && _model.Map[_model.Position.Column].IsFormula)
         {
-            ShowMessage(FormulaActionUnavailable, error: true);
-            return;
+            if (_formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
+            {
+                ShowMessage(CsvGridData.ComputingFormulas, error: false);
+                return;
+            }
+
+            if (_formulaEngine.State == FormulaEngineState.BasicModeNotSupported)
+            {
+                ShowMessage(BasicFormulaValues, error: true);
+                return;
+            }
         }
 
         if (_grid.CurrentValue() is not { } value)

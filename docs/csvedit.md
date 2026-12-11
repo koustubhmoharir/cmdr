@@ -152,6 +152,27 @@ three columns selected, an insert adds three. Each is one undo step.
 
 Moving and sorting columns are not there yet.
 
+## Formula columns
+
+A formula column computes one value per data row and lives only while the file is open in csvedit. Saving writes the file
+columns. Reloading the same file or changing its layout keeps the formulas and clears the undo history.
+
+- Use **Insert formula column left** or **right** in the command palette or the header's right-click menu. Type a formula
+  starting with `=` and press Enter. To edit the whole column's formula, press F2 or Enter on one of its cells. To rename it,
+  edit its header. Remove it with **Delete columns**. Ctrl+Z and Ctrl+Y undo and redo these changes.
+- Use A1 references such as `A1` and `$A$1`. The letters follow the view and the row numbers match the gutter. A formula
+  can read any row in a column to its left, and rows above it in its own column. For example, type `=A1*B1` on the first
+  data row of a formula column to the right of A and B.
+- Formulas support numbers, double-quoted text, parentheses, `+`, `-`, `*`, `/`, `^` and `&` (join text). The functions
+  are `LEN`, `LEFT`, `RIGHT`, `MID` and `SUM`. Use ranges such as `A1:B3` or `A:A` inside `SUM`.
+- Full mode (files up to 64 MB with the default limit) computes values after the file is read and updates them after edits.
+  Formula definitions can be edited in basic mode. Values are currently unavailable in that mode.
+- Use Ctrl+C or Alt+C to copy values in view order and paste them into file columns. A copy can wait for calculation, and
+  Esc cancels the wait. Ctrl+Enter shows the computed value whole. Delete and Ctrl+X refuse selections containing formulas,
+  and paste refuses blocks that would cover a formula column. Find, Count and Replace work on file columns only.
+- Ctrl+G takes a view column number or a raw header or formula name, such as `3:amount`. Use a number to go to an unnamed
+  column.
+
 ## Saving
 
 Ctrl+S saves. Every byte you did not change is written back as it was: the quoting, the line endings and the spacing of

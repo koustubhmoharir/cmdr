@@ -89,8 +89,8 @@ Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns
       publication, the mode from the file base. (ebcc5d4)
 - [x] F4b-1: Formula columns in the window: map from the formula set with identity remapping, engine per document,
       rendering (`ƒ`, view letters, computed style), insert left/right, edit with `Formula as on row N`, rename, delete
-      (formula-only and mixed), file inserts at a formula gap. (this commit)
-- [ ] F4b-2: Refusals (Delete, Cut, Paste, Replace, Find scope), copy of computed values and the value viewer, Go to by
-      raw names, reload/layout change carrying the set, status line, user guide.
+      (formula-only and mixed), file inserts at a formula gap. (b429714)
+- [x] F4b-2: Refusals (Delete, Cut, Paste, Replace, Find scope), copy of computed values and the value viewer, Go to by
+      raw names, reload/layout change carrying the set, status line, user guide. (this commit)
 - [ ] F5: Basic mode: classification and live pages.
 - [ ] F6: Basic mode: stored values, stale, F9.

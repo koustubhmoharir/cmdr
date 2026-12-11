@@ -172,3 +172,26 @@ the window treats that as stale and runs it again on a new snapshot.
 - **Refusals**: a record with hidden fields, or a malformed record with a truncated value that would have to be rewritten,
   stops the transform with `CsvColumnsException` (record index from the start, and the problem); the document turns it
   into a `CsvEditException` whose message numbers the row as the grid does (the header is "The header").
+
+## Formula columns
+
+- **Core** (`Csvedit.Core/Formulas/`). `FormulaLexer` and `FormulaParser` build a bound `Formula` from A1 text. References
+  carry a file-column index or a formula-column ID and an absolute row or relative offset. `FormulaFormatter` writes A1
+  text for the current view and row. `FormulaRewriter` moves or breaks references as columns change. `FormulaEvaluator`
+  produces a `FormulaValue` (number, text, blank or error), with invariant conversion in `FormulaNumber`.
+- **History**. `FormulaSet` is immutable and contains the definitions, their positions between file columns, and a
+  revision. `CsvDocument.EditFormulas` records a formula change in overlay history without making the CSV dirty.
+  Generations carry their starting sets, and file-column transforms install the rewritten set with the new generation.
+- **Evaluation**. Each window owns a `FormulaEngine` for its current document. It waits for the index, then starts
+  one full-mode job over a `DocumentSnapshot`. `FormulaJobs` computes columns left to right and rows top to bottom,
+  and enforces work and result-size limits. The key includes the document version, formula revision and immutable
+  `ColumnMap`. The engine cancels superseded work and publishes current results on the UI thread. Basic mode currently
+  keeps only the definitions.
+- **Window**. `CsvGridModel` uses `ColumnMap` to keep positions and selections attached to column identities.
+  `CsvGridData` shows the engine's result or a pending mark and supplies raw text to the value viewer and bounded
+  `CsvCopy` serializers. A waiting copy captures its rectangle, view and versions. Engine publication redraws the grid,
+  updates computed alignment and settles waiting copies.
+- **Commands**. Find, Count and Replace project their scope into file columns. Find maps results through its starting
+  map and drops them when the view or document changes. Delete, Cut and Paste check the view before editing. Go to uses
+  raw names in view order. A same-file reopen passes the formula set to `CsvDocument.Open`, while Ctrl+O opens a separate
+  document with an empty set.

@@ -1,6 +1,7 @@
 using Csvedit.Core.Document;
 using Csvedit.Core.Formulas;
 using Csvedit.Tui;
+using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.App;
@@ -370,10 +371,17 @@ public sealed class FormulaColumnTests : IDisposable
         WindowFixture.Session session = _fixture.Run(file, _queue, new DocumentOptions { MemorySnapshotLimit = 1 }, null,
             (app, window) =>
             {
+                var clipboard = SetClipboard(app, "original");
                 Assert.Equal(FormulaMode.Basic, window.Document.FormulaMode);
                 Insert(app, window, left: false, "=1");
                 Assert.Equal("…", window.Model.Layout.Data.CellText(0, 1));
                 Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 1));
+                Press(app, MainWindow.CopyKey);
+                Assert.Equal("Formula values are unavailable in basic mode", Message(app, window));
+                Assert.Equal(0, clipboard.Writes);
+                Press(app, Key.CursorLeft);
+                Assert.Equal("A amount: 2", Message(app, window));
+                Press(app, Key.CursorRight);
             });
         Assert.Contains("unavailable in basic mode", session.Screens[^1].Text(WindowFixture.MessageRow), StringComparison.Ordinal);
     }
@@ -399,6 +407,454 @@ public sealed class FormulaColumnTests : IDisposable
                 Assert.Equal(["3", "4", "6"], Texts(window, 1));
             });
         Assert.Contains("B ƒ A1+1", session.Screens[1].Text(1), StringComparison.Ordinal);
+    }
+
+    /// <summary>Checks whole-selection refusal before Delete or Cut changes anything.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clearing_a_mixed_range_refuses_the_entire_selection(bool cut)
+    {
+        Run((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=1");
+            long version = window.Document.Version;
+            SelectRange(window, lastRow: 1, lastColumn: 2);
+            Press(app, cut ? MainWindow.CutKey : MainWindow.ClearKey);
+            Assert.Equal("Formula cells cannot be cleared", Message(app, window));
+            Assert.Equal(version, window.Document.Version);
+            Assert.Equal("original", clipboard.Text);
+            Assert.Equal(0, clipboard.Writes);
+            Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
+        });
+    }
+
+    /// <summary>Checks that either paste route uses the widest row of a ragged block.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Paste_refuses_a_footprint_that_crosses_a_formula_column(bool terminal)
+    {
+        Run((app, window) =>
+        {
+            const string pasted = "7\n8\t9";
+            var clipboard = SetClipboard(app, pasted);
+            Insert(app, window, left: false, "=1");
+            window.Model.Position.Column = 0;
+            window.Model.Position.Row = 2;
+            long version = window.Document.Version;
+            if (terminal)
+            {
+                app.RaisePasteEvent(pasted);
+            }
+            else
+            {
+                Press(app, MainWindow.PasteKey);
+            }
+
+            Assert.Equal("Paste would cover a formula column", Message(app, window));
+            Assert.Equal(version, window.Document.Version);
+            Assert.Equal(3, window.Document.RowCount);
+            Assert.Equal(["5", "8", "3"], window.Document.Rows.Fields(2));
+            Assert.Equal(pasted, clipboard.Text);
+            Assert.Equal(0, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks that Find skips the formula and starts with the adjacent file cell on the same row.</summary>
+    [Theory]
+    [InlineData(true, 2)]
+    [InlineData(false, 0)]
+    public void Find_from_a_formula_starts_at_its_gap(bool next, int expectedColumn)
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=1");
+            window.Model.Position.Row = 1;
+            window.Search.SetQuery(new SearchQuery(".", false, false, true));
+            Press(app, next ? MainWindow.FindNextKey : MainWindow.FindPreviousKey);
+            _queue.WaitUntil(() => !window.Search.IsSearching);
+            Assert.Equal((1, expectedColumn), (window.Model.Position.Row, window.Model.Position.Column));
+        });
+    }
+
+    /// <summary>Checks that a search posted against an earlier map cannot move the cursor.</summary>
+    [Fact]
+    public void A_running_find_drops_its_hit_after_a_map_change()
+    {
+        Run((app, window) =>
+        {
+            window.Search.SetQuery(new SearchQuery("6", false, false, false));
+            Press(app, MainWindow.FindNextKey);
+            Assert.True(window.Search.IsSearching);
+            InsertIntoMap(window, gap: -1);
+            _queue.WaitUntil(() => !window.Search.IsSearching);
+            Assert.Equal((0, 1), (window.Model.Position.Row, window.Model.Position.Column));
+        });
+    }
+
+    /// <summary>Checks all search paths when the selected columns contain only a formula.</summary>
+    [Fact]
+    public void Find_count_and_replace_refuse_a_formula_only_scope()
+    {
+        Run((app, window) =>
+        {
+            const string refused = "Find covers file columns only";
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=1");
+            Press(app, MainWindow.SelectColumnKey);
+            long version = window.Document.Version;
+
+            Press(app, MainWindow.FindKey);
+            Type(app, "1");
+            Press(app, Key.Enter);
+            _queue.WaitUntil(() => !window.Search.IsSearching);
+            Assert.Equal(refused, Message(app, window));
+            foreach (Key key in new[] { MainWindow.FindNextKey, MainWindow.FindPreviousKey, MainWindow.CountKey })
+            {
+                Press(app, key);
+                _queue.WaitUntil(() => !window.Search.IsSearching);
+                Assert.Equal(refused, Message(app, window));
+            }
+
+            bool opened = false;
+            using var watch = new DialogWatch(app, "an unexpected Replace dialog", view => view is ReplaceDialog, view =>
+            {
+                opened = true;
+                app.RequestStop((ReplaceDialog)view);
+            });
+            Press(app, MainWindow.ReplaceKey);
+            Assert.False(opened);
+            Assert.Equal(refused, Message(app, window));
+            Assert.Equal((0, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            Assert.Equal(version, window.Document.Version);
+            Assert.Equal(0, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks raw values, including error and blank values, in both clipboard formats.</summary>
+    [Fact]
+    public void Mixed_copy_serializes_file_and_formula_values_in_view_order()
+    {
+        Run((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=A1");
+            Insert(app, window, left: false, "=1/0");
+            Insert(app, window, left: false, "=A$99");
+            WaitForValue(window, 0, 2, "#DIV/0!");
+            SelectRange(window, lastRow: 1, lastColumn: 4);
+            Press(app, MainWindow.CopyKey);
+            Assert.Equal("2\t2\t#DIV/0!\t\t4\n3\t3\t#DIV/0!\t\t6", clipboard.Text);
+            Press(app, MainWindow.CopyCsvKey);
+            Assert.Equal("2,2,#DIV/0!,,4\n3,3,#DIV/0!,,6", clipboard.Text);
+            Assert.Equal(2, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks that a waiting copy uses its captured range and writes exactly once.</summary>
+    [Fact]
+    public void Waiting_copy_completes_once_for_the_original_selection()
+    {
+        Run((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=A1*2");
+            SelectRange(window, lastRow: 1, lastColumn: 1);
+            Press(app, MainWindow.CopyKey);
+            Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
+            Assert.Equal("original", clipboard.Text);
+            Press(app, Key.CursorRight);
+            WaitForValue(window, 0, 1, "4");
+            Assert.Equal("2\t4\n3\t6", clipboard.Text);
+            Assert.Equal("Copied 4 cells", Message(app, window));
+            window.DocumentChanged();
+            Assert.Equal(1, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks that a copy can wait for both the remaining index scan and calculation.</summary>
+    [Fact]
+    public void Copy_waits_for_index_completion_when_the_first_rows_are_visible()
+    {
+        OpenedCsv file = _fixture.Opened("reading-copy.csv", Data);
+        _fixture.RunWith(file, file.Guess.Layout!, _queue, null, null, waitForIndex: false, drain: false,
+            (app, window) =>
+            {
+                _queue.ApplyNext();
+                Assert.False(window.Document.Index.Complete);
+                Assert.True(window.Model.Data.RowCount > 0);
+                var clipboard = SetClipboard(app, "original");
+                Insert(app, window, left: false, "=A1*2");
+                Press(app, MainWindow.CopyCsvKey);
+                Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
+                Assert.Equal(0, clipboard.Writes);
+                WaitForValue(window, 0, 1, "4");
+                Assert.True(window.Document.Index.Complete);
+                Assert.Equal("4", clipboard.Text);
+                Assert.Equal(1, clipboard.Writes);
+            });
+    }
+
+    /// <summary>Checks that Esc, a cell edit, or a formula edit drops the waiting copy.</summary>
+    [Theory]
+    [InlineData("Esc", "Copy cancelled")]
+    [InlineData("file", "Copy cancelled: the data changed")]
+    [InlineData("formula", "Copy cancelled: the data changed")]
+    public void Waiting_copy_is_cancelled_when_superseded(string reason, string expected)
+    {
+        Run((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=A1*2");
+            Press(app, MainWindow.CopyKey);
+            Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
+            string value = "4";
+            if (reason == "Esc")
+            {
+                Press(app, Key.Esc);
+            }
+            else
+            {
+                window.Model.Position.Column = reason == "file" ? 0 : 1;
+                Press(app, MainWindow.EditKey);
+                Commit(app, window, reason == "file" ? "8" : "=16");
+                value = "16";
+            }
+
+            WaitForValue(window, 0, 1, value);
+            Assert.Equal(expected, Message(app, window));
+            Assert.Equal("original", clipboard.Text);
+            Assert.Equal(0, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks limit publication, cursor-specific status, and the refusal to copy.</summary>
+    [Fact]
+    public void Limit_message_is_announced_once_and_persists_only_on_formula_status()
+    {
+        const string limited = "Formula too costly for this file";
+        OpenedCsv file = _fixture.Opened("limited.csv", Data);
+        _fixture.Run(file, _queue, new DocumentOptions { FormulaWorkLimit = 1 }, null,
+            (app, window) =>
+            {
+                var clipboard = SetClipboard(app, "original");
+                Insert(app, window, left: false, "=SUM(A:A)");
+                Press(app, Key.CursorLeft);
+                WaitForValue(window, 0, 1, "#NUM!");
+                Assert.Equal(limited, Message(app, window));
+                Press(app, Key.CursorRight);
+                Assert.Equal(limited, Message(app, window));
+                Press(app, MainWindow.CopyKey);
+                Assert.Equal(limited, Message(app, window));
+                Assert.Equal("original", clipboard.Text);
+                Assert.Equal(0, clipboard.Writes);
+                Press(app, Key.CursorLeft);
+                window.DocumentChanged();
+                Assert.Equal("A amount: 2", Message(app, window));
+            });
+    }
+
+    /// <summary>Checks pending and computed status and the full value shown in the viewer.</summary>
+    [Fact]
+    public void Formula_status_and_viewer_use_the_current_rows_value()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1*2");
+            Press(app, Key.CursorDown);
+            Assert.Equal("A1*2: …", Message(app, window));
+            Assert.Equal("Computing formulas…", window.Model.Data.FullText(1, 1));
+            Press(app, MainWindow.ValueKey);
+            Assert.Equal("Computing formulas…", Message(app, window));
+            WaitForValue(window, 1, 1, "6");
+            Assert.Equal("6", window.Model.Data.FullText(1, 1));
+            Press(app, Key.CursorUp);
+            Press(app, Key.CursorDown);
+            Assert.Equal("A1*2: 6 · =A2*2", Message(app, window));
+            InDialog<ValueDialog>(app, MainWindow.ValueKey, dialog =>
+                Assert.Equal("6", dialog.SubViews.OfType<TextArea>().Single().Text));
+        });
+    }
+
+    /// <summary>Checks formula names, raw header names, and view numbers in the go-to dialog.</summary>
+    [Fact]
+    public void Go_to_resolves_names_in_the_interleaved_view()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1*2");
+            GoTo(app, "2:PRICE");
+            Assert.Equal((1, 2), (window.Model.Position.Row, window.Model.Position.Column));
+            GoTo(app, "3:a1*2");
+            Assert.Equal((2, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            GoTo(app, "1:4");
+            Assert.Equal((0, 3), (window.Model.Position.Row, window.Model.Position.Column));
+        });
+    }
+
+    /// <summary>Checks that a disk reload retains definitions but rebuilds values and clears history.</summary>
+    [Fact]
+    public void External_reload_keeps_formulas_and_recomputes_their_values()
+    {
+        OpenedCsv file = _fixture.Opened("reload.csv", Data);
+        _fixture.Run(file, _queue, null, null, (app, window) =>
+        {
+            Insert(app, window, left: false, "=A1*2");
+            WaitForValue(window, 0, 1, "4");
+            CsvDocument original = window.Document;
+            FormulaSet set = original.Formulas;
+            File.WriteAllText(file.Path, Data.Replace("2,4,1", "20,4,1", StringComparison.Ordinal));
+            window.CheckExternalChange();
+            Assert.NotSame(original, window.Document);
+            Assert.Same(set, window.Document.Formulas);
+            Assert.False(window.Document.Rows.CanUndo);
+            WaitForValue(window, 0, 1, "40");
+        });
+    }
+
+    /// <summary>Checks that accepting a new layout retains the definitions and computes over the new data rows.</summary>
+    [Fact]
+    public void Layout_change_keeps_formulas_and_recomputes_their_values()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1*2");
+            FormulaSet set = window.Document.Formulas;
+            InDialog<LayoutDialog>(app, MainWindow.LayoutKey, dialog =>
+            {
+                dialog.SkipField.Text = "1";
+                DialogButtons.Press(dialog, "OK");
+            });
+            Assert.Equal(1, window.Document.Layout.SkipLines);
+            Assert.Same(set, window.Document.Formulas);
+            Assert.False(window.Document.Rows.CanUndo);
+            WaitForValue(window, 0, 1, "6");
+        });
+    }
+
+    /// <summary>Checks switching to another file from both a clean session and the discard flow.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Opening_another_file_starts_a_fresh_formula_session(bool discard)
+    {
+        OpenedCsv first = _fixture.Opened("first.csv", Data);
+        OpenedCsv second = _fixture.Opened("second.csv", Data);
+        var recent = RecentFiles.Load(Path.Combine(Path.GetDirectoryName(first.Path)!, "recent.json"));
+        recent.Add(second.Path);
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(72, 30);
+        var steps = new List<ScriptedFlow.Step>
+        {
+            new("the first window", view => view is MainWindow { Document.Index.Complete: true }, view =>
+            {
+                var window = (MainWindow)view;
+                Insert(app, window, left: false, "=A1*2");
+                if (discard)
+                {
+                    Press(app, Key.CursorLeft);
+                    Press(app, MainWindow.EditKey);
+                    Commit(app, window, "8");
+                }
+
+                Press(app, Key.O.WithCtrl);
+            }),
+        };
+        if (discard)
+        {
+            steps.Add(new("the unsaved-changes question", view => view is Dialog dialog && dialog.Buttons.Any(button => button.Text == "Discard"),
+                view => DialogButtons.Press((Dialog)view, "Discard")));
+        }
+
+        steps.Add(new("the file picker", view => view is RecentPicker<OpenedCsv>, _ => Press(app, Key.Enter)));
+        steps.Add(new("the second window", view => view is MainWindow { Document.Index.Complete: true }, view =>
+        {
+            var window = (MainWindow)view;
+            Assert.Equal(second.Path, window.Document.Path);
+            Assert.Empty(window.Document.Formulas.Columns);
+            Press(app, Key.Q.WithCtrl);
+        }));
+        using var flow = new ScriptedFlow(app, steps.ToArray());
+        CsveditHost.RunFlow(app, first, exitOnCancel: true, recent, new LayoutMemory(null));
+        flow.Finish();
+    }
+
+    /// <summary>Runs an action while the requested modal is open and ensures the modal closes on assertion failure.</summary>
+    private static void InDialog<T>(IApplication app, Key key, Action<T> action) where T : View, IRunnable
+    {
+        using var watch = new DialogWatch(app, typeof(T).Name, view => view is T, view =>
+        {
+            try
+            {
+                action((T)view);
+            }
+            finally
+            {
+                if (app.TopRunnableView == view)
+                {
+                    app.RequestStop((T)view);
+                }
+            }
+        });
+        Press(app, key);
+        watch.Finish();
+    }
+
+    /// <summary>Accepts a target typed into the go-to dialog.</summary>
+    private static void GoTo(IApplication app, string text) =>
+        InDialog<GoToDialog>(app, MainWindow.GoToKey, dialog =>
+        {
+            dialog.Field.Text = text;
+            Press(app, Key.Enter);
+            Assert.Empty(dialog.Error.Text);
+        });
+
+    /// <summary>Selects a rectangle from the first cell to the given opposite corner.</summary>
+    private static void SelectRange(MainWindow window, int lastRow, int lastColumn)
+    {
+        GridPosition position = window.Model.Position;
+        position.AnchorRow = 0;
+        position.AnchorColumn = 0;
+        position.Row = lastRow;
+        position.Column = lastColumn;
+    }
+
+    /// <summary>Reads the message row, allowing for the open search bar.</summary>
+    private static string Message(IApplication app, MainWindow window) =>
+        Screen(app, window).Text(WindowFixture.MessageRow - (window.Search.IsOpen ? 1 : 0));
+
+    /// <summary>Installs a clipboard that records writes made by the window.</summary>
+    private static TestClipboard SetClipboard(IApplication app, string initial)
+    {
+        var clipboard = new TestClipboard(initial);
+        app.Driver!.Clipboard = clipboard;
+        return clipboard;
+    }
+
+    /// <summary>Stores clipboard data in memory and counts publication attempts.</summary>
+    private sealed class TestClipboard(string initial) : ClipboardBase
+    {
+        /// <summary>The current text.</summary>
+        public string Text { get; private set; } = initial;
+
+        /// <summary>The number of times the window wrote the clipboard.</summary>
+        public int Writes { get; private set; }
+
+        /// <inheritdoc/>
+        public override bool IsSupported => true;
+
+        /// <inheritdoc/>
+        protected override string GetClipboardDataImpl() => Text;
+
+        /// <inheritdoc/>
+        protected override void SetClipboardDataImpl(string text)
+        {
+            Text = text;
+            Writes++;
+        }
     }
 
     /// <summary>Runs the fake terminal over a fresh CSV with an already indexed header and data.</summary>

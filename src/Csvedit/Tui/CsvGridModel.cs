@@ -52,6 +52,9 @@ internal sealed class CsvGridModel : IGridModel
     /// <summary>The layout over the cells. Replaced by <see cref="Refresh"/>.</summary>
     public GridLayout Layout => _layout;
 
+    /// <summary>The CSV data shown by the current layout.</summary>
+    public CsvGridData Data => _data;
+
     /// <summary>The column identities of the current layout.</summary>
     public ColumnMap Map { get; private set; }
 
