@@ -27,4 +27,10 @@ public sealed record ConnectionSpec(
     /// </summary>
     public IReadOnlyDictionary<string, string> VariableMap { get; } = new ReadOnlyDictionary<string, string>(
         Variables.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+
+    /// <summary>
+    /// A password typed by the user for this session, used in place of the password the connection string gives when the connection is
+    /// opened. It is never written to the file. Null when the connection uses the password its string gives, which is the usual case.
+    /// </summary>
+    public SessionPassword? Password { get; init; }
 }

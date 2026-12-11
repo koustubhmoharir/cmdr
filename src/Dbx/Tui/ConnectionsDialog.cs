@@ -12,7 +12,9 @@ namespace Dbx.Tui;
 /// <summary>
 /// The connections dialog: the connections of the configuration in file order, one row each (see <see cref="ConnectionRows"/>), with a status
 /// row for the results and errors, and a hints row. Enter opens the selected connection: the dialog closes with its spec when the test succeeds,
-/// and stays with the error otherwise. Ctrl+T tests it. Ins adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
+/// and stays with the error otherwise. A connection that needs a password its string does not give asks for it first, in the password prompt
+/// (Cancel there is reported in the status row and starts no test); the spec the dialog closes with carries the typed password for the session.
+/// Ctrl+T tests it, with the same prompt. Ins adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
 /// Del removes it after a confirmation. Esc closes without a result.
 /// </summary>
 /// <remarks>
@@ -148,7 +150,8 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         return true;
     }
 
-    // Enter: tests the selected connection. Success closes the dialog with its spec; a failure or a cancel leaves it open.
+    // Enter: tests the selected connection, after the password prompt when it needs a password that is not saved. Success closes the dialog with
+    // the prepared spec, which carries the typed password for the connection the owner opens; a failure or a cancel leaves it open.
     private void Open()
     {
         ConnectionSpec? spec = Selected();
@@ -157,24 +160,34 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
             return;
         }
 
-        ConnectingOutcome outcome = Attempt(spec);
+        ConnectionSpec? prepared = PasswordPrompt.Prepare(_app, spec);
+        if (prepared is null)
+        {
+            ShowOutcome(ConnectingOutcome.Cancelled);
+            return;
+        }
+
+        ConnectingOutcome outcome = Attempt(prepared);
         if (outcome.Result is not null)
         {
-            Close(spec);
+            Close(prepared);
             return;
         }
 
         ShowOutcome(outcome);
     }
 
-    // Ctrl+T: tests the selected connection and shows the result in the status row.
+    // Ctrl+T: tests the selected connection, after the password prompt when it needs one, and shows the result in the status row.
     private void Test()
     {
         ConnectionSpec? spec = Selected();
-        if (spec is not null)
+        if (spec is null)
         {
-            ShowOutcome(Attempt(spec));
+            return;
         }
+
+        ConnectionSpec? prepared = PasswordPrompt.Prepare(_app, spec);
+        ShowOutcome(prepared is null ? ConnectingOutcome.Cancelled : Attempt(prepared));
     }
 
     // F2: edits the selected connection; a saved edit replaces the configuration.

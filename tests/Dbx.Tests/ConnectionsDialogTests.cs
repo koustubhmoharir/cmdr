@@ -31,6 +31,11 @@ public sealed class ConnectionsDialogTests : IDisposable
         }
         """;
 
+    /// <summary>A file with one SQL Server connection that gives a login and no password, so that opening it asks for the password.</summary>
+    private const string NeedsPassword = """
+        { "connections": { "gamma": { "provider": "Microsoft.Data.SqlClient", "connectionString": "Server=sql;Database=g;User ID=sa" } } }
+        """;
+
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", "dialogs-" + Guid.NewGuid().ToString("N"));
     private readonly string _path;
     private readonly IApplication _app;
@@ -450,6 +455,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 edit.NameField.Text = "gamma";
                 edit.ProviderChoice.Choose(1);
                 edit.ConnectionField.Text = "Host=gamma;Database=g";
+                edit.PasswordField.Text = "pw";
                 Choose(edit, "^T Test");
             }),
             PlayerStep.On<ConnectingDialog>(
@@ -459,6 +465,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             {
                 Assert.Equal("Connected to postgres/g: 16.2 (0.25 s)", edit.Message);
                 Assert.Equal("Host=gamma;Database=g", _tester.LastSpec.ConnectionString);
+                Assert.Equal("pw", _tester.LastSpec.Password?.Value);
                 Press(Key.Esc);
             }),
             PlayerStep.On<ConnectionsDialog>(d =>
@@ -484,6 +491,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 edit.NameField.Text = "gamma";
                 edit.ConnectionField.Text = "Server=sql;Database=g";
                 edit.PasswordField.Text = "Typed-9";
+                edit.SavePasswordBox.Value = CheckState.Checked;
                 Choose(edit, "OK");
             }),
             PlayerStep.Titled("Plain-text password", message =>
@@ -515,6 +523,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 edit.NameField.Text = "gamma";
                 edit.ConnectionField.Text = "Server=sql;Database=g";
                 edit.PasswordField.Text = "Typed-9";
+                edit.SavePasswordBox.Value = CheckState.Checked;
                 Choose(edit, "OK");
             }),
             PlayerStep.Titled("Plain-text password", message => Choose(message, "Cancel")),
@@ -608,14 +617,24 @@ public sealed class ConnectionsDialogTests : IDisposable
             _app,
             dialog,
             PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
-            PlayerStep.On<ConnectionEditDialog>(_ =>
+            PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 TerminalScreen screen = ScreenReader.Read(_app, Width, Height);
                 string rows = string.Join("\n", Enumerable.Range(0, Height).Select(screen.Text));
-                Assert.Contains("Empty keeps the password in the connection string.", rows, StringComparison.Ordinal);
+                Assert.Contains("Save password", rows, StringComparison.Ordinal);
+                // The explanation wraps under the field, so its two halves are on two rows.
+                Assert.Contains("Not saved: dbx asks for the password when the", rows, StringComparison.Ordinal);
+                Assert.Contains("connection opens.", rows, StringComparison.Ordinal);
                 Assert.Contains("Test", rows, StringComparison.Ordinal);
                 Assert.Contains("Cancel", rows, StringComparison.Ordinal);
                 Assert.Contains("OK", rows, StringComparison.Ordinal);
+
+                // A message is drawn on its own rows under the explanation, with the buttons still shown.
+                edit.ConnectionField.Text = "   ";
+                Choose(edit, "OK");
+                TerminalScreen after = ScreenReader.Read(_app, Width, Height);
+                rows = string.Join("\n", Enumerable.Range(0, Height).Select(after.Text));                Assert.Contains("The connection string is empty.", rows, StringComparison.Ordinal);
+                Assert.Contains("Cancel", rows, StringComparison.Ordinal);
                 Press(Key.Esc);
             }),
             PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
@@ -839,6 +858,7 @@ public sealed class ConnectionsDialogTests : IDisposable
             PlayerStep.On<ConnectionEditDialog>(d =>
             {
                 Paste(d, "Server=sql;PWD=Pasted-3");
+                d.SavePasswordBox.Value = CheckState.Checked;
                 Choose(d, "^T Test");
             }),
             PlayerStep.On<ConnectingDialog>(
@@ -875,6 +895,238 @@ public sealed class ConnectionsDialogTests : IDisposable
                 Assert.Equal("Connected to postgres/g: 16.2 (0.25 s)", d.Message);
                 Assert.Equal("gamma", _tester.LastSpec.Name);
                 Assert.Equal("Host=gamma;Database=g", _tester.LastSpec.ConnectionString);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void The_save_password_box_is_shown_in_the_password_mode_and_hidden_in_the_secret_reference_mode()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.True(edit.SavePasswordBox.Visible);
+                edit.ModeChoice.Value = 1;
+                Assert.False(edit.SavePasswordBox.Visible);
+                Assert.Equal("Empty keeps the password in the connection string.", edit.Explanation);
+                edit.ModeChoice.Value = 0;
+                Assert.True(edit.SavePasswordBox.Visible);
+                Assert.Equal("Not saved: dbx asks for the password when the connection opens.", edit.Explanation);
+                edit.SavePasswordBox.Value = CheckState.Checked;
+                Assert.Equal("Empty keeps the password in the connection string.", edit.Explanation);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void The_save_password_box_starts_checked_for_an_edit_with_a_stored_password_and_unchecked_for_an_add()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal(CheckState.Checked, edit.SavePasswordBox.Value);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void The_save_password_box_starts_unchecked_for_an_edit_whose_string_gives_no_password()
+    {
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void Saving_with_the_save_password_box_unchecked_writes_no_password_and_asks_no_plain_text_question()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g";
+                edit.PasswordField.Text = "Typed-9";
+                Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                Choose(edit, "OK");
+            }),
+
+            // No Plain-text password question is asked: the next dialog is the list itself.
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(3, d.Config.Connections.Count);
+                string text = File.ReadAllText(_path);
+                Assert.Contains("\"connectionString\": \"Server=sql;Database=g\"", text, StringComparison.Ordinal);
+                Assert.DoesNotContain("Typed-9", text, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+    }
+
+    [Fact]
+    public void Test_with_an_unsaved_typed_password_passes_it_to_the_tester_without_a_prompt()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                edit.PasswordField.Text = "Typed-5";
+                Choose(edit, "^T Test");
+            }),
+
+            // The next dialog is the connecting window: a password prompt here would fail the step.
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("Server=sql;Database=g;User ID=sa", _tester.LastSpec.ConnectionString);
+                Assert.Equal("Typed-5", _tester.LastSpec.Password?.Value);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void Test_with_the_save_password_box_unchecked_and_no_password_typed_asks_for_it_and_Cancel_starts_no_attempt()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                Choose(edit, "^T Test");
+            }),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                Assert.Contains("Login: sa", ScreenReader.AllText(ScreenReader.Read(_app, Width, Height)), StringComparison.Ordinal);
+                Choose(prompt, "Cancel");
+            }),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("Cancelled.", edit.Message);
+                Assert.Equal(0, _tester.Started);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void Enter_on_a_connection_that_needs_a_password_asks_for_it_and_opens_it_with_the_typed_password_drawn_only_in_the_field()
+    {
+        const string typed = "Typed-Open-3";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                string screen = ScreenReader.AllText(ScreenReader.Read(_app, Width, Height));
+                Assert.Contains("Password for gamma", screen, StringComparison.Ordinal);
+                Assert.Contains("Login: sa", screen, StringComparison.Ordinal);
+                prompt.PasswordField.Text = typed;
+                Assert.DoesNotContain(typed, ScreenReader.AllText(ScreenReader.Read(_app, Width, Height)), StringComparison.Ordinal);
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0));
+
+        Assert.Equal("gamma", dialog.Result?.Name);
+        Assert.Equal("Server=sql;Database=g;User ID=sa", dialog.Result?.ConnectionString);
+        Assert.Equal(typed, dialog.Result?.Password?.Value);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        Assert.DoesNotContain(typed, File.ReadAllText(_path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Esc_at_the_password_prompt_reports_Cancelled_in_the_status_row_and_starts_no_attempt()
+    {
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+            PlayerStep.On<PasswordPromptDialog>(_ => Press(Key.Esc)),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Cancelled.", d.Status);
+                Assert.Equal(0, _tester.Started);
+                Press(Key.Esc);
+            }));
+
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Ctrl_T_asks_for_the_password_first_and_tests_with_the_typed_one()
+    {
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompt.PasswordField.Text = "Typed-Test-8";
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started > 0),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.StartsWith("Connected to", d.Status, StringComparison.Ordinal);
+                Assert.Equal("Typed-Test-8", _tester.LastSpec.Password?.Value);
                 Press(Key.Esc);
             }));
     }

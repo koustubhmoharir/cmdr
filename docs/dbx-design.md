@@ -69,6 +69,17 @@ for logvu.
 value is not exactly one secret placeholder; the connections list marks such a connection with ⚠; saving a typed
 password from the connection dialog asks for confirmation (default button: Save).
 
+**Passwords not saved.** The connection dialog's *Save password* checkbox (Password mode only) leaves the password out
+of the file: every password pair is taken out of the string on OK. There is no config member for this: whether a
+connection needs a password is decided statically from the string by `PasswordRequirement.Check` (Dbx.Core), per
+provider (SQL Server: SQL or AD-password/service-principal authentication with a user id; PostgreSQL: no client
+certificate, `PGPASSWORD` or matching pgpass line). Opening a connection never tries a connection to find out. When a
+password is needed, the TUI asks for it (`PasswordPrompt.Prepare`) before Test and Open; the password is held in memory
+only, as `ConnectionSpec.Password` (`SessionPassword`, whose `ToString` hides it), and `ConnectionOpener` puts it in
+place of the string's password after the secret placeholders are expanded, so a typed `${` is never read as a
+placeholder. An opened tab keeps the spec, so its queries, schema, catalog and activity loads reuse the password; each
+new tab asks again. An empty prompt opens without a password (PostgreSQL trust or peer logins).
+
 ### Changes made by dbx
 
 dbx changes its config file only through `Cfgedit.Core` edit operations (`ConfigDocument.Apply`), saved through
@@ -161,8 +172,9 @@ session. Values are converted to the declared type and sent as parameters, never
 
 - **Connections dialog.** Opened by a key and at startup when no connection is open. Lists name, provider and the
   masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ins adds, Del removes (confirmed), a key tests.
-  The add/edit dialog has Name, Provider, Connection string and Password (typed masked, or a secret reference). When
-  editing, the string is shown masked, and a `********` left in it keeps the stored password. Test and Open run in the
+  The add/edit dialog has Name, Provider, Connection string and Password (typed masked with a Save password checkbox,
+  or a secret reference); see *Passwords not saved* under [Command line and config file](#command-line-and-config-file)
+  for the prompt on open. When editing, the string is shown masked, and a `********` left in it keeps the stored password. Test and Open run in the
   background with a "Connecting…" window that Esc cancels; Test reports the server version.
 - **Query tabs.** Each has its own `DbConnection`, opened on its first run and closed with the tab. Run executes the
   selection, or all text when there is none. Cancel stops the running command. Saving a saved query writes it back;

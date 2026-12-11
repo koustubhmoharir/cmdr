@@ -8,7 +8,9 @@ namespace Dbx.Core.Connections;
 
 /// <summary>
 /// Opens the connections of a configuration file. One opener holds one secret resolver, so every connection it opens shares the
-/// secret cache: a secret is read at most once per refresh interval however many connections use it.
+/// secret cache: a secret is read at most once per refresh interval however many connections use it. A spec that carries a
+/// <see cref="ConnectionSpec.Password"/> (a password typed for the session) has that password put in place of the one its
+/// connection string gives; the file never holds it.
 /// </summary>
 /// <remarks>
 /// Errors: the caller's cancellation surfaces as <see cref="OperationCanceledException"/>. A provider's <see cref="DbException"/>
@@ -38,7 +40,9 @@ public sealed class ConnectionOpener
 
     /// <summary>
     /// Opens a connection. The connection string's secret placeholders are expanded on a background thread. When the open fails
-    /// with a login error whose secret has been rotated, the string is expanded again and the open is retried once.
+    /// with a login error whose secret has been rotated, the string is expanded again and the open is retried once. When the spec has
+    /// a session password, it replaces the password of the expanded string on each attempt; the placeholders are expanded first, so
+    /// the typed password is never read as one.
     /// </summary>
     /// <param name="spec">The connection to open.</param>
     /// <param name="cancellationToken">Cancels the open, including a secret fetch.</param>
@@ -131,7 +135,7 @@ public sealed class ConnectionOpener
             ?? throw new DbxException(Message(spec, $"{spec.ProviderInfo.DisplayName} did not create a connection."));
         try
         {
-            connection.ConnectionString = connectionString;
+            connection.ConnectionString = spec.Password is { } password ? WithSessionPassword(spec, connectionString, password) : connectionString;
         }
         catch (ArgumentException ex)
         {
@@ -140,6 +144,27 @@ public sealed class ConnectionOpener
         }
 
         return (connection, state);
+    }
+
+    // Replaces the password of an expanded connection string with the session password. The string is expanded before this runs, so a
+    // typed password that contains "${" is never read as a placeholder. Every password keyword the string holds is removed first, so
+    // no other spelling of the password survives; the value is then set under the provider's first password keyword. The builder's
+    // errors name keywords, not values, so the message of a failure never shows the password.
+    private static string WithSessionPassword(ConnectionSpec spec, string expandedConnectionString, SessionPassword password)
+    {
+        DbConnectionStringBuilder builder = spec.ProviderInfo.Factory.CreateConnectionStringBuilder()
+            ?? throw new DbxException(Message(spec, $"{spec.ProviderInfo.DisplayName} did not create a connection string builder."));
+        builder.ConnectionString = expandedConnectionString;
+        foreach (string keyword in spec.ProviderInfo.PasswordKeywords)
+        {
+            if (builder.ContainsKey(keyword))
+            {
+                builder.Remove(keyword);
+            }
+        }
+
+        builder[spec.ProviderInfo.PasswordKeywords[0]] = password.Value;
+        return builder.ConnectionString;
     }
 
     private static string Message(ConnectionSpec spec, string detail) => $"connection '{spec.Name}': {detail}";

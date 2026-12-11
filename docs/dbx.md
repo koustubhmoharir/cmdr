@@ -77,6 +77,16 @@ secret is read again and the connection retried once. The syntax and rules are t
 A password written as plain text is allowed, with a warning: the connections list marks it with ⚠, cfgedit shows a
 warning, and the connection dialog asks before saving one.
 
+A connection can also be saved without its password; dbx then asks for it each time the connection opens. Whether a
+password is needed is read from the connection string, not found out by trying to connect:
+
+- SQL Server: a `User ID` with SQL authentication (no `Integrated Security`, `Authentication` absent or `SqlPassword`),
+  or `Authentication=ActiveDirectoryPassword` or `ActiveDirectoryServicePrincipal`, and no password in the string.
+- PostgreSQL: no password in the string, no `SSL Certificate`, no `PGPASSWORD`, and no matching line in the pgpass
+  file (the `Passfile` keyword, else `PGPASSFILE`, else `~/.pgpass` or `%APPDATA%\postgresql\pgpass.conf`). A server that
+  needs no password (trust or peer authentication, Kerberos) cannot be told from the string: leave the prompt empty and
+  press Enter to connect without one.
+
 ### SQL templates
 
 Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Text without `{{` runs as written.
@@ -171,6 +181,12 @@ removes (with its saved queries), Esc closes. In the edit dialog the connection 
 (`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
 same from any field. The Provider is a drop-down: Down or a click opens the list of providers, and Enter, Tab or a
 click picks one.
+
+With the password typed (not a secret reference), **Save password** says whether it goes into the file. It starts
+checked when the connection already stores a password, unchecked otherwise. Unchecked, OK takes every password out of
+the stored string (a typed one is still used by `^T Test`, and to open a connection just added at startup), and dbx asks
+for the password when the connection opens or is tested: the **Password** window names the connection and its login;
+Enter connects, Esc cancels. Each new tab asks again; the password is kept in memory only, for the tab.
 
 A password written in the connection string is moved to the Password field when the string is pasted into it, or when
 the field loses the focus: every `Password=` or `PWD=` pair (the provider's password keywords) is taken out of the string,

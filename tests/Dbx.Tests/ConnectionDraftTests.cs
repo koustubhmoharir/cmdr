@@ -326,6 +326,93 @@ public sealed class ConnectionDraftTests
         Assert.False(draft.NewPlainTextPassword);
     }
 
+    [Fact]
+    public void Without_save_a_typed_password_is_not_written_and_is_held_for_the_session()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, "Server=sql;Database=g", PasswordMode.Password, "Typed-1", null, savePassword: false);
+
+        Assert.Equal("Server=sql;Database=g", draft.ConnectionString);
+        Assert.Null(draft.Error);
+        Assert.False(draft.NewPlainTextPassword);
+        Assert.Equal("Typed-1", draft.SessionPassword?.Value);
+        Assert.DoesNotContain("Typed-1", draft.ConnectionString, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Without_save_a_stored_plain_password_left_masked_is_taken_out_of_the_string()
+    {
+        string masked = ConnectionStringMask.Mask(KnownProviders.PostgreSql, PostgresStored);
+
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.PostgreSql, PostgresStored, masked, PasswordMode.Password, string.Empty, null, savePassword: false);
+
+        Assert.Equal("Host=postgres;Database=sk", draft.ConnectionString);
+        Assert.False(draft.NewPlainTextPassword);
+        Assert.Null(draft.SessionPassword);
+    }
+
+    [Fact]
+    public void Without_save_a_stored_secret_placeholder_is_taken_out_of_the_string()
+    {
+        const string stored = "Host=postgres;Database=sk;Password=${aws-secret:dev/db#password}";
+
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.PostgreSql, stored, stored, PasswordMode.Password, string.Empty, null, savePassword: false);
+
+        Assert.Equal("Host=postgres;Database=sk", draft.ConnectionString);
+        Assert.Null(draft.SessionPassword);
+    }
+
+    [Fact]
+    public void Without_save_the_synonym_keyword_PWD_is_taken_out_of_the_string_too()
+    {
+        const string stored = "Server=sql;PWD=old;Database=x";
+        string masked = ConnectionStringMask.Mask(KnownProviders.SqlServer, stored);
+        Assert.Equal("Server=sql;PWD=********;Database=x", masked);
+
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, stored, masked, PasswordMode.Password, string.Empty, null, savePassword: false);
+
+        Assert.Equal("Server=sql;Database=x", draft.ConnectionString);
+        Assert.Null(draft.SessionPassword);
+    }
+
+    [Fact]
+    public void Without_save_and_no_password_typed_or_stored_the_string_is_unchanged_and_nothing_is_held()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.PostgreSql, null, "Host=db;Database=x", PasswordMode.Password, string.Empty, null, savePassword: false);
+
+        Assert.Equal("Host=db;Database=x", draft.ConnectionString);
+        Assert.Null(draft.Error);
+        Assert.Null(draft.SessionPassword);
+    }
+
+    [Fact]
+    public void Without_save_a_string_that_is_only_its_password_is_an_empty_connection_string()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.SqlServer, null, "Password=abc", PasswordMode.Password, string.Empty, null, savePassword: false);
+
+        Assert.Null(draft.ConnectionString);
+        Assert.Equal("The connection string is empty.", draft.Error);
+    }
+
+    [Fact]
+    public void Without_save_in_secret_reference_mode_the_reference_is_still_written_and_nothing_is_held()
+    {
+        DraftResult draft = ConnectionDraft.Compute(KnownProviders.PostgreSql, null, "Host=db", PasswordMode.SecretReference, "dev/db#password", null, savePassword: false);
+
+        Assert.Equal("Host=db;Password=${aws-secret:dev/db#password}", draft.ConnectionString);
+        Assert.Null(draft.Error);
+        Assert.Null(draft.SessionPassword);
+    }
+
+    [Theory]
+    [InlineData("Server=sql;Database=x;User ID=sa;Password=abc", true)]
+    [InlineData("Server=sql;Password=${aws-secret:dev/db}", true)]
+    [InlineData("Server=sql;Password=", false)]
+    [InlineData("Server=sql;Database=x", false)]
+    public void A_stored_string_gives_a_password_when_a_password_keyword_has_a_value(string stored, bool expected)
+    {
+        Assert.Equal(expected, ConnectionDraft.HasStoredPassword(KnownProviders.SqlServer, stored));
+    }
+
     // The extraction of a text, which must extract something.
     private static (string Text, string? Password, string? Keyword) Extracted(ProviderInfo provider, string text)
     {

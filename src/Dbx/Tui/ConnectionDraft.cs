@@ -23,7 +23,9 @@ internal enum PasswordMode
 /// <param name="ConnectionString">The connection string to store, or <c>null</c> when the fields are wrong.</param>
 /// <param name="Error">The problem, or <c>null</c>. Never holds a connection string or a password.</param>
 /// <param name="NewPlainTextPassword">Whether a password of the string is in plain text and differs from the stored string.</param>
-internal sealed record DraftResult(string? ConnectionString, string? Error, bool NewPlainTextPassword);
+/// <param name="SessionPassword">The password typed in a password that is not saved (the Save password box is off), held for the session only; null
+/// when the password is saved in the string, or when none was typed. It is never written to the file.</param>
+internal sealed record DraftResult(string? ConnectionString, string? Error, bool NewPlainTextPassword, SessionPassword? SessionPassword = null);
 
 /// <summary>
 /// The OK logic of the connection dialog, without Terminal.Gui. For an edit the stored string is kept through
@@ -59,6 +61,9 @@ internal static class ConnectionDraft
     /// <param name="password">The password field: a password, a secret reference, or empty for no change.</param>
     /// <param name="passwordKeyword">The keyword a password was taken out of the string with (see <see cref="ExtractPassword"/>), or <c>null</c>. Used
     /// for the password when the string has no password keyword; ignored when the provider does not have it.</param>
+    /// <param name="savePassword">Whether the password is saved in the string. False (the Save password box is off) takes every password pair out of the
+    /// string, and the typed password is kept for the session only in <see cref="DraftResult.SessionPassword"/>. Ignored in
+    /// <see cref="PasswordMode.SecretReference"/>, where the reference is always saved.</param>
     /// <returns>The result. A problem is reported in <see cref="DraftResult.Error"/>; nothing is saved.</returns>
     public static DraftResult Compute(
         ProviderInfo provider,
@@ -66,7 +71,8 @@ internal static class ConnectionDraft
         string edited,
         PasswordMode mode,
         string password,
-        string? passwordKeyword = null)
+        string? passwordKeyword = null,
+        bool savePassword = true)
     {
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(edited);
@@ -77,6 +83,11 @@ internal static class ConnectionDraft
             if (text.Trim().Length == 0)
             {
                 return new DraftResult(null, "The connection string is empty.", false);
+            }
+
+            if (mode == PasswordMode.Password && !savePassword)
+            {
+                return NotSaved(provider, text, password);
             }
 
             if (password.Length > 0)
@@ -133,14 +144,64 @@ internal static class ConnectionDraft
             return null;
         }
 
-        List<ConnectionStringEntry> passwords = parsed.Entries.Where(entry => IsPasswordKeyword(provider, entry.Keyword)).ToList();
+        List<ConnectionStringEntry> passwords = PasswordPairs(provider, parsed);
         if (passwords.Count == 0 || passwords.Any(entry => entry.Value == ConnectionStringMask.Hidden))
         {
             return null;
         }
 
-        // A removed pair goes with the ';' that ends it. The characters are marked rather than cut by span, so that the pairs of a run
-        // are removed in one pass.
+        string? rest = RemovePairs(provider, text, parsed, passwords);
+        if (rest is null)
+        {
+            return null;
+        }
+
+        ConnectionStringEntry last = passwords[^1];
+        string? password = last.Value.Length == 0 ? null : last.Value;
+        return (rest, password, password is null ? null : last.Keyword);
+    }
+
+    // The draft of a password that is not saved: every password pair of the text is taken out, whatever its value, and the typed password is
+    // kept for the session only. The text must read back without its password pairs, or nothing is saved.
+    private static DraftResult NotSaved(ProviderInfo provider, string text, string password)
+    {
+        const string Problem = "The password could not be taken out of the connection string.";
+        ConnectionStringText? parsed = ConnectionStringText.TryParse(text);
+        if (parsed is null)
+        {
+            return new DraftResult(null, Problem, false);
+        }
+
+        List<ConnectionStringEntry> passwords = PasswordPairs(provider, parsed);
+        string rest = text;
+        if (passwords.Count > 0)
+        {
+            string? taken = RemovePairs(provider, text, parsed, passwords);
+            if (taken is null)
+            {
+                return new DraftResult(null, Problem, false);
+            }
+
+            rest = taken;
+        }
+
+        if (rest.Trim().Length == 0)
+        {
+            return new DraftResult(null, "The connection string is empty.", false);
+        }
+
+        return new DraftResult(rest, null, false, password.Length > 0 ? new SessionPassword(password) : null);
+    }
+
+    // The pairs of a parsed text whose keyword is one of the provider's password keywords, in the order they are written.
+    private static List<ConnectionStringEntry> PasswordPairs(ProviderInfo provider, ConnectionStringText parsed) =>
+        parsed.Entries.Where(entry => IsPasswordKeyword(provider, entry.Keyword)).ToList();
+
+    // Takes the given password pairs out of a text and returns what is left. A removed pair goes with the ';' that ends it. The rest must read
+    // back as the text's other pairs; otherwise the result is null and the text must be left alone.
+    private static string? RemovePairs(ProviderInfo provider, string text, ConnectionStringText parsed, List<ConnectionStringEntry> passwords)
+    {
+        // The characters are marked rather than cut by span, so that the pairs of a run are removed in one pass.
         var removed = new bool[text.Length];
         foreach (ConnectionStringEntry entry in passwords)
         {
@@ -174,14 +235,21 @@ internal static class ConnectionDraft
 
         var before = parsed.Entries.Where(entry => !IsPasswordKeyword(provider, entry.Keyword)).Select(entry => (entry.Key, entry.Value)).ToList();
         var after = ConnectionStringText.TryParse(rest)?.Entries.Select(entry => (entry.Key, entry.Value)).ToList();
-        if (after is null || !before.SequenceEqual(after))
-        {
-            return null;
-        }
+        return after is null || !before.SequenceEqual(after) ? null : rest;
+    }
 
-        ConnectionStringEntry last = passwords[^1];
-        string? password = last.Value.Length == 0 ? null : last.Value;
-        return (rest, password, password is null ? null : last.Keyword);
+    /// <summary>
+    /// Whether a stored connection string gives a password: a password keyword with a value, which may be a secret placeholder. The edit dialog
+    /// starts its Save password box checked for such a string, and unchecked for one that gives none.
+    /// </summary>
+    /// <param name="provider">The provider whose password keywords apply.</param>
+    /// <param name="stored">The connection string as stored.</param>
+    internal static bool HasStoredPassword(ProviderInfo provider, string stored)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        ArgumentNullException.ThrowIfNull(stored);
+        ConnectionStringText? parsed = ConnectionStringText.TryParse(stored);
+        return parsed is not null && parsed.Entries.Any(entry => IsPasswordKeyword(provider, entry.Keyword) && entry.Value.Length > 0);
     }
 
     // The keyword the password is written under: the keyword the string already uses for the provider's password (the first such entry, as

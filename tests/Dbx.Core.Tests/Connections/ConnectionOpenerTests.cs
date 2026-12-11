@@ -1,3 +1,4 @@
+using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Providers;
 using Dbx.Core.Secrets;
@@ -65,6 +66,36 @@ public sealed class ConnectionOpenerTests
         Assert.Equal(
             "connection 'mssql': the connection string is not valid for SQL Server: Invalid value for key 'Encrypt'.",
             ex.Message);
+    }
+
+    [Fact]
+    public void A_spec_with_a_session_password_does_not_print_the_password()
+    {
+        var spec = ConnectionFixtures.Spec("pg", KnownProviders.PostgreSql, "Host=db;Username=dbx_test") with
+        {
+            Password = new SessionPassword("Fake-Pw-123"),
+        };
+
+        Assert.DoesNotContain("Fake-Pw-123", spec.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain("Fake-Pw-123", spec.Password.ToString(), StringComparison.Ordinal);
+        Assert.Contains("********", spec.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_session_password_with_a_bad_keyword_in_the_string_names_the_keyword_and_not_the_password()
+    {
+        var opener = new ConnectionOpener(ConnectionFixtures.Config(null), new FakeSecretFetcher());
+        var spec = ConnectionFixtures.Spec("pg", KnownProviders.PostgreSql, "Host=db;Bogus=x") with
+        {
+            Password = new SessionPassword("Fake-Session-Pw-5b2d"),
+        };
+
+        var ex = await Assert.ThrowsAsync<DbxException>(() => opener.OpenAsync(spec, CancellationToken.None));
+
+        Assert.Equal(
+            "connection 'pg': the connection string is not valid for PostgreSQL: Couldn't set bogus (Parameter 'bogus')",
+            ex.Message);
+        Assert.DoesNotContain("Fake-Session-Pw-5b2d", ex.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

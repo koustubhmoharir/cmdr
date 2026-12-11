@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using Dbx.Core;
+using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Providers;
 using Dbx.Core.Secrets;
@@ -53,6 +54,63 @@ public sealed class ConnectionOpenerIntegrationTests
     public async Task SQL_Server_open_runs_select_1()
     {
         await using OpenedConnection opened = await OpenPlainAsync(KnownProviders.SqlServer, TestDatabases.SqlServerConnectionString());
+
+        Assert.Equal(1, await SelectOneAsync(opened));
+    }
+
+    [PostgresFact]
+    public async Task PostgreSQL_open_with_a_session_password_and_no_password_in_the_string_runs_select_1()
+    {
+        string cs = new NpgsqlConnectionStringBuilder { Host = TestDatabases.PostgresHost, Database = TestDatabases.Database, Username = TestDatabases.Login }.ConnectionString;
+        var spec = ConnectionFixtures.Spec("pg", KnownProviders.PostgreSql, cs) with { Password = new SessionPassword(TestDatabases.PostgresPassword()) };
+
+        await using OpenedConnection opened = await new ConnectionOpener(ConnectionFixtures.Config(null)).OpenAsync(spec, CancellationToken.None);
+
+        Assert.Equal(1, await SelectOneAsync(opened));
+    }
+
+    [SqlServerFact]
+    public async Task SQL_Server_open_with_a_session_password_and_no_password_in_the_string_runs_select_1()
+    {
+        string cs = new SqlConnectionStringBuilder { DataSource = TestDatabases.SqlServerHost, InitialCatalog = TestDatabases.Database, UserID = TestDatabases.Login, Encrypt = true, TrustServerCertificate = true }.ConnectionString;
+        var spec = ConnectionFixtures.Spec("mssql", KnownProviders.SqlServer, cs) with { Password = new SessionPassword(TestDatabases.SqlServerPassword()) };
+
+        await using OpenedConnection opened = await new ConnectionOpener(ConnectionFixtures.Config(null)).OpenAsync(spec, CancellationToken.None);
+
+        Assert.Equal(1, await SelectOneAsync(opened));
+    }
+
+    [PostgresFact]
+    public async Task PostgreSQL_open_with_a_session_password_replaces_a_wrong_password_in_the_string()
+    {
+        string wrong = new NpgsqlConnectionStringBuilder(TestDatabases.PostgresConnectionString()) { Password = WrongPassword }.ConnectionString;
+        var spec = ConnectionFixtures.Spec("pg", KnownProviders.PostgreSql, wrong) with { Password = new SessionPassword(TestDatabases.PostgresPassword()) };
+
+        await using OpenedConnection opened = await new ConnectionOpener(ConnectionFixtures.Config(null)).OpenAsync(spec, CancellationToken.None);
+
+        Assert.Equal(1, await SelectOneAsync(opened));
+    }
+
+    [SqlServerFact]
+    public async Task SQL_Server_open_with_a_session_password_replaces_a_wrong_password_in_the_string()
+    {
+        string wrong = new SqlConnectionStringBuilder(TestDatabases.SqlServerConnectionString()) { Password = WrongPassword }.ConnectionString;
+        var spec = ConnectionFixtures.Spec("mssql", KnownProviders.SqlServer, wrong) with { Password = new SessionPassword(TestDatabases.SqlServerPassword()) };
+
+        await using OpenedConnection opened = await new ConnectionOpener(ConnectionFixtures.Config(null)).OpenAsync(spec, CancellationToken.None);
+
+        Assert.Equal(1, await SelectOneAsync(opened));
+    }
+
+    [SqlServerFact]
+    public async Task SQL_Server_open_with_a_session_password_replaces_a_wrong_PWD_synonym_in_the_string()
+    {
+        // PWD is the builder's synonym for Password; the wrong value must be removed under that spelling too.
+        string wrong = new SqlConnectionStringBuilder(TestDatabases.SqlServerConnectionString()) { Password = WrongPassword }.ConnectionString
+            .Replace("Password=", "PWD=", StringComparison.Ordinal);
+        var spec = ConnectionFixtures.Spec("mssql", KnownProviders.SqlServer, wrong) with { Password = new SessionPassword(TestDatabases.SqlServerPassword()) };
+
+        await using OpenedConnection opened = await new ConnectionOpener(ConnectionFixtures.Config(null)).OpenAsync(spec, CancellationToken.None);
 
         Assert.Equal(1, await SelectOneAsync(opened));
     }

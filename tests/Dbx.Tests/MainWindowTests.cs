@@ -472,6 +472,9 @@ public sealed class MainWindowTests : IDisposable
     [Fact]
     public void A_connection_chosen_in_the_connections_dialog_is_opened_as_a_tab()
     {
+        // The connection gives a password placeholder: a PostgreSQL login with no password would ask for one, which depends on the machine's pgpass file.
+        File.WriteAllText(_path, "{ \"secrets\": { \"aws\": { \"region\": \"ap-south-1\" } }, \"connections\": { \"alpha\": { \"provider\": \"Npgsql\", \"connectionString\": \"Host=postgres;Database=alpha;Password=${aws-secret:dev/db}\" } } }");
+        var window = new MainWindow(_app, DbxConfigFile.Load(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
         using var player = new DialogPlayer(
             _app,
             null,
@@ -481,10 +484,10 @@ public sealed class MainWindowTests : IDisposable
             ]);
         player.Start();
 
-        Run(() => Press(Key.O.WithCtrl));
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => Press(Key.O.WithCtrl));
 
         player.Finish();
-        Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab?.Spec.Name);
+        Assert.Equal("alpha", window.Workspace.SelectedConnectionTab?.Spec.Name);
     }
 
     [Fact]
@@ -589,6 +592,41 @@ public sealed class MainWindowTests : IDisposable
         Assert.Empty(window.Config.Connections);
         Assert.Empty(window.Workspace.ConnectionTabs);
         Assert.Equal(text, File.ReadAllText(_path));
+    }
+
+    [Fact]
+    public void At_startup_a_first_connection_saved_without_its_password_opens_with_the_typed_one_and_asks_nothing()
+    {
+        File.WriteAllText(_path, "{ \"connections\": {} }");
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionEditDialog>(edit =>
+                {
+                    edit.NameField.Text = "gamma";
+                    edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                    edit.PasswordField.Text = "Typed-7";
+                    Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                    Choose(edit, "OK");
+                }),
+
+                // The next dialog is the connecting window: a password prompt here would fail the step.
+                PlayerStep.On<ConnectingDialog>(
+                    _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                    () => _tester.Started > 0),
+            ]);
+        player.Start();
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        ConnectionTab tab = Assert.Single(window.Workspace.ConnectionTabs);
+        Assert.Equal("Typed-7", tab.Spec.Password?.Value);
+        Assert.Equal("Typed-7", _tester.LastSpec.Password?.Value);
+        Assert.Equal("Server=sql;Database=g;User ID=sa", tab.Spec.ConnectionString);
+        Assert.DoesNotContain("Typed-7", File.ReadAllText(_path), StringComparison.Ordinal);
     }
 
     [Fact]

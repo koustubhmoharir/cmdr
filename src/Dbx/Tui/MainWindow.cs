@@ -640,7 +640,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
 
         ReplaceConfig(saved.Config);
-        ConnectionSpec spec = saved.Config.Connections.First(connection => connection.Name == saved.Name);
+
+        // The password typed for a connection that is saved without it is held for this session: the prompt is skipped when it is given.
+        ConnectionSpec stored = saved.Config.Connections.First(connection => connection.Name == saved.Name) with { Password = saved.Password };
+        ConnectionSpec? spec = PasswordPrompt.Prepare(_app, stored);
+        if (spec is null)
+        {
+            // The configuration had no connections, so the saved one is the first row.
+            ShowConnections(initialSelection: 0, initialStatus: ConnectionsDialog.OutcomeText(ConnectingOutcome.Cancelled));
+            return;
+        }
+
         IConnectionTester tester = _testers(saved.Config);
         ConnectingOutcome outcome = ConnectingDialog.Run(_app, spec.Name, token => tester.TestAsync(spec, token));
         if (outcome.Result is not null)
