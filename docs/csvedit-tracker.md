@@ -77,3 +77,14 @@ The first version is M0a–M5.
 - [x] Alt+N (Count) works only with the focus in the grid, not from the search field. (SearchBar.PassThroughKeys)
 - [x] Confirm a changed stat by the content hash for files under 64 MB, so that a touch (same bytes) is not a change.
 - [x] A clean document whose file changed on disk crashed on the next read of an uncached page (before the one-second check): the row reads as malformed ("The file changed on disk; reloading.") and the check reloads.
+
+## Formula columns
+
+Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns, full and basic mode).
+
+- [ ] F1: `ColumnMap`, identity map threaded through the window.
+- [ ] F2: Core expression model (lexer, parser, binding, ordering check, formatter, values, reference evaluator).
+- [ ] F3: Formula set in the undo history (`EditFormulas`, generations, collapse, save, reload).
+- [ ] F4: Full mode: evaluation job, budget, publication; grid, editor, commands, copy.
+- [ ] F5: Basic mode: classification and live pages.
+- [ ] F6: Basic mode: stored values, stale, F9.
