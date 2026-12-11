@@ -1,5 +1,6 @@
 using Csvedit.Core.Document;
 using Csvedit.Core.Formulas;
+using Shared.Tui;
 using Shared.Tui.Grid;
 
 namespace Csvedit.Tui;
@@ -8,34 +9,42 @@ namespace Csvedit.Tui;
 /// What the grid shows of a CSV document: the layout over its cells, the cursor and scroll position, and the column selection. The layout
 /// and its data are made again by <see cref="Refresh"/> when the document changes in a way they do not follow: the column count grows, the base
 /// of the document changes (an edit's snapshot, a save, a generation), or the number of sampled rows changes while the scan reads the first ones.
-/// The position is kept (clamped to the new layout) and the selected columns that still exist are kept. UI thread only.
+/// Formula revisions also recreate the layout. Positions and selections follow column identities. UI thread only.
 /// </summary>
 internal sealed class CsvGridModel : IGridModel
 {
     // The number of bits the document's version keeps for the overlay: the base's version is above them (see CsvDocument.Version).
     private const int BaseShift = 32;
 
+    /// <summary>The minimum display width of a formula column.</summary>
+    private const int MinFormulaWidth = 10;
+
     private readonly CsvDocument _document;
+    private readonly FormulaEngine _engine;
     private CsvGridData _data;
     private GridLayout _layout;
     private GridColumnSelection _selection;
     private long _base;
+    private long _formulaRevision;
 
     // Whether the index was complete when the layout was made: the widths sample the last rows once it is, so the layout is made again then.
     private bool _complete;
 
     /// <summary>Lays out the document's cells as they are now, with the cursor on the first cell.</summary>
     /// <param name="document">The document, which stays open while the model shows it.</param>
+    /// <param name="engine">The engine owned by the document's window.</param>
     /// <exception cref="ArgumentNullException"><paramref name="document"/> is <c>null</c>.</exception>
-    public CsvGridModel(CsvDocument document)
+    public CsvGridModel(CsvDocument document, FormulaEngine engine)
     {
         ArgumentNullException.ThrowIfNull(document);
         _document = document;
+        _engine = engine;
         Position = new GridPosition();
-        Map = ColumnMap.Identity(ColumnCountOf(document));
-        _data = new CsvGridData(document.Rows, Map);
+        Map = new ColumnMap(ColumnCountOf(document), document.Formulas.Placements);
+        _formulaRevision = document.Formulas.Revision;
+        _data = new CsvGridData(document.Rows, Map, document.Formulas, _engine);
         _complete = document.Index.Complete;
-        _layout = new GridLayout(_data, SampleRowsOf(document));
+        _layout = CreateLayout();
         _selection = new GridColumnSelection(_data.ColumnCount);
         _base = BaseOf(document);
     }
@@ -43,7 +52,7 @@ internal sealed class CsvGridModel : IGridModel
     /// <summary>The layout over the cells. Replaced by <see cref="Refresh"/>.</summary>
     public GridLayout Layout => _layout;
 
-    /// <summary>The column identities of the current layout. Replaced with the layout.</summary>
+    /// <summary>The column identities of the current layout.</summary>
     public ColumnMap Map { get; private set; }
 
     /// <summary>The cursor and scroll position: the same object for the model's life.</summary>
@@ -73,17 +82,40 @@ internal sealed class CsvGridModel : IGridModel
     /// Makes the layout again when the document has changed in a way the layout does not follow (see the class remarks), then keeps the
     /// cursor and scroll on rows and columns that exist.
     /// </summary>
-    public void Refresh()
+    /// <param name="mapFileColumn">Maps a pre-transform file index to its new index, or to -1 if it was removed.</param>
+    public void Refresh(Func<int, int>? mapFileColumn = null)
     {
         int sampled = Math.Min(GridLayout.WidthSampleRows, _document.Rows.RowCount);
         bool complete = _document.Index.Complete;
-        if (BaseOf(_document) != _base || ColumnCountOf(_document) > Map.FileColumnCount || sampled != _data.SampledRows || complete != _complete)
+        int fileColumns = ColumnCountOf(_document);
+        bool fileColumnsChanged = fileColumns > Map.FileColumnCount || (Map.HasFormulas && fileColumns < Map.FileColumnCount);
+        if (BaseOf(_document) != _base || fileColumnsChanged || sampled != _data.SampledRows ||
+            complete != _complete || _document.Formulas.Revision != _formulaRevision)
         {
-            Recreate();
+            Recreate(fileColumns, mapFileColumn);
+        }
+
+        if (Position.AnchorRow is { } anchor && Math.Max(anchor, Position.Row) >= _layout.RowCount)
+        {
+            Position.ClearRange();
         }
 
         Clamp();
     }
+
+    /// <summary>Updates the layout once when newly published values change a formula column's alignment.</summary>
+    public void RefreshFormulaAlignment()
+    {
+        if (Enumerable.Range(0, Map.Count).Any(column =>
+            Map[column].IsFormula && _layout.RightAligned[column] != _data.IsRightAligned(column)))
+        {
+            _layout = _layout.Realigned();
+        }
+    }
+
+    /// <summary>Measures file columns from sampled rows and sizes formula columns by their displayed headers.</summary>
+    private GridLayout CreateLayout() => new(_data, SampleRowsOf(_document),
+        fixedWidth: column => Map[column].IsFormula ? Math.Max(TextWidth.Columns(_data.Header(column)), MinFormulaWidth) : null);
 
     /// <summary>
     /// The rows whose values decide the widths: the first <see cref="GridLayout.WidthSampleRows"/> rows, and once the index is complete, the last
@@ -110,27 +142,78 @@ internal sealed class CsvGridModel : IGridModel
         return sample;
     }
 
-    // The layout and the selection over the document's columns now; the selected columns that still exist stay selected.
-    private void Recreate()
+    /// <summary>Rebuilds the layout and carries positions across a new map using the previous column identities.</summary>
+    private void Recreate(int fileColumns, Func<int, int>? mapFileColumn)
     {
         _base = BaseOf(_document);
         _complete = _document.Index.Complete;
         ColumnMap previous = Map;
-        Map = ColumnMap.Identity(ColumnCountOf(_document));
-        _data = new CsvGridData(_document.Rows, Map);
-        _layout = new GridLayout(_data, SampleRowsOf(_document));
-
-        var selection = new GridColumnSelection(_data.ColumnCount);
-        foreach (int column in _selection.SelectedColumns)
+        FormulaSet formulas = _document.Formulas;
+        if (fileColumns != previous.FileColumnCount || formulas.Revision != _formulaRevision)
         {
-            int view = Map.ViewOf(previous[column]);
-            if (view >= 0)
+            Map = new ColumnMap(fileColumns, formulas.Placements);
+        }
+
+        _formulaRevision = formulas.Revision;
+        _data = new CsvGridData(_document.Rows, Map, formulas, _engine);
+        _layout = CreateLayout();
+        if (ReferenceEquals(previous, Map) && mapFileColumn is null)
+        {
+            return;
+        }
+
+        int oldCursor = Position.Column;
+        if (Position.AnchorColumn is { } anchor)
+        {
+            int first = Math.Min(anchor, oldCursor);
+            int last = Math.Max(anchor, oldCursor);
+            int start = Exact(first);
+            if (start < 0 || Enumerable.Range(first, last - first + 1).Any(column => Exact(column) != start + column - first))
             {
-                selection.ToggleColumn(view);
+                Position.ClearRange();
+            }
+            else
+            {
+                Position.AnchorColumn = Exact(anchor);
             }
         }
 
+        Position.Column = Math.Max(0, AtOrLeft(oldCursor));
+        Position.FirstColumn = Math.Max(0, AtOrLeft(Position.FirstColumn));
+        Position.FrozenColumns = AtOrLeft(Position.FrozenColumns - 1) + 1;
+        var selection = new GridColumnSelection(_data.ColumnCount);
+        foreach (int view in _selection.SelectedColumns.Select(column => Math.Max(0, AtOrLeft(column))).Distinct())
+        {
+            selection.ToggleColumn(view);
+        }
+
         _selection = selection;
+
+        int Exact(int old)
+        {
+            ColumnId id = previous[old];
+            if (!id.IsFormula && mapFileColumn is not null)
+            {
+                int mapped = mapFileColumn(id.Index);
+                return mapped < 0 ? -1 : Map.ViewOfFile(mapped);
+            }
+
+            return Map.ViewOf(id);
+        }
+
+        int AtOrLeft(int old)
+        {
+            for (int column = Math.Min(old, previous.Count - 1); column >= 0; column--)
+            {
+                int view = Exact(column);
+                if (view >= 0)
+                {
+                    return view;
+                }
+            }
+
+            return -1;
+        }
     }
 
     // Keeps the cursor and the scroll within the rows and columns of the layout.

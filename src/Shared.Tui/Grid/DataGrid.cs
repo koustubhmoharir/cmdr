@@ -72,6 +72,9 @@ public sealed class DataGrid : View
     /// <summary>The text of a marked cell (<see cref="GridCellStyle.Marked"/>): a blue that reads as a note on either theme's background.</summary>
     public static readonly Color MarkedText = new(0x3F, 0x8F, 0xB8);
 
+    /// <summary>The Nord frost foreground of a computed cell.</summary>
+    private static readonly Color ComputedText = new(0x88, 0xC0, 0xD0);
+
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
 
@@ -472,6 +475,7 @@ public sealed class DataGrid : View
         var dim = new Attribute(DimText, normal.Background);
         var edited = new Attribute(EditedText, EditedBackground);
         var marked = new Attribute(MarkedText, normal.Background);
+        var computed = new Attribute(ComputedText, normal.Background);
         var cursor = new Attribute(CursorText, CursorBackground);
         GridRange? range = SelectedRange;
 
@@ -511,6 +515,7 @@ public sealed class DataGrid : View
                         GridCellStyle.Dim => dim,
                         GridCellStyle.Edited => edited,
                         GridCellStyle.Marked => marked,
+                        GridCellStyle.Computed => computed,
                         _ => normal,
                     };
                 if (isCursor && !Active)

@@ -191,7 +191,7 @@ internal sealed partial class MainWindow
     /// <summary>The scope of a replace as the document takes it: the rows and columns, with the document's rows counted now (its index is complete).</summary>
     private ReplaceScope ScopeOf(ReplaceTarget target)
     {
-        // F4: Refuse a scope with only formula columns with "Find covers file columns only".
+        // F4b-2: Refuse a scope with only formula columns with "Find covers file columns only".
         if (target.Rectangle is { } rectangle)
         {
             return new ReplaceScope(rectangle.FirstRow, rectangle.RowCount,

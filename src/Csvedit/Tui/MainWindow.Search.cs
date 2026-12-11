@@ -104,8 +104,12 @@ internal sealed partial class MainWindow : IGridSearchHost
     {
         ColumnMap map = _model.Map;
         IReadOnlyList<int> fileColumns = SearchFileColumns(columns);
-        // F4: Start from the formula's gap in the direction of the search.
-        int fileColumn = map.FileColumn(cursor.Column) ?? throw new NotSupportedException();
+        // F4b-2: Start from the formula's gap in the direction of the search.
+        if (map.FileColumn(cursor.Column) is not { } fileColumn)
+        {
+            return Task.FromException<(GridCell?, bool)>(new InvalidOperationException(FormulaActionUnavailable));
+        }
+
         DocumentSnapshot snapshot = _document.Snapshot();
         return FindInSnapshotAsync(snapshot, map, pattern, fileColumns, cursor.Row, fileColumn, next, cancellation);
     }
@@ -159,7 +163,7 @@ internal sealed partial class MainWindow : IGridSearchHost
     /// <summary>Projects a Find or Count scope from view columns to file columns.</summary>
     private IReadOnlyList<int> SearchFileColumns(IReadOnlyList<int> viewColumns)
     {
-        // F4: Refuse a scope with only formula columns with "Find covers file columns only".
+        // F4b-2: Refuse a scope with only formula columns with "Find covers file columns only".
         return _model.Map.FileColumns(viewColumns);
     }
 

@@ -20,6 +20,7 @@ internal sealed class CsvGridData : IGridData
 {
     // The mark of a cell the row does not have.
     private const string Missing = "·";
+    private const string Pending = "…";
 
     // The mark of a truncated value, at the end of its shown text; the shown text is cut to TruncatedWidth columns (the cell's widest is 40).
     private const string TruncatedMark = "✂";
@@ -44,19 +45,25 @@ internal sealed class CsvGridData : IGridData
     private readonly IDocumentRows _rows;
     private readonly ColumnMap _map;
     private readonly bool[] _rightAligned;
+    private readonly Dictionary<int, string> _formulaNames;
+    private readonly FormulaEngine? _engine;
 
     /// <summary>
     /// Creates the data over the rows, with a fixed number of columns, and decides the numeric columns from the rows that exist now.
     /// </summary>
     /// <param name="rows">The rows of the document, for reading.</param>
     /// <param name="map">The columns in the view.</param>
+    /// <param name="formulas">The current formula column definitions.</param>
+    /// <param name="engine">The engine that publishes computed values on the UI thread.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public CsvGridData(IDocumentRows rows, ColumnMap map)
+    public CsvGridData(IDocumentRows rows, ColumnMap map, FormulaSet? formulas = null, FormulaEngine? engine = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(map);
         _rows = rows;
         _map = map;
+        _formulaNames = formulas?.Columns.ToDictionary(column => column.Id, column => column.Name) ?? [];
+        _engine = engine;
         SampledRows = Math.Min(GridLayout.WidthSampleRows, rows.RowCount);
         _rightAligned = Numeric(rows, map.FileColumnCount, SampledRows);
     }
@@ -140,20 +147,33 @@ internal sealed class CsvGridData : IGridData
     /// <param name="viewColumn">The view column, zero-based.</param>
     public string Header(int viewColumn)
     {
-        int column = FileColumnAt(viewColumn);
+        ColumnId column = _map[viewColumn];
+        if (column.IsFormula)
+        {
+            return $"{ColumnName(viewColumn)} ƒ {Display(_formulaNames[column.Index])}";
+        }
+
         IReadOnlyList<string> header = _rows.HeaderFields;
-        return column < header.Count ? Display(header[column]) : ColumnName(column);
+        string name = column.Index < header.Count ? Display(header[column.Index]) : ColumnName(column.Index);
+        return _map.HasFormulas ? $"{ColumnName(viewColumn)} {name}" : name;
     }
 
     /// <summary>
     /// The value of a cell as one line, or the dim <c>·</c> for a cell the row does not have. A truncated value (over the reading limit) shows
-    /// its first characters cut to <see cref="TruncatedWidth"/> columns and ending with <c>✂</c>.
+    /// its first characters cut to <see cref="TruncatedWidth"/> columns and ending with <c>✂</c>. A formula cell shows its result or <c>…</c>
+    /// while the result is pending.
     /// </summary>
     /// <param name="row">The row, zero-based.</param>
     /// <param name="viewColumn">The view column, zero-based.</param>
     public string CellText(int row, int viewColumn)
     {
-        int column = FileColumnAt(viewColumn);
+        ColumnId id = _map[viewColumn];
+        if (id.IsFormula)
+        {
+            return _engine?.TryGetValue(id.Index, row, out FormulaValue value) == true ? Display(value.ToText()) : Pending;
+        }
+
+        int column = id.Index;
         IReadOnlyList<string> fields = _rows.Fields(row);
         if (column >= fields.Count)
         {
@@ -175,7 +195,12 @@ internal sealed class CsvGridData : IGridData
     /// <param name="viewColumn">The view column, zero-based.</param>
     public string FullText(int row, int viewColumn)
     {
-        int column = FileColumnAt(viewColumn);
+        // F4b-2: Expose computed values to copy and the value viewer.
+        if (_map.FileColumn(viewColumn) is not { } column)
+        {
+            return string.Empty;
+        }
+
         IReadOnlyList<string> fields = _rows.Fields(row);
         return column < fields.Count ? fields[column] : string.Empty;
     }
@@ -188,7 +213,18 @@ internal sealed class CsvGridData : IGridData
     /// <param name="viewColumn">The view column, zero-based.</param>
     public GridCellStyle Style(int row, int viewColumn)
     {
-        int column = FileColumnAt(viewColumn);
+        ColumnId id = _map[viewColumn];
+        if (id.IsFormula)
+        {
+            if (_engine?.TryGetValue(id.Index, row, out FormulaValue value) != true)
+            {
+                return GridCellStyle.Dim;
+            }
+
+            return value.Kind == FormulaValueKind.Error ? GridCellStyle.Marked : GridCellStyle.Computed;
+        }
+
+        int column = id.Index;
         CellState state = _rows.Cell(row, column);
         if (state.HasFlag(CellState.Missing))
         {
@@ -223,11 +259,38 @@ internal sealed class CsvGridData : IGridData
     /// (<see cref="decimal.TryParse(string, NumberStyles, IFormatProvider, out decimal)"/>, with floating-point syntax, invariant culture).
     /// </summary>
     /// <param name="viewColumn">The view column, zero-based.</param>
-    public bool IsRightAligned(int viewColumn) => viewColumn >= 0 && viewColumn < ColumnCount && _rightAligned[FileColumnAt(viewColumn)];
+    public bool IsRightAligned(int viewColumn)
+    {
+        if (viewColumn < 0 || viewColumn >= ColumnCount)
+        {
+            return false;
+        }
 
-    /// <summary>Gets the file index for a view column. Formula data will have its own rendering path.</summary>
-    private int FileColumnAt(int viewColumn) =>
-        _map.FileColumn(viewColumn) ?? throw new NotSupportedException("Formula columns cannot be rendered yet.");
+        ColumnId column = _map[viewColumn];
+        if (!column.IsFormula)
+        {
+            return _rightAligned[column.Index];
+        }
+
+        if (_engine is not { State: FormulaEngineState.Ready })
+        {
+            return false;
+        }
+
+        bool hasNumber = false;
+        for (int row = 0; row < SampledRows; row++)
+        {
+            if (!_engine.TryGetValue(column.Index, row, out FormulaValue value) ||
+                value.Kind is not (FormulaValueKind.Number or FormulaValueKind.Blank))
+            {
+                return false;
+            }
+
+            hasNumber |= value.Kind == FormulaValueKind.Number;
+        }
+
+        return hasNumber;
+    }
 
     // The numeric columns of the first sampled rows: a column with a value, and no value that is not a number.
     private static bool[] Numeric(IDocumentRows rows, int columnCount, int sampled)

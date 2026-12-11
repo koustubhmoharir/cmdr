@@ -41,6 +41,44 @@ public sealed class GridLayoutTests
         Assert.Equal([3, 30], new GridLayout(data, [0, 500]).Widths);
     }
 
+    /// <summary>Checks clamping and cell sampling when measured and fixed widths are used together.</summary>
+    [Fact]
+    public void Fixed_widths_are_clamped_and_only_columns_without_a_fixed_width_are_sampled()
+    {
+        // The fixed-width columns have no cells in the fake row, so measuring them would throw.
+        var data = new FakeGridData(["id", "long header", "short", "wide"], [["123456"]], [], []);
+
+        var layout = new GridLayout(data, [0], fixedWidth: column => column switch
+        {
+            1 => 5,
+            2 => 1,
+            3 => 50,
+            _ => null,
+        });
+
+        Assert.Equal([6, 5, 3, 40], layout.Widths);
+    }
+
+    /// <summary>Checks that realigning reads the current alignment while keeping the original widths.</summary>
+    [Fact]
+    public void Realigned_keeps_the_data_and_widths_and_reads_alignment_again()
+    {
+        string[][] rows = [["7", "text"]];
+        int[] right = [1];
+        var data = new FakeGridData(["count", "value"], rows, [], right);
+        var layout = new GridLayout(data, fixedWidth: column => column == 1 ? 9 : null);
+        rows[0][0] = "123456";
+        right[0] = 0;
+
+        GridLayout realigned = layout.Realigned();
+
+        Assert.NotSame(layout, realigned);
+        Assert.Same(data, realigned.Data);
+        Assert.Equal([5, 9], realigned.Widths);
+        Assert.Equal([true, false], realigned.RightAligned);
+        Assert.Equal([false, true], layout.RightAligned);
+    }
+
     [Fact]
     public void A_sampled_row_that_is_not_a_row_of_the_data_is_refused()
     {

@@ -61,13 +61,15 @@ internal static class CsveditHints
     /// <summary>
     /// The column commands: Insert column left and right, and Delete columns. They have no key text (the palette lists them without one): each runs
     /// through its carrier key (see <see cref="MainWindow.InsertLeftKey"/>), and the palette lists them right after the row commands. The
-    /// right-click on a column's header shows these three alone.
+    /// right-click on a column's header shows these commands alone.
     /// </summary>
     public static IReadOnlyList<PaletteCommand> ColumnCommands { get; } =
     [
         new("Insert column left", MainWindow.InsertLeftKey, string.Empty),
         new("Insert column right", MainWindow.InsertRightKey, string.Empty),
         new("Delete columns", MainWindow.DeleteColumnsKey, string.Empty),
+        new("Insert formula column left", MainWindow.InsertFormulaLeftKey, string.Empty),
+        new("Insert formula column right", MainWindow.InsertFormulaRightKey, string.Empty),
     ];
 
     /// <summary>

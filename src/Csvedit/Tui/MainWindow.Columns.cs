@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.Input;
@@ -10,7 +11,7 @@ namespace Csvedit.Tui;
 /// the lowest one, or right of the highest), and Delete columns removes the target columns. They run as a job of the document (see
 /// <see cref="CsvDocument.InsertColumnsAsync"/> and <see cref="CsvDocument.DeleteColumnsAsync"/>), with the progress on the message line and Esc to
 /// cancel, as the replace does. They are reached from the palette only: each command runs through a carrier key that is not advertised, and a
-/// right-click on a column's header shows the three commands over the header's column.
+/// right-click on a column's header shows the column commands over the header's column.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,9 +20,9 @@ namespace Csvedit.Tui;
 /// non-contiguous selection therefore inserts the same count at its lowest (or after its highest) column.
 /// </para>
 /// <para>
-/// <b>After the job.</b> The cursor keeps its row. An insert moves the cursor to the first inserted column and selects the inserted columns; a delete
-/// puts the cursor at the lowest deleted column (clamped) and clears the selection. The frozen count follows the change: an insert before it adds the
-/// inserted count, a delete before it subtracts the deleted columns below it. Undo and redo do not move the frozen count back.
+/// <b>After the job.</b> The cursor keeps its row. The cursor, selection and frozen prefix follow column identities. An insert moves the cursor
+/// to the first inserted column and selects the inserted columns. Deleting the cursor's file column without a selection keeps its view index,
+/// clamped to the remaining columns.
 /// </para>
 /// <para>
 /// <b>Waiting.</b> A command over a file whose index is still reading waits for it, as a replace does (see <see cref="StartWaiting"/> in MainWindow.Save.cs).
@@ -57,38 +58,29 @@ internal sealed partial class MainWindow
     // The column command running (its task is the window's job), or null; and its cancellation source.
     private ColumnsRequest? _columnsJob;
     private CancellationTokenSource? _columnsCancel;
+    private int? _columnMenuTarget;
 
     // What a column command does: an insert of Count columns at At, or a delete of the Deleted columns (sorted, distinct; At is the lowest).
-    private sealed record ColumnsRequest(bool Insert, int At, int Count, IReadOnlyList<int> Deleted)
-    {
-        /// <summary>The insert of as many columns as there are targets: left of the lowest target, or right of the highest.</summary>
-        public static ColumnsRequest Inserting(IReadOnlyList<int> columns, bool left) =>
-            left
-                ? new ColumnsRequest(true, columns[0], columns.Count, [])
-                : new ColumnsRequest(true, columns[^1] + 1, columns.Count, []);
-
-        /// <summary>The delete of the target columns.</summary>
-        public static ColumnsRequest Deleting(IReadOnlyList<int> columns) => new(false, columns[0], columns.Count, columns);
-    }
+    private sealed record ColumnsRequest(bool Insert, int At, int Count, IReadOnlyList<int> Deleted, IReadOnlyList<int> RemovedFormulas);
 
     /// <summary>The column keys (the palette's carrier keys). Returns false for a key they do not bind.</summary>
     private bool HandleColumnKey(Key key)
     {
-        if (key == InsertLeftKey)
+        if (key == InsertFormulaLeftKey || key == InsertFormulaRightKey)
         {
-            RequestColumnCommand(ColumnsRequest.Inserting(TargetFileColumns(), left: true));
+            InsertFormula(left: key == InsertFormulaLeftKey);
             return true;
         }
 
-        if (key == InsertRightKey)
+        if (key == InsertLeftKey || key == InsertRightKey)
         {
-            RequestColumnCommand(ColumnsRequest.Inserting(TargetFileColumns(), left: false));
+            InsertFileColumns(left: key == InsertLeftKey);
             return true;
         }
 
         if (key == DeleteColumnsKey)
         {
-            RequestColumnCommand(ColumnsRequest.Deleting(TargetFileColumns()));
+            DeleteTargetColumns();
             return true;
         }
 
@@ -102,7 +94,7 @@ internal sealed partial class MainWindow
     private IReadOnlyList<int> TargetViewColumns()
     {
         GridRange? range = _grid.SelectedRange;
-        if (range is { } rectangle && rectangle.RowCount * rectangle.ColumnCount > 1)
+        if (range is { } rectangle && (rectangle.RowCount > 1 || rectangle.ColumnCount > 1))
         {
             return Enumerable.Range(rectangle.FirstColumn, rectangle.ColumnCount).ToArray();
         }
@@ -115,11 +107,39 @@ internal sealed partial class MainWindow
         return [_model.Position.Column];
     }
 
-    /// <summary>Projects the command's targets to sorted, distinct file columns.</summary>
-    private IReadOnlyList<int> TargetFileColumns()
+    /// <summary>Inserts file columns beside the file targets or into the gap of the outer formula target.</summary>
+    private void InsertFileColumns(bool left)
     {
-        // F4: Insert at the gap for a formula-only target and delete formulas with the same history step.
-        return _model.Map.FileColumns(TargetViewColumns());
+        ColumnMap map = _model.Map;
+        IReadOnlyList<int> targets = TargetViewColumns();
+        IReadOnlyList<int> files = map.FileColumns(targets);
+        int at = files.Count > 0
+            ? (left ? files[0] : files[^1] + 1)
+            : map.GapOf(left ? targets[0] : targets[^1]) + 1;
+        RequestColumnCommand(new ColumnsRequest(true, at, files.Count > 0 ? files.Count : targets.Count, [], []));
+    }
+
+    /// <summary>Removes formula definitions directly, or submits one transform for file columns and any selected formulas.</summary>
+    private void DeleteTargetColumns()
+    {
+        ColumnMap map = _model.Map;
+        IReadOnlyList<int> targets = TargetViewColumns();
+        IReadOnlyList<int> files = map.FileColumns(targets);
+        int[] formulas = targets.Select(column => map[column]).Where(id => id.IsFormula).Select(id => id.Index).ToArray();
+        if (files.Count > 0)
+        {
+            RequestColumnCommand(new ColumnsRequest(false, files[0], targets.Count, files, formulas));
+            return;
+        }
+
+        if (TryEditFormulas(_document.Formulas.WithoutFormulas(formulas)) is { } error)
+        {
+            ShowMessage(error, error: true);
+            return;
+        }
+
+        DocumentChanged();
+        ShowDeletedColumns(formulas.Length);
     }
 
     // Runs a column command, or refuses it with its message: a read-only file, a job or a wait that is running, a save that waits, or an index that
@@ -171,7 +191,7 @@ internal sealed partial class MainWindow
         {
             task = request.Insert
                 ? _document.InsertColumnsAsync(request.At, request.Count, progress, cancel.Token)
-                : _document.DeleteColumnsAsync(request.Deleted, progress, cancel.Token);
+                : _document.DeleteColumnsAsync(request.Deleted, progress, cancel.Token, removedFormulaIds: request.RemovedFormulas);
         }
         catch (FileChangedException)
         {
@@ -254,9 +274,8 @@ internal sealed partial class MainWindow
     private void CancelRunningColumns() => _columnsCancel?.Cancel();
 
     /// <summary>
-    /// The result of a column command that completed, on the UI thread. The grid's layout is made again for the new columns first, so that the
-    /// cursor, the frozen count and the column selection can be set on it; then the frozen count is remembered as Alt+F does, and the message says
-    /// how many columns changed.
+    /// The result of a column command that completed, on the UI thread. The grid refresh remaps the old columns to the new layout, then the frozen
+    /// count is remembered as Alt+F does and the message says how many columns changed.
     /// </summary>
     private void FinishColumns(Task job)
     {
@@ -281,32 +300,50 @@ internal sealed partial class MainWindow
             return;
         }
 
-        // The frozen count is read before the layout is made again, which clamps it to the new columns.
-        int frozen = _model.FrozenFileColumns;
-        _model.Refresh();
         GridPosition position = _model.Position;
-        position.ClearRange();
+        int oldCursor = position.Column;
+        ColumnId cursorColumn = _model.Map[oldCursor];
+        bool keepCursorIndex = !request.Insert && !cursorColumn.IsFormula && request.Deleted.Contains(cursorColumn.Index) &&
+            _model.Selection.SelectedColumns.Count == 0 &&
+            _grid.SelectedRange is not { RowCount: > 1 } and not { ColumnCount: > 1 };
+        _model.Refresh(RemapFileColumn);
         if (request.Insert)
         {
-            if (request.At < frozen)
-            {
-                _model.FreezeFileColumns(frozen + request.Count);
-            }
-
+            position.ClearRange();
             position.Column = _model.Map.ViewOfFile(request.At);
             SetColumnSelection(Enumerable.Range(request.At, request.Count).Select(_model.Map.ViewOfFile));
         }
-        else
+        else if (keepCursorIndex)
         {
-            int below = request.Deleted.Count(column => column < frozen);
-            _model.FreezeFileColumns(frozen - below);
-            position.Column = _model.Map.ViewOfFile(Math.Min(request.At, _model.Map.FileColumnCount - 1));
-            SetColumnSelection([]);
+            position.Column = Math.Min(oldCursor, _model.Map.Count - 1);
         }
 
         SaveFrozen();
+        if (!request.Insert)
+        {
+            ShowDeletedColumns(request.Count);
+            return;
+        }
+
         string noun = request.Count == 1 ? "column" : "columns";
-        ShowMessage(FormattableString.Invariant($"{(request.Insert ? "Inserted" : "Deleted")} {request.Count:N0} {noun}"), error: false);
+        ShowMessage(FormattableString.Invariant($"Inserted {request.Count:N0} {noun}"), error: false);
+
+        int RemapFileColumn(int column)
+        {
+            if (request.Insert)
+            {
+                return column < request.At ? column : column + request.Count;
+            }
+
+            return request.Deleted.Contains(column) ? -1 : column - request.Deleted.Count(deleted => deleted < column);
+        }
+    }
+
+    /// <summary>Reports the number of file and formula columns removed by a completed command.</summary>
+    private void ShowDeletedColumns(int count)
+    {
+        string noun = count == 1 ? "column" : "columns";
+        ShowMessage(FormattableString.Invariant($"Deleted {count:N0} {noun}"), error: false);
     }
 
     /// <summary>
@@ -338,7 +375,7 @@ internal sealed partial class MainWindow
 
     /// <summary>
     /// A right-click on a column's header: when the column is not a target column, the selection is replaced by that column (as a left click on the
-    /// header does, and the rectangle is dropped); then the palette shows the three column commands, and the chosen one runs over the targets.
+    /// header does, and the rectangle is dropped); then the palette shows the column commands, and the chosen one runs over the targets.
     /// </summary>
     /// <param name="column">The column, zero-based.</param>
     private void ShowColumnCommands(int column)
@@ -349,7 +386,16 @@ internal sealed partial class MainWindow
             SetColumnSelection([column]);
         }
 
-        CommandPalette.Show(Ui, CsveditHints.ColumnCommands);
+        _columnMenuTarget = column;
+        try
+        {
+            CommandPalette.Show(Ui, CsveditHints.ColumnCommands);
+        }
+        finally
+        {
+            _columnMenuTarget = null;
+        }
+
         RefreshBars();
     }
 }

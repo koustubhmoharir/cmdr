@@ -69,7 +69,7 @@ internal static class CsvGoTo
             return (new GoToTarget(target, (int)columnNumber - 1), null);
         }
 
-        // F4: Match raw file header and formula names in view order.
+        // F4b-2: Match raw file header and formula names in view order.
         for (int column = 0; column < data.ColumnCount; column++)
         {
             if (string.Equals(data.Header(column), columnText, StringComparison.OrdinalIgnoreCase))

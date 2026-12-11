@@ -1,5 +1,7 @@
+using System.Drawing;
 using System.Text;
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.Input;
@@ -82,6 +84,7 @@ internal sealed partial class MainWindow
     private CellField? _field;
     private int _editRow;
     private int _editColumn;
+    private ColumnId _editIdentity;
 
     /// <summary>Whether an inline field is open (the window's keys then go to the field first).</summary>
     internal bool IsEditing => _field is not null;
@@ -200,14 +203,20 @@ internal sealed partial class MainWindow
             return;
         }
 
+        ColumnId id = _model.Map[column];
+        if (id.IsFormula)
+        {
+            EditFormula(row, column, id, typed);
+            return;
+        }
+
         if (_readOnly)
         {
             ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
-        // F4: Open the formula editor before checking file-cell truncation.
-        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        int fileColumn = id.Index;
         if (_document.Rows.Cell(row, fileColumn).HasFlag(CellState.Truncated))
         {
             ShowMessage(TruncatedCell, error: true);
@@ -228,9 +237,9 @@ internal sealed partial class MainWindow
     private static bool IsMultiline(string value) => value.Contains('\n') || value.Contains('\r');
 
     // Opens the inline field over a cell (row -1 for the header), with its text, and gives it the focus. Does nothing when the cell is not shown.
-    private void OpenField(int row, int column, string text)
+    private void OpenField(int row, int column, string text, Rectangle? placement = null)
     {
-        if (_grid.CellRect(row, column) is not { } rect)
+        if ((placement ?? _grid.CellRect(row, column)) is not { } rect)
         {
             return;
         }
@@ -240,12 +249,13 @@ internal sealed partial class MainWindow
         _field = field;
         _editRow = row;
         _editColumn = column;
+        _editIdentity = _model.Map[column];
         _grid.Add(field);
         field.SetFocus();
 
         // A field that takes the focus from the keyboard selects its text; the value is edited from its end, as a spreadsheet's F2 does.
         field.ClearAllSelection();
-        field.InsertionPoint = text.Length;
+        field.InsertionPoint = TextWidth.Graphemes(text).Count();
     }
 
     // Closes the inline field, if one is open, without writing it, and gives the focus back to the grid.
@@ -257,6 +267,7 @@ internal sealed partial class MainWindow
         }
 
         _field = null;
+        _formulaField = null;
         _grid.Remove(field);
         field.Dispose();
         _grid.SetFocus();
@@ -276,18 +287,34 @@ internal sealed partial class MainWindow
         string value = field.Text;
         if (action == CellFieldAction.Cancel)
         {
+            bool editingFormula = _editIdentity.IsFormula || _formulaField is not null;
             CloseField();
+            if (editingFormula)
+            {
+                ClearMessage();
+                RefreshBars();
+            }
+
             return;
         }
 
         if (action == CellFieldAction.Multiline)
         {
+            if (_formulaField is not null)
+            {
+                return;
+            }
+
             CloseField();
             EditInDialog(row, column, value);
             return;
         }
 
-        string? error = WriteValue(row, column, value, out bool changedOnDisk);
+        bool changedOnDisk = false;
+        ColumnId? inserted = null;
+        string? error = _formulaField is { } formula
+            ? WriteFormula(formula, field, out inserted)
+            : WriteValue(row, column, value, out changedOnDisk);
         if (error is not null)
         {
             ShowMessage(error, error: true);
@@ -297,9 +324,19 @@ internal sealed partial class MainWindow
             }
         }
 
+        if (error is null && (_formulaField is not null || _editIdentity.IsFormula))
+        {
+            ClearMessage();
+        }
+
         CloseField();
         DocumentChanged();
-        if (error is null && row >= 0)
+        if (inserted is { } id)
+        {
+            _model.Position.ClearRange();
+            _model.Position.Column = _model.Map.ViewOf(id);
+        }
+        else if (error is null && row >= 0)
         {
             switch (action)
             {
@@ -344,7 +381,13 @@ internal sealed partial class MainWindow
     private string? WriteValue(int row, int column, string value, out bool changedOnDisk)
     {
         changedOnDisk = false;
-        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        ColumnId id = _model.Map[column];
+        if (id.IsFormula)
+        {
+            return TryEditFormulas(_document.Formulas.Rename(id.Index, value));
+        }
+
+        int fileColumn = id.Index;
         string current = row < 0 ? HeaderValue(fileColumn) : _model.Layout.Data.FullText(row, column);
         if (current == value)
         {
@@ -448,22 +491,23 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_readOnly)
+        CursorCell(out _, out int column);
+        ColumnId id = _model.Map[column];
+        if (!id.IsFormula && _readOnly)
         {
             ShowMessage(ReadOnlyMessage, error: true);
             return;
         }
 
-        CursorCell(out _, out int column);
-        // F4: Rename a formula column even if the file has no header.
-        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
-        if (!_document.Layout.HasHeader)
+        if (!id.IsFormula && !_document.Layout.HasHeader)
         {
             ShowMessage(NoHeader, error: true);
             return;
         }
 
-        string value = HeaderValue(fileColumn);
+        string value = id.IsFormula
+            ? _document.Formulas.Columns.First(formula => formula.Id == id.Index).Name
+            : HeaderValue(id.Index);
         if (IsMultiline(value))
         {
             EditInDialog(-1, column, value);
@@ -482,7 +526,7 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        if (ClearRange(FileClearRange(range)))
+        if (FileClearRange(range) is { } fileRange && ClearRange(fileRange))
         {
             DocumentChanged();
         }
@@ -503,8 +547,7 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        GridRange fileRange = FileClearRange(range);
-        if (!CopySelection(asCsv: false) || !ClearRange(fileRange))
+        if (FileClearRange(range) is not { } fileRange || !CopySelection(asCsv: false) || !ClearRange(fileRange))
         {
             return;
         }
@@ -515,13 +558,14 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>Projects the selected rectangle to the file before Delete or Cut does any work.</summary>
-    private GridRange FileClearRange(GridRange range)
+    private GridRange? FileClearRange(GridRange range)
     {
         IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
-        // F4: Refuse a selection containing any formula cell before copying or clearing it.
+        // F4b-2: Give Delete and Cut their formula-specific refusal.
         if (columns.Count != range.ColumnCount)
         {
-            throw new NotSupportedException();
+            ShowMessage(FormulaActionUnavailable, error: true);
+            return null;
         }
 
         return new GridRange(range.FirstRow, columns[0], range.LastRow, columns[^1]);
@@ -599,8 +643,15 @@ internal sealed partial class MainWindow
         }
 
         CursorCell(out int row, out int column);
-        // F4: Refuse paste if any view column in the widest row's footprint is a formula.
-        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        // F4b-2: Give both paste paths their formula-specific footprint refusal.
+        int existingWidth = Math.Min(rows.Max(cells => cells.Count), _model.Map.Count - column);
+        if (Enumerable.Range(column, existingWidth).Any(view => _model.Map[view].IsFormula))
+        {
+            ShowMessage(FormulaActionUnavailable, error: true);
+            return;
+        }
+
+        int fileColumn = _model.Map[column].Index;
         if (TryEdit(o => o.SetCells(row, fileColumn, rows), out _) is { } refused)
         {
             ShowMessage(refused, error: true);
@@ -688,7 +739,7 @@ internal sealed partial class MainWindow
             notes.Append(" · malformed: ").Append(reason);
         }
 
-        // F4: Show formula status in place of the file-cell truncation note.
+        // F4b-2: Show formula status in place of the file-cell truncation note.
         if (_model.Map.FileColumn(column) is { } fileColumn && _document.Rows.Cell(row, fileColumn).HasFlag(CellState.Truncated))
         {
             notes.Append(TruncatedNote);
@@ -711,7 +762,11 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_grid.CellRect(_editRow, _editColumn) is { } rect)
+        _editColumn = _model.Map.ViewOf(_editIdentity);
+        Rectangle? placement = _formulaField?.InsertLeft is { } left && _editColumn >= 0
+            ? FormulaFieldRect(_editRow, _editColumn, left)
+            : _grid.CellRect(_editRow, _editColumn);
+        if (placement is { } rect)
         {
             field.Visible = true;
             field.X = rect.X;

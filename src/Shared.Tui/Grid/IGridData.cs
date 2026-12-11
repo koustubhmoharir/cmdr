@@ -18,8 +18,11 @@ public enum GridCellStyle
     /// <summary>A cell changed and not yet saved: drawn on the edited background.</summary>
     Edited,
 
-    /// <summary>A cell whose shown text is cut from a longer value: drawn in the marked colour.</summary>
+    /// <summary>A truncated value or computation error drawn in the marked colour.</summary>
     Marked,
+
+    /// <summary>A computed result drawn in the formula colour.</summary>
+    Computed,
 }
 
 /// <summary>The cells a DataGrid shows. Row and column indexes are zero-based.</summary>

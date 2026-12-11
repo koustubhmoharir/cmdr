@@ -86,7 +86,11 @@ Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns
 - [x] F2: Core expression model (lexer, parser, binding, ordering check, formatter, values, reference evaluator). (3421fe9)
 - [x] F3: Formula set in the undo history (`EditFormulas`, generations, collapse, save; reload wiring in F4). (84b3bfe)
 - [x] F4a: Full mode engine: background job over a snapshot, work bound and result budget, `FormulaEngine` keyed
-      publication, the mode from the file base. (this commit)
-- [ ] F4b: Full mode in the window: grid, editor, commands, refusals, copy, reload carrying the set.
+      publication, the mode from the file base. (ebcc5d4)
+- [x] F4b-1: Formula columns in the window: map from the formula set with identity remapping, engine per document,
+      rendering (`ƒ`, view letters, computed style), insert left/right, edit with `Formula as on row N`, rename, delete
+      (formula-only and mixed), file inserts at a formula gap. (this commit)
+- [ ] F4b-2: Refusals (Delete, Cut, Paste, Replace, Find scope), copy of computed values and the value viewer, Go to by
+      raw names, reload/layout change carrying the set, status line, user guide.
 - [ ] F5: Basic mode: classification and live pages.
 - [ ] F6: Basic mode: stored values, stale, F9.

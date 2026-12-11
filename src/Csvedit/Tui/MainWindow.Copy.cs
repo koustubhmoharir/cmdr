@@ -88,11 +88,12 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        // F4: Copy computed values in view order and wait for pending cells.
+        // F4b-2: Copy computed values in view order and wait for pending cells.
         IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
         if (columns.Count != range.ColumnCount)
         {
-            throw new NotSupportedException();
+            ShowMessage(FormulaActionUnavailable, error: true);
+            return false;
         }
 
         var fileRange = new GridRange(range.FirstRow, columns[0], range.LastRow, columns[^1]);
@@ -136,6 +137,13 @@ internal sealed partial class MainWindow
     // Ctrl+Enter: the cursor cell's whole value in the value viewer, titled with the column's name. Its Ctrl+C copies the text.
     private void ShowValue()
     {
+        // F4b-2: Display the full computed value, waiting for publication if needed.
+        if (_model.Map[_model.Position.Column].IsFormula)
+        {
+            ShowMessage(FormulaActionUnavailable, error: true);
+            return;
+        }
+
         if (_grid.CurrentValue() is not { } value)
         {
             return;

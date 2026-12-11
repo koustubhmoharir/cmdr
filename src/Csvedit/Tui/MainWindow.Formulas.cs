@@ -1,0 +1,183 @@
+using System.Drawing;
+using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
+using Shared.Tui;
+using Shared.Tui.Grid;
+using Terminal.Gui.Input;
+
+namespace Csvedit.Tui;
+
+internal sealed partial class MainWindow
+{
+    /// <summary>The palette carrier for Insert formula column left.</summary>
+    internal static readonly Key InsertFormulaLeftKey = Key.F7.WithAlt;
+
+    /// <summary>The palette carrier for Insert formula column right.</summary>
+    internal static readonly Key InsertFormulaRightKey = Key.F8.WithAlt;
+
+    /// <summary>The temporary message for an action deferred to F4b-2.</summary>
+    private const string FormulaActionUnavailable = "Not available on formula columns yet";
+
+    private FormulaField? _formulaField;
+
+    /// <summary>The column beside or under the field, with the A1 row and text captured when editing began.</summary>
+    private sealed record FormulaField(ColumnId Anchor, bool? InsertLeft, int ShownRow, string Original);
+
+    /// <summary>Creates the formula engine with the window's UI dispatcher.</summary>
+    private FormulaEngine CreateFormulaEngine(CsvDocument document)
+    {
+        var engine = new FormulaEngine(document, _invoke);
+        engine.Changed += OnFormulaEngineChanged;
+        return engine;
+    }
+
+    /// <summary>Redraws on publication and updates alignment when the engine settles.</summary>
+    private void OnFormulaEngineChanged(object? sender, EventArgs args)
+    {
+        if (_formulaEngine.State != FormulaEngineState.Computing)
+        {
+            GridLayout previous = _model.Layout;
+            _model.RefreshFormulaAlignment();
+            if (!ReferenceEquals(previous, _model.Layout))
+            {
+                FollowField();
+            }
+        }
+
+        _grid.Redraw();
+        RefreshBars();
+    }
+
+    /// <summary>Shows the reference row throughout an edit that started on a different row.</summary>
+    private string? FormulaEditorStatus() =>
+        _formulaField is { } edit && edit.ShownRow != _editRow + 1
+            ? FormattableString.Invariant($"Formula as on row {edit.ShownRow}")
+            : null;
+
+    /// <summary>Opens an existing formula in the inline field with its references written for the editing row.</summary>
+    private void EditFormula(int row, int column, ColumnId id, string? typed)
+    {
+        Formula definition = _document.Formulas.Columns.First(formula => formula.Id == id.Index).Formula;
+        FormulaDisplay shown = FormulaFormatter.Format(definition, _model.Map.View, row + 1);
+        OpenField(row, column, typed ?? shown.Text);
+        if (_field is not null)
+        {
+            _formulaField = new FormulaField(id, null, shown.Row, shown.Text);
+            RefreshBars();
+        }
+    }
+
+    /// <summary>Opens the insertion editor without publishing a new column or modifying history.</summary>
+    private void InsertFormula(bool left)
+    {
+        if (BusyMessage() is { } busy)
+        {
+            ShowMessage(busy, error: true);
+            return;
+        }
+
+        CursorCell(out int row, out int cursorColumn);
+        int column = _columnMenuTarget ?? cursorColumn;
+        var edit = new FormulaField(_model.Map[column], left, row + 1, "=");
+        if (FormulaFieldRect(row, column, left) is { } rect)
+        {
+            OpenField(row, column, edit.Original, rect);
+            _formulaField = edit;
+        }
+    }
+
+    /// <summary>Places an insertion field at the prospective column edge, including on the first line of an empty table.</summary>
+    private Rectangle? FormulaFieldRect(int row, int column, bool left)
+    {
+        Rectangle? rect = _grid.CellRect(row, column);
+        if (rect is null && _model.Layout.RowCount == 0 && _grid.CellRect(-1, column) is { } header)
+        {
+            rect = header with { Y = 1 };
+        }
+
+        if (rect is not { } anchor)
+        {
+            return null;
+        }
+
+        int width = Math.Min(10, _grid.Viewport.Width);
+        int x = left ? anchor.X : anchor.Right + TextWidth.Columns(GridLayout.Separator);
+        return new Rectangle(Math.Min(x, _grid.Viewport.Width - width), anchor.Y, width, 1);
+    }
+
+    /// <summary>Parses at the displayed reference row and commits the definition in one history step.</summary>
+    private string? WriteFormula(FormulaField edit, CellField field, out ColumnId? inserted)
+    {
+        inserted = null;
+        string text = field.Text;
+        if (edit.InsertLeft is null && text == edit.Original)
+        {
+            return null;
+        }
+
+        FormulaSet set = _document.Formulas;
+        ColumnMap map = _model.Map;
+        IReadOnlyList<ColumnId> view = map.View;
+        ColumnId own = edit.Anchor;
+        int gap = -1;
+        int indexInGap = 0;
+        if (edit.InsertLeft is { } left)
+        {
+            if (map.ViewOf(edit.Anchor) is < 0)
+            {
+                return "The column beside the formula has changed.";
+            }
+
+            int at = map.ViewOf(edit.Anchor) + (left ? 0 : 1);
+            gap = edit.Anchor.IsFormula
+                ? set.Columns.First(column => column.Id == edit.Anchor.Index).Gap
+                : edit.Anchor.Index - (left ? 1 : 0);
+            indexInGap = set.Columns.Count(column => column.Gap == gap && map.ViewOf(ColumnId.Formula(column.Id)) < at);
+            own = ColumnId.Formula(set.NextId);
+            var prospectiveView = map.View.ToList();
+            prospectiveView.Insert(at, own);
+            view = prospectiveView;
+        }
+
+        FormulaParseResult parsed = FormulaParser.Parse(text, view, own, edit.ShownRow);
+        if (parsed.Formula is not { } formula)
+        {
+            if (parsed.Position is { } position)
+            {
+                field.InsertionPoint = TextWidth.Graphemes(text).TakeWhile(grapheme => grapheme.Offset + grapheme.Length <= position).Count();
+            }
+
+            return parsed.Message;
+        }
+
+        FormulaSet next = edit.InsertLeft is null
+            ? set.ReplaceFormula(own.Index, formula)
+            : set.Insert(gap, indexInGap, text[1..], formula);
+        string? error = TryEditFormulas(next);
+        if (error is null && edit.InsertLeft is not null)
+        {
+            inserted = own;
+        }
+
+        return error;
+    }
+
+    /// <summary>Applies a session-only step, including in a read-only file.</summary>
+    private string? TryEditFormulas(FormulaSet next)
+    {
+        if (BusyMessage() is { } busy)
+        {
+            return busy;
+        }
+
+        try
+        {
+            _document.EditFormulas(next);
+            return null;
+        }
+        catch (InvalidOperationException ex)
+        {
+            return ex.Message;
+        }
+    }
+}

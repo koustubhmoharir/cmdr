@@ -189,6 +189,38 @@ public sealed class ColumnCommandTests : IDisposable
         Assert.Equal(0, session.Window.Model.Position.Column);
     }
 
+    /// <summary>Checks that a file-only delete keeps a surviving cursor and remaps the selection and frozen prefix.</summary>
+    [Fact]
+    public void Delete_columns_keeps_a_surviving_cursor_on_its_column()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+
+        WindowFixture.Session session = Run(
+            file,
+            queue,
+            null,
+            waitForIndex: true,
+            drain: true,
+            (app, _) =>
+            {
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.SelectColumnKey);
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
+            },
+            (app, window) =>
+            {
+                window.Model.Position.FrozenColumns = 2;
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.DeleteColumnsKey);
+            },
+            (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
+
+        Assert.Equal("c2,c3\n2,3\n5,6\n", Table(session.Window));
+        Assert.Equal(1, session.Window.Model.Position.Column);
+        Assert.Equal(1, session.Window.Model.Position.FrozenColumns);
+        Assert.Equal([0], session.Window.Model.Selection.SelectedColumns);
+    }
+
     [Fact]
     public void Delete_columns_over_a_rectangle_removes_the_rectangles_columns_for_all_its_rows()
     {

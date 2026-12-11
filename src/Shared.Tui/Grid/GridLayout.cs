@@ -45,8 +45,8 @@ public enum GridMove
 }
 
 /// <summary>
-/// The layout of a grid: a row-number gutter, a header row with the column names, then the rows. Each column is as wide as its widest value
-/// among the first 200 rows and its name, at most 40 and at least 3 columns. The values come from the <see cref="IGridData"/>: a cell that the
+/// The layout of a grid: a row-number gutter, a header row with the column names, then the rows. By default, each column is as wide as its
+/// widest value among the first 200 rows and its name, at most 40 and at least 3 columns. The values come from the <see cref="IGridData"/>: a cell that the
 /// data draws dim is drawn dim, right-aligned columns are right-aligned, and a value wider than its column is cut with an ellipsis. Columns
 /// are separated by <c> │ </c>. Pure: no view.
 /// </summary>
@@ -73,17 +73,18 @@ public sealed class GridLayout
 
     private const int SeparatorWidth = 3;
 
-    // The rows whose values decide the widths, or null for the first WidthSampleRows rows (see the constructor).
-    private readonly IReadOnlyList<int>? _sampleRows;
-
     /// <summary>Lays out the grid of the data.</summary>
     /// <param name="data">The cells: the columns, the rows delivered so far, and the way each one is drawn.</param>
     /// <param name="sampleRows">
     /// The rows whose values decide the widths, in any order, each below the data's row count; null for the first <see cref="WidthSampleRows"/>
     /// rows. A document whose wide values are further down can sample the rows it wants.
     /// </param>
+    /// <param name="fixedWidth">
+    /// An optional width source for zero-based columns. A supplied width is clamped to <see cref="MinColumnWidth"/> through
+    /// <see cref="MaxColumnWidth"/> and skips measuring the header and cells. A null result measures the column as usual.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException">A sampled row is not one of the data's rows.</exception>
-    public GridLayout(IGridData data, IReadOnlyList<int>? sampleRows = null)
+    public GridLayout(IGridData data, IReadOnlyList<int>? sampleRows = null, Func<int, int?>? fixedWidth = null)
     {
         Data = data;
         if (sampleRows is not null)
@@ -95,10 +96,26 @@ public sealed class GridLayout
             }
         }
 
-        _sampleRows = sampleRows;
-        Widths = Enumerable.Range(0, data.ColumnCount).Select(WidthOf).ToArray();
-        RightAligned = Enumerable.Range(0, data.ColumnCount).Select(column => data.IsRightAligned(column)).ToArray();
+        Widths = Enumerable.Range(0, data.ColumnCount)
+            .Select(column => Math.Clamp(fixedWidth?.Invoke(column) ?? WidthOf(column, sampleRows), MinColumnWidth, MaxColumnWidth))
+            .ToArray();
+        RightAligned = AlignmentsOf(data);
     }
+
+    /// <summary>Makes a layout from existing widths and reads the current alignment of each column.</summary>
+    private GridLayout(GridLayout layout)
+    {
+        Data = layout.Data;
+        Widths = layout.Widths;
+        RightAligned = AlignmentsOf(Data);
+    }
+
+    /// <summary>Returns a new layout over the same data with the same widths and the current column alignments.</summary>
+    public GridLayout Realigned() => new(this);
+
+    /// <summary>Reads the alignment of each column from the data.</summary>
+    private static bool[] AlignmentsOf(IGridData data) =>
+        Enumerable.Range(0, data.ColumnCount).Select(data.IsRightAligned).ToArray();
 
     /// <summary>The cells the layout is over.</summary>
     public IGridData Data { get; }
@@ -411,13 +428,13 @@ public sealed class GridLayout
         return x + Widths[column] <= width;
     }
 
-    // The width of a column: its name and its values among the sampled rows, within the limits.
-    private int WidthOf(int column)
+    /// <summary>Measures the widest text in a column's header and sampled rows.</summary>
+    private int WidthOf(int column, IReadOnlyList<int>? sampleRows)
     {
         int width = TextWidth.Columns(Data.Header(column));
-        if (_sampleRows is { } rows)
+        if (sampleRows is not null)
         {
-            foreach (int row in rows)
+            foreach (int row in sampleRows)
             {
                 width = Math.Max(width, TextWidth.Columns(CellText(row, column)));
             }
@@ -431,7 +448,7 @@ public sealed class GridLayout
             }
         }
 
-        return Math.Clamp(width, MinColumnWidth, MaxColumnWidth);
+        return width;
     }
 
     /// <summary>

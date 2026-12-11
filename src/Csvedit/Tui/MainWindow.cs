@@ -73,6 +73,7 @@ internal sealed partial class MainWindow : Window
     private readonly GridSearchController _search;
     private readonly DocumentOptions? _options;
     private CsvDocument _document;
+    private FormulaEngine _formulaEngine;
     private CsvGridModel _model;
     private Action? _cancelExpiry;
     private Exception? _failureShown;
@@ -154,7 +155,8 @@ internal sealed partial class MainWindow : Window
         _isNew = file.IsNew;
         _watchDisk = watchDisk;
         _document = OpenDocument(layout);
-        _model = new CsvGridModel(_document);
+        _formulaEngine = CreateFormulaEngine(_document);
+        _model = new CsvGridModel(_document, _formulaEngine);
         _savedFrozen = frozenColumns;
         _pendingFrozen = frozenColumns > 0 ? frozenColumns : null;
 
@@ -201,6 +203,7 @@ internal sealed partial class MainWindow : Window
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         ApplyPending();
+        _formulaEngine.Update(_model.Map);
         _hints.Show(CsveditHints.Grid, CsveditHints.Right);
         RefreshBars();
     }
@@ -245,8 +248,15 @@ internal sealed partial class MainWindow : Window
         }
 
         FinishJob();
+        GridLayout previousLayout = _model.Layout;
         _model.Refresh();
         ApplyPending();
+        _formulaEngine.Update(_model.Map);
+        if (!ReferenceEquals(previousLayout, _model.Layout))
+        {
+            FollowField();
+        }
+
         _grid.Redraw();
         if (_document.Failure is { } failure && !ReferenceEquals(failure, _failureShown))
         {
@@ -413,7 +423,8 @@ internal sealed partial class MainWindow : Window
     {
         _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
-        _message.SetStatus(CursorText());
+        _message.SetStatus(FormulaEditorStatus() ?? _formulaEngine.Message ??
+            (_formulaEngine.State == FormulaEngineState.BasicModeNotSupported ? "Formula values are unavailable in basic mode" : CursorText()));
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
 
@@ -546,9 +557,12 @@ internal sealed partial class MainWindow : Window
         CloseField();
         CancelCount(message: false);
         DropPendingWork();
+        // F4b-2: Carry the formula set across reloads and layout changes.
+        _formulaEngine.Dispose();
         _document.Dispose();
         _document = next;
-        _model = new CsvGridModel(next);
+        _formulaEngine = CreateFormulaEngine(next);
+        _model = new CsvGridModel(next, _formulaEngine);
         _grid.Show(_model);
         _pendingCursor = cursor;
         _pendingFrozen = frozen > 0 ? frozen : null;
@@ -708,6 +722,7 @@ internal sealed partial class MainWindow : Window
             CancelCount(message: false);
             CancelRunningReplace();
             CancelRunningColumns();
+            _formulaEngine.Dispose();
             _document.Dispose();
         }
 
