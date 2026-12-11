@@ -51,10 +51,13 @@ document or to the formula columns, the values are recomputed.
   distinct outcomes; a failure shows its message and the cells show `#NUM!`, never `…` forever.
 - **Storage:** an array of values per formula column. **Budget** (**Assumption**): all formula results together at most
   64 MB (strings at 2 bytes per character plus a fixed cost per value). A job that would pass it stops; the message says
-  so, and the session switches to basic mode for formulas until the next open, reload or save.
+  so, and the session switches to basic mode for formulas until the next open, reload or save (the switch comes with
+  basic mode, F5; until then the cells show `#NUM!` with the message).
 - **Ranges:** any range, including whole columns (`B:B`) and growing ranges (`B$1:B5`). `SUM` adds the cells in order
   (rows top to bottom, then columns left to right), as sequential addition; the first error in that order is the result.
-  Optimisation in the proof of concept: a range whose both endpoints are absolute is evaluated once per job.
+  Optimisation in the proof of concept: a range whose both endpoints are absolute (or whole columns), not over the
+  formula's own column, is summed once per job for the same incoming running total (so `SUM(B:B)` on every row reads B
+  once; sequential addition is kept).
   **Work bound** (**Assumption**): a job visits at most 500 million cells; past it, the job stops with
   `Formula too costly for this file` and those columns show `#NUM!`. Faster growing ranges (block sums that keep the
   sequential result and the first error) come later.

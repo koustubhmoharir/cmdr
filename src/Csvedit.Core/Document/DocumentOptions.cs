@@ -12,6 +12,12 @@ public sealed record DocumentOptions
     /// <summary>The largest file, in bytes, whose snapshot is kept in memory. A larger one is copied to a temp file.</summary>
     public long MemorySnapshotLimit { get; init; } = 64L * 1024 * 1024;
 
+    /// <summary>The most cell reads a full formula job can perform. The default is 500 million.</summary>
+    public long FormulaWorkLimit { get; init; } = 500_000_000;
+
+    /// <summary>The most estimated bytes of results a full formula job can keep. The default is 64 MB.</summary>
+    public long FormulaResultBudgetBytes { get; init; } = 64L * 1024 * 1024;
+
     /// <summary>The most field characters the page cache holds (the page just read is always kept).</summary>
     public long PageBudgetChars { get; init; } = 64_000_000;
 

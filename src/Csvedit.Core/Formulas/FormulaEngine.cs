@@ -1,0 +1,213 @@
+using Csvedit.Core.Document;
+
+namespace Csvedit.Core.Formulas;
+
+/// <summary>The status of formula values for the current document and view.</summary>
+public enum FormulaEngineState
+{
+    /// <summary>The document has no formula columns.</summary>
+    NoFormulas,
+
+    /// <summary>The row index is still being built.</summary>
+    WaitingForIndex,
+
+    /// <summary>A calculation is running or waiting for the superseded job to exit.</summary>
+    Computing,
+
+    /// <summary>All formula values are available.</summary>
+    Ready,
+
+    /// <summary>Calculation would exceed the cell-read limit.</summary>
+    TooCostly,
+
+    /// <summary>The formula values would exceed the result budget.</summary>
+    OverBudget,
+
+    /// <summary>The calculation failed and a message is available.</summary>
+    Failed,
+
+    /// <summary>The file is in basic mode, which this engine does not yet evaluate.</summary>
+    BasicModeNotSupported,
+}
+
+/// <summary>Runs and publishes one document's formula jobs. Use this engine only on the UI thread.</summary>
+public sealed class FormulaEngine : IDisposable
+{
+    private readonly CsvDocument _document;
+    private readonly Action<Action> _post;
+    private readonly Func<DocumentSnapshot, ColumnMap, DocumentOptions, CancellationToken, FormulaJobs.Outcome> _evaluate;
+    private JobKey? _key;
+    private RunningJob? _running;
+    private Dictionary<int, FormulaValue[]>? _values;
+    private bool _disposed;
+
+    /// <summary>Creates an engine for the document. The post delegate schedules actions on the UI thread.</summary>
+    public FormulaEngine(CsvDocument document, Action<Action> post) : this(document, post, FormulaJobs.Evaluate)
+    {
+    }
+
+    /// <summary>Creates an engine with a calculation delegate that tests can gate.</summary>
+    internal FormulaEngine(CsvDocument document, Action<Action> post,
+        Func<DocumentSnapshot, ColumnMap, DocumentOptions, CancellationToken, FormulaJobs.Outcome> evaluate)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(post);
+        _document = document;
+        _post = post;
+        _evaluate = evaluate;
+    }
+
+    /// <summary>Gets the state for the latest document and view passed to <see cref="Update"/>.</summary>
+    public FormulaEngineState State { get; private set; }
+
+    /// <summary>Gets the current failure or limit message, when there is one.</summary>
+    public string? Message { get; private set; }
+
+    /// <summary>Raised on the UI thread when the published state changes.</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>Synchronizes the requested calculation with the current document and view.</summary>
+    public void Update(ColumnMap map)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(map);
+
+        var key = new JobKey(_document.Version, _document.Formulas.Revision, map, map.Count);
+        bool keyChanged = _key != key;
+        _key = key;
+        if (keyChanged)
+        {
+            _values = null;
+            _running?.Cancellation.Cancel();
+        }
+
+        if (_document.Formulas.Columns.IsEmpty)
+        {
+            Publish(FormulaEngineState.NoFormulas);
+        }
+        else if (_document.FormulaMode == FormulaMode.Basic)
+        {
+            Publish(FormulaEngineState.BasicModeNotSupported);
+        }
+        else if (_document.Index.Failure is { } failure)
+        {
+            Publish(FormulaEngineState.Failed, failure.Message);
+        }
+        else if (!_document.Index.Complete)
+        {
+            Publish(FormulaEngineState.WaitingForIndex);
+        }
+        else if (keyChanged || State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex)
+        {
+            Publish(FormulaEngineState.Computing);
+            if (!_disposed && _key == key && _running is null && State == FormulaEngineState.Computing && IsCurrent(key))
+            {
+                Start(key);
+            }
+        }
+    }
+
+    /// <summary>Reads a formula result by ID and zero-based row. Returns false while the value is unavailable.</summary>
+    public bool TryGetValue(int formulaId, int row, out FormulaValue value)
+    {
+        value = FormulaValue.Blank;
+        if (_disposed || _key is not { } key || !IsCurrent(key) || row < 0) return false;
+
+        if (_values is not null && _values.TryGetValue(formulaId, out FormulaValue[]? column) && row < column.Length)
+        {
+            value = column[row];
+            return true;
+        }
+
+        if ((State is FormulaEngineState.TooCostly or FormulaEngineState.OverBudget or FormulaEngineState.Failed) &&
+            key.Map.ViewOf(ColumnId.Formula(formulaId)) >= 0 && row < _document.Rows.RowCount)
+        {
+            value = FormulaValue.NumberError;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Cancels the running calculation and releases published results.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _values = null;
+        _running?.Cancellation.Cancel();
+    }
+
+    /// <summary>Captures the current inputs and starts a calculation over the snapshot.</summary>
+    private void Start(JobKey key)
+    {
+        DocumentSnapshot snapshot = _document.Snapshot();
+        var job = new RunningJob(key, new CancellationTokenSource());
+        _running = job;
+        DocumentOptions options = _document.Options;
+        Func<DocumentSnapshot, ColumnMap, DocumentOptions, CancellationToken, FormulaJobs.Outcome> evaluate = _evaluate;
+        CancellationToken token = job.Cancellation.Token;
+        _ = RunAndPost(
+            () => evaluate(snapshot, key.Map, options, token),
+            _post, outcome => Finish(job, outcome), token);
+    }
+
+    /// <summary>Posts the outcome only after the background task has exited.</summary>
+    private static async Task RunAndPost(Func<FormulaJobs.Outcome> evaluate, Action<Action> post,
+        Action<FormulaJobs.Outcome?> finish, CancellationToken cancellation)
+    {
+        FormulaJobs.Outcome? outcome;
+        try
+        {
+            outcome = await Task.Run(evaluate, cancellation).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            outcome = null;
+        }
+        catch (Exception exception)
+        {
+            outcome = new(FormulaEngineState.Failed, 0, Message: exception.Message);
+        }
+
+        post(() => finish(outcome));
+    }
+
+    /// <summary>Releases the completed job, publishes current results, or starts the latest pending calculation.</summary>
+    private void Finish(RunningJob job, FormulaJobs.Outcome? outcome)
+    {
+        bool cancelled = job.Cancellation.IsCancellationRequested;
+        job.Cancellation.Dispose();
+        _running = null;
+        if (_disposed || _key is not { } key || !IsCurrent(key)) return;
+
+        if (job.Key == key && !cancelled && outcome is not null)
+        {
+            Publish(outcome.State, outcome.Message, outcome.Values);
+        }
+        else
+        {
+            Update(key.Map);
+        }
+    }
+
+    /// <summary>Checks the live document identity before consuming results for the requested key.</summary>
+    private bool IsCurrent(JobKey key) =>
+        key.Version == _document.Version && key.FormulaRevision == _document.Formulas.Revision;
+
+    /// <summary>Publishes the new state and notifies the window if the state or message changed.</summary>
+    private void Publish(FormulaEngineState state, string? message = null, Dictionary<int, FormulaValue[]>? values = null)
+    {
+        bool changed = State != state || Message != message;
+        State = state;
+        Message = message;
+        _values = values;
+        if (changed) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Identifies the document data, definitions and immutable view used for a calculation.</summary>
+    private readonly record struct JobKey(long Version, long FormulaRevision, ColumnMap Map, int ColumnCount);
+
+    /// <summary>Identifies the one active calculation and its cancellation source.</summary>
+    private sealed record RunningJob(JobKey Key, CancellationTokenSource Cancellation);
+}

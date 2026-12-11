@@ -169,6 +169,7 @@ public sealed partial class CsvDocument
         old.Dispose();
         LastNote = null;
         _stat = outcome.Stat;
+        _fileBaseLength = outcome.Stat.Length;
         _contentHash = IsWithinContentLimit(outcome.Stat.Length) ? (outcome.Stat, outcome.Sha256) : null;
         _baseVersion++;
         completion.TrySetResult();

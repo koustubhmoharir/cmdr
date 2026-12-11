@@ -36,6 +36,9 @@ public sealed partial class CsvDocument : IDisposable
     // The stat of the file as the base was read: at open, and at each save (the saved file).
     private FileStat _stat;
 
+    // Unlike the disk comparison stat, this changes only when a file base is installed.
+    private long _fileBaseLength;
+
     // The SHA-256 of the base's content, with the stat it was taken with. It is used only while that stat is _stat (see ConfirmTouch).
     private (FileStat Stat, byte[] Sha256)? _contentHash;
 
@@ -59,6 +62,7 @@ public sealed partial class CsvDocument : IDisposable
         _options = options;
         _diskBudget = diskBudget;
         _stat = stat;
+        _fileBaseLength = stat.Length;
         _current = current;
     }
 
@@ -116,6 +120,12 @@ public sealed partial class CsvDocument : IDisposable
 
     /// <summary>The formula columns of the current generation, including its formula edits.</summary>
     public FormulaSet Formulas => Overlay.Formulas;
+
+    /// <summary>The formula mode for the file base installed at open or save. Unsaved documents use full mode.</summary>
+    public FormulaMode FormulaMode => _fileBaseLength <= _options.MemorySnapshotLimit ? FormulaMode.Full : FormulaMode.Basic;
+
+    /// <summary>The limits used for background formula evaluation.</summary>
+    internal DocumentOptions Options => _options;
 
     /// <summary>The document rows: the base rows indexed so far and the inserted ones.</summary>
     public int RowCount => Overlay.RowCount;
@@ -783,6 +793,8 @@ public sealed partial class CsvDocument : IDisposable
     {
         ArgumentException.ThrowIfNullOrEmpty(options.TempRoot);
         ArgumentOutOfRangeException.ThrowIfNegative(options.MemorySnapshotLimit);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.FormulaWorkLimit);
+        ArgumentOutOfRangeException.ThrowIfNegative(options.FormulaResultBudgetBytes);
         ArgumentOutOfRangeException.ThrowIfNegative(options.PageBudgetChars);
         ArgumentOutOfRangeException.ThrowIfNegative(options.ContentCheckLimit);
         ArgumentOutOfRangeException.ThrowIfNegative(options.OverlayBudgetBytes);

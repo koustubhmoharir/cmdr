@@ -33,23 +33,59 @@ public static class FormulaEvaluator
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(row, 1);
         cancellationToken.ThrowIfCancellationRequested();
-        return new Evaluation(formula.OwnColumn, row, cells, cancellationToken).ValueOf(formula.Root);
+        return new Evaluation(formula.OwnColumn, row, cells, cancellationToken, ranges: null)
+            .ValueOf(formula.Root, new Stack<Step>());
+    }
+
+    /// <summary>A node to evaluate or resume after evaluating one of its operands.</summary>
+    /// <param name="Node">The node being evaluated.</param>
+    /// <param name="Stage">Zero to start, or the operand position to resume after.</param>
+    /// <param name="Saved">The left operand, running total or text argument.</param>
+    /// <param name="Start">The truncated start position for MID.</param>
+    private readonly record struct Step(FormulaNode Node, int Stage = 0, FormulaValue Saved = default, double Start = 0);
+
+    /// <summary>Reusable evaluation storage for one job, with a range cache scoped to the current formula.</summary>
+    internal sealed class Workspace
+    {
+        private readonly Stack<Step> _pending = new();
+        private readonly Dictionary<RangeNode, (long Seed, FormulaValue Result)>? _ranges;
+        private Formula? _formula;
+
+        /// <summary>Creates scratch storage with optional memoization for fixed ranges.</summary>
+        internal Workspace(bool cacheInvariantRanges)
+        {
+            if (cacheInvariantRanges) _ranges = new(ReferenceEqualityComparer.Instance);
+        }
+
+        /// <summary>Evaluates a cell and releases references in the stack even when evaluation exits early.</summary>
+        internal FormulaValue Evaluate(Formula formula, int row, IFormulaCells cells, CancellationToken cancellation)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (_formula != formula)
+            {
+                _ranges?.Clear();
+                _formula = formula;
+            }
+
+            try
+            {
+                return new Evaluation(formula.OwnColumn, row, cells, cancellation, _ranges).ValueOf(formula.Root, _pending);
+            }
+            finally
+            {
+                _pending.Clear();
+            }
+        }
     }
 
     /// <summary>The context for evaluating one formula cell.</summary>
-    private readonly struct Evaluation(ColumnId? ownColumn, int row, IFormulaCells cells, CancellationToken cancellationToken)
+    private readonly struct Evaluation(
+        ColumnId? ownColumn, int row, IFormulaCells cells, CancellationToken cancellationToken,
+        Dictionary<RangeNode, (long Seed, FormulaValue Result)>? ranges)
     {
-        /// <summary>A node to evaluate or resume after evaluating one of its operands.</summary>
-        /// <param name="Node">The node being evaluated.</param>
-        /// <param name="Stage">Zero to start, or the operand position to resume after.</param>
-        /// <param name="Saved">The left operand, running total or text argument.</param>
-        /// <param name="Start">The truncated start position for MID.</param>
-        private readonly record struct Step(FormulaNode Node, int Stage = 0, FormulaValue Saved = default, double Start = 0);
-
         /// <summary>Evaluates one scalar expression without using the call stack for expression nesting.</summary>
-        internal FormulaValue ValueOf(FormulaNode root)
+        internal FormulaValue ValueOf(FormulaNode root, Stack<Step> pending)
         {
-            var pending = new Stack<Step>();
             pending.Push(new(root));
             FormulaValue value = FormulaValue.Blank;
             while (pending.TryPop(out Step step))
@@ -294,11 +330,41 @@ public static class FormulaEvaluator
             int right = Math.Max(firstColumn, lastColumn);
             long top = Math.Max(1, Math.Min(firstRow, lastRow));
             long bottom = Math.Min(cells.RowCount, Math.Max(firstRow, lastRow));
-            if (top > bottom)
+            if (top > bottom) return total;
+
+            if (ranges is not null && IsInvariant(range, left, right))
             {
-                return total;
+                // A subtotal added afterward can round differently or mask an earlier overflow.
+                long seed = BitConverter.DoubleToInt64Bits(total.Number);
+                if (ranges.TryGetValue(range, out var cached))
+                {
+                    if (cached.Seed == seed) return cached.Result;
+                }
+                else
+                {
+                    FormulaValue result = SumCells(total, view, left, right, top, bottom);
+                    ranges.Add(range, (seed, result));
+                    return result;
+                }
             }
 
+            return SumCells(total, view, left, right, top, bottom);
+        }
+
+        /// <summary>Checks for a fixed rectangle that excludes the formula's column.</summary>
+        private bool IsInvariant(RangeNode range, int left, int right)
+        {
+            bool fixedRows = (range.First.Row is null && range.Last.Row is null)
+                || (range.First.Row is { Absolute: true } && range.Last.Row is { Absolute: true });
+            if (!fixedRows || ownColumn is not { } owner) return fixedRows;
+
+            int position = cells.PositionOf(owner);
+            return position < left || position > right;
+        }
+
+        /// <summary>Walks a resolved rectangle with the incoming running total.</summary>
+        private FormulaValue SumCells(FormulaValue total, IReadOnlyList<ColumnId> view, int left, int right, long top, long bottom)
+        {
             for (long target = top; target <= bottom; target++)
             {
                 for (int column = left; column <= right; column++)
