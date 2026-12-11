@@ -103,6 +103,7 @@ internal static class CsveditHints
             new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
             new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
             .. ColumnCommands,
+            new("Recalculate formulas", MainWindow.RecalculateKey, "F9"),
             new("Cut", MainWindow.CutKey, "^X"),
             new("Paste", MainWindow.PasteKey, "^V"),
             new("Undo", MainWindow.UndoKey, "^Z"),

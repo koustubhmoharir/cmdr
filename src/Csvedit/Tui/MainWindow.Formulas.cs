@@ -15,8 +15,14 @@ internal sealed partial class MainWindow
     /// <summary>The palette carrier for Insert formula column right.</summary>
     internal static readonly Key InsertFormulaRightKey = Key.F8.WithAlt;
 
+    /// <summary>F9 requests recalculation of the stored formula columns.</summary>
+    internal static readonly Key RecalculateKey = Key.F9;
+
     private FormulaField? _formulaField;
     private FormulaEngineState _lastFormulaState;
+
+    /// <summary>Whether the previous engine notification reported a pending or active stored calculation.</summary>
+    private bool _wasRecalculating;
 
     /// <summary>The column beside or under the field, with the A1 row and text captured when editing began.</summary>
     private sealed record FormulaField(ColumnId Anchor, bool? InsertLeft, int ShownRow, string Original);
@@ -47,7 +53,14 @@ internal sealed partial class MainWindow
         bool stateChanged = state != _lastFormulaState;
         _lastFormulaState = state;
         bool finishedCopy = FinishFormulaCopy();
-        if (failed && stateChanged && !finishedCopy && _formulaEngine.Message is { } message)
+        bool recalculating = _formulaEngine.StoredProgress is not null;
+        bool finishedRecalculation = _wasRecalculating && !recalculating;
+        _wasRecalculating = recalculating;
+        if (finishedRecalculation && _formulaEngine.StoredMessage is { } storedError)
+        {
+            ShowMessage(storedError, error: true);
+        }
+        else if (failed && stateChanged && !finishedCopy && _formulaEngine.Message is { } message)
         {
             ShowMessage(message, error: true);
         }
@@ -55,6 +68,36 @@ internal sealed partial class MainWindow
         _grid.Redraw();
         RefreshBars();
     }
+
+    /// <summary>Starts stored calculation or shows the engine's reason for refusing it.</summary>
+    private void RecalculateFormulas()
+    {
+        if (!_formulaEngine.Recalculate(out string? reason) && reason is not null)
+        {
+            ShowMessage(reason, error: true);
+        }
+    }
+
+    /// <summary>Cancels a pending or active stored calculation and keeps its previously published values.</summary>
+    private bool CancelRecalculation()
+    {
+        if (_formulaEngine.StoredProgress is null)
+        {
+            return false;
+        }
+
+        _formulaEngine.CancelStored();
+        ShowMessage("Recalculation cancelled", error: false);
+        return true;
+    }
+
+    /// <summary>Reports the latest progress delivered by the engine while stored calculation is pending or active.</summary>
+    private string? RecalculationStatus() => _formulaEngine.StoredProgress switch
+    {
+        null => null,
+        { TotalRows: 0 } => "Recalculating…",
+        { } progress => FormattableString.Invariant($"Recalculating… {(int)(100m * progress.RowsDone / progress.TotalRows)}% — Esc cancels"),
+    };
 
     /// <summary>Synchronizes formula page requests with the grid position after it has scrolled for drawing.</summary>
     private void UpdateFormulaViewport()
@@ -70,7 +113,14 @@ internal sealed partial class MainWindow
         int id = _model.Map[column].Index;
         if (_formulaEngine.ColumnKind(id) is { Kind: FormulaColumnKind.Stored, Reason: { } reason })
         {
-            return $"Stored column ({reason})";
+            string state = _formulaEngine.StoredState(id) switch
+            {
+                StoredFormulaState.Stale => " · stale: F9 recalculates",
+                StoredFormulaState.NoValues => " · no values: F9 recalculates",
+                StoredFormulaState.Computing => " · recalculating",
+                _ => string.Empty,
+            };
+            return $"Stored column ({reason}){state}";
         }
 
         if (_formulaEngine.Message is { } unavailable)
@@ -89,7 +139,8 @@ internal sealed partial class MainWindow
         FormulaDisplay shown = FormulaFormatter.Format(formula, _model.Map.View, row + 1);
         string rowNote = shown.Row == row + 1 ? string.Empty : FormattableString.Invariant($" (row {shown.Row})");
         string text = row < _document.RowCount ? CsvGridData.Display(value.ToText()) : "…";
-        return $"{name}: {text} · {CsvGridData.Display(shown.Text)}{rowNote}";
+        string stale = _formulaEngine.IsStaleDependent(id) ? " · stale: F9 recalculates" : string.Empty;
+        return $"{name}: {text} · {CsvGridData.Display(shown.Text)}{rowNote}{stale}";
     }
 
     /// <summary>Shows the reference row throughout an edit that started on a different row.</summary>

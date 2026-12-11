@@ -166,12 +166,18 @@ columns. Reloading the same file or changing its layout keeps the formulas and c
 - Formulas support numbers, double-quoted text, parentheses, `+`, `-`, `*`, `/`, `^` and `&` (join text). The functions
   are `LEN`, `LEFT`, `RIGHT`, `MID` and `SUM`. Use ranges such as `A1:B3` or `A:A` inside `SUM`.
 - Full mode (files up to 64 MB with the default limit) computes values after the file is read and updates them after edits.
-  Basic mode computes live values for visible rows and updates them after edits. A formula is stored if its relative
+  In basic mode, live values are computed for visible rows and follow edits. A formula is stored if its relative
   reach exceeds 256 rows, it references its own column, or it uses a whole-column range, a range with a fixed row, or
-  a range outside the live limits. A single fixed cell such as `A$7` can be live. Stored columns show a dim `…` and
-  give the reason in the status line. Copying a stored column requires recalculation support.
+  a range outside the live limits. A single fixed cell such as `A$7` can be live.
+- Stored columns compute on entry and when you press **F9** or choose **Recalculate formulas** from the command palette.
+  An ordinary cell edit leaves their values as computed. Row operations, file-column changes, a Replace that changes
+  cells, a reload, and a layout change mark stored results stale. A stale column shows `ƒ!` in its header and dims its
+  values. A column without stored values shows `…`. Live columns that depend on stale or missing stored results also
+  show `ƒ!`. The status line gives the reason a column is stored and reports its state. Esc cancels recalculation and
+  keeps any previous values.
 - Use Ctrl+C or Alt+C to copy values in view order and paste them into file columns. A copy can wait for calculation, and
-  Esc cancels the wait. Ctrl+Enter shows the computed value whole. Delete and Ctrl+X refuse selections containing formulas,
+  Esc cancels the wait. Copy refuses stale or missing stored results. Ctrl+Enter shows the whole computed value, including
+  a stale value when available. Delete and Ctrl+X refuse selections containing formulas,
   and paste refuses blocks that would cover a formula column. Find, Count and Replace work on file columns only.
 - Ctrl+G takes a view column number or a raw header or formula name, such as `3:amount`. Use a number to go to an unnamed
   column.

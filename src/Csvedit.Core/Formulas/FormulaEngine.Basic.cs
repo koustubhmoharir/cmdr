@@ -4,9 +4,6 @@ namespace Csvedit.Core.Formulas;
 
 public sealed partial class FormulaEngine
 {
-    /// <summary>The placeholder message used by the current window for stored columns.</summary>
-    public const string StoredValuesPending = "Stored column: recalculation comes later";
-
     private Dictionary<int, FormulaRules.Rule> _rules = [];
     private int[] _liveColumns = [];
     private readonly LinkedList<int> _wanted = [];

@@ -12,7 +12,7 @@ namespace Csvedit.Tests;
 /// </summary>
 public sealed partial class MainWindowTests
 {
-    // A taller window shows all 40 commands, plus Edit skipped lines when the layout skips lines.
+    // A taller window shows all 41 commands, plus Edit skipped lines when the layout skips lines.
     private const int PaletteHeight = 46;
 
     [Fact]
@@ -43,10 +43,10 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_palette_lists_40_commands_and_41_when_the_layout_skips_lines()
+    public void The_palette_lists_41_commands_and_42_when_the_layout_skips_lines()
     {
-        Assert.Equal(40, CsveditHints.GridCommands().Count);
-        Assert.Equal(41, CsveditHints.GridCommands(skippedLines: true).Count);
+        Assert.Equal(41, CsveditHints.GridCommands().Count);
+        Assert.Equal(42, CsveditHints.GridCommands(skippedLines: true).Count);
     }
 
     [Fact]

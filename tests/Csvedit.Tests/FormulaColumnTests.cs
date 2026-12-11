@@ -363,13 +363,13 @@ public sealed class FormulaColumnTests : IDisposable
             });
     }
 
-    /// <summary>Checks drawing, editing, scrolling and copying live and stored columns in basic mode.</summary>
+    /// <summary>Checks drawing, editing, scrolling and copying live columns in basic mode.</summary>
     [Fact]
-    public void Basic_mode_draws_live_pages_and_refuses_stored_values()
+    public void Basic_mode_draws_and_copies_live_pages()
     {
         string csv = "amount,price,units\n" + string.Concat(Enumerable.Range(1, 800).Select(row => $"{row},4,1\n"));
         OpenedCsv file = _fixture.Opened("basic.csv", csv);
-        WindowFixture.Session session = _fixture.Run(file, _queue, new DocumentOptions { MemorySnapshotLimit = 1 }, null,
+        _fixture.Run(file, _queue, new DocumentOptions { MemorySnapshotLimit = 1 }, null,
             (app, window) =>
             {
                 var clipboard = SetClipboard(app, "original");
@@ -397,20 +397,175 @@ public sealed class FormulaColumnTests : IDisposable
                 Assert.StartsWith("256\t512\n257\t514\n", clipboard.Text, StringComparison.Ordinal);
                 Assert.EndsWith("\n8\t16", clipboard.Text, StringComparison.Ordinal);
                 Assert.Equal(395, clipboard.Text.Split('\n').Length);
-                window.Model.Position.ClearRange();
-                GoTo(app, "1:2");
-                Insert(app, window, left: false, "=SUM(A:A)");
-                Assert.Contains("ƒ", window.Model.Layout.Data.Header(2), StringComparison.Ordinal);
-                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 2));
-                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 2));
-                Assert.Contains("whole-column range", Message(app, window), StringComparison.Ordinal);
-                Press(app, MainWindow.CopyKey);
-                Assert.Equal(FormulaEngine.StoredValuesPending, Message(app, window));
-                Assert.Equal(1, clipboard.Writes);
-                Press(app, Key.CursorLeft);
-                Press(app, Key.CursorRight);
             });
-        Assert.Equal("Stored column (whole-column range)", session.Screens[^1].Text(WindowFixture.MessageRow));
+    }
+
+    /// <summary>Checks stored entry, stale drawing, mixed copy and recalculation after a row insertion.</summary>
+    [Fact]
+    public void Stored_running_total_stays_fixed_until_recalculated()
+    {
+        RunBasic((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Press(app, Key.CursorDown);
+            Insert(app, window, left: false, "=A2+B1");
+            Assert.Equal("Recalculating…", Message(app, window));
+            Assert.Equal("…", window.Model.Data.CellText(0, 1));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
+            WaitForValue(window, 2, 1, "10");
+            Assert.Equal(["2", "5", "10"], Texts(window, 1));
+            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
+            Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(0, 1));
+            Assert.Equal("Stored column (references its own column)", Message(app, window));
+
+            Press(app, Key.CursorLeft);
+            Press(app, MainWindow.EditKey);
+            Commit(app, window, "4");
+            Assert.Equal("4", window.Document.Rows.Fields(1)[0]);
+            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
+            Assert.Equal(["2", "5", "10"], Texts(window, 1));
+            Press(app, Key.CursorRight);
+            Insert(app, window, left: false, "=B3*2");
+            Assert.Equal("C ƒ B3*2", Headers(window)[2]);
+            WaitForValue(window, 2, 2, "20");
+            SelectRange(window, lastRow: 2, lastColumn: 2);
+            Press(app, MainWindow.CopyKey);
+            _queue.WaitUntil(() => clipboard.Writes == 1);
+            Assert.Equal("2\t2\t4\n4\t5\t10\n5\t10\t20", clipboard.Text);
+
+            Press(app, Key.CursorLeft);
+            Press(app, MainWindow.InsertAboveKey);
+            Assert.Equal("B ƒ! A2+B1", Headers(window)[1]);
+            Assert.Equal("C ƒ! B3*2", Headers(window)[2]);
+            Assert.Contains("B ƒ! A2+B1", Screen(app, window).Text(1), StringComparison.Ordinal);
+            Assert.Equal("10", window.Model.Data.CellText(2, 1));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 1));
+            WaitForValue(window, 2, 2, "20");
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 2));
+            Assert.Equal(TextWidth.Truncate("Stored column (references its own column) · stale: F9 recalculates",
+                WindowFixture.Width), Message(app, window));
+            InDialog<ValueDialog>(app, MainWindow.ValueKey, dialog =>
+            {
+                Assert.Equal("10", dialog.SubViews.OfType<TextArea>().Single().Text);
+                Press(app, MainWindow.CopyKey);
+            });
+            Assert.Equal(FormulaEngine.StaleValuesMessage, Message(app, window));
+            Press(app, MainWindow.CopyKey);
+            WaitForMessage(app, window, FormulaEngine.StaleValuesMessage);
+            Assert.Equal(1, clipboard.Writes);
+
+            Press(app, Key.F9);
+            Assert.Equal("Recalculating…", Message(app, window));
+            Assert.Equal("10", window.Model.Data.CellText(2, 1));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 1));
+            WaitForValue(window, 3, 1, "11");
+            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
+            Assert.Equal("C ƒ B3*2", Headers(window)[2]);
+            Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(2, 1));
+            Assert.Equal("Stored column (references its own column)", Message(app, window));
+        });
+    }
+
+    /// <summary>Checks palette dispatch and the full-mode recalculation refusal.</summary>
+    [Fact]
+    public void Recalculate_from_the_palette_reports_the_full_mode_refusal()
+    {
+        Assert.Contains(new PaletteCommand("Recalculate formulas", Key.F9, "F9"), CsveditHints.GridCommands());
+        Run((app, window) =>
+        {
+            Assert.Equal(FormulaMode.Full, window.Document.FormulaMode);
+            Press(app, Key.F9);
+            Assert.Equal("Not needed in full mode", Message(app, window));
+            Choose(app, () => Press(app, CommandPalette.OpenKey), "Recalculate formulas");
+            Assert.Equal("Not needed in full mode", Message(app, window));
+        });
+    }
+
+    /// <summary>Pauses the worker during its progress post and checks that Esc closes an editor and cancels copy before recalculation.</summary>
+    [Fact]
+    public void Esc_cancels_running_recalculation_and_keeps_the_old_values()
+    {
+        RunBasic((app, window) =>
+        {
+            var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=SUM(A:A)");
+            WaitForValue(window, 0, 1, "10");
+            Action release = _queue.GateNextBackgroundPost();
+            try
+            {
+                Press(app, Key.F9);
+                Assert.Equal("Recalculating…", Message(app, window));
+                _queue.ApplyNext();
+                _queue.ApplyNext();
+                Assert.Equal("Recalculating… 0% — Esc cancels", Message(app, window));
+                Assert.Equal("10", window.Model.Data.CellText(0, 1));
+                Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
+                Press(app, MainWindow.CopyKey);
+                Press(app, MainWindow.EditKey);
+                Assert.True(window.IsEditing);
+                Press(app, Key.Esc);
+                Assert.False(window.IsEditing);
+                Press(app, Key.Esc);
+                Assert.Equal("Copy cancelled", Message(app, window));
+                Press(app, Key.Esc);
+                Assert.Equal("Recalculation cancelled", Message(app, window));
+                Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(0, 1));
+            }
+            finally
+            {
+                release();
+            }
+
+            _queue.ApplyNext();
+            Assert.Equal("10", window.Model.Data.CellText(0, 1));
+            Assert.Equal("Recalculation cancelled", Message(app, window));
+            Assert.Equal(0, clipboard.Writes);
+        });
+    }
+
+    /// <summary>Checks missing values after cancellation on entry and after undo restores a removed definition.</summary>
+    [Fact]
+    public void Cancelled_entry_and_undo_leave_the_definition_without_values_until_F9()
+    {
+        RunBasic((app, window) =>
+        {
+            Insert(app, window, left: false, "=SUM(A:A)");
+            Press(app, Key.Esc);
+            Assert.Single(window.Document.Formulas.Columns);
+            Assert.Equal("Recalculation cancelled", Message(app, window));
+            Press(app, MainWindow.ValueKey);
+            Assert.Equal(FormulaEngine.NoStoredValuesMessage, Message(app, window));
+            Press(app, Key.F9);
+            WaitForValue(window, 0, 1, "10");
+            Press(app, MainWindow.DeleteColumnsKey);
+            Assert.Empty(window.Document.Formulas.Columns);
+            Press(app, MainWindow.UndoKey);
+            Press(app, Key.CursorRight);
+            Assert.Equal("B ƒ! SUM(A:A)", Headers(window)[1]);
+            Assert.Equal("…", window.Model.Data.CellText(0, 1));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
+            Assert.Equal(TextWidth.Truncate("Stored column (whole-column range) · no values: F9 recalculates",
+                WindowFixture.Width), Message(app, window));
+            Press(app, MainWindow.CopyKey);
+            WaitForMessage(app, window, FormulaEngine.NoStoredValuesMessage);
+            Press(app, Key.F9);
+            WaitForValue(window, 0, 1, "10");
+            Assert.Equal("Stored column (whole-column range)", Message(app, window));
+        });
+    }
+
+    /// <summary>Checks a stored-job failure is announced and leaves the definition available for another attempt.</summary>
+    [Fact]
+    public void Failed_stored_evaluation_shows_its_error()
+    {
+        var options = new DocumentOptions { MemorySnapshotLimit = 1, FormulaWorkLimit = 1 };
+        _fixture.Run(_fixture.Opened("stored-limit.csv", Data), _queue, options, null, (app, window) =>
+        {
+            Insert(app, window, left: false, "=SUM(A:A)");
+            WaitForMessage(app, window, "Formula too costly for this file");
+            Assert.Equal("B ƒ! SUM(A:A)", Headers(window)[1]);
+            Assert.Equal("…", window.Model.Data.CellText(0, 1));
+        });
     }
 
     /// <summary>Checks insertion and deferred calculation before the index has delivered its first data rows.</summary>
@@ -887,6 +1042,10 @@ public sealed class FormulaColumnTests : IDisposable
     /// <summary>Runs the fake terminal over a fresh CSV with an already indexed header and data.</summary>
     private WindowFixture.Session Run(params Action<IApplication, MainWindow>[] steps) =>
         _fixture.Run(_fixture.Opened("formulas.csv", Data), _queue, null, null, steps);
+
+    /// <summary>Runs the same small file with basic mode forced by the memory snapshot limit.</summary>
+    private void RunBasic(params Action<IApplication, MainWindow>[] steps) =>
+        _fixture.Run(_fixture.Opened("stored-formulas.csv", Data), _queue, new DocumentOptions { MemorySnapshotLimit = 1 }, null, steps);
 
     /// <summary>Returns the open inline field in the grid.</summary>
     private static CellField Field(MainWindow window) => window.SubViews.OfType<DataGrid>().Single().SubViews.OfType<CellField>().Single();

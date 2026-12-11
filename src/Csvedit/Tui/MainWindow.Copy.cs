@@ -106,12 +106,6 @@ internal sealed partial class MainWindow
         {
             if (_document.FormulaMode == FormulaMode.Basic)
             {
-                if (formulaIds.Any(id => _formulaEngine.ColumnKind(id).Kind == FormulaColumnKind.Stored))
-                {
-                    ShowMessage(FormulaEngine.StoredValuesPending, error: true);
-                    return false;
-                }
-
                 var copy = new FormulaCopy(range, data, asCsv, _document.Version, _document.Formulas.Revision,
                     _model.Map, new CancellationTokenSource());
                 _formulaCopy = copy;
@@ -170,7 +164,7 @@ internal sealed partial class MainWindow
         string? error = null;
         try
         {
-            text = await _formulaEngine.CopyLiveAsync(copy.Range.FirstRow, copy.Range.LastRow, formulaIds,
+            text = await _formulaEngine.CopyBasicAsync(copy.Range.FirstRow, copy.Range.LastRow, formulaIds,
                 (snapshot, read, token) => SerializeBasicCopy(copy, layout, snapshot, read, token),
                 (done, total) =>
                 {
@@ -316,17 +310,25 @@ internal sealed partial class MainWindow
         ShowMessage(message, error: false);
     }
 
-    // Ctrl+Enter: the cursor cell's whole value in the value viewer, titled with the column's name. Its Ctrl+C copies the text.
+    /// <summary>Opens the value viewer for the cursor cell and reports when its displayed value is stale.</summary>
     private void ShowValue()
     {
+        bool stale = false;
         if (_model.Layout.RowCount > 0 && _model.Map[_model.Position.Column] is { IsFormula: true } formula)
         {
             if (_formulaEngine.ColumnKind(formula.Index).Kind == FormulaColumnKind.Stored)
             {
-                ShowMessage(FormulaEngine.StoredValuesPending, error: true);
-                return;
+                StoredFormulaState state = _formulaEngine.StoredState(formula.Index);
+                if (state == StoredFormulaState.NoValues)
+                {
+                    ShowMessage(FormulaEngine.NoStoredValuesMessage, error: true);
+                    return;
+                }
+
+                stale = state == StoredFormulaState.Stale;
             }
 
+            stale |= _formulaEngine.IsStaleDependent(formula.Index);
             bool pending = _document.FormulaMode == FormulaMode.Basic
                 ? !_formulaEngine.TryGetPublishedValue(formula.Index, _model.Position.Row, out _)
                 : _formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex;
@@ -342,7 +344,16 @@ internal sealed partial class MainWindow
             return;
         }
 
-        using var dialog = new ValueDialog(Ui, value.Title, value.Text, text => CopyText(text, "Copied the value"));
+        if (stale)
+        {
+            ShowMessage(FormulaEngine.StaleValuesMessage, error: false);
+        }
+
+        using var dialog = new ValueDialog(Ui, value.Title, value.Text, text =>
+        {
+            if (stale) ShowMessage(FormulaEngine.StaleValuesMessage, error: true);
+            else CopyText(text, "Copied the value");
+        });
         Ui.Run(dialog);
     }
 }

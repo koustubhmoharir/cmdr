@@ -12,9 +12,34 @@ internal sealed class PostQueue
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private readonly ConcurrentQueue<Action> _queue = new();
+    private Action? _afterPost;
 
     /// <summary>The delegate to pass as the window's invoke.</summary>
-    public Action<Action> Post => _queue.Enqueue;
+    public Action<Action> Post => action =>
+    {
+        _queue.Enqueue(action);
+        Volatile.Read(ref _afterPost)?.Invoke();
+    };
+
+    /// <summary>Pauses the next background producer after it posts, until the returned action releases it.</summary>
+    public Action GateNextBackgroundPost()
+    {
+        int uiThread = Environment.CurrentManagedThreadId;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _afterPost, () =>
+        {
+            if (Environment.CurrentManagedThreadId == uiThread || Interlocked.Exchange(ref _afterPost, null) is null)
+            {
+                return;
+            }
+
+            if (!release.Task.Wait(Timeout))
+            {
+                throw new TimeoutException("The background post was not released in time.");
+            }
+        });
+        return () => release.TrySetResult();
+    }
 
     /// <summary>Waits for and applies exactly one UI post.</summary>
     public void ApplyNext()

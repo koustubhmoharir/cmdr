@@ -119,9 +119,11 @@ internal sealed class CsvGridModel : IGridModel
         }
     }
 
-    /// <summary>Measures file columns from sampled rows and sizes formula columns by their displayed headers.</summary>
+    /// <summary>Measures file columns and reserves space for the stale mark in basic-mode formula headers.</summary>
     private GridLayout CreateLayout() => new(_data, SampleRowsOf(_document),
-        fixedWidth: column => Map[column].IsFormula ? Math.Max(TextWidth.Columns(_data.Header(column)), MinFormulaWidth) : null);
+        fixedWidth: column => Map[column].IsFormula
+            ? Math.Max(TextWidth.Columns(_data.FormulaHeader(column, stale: _document.FormulaMode == FormulaMode.Basic)), MinFormulaWidth)
+            : null);
 
     /// <summary>
     /// The rows whose values decide the widths: the first <see cref="GridLayout.WidthSampleRows"/> rows, and once the index is complete, the last

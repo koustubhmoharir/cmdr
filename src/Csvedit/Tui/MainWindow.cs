@@ -292,7 +292,13 @@ internal sealed partial class MainWindow : Window
     {
         ClearMessage();
 
-        if (key == Key.Esc && CancelFormulaCopy())
+        if (key == Key.Esc && _field is not null)
+        {
+            OnFieldAction(CellFieldAction.Cancel);
+            return true;
+        }
+
+        if (key == Key.Esc && (CancelFormulaCopy() || CancelRecalculation()))
         {
             return true;
         }
@@ -334,6 +340,12 @@ internal sealed partial class MainWindow : Window
         if (key == SaveKey)
         {
             RequestSave(then: null);
+            return true;
+        }
+
+        if (key == RecalculateKey)
+        {
+            RecalculateFormulas();
             return true;
         }
 
@@ -432,7 +444,7 @@ internal sealed partial class MainWindow : Window
     {
         _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
-        _message.SetStatus(FormulaEditorStatus() ?? CursorText());
+        _message.SetStatus(RecalculationStatus() ?? FormulaEditorStatus() ?? CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
 
@@ -577,6 +589,7 @@ internal sealed partial class MainWindow : Window
         _document = next;
         _formulaEngine = CreateFormulaEngine(next);
         _lastFormulaState = FormulaEngineState.NoFormulas;
+        _wasRecalculating = false;
         _model = new CsvGridModel(next, _formulaEngine, UpdateFormulaViewport);
         _grid.Show(_model);
         _pendingCursor = cursor;

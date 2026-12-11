@@ -157,13 +157,23 @@ internal sealed class CsvGridData : IGridData
         ColumnId column = _map[viewColumn];
         if (column.IsFormula)
         {
-            return $"{ColumnName(viewColumn)} ƒ {Display(_formulaNames[column.Index])}";
+            return FormulaHeader(viewColumn, HasStaleFormulaValues(column.Index));
         }
 
         IReadOnlyList<string> header = _rows.HeaderFields;
         string name = column.Index < header.Count ? Display(header[column.Index]) : ColumnName(column.Index);
         return _map.HasFormulas ? $"{ColumnName(viewColumn)} {name}" : name;
     }
+
+    /// <summary>Formats a formula header with the requested mark, including when sizing the column.</summary>
+    internal string FormulaHeader(int viewColumn, bool stale) =>
+        $"{ColumnName(viewColumn)} {(stale ? "ƒ!" : "ƒ")} {Display(_formulaNames[_map[viewColumn].Index])}";
+
+    /// <summary>Reports whether the header should show stale or missing stored results.</summary>
+    private bool HasStaleFormulaValues(int id) =>
+        _engine is { } engine && (engine.ColumnKind(id).Kind == FormulaColumnKind.Stored
+            ? engine.StoredState(id) is StoredFormulaState.Stale or StoredFormulaState.NoValues
+            : engine.IsStaleDependent(id));
 
     /// <summary>
     /// The value of a cell as one line, or the dim <c>·</c> for a cell the row does not have. A truncated value (over the reading limit) shows
@@ -269,6 +279,12 @@ internal sealed class CsvGridData : IGridData
         if (id.IsFormula)
         {
             _beforeFormulaDraw?.Invoke();
+            if (HasStaleFormulaValues(id.Index) ||
+                _engine?.StoredState(id.Index) == StoredFormulaState.Computing)
+            {
+                return GridCellStyle.Dim;
+            }
+
             if (_engine?.TryGetValue(id.Index, row, out FormulaValue value) != true)
             {
                 return GridCellStyle.Dim;

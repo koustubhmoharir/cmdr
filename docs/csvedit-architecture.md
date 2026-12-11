@@ -188,13 +188,24 @@ the window treats that as stale and runs it again on a new snapshot.
   order. `FormulaPageJobs` propagates required rows right to left, then computes live columns left to right. It merges
   overlapping or adjacent intervals and keeps distant fixed rows in separate intervals. The grid requests 256-row
   pages on demand and the engine caches the results within a least-recently-used memory budget. The key includes the
-  document version, formula revision, mode and immutable `ColumnMap`. The engine cancels superseded work and
+  document version, structure version, formula revision, mode and immutable `ColumnMap`. The engine cancels superseded work and
   publishes current results on the UI thread.
+- **Stored values**. A stored calculation shares the engine's worker slot with live pages and basic-mode copies.
+  `FormulaStoredJobs` walks a snapshot in view order, evaluating requested stored columns and the live results they
+  need. A `FormulaColumnStore` holds values by row position, using memory up to its allowance and then paged temporary
+  files charged to the document's disk budget. The engine checks the captured file stat and publishes the new stores
+  together on the UI thread. Cancellation and failure keep the previous stores. Each publication records the
+  definition and `CsvDocument.StructureVersion`. Row operations, file-column transforms and applied replacements
+  advance the structure version. Ordinary cell edits preserve it. Reopen and undo of a removed definition can leave
+  columns without a store.
 - **Window**. `CsvGridModel` uses `ColumnMap` to keep positions and selections attached to column identities.
   `CsvGridData` shows the engine's result or a pending mark and supplies raw text to the value viewer and bounded
   `CsvCopy` serializers. A waiting copy captures its rectangle, view and versions. In basic mode, the serializer
-  streams the selection through private formula pages and stops at the clipboard limit. Stored columns show a
-  placeholder and their classification reason, and refuse copy until recalculation is available. Engine publication
+  streams file cells, private live pages and fresh stored values through `CopyBasicAsync` and stops at the clipboard
+  limit. It refuses stale or missing stores and live columns that depend on them. F9 starts a stored job and Esc
+  cancels it after any active editor, dialog or waiting copy. The message line follows progress on engine notifications.
+  Stored columns show their classification reason and state. Stale or missing stores and their live dependents use
+  `ƒ!` and dim cells. Recalculation dims retained values, and cells awaiting values show `…`. Engine publication
   redraws the grid and updates computed alignment. A publication redraw preserves page demand for the same viewport.
 - **Commands**. Find, Count and Replace project their scope into file columns. Find maps results through its starting
   map and drops them when the view or document changes. Delete, Cut and Paste check the view before editing. Go to uses

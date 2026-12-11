@@ -1,7 +1,6 @@
 # csvedit formula columns (design)
 
-Status: agreed with the user and reviewed, 2026-12-12. Decisions by the user are dated; **Assumption** marks my choices,
-which the user reviews when testing.
+**Status** · Implemented through stored values and recalculation in the window. Dated decisions record the design review.
 
 ## Purpose
 
@@ -50,9 +49,8 @@ document or to the formula columns, the values are recomputed.
   result is posted to the UI thread and dropped when its key is stale. Cancelled, superseded and failed jobs are
   distinct outcomes; a failure shows its message and the cells show `#NUM!`, never `…` forever.
 - **Storage:** an array of values per formula column. **Budget** (**Assumption**): all formula results together at most
-  64 MB (strings at 2 bytes per character plus a fixed cost per value). A job that would pass it stops; the message says
-  so, and the session switches to basic mode for formulas until the next open, reload or save (the switch comes with
-  basic mode, F5; until then the cells show `#NUM!` with the message).
+  64 MB (strings at 2 bytes per character plus a fixed cost per value). An over-budget job stops and reports the limit.
+  The session stays in full mode and formula cells show `#NUM!`.
 - **Ranges:** any range, including whole columns (`B:B`) and growing ranges (`B$1:B5`). `SUM` adds the cells in order
   (rows top to bottom, then columns left to right), as sequential addition; the first error in that order is the result.
   Optimisation in the proof of concept: a range whose both endpoints are absolute (or whole columns), not over the
@@ -75,20 +73,25 @@ Still no restriction on what may be written. Each formula column is classified w
   missing pages), cached by (page, document version, formula-set revision), memory within the same 64 MB budget (LRU).
 - **Stored** (user: "evaluated on entry and does not remain live"): every other formula. It is evaluated once over the
   whole document when committed (background, progress, Esc cancels), and its values are kept as described below.
+  Cancelling calculation on entry keeps the committed definition without values. F9 computes it.
 
 ### Stored values (basic mode)
 
 - Kept **by position** (row number) (user, 2026-12-12): in memory within the budget, beyond it in a temp file in the
   document's temp folder read through a small page cache; released when the column is removed or the document closed.
   The disk use counts toward the document's disk budget.
-- **Stale:** a successful row operation (insert, delete, move, duplicate, a paste that adds rows), a column command, a
-  replace, a reload or a layout change, in either direction of undo, marks every stored column stale; a cell edit does not
-  (the values are not live, by definition). Row positions past the stored values read as blank. A stale column's header
-  shows `ƒ!` and its cells are dim.
-- A live column that references a stored column reads its values; it is stale while that column is stale.
+- **Stale values**. Row operations (insert, delete, move, duplicate, or a paste that adds rows), file-column transforms,
+  and replacements that change cells invalidate the freshness of retained stores, including when their history steps
+  are undone or redone. Ordinary cell edits and replacements that change nothing preserve freshness. Reload and layout
+  changes carry the definitions into a new document without values. Row positions past the stored values read as blank.
+  Stale or missing stores use `ƒ!` and dim cells. Missing values show `…`.
+- A live column that references a stored column reads its values and uses the stale styling while that store is stale
+  or missing.
 - **Recalculate** (F9, and the palette): one job over one snapshot evaluates every stored column, left to right, and
-  publishes all of them or none (Esc cancels, nothing changes). A stale column is fresh again only after a successful F9.
-- Copying from a stale column is refused with `Values are stale: F9 recalculates` (**Assumption**).
+  publishes all of them or none. The progress message follows the worker's updates. Esc keeps the previously published
+  values. A column being recalculated dims its previous values or shows `…` while awaiting its first results.
+- Copying from a stale column is refused with `Values are stale: F9 recalculates`. Copying a stored column without
+  values is refused with `No stored values: F9 recalculates`.
 - The stat of a `FileSource` base is compared before a stored result is published; a change drops it (the
   external-change check reloads).
 
@@ -186,8 +189,9 @@ Rendering and navigation work in view columns; every data boundary in the window
 - **Edit the formula:** F2, Enter, or a typed character on any cell of a formula column opens the inline editor with the
   column's formula for that row (a typed character replaces it). Committing changes the whole column. A formula that
   breaks the ordering rule or does not parse is refused with the reason on the message line, and the editor stays open.
-- **Recalculate** (F9, palette): stored columns (basic mode). In full mode it is not needed and says so.
-- **Header marks:** `ƒ` before a formula column's name, `ƒ!` when stale.
+- **Recalculate formulas** (F9, palette) computes stored columns in basic mode. In full mode the message is
+  `Not needed in full mode`.
+- **Header marks** use `ƒ` before a formula column's name and `ƒ!` when values are stale or missing.
 
 ## Undo (user, 2026-12-12)
 
@@ -204,19 +208,20 @@ with the edits, in both modes.
   rewritten formula set with its generation, and undoing it restores the set from before.
 - **Stored columns** are undoable too: definitions are in the history; values are a cache. A stored column brought back
   by undo or redo comes back stale, without values, until F9.
-- **Save** clears the history as it does today and keeps the formula set. **Reload** and a **layout change** keep the
-  formula set (stored columns stale); references by file index then name whatever column has that index.
+- **Save** clears the history and keeps the formula set. **Reload** and a **layout change** keep the formula set and
+  show stored columns without values until recalculated. File references then resolve to the columns at their file indexes.
 
 ## Code layout
 
 - `Csvedit.Core/Formulas` (no Terminal.Gui): `FormulaLexer`, `FormulaParser` (tree with bound references),
   `FormulaFormatter` (A1 for a row), `FormulaValue`, `FormulaNumber` (parse and format), `FormulaSet` / `FormulaColumn`,
   `FormulaRules` (ordering check, reach, classification), `FormulaEvaluator` (a reference evaluator over a cell source),
-  `FormulaJobs` (full-mode job, basic live pages, stored values and F9).
+  `FormulaEngine` coordinating `FormulaJobs` for full mode, `FormulaPageJobs` for live pages and
+  `FormulaStoredJobs` / `FormulaColumnStore` for stored results.
 - `Csvedit.Core/Document`: `FormulaChange`, `EditFormulas`, the formula set per generation.
 - `Csvedit/Tui`: `ColumnMap`, `CsvGridData` over view columns, the formula editor, commands, refusals, F9, copy.
 
-## Increments
+## Implemented increments
 
 1. `ColumnMap` with the identity map threaded through the window (no formula columns yet; behaviour and tests unchanged).
 2. Core expression model: lexer, parser, binding, ordering check, formatter, values, reference evaluator; table tests
@@ -239,7 +244,8 @@ with the edits, in both modes.
   stale per operation in both undo directions; F9 all-or-none.
 - History: formula steps among edits, a clean file stays clean, redo truncation, a consolidated boundary, a collapsed
   generation, a column command and its undo, save then undo.
-- Window: fake-driver tests for the map (cursor, selection, freeze), inserting, editing, refusals, copy, header marks.
+- Window: fake-driver tests for the map (cursor, selection, freeze), inserting, editing, refusals, copy, header marks,
+  stored progress, Esc cancellation, and the value viewer.
 
 ## Later
 
