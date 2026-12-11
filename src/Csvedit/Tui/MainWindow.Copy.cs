@@ -88,10 +88,18 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
+        // F4: Copy computed values in view order and wait for pending cells.
+        IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
+        if (columns.Count != range.ColumnCount)
+        {
+            throw new NotSupportedException();
+        }
+
+        var fileRange = new GridRange(range.FirstRow, columns[0], range.LastRow, columns[^1]);
         CsvLayout layout = _document.Layout;
         string? text = asCsv
-            ? CsvCopy.Csv(range, row => _document.Rows.Fields(row), layout.Delimiter, layout.QuoteAll, layout.Newline)
-            : CsvCopy.Tab(range, row => _document.Rows.Fields(row));
+            ? CsvCopy.Csv(fileRange, row => _document.Rows.Fields(row), layout.Delimiter, layout.QuoteAll, layout.Newline)
+            : CsvCopy.Tab(fileRange, row => _document.Rows.Fields(row));
         if (text is null)
         {
             ShowMessage(TooLargeToCopyCells, error: true);

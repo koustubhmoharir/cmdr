@@ -251,10 +251,10 @@ internal sealed partial class MainWindow
             return;
         }
 
-        int frozen = _pendingFrozen ?? _model.Position.FrozenColumns;
+        int frozen = _pendingFrozen ?? _model.FrozenFileColumns;
         _savedFrozen = frozen;
         string? error = _layouts.Remember(_opened.Path, _document.Layout, frozen);
-        _pendingCursor = (_model.Position.Row, _model.Position.Column);
+        _pendingCursor = (_model.Position.Row, _model.Map[_model.Position.Column]);
         ShowMessage(error ?? Saved, error: error is not null);
 
         // The first save of a new file creates it: the file is on disk from now on, and the recent list records it once.

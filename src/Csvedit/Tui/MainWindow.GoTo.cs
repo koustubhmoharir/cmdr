@@ -39,7 +39,7 @@ internal sealed partial class MainWindow
 
         _model.Position.ClearRange();
         _model.Position.Row = chosen.Row;
-        if (chosen.Column is { } column)
+        if (chosen.ViewColumn is { } column)
         {
             _model.Position.Column = column;
         }

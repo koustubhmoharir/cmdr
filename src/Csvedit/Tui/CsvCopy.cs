@@ -26,7 +26,7 @@ internal static class CsvCopy
     /// <summary>
     /// The range as tab-separated text, or null when it is over <paramref name="maxBytes"/>.
     /// </summary>
-    /// <param name="range">The cells to copy.</param>
+    /// <param name="range">The cells to copy, with columns in the file's order.</param>
     /// <param name="fieldsOf">The fields of a row (the row number is zero-based), with the document's edits applied.</param>
     /// <param name="maxBytes">The limit, in bytes of UTF-16 text.</param>
     public static string? Tab(GridRange range, Func<int, IReadOnlyList<string>> fieldsOf, long maxBytes = MaxBytes) =>
@@ -36,7 +36,7 @@ internal static class CsvCopy
     /// The range as CSV text in the file's delimiter and quoting, rows joined by the file's newline, or null when it is over
     /// <paramref name="maxBytes"/>.
     /// </summary>
-    /// <param name="range">The cells to copy.</param>
+    /// <param name="range">The cells to copy, with columns in the file's order.</param>
     /// <param name="fieldsOf">The fields of a row (the row number is zero-based), with the document's edits applied.</param>
     /// <param name="delimiter">The file's delimiter.</param>
     /// <param name="quoteAll">Whether the file quotes every field.</param>

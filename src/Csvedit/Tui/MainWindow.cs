@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
 using Terminal.Gui.App;
@@ -93,7 +94,7 @@ internal sealed partial class MainWindow : Window
 
     // The position to restore once the rows and columns it refers to exist (a reopen keeps the cursor; a remembered frozen count is restored).
     // Null when there is nothing to restore.
-    private (int Row, int Column)? _pendingCursor;
+    private (int Row, ColumnId Column)? _pendingCursor;
     private int? _pendingFrozen;
 
     // The frozen count last remembered (or read from the store), so that a freeze that does not change it saves nothing.
@@ -425,7 +426,7 @@ internal sealed partial class MainWindow : Window
         GridLayout layout = _model.Layout;
         long row = layout.RowCount == 0 ? 0 : _model.Position.Row + 1L;
         string reading = _document.Index.Complete ? string.Empty : Reading;
-        return FormattableString.Invariant($"row {row:N0} / {layout.RowCount:N0}{reading}  col {_model.Position.Column + 1:N0} / {layout.ColumnCount:N0}");
+        return FormattableString.Invariant($"row {row:N0} / {layout.RowCount:N0}{reading}  col {_model.Position.Column + 1:N0} / {_model.Map.Count:N0}");
     }
 
     /// <summary>The message line's status: the cursor cell's column name and its value as one line, or empty when the grid has no row.</summary>
@@ -537,8 +538,8 @@ internal sealed partial class MainWindow : Window
             return false;
         }
 
-        (int row, int column) = _pendingCursor ?? (_model.Position.Row, _model.Position.Column);
-        int frozen = _pendingFrozen ?? _model.Position.FrozenColumns;
+        var cursor = _pendingCursor ?? (_model.Position.Row, _model.Map[_model.Position.Column]);
+        int frozen = _pendingFrozen ?? _model.FrozenFileColumns;
 
         // An open field is over the document being replaced, so it is closed without a commit; a count of it is dropped, and so is a running search
         // (by its model's check).
@@ -549,7 +550,7 @@ internal sealed partial class MainWindow : Window
         _document = next;
         _model = new CsvGridModel(next);
         _grid.Show(_model);
-        _pendingCursor = (row, column);
+        _pendingCursor = cursor;
         _pendingFrozen = frozen > 0 ? frozen : null;
         _savedFrozen = frozen;
 
@@ -618,18 +619,18 @@ internal sealed partial class MainWindow : Window
         if (_pendingCursor is { } cursor)
         {
             bool rowKnown = complete || layout.RowCount > cursor.Row;
-            bool columnKnown = complete || layout.ColumnCount > cursor.Column;
-            if (rowKnown && columnKnown)
+            int viewColumn = _model.Map.ViewOf(cursor.Column);
+            if (rowKnown && (complete || viewColumn >= 0))
             {
                 _model.Position.Row = Math.Clamp(cursor.Row, 0, Math.Max(0, layout.RowCount - 1));
-                _model.Position.Column = Math.Clamp(cursor.Column, 0, Math.Max(0, layout.ColumnCount - 1));
+                _model.Position.Column = viewColumn >= 0 ? viewColumn : _model.Map.ViewOfFile(_model.Map.FileColumnCount - 1);
                 _pendingCursor = null;
             }
         }
 
-        if (_pendingFrozen is { } frozen && (complete || layout.ColumnCount >= frozen))
+        if (_pendingFrozen is { } frozen && (complete || _model.Map.FileColumnCount >= frozen))
         {
-            _model.Position.FrozenColumns = Math.Min(frozen, layout.ColumnCount);
+            _model.FreezeFileColumns(frozen);
             _pendingFrozen = null;
         }
     }
@@ -642,7 +643,7 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
-        int frozen = _model.Position.FrozenColumns;
+        int frozen = _model.FrozenFileColumns;
         if (frozen == _savedFrozen)
         {
             return;

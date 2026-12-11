@@ -206,7 +206,9 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_document.Rows.Cell(row, column).HasFlag(CellState.Truncated))
+        // F4: Open the formula editor before checking file-cell truncation.
+        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        if (_document.Rows.Cell(row, fileColumn).HasFlag(CellState.Truncated))
         {
             ShowMessage(TruncatedCell, error: true);
             return;
@@ -342,7 +344,8 @@ internal sealed partial class MainWindow
     private string? WriteValue(int row, int column, string value, out bool changedOnDisk)
     {
         changedOnDisk = false;
-        string current = row < 0 ? HeaderValue(column) : _model.Layout.Data.FullText(row, column);
+        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        string current = row < 0 ? HeaderValue(fileColumn) : _model.Layout.Data.FullText(row, column);
         if (current == value)
         {
             return null;
@@ -350,17 +353,17 @@ internal sealed partial class MainWindow
 
         if (row < 0)
         {
-            return TryEdit(o => o.SetHeaderCells(column, [value]), out changedOnDisk);
+            return TryEdit(o => o.SetHeaderCells(fileColumn, [value]), out changedOnDisk);
         }
 
-        return TryEdit(o => o.SetCells(row, column, [[value]]), out changedOnDisk);
+        return TryEdit(o => o.SetCells(row, fileColumn, [[value]]), out changedOnDisk);
     }
 
-    // The header's raw name of a column, or empty for a column the header does not have.
-    private string HeaderValue(int column)
+    // The raw header of a file column, or empty for a column the header does not have.
+    private string HeaderValue(int fileColumn)
     {
         IReadOnlyList<string> header = _document.Rows.HeaderFields;
-        return column < header.Count ? header[column] : string.Empty;
+        return fileColumn < header.Count ? header[fileColumn] : string.Empty;
     }
 
     /// <summary>
@@ -451,14 +454,16 @@ internal sealed partial class MainWindow
             return;
         }
 
+        CursorCell(out _, out int column);
+        // F4: Rename a formula column even if the file has no header.
+        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
         if (!_document.Layout.HasHeader)
         {
             ShowMessage(NoHeader, error: true);
             return;
         }
 
-        CursorCell(out _, out int column);
-        string value = HeaderValue(column);
+        string value = HeaderValue(fileColumn);
         if (IsMultiline(value))
         {
             EditInDialog(-1, column, value);
@@ -477,7 +482,7 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        if (ClearRange(range))
+        if (ClearRange(FileClearRange(range)))
         {
             DocumentChanged();
         }
@@ -498,7 +503,8 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        if (!CopySelection(asCsv: false) || !ClearRange(range))
+        GridRange fileRange = FileClearRange(range);
+        if (!CopySelection(asCsv: false) || !ClearRange(fileRange))
         {
             return;
         }
@@ -508,7 +514,20 @@ internal sealed partial class MainWindow
         ShowMessage(cells == 1 ? "Cut 1 cell" : FormattableString.Invariant($"Cut {cells:N0} cells"), error: false);
     }
 
-    // Clears the cells of a range as one edit. A row shorter than the range's first column has nothing to clear; a row's cells past its end are
+    /// <summary>Projects the selected rectangle to the file before Delete or Cut does any work.</summary>
+    private GridRange FileClearRange(GridRange range)
+    {
+        IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
+        // F4: Refuse a selection containing any formula cell before copying or clearing it.
+        if (columns.Count != range.ColumnCount)
+        {
+            throw new NotSupportedException();
+        }
+
+        return new GridRange(range.FirstRow, columns[0], range.LastRow, columns[^1]);
+    }
+
+    // Clears a range of file cells as one edit. A row shorter than the range's first column has nothing to clear; a row's cells past its end are
     // left out, so that no field is appended to clear them. Returns true when the edit was made (or nothing needed clearing), false when refused.
     private bool ClearRange(GridRange range)
     {
@@ -580,7 +599,9 @@ internal sealed partial class MainWindow
         }
 
         CursorCell(out int row, out int column);
-        if (TryEdit(o => o.SetCells(row, column, rows), out _) is { } refused)
+        // F4: Refuse paste if any view column in the widest row's footprint is a formula.
+        int fileColumn = _model.Map.FileColumn(column) ?? throw new NotSupportedException();
+        if (TryEdit(o => o.SetCells(row, fileColumn, rows), out _) is { } refused)
         {
             ShowMessage(refused, error: true);
             return;
@@ -667,7 +688,8 @@ internal sealed partial class MainWindow
             notes.Append(" · malformed: ").Append(reason);
         }
 
-        if (_document.Rows.Cell(row, column).HasFlag(CellState.Truncated))
+        // F4: Show formula status in place of the file-cell truncation note.
+        if (_model.Map.FileColumn(column) is { } fileColumn && _document.Rows.Cell(row, fileColumn).HasFlag(CellState.Truncated))
         {
             notes.Append(TruncatedNote);
         }

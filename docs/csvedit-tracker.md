@@ -82,8 +82,8 @@ The first version is M0a–M5.
 
 Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns, full and basic mode).
 
-- [ ] F1: `ColumnMap`, identity map threaded through the window.
-- [x] F2: Core expression model (lexer, parser, binding, ordering check, formatter, values, reference evaluator). (this commit)
+- [x] F1: `ColumnMap`, identity map threaded through the window. (this commit)
+- [x] F2: Core expression model (lexer, parser, binding, ordering check, formatter, values, reference evaluator). (3421fe9)
 - [ ] F3: Formula set in the undo history (`EditFormulas`, generations, collapse, save, reload).
 - [ ] F4: Full mode: evaluation job, budget, publication; grid, editor, commands, copy.
 - [ ] F5: Basic mode: classification and live pages.

@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui.Grid;
 
 namespace Csvedit.Tui;
@@ -31,7 +32,8 @@ internal sealed class CsvGridModel : IGridModel
         ArgumentNullException.ThrowIfNull(document);
         _document = document;
         Position = new GridPosition();
-        _data = new CsvGridData(document.Rows, ColumnCountOf(document));
+        Map = ColumnMap.Identity(ColumnCountOf(document));
+        _data = new CsvGridData(document.Rows, Map);
         _complete = document.Index.Complete;
         _layout = new GridLayout(_data, SampleRowsOf(document));
         _selection = new GridColumnSelection(_data.ColumnCount);
@@ -40,6 +42,9 @@ internal sealed class CsvGridModel : IGridModel
 
     /// <summary>The layout over the cells. Replaced by <see cref="Refresh"/>.</summary>
     public GridLayout Layout => _layout;
+
+    /// <summary>The column identities of the current layout. Replaced with the layout.</summary>
+    public ColumnMap Map { get; private set; }
 
     /// <summary>The cursor and scroll position: the same object for the model's life.</summary>
     public GridPosition Position { get; }
@@ -54,6 +59,16 @@ internal sealed class CsvGridModel : IGridModel
     /// <param name="document">The document.</param>
     public static int ColumnCountOf(CsvDocument document) => Math.Max(1, document.Rows.MaxFieldCount);
 
+    /// <summary>Counts the file columns in the frozen view prefix.</summary>
+    public int FrozenFileColumns => Position.FrozenColumns == 0 ? 0 : Map.GapOf(Position.FrozenColumns - 1) + 1;
+
+    /// <summary>Freezes the view through the last file column of the given file prefix, clamped to the file columns in the map.</summary>
+    public void FreezeFileColumns(int fileColumnCount)
+    {
+        int count = Math.Min(fileColumnCount, Map.FileColumnCount);
+        Position.FrozenColumns = count == 0 ? 0 : Map.ViewOfFile(count - 1) + 1;
+    }
+
     /// <summary>
     /// Makes the layout again when the document has changed in a way the layout does not follow (see the class remarks), then keeps the
     /// cursor and scroll on rows and columns that exist.
@@ -62,7 +77,7 @@ internal sealed class CsvGridModel : IGridModel
     {
         int sampled = Math.Min(GridLayout.WidthSampleRows, _document.Rows.RowCount);
         bool complete = _document.Index.Complete;
-        if (BaseOf(_document) != _base || ColumnCountOf(_document) > _data.ColumnCount || sampled != _data.SampledRows || complete != _complete)
+        if (BaseOf(_document) != _base || ColumnCountOf(_document) > Map.FileColumnCount || sampled != _data.SampledRows || complete != _complete)
         {
             Recreate();
         }
@@ -100,15 +115,18 @@ internal sealed class CsvGridModel : IGridModel
     {
         _base = BaseOf(_document);
         _complete = _document.Index.Complete;
-        _data = new CsvGridData(_document.Rows, ColumnCountOf(_document));
+        ColumnMap previous = Map;
+        Map = ColumnMap.Identity(ColumnCountOf(_document));
+        _data = new CsvGridData(_document.Rows, Map);
         _layout = new GridLayout(_data, SampleRowsOf(_document));
 
         var selection = new GridColumnSelection(_data.ColumnCount);
         foreach (int column in _selection.SelectedColumns)
         {
-            if (column < _data.ColumnCount)
+            int view = Map.ViewOf(previous[column]);
+            if (view >= 0)
             {
-                selection.ToggleColumn(column);
+                selection.ToggleColumn(view);
             }
         }
 

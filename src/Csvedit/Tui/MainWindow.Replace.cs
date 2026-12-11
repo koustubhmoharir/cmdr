@@ -191,12 +191,16 @@ internal sealed partial class MainWindow
     /// <summary>The scope of a replace as the document takes it: the rows and columns, with the document's rows counted now (its index is complete).</summary>
     private ReplaceScope ScopeOf(ReplaceTarget target)
     {
+        // F4: Refuse a scope with only formula columns with "Find covers file columns only".
         if (target.Rectangle is { } rectangle)
         {
-            return new ReplaceScope(rectangle.FirstRow, rectangle.RowCount, Enumerable.Range(rectangle.FirstColumn, rectangle.ColumnCount).ToArray());
+            return new ReplaceScope(rectangle.FirstRow, rectangle.RowCount,
+                _model.Map.FileColumns(Enumerable.Range(rectangle.FirstColumn, rectangle.ColumnCount)));
         }
 
-        IReadOnlyList<int> columns = target.Columns ?? Enumerable.Range(0, CsvGridModel.ColumnCountOf(_document)).ToArray();
+        IReadOnlyList<int> columns = target.Columns is { } selected
+            ? _model.Map.FileColumns(selected)
+            : Enumerable.Range(0, _model.Map.FileColumnCount).ToArray();
         return new ReplaceScope(0, _document.RowCount, columns);
     }
 

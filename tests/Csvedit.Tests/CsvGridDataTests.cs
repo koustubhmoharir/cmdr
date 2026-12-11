@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Csvedit.Tui;
 using Shared.Tui;
 using Shared.Tui.Grid;
@@ -30,7 +31,7 @@ public sealed class CsvGridDataTests
         var rows = new FakeRows(
             header: [],
             ["a\r\nb", "c\nd", "e\rf", "tab\there", "ctl\u0001x", "del\u007Fx"]);
-        var data = new CsvGridData(rows, columnCount: 6);
+        var data = new CsvGridData(rows, ColumnMap.Identity(6));
 
         Assert.Equal("a↵b", data.CellText(0, 0));
         Assert.Equal("c↵d", data.CellText(0, 1));
@@ -44,7 +45,7 @@ public sealed class CsvGridDataTests
     public void A_missing_cell_shows_a_dim_dot_and_its_full_text_is_empty()
     {
         var rows = new FakeRows(header: ["id", "name"], ["1"]);
-        var data = new CsvGridData(rows, columnCount: 2);
+        var data = new CsvGridData(rows, ColumnMap.Identity(2));
 
         Assert.Equal("·", data.CellText(0, 1));
         Assert.Equal(GridCellStyle.Dim, data.Style(0, 1));
@@ -58,7 +59,7 @@ public sealed class CsvGridDataTests
         var rows = new FakeRows(header: ["id", "name"], ["1", new string('x', 40_000)]);
         rows.SetState(0, 0, CellState.Edited);
         rows.SetState(0, 1, CellState.Truncated);
-        var data = new CsvGridData(rows, columnCount: 2);
+        var data = new CsvGridData(rows, ColumnMap.Identity(2));
 
         Assert.Equal(GridCellStyle.Edited, data.Style(0, 0));
         Assert.Equal(GridCellStyle.Marked, data.Style(0, 1));
@@ -75,7 +76,7 @@ public sealed class CsvGridDataTests
         {
             Malformed = true,
         };
-        var data = new CsvGridData(rows, columnCount: 1);
+        var data = new CsvGridData(rows, ColumnMap.Identity(1));
 
         Assert.True(data.HasGutterMarks);
         Assert.Equal("⚠", data.GutterMark(0));
@@ -85,7 +86,7 @@ public sealed class CsvGridDataTests
     public void The_full_text_is_the_raw_value_with_its_line_breaks_and_tabs()
     {
         var rows = new FakeRows(header: [], ["a\tb\r\nc"]);
-        var data = new CsvGridData(rows, columnCount: 1);
+        var data = new CsvGridData(rows, ColumnMap.Identity(1));
 
         Assert.Equal("a\tb\r\nc", data.FullText(0, 0));
         Assert.Equal("a→b↵c", data.CellText(0, 0));
@@ -95,7 +96,7 @@ public sealed class CsvGridDataTests
     public void The_header_names_the_columns_it_has_and_the_spreadsheet_letters_the_rest()
     {
         var rows = new FakeRows(header: ["id", "full name"], ["1", "Ann", "x"]);
-        var data = new CsvGridData(rows, columnCount: 3);
+        var data = new CsvGridData(rows, ColumnMap.Identity(3));
 
         Assert.Equal("id", data.Header(0));
         Assert.Equal("full name", data.Header(1));
@@ -106,7 +107,7 @@ public sealed class CsvGridDataTests
     public void A_file_without_a_header_names_its_columns_by_letter()
     {
         var rows = new FakeRows(header: [], ["1", "2"]);
-        var data = new CsvGridData(rows, columnCount: 2);
+        var data = new CsvGridData(rows, ColumnMap.Identity(2));
 
         Assert.Equal("A", data.Header(0));
         Assert.Equal("B", data.Header(1));
@@ -120,7 +121,7 @@ public sealed class CsvGridDataTests
             ["1", "1"],
             ["-2.5", "2"],
             ["3e2", "two"]);
-        var data = new CsvGridData(rows, columnCount: 2);
+        var data = new CsvGridData(rows, ColumnMap.Identity(2));
 
         Assert.True(data.IsRightAligned(0));
         Assert.False(data.IsRightAligned(1));
@@ -130,7 +131,7 @@ public sealed class CsvGridDataTests
     public void Empty_values_are_not_counted_so_a_column_of_numbers_with_gaps_is_right_aligned()
     {
         var rows = new FakeRows(header: ["amount"], ["10"], [""], ["7"]);
-        var data = new CsvGridData(rows, columnCount: 1);
+        var data = new CsvGridData(rows, ColumnMap.Identity(1));
 
         Assert.True(data.IsRightAligned(0));
     }
@@ -139,7 +140,7 @@ public sealed class CsvGridDataTests
     public void A_column_with_no_values_is_left_aligned()
     {
         var rows = new FakeRows(header: ["empty"], [""], [""]);
-        var data = new CsvGridData(rows, columnCount: 1);
+        var data = new CsvGridData(rows, ColumnMap.Identity(1));
 
         Assert.False(data.IsRightAligned(0));
     }
@@ -148,7 +149,7 @@ public sealed class CsvGridDataTests
     public void The_column_count_is_the_one_given_and_the_rows_are_live()
     {
         var rows = new FakeRows(header: ["a"], ["1"]);
-        var data = new CsvGridData(rows, columnCount: 3);
+        var data = new CsvGridData(rows, ColumnMap.Identity(3));
 
         Assert.Equal(3, data.ColumnCount);
         Assert.Equal(1, data.RowCount);

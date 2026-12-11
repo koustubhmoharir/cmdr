@@ -1,4 +1,5 @@
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Core;
 using Shared.Tui.Grid;
 using Terminal.Gui.Input;
@@ -101,21 +102,27 @@ internal sealed partial class MainWindow : IGridSearchHost
         bool next,
         CancellationToken cancellation)
     {
+        ColumnMap map = _model.Map;
+        IReadOnlyList<int> fileColumns = SearchFileColumns(columns);
+        // F4: Start from the formula's gap in the direction of the search.
+        int fileColumn = map.FileColumn(cursor.Column) ?? throw new NotSupportedException();
         DocumentSnapshot snapshot = _document.Snapshot();
-        return FindInSnapshotAsync(snapshot, pattern, columns, cursor, next, cancellation);
+        return FindInSnapshotAsync(snapshot, map, pattern, fileColumns, cursor.Row, fileColumn, next, cancellation);
     }
 
     private static async Task<(GridCell? Cell, bool Wrapped)> FindInSnapshotAsync(
         DocumentSnapshot snapshot,
+        ColumnMap map,
         SearchPattern pattern,
-        IReadOnlyList<int> columns,
-        GridCell cursor,
+        IReadOnlyList<int> fileColumns,
+        int row,
+        int fileColumn,
         bool next,
         CancellationToken cancellation)
     {
         // The completion is not on the UI thread: the controller runs it there through the window's invoke, so the wait must not capture it.
-        SearchHit? hit = await DocumentSearch.FindAsync(snapshot, pattern, columns, cursor.Row, cursor.Column, next, cancellation).ConfigureAwait(false);
-        return hit is null ? (null, false) : (new GridCell(hit.Row, hit.Column), hit.Wrapped);
+        SearchHit? hit = await DocumentSearch.FindAsync(snapshot, pattern, fileColumns, row, fileColumn, next, cancellation).ConfigureAwait(false);
+        return hit is null ? (null, false) : (new GridCell(hit.Row, map.ViewOfFile(hit.Column)), hit.Wrapped);
     }
 
     /// <summary>
@@ -137,7 +144,7 @@ internal sealed partial class MainWindow : IGridSearchHost
 
         CancelCount(message: false);
         DocumentSnapshot snapshot = _document.Snapshot();
-        IReadOnlyList<int> columns = _model.Selection.SearchColumns;
+        IReadOnlyList<int> columns = SearchFileColumns(_model.Selection.SearchColumns);
         var counting = new CancellationTokenSource();
         _counting = counting;
         ShowMessage(Counting, error: false);
@@ -147,6 +154,13 @@ internal sealed partial class MainWindow : IGridSearchHost
             CancellationToken.None,
             TaskContinuationOptions.None,
             TaskScheduler.Default);
+    }
+
+    /// <summary>Projects a Find or Count scope from view columns to file columns.</summary>
+    private IReadOnlyList<int> SearchFileColumns(IReadOnlyList<int> viewColumns)
+    {
+        // F4: Refuse a scope with only formula columns with "Find covers file columns only".
+        return _model.Map.FileColumns(viewColumns);
     }
 
     // Applies a finished count on the UI thread: a count that is no longer the running one is dropped, and so is one whose document has changed.
@@ -233,7 +247,8 @@ internal sealed partial class MainWindow : IGridSearchHost
     IGridModel? IGridSearchHost.ShownModel => _model;
 
     /// <inheritdoc/>
-    void IGridSearchHost.SetHighlights(Func<int, int, bool>? match) => _grid.SetHighlight(match);
+    void IGridSearchHost.SetHighlights(Func<int, int, bool>? match) =>
+        _grid.SetHighlight(match is null ? null : (row, column) => _model.Map.FileColumn(column).HasValue && match(row, column));
 
     /// <inheritdoc/>
     void IGridSearchHost.RedrawGrid()

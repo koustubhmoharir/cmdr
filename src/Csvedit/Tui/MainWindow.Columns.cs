@@ -76,19 +76,19 @@ internal sealed partial class MainWindow
     {
         if (key == InsertLeftKey)
         {
-            RequestColumnCommand(ColumnsRequest.Inserting(TargetColumns(), left: true));
+            RequestColumnCommand(ColumnsRequest.Inserting(TargetFileColumns(), left: true));
             return true;
         }
 
         if (key == InsertRightKey)
         {
-            RequestColumnCommand(ColumnsRequest.Inserting(TargetColumns(), left: false));
+            RequestColumnCommand(ColumnsRequest.Inserting(TargetFileColumns(), left: false));
             return true;
         }
 
         if (key == DeleteColumnsKey)
         {
-            RequestColumnCommand(ColumnsRequest.Deleting(TargetColumns()));
+            RequestColumnCommand(ColumnsRequest.Deleting(TargetFileColumns()));
             return true;
         }
 
@@ -96,10 +96,10 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// The columns a column command acts on, sorted and distinct: the rectangle's columns when the selection has more than one cell, else the
+    /// The view columns a column command acts on: the rectangle's columns when the selection has more than one cell, else the
     /// selected columns, else the cursor's column.
     /// </summary>
-    private IReadOnlyList<int> TargetColumns()
+    private IReadOnlyList<int> TargetViewColumns()
     {
         GridRange? range = _grid.SelectedRange;
         if (range is { } rectangle && rectangle.RowCount * rectangle.ColumnCount > 1)
@@ -113,6 +113,13 @@ internal sealed partial class MainWindow
         }
 
         return [_model.Position.Column];
+    }
+
+    /// <summary>Projects the command's targets to sorted, distinct file columns.</summary>
+    private IReadOnlyList<int> TargetFileColumns()
+    {
+        // F4: Insert at the gap for a formula-only target and delete formulas with the same history step.
+        return _model.Map.FileColumns(TargetViewColumns());
     }
 
     // Runs a column command, or refuses it with its message: a read-only file, a job or a wait that is running, a save that waits, or an index that
@@ -275,7 +282,7 @@ internal sealed partial class MainWindow
         }
 
         // The frozen count is read before the layout is made again, which clamps it to the new columns.
-        int frozen = _model.Position.FrozenColumns;
+        int frozen = _model.FrozenFileColumns;
         _model.Refresh();
         GridPosition position = _model.Position;
         position.ClearRange();
@@ -283,17 +290,17 @@ internal sealed partial class MainWindow
         {
             if (request.At < frozen)
             {
-                position.FrozenColumns = Math.Min(frozen + request.Count, _model.Layout.ColumnCount);
+                _model.FreezeFileColumns(frozen + request.Count);
             }
 
-            position.Column = request.At;
-            SetColumnSelection(Enumerable.Range(request.At, request.Count));
+            position.Column = _model.Map.ViewOfFile(request.At);
+            SetColumnSelection(Enumerable.Range(request.At, request.Count).Select(_model.Map.ViewOfFile));
         }
         else
         {
             int below = request.Deleted.Count(column => column < frozen);
-            position.FrozenColumns = frozen - below;
-            position.Column = Math.Clamp(request.At, 0, Math.Max(0, _model.Layout.ColumnCount - 1));
+            _model.FreezeFileColumns(frozen - below);
+            position.Column = _model.Map.ViewOfFile(Math.Min(request.At, _model.Map.FileColumnCount - 1));
             SetColumnSelection([]);
         }
 
@@ -336,7 +343,7 @@ internal sealed partial class MainWindow
     /// <param name="column">The column, zero-based.</param>
     private void ShowColumnCommands(int column)
     {
-        if (!TargetColumns().Contains(column))
+        if (!TargetViewColumns().Contains(column))
         {
             _model.Position.ClearRange();
             SetColumnSelection([column]);

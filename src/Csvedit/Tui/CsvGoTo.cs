@@ -3,13 +3,13 @@ using Shared.Tui.Grid;
 
 namespace Csvedit.Tui;
 
-/// <summary>The cell the go-to dialog chose: a row, zero-based, and a column, zero-based, or null to keep the cursor's column.</summary>
+/// <summary>The cell the go-to dialog chose: a row and an optional view column, both zero-based.</summary>
 /// <param name="Row">The row, zero-based.</param>
-/// <param name="Column">The column, zero-based, or null.</param>
-internal readonly record struct GoToTarget(int Row, int? Column);
+/// <param name="ViewColumn">The view column, or null to keep the cursor's column.</param>
+internal readonly record struct GoToTarget(int Row, int? ViewColumn);
 
 /// <summary>
-/// The text of the go-to dialog (Ctrl+G) read as a cell: <c>1204</c> for a row, <c>1204:3</c> for a row and a column by its 1-based number, or
+/// The text of the go-to dialog (Ctrl+G) read as a cell: <c>1204</c> for a row, <c>1204:3</c> for a row and a view column by its 1-based number, or
 /// <c>1204:name</c> for a column by its header's name (case-insensitive). A file without a header names its columns by their spreadsheet letters,
 /// so <c>C</c> is its third column. Pure: the data and whether the index is complete are passed in.
 /// </summary>
@@ -26,7 +26,7 @@ internal static class CsvGoTo
     /// The cell the text names, or the message that says why it names none.
     /// </summary>
     /// <param name="text">The text of the field.</param>
-    /// <param name="data">The cells: the row count read so far and the column names.</param>
+    /// <param name="data">The view's cells: the row count read so far and the column names in view order.</param>
     /// <param name="complete">Whether the index has read the whole file.</param>
     public static (GoToTarget? Target, string? Error) Parse(string text, IGridData data, bool complete)
     {
@@ -69,6 +69,7 @@ internal static class CsvGoTo
             return (new GoToTarget(target, (int)columnNumber - 1), null);
         }
 
+        // F4: Match raw file header and formula names in view order.
         for (int column = 0; column < data.ColumnCount; column++)
         {
             if (string.Equals(data.Header(column), columnText, StringComparison.OrdinalIgnoreCase))

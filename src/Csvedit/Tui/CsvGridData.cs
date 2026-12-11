@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using Csvedit.Core.Document;
+using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
 
@@ -41,25 +42,27 @@ internal sealed class CsvGridData : IGridData
     private const int Alphabet = 26;
 
     private readonly IDocumentRows _rows;
+    private readonly ColumnMap _map;
     private readonly bool[] _rightAligned;
 
     /// <summary>
     /// Creates the data over the rows, with a fixed number of columns, and decides the numeric columns from the rows that exist now.
     /// </summary>
     /// <param name="rows">The rows of the document, for reading.</param>
-    /// <param name="columnCount">The number of columns: the most fields any row has, and the header's count, and at least 1.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="rows"/> is <c>null</c>.</exception>
-    public CsvGridData(IDocumentRows rows, int columnCount)
+    /// <param name="map">The columns in the view.</param>
+    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    public CsvGridData(IDocumentRows rows, ColumnMap map)
     {
         ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(map);
         _rows = rows;
-        ColumnCount = Math.Max(1, columnCount);
+        _map = map;
         SampledRows = Math.Min(GridLayout.WidthSampleRows, rows.RowCount);
-        _rightAligned = Numeric(rows, ColumnCount, SampledRows);
+        _rightAligned = Numeric(rows, map.FileColumnCount, SampledRows);
     }
 
     /// <summary>The number of columns, fixed at creation.</summary>
-    public int ColumnCount { get; }
+    public int ColumnCount => _map.Count;
 
     /// <summary>The number of rows, live: the rows the document has now.</summary>
     public int RowCount => _rows.RowCount;
@@ -134,9 +137,10 @@ internal sealed class CsvGridData : IGridData
     /// The name of a column: the header's field when the file has a header with that field, else the spreadsheet name of the column. The
     /// header's name is shown as a value is (see <see cref="Display"/>).
     /// </summary>
-    /// <param name="column">The column, zero-based.</param>
-    public string Header(int column)
+    /// <param name="viewColumn">The view column, zero-based.</param>
+    public string Header(int viewColumn)
     {
+        int column = FileColumnAt(viewColumn);
         IReadOnlyList<string> header = _rows.HeaderFields;
         return column < header.Count ? Display(header[column]) : ColumnName(column);
     }
@@ -146,9 +150,10 @@ internal sealed class CsvGridData : IGridData
     /// its first characters cut to <see cref="TruncatedWidth"/> columns and ending with <c>✂</c>.
     /// </summary>
     /// <param name="row">The row, zero-based.</param>
-    /// <param name="column">The column, zero-based.</param>
-    public string CellText(int row, int column)
+    /// <param name="viewColumn">The view column, zero-based.</param>
+    public string CellText(int row, int viewColumn)
     {
+        int column = FileColumnAt(viewColumn);
         IReadOnlyList<string> fields = _rows.Fields(row);
         if (column >= fields.Count)
         {
@@ -167,9 +172,10 @@ internal sealed class CsvGridData : IGridData
 
     /// <summary>The raw value of a cell, as the file holds it (with its edits): empty for a cell the row does not have.</summary>
     /// <param name="row">The row, zero-based.</param>
-    /// <param name="column">The column, zero-based.</param>
-    public string FullText(int row, int column)
+    /// <param name="viewColumn">The view column, zero-based.</param>
+    public string FullText(int row, int viewColumn)
     {
+        int column = FileColumnAt(viewColumn);
         IReadOnlyList<string> fields = _rows.Fields(row);
         return column < fields.Count ? fields[column] : string.Empty;
     }
@@ -179,9 +185,10 @@ internal sealed class CsvGridData : IGridData
     /// truncated (read-only); otherwise normal.
     /// </summary>
     /// <param name="row">The row, zero-based.</param>
-    /// <param name="column">The column, zero-based.</param>
-    public GridCellStyle Style(int row, int column)
+    /// <param name="viewColumn">The view column, zero-based.</param>
+    public GridCellStyle Style(int row, int viewColumn)
     {
+        int column = FileColumnAt(viewColumn);
         CellState state = _rows.Cell(row, column);
         if (state.HasFlag(CellState.Missing))
         {
@@ -215,8 +222,12 @@ internal sealed class CsvGridData : IGridData
     /// Whether a column is right-aligned: among the sampled rows, at least one value is not empty and every non-empty value is a number
     /// (<see cref="decimal.TryParse(string, NumberStyles, IFormatProvider, out decimal)"/>, with floating-point syntax, invariant culture).
     /// </summary>
-    /// <param name="column">The column, zero-based.</param>
-    public bool IsRightAligned(int column) => column >= 0 && column < _rightAligned.Length && _rightAligned[column];
+    /// <param name="viewColumn">The view column, zero-based.</param>
+    public bool IsRightAligned(int viewColumn) => viewColumn >= 0 && viewColumn < ColumnCount && _rightAligned[FileColumnAt(viewColumn)];
+
+    /// <summary>Gets the file index for a view column. Formula data will have its own rendering path.</summary>
+    private int FileColumnAt(int viewColumn) =>
+        _map.FileColumn(viewColumn) ?? throw new NotSupportedException("Formula columns cannot be rendered yet.");
 
     // The numeric columns of the first sampled rows: a column with a value, and no value that is not a number.
     private static bool[] Numeric(IDocumentRows rows, int columnCount, int sampled)
