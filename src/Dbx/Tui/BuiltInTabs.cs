@@ -75,16 +75,16 @@ internal sealed record BuiltInTabDefinition(BuiltInTabKind Kind, string Descript
 
 /// <summary>
 /// The built-in tabs of the application: the kinds, and the definitions a provider offers. Tables and views is offered for every provider, through
-/// the provider's catalog (<see cref="ICatalogLoader"/>). Activity is offered for a provider with an activity view (<see cref="ActivityMonitors"/>),
-/// through the activity loader (<see cref="IActivityLoader"/>).
+/// the provider's catalog (<see cref="ICatalogLoader"/>). The Sessions tab (kind <c>activity</c>) is offered for a provider with an activity view
+/// (<see cref="ActivityMonitors"/>), through the activity loader (<see cref="IActivityLoader"/>).
 /// </summary>
 internal static class BuiltInTabs
 {
     /// <summary>The Tables and views tab: the tables and views of a connection.</summary>
     public static BuiltInTabKind TablesAndViews { get; } = new("tables-and-views", "Tables and views");
 
-    /// <summary>The Activity tab: the sessions on the server, what each runs and for how long. Offered only for a provider with an activity view.</summary>
-    public static BuiltInTabKind Activity { get; } = new("activity", "Activity");
+    /// <summary>The Sessions tab: the sessions on the server, what each runs and for how long. Offered only for a provider with an activity view.</summary>
+    public static BuiltInTabKind Activity { get; } = new("activity", "Sessions");
 
     /// <summary>The built-in tabs a provider offers, in the order the Open list shows them.</summary>
     /// <param name="provider">The provider of the connection.</param>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shared.Tui;
 using Terminal.Gui.Drivers;
 using Terminal.Gui.Input;
@@ -36,6 +37,15 @@ internal enum DbxAction
     SelectAllColumns,
     FreezeColumns,
     RefreshSchema,
+    GoToTab1,
+    GoToTab2,
+    GoToTab3,
+    GoToTab4,
+    GoToTab5,
+    GoToTab6,
+    GoToTab7,
+    GoToTab8,
+    GoToTab9,
 }
 
 /// <summary>
@@ -55,6 +65,7 @@ internal enum DbxAction
 /// <param name="Savable">The selected query tab can be saved: it has changes that are not saved, or it is a built-in query (saved as a copy).</param>
 /// <param name="HasText">The selected query tab's text is not empty.</param>
 /// <param name="Grid">The results pane has the focus and shows a result set (not Messages, not the placeholder): the grid's commands are available.</param>
+/// <param name="TabCount">The number of tabs of the selected connection, query and built-in tabs alike; 0 with no connection selected.</param>
 internal readonly record struct CommandState(
     bool Connection,
     bool Query,
@@ -66,7 +77,8 @@ internal readonly record struct CommandState(
     bool Results = false,
     bool Savable = false,
     bool HasText = false,
-    bool Grid = false)
+    bool Grid = false,
+    int TabCount = 0)
 {
     /// <summary>The state of a workspace, with no query running and the results pane not focused.</summary>
     /// <param name="workspace">The workspace.</param>
@@ -88,7 +100,8 @@ internal readonly record struct CommandState(
         results,
         workspace.SelectedQueryTab is { } query && (query.IsModified || query.Source is QuerySource.BuiltIn),
         workspace.SelectedQueryTab is { } text && text.Text.Length > 0,
-        results && grid);
+        results && grid,
+        workspace.SelectedConnectionTab?.Tabs.Count ?? 0);
 }
 
 /// <summary>
@@ -121,7 +134,8 @@ internal sealed record DbxCommand(
 /// <remarks>
 /// The hints row is kept whole at 80 columns, with the right part: the commands of the query tab that are used most (new, queries, save, run)
 /// are on it; the connections key stays. The pane switch (F6), the config edit (F4) and the close of a tab (^F4) are in the palette only,
-/// which lists them with their keys. Their keys work as before.
+/// which lists them with their keys. Their keys work as before. The numbered tabs (Alt+1 to Alt+9) are in the palette only too, and only for the
+/// tabs the selected connection has.
 /// </remarks>
 internal static class DbxHints
 {
@@ -131,6 +145,12 @@ internal static class DbxHints
     private static readonly Key NextQueryKey = new Key(']').WithCtrl;
     private static readonly Key PreviousConnectionKey = new Key('[').WithCtrl.WithShift;
     private static readonly Key NextConnectionKey = new Key(']').WithCtrl.WithShift;
+
+    // The keys of the numbered tabs, Alt+1 to Alt+9: the tab of that number in the selected connection (see NumberedTabs).
+    private static readonly Key[] TabNumberKeys =
+    [
+        Key.D1.WithAlt, Key.D2.WithAlt, Key.D3.WithAlt, Key.D4.WithAlt, Key.D5.WithAlt, Key.D6.WithAlt, Key.D7.WithAlt, Key.D8.WithAlt, Key.D9.WithAlt,
+    ];
 
     /// <summary>The window's commands, in the order the hints row and the palette show them.</summary>
     public static IReadOnlyList<DbxCommand> Commands { get; } =
@@ -146,6 +166,7 @@ internal static class DbxHints
         new(DbxAction.NextQuery, "Next tab", NextQueryKey, "^]", null, state => state.MoreTabs, Alternates: [Key.PageDown.WithCtrl]),
         new(DbxAction.PreviousConnection, "Previous connection", PreviousConnectionKey, "^Shift+[", null, state => state.MoreConnections, Alternates: [Key.PageUp.WithAlt]),
         new(DbxAction.NextConnection, "Next connection", NextConnectionKey, "^Shift+]", null, state => state.MoreConnections, Alternates: [Key.PageDown.WithAlt]),
+        .. NumberedTabs(),
         new(DbxAction.SwitchPane, "Switch pane", Key.F6, "F6", null, state => state.Connection && !state.BuiltIn),
         new(DbxAction.EditConfig, "Edit config", Key.F4, "F4", null, _ => true),
         new(DbxAction.Run, "Run", Key.F5, "F5", "F5 Run", state => state.Query && !state.Running),
@@ -167,6 +188,16 @@ internal static class DbxHints
         new(DbxAction.RefreshSchema, "Refresh schema", Key.R.WithAlt, "Alt+R", null, state => state.Connection),
         new(DbxAction.Quit, "Quit", Key.Q.WithCtrl, "^Q", null, _ => true),
     ];
+
+    // Alt+1 to Alt+9: the tab of that number in the selected connection's tab bar, when the connection has that many tabs. They are in the
+    // palette only, not on the hints row.
+    private static IEnumerable<DbxCommand> NumberedTabs() => Enumerable.Range(0, TabNumberKeys.Length).Select(index => new DbxCommand(
+        DbxAction.GoToTab1 + index,
+        "Tab " + (index + 1).ToString(CultureInfo.InvariantCulture),
+        TabNumberKeys[index],
+        "Alt+" + (index + 1).ToString(CultureInfo.InvariantCulture),
+        null,
+        state => state.TabCount > index));
 
     /// <summary>The right part of the hints row, which stays at the right edge: the palette's key, then the quit key.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));

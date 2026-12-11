@@ -808,8 +808,9 @@ public sealed class MainWindowTests : IDisposable
                 watch.Finish();
             });
 
-        IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Toggle comment", "Refresh schema", "Quit"], expected);
+        // Beta is selected, with one query tab: its Tab 1 is listed, and no other numbered tab.
+        IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false, TabCount: 1)).Select(command => command.Name).ToList();
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Complete", "Toggle comment", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -817,6 +818,51 @@ public sealed class MainWindowTests : IDisposable
 
         Assert.DoesNotContain("Previous query", drawn, StringComparison.Ordinal);
         Assert.DoesNotContain("Next query", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Alt_digits_select_the_tab_of_that_number_from_the_editor_and_the_results_pane_and_are_not_typed_into_the_editor()
+    {
+        Run(
+            () => _offersTestTab = true,
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.N.WithCtrl),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus),
+            () => Press(Key.D1.WithAlt),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+            () => Press(Key.D4.WithAlt),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+            () => Press(Key.D3.WithAlt),
+            () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(Key.D2.WithAlt),
+            () => Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title),
+            () => Press(Key.F6),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Press(Key.D3.WithAlt),
+            () => Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title));
+
+        Assert.All(_window.Workspace.SelectedConnectionTab!.QueryTabs, query => Assert.Equal(string.Empty, query.Text));
+    }
+
+    [Fact]
+    public void The_palette_lists_Tab_N_only_for_the_tabs_the_connection_has_and_choosing_one_selects_it()
+    {
+        static List<string> NumberedTabs(MainWindow window) => DbxHints.PaletteCommands(CommandState.Of(window.Workspace))
+            .Select(command => command.Name)
+            .Where(name => name.StartsWith("Tab ", StringComparison.Ordinal))
+            .ToList();
+
+        Run(
+            () => _offersTestTab = true,
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Assert.Equal(["Tab 1"], NumberedTabs(_window)),
+            () => Press(Key.N.WithCtrl),
+            () => Assert.Equal(["Tab 1", "Tab 2"], NumberedTabs(_window)),
+            () => Press(Key.N.WithCtrl),
+            () => Assert.Equal(["Tab 1", "Tab 2", "Tab 3"], NumberedTabs(_window)),
+            () => ChooseInPalette("tab 1"),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedBuiltInTab?.Kind.Name));
     }
 
     [Fact]

@@ -125,6 +125,23 @@ public sealed class DbxHintsTests
     }
 
     [Fact]
+    public void Alt_digits_find_the_numbered_tab_commands_and_the_palette_lists_only_the_tabs_there_are()
+    {
+        Assert.Equal(DbxAction.GoToTab1, DbxHints.Find(Key.D1.WithAlt)?.Action);
+        Assert.Equal(DbxAction.GoToTab9, DbxHints.Find(Key.D9.WithAlt)?.Action);
+        Assert.Null(DbxHints.Find(Key.D0.WithAlt));
+
+        var two = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: false, MoreTabs: true, TabCount: 2);
+        IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(two);
+        Assert.Contains(new PaletteCommand("Tab 2", Key.D2.WithAlt, "Alt+2"), palette);
+        Assert.Contains("Tab 1", Names(palette));
+        Assert.DoesNotContain("Tab 3", Names(palette));
+        Assert.DoesNotContain("Alt+", DbxHints.Left(two).Text, StringComparison.Ordinal);
+        Assert.Null(DbxHints.Commands.Single(command => command.Action == DbxAction.GoToTab1).Hint);
+        Assert.DoesNotContain("Tab 1", Names(DbxHints.PaletteCommands(None)));
+    }
+
+    [Fact]
     public void The_palette_lists_the_movement_commands_only_when_there_is_something_to_move_between()
     {
         var more = new CommandState(Connection: true, Query: true, Tab: true, BuiltIn: false, MoreConnections: true, MoreTabs: true);
@@ -321,11 +338,11 @@ public sealed class DbxHintsTests
         Assert.Equal(None, CommandState.Of(workspace));
 
         workspace.OpenConnection(WorkspaceTests.Spec("alpha"));
-        Assert.Equal(WithQuery, CommandState.Of(workspace));
+        Assert.Equal(WithQuery with { TabCount = 1 }, CommandState.Of(workspace));
 
         workspace.OpenConnection(WorkspaceTests.Spec("beta"));
         workspace.NewQuery();
-        Assert.Equal(new CommandState(true, true, true, false, true, true), CommandState.Of(workspace));
+        Assert.Equal(new CommandState(true, true, true, false, true, true, TabCount: 2), CommandState.Of(workspace));
     }
 
     [Fact]

@@ -85,7 +85,7 @@ See [Built-in tabs](dbx-design.md#built-in-tabs).
 
 ## M11. Activity (sessions of the server)
 
-See [Activity](dbx-design.md#the-activity-tab) and the [user guide](dbx.md#activity).
+See [Sessions](dbx-design.md#the-sessions-tab) and the [user guide](dbx.md#sessions).
 
 - [x] Step 1: `ActivityLoader` in Dbx.Core for PostgreSQL and SQL Server, the ordering and filters, stops with refusals as
       outcomes, `QuerySession.ServerSessionId` (commit 980aef9).

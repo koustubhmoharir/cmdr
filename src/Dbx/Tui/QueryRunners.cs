@@ -13,7 +13,7 @@ internal interface IQueryRunner : IAsyncDisposable
 {
     /// <summary>
     /// The server's id of the runner's session (the SQL Server session id or the PostgreSQL backend process id), or null when no connection is
-    /// open. Read from any thread; the Activity tab uses it to find the query tab that owns a session.
+    /// open. Read from any thread; the Sessions tab uses it to find the query tab that owns a session.
     /// </summary>
     int? ServerSessionId { get; }
 

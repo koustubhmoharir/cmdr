@@ -3,18 +3,21 @@ using Dbx.Core.Activity;
 
 namespace Dbx.Tui;
 
-/// <summary>One session as the Activity tab shows it: the session, and the label of the query tab of dbx that owns it (empty for none).</summary>
+/// <summary>One session as the Sessions tab shows it: the session, and the note of the query tab of dbx that owns it (empty for none).</summary>
 /// <param name="Session">The session.</param>
-/// <param name="Tab">The owner's label: the title of the query tab, or <c>connection ▸ title</c> when it is in another connection tab; empty for none.</param>
+/// <param name="Tab">
+/// The owner's note, which follows the session id in its cell: <c>[#N]</c> for a query tab of this connection, where N is the tab's number in the
+/// connection's tab bar, or <c>[connection #N]</c> for a tab of another connection; empty for none.
+/// </param>
 internal sealed record ActivityRow(SessionActivity Session, string Tab);
 
-/// <summary>One cell of the Activity grid: its text, and whether it has no value (drawn dim).</summary>
+/// <summary>One cell of the Sessions grid: its text, and whether it has no value (drawn dim).</summary>
 /// <param name="Text">The text, one line.</param>
 /// <param name="Dim">True when the cell has no value.</param>
 internal readonly record struct ActivityCell(string Text, bool Dim);
 
 /// <summary>
-/// What the Activity tab's status row says: the counts, the time of the last successful load, whether a load runs or the refresh is paused, the
+/// What the Sessions tab's status row says: the counts, the time of the last successful load, whether a load runs or the refresh is paused, the
 /// visibility note, and the notice and error texts.
 /// </summary>
 /// <param name="Shown">The sessions shown (after the database and search filters).</param>
@@ -36,35 +39,50 @@ internal sealed record ActivityStatus(
     string? Error);
 
 /// <summary>
-/// The Activity tab's table and texts: the columns, the cells of a session, the formats of the durations and times, and the status line. Pure.
+/// The Sessions tab's table and texts: the columns, the cells of a session, the formats of the durations and times, and the status line. Pure.
 /// </summary>
 internal static class ActivityRows
 {
-    /// <summary>The column headers, in order.</summary>
+    /// <summary>
+    /// The column headers, in order: every column the tab has. The grid shows the columns of <see cref="Columns"/>, which leave the database out
+    /// while a database is chosen; the indexes here are the logical columns, which the constants name.
+    /// </summary>
     public static readonly IReadOnlyList<string> Headers =
     [
-        "Session", "Tab", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Query",
+        "Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Query",
     ];
 
-    /// <summary>The column of the query text (the last one), which the full-text copies and the value viewer read.</summary>
-    public const int QueryColumn = 11;
-
-    /// <summary>The column of the session id.</summary>
+    /// <summary>The column of the session id, which carries the note of the owner tab (see <see cref="ActivityRow.Tab"/>).</summary>
     public const int SessionColumn = 0;
+
+    /// <summary>The column of the database.</summary>
+    public const int DatabaseColumn = 1;
+
+    /// <summary>The column of the query text (the last one), which the full-text copies and the value viewer read.</summary>
+    public const int QueryColumn = 10;
 
     /// <summary>The first entry of the database box: every database.</summary>
     public const string AllDatabases = "All databases";
 
-    /// <summary>The cells of a row, one for each header.</summary>
+    /// <summary>
+    /// The logical columns the grid shows, in order: every column, or every column but the database when a database is chosen (the sessions are then
+    /// all in that database, so the column says nothing).
+    /// </summary>
+    /// <param name="showDatabase">True to show the database column: when every database is listed.</param>
+    public static IReadOnlyList<int> Columns(bool showDatabase) =>
+        Enumerable.Range(0, Headers.Count).Where(column => showDatabase || column != DatabaseColumn).ToList();
+
+    /// <summary>The cells of a row, one for each header (logical columns).</summary>
     /// <param name="row">The row.</param>
+    /// <remarks>The session id's cell carries the owner's note after a space, when the row has one.</remarks>
     public static IReadOnlyList<ActivityCell> Cells(ActivityRow row)
     {
         ArgumentNullException.ThrowIfNull(row);
         SessionActivity session = row.Session;
+        string id = session.SessionId.ToString(CultureInfo.InvariantCulture);
         return
         [
-            new ActivityCell(session.SessionId.ToString(CultureInfo.InvariantCulture), false),
-            Optional(row.Tab),
+            new ActivityCell(row.Tab.Length == 0 ? id : id + " " + row.Tab, false),
             Optional(session.Database),
             Optional(session.User),
             Optional(session.Host),

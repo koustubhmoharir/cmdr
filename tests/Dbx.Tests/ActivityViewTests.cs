@@ -14,7 +14,7 @@ using Terminal.Gui.Views;
 namespace Dbx.Tests;
 
 /// <summary>
-/// The pure parts of the Activity tab: the cells, the durations and times, the status row, and the grid's dim cells.
+/// The pure parts of the Sessions tab: the cells, the durations and times, the status row, the grid's dim cells and columns.
 /// </summary>
 public sealed class ActivityRowsTests
 {
@@ -54,6 +54,24 @@ public sealed class ActivityRowsTests
     }
 
     [Fact]
+    public void The_headers_have_no_Tab_column_and_the_session_id_leads()
+    {
+        Assert.Equal(
+            ["Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Query"],
+            ActivityRows.Headers);
+        Assert.Equal(10, ActivityRows.QueryColumn);
+        Assert.Equal(0, ActivityRows.SessionColumn);
+        Assert.Equal(1, ActivityRows.DatabaseColumn);
+    }
+
+    [Fact]
+    public void Columns_leave_the_database_out_only_when_it_is_not_shown()
+    {
+        Assert.Equal(Enumerable.Range(0, 11), ActivityRows.Columns(showDatabase: true));
+        Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10], ActivityRows.Columns(showDatabase: false));
+    }
+
+    [Fact]
     public void Cells_with_no_value_are_dim_and_the_others_are_not()
     {
         var idle = new SessionActivity(7, null, "app", null, null, ActivityState.Idle, "idle", null, [], null, null, null, false);
@@ -61,31 +79,72 @@ public sealed class ActivityRowsTests
 
         Assert.Equal(ActivityRows.Headers.Count, cells.Count);
         Assert.Equal(new ActivityCell("7", false), cells[ActivityRows.SessionColumn]);
-        Assert.Equal("idle", cells[6].Text);
-        Assert.False(cells[6].Dim);
-        Assert.True(cells[1].Dim, "an empty Tab column is dim");
-        Assert.True(cells[2].Dim, "a null database is dim");
-        Assert.True(cells[7].Dim, "a null wait is dim");
-        Assert.True(cells[8].Dim, "no blockers is dim");
-        Assert.True(cells[9].Dim, "a null elapsed time is dim");
-        Assert.True(cells[10].Dim, "a null start is dim");
+        Assert.Equal("idle", cells[5].Text);
+        Assert.False(cells[5].Dim);
+        Assert.True(cells[ActivityRows.DatabaseColumn].Dim, "a null database is dim");
+        Assert.True(cells[6].Dim, "a null wait is dim");
+        Assert.True(cells[7].Dim, "no blockers is dim");
+        Assert.True(cells[8].Dim, "a null elapsed time is dim");
+        Assert.True(cells[9].Dim, "a null start is dim");
         Assert.True(cells[ActivityRows.QueryColumn].Dim, "a null query is dim");
+    }
+
+    [Fact]
+    public void The_session_cell_carries_the_owner_note_after_the_id_and_the_other_cells_do_not()
+    {
+        var session = new SessionActivity(103, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", null, [], null, null, null, false);
+
+        Assert.Equal("103 [#2]", ActivityRows.Cells(new ActivityRow(session, "[#2]"))[ActivityRows.SessionColumn].Text);
+        Assert.Equal("103", ActivityRows.Cells(new ActivityRow(session, string.Empty))[ActivityRows.SessionColumn].Text);
+        Assert.Equal("103 [beta #1]", ActivityRows.Cells(new ActivityRow(session, "[beta #1]"))[ActivityRows.SessionColumn].Text);
+        Assert.Equal("sales", ActivityRows.Cells(new ActivityRow(session, "[#2]"))[ActivityRows.DatabaseColumn].Text);
+        Assert.Equal("103 [#2]", ActivityRows.FullText(new ActivityRow(session, "[#2]"), ActivityRows.SessionColumn));
     }
 
     [Fact]
     public void The_grid_data_draws_the_dim_cells_dim_and_reads_the_full_query()
     {
         var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, "select\n 1", false);
-        var data = new ActivityGridData([new ActivityRow(session, "Query 1")]);
+        var data = new ActivityGridData([new ActivityRow(session, "[#2]")]);
 
-        Assert.Equal(GridCellStyle.Normal, data.Style(0, 2));
-        Assert.Equal(GridCellStyle.Normal, data.Style(0, 1));
-        Assert.Equal("4", data.CellText(0, 8));
-        Assert.Equal("Query 1", data.CellText(0, 1));
+        Assert.Equal(11, data.ColumnCount);
+        Assert.Equal(GridCellStyle.Normal, data.Style(0, ActivityRows.DatabaseColumn));
+        Assert.Equal(GridCellStyle.Normal, data.Style(0, 0));
+        Assert.Equal("4", data.CellText(0, 7));
+        Assert.Equal("9 [#2]", data.CellText(0, ActivityRows.SessionColumn));
         Assert.Equal("select 1", data.CellText(0, ActivityRows.QueryColumn));
         Assert.Equal("select\n 1", data.FullText(0, ActivityRows.QueryColumn));
-        Assert.True(data.IsRightAligned(0));
+        Assert.False(data.IsRightAligned(0), "the session id is left-aligned");
         Assert.False(data.IsRightAligned(1));
+    }
+
+    [Fact]
+    public void The_session_cell_dims_its_owner_note_from_the_space_before_it_and_no_other_cell_is_dimmed_that_way()
+    {
+        var session = new SessionActivity(103, "sales", "app", null, null, ActivityState.Running, "active", null, [], null, null, null, false);
+        var owned = new ActivityGridData([new ActivityRow(session, "[#2]")]);
+        var orphan = new ActivityGridData([new ActivityRow(session, string.Empty)]);
+
+        // The index is the space after the three-digit id.
+        Assert.Equal(3, owned.DimFrom(0, ActivityRows.SessionColumn));
+        Assert.Equal(-1, owned.DimFrom(0, ActivityRows.DatabaseColumn));
+        Assert.Equal(-1, orphan.DimFrom(0, ActivityRows.SessionColumn));
+        Assert.Equal(GridCellStyle.Normal, owned.Style(0, ActivityRows.SessionColumn));
+    }
+
+    [Fact]
+    public void The_grid_data_over_the_columns_of_a_chosen_database_maps_each_column_to_its_logical_one()
+    {
+        var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, "select\n 1", false);
+        var data = new ActivityGridData([new ActivityRow(session, "[#2]")], ActivityRows.Columns(showDatabase: false));
+
+        Assert.Equal(10, data.ColumnCount);
+        Assert.Equal("User", data.Header(1));
+        Assert.Equal("app", data.CellText(0, 1));
+        Assert.Equal("select\n 1", data.FullText(0, data.ColumnCount - 1));
+        Assert.Equal(-1, data.DimFrom(0, 1));
+        Assert.Equal(1, data.DimFrom(0, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ActivityGridData([], [11]));
     }
 
     [Fact]
@@ -141,13 +200,14 @@ public sealed class ActivityRowsTests
         var row = new ActivityRow(session, string.Empty);
 
         Assert.Equal("select\n1", ActivityRows.FullText(row, ActivityRows.QueryColumn));
-        Assert.Equal("sales", ActivityRows.FullText(row, 2));
+        Assert.Equal("sales", ActivityRows.FullText(row, ActivityRows.DatabaseColumn));
     }
 }
 
 /// <summary>
-/// The Activity tab in the main window with the fake activity loader and the fake query runners: the rows, the database box and the search, the
-/// keys of the grid, the refresh, the stops, the copies, the value viewer, the owner tabs, and the hints. The window is wide enough for every column.
+/// The Sessions tab in the main window with the fake activity loader and the fake query runners: the rows, the database box and the search, the
+/// keys of the grid, the refresh, the stops, the copies, the value viewer, the owner tabs, the numbered tabs, and the hints. The window is wide
+/// enough for every column.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class ActivityViewTests : IDisposable
@@ -198,16 +258,16 @@ public sealed class ActivityViewTests : IDisposable
             activities: _ => _loader);
     }
 
-    /// <summary>The view of the last Activity tab made.</summary>
+    /// <summary>The view of the last Sessions tab made.</summary>
     private ActivityView View => _views[^1];
 
     /// <summary>The connection of the given name in the window's configuration.</summary>
     private ConnectionSpec Spec(string name) => _window.Config.Connections.Single(connection => connection.Name == name);
 
-    // The steps that open the connection and its Activity tab from the Open list: the second entry, after Tables and views.
+    // The steps that open the connection and its Sessions tab from the Open list: the second entry, after Tables and views.
     private Action[] OpenActivityOf(string name) => [() => _window.OpenConnection(Spec(name)), .. OpenActivityHere()];
 
-    // The step that opens the Activity tab in the selected connection tab, from the Open list.
+    // The step that opens the Sessions tab in the selected connection tab, from the Open list.
     private Action[] OpenActivityHere() =>
     [
         () => PressAndPlay(Key.P.WithCtrl, PlayerStep.On<QueryListDialog>(_ =>
@@ -242,13 +302,26 @@ public sealed class ActivityViewTests : IDisposable
     private static SessionActivity[] Four() => [Blocker(), Idle(), IdleInTransaction(), Blocked()];
 
     [Fact]
-    public void The_Activity_tab_is_offered_only_for_a_provider_with_an_activity_view()
+    public void The_Sessions_tab_is_offered_only_for_a_provider_with_an_activity_view_and_is_titled_Sessions()
     {
         var other = new ProviderInfo("Example.Other", "Other", [], null, KnownProviders.SqlServer.Factory);
 
-        Assert.Equal(["Tables and views", "Activity"], BuiltInTabs.For(KnownProviders.PostgreSql).Select(definition => definition.Kind.Name));
-        Assert.Equal(["Tables and views", "Activity"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Sessions"], BuiltInTabs.For(KnownProviders.PostgreSql).Select(definition => definition.Kind.Name));
+        Assert.Equal(["Tables and views", "Sessions"], BuiltInTabs.For(KnownProviders.SqlServer).Select(definition => definition.Kind.Name));
         Assert.Equal(["Tables and views"], BuiltInTabs.For(other).Select(definition => definition.Kind.Name));
+        Assert.Equal("activity", BuiltInTabs.Activity.Id);
+    }
+
+    [Fact]
+    public void The_tab_bar_titles_the_tab_Sessions_and_the_status_and_hints_do_not_say_Activity()
+    {
+        List<TerminalScreen> screens = Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+        ]);
+
+        Assert.Contains("Sessions", screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("Activity", string.Join("\n", Enumerable.Range(0, Height).Select(screens[^1].Text)), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -663,7 +736,7 @@ public sealed class ActivityViewTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_G_selects_the_query_tab_that_runs_the_session_and_the_tab_column_names_it()
+    public void Ctrl_G_selects_the_query_tab_that_runs_the_session_and_the_session_cell_numbers_it_after_the_built_in_tab()
     {
         TerminalScreen? drawn = null;
         Run([
@@ -676,10 +749,27 @@ public sealed class ActivityViewTests : IDisposable
         ]);
 
         Assert.NotNull(drawn);
-        Assert.Contains("Query 1", drawn.Text(drawn.RowOf("select * from orders")), StringComparison.Ordinal);
-        Assert.Equal("Query 1", View.Rows.Single(row => row.Session.SessionId == 103).Tab);
+        // The tab bar is Tables and views, Query 1, Sessions: Query 1 is the second tab.
+        Assert.Contains("103 [#2]", drawn.Text(drawn.RowOf("select * from orders")), StringComparison.Ordinal);
+        Assert.Equal("[#2]", View.Rows.Single(row => row.Session.SessionId == 103).Tab);
         Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab?.Title);
         Assert.False(View.Visible);
+    }
+
+    [Fact]
+    public void A_query_tab_that_is_the_first_tab_of_its_connection_is_numbered_one()
+    {
+        Run([
+            .. RunQueryIn("alpha", "select pg_sleep(60)"),
+            () => _runners.Made[0].ServerSessionId = 103,
+            () => Press(Key.D1.WithAlt),
+            () => Press(Key.F4.WithCtrl),
+            () => Assert.Equal(["Query 1"], _window.Workspace.SelectedConnectionTab!.Tabs.Select(tab => tab.Title)),
+            .. OpenActivityHere(),
+            () => _loader.Loads[^1].Complete(Four()),
+        ]);
+
+        Assert.Equal("[#1]", View.Rows.Single(row => row.Session.SessionId == 103).Tab);
     }
 
     [Fact]
@@ -692,7 +782,7 @@ public sealed class ActivityViewTests : IDisposable
             () => _loader.Loads[^1].Complete(Four()),
         ]);
 
-        Assert.Equal("beta ▸ Query 1", View.Rows.Single(row => row.Session.SessionId == 103).Tab);
+        Assert.Equal("[beta #2]", View.Rows.Single(row => row.Session.SessionId == 103).Tab);
     }
 
     [Fact]
@@ -707,8 +797,196 @@ public sealed class ActivityViewTests : IDisposable
         ]);
 
         Assert.Equal(string.Empty, View.Rows.Single(row => row.Session.SessionId == 103).Tab);
-        Assert.Equal("Activity", _window.Workspace.SelectedBuiltInTab?.Kind.Name);
+        Assert.Equal("Sessions", _window.Workspace.SelectedBuiltInTab?.Kind.Name);
         Assert.Contains("Session 103 is not one of dbx's tabs.", View.StatusLine, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Up_from_the_top_row_goes_to_the_search_field_and_from_a_lower_row_moves_the_cursor()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Assert.Equal(2, View.CursorRow),
+            () => Press(Key.CursorUp),
+            () => Assert.Equal(1, View.CursorRow),
+            () => Assert.True(View.Pane.HasFocus, "the focus stays on the grid"),
+            () => Press(Key.CursorUp),
+            () => Assert.Equal(0, View.CursorRow),
+            () => Press(Key.CursorUp),
+            () => Assert.True(View.SearchBox.HasFocus, "Up from the top row goes to the search field"),
+            () => Assert.Equal(0, View.CursorRow),
+            () => Press(Key.CursorDown),
+            () => Assert.True(View.Pane.HasFocus, "Down from the search field comes back to the grid"),
+        ]);
+    }
+
+    [Fact]
+    public void Up_with_no_rows_goes_to_the_search_field()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete([]),
+            () => Press(Key.CursorUp),
+            () => Assert.True(View.SearchBox.HasFocus),
+        ]);
+    }
+
+    [Fact]
+    public void The_search_field_is_captioned_Search_query_and_the_text_is_typed_after_the_caption()
+    {
+        TerminalScreen? drawn = null;
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => View.SearchBox.SetFocus(),
+            () => Type("orders"),
+            () => drawn = Snapshot(),
+        ]);
+
+        Assert.NotNull(drawn);
+        Assert.Contains("Search query: orders", drawn.Text(drawn.RowOf("Search query:")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_session_cell_shows_the_owner_note_after_the_id_and_its_note_is_dim_and_the_others_have_none()
+    {
+        TerminalScreen? drawn = null;
+        Run([
+            .. RunQueryIn("alpha", "select pg_sleep(60)"),
+            () => _runners.Made[0].ServerSessionId = 103,
+            .. OpenActivityHere(),
+            () => _loader.Loads[^1].Complete(Four()),
+            () => Press(Key.CursorDown),
+            () => drawn = Snapshot(),
+        ]);
+
+        Assert.NotNull(drawn);
+        Assert.Equal(HeaderRow + 1, drawn.RowOf("103 [#2]"));
+        Assert.NotEqual(drawn.At("103"), drawn.At("[#2]"));
+        Assert.Equal(drawn.At(" [#2]"), drawn.At("[#2]"));
+        Assert.DoesNotContain("[", drawn.Text(drawn.RowOf("select 1")), StringComparison.Ordinal);
+        Assert.DoesNotContain("[", drawn.Text(drawn.RowOf("update orders set total")), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_copy_menu_names_the_copies_query_text_cell_row_and_session_id()
+    {
+        TerminalScreen? drawn = null;
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => Press(Key.Y.WithCtrl),
+            () => drawn = Snapshot(),
+            () => Press(Key.Esc),
+        ]);
+
+        Assert.NotNull(drawn);
+        string text = string.Join("\n", Enumerable.Range(0, Height).Select(drawn.Text));
+        Assert.Contains("Copy query text", text, StringComparison.Ordinal);
+        Assert.Contains("Copy cell", text, StringComparison.Ordinal);
+        Assert.Contains("Copy row", text, StringComparison.Ordinal);
+        Assert.Contains("Copy session id", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Copy_cell_on_the_session_column_copies_the_note_and_Copy_session_id_copies_the_bare_id()
+    {
+        Run([
+            .. RunQueryIn("alpha", "select pg_sleep(60)"),
+            () => _runners.Made[0].ServerSessionId = 103,
+            .. OpenActivityHere(),
+            () => _loader.Loads[^1].Complete(Four()),
+            () => Press(Key.Y.WithCtrl),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+        ]);
+        Assert.Contains(Osc52.Build("103 [#2]"), _written);
+
+        Run([
+            () => Press(Key.Y.WithCtrl),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+        ]);
+        Assert.Contains(Osc52.Build("103"), _written);
+    }
+
+    [Fact]
+    public void The_database_column_is_hidden_while_a_database_is_chosen_and_the_cursor_keeps_its_column()
+    {
+        TerminalScreen? shown = null;
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => Press(Key.CursorRight),
+            () => Press(Key.CursorRight),
+            () => Assert.Equal(2, View.CursorGridColumn),
+            () => View.DatabaseBox.Choose(2),
+            () => Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10], View.Columns),
+            () => Assert.Equal(1, View.CursorGridColumn),
+            () => View.Pane.SetFocus(),
+            () => Press(Key.Y.WithCtrl),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+            () => shown = Snapshot(),
+        ]);
+
+        Assert.Contains(Osc52.Build("app"), _written);
+        Assert.NotNull(shown);
+        Assert.DoesNotContain("Database", shown.Text(HeaderRow), StringComparison.Ordinal);
+
+        Run([
+            () => View.DatabaseBox.Choose(0),
+            () => Assert.Equal(Enumerable.Range(0, 11), View.Columns),
+            () => Assert.Equal(2, View.CursorGridColumn),
+            () => View.Pane.SetFocus(),
+            () => Press(Key.Y.WithCtrl),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+            () => shown = Snapshot(),
+        ]);
+
+        Assert.Contains("Database", shown.Text(HeaderRow), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Enter_highlights_the_query_as_the_connections_SQL()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => PressAndPlay(Key.Enter, PlayerStep.On<ValueDialog>(_ =>
+            {
+                TerminalScreen screen = Snapshot();
+                Assert.NotEqual(screen.At("orders"), screen.At("select"));
+                Press(Key.Esc);
+            })),
+        ]);
+    }
+
+    [Fact]
+    public void Alt_digits_select_the_numbered_tab_from_the_grid_and_from_the_search_field_and_beyond_the_count_does_nothing()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => Press(Key.D1.WithAlt),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+            () => Assert.False(View.Visible),
+            () => Press(Key.D2.WithAlt),
+            () => Assert.Equal("Sessions", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+            () => Press(Key.D3.WithAlt),
+            () => Assert.Equal("Sessions", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+            () => View.SearchBox.SetFocus(),
+            () => Press(Key.D1.WithAlt),
+            () => Assert.Equal("Tables and views", _window.Workspace.SelectedBuiltInTab?.Kind.Name),
+        ]);
+
+        Assert.Equal(string.Empty, View.SearchBox.Text);
     }
 
     [Fact]

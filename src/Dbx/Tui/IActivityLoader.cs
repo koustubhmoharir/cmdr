@@ -4,7 +4,7 @@ using Dbx.Core.Config;
 namespace Dbx.Tui;
 
 /// <summary>
-/// Reads the sessions of a connection's server for the Activity tab, and stops a session. The window holds one per configuration, made with the
+/// Reads the sessions of a connection's server for the Sessions tab, and stops a session. The window holds one per configuration, made with the
 /// configuration's opener, as the catalog loader is. Tests substitute fakes, driven by gates.
 /// </summary>
 internal interface IActivityLoader

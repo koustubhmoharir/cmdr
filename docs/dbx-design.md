@@ -544,20 +544,23 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   statement of the object into a new query tab, the text from `StatementScripts` (Dbx.Core), after a menu of the statements for a table.
   Keys are checked in a real terminal with the pty driver.
 
-### The Activity tab
+### The Sessions tab
 
-Offered for the providers of `ActivityMonitors` (PostgreSQL, SQL Server). The data comes from `ActivityLoader` (Dbx.Core)
+Shown as **Sessions** (the code keeps the `Activity` names and the kind id `activity`). Offered for the providers of `ActivityMonitors` (PostgreSQL, SQL Server). The data comes from `ActivityLoader` (Dbx.Core)
 through `IActivityLoader`, which the window passes in (`CoreActivityLoader`
 wraps the loader; the tests use a fake). The loader reports the sessions with their state, wait, blockers, elapsed time on the
 server's clock and query text, and the visibility the login has (`ActivityVisibility`). Sessions are ordered by `ActivityOrder`
 (longest running first, idle last) and filtered by `ActivityFilter` (one database, words of the query text).
 
 - **Model.** `ActivityRows` (Dbx, pure): the headers, the cells (empty cells dim), the running-for and started texts, the
-  Tab column, the status text and the visibility notes. `ActivityGrid` adapts the rows to `Shared.Tui.Grid` (`IGridData`,
-  `IGridModel`) and the view shows them in a `DataGrid` in a pane that takes the keys of the grid.
-- **Tab column.** `MainWindow.FindSessionTab` finds the query tab whose runner's `ServerSessionId` is the session, among the
+  status text and the visibility notes. `ActivityGrid` adapts the rows to `Shared.Tui.Grid` (`IGridData`, `IGridModel`) and
+  the view shows them in a `DataGrid` in a pane that takes the keys of the grid. The Database column is left out while one
+  database is chosen; the visible columns map back to the logical ones for the cursor, the copies and the value viewer.
+- **Tab number.** `MainWindow.FindSessionTab` finds the query tab whose runner's `ServerSessionId` is the session, among the
   connections on the same server (`ActivityServers.SameServer`: provider and host and port from the connection string, the
-  connection name when the string has no host). The owner is recomputed at each successful load.
+  connection name when the string has no host). The owner is recomputed at each successful load and shown after the
+  session id as `[#N]` (N: the tab's place in its connection's tab row, the number Alt+N selects) or `[connection #N]` for
+  another connection, drawn dim through `IGridData.DimFrom`.
 - **Loading.** The view loads when it is made, then every 5 s while it is shown and not paused (Alt+P); a tick while a load
   runs is skipped, and a tick when another tab is shown does nothing. A load runs on its own token and generation; Alt+R
   and a stop's refresh start a new generation, and a result of an old one is dropped. A failed load keeps the last rows and
@@ -567,6 +570,9 @@ server's clock and query text, and the visibility the login has (`ActivityVisibi
   in the status row, cleared by the next key; the view refreshes at once after a stop.
 - **Focus.** The window gives the focus to the view; the view moves it to the grid, so that its keys work at once. Tab and
   Shift+Tab go round the database box, the search field and the grid; a typed character in the grid goes to the search field.
+  Down in the search field goes to the grid, Up on its first row back. The grid's cursor is drawn blue only while its pane
+  has the focus (`DataGrid.Active`; grey otherwise), as in the results pane. Enter shows the query in the value viewer with
+  the provider's SQL highlighting.
 - **Shutdown.** Cancels the loads and the stops, closes the menu and removes the timer, so a late result changes nothing.
 - **Limits.** Without `VIEW SERVER STATE`, `dm_exec_sessions` returns only the asking session (the monitor's, which is
   left out), so the list is empty, and `dm_exec_sql_text` is refused; the view says so in the status row.

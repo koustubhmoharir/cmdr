@@ -1,3 +1,4 @@
+using System.Globalization;
 using Dbx.Core;
 using Dbx.Core.Activity;
 using Shared.Tui;
@@ -10,7 +11,7 @@ using Terminal.Gui.Views;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The Activity tab: the sessions of the connection's server (<see cref="ActivityLoader"/>), in the order of <see cref="ActivityOrder"/>, in a
+/// The Sessions tab: the sessions of the connection's server (<see cref="ActivityLoader"/>), in the order of <see cref="ActivityOrder"/>, in a
 /// grid. Row 0 holds the database box and the search field; the grid fills the rows below, and the status row is the last one.
 /// </summary>
 /// <remarks>
@@ -22,7 +23,8 @@ namespace Dbx.Tui;
 /// </para>
 /// <para>
 /// The cursor is kept on its session across a load: the session id under the cursor is found in the new rows; when it is gone, the cursor keeps
-/// its row index. The Tab column is computed at each successful load, from the window's query tabs (<see cref="BuiltInTabContext.FindSessionTab"/>).
+/// its row index. The note after each session id is computed at each successful load, from the window's query tabs
+/// (<see cref="BuiltInTabContext.FindSessionTab"/>).
 /// </para>
 /// <para>
 /// A stop (<see cref="IActivityLoader.CancelQueryAsync"/>, <see cref="IActivityLoader.KillSessionAsync"/>) runs on its own token, so that a refresh
@@ -39,9 +41,9 @@ internal sealed partial class ActivityView : BuiltInTabView
     private const int DatabaseLabelWidth = 10;
     private const int BoxWidth = 24;
     private const int SearchLabelX = DatabaseLabelWidth + BoxWidth + 2;
-    private const int SearchLabelWidth = 8;
     private const string DatabaseCaption = "Database: ";
-    private const string SearchCaption = "Search: ";
+    private const string SearchCaption = "Search query: ";
+    private const int SearchLabelWidth = 14; // The length of SearchCaption.
 
     private readonly IApplication _app;
     private readonly ConnectionTab _connection;
@@ -62,6 +64,9 @@ internal sealed partial class ActivityView : BuiltInTabView
     private View? _databasePopup;
     private List<string> _databaseNames = [];
     private string? _chosenDatabase;
+
+    // The logical columns the grid shows (see ActivityRows.Columns): the database column is left out while a database is chosen. Set with the layout.
+    private IReadOnlyList<int> _columns = ActivityRows.Columns(showDatabase: true);
 
     // The token of the loads: Alt+R and a stop's refresh replace it, cancelling the loads of the old one. Shutdown cancels it.
     private CancellationTokenSource _cancel = new();
@@ -149,6 +154,12 @@ internal sealed partial class ActivityView : BuiltInTabView
 
     /// <summary>The row under the cursor, or -1 for none, for the tests.</summary>
     internal int CursorRow => _rows.Count == 0 ? -1 : _model.Position.Row;
+
+    /// <summary>The logical columns the grid shows now (see <see cref="ActivityRows.Columns"/>), for the tests.</summary>
+    internal IReadOnlyList<int> Columns => _columns;
+
+    /// <summary>The grid's cursor column, zero-based, for the tests.</summary>
+    internal int CursorGridColumn => _model.Position.Column;
 
     /// <summary>The status row's text, for the tests and the drawing.</summary>
     internal string StatusLine => _status.Text;
@@ -294,8 +305,8 @@ internal sealed partial class ActivityView : BuiltInTabView
         ApplyRows();
     }
 
-    // The label of the query tab that owns each session, by session id: the tab's title, or the connection's title and the tab's, when the tab
-    // is in another connection tab of the window. Read on the UI thread at each load.
+    // The note of the query tab that owns each session, by session id: [#N] for a tab of this connection, [connection #N] for a tab of another
+    // connection tab of the window, where N is the tab's number in its connection's tab bar (built-in tabs count). Read on the UI thread at each load.
     private IReadOnlyDictionary<int, string> TabLabels(IReadOnlyList<SessionActivity> sessions)
     {
         var labels = new Dictionary<int, string>();
@@ -306,20 +317,29 @@ internal sealed partial class ActivityView : BuiltInTabView
                 continue;
             }
 
+            int index = owner.Connection.Tabs.ToList().IndexOf(owner.Tab);
+            if (index < 0)
+            {
+                continue;
+            }
+
+            string number = (index + 1).ToString(CultureInfo.InvariantCulture);
             labels[session.SessionId] = ReferenceEquals(owner.Connection, _connection)
-                ? owner.Tab.Title
-                : owner.Connection.Title + " ▸ " + owner.Tab.Title;
+                ? "[#" + number + "]"
+                : "[" + owner.Connection.Title + " #" + number + "]";
         }
 
         return labels;
     }
 
     // Applies the loaded sessions, the database and the search to the rows, and keeps the cursor on its session (or its row index when the
-    // session is gone). The database box follows the databases the sessions are in.
+    // session is gone). The database box follows the databases the sessions are in. The grid's columns follow the chosen database; the cursor
+    // stays on its logical column (see PositionOf).
     private void ApplyRows()
     {
         int? selected = SelectedRow()?.Session.SessionId;
         int previous = _model.Position.Row;
+        int logicalColumn = CursorColumn();
         IReadOnlyList<SessionActivity> sessions = _snapshot?.Sessions ?? [];
         UpdateDatabases(sessions);
 
@@ -327,12 +347,33 @@ internal sealed partial class ActivityView : BuiltInTabView
         _rows = ActivityOrder.Sort(shown)
             .Select(session => new ActivityRow(session, _tabs.TryGetValue(session.SessionId, out string? tab) ? tab : string.Empty))
             .ToList();
-        _model.Show(_rows);
+        _columns = ActivityRows.Columns(showDatabase: _chosenDatabase is null);
+        _model.Show(_rows, _columns);
 
         int index = selected is { } id ? IndexOfSession(id) : -1;
         _model.Position.Row = index >= 0 ? index : Math.Clamp(previous, 0, Math.Max(0, _rows.Count - 1));
         _model.Position.FirstRow = Math.Clamp(_model.Position.FirstRow, 0, Math.Max(0, _rows.Count - 1));
+        _model.Position.Column = PositionOf(_columns, logicalColumn);
+        _model.Position.FirstColumn = Math.Clamp(_model.Position.FirstColumn, 0, Math.Max(0, _columns.Count - 1));
         Rebuild();
+    }
+
+    // The logical column under the cursor, read through the columns the grid shows now.
+    private int CursorColumn() => _columns[Math.Clamp(_model.Position.Column, 0, _columns.Count - 1)];
+
+    // The grid's column of a logical column after the columns change: the same column when it is still shown; else the first shown column after
+    // it, which takes its place (the database column hidden gives the user column); else the last shown column.
+    private static int PositionOf(IReadOnlyList<int> columns, int logical)
+    {
+        for (int index = 0; index < columns.Count; index++)
+        {
+            if (columns[index] >= logical)
+            {
+                return index;
+            }
+        }
+
+        return columns.Count - 1;
     }
 
     private int IndexOfSession(int id)
@@ -490,10 +531,17 @@ internal sealed partial class ActivityView : BuiltInTabView
         return false;
     }
 
-    // The grid's pane: its keys are the grid's (see ActivityView.Keys.cs); a printable key starts a search; the rest goes on to the view.
+    // The grid's pane: Up from its top row goes to the search field (Down from the field comes back, see OnSearchKey). Its other keys are the grid's
+    // (see ActivityView.Keys.cs); a printable key starts a search; the rest goes on to the view.
     private bool OnPaneKey(Key key)
     {
         ClearNotice();
+        if (key == Key.CursorUp && (_rows.Count == 0 || _model.Position.Row == 0))
+        {
+            _search.SetFocus();
+            return true;
+        }
+
         if (OnGridKey(key))
         {
             return true;

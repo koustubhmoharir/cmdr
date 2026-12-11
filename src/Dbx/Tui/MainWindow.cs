@@ -81,7 +81,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="writeRaw">Writes a raw control sequence to the terminal, for the copies. Null for the application driver's.</param>
     /// <param name="builtInTabs">The built-in tabs a provider offers, for the connections of the window. Null for <see cref="BuiltInTabs.For"/>. Tests pass their own.</param>
     /// <param name="catalogs">Makes the catalog loader of a configuration, for the Tables and views tab: a view keeps the loader it was made with. Null for <see cref="CoreCatalogLoader"/> over a <see cref="CatalogLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
-    /// <param name="activities">Makes the activity loader of a configuration, for the Activity tab: a view keeps the loader it was made with. Null for <see cref="CoreActivityLoader"/> over an <see cref="ActivityLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
+    /// <param name="activities">Makes the activity loader of a configuration, for the Sessions tab: a view keeps the loader it was made with. Null for <see cref="CoreActivityLoader"/> over an <see cref="ActivityLoader"/> that shares the configuration's <see cref="ConnectionOpener"/>.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         IApplication app,
@@ -468,9 +468,20 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             case DbxAction.RefreshSchema:
                 RefreshSelectedData();
                 break;
+            case >= DbxAction.GoToTab1 and <= DbxAction.GoToTab9:
+                SelectNumberedTab(action - DbxAction.GoToTab1);
+                break;
             default:
                 throw new ArgumentOutOfRangeException(nameof(action), action, "The command is not handled.");
         }
+    }
+
+    // Alt+1 to Alt+9: the tab at the index in the selected connection's tab bar, as the bar numbers it. The command is available only when the
+    // connection has that many tabs (see DbxHints.Commands).
+    private void SelectNumberedTab(int index)
+    {
+        Workspace.SelectTab(index);
+        Refresh();
     }
 
     // Ctrl+F4: the selected tab closes. A built-in tab closes without a question, as it is never modified. A query tab is confirmed first when
@@ -1021,7 +1032,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         Refresh();
     }
 
-    // The query tab that runs a server session, for the Activity tab of a connection: a query tab of any connection tab of the window on the
+    // The query tab that runs a server session, for the Sessions tab of a connection: a query tab of any connection tab of the window on the
     // same server (see ActivityServers.SameServer), whose runner holds the session. A tab that has not run has no session. Null when none does.
     private TabOwner? FindSessionTab(ConnectionTab from, int sessionId)
     {

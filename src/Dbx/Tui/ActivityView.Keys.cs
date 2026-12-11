@@ -8,7 +8,7 @@ using Point = System.Drawing.Point;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The keys of the Activity grid, its stop and copy menus, the go-to-tab, and the query's value viewer.
+/// The keys of the Sessions grid, its stop and copy menus, the go-to-tab, and the query's value viewer.
 /// </summary>
 /// <remarks>
 /// Ctrl+C stops the selected session. On PostgreSQL a menu at the row offers Cancel query (the first entry, the default) and Kill session; a cancel
@@ -129,7 +129,8 @@ internal sealed partial class ActivityView
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome.Kind, "The outcome is not known."),
     };
 
-    // Ctrl+Y: a menu of what to copy: the query text (when there is one), the cell under the cursor, the row, and the session id.
+    // Ctrl+Y: a menu of what to copy: the query text (when there is one), the cell under the cursor, the row, and the session id. The cell is the
+    // logical column under the cursor (see CursorColumn); the session id is the bare id, without the owner's note.
     private void CopyMenu()
     {
         if (SelectedRow() is not { } row)
@@ -139,17 +140,17 @@ internal sealed partial class ActivityView
         }
 
         SessionActivity session = row.Session;
-        int column = Math.Clamp(_model.Position.Column, 0, ActivityRows.Headers.Count - 1);
+        int column = CursorColumn();
         var items = new List<MenuItem>();
         if (session.Query is { Length: > 0 } query)
         {
-            items.Add(new MenuItem(commandText: "Query text", action: () => _copy(query)));
+            items.Add(new MenuItem(commandText: "Copy query text", action: () => _copy(query)));
         }
 
-        items.Add(new MenuItem(commandText: "Cell", action: () => _copy(ActivityRows.FullText(row, column))));
-        items.Add(new MenuItem(commandText: "Row", action: () => _copy(string.Join('\t', ActivityRows.Cells(row).Select(cell => cell.Text)))));
+        items.Add(new MenuItem(commandText: "Copy cell", action: () => _copy(ActivityRows.FullText(row, column))));
+        items.Add(new MenuItem(commandText: "Copy row", action: () => _copy(string.Join('\t', ActivityRows.Cells(row).Select(cell => cell.Text)))));
         items.Add(new MenuItem(
-            commandText: "Session id",
+            commandText: "Copy session id",
             action: () => _copy(session.SessionId.ToString(CultureInfo.InvariantCulture))));
         _menu.Show(_app, items, MenuPosition());
     }
@@ -173,7 +174,8 @@ internal sealed partial class ActivityView
         _goToTab(owner);
     }
 
-    // Enter: the full query of the session, in the value viewer the results use. Nothing when the session has no query text.
+    // Enter: the full query of the session, in the value viewer the results use, highlighted as the connection's SQL. Nothing when the session has
+    // no query text. The query is the session's, not the cell under the cursor, so no column is read.
     private void ShowQuery()
     {
         if (SelectedRow() is not { } row || row.Session.Query is not { Length: > 0 } query)
@@ -181,7 +183,12 @@ internal sealed partial class ActivityView
             return;
         }
 
-        using var dialog = new ValueDialog(_app, $"Query of session {row.Session.SessionId}", query, _copy);
+        using var dialog = new ValueDialog(
+            _app,
+            $"Query of session {row.Session.SessionId}",
+            query,
+            _copy,
+            SqlHighlighting.For(_connection.Spec.ProviderInfo));
         _app.Run(dialog);
     }
 
