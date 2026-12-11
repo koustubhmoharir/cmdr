@@ -25,10 +25,11 @@ public sealed class MainWindowTests : IDisposable
     private const int Width = 80;
     private const int Height = 24;
 
-    // The hints row and the first and last rows of the editor and results panes at this size: the editor has 8 rows, then the divider.
+    // The hints row and the first and last rows of the editor and results panes at this size: the top row, the rule, then the editor's 8 rows
+    // and the divider.
     private const int HintsRow = Height - 1;
-    private const int DividerRow = 9;
-    private const int ResultsRow = 10;
+    private const int DividerRow = 10;
+    private const int ResultsRow = 11;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
     private readonly string _path;
@@ -74,7 +75,7 @@ public sealed class MainWindowTests : IDisposable
 
         Assert.Equal(string.Empty, screen.Text(0));
         int row = screen.RowOf("No connection open. Ctrl+O opens one.");
-        Assert.InRange(row, 1, Height - 2);
+        Assert.InRange(row, 2, Height - 2);
         string text = screen.Text(row);
         Assert.Equal((Width - "No connection open. Ctrl+O opens one.".Length) / 2, text.IndexOf("No connection", StringComparison.Ordinal));
         Assert.DoesNotContain("Results", string.Concat(Enumerable.Range(0, Height).Select(screen.Text)), StringComparison.Ordinal);
@@ -124,7 +125,7 @@ public sealed class MainWindowTests : IDisposable
         TerminalScreen screen = screens[^1];
         Assert.Equal(" alpha ▾ ┃", screen.Text(0));
         int row = screen.RowOf("No query open. Ctrl+N opens one.");
-        Assert.InRange(row, 1, DividerRow - 1);
+        Assert.InRange(row, 2, DividerRow - 1);
         Assert.StartsWith("^O Connections  ^N New", screen.Text(HintsRow), StringComparison.Ordinal);
         Assert.DoesNotContain("Queries", screen.Text(HintsRow), StringComparison.Ordinal);
     }
@@ -142,7 +143,7 @@ public sealed class MainWindowTests : IDisposable
             });
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal("select 1", screen.Text(1));
+        Assert.Equal("select 1", screen.Text(2));
         Assert.Equal(" alpha* ▾ ┃ Query 1* │", screen.Text(0));
         Assert.Equal("select 1", query!.Text);
         Assert.True(query.IsModified);
@@ -967,6 +968,68 @@ public sealed class MainWindowTests : IDisposable
             () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
 
         Assert.Equal(" beta ▾ ┃ Query 1 │", screens[^1].Text(0));
+    }
+
+    [Fact]
+    public void With_no_connection_the_second_row_is_a_rule_across_the_window()
+    {
+        TerminalScreen screen = Run()[0];
+
+        Assert.Equal(new string('─', Width), screen.Text(1));
+    }
+
+    [Fact]
+    public void With_a_connection_the_second_row_is_a_rule_and_the_editor_starts_on_the_row_below_it()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl));
+
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(new string('─', Width), screen.Text(1));
+        Assert.Equal(string.Empty, screen.Text(2));
+        Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │", screen.Text(0));
+        Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+    }
+
+    [Fact]
+    public void The_rule_is_drawn_in_the_target_colour_on_the_window_background_and_not_on_the_bar_background()
+    {
+        TerminalScreen screen = Run()[0];
+
+        var rule = screen.Cells[1][0].Attribute;
+        Assert.Equal(BarColors.TargetBackground, rule.Foreground);
+        Assert.NotEqual(BarColors.Background, rule.Background);
+        Assert.Equal(rule.Background, screen.Cells[2][0].Attribute.Background);
+    }
+
+    [Fact]
+    public void The_selected_tab_is_drawn_bold_dark_text_on_yellow_and_the_others_in_the_muted_text_on_the_bar()
+    {
+        TerminalScreen screen = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl))[^1];
+
+        // Query 1 is not selected here: Query 2 was the last one made. Query 1 and the separator are the unselected cells.
+        Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │", screen.Text(0));
+        Assert.Equal(TabBar.MutedText, screen.At("Query 1").Foreground);
+        Assert.Equal(BarColors.Background, screen.At("Query 1").Background);
+        Assert.Equal(TabBar.MutedText, screen.At("│").Foreground);
+        Assert.Equal(BarColors.Background, screen.At("│").Background);
+    }
+
+    [Fact]
+    public void A_selected_query_tab_is_drawn_on_the_yellow_background_in_bold_dark_text()
+    {
+        TerminalScreen screen = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl))[^1];
+
+        var selected = screen.At("Query 2");
+        Assert.Equal(TabBar.SelectedText, selected.Foreground);
+        Assert.Equal(TabBar.SelectedBackground, selected.Background);
+        Assert.True(selected.Style.HasFlag(Terminal.Gui.Drawing.TextStyle.Bold));
+        Assert.Equal(new Terminal.Gui.Drawing.Color(0xEB, 0xCB, 0x8B), TabBar.SelectedBackground);
     }
 
     [Fact]

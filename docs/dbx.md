@@ -106,6 +106,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 
 ```
  sk-dev* ▾ ┃ Tables and views* │ Query 1 │ Users by type │   ← the connection, then its tabs
+──────────────────────────────────────────────────────────
  select * from {{.schema}}.{{users}}                          ← the editor
  Result 1 │ Result 2 │ Messages ──── 12 rows · 0.04 s
  …                                                            ← the results
@@ -114,7 +115,8 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 The top row shows the selected connection on the left (`*` when one of its queries is modified) and its tabs to the
 right of the `┃`. A click on the connection opens a drop-down of the open connections (`●` marks the selected one) and
 **Open connection… ^O**; Ctrl+Shift+[ / Ctrl+Shift+] switch connections from the keyboard, and Ctrl+[ / Ctrl+] the
-tabs. A click on a tab selects it.
+tabs. A click on a tab selects it. The selected tab is drawn on yellow, the others muted; a line under the row
+separates the tabs from their content.
 
 | Key | Action |
 |---|---|

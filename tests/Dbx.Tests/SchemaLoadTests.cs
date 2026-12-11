@@ -20,9 +20,9 @@ public sealed class SchemaLoadTests : IDisposable
     private const int Width = 80;
     private const int Height = 24;
 
-    // The editor's first row, below the two tab rows, and the popup's first row below the caret's row of a one-line query.
-    private const int EditorTop = 1;
-    private const int PopupTop = 2;
+    // The editor's first row, below the top row and the rule, and the popup's first row below the caret's row of a one-line query.
+    private const int EditorTop = 2;
+    private const int PopupTop = 3;
     private const int HintsRow = Height - 1;
 
     private static readonly SchemaObject Customers = new("public", "customers", SchemaObjectKind.Table);

@@ -162,6 +162,7 @@ session. Values are converted to the declared type and sent as parameters, never
 
 ```
  sk-dev* ▾ ┃ Tables and views* │ Query 1 │ Users by type │  ← selected connection (drop-down), its tabs
+───────────────────────────────────────────────────────  ← rule; the selected tab on yellow, the others muted
 ┌──────────────────────────────────────────────────┐
 │ select * from …            (TextArea editor)     │
 ├──────────────────────────────────────────────────┤

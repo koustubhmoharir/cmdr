@@ -20,9 +20,10 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// The borderless main window. The first row holds the connection selector (the name of the selected connection, a button that lists the open
-/// connections) and, after it, the tabs of the selected connection: query tabs and built-in tabs. Below them is the editor, one
-/// <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results pane; a selected built-in tab shows its
-/// <see cref="BuiltInTabView"/> in the same rows instead. The key hints are on the last row. Without a connection the rows below the tabs show <c>No connection open.</c>; with a connection and no tab, the editor shows <c>No query open.</c>.
+/// connections) and, after it, the tabs of the selected connection: query tabs and built-in tabs. The second row is a rule (<see cref="TabRule"/>)
+/// that separates the top row from the panes. Below the rule is the editor, one <see cref="QueryEditor"/> per query tab with only the selected
+/// one visible, then the results pane; a selected built-in tab shows its <see cref="BuiltInTabView"/> in the same rows instead. The key hints are
+/// on the last row. Without a connection the rows below the rule show <c>No connection open.</c>; with a connection and no tab, the editor shows <c>No query open.</c>.
 /// The window handles the application keys (see <see cref="DbxHints"/>) before the focused view gets them, so they work from the editor too.
 /// </summary>
 /// <remarks>
@@ -32,8 +33,8 @@ namespace Dbx.Tui;
 /// </remarks>
 internal sealed partial class MainWindow : Window, IGridSearchHost
 {
-    /// <summary>The rows of the connection selector and the query tabs, at the top of the window: one row.</summary>
-    private const int TabRows = 1;
+    /// <summary>The rows at the top of the window: the top row (the connection selector and the query tabs) and the rule under it.</summary>
+    private const int TabRows = 2;
 
     private readonly IApplication _app;
     private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
@@ -46,6 +47,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly ConnectionSelector _selector = new();
     private readonly PopupMenu _connectionMenu = new();
     private readonly TabBar _queryBar = new();
+    private readonly TabRule _rule = new();
     private readonly View _panes = new();
     private readonly View _builtIns = new();
     private readonly Func<ProviderInfo, IReadOnlyList<BuiltInTabDefinition>> _builtInTabs;
@@ -138,6 +140,13 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             Refresh();
         };
         Add(_queryBar);
+
+        // The rule takes the row under the top row, always, so the panes start at the same row with or without a connection.
+        _rule.X = 0;
+        _rule.Y = 1;
+        _rule.Width = Dim.Fill();
+        _rule.Height = 1;
+        Add(_rule);
 
         // The panes fill the rows between the tab rows and the hints. The editor gets EditorRows of them; the divider and the results take the rest.
         // A view can take the focus only when its SuperView can, so the two containers between the window and the editors and the results pane

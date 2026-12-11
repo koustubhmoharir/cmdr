@@ -9,7 +9,9 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// A row of tabs: the titles of the connections or of the queries, the selected one highlighted, and a modified tab marked with <c>*</c>. The
-/// row is laid out by <see cref="TabBarLayout"/> and drawn on the bar colours (<see cref="BarColors"/>); the selected tab is drawn in reverse.
+/// row is laid out by <see cref="TabBarLayout"/> and drawn on the bar background (<see cref="BarColors.Background"/>). The selected tab is drawn
+/// in bold dark text on the yellow <see cref="SelectedBackground"/>; the other tabs, the separators and the scroll marks in the muted
+/// <see cref="MutedText"/>.
 /// </summary>
 /// <remarks>
 /// A left click (a click, not a press) on a tab's title raises <see cref="TabSelected"/> with the tab's index. The row cannot take the focus.
@@ -17,8 +19,17 @@ namespace Dbx.Tui;
 /// </remarks>
 public sealed class TabBar : View
 {
-    private static readonly Attribute Normal = new(BarColors.Text, BarColors.Background);
-    private static readonly Attribute Selected = new(BarColors.Background, BarColors.Text, TextStyle.Bold);
+    /// <summary>The background of the selected tab: the Nord yellow, which marks the tab that is shown.</summary>
+    public static readonly Color SelectedBackground = new(0xEB, 0xCB, 0x8B);
+
+    /// <summary>The text of the selected tab: the dark Nord background, so the title reads on the yellow.</summary>
+    public static readonly Color SelectedText = new(0x2E, 0x34, 0x40);
+
+    /// <summary>The text of the unselected tabs, the separators and the scroll marks: a muted grey, quieter than the selector's text.</summary>
+    public static readonly Color MutedText = new(0xA3, 0xAB, 0xBA);
+
+    private static readonly Attribute Normal = new(MutedText, BarColors.Background);
+    private static readonly Attribute Selected = new(SelectedText, SelectedBackground, TextStyle.Bold);
 
     private IReadOnlyList<TabBarItem> _tabs = [];
     private int _selected = -1;
