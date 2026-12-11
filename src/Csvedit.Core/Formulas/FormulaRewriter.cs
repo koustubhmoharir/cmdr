@@ -10,7 +10,7 @@ public static class FormulaRewriter
     /// The caller removes definitions whose owners were deleted.
     /// </summary>
     public static Formula Rewrite(Formula formula, Func<ColumnId, ColumnId?> map) =>
-        new(formula.OwnColumn is { } own ? map(own) : null, RewriteNode(formula.Root, map));
+        new(formula.OwnColumn is { } own ? map(own) : null, RewriteNode(formula.Root, map), formula.TextLength);
 
     /// <summary>Rewrites the column references in one expression.</summary>
     private static FormulaNode RewriteNode(FormulaNode root, Func<ColumnId, ColumnId?> map)

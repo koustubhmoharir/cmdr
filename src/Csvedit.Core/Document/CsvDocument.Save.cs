@@ -11,7 +11,7 @@ public sealed partial class CsvDocument
     /// Saves the document to the file, atomically (see <see cref="AtomicFile.WriteExact(string, Action{Stream})"/>): the untouched bytes
     /// are copied, the edited ones written with the layout's newline. The written bytes are hashed while they are written, and the saved
     /// file is read again and its hash compared (a mismatch is an IOException, and the file is the one the write left). On success the saved
-    /// file is the base of a fresh state (indexed again in the background) and the overlay is empty.
+    /// file is the base of a fresh state (indexed again in the background) with the current formula set and an empty undo history.
     /// </summary>
     /// <remarks>
     /// The work runs on a background task; <see cref="IsBusy"/> is true until it completes, and the returned task completes on the UI thread
@@ -153,7 +153,7 @@ public sealed partial class CsvDocument
         {
             var source = new FileSource(Path);
             DataStart start = FindStart(source, saved);
-            next = StartGeneration(source, saved, start, _post, _options, isFileBase: true);
+            next = StartGeneration(source, saved, start, _post, _options, Formulas, isFileBase: true);
         }
         catch (Exception exception)
         {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Csvedit.Core.Csv;
+using Csvedit.Core.Formulas;
 
 namespace Csvedit.Core.Document;
 
@@ -28,6 +29,7 @@ public sealed partial class CsvDocument
         CsvFile.ValidateInsert(at, count);
         return TransformColumns(
             (input, target, format, start, token, posted) => CsvFile.InsertColumns(input, target, format, start, at, count, token, posted),
+            formulas => formulas.AfterInsertFileColumns(at, count),
             progress,
             cancellation);
     }
@@ -41,6 +43,7 @@ public sealed partial class CsvDocument
     /// <param name="columns">The column indices to delete: sorted ascending, distinct and not negative, at least one.</param>
     /// <param name="progress">As for <see cref="InsertColumnsAsync"/>.</param>
     /// <param name="cancellation">As for <see cref="InsertColumnsAsync"/>.</param>
+    /// <param name="removedFormulaIds">The formula columns to remove in the same undo step, if any.</param>
     /// <returns>The number of records written with changed fields.</returns>
     /// <exception cref="ArgumentNullException">columns is null.</exception>
     /// <exception cref="ArgumentException">The list is empty, unsorted or has a duplicate.</exception>
@@ -48,11 +51,14 @@ public sealed partial class CsvDocument
     /// <exception cref="InvalidOperationException">As for <see cref="TransformAsync{T}"/>.</exception>
     /// <exception cref="FileChangedException">As for <see cref="TransformAsync{T}"/>.</exception>
     /// <exception cref="CsvEditException">The task fails with it as for <see cref="InsertColumnsAsync"/>.</exception>
-    public Task<long> DeleteColumnsAsync(IReadOnlyList<int> columns, Action<long>? progress = null, CancellationToken cancellation = default)
+    public Task<long> DeleteColumnsAsync(IReadOnlyList<int> columns, Action<long>? progress = null, CancellationToken cancellation = default,
+        IReadOnlyCollection<int>? removedFormulaIds = null)
     {
         int[] deleted = CsvFile.ValidateDelete(columns);
+        int[]? removed = removedFormulaIds?.ToArray();
         return TransformColumns(
             (input, target, format, start, token, posted) => CsvFile.DeleteColumns(input, target, format, start, deleted, token, posted),
+            formulas => formulas.AfterDeleteFileColumns(deleted, removed),
             progress,
             cancellation);
     }
@@ -63,6 +69,7 @@ public sealed partial class CsvDocument
     /// </summary>
     private Task<long> TransformColumns(
         Func<Stream, Stream, CsvFormat, long, CancellationToken, Action<long>?, long> rewrite,
+        Func<FormulaSet, FormulaSet> rewriteFormulas,
         Action<long>? progress,
         CancellationToken cancellation)
     {
@@ -81,7 +88,7 @@ public sealed partial class CsvDocument
                 {
                     throw new CsvEditException(ColumnsMessage(exception, layout, start));
                 }
-            }, linked.Token);
+            }, linked.Token, rewriteFormulas);
         }
         catch
         {

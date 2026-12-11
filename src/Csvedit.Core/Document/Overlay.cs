@@ -1,4 +1,5 @@
 using Csvedit.Core.Csv;
+using Csvedit.Core.Formulas;
 
 namespace Csvedit.Core.Document;
 
@@ -55,13 +56,25 @@ public sealed partial class Overlay : IDocumentRows
     /// <summary>Creates the overlay of a base: one open base piece from row 0 that follows the base's row count.</summary>
     /// <param name="baseRows">The base rows. Not disposed by the overlay.</param>
     /// <param name="budgetBytes">The estimated size above which <see cref="OverBudget"/> is true (<see cref="BudgetBytes"/> by default).</param>
-    public Overlay(IBaseRows baseRows, long budgetBytes = BudgetBytes)
+    public Overlay(IBaseRows baseRows, long budgetBytes = BudgetBytes) : this(baseRows, budgetBytes, FormulaSet.Empty)
+    {
+    }
+
+    /// <summary>Creates an overlay with the formula set inherited from its generation.</summary>
+    internal Overlay(IBaseRows baseRows, long budgetBytes, FormulaSet initialFormulas)
     {
         ArgumentNullException.ThrowIfNull(baseRows);
         ArgumentOutOfRangeException.ThrowIfNegative(budgetBytes);
         _base = baseRows;
         _budgetBytes = budgetBytes;
+        InitialFormulas = Formulas = initialFormulas;
     }
+
+    /// <summary>The formula set at the start of this generation.</summary>
+    public FormulaSet InitialFormulas { get; }
+
+    /// <summary>The formula set after applying the current history steps.</summary>
+    public FormulaSet Formulas { get; private set; }
 
     /// <summary>Incremented by every change, undo and redo. Growth of the base is not a change.</summary>
     public long Version { get; private set; }
@@ -483,11 +496,14 @@ public sealed partial class Overlay : IDocumentRows
         || _pieces[0] is not BasePiece { IsOpen: true, FirstRow: 0 };
 
     /// <summary>The estimated memory of the overlay and its undo history (see the design: per piece 48, per edited base row 64,
-    /// per string 24 + 2 × length, per inserted row 48, per undo step 64).</summary>
-    public long EstimatedBytes => 48L * _pieces.Count + _editBytes + _insertedBytes + _historyBytes;
+    /// per string 24 + 2 × length, per inserted row 48, per undo step 64), including formula history.</summary>
+    public long EstimatedBytes => ConsolidationBytes + _formulaHistoryBytes;
 
-    /// <summary>True when <see cref="EstimatedBytes"/> is above the budget given to the constructor.</summary>
-    public bool OverBudget => EstimatedBytes > _budgetBytes;
+    /// <summary>True when the estimated size of the CSV overlay and its history is above its budget.</summary>
+    public bool OverBudget => ConsolidationBytes > _budgetBytes;
+
+    /// <summary>The CSV overlay and its history, which can be consolidated into a new CSV base.</summary>
+    private long ConsolidationBytes => 48L * _pieces.Count + _editBytes + _insertedBytes + _historyBytes;
 
     private string[] FieldsArray(int row)
     {

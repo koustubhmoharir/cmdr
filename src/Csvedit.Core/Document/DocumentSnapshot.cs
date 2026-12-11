@@ -1,4 +1,5 @@
 using Csvedit.Core.Csv;
+using Csvedit.Core.Formulas;
 
 namespace Csvedit.Core.Document;
 
@@ -22,9 +23,10 @@ public sealed class DocumentSnapshot
     // The first document row of each piece, and the row count after the last one.
     private readonly long[] _starts;
 
-    internal DocumentSnapshot(long version, OverlayCapture capture, IReadOnlyList<IndexPage> pages, IByteSource source, CsvFormat format)
+    internal DocumentSnapshot(long version, OverlayCapture capture, IReadOnlyList<IndexPage> pages, IByteSource source, CsvFormat format, FormulaSet formulas)
     {
         Version = version;
+        Formulas = formulas;
         _capture = capture;
         _pages = pages;
         _source = source;
@@ -41,6 +43,9 @@ public sealed class DocumentSnapshot
 
     /// <summary>The document version the snapshot was taken at (<see cref="CsvDocument.Version"/>).</summary>
     public long Version { get; }
+
+    /// <summary>The formula set the snapshot was taken with.</summary>
+    public FormulaSet Formulas { get; }
 
     /// <summary>The document rows as of the capture: the open base piece ends at the row count of the copied pages.</summary>
     public int RowCount { get; }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Csvedit.Core.Csv;
+using Csvedit.Core.Formulas;
 using Shared.Core;
 
 namespace Csvedit.Core.Document;
@@ -66,7 +67,12 @@ public sealed partial class CsvDocument
     /// </param>
     /// <exception cref="InvalidOperationException">As for <see cref="ConsolidateAsync"/>.</exception>
     /// <exception cref="FileChangedException">As for <see cref="ConsolidateAsync"/>.</exception>
-    public Task<T> TransformAsync<T>(Func<Stream, Stream, CsvLayout, DataStart, T> transform, CancellationToken cancellation = default)
+    public Task<T> TransformAsync<T>(Func<Stream, Stream, CsvLayout, DataStart, T> transform, CancellationToken cancellation = default) =>
+        TransformAsync(transform, cancellation, rewriteFormulas: null);
+
+    /// <summary>Runs the transform with an optional formula rewrite at the generation swap.</summary>
+    private Task<T> TransformAsync<T>(Func<Stream, Stream, CsvLayout, DataStart, T> transform, CancellationToken cancellation,
+        Func<FormulaSet, FormulaSet>? rewriteFormulas)
     {
         ArgumentNullException.ThrowIfNull(transform);
         PrepareGeneration();
@@ -111,7 +117,7 @@ public sealed partial class CsvDocument
             {
                 if (intermediate is not null) DeleteFile(intermediate);
             }
-        }, transformed: true, cancellation);
+        }, transformed: true, cancellation, rewriteFormulas);
     }
 
     /// <summary>The checks shared by the generation operations, and the snapshot of the file when its base is still the file.</summary>
@@ -128,7 +134,8 @@ public sealed partial class CsvDocument
     /// (indexed); the swap then makes the file the current generation. A failure is posted as such, and a cancellation (of the work, or before the
     /// swap, see <see cref="CompleteGeneration{T}"/>) completes the task as cancelled. Either way the work's files are deleted.
     /// </summary>
-    private Task<T> RunGeneration<T>(Func<CancellationToken, (T Value, Written Written)> work, bool transformed, CancellationToken cancellation)
+    private Task<T> RunGeneration<T>(Func<CancellationToken, (T Value, Written Written)> work, bool transformed, CancellationToken cancellation,
+        Func<FormulaSet, FormulaSet>? rewriteFormulas = null)
     {
         var completion = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellation, _lifetime.Token);
@@ -146,7 +153,7 @@ public sealed partial class CsvDocument
                 return;
             }
 
-            _post(() => CompleteGeneration(result.Value, result.Written, transformed, completion, linked));
+            _post(() => CompleteGeneration(result.Value, result.Written, transformed, completion, linked, rewriteFormulas));
         });
         return completion.Task;
     }
@@ -156,7 +163,8 @@ public sealed partial class CsvDocument
     /// that arrived before this swap (the caller's token, or the document's disposal) wins: the written file is deleted, the task is cancelled, and
     /// the document is unchanged. Because the cancel and this completion both run on the UI thread, a cancel made before the swap is always honoured.
     /// </summary>
-    private void CompleteGeneration<T>(T value, Written written, bool transformed, TaskCompletionSource<T> completion, CancellationTokenSource linked)
+    private void CompleteGeneration<T>(T value, Written written, bool transformed, TaskCompletionSource<T> completion,
+        CancellationTokenSource linked, Func<FormulaSet, FormulaSet>? rewriteFormulas)
     {
         bool cancelled = linked.IsCancellationRequested;
         linked.Dispose();
@@ -171,7 +179,9 @@ public sealed partial class CsvDocument
         Generation next;
         try
         {
-            next = new Generation(new TempFileSource(written.Path), written.Start, written.SkipLines, written.Index, new CancellationTokenSource(), false, Layout.Format, _options, transformed);
+            FormulaSet initialFormulas = rewriteFormulas?.Invoke(Formulas) ?? Formulas;
+            next = new Generation(new TempFileSource(written.Path), written.Start, written.SkipLines, written.Index, new CancellationTokenSource(),
+                false, Layout.Format, _options, initialFormulas, transformed);
         }
         catch (Exception exception)
         {

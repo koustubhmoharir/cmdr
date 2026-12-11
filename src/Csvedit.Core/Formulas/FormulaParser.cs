@@ -38,7 +38,7 @@ public static class FormulaParser
 
         try
         {
-            return new(new Formula(ownColumn, new Parser(text, view, ownPosition, row).Read()), null, null);
+            return new(new Formula(ownColumn, new Parser(text, view, ownPosition, row).Read(), text.Length), null, null);
         }
         catch (Refusal refusal)
         {

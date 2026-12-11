@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Csvedit.Core.Csv;
+using Csvedit.Core.Formulas;
 using Shared.Core;
 
 namespace Csvedit.Core.Document;
@@ -110,8 +111,11 @@ public sealed partial class CsvDocument : IDisposable
         return TextEncoding(Layout.Encoding).GetString(bytes);
     }
 
-    // The live overlay of the current generation: changed only through Edit, Undo and Redo.
+    // The live overlay of the current generation: changed through edits, undo and redo.
     private Overlay Overlay => _current.Overlay!;
+
+    /// <summary>The formula columns of the current generation, including its formula edits.</summary>
+    public FormulaSet Formulas => Overlay.Formulas;
 
     /// <summary>The document rows: the base rows indexed so far and the inserted ones.</summary>
     public int RowCount => Overlay.RowCount;
@@ -167,7 +171,7 @@ public sealed partial class CsvDocument : IDisposable
         // The capture and the copy are taken together on the UI thread, so the open piece ends at the copied pages' row count.
         OverlayCapture capture = Overlay.Capture();
         IndexPage[] copy = state.Index.Pages.ToArray();
-        _snapshot = new DocumentSnapshot(version, capture, copy, state.Source, Layout.Format);
+        _snapshot = new DocumentSnapshot(version, capture, copy, state.Source, Layout.Format, Formulas);
         _snapshotGeneration = state;
         _snapshotVersion = version;
         _snapshotPages = pages;
@@ -196,9 +200,10 @@ public sealed partial class CsvDocument : IDisposable
     /// <param name="layout">How the file is read.</param>
     /// <param name="post">Runs an action on the UI thread (the index scan posts its batches with it).</param>
     /// <param name="options">The limits and temp folder; the defaults when null.</param>
+    /// <param name="initialFormulas">The session formulas to carry over, or null to start with an empty set.</param>
     /// <exception cref="IOException">The file cannot be opened or its stat read (a folder, say).</exception>
     /// <exception cref="UnauthorizedAccessException">Access to the file is denied.</exception>
-    public static CsvDocument Open(string path, CsvLayout layout, Action<Action> post, DocumentOptions? options = null)
+    public static CsvDocument Open(string path, CsvLayout layout, Action<Action> post, DocumentOptions? options = null, FormulaSet? initialFormulas = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(path);
         ArgumentNullException.ThrowIfNull(layout);
@@ -211,7 +216,7 @@ public sealed partial class CsvDocument : IDisposable
         FileStat stat = ReadStat(path);
         var source = new FileSource(path);
         DataStart start = FindStart(source, layout);
-        Generation current = StartGeneration(source, layout, start, post, options, isFileBase: true);
+        Generation current = StartGeneration(source, layout, start, post, options, initialFormulas ?? FormulaSet.Empty, isFileBase: true);
         var document = new CsvDocument(path, layout, post, options, diskBudget, stat, current);
         document.StartContentHash();
         return document;
@@ -257,7 +262,7 @@ public sealed partial class CsvDocument : IDisposable
         Generation current;
         try
         {
-            current = new Generation(source, start, 0, index, scan, isFileBase: false, format, options);
+            current = new Generation(source, start, 0, index, scan, isFileBase: false, format, options, FormulaSet.Empty);
         }
         catch
         {
@@ -287,6 +292,19 @@ public sealed partial class CsvDocument : IDisposable
         long before = Overlay.Version;
         operation(Overlay);
         if (Overlay.Version != before) DropFuture();
+    }
+
+    /// <summary>Applies a new formula set as one undo step and drops redo. This leaves the file base and CSV edits as they were.</summary>
+    /// <exception cref="InvalidOperationException">A save or a generation write is running, or the document is disposed.</exception>
+    public void EditFormulas(FormulaSet next)
+    {
+        ArgumentNullException.ThrowIfNull(next);
+        ThrowIfUnusable();
+        if (next == Formulas) return;
+
+        LastNote = null;
+        Overlay.EditFormulas(next);
+        DropFuture();
     }
 
     /// <summary>
@@ -725,14 +743,14 @@ public sealed partial class CsvDocument : IDisposable
     /// <summary>
     /// A generation over a base with its index scan started in the background (the file's own index, or a copy's).
     /// </summary>
-    private static Generation StartGeneration(IByteSource source, CsvLayout layout, DataStart start, Action<Action> post, DocumentOptions options, bool isFileBase)
+    private static Generation StartGeneration(IByteSource source, CsvLayout layout, DataStart start, Action<Action> post, DocumentOptions options, FormulaSet initialFormulas, bool isFileBase)
     {
         var index = new RecordIndex(start);
         var scan = new CancellationTokenSource();
         Generation generation;
         try
         {
-            generation = new Generation(source, start, layout.SkipLines, index, scan, isFileBase, layout.Format, options);
+            generation = new Generation(source, start, layout.SkipLines, index, scan, isFileBase, layout.Format, options, initialFormulas);
         }
         catch
         {
@@ -780,7 +798,7 @@ public sealed partial class CsvDocument : IDisposable
         private readonly CsvFormat _format;
         private readonly DocumentOptions _options;
 
-        public Generation(IByteSource source, DataStart start, int skipLines, RecordIndex index, CancellationTokenSource scan, bool isFileBase, CsvFormat format, DocumentOptions options, bool isTransformed = false)
+        public Generation(IByteSource source, DataStart start, int skipLines, RecordIndex index, CancellationTokenSource scan, bool isFileBase, CsvFormat format, DocumentOptions options, FormulaSet initialFormulas, bool isTransformed = false)
         {
             Source = source;
             Start = start;
@@ -789,10 +807,11 @@ public sealed partial class CsvDocument : IDisposable
             Scan = scan;
             IsFileBase = isFileBase;
             IsTransformed = isTransformed;
+            InitialFormulas = initialFormulas;
             _format = format;
             _options = options;
             Cache = new PageCache(source, format, index, options.PageBudgetChars);
-            Overlay = new Overlay(new IndexRows(this), options.OverlayBudgetBytes);
+            Overlay = new Overlay(new IndexRows(this), options.OverlayBudgetBytes, InitialFormulas);
         }
 
         public IByteSource Source { get; private set; }
@@ -825,6 +844,9 @@ public sealed partial class CsvDocument : IDisposable
         /// <summary>The overlay; null when the generation is older and its edits were collapsed.</summary>
         public Overlay? Overlay { get; private set; }
 
+        /// <summary>The starting set of formula definitions, retained even when the overlay is collapsed.</summary>
+        public FormulaSet InitialFormulas { get; }
+
         /// <summary>The undo steps the overlay had when it was collapsed.</summary>
         public int CollapsedSteps { get; private set; }
 
@@ -837,7 +859,7 @@ public sealed partial class CsvDocument : IDisposable
         public void Activate()
         {
             Cache ??= new PageCache(Source, _format, Index, _options.PageBudgetChars);
-            Overlay ??= new Overlay(new IndexRows(this), _options.OverlayBudgetBytes);
+            Overlay ??= new Overlay(new IndexRows(this), _options.OverlayBudgetBytes, InitialFormulas);
         }
 
         /// <summary>Closes the page cache: the generation is not read until it is activated again.</summary>

@@ -11,11 +11,15 @@ public sealed class Formula
     /// <summary>The root of the expression tree.</summary>
     internal FormulaNode Root { get; }
 
+    /// <summary>The original text length, used to estimate the size of the bound expression.</summary>
+    internal int TextLength { get; }
+
     /// <summary>Creates a formula with its bound owner and expression.</summary>
-    internal Formula(ColumnId? ownColumn, FormulaNode root)
+    internal Formula(ColumnId? ownColumn, FormulaNode root, int textLength)
     {
         OwnColumn = ownColumn;
         Root = root;
+        TextLength = textLength;
     }
 }
 

@@ -1,3 +1,5 @@
+using Csvedit.Core.Formulas;
+
 namespace Csvedit.Core.Document;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace Csvedit.Core.Document;
 public sealed partial class Overlay
 {
     /// <summary>One undo step: its changes in order, and the estimated bytes it holds.</summary>
-    private sealed record Step(List<Change> Changes, long Bytes);
+    private sealed record Step(List<Change> Changes, long Bytes, bool IsFormula);
 
     private readonly List<Step> _undo = [];
     private readonly List<Step> _redo = [];
@@ -18,6 +20,8 @@ public sealed partial class Overlay
     private long _editBytes;
     private long _insertedBytes;
     private long _historyBytes;
+    // Formula steps use the same log but count only towards the cross-generation memory budget.
+    private long _formulaHistoryBytes;
 
     /// <summary>True when there is a step to undo.</summary>
     public bool CanUndo => _undo.Count > 0;
@@ -35,11 +39,14 @@ public sealed partial class Overlay
     {
         foreach (Step dropped in _redo)
         {
-            _historyBytes -= dropped.Bytes;
+            CountStep(dropped, -dropped.Bytes);
         }
 
         _redo.Clear();
     }
+
+    /// <summary>Installs a changed formula set as one step of the overlay's history.</summary>
+    internal void EditFormulas(FormulaSet next) => Mutate(() => Apply(new FormulaChange(Formulas, next)));
 
     /// <summary>Undoes the last step. Returns false when there is none.</summary>
     public bool Undo()
@@ -126,15 +133,18 @@ public sealed partial class Overlay
             bytes += change.HeldBytes;
         }
 
-        foreach (Step dropped in _redo)
-        {
-            _historyBytes -= dropped.Bytes;
-        }
-
-        _redo.Clear();
-        _undo.Add(new Step(changes, bytes));
-        _historyBytes += bytes;
+        DropRedo();
+        var step = new Step(changes, bytes, changes[0] is FormulaChange);
+        _undo.Add(step);
+        CountStep(step, bytes);
         Version++;
+    }
+
+    /// <summary>Adds or removes a step's bytes from its part of the history estimate.</summary>
+    private void CountStep(Step step, long bytes)
+    {
+        if (step.IsFormula) _formulaHistoryBytes += bytes;
+        else _historyBytes += bytes;
     }
 
     private void RawSplice(int index, Piece[] removed, Piece[] added)
@@ -250,6 +260,19 @@ public sealed partial class Overlay
         public abstract void Do(Overlay overlay);
 
         public abstract void Revert(Overlay overlay);
+    }
+
+    /// <summary>Replaces the formula set without making a structural edit to the CSV overlay.</summary>
+    private sealed class FormulaChange(FormulaSet before, FormulaSet after) : Change
+    {
+        /// <summary>Estimates the bytes of both sets, including definitions they share.</summary>
+        public override long HeldBytes => before.EstimatedBytes + after.EstimatedBytes;
+
+        /// <summary>Installs the edited set.</summary>
+        public override void Do(Overlay overlay) => overlay.Formulas = after;
+
+        /// <summary>Restores the previous set.</summary>
+        public override void Revert(Overlay overlay) => overlay.Formulas = before;
     }
 
     /// <summary>Replaces <c>removed</c> pieces at <c>index</c> by <c>added</c>.</summary>
