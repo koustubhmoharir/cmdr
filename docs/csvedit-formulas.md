@@ -96,7 +96,8 @@ Formula behaviour is not meant to match Excel exactly; it is specified in more d
 - A formula starts with `=` (a value typed without `=` is refused with a hint). At most 8,192 characters.
 - **References:** A1 style only, with `$` for absolute column and row: `B5`, `$B5`, `B$5`, `$B$5`; ranges `B2:C10` (the
   endpoints in any order; normalised to a rectangle), whole columns `B:B`. No Excel table syntax, no sheet names, no
-  names. R1C1 display comes later (user).
+  names. R1C1 display comes later (user). A range is accepted only as a direct argument of `SUM` (the only function
+  that takes one in the proof of concept). An own-column range needs both row endpoints relative and above.
 - **Columns** are lettered by **view** position (A, B, C… over all shown columns, file and formula), so a formula can
   reference an earlier formula column. While any formula column exists, the header shows each column's letter before its
   name (`C amount`); the raw names stay what Go to matches.
