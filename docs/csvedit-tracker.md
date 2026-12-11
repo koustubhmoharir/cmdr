@@ -92,5 +92,7 @@ Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns
       (formula-only and mixed), file inserts at a formula gap. (b429714)
 - [x] F4b-2: Refusals (Delete, Cut, Paste, Replace, Find scope), copy of computed values and the value viewer, Go to by
       raw names, reload/layout change carrying the set, status line, user guide. (84667e9)
-- [x] F5: Basic mode: classification and live pages; copy of live columns page by page. (this commit)
-- [ ] F6: Basic mode: stored values, stale, F9.
+- [x] F5: Basic mode: classification and live pages; copy of live columns page by page. (ca754fa)
+- [x] F6a: Basic mode stored values in Core: paged value store spilling to temp files, `StructureVersion`, whole-document
+      stored job (evaluation on entry, Recalculate, all-or-none publication), stale states, copy. (this commit)
+- [ ] F6b: Stored values in the window: F9 and palette, Esc, progress, `ƒ!` and stale cells, copy, docs.

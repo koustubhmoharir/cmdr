@@ -254,7 +254,10 @@ public sealed partial class Overlay : IDocumentRows
     /// <param name="writes">The cells to set, with their document row and column. A cell given twice takes the later value.</param>
     /// <exception cref="CsvEditException">A truncated value would change.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A row is outside the document, or a column is negative or not a cell of its row.</exception>
-    public void SetCellValues(IReadOnlyList<CellWrite> writes)
+    public void SetCellValues(IReadOnlyList<CellWrite> writes) => SetCellValues(writes, replacesContent: false);
+
+    /// <summary>Applies cell writes and optionally marks their undo step as a content replacement.</summary>
+    internal void SetCellValues(IReadOnlyList<CellWrite> writes, bool replacesContent)
     {
         ArgumentNullException.ThrowIfNull(writes);
         var writesByRow = new Dictionary<RowRef, List<(int Column, string Value)>>();
@@ -282,7 +285,7 @@ public sealed partial class Overlay : IDocumentRows
             rowWrites.Add((write.Column, write.Value));
         }
 
-        CommitCells(writesByRow, []);
+        CommitCells(writesByRow, [], replacesContent);
     }
 
     /// <summary>The number of fields of a row: an inserted row's fields, or a base row's fields with its edit applied.</summary>
@@ -294,7 +297,8 @@ public sealed partial class Overlay : IDocumentRows
     /// Plans the writes of the rows (base or inserted) and the rows appended to the end, then applies them as one undo step. Throws, with
     /// nothing changed, when a write is refused; does nothing when the writes change nothing.
     /// </summary>
-    private void CommitCells(Dictionary<RowRef, List<(int Column, string Value)>> writesByRow, List<InsertedRow> added)
+    private void CommitCells(Dictionary<RowRef, List<(int Column, string Value)>> writesByRow, List<InsertedRow> added,
+        bool replacesContent = false)
     {
         var baseEdits = new List<(int Row, string?[]? Before, string?[]? After)>();
         var insertedEdits = new List<(InsertedRow Row, string[] Before, string[] After)>();
@@ -339,7 +343,7 @@ public sealed partial class Overlay : IDocumentRows
             {
                 Apply(new InsertedFieldsChange(edit.Row, edit.Before, edit.After));
             }
-        });
+        }, replacesContent);
     }
 
     /// <summary>Inserts <paramref name="count"/> empty rows at document position <paramref name="at"/>.</summary>

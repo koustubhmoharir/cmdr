@@ -9,7 +9,23 @@ namespace Csvedit.Core.Document;
 public sealed partial class Overlay
 {
     /// <summary>One undo step: its changes in order, and the estimated bytes it holds.</summary>
-    private sealed record Step(List<Change> Changes, long Bytes, bool IsFormula);
+    private sealed record Step(List<Change> Changes, long Bytes, bool IsFormula, bool IsStructural);
+
+    /// <summary>Notifies the document when a committed step changes row positions or replaces content.</summary>
+    internal Action? StructureChanged { get; set; }
+
+    /// <summary>Gets whether collapsing this overlay can discard structural steps.</summary>
+    internal bool HasStructuralSteps => _structuralSteps > 0;
+
+    private int _structuralSteps;
+
+    /// <summary>Records a structural step in either direction.</summary>
+    private void CountStructuralStep(Step step, int direction)
+    {
+        if (!step.IsStructural) return;
+        _structuralSteps += direction;
+        StructureChanged?.Invoke();
+    }
 
     private readonly List<Step> _undo = [];
     private readonly List<Step> _redo = [];
@@ -64,6 +80,7 @@ public sealed partial class Overlay
         }
 
         _redo.Add(step);
+        CountStructuralStep(step, -1);
         Version++;
         return true;
     }
@@ -84,18 +101,19 @@ public sealed partial class Overlay
         }
 
         _undo.Add(step);
+        CountStructuralStep(step, 1);
         Version++;
         return true;
     }
 
     /// <summary>Runs one operation. Its changes are recorded as one step, or it leaves nothing behind when it throws.</summary>
-    private void Mutate(Action body)
+    private void Mutate(Action body, bool replacesContent = false)
     {
         _pending = [];
         try
         {
             body();
-            Commit();
+            Commit(replacesContent);
         }
         catch
         {
@@ -118,7 +136,7 @@ public sealed partial class Overlay
         _pending!.Add(change);
     }
 
-    private void Commit()
+    private void Commit(bool replacesContent)
     {
         List<Change> changes = _pending!;
         _pending = null;
@@ -134,9 +152,11 @@ public sealed partial class Overlay
         }
 
         DropRedo();
-        var step = new Step(changes, bytes, changes[0] is FormulaChange);
+        var step = new Step(changes, bytes, changes[0] is FormulaChange,
+            replacesContent || changes.Exists(change => change is SpliceChange));
         _undo.Add(step);
         CountStep(step, bytes);
+        CountStructuralStep(step, 1);
         Version++;
     }
 

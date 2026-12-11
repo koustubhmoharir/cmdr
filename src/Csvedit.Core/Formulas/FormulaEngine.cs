@@ -52,6 +52,10 @@ public sealed partial class FormulaEngine : IDisposable
         _document = document;
         _post = post;
         _evaluate = evaluate;
+        long budget = document.Options.FormulaResultBudgetBytes;
+        long pageBudget = Math.Min(512 * 1024, budget / 8);
+        _storeCache = new FormulaColumnStore.PageCache(pageBudget);
+        _storeBudget = budget - pageBudget;
     }
 
     /// <summary>Gets the state for the latest document and view passed to <see cref="Update"/>.</summary>
@@ -69,17 +73,24 @@ public sealed partial class FormulaEngine : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(map);
 
-        var key = new JobKey(_document.Version, _document.Formulas.Revision, map, _document.FormulaMode);
+        var key = new JobKey(_document.Version, _document.StructureVersion, _document.Formulas.Revision, map, _document.FormulaMode);
+        JobKey? oldKey = _key;
         bool keyChanged = _key != key;
         bool rulesChanged = _key is not { } previous || previous.Mode != key.Mode ||
             previous.FormulaRevision != key.FormulaRevision || previous.Map != map;
         _key = key;
+        bool storedChanged = oldKey is { } prior && prior.StructureVersion != key.StructureVersion && _stored.Count > 0;
         if (keyChanged)
         {
             _values = null;
-            _running?.Cancellation.Cancel();
+            if (_activeStored is null) _running?.Cancellation.Cancel();
             ClearBasic();
-            if (rulesChanged) ClassifyBasic(key);
+            if (rulesChanged)
+            {
+                var previousRules = _rules;
+                ClassifyBasic(key);
+                storedChanged |= SynchronizeStored(previousRules, oldKey, key);
+            }
         }
 
         if (_document.Formulas.Columns.IsEmpty)
@@ -88,6 +99,12 @@ public sealed partial class FormulaEngine : IDisposable
         }
         else if (_document.Index.Failure is { } failure)
         {
+            if (_pendingStored.Count != 0)
+            {
+                StopStored();
+                StoredMessage = failure.Message;
+                storedChanged = true;
+            }
             _pendingCopy?.Completion.TrySetException(failure);
             _pendingCopy = null;
             Publish(FormulaEngineState.Failed, failure.Message);
@@ -108,6 +125,8 @@ public sealed partial class FormulaEngine : IDisposable
                 Start(key);
             }
         }
+
+        if (storedChanged && !_disposed) Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Reads a formula result by ID and zero-based row. Returns false while the value is unavailable.</summary>
@@ -140,6 +159,10 @@ public sealed partial class FormulaEngine : IDisposable
         _disposed = true;
         _values = null;
         _running?.Cancellation.Cancel();
+        StopStored();
+        foreach (StoredColumn column in _stored.Values) ReleaseStore(column.Values);
+        _stored.Clear();
+        ReleaseRetiredStoresOnClose();
         ClearBasic();
         _rules = [];
         _liveColumns = [];
@@ -186,6 +209,7 @@ public sealed partial class FormulaEngine : IDisposable
         bool cancelled = job.Cancellation.IsCancellationRequested;
         job.Cancellation.Dispose();
         _running = null;
+        ReleaseRetiredStores();
         if (_disposed || _key is not { } key || !IsCurrent(key)) return;
 
         if (job.Key == key && !cancelled && outcome is not null)
@@ -200,7 +224,8 @@ public sealed partial class FormulaEngine : IDisposable
 
     /// <summary>Checks the live document identity before consuming results for the requested key.</summary>
     private bool IsCurrent(JobKey key) =>
-        key.Version == _document.Version && key.FormulaRevision == _document.Formulas.Revision && key.Mode == _document.FormulaMode;
+        key.Version == _document.Version && key.StructureVersion == _document.StructureVersion &&
+        key.FormulaRevision == _document.Formulas.Revision && key.Mode == _document.FormulaMode;
 
     /// <summary>Publishes the new state and notifies the window if the state or message changed.</summary>
     private void Publish(FormulaEngineState state, string? message = null, Dictionary<int, FormulaValue[]>? values = null)
@@ -213,8 +238,12 @@ public sealed partial class FormulaEngine : IDisposable
     }
 
     /// <summary>Identifies the document data, definitions and immutable view used for a calculation.</summary>
-    private readonly record struct JobKey(long Version, long FormulaRevision, ColumnMap Map, FormulaMode Mode);
+    private readonly record struct JobKey(long Version, long StructureVersion, long FormulaRevision, ColumnMap Map, FormulaMode Mode);
 
     /// <summary>Identifies the one active calculation and its cancellation source.</summary>
-    private sealed record RunningJob(JobKey Key, CancellationTokenSource Cancellation);
+    private sealed record RunningJob(JobKey Key, CancellationTokenSource Cancellation)
+    {
+        /// <summary>Gets or sets the worker that can still be reading stores after a window closes.</summary>
+        internal Task? Worker { get; set; }
+    }
 }

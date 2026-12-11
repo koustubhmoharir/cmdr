@@ -36,8 +36,8 @@ public sealed partial class CsvDocument : IDisposable
     // The stat of the file as the base was read: at open, and at each save (the saved file).
     private FileStat _stat;
 
-    // Unlike the disk comparison stat, this changes only when a file base is installed.
-    private long _fileBaseLength;
+    // The stat of the indexed file, independent of the user's accepted disk state.
+    private FileStat _fileBaseStat;
 
     // The SHA-256 of the base's content, with the stat it was taken with. It is used only while that stat is _stat (see ConfirmTouch).
     private (FileStat Stat, byte[] Sha256)? _contentHash;
@@ -48,6 +48,8 @@ public sealed partial class CsvDocument : IDisposable
     private readonly List<Generation> _future = [];
 
     private TempFolder? _tempFolder;
+    private readonly object _tempLock = new();
+    private long _formulaTempBytes;
     private bool _busy;
     private bool _disposed;
 
@@ -62,8 +64,9 @@ public sealed partial class CsvDocument : IDisposable
         _options = options;
         _diskBudget = diskBudget;
         _stat = stat;
-        _fileBaseLength = stat.Length;
+        _fileBaseStat = stat;
         _current = current;
+        TrackStructure();
     }
 
     /// <summary>The full path of the file.</summary>
@@ -122,7 +125,7 @@ public sealed partial class CsvDocument : IDisposable
     public FormulaSet Formulas => Overlay.Formulas;
 
     /// <summary>The formula mode for the file base installed at open or save. Unsaved documents use full mode.</summary>
-    public FormulaMode FormulaMode => _fileBaseLength <= _options.MemorySnapshotLimit ? FormulaMode.Full : FormulaMode.Basic;
+    public FormulaMode FormulaMode => _fileBaseStat.Length <= _options.MemorySnapshotLimit ? FormulaMode.Full : FormulaMode.Basic;
 
     /// <summary>The limits used for background formula evaluation.</summary>
     internal DocumentOptions Options => _options;
@@ -153,6 +156,15 @@ public sealed partial class CsvDocument : IDisposable
     /// an undo across generations): a view that holds a version knows whether what it shows is still current.
     /// </summary>
     public long Version => (_baseVersion << 32) + Overlay.Version;
+
+    /// <summary>Gets the monotonic version of row positions and bulk content replacements.</summary>
+    public long StructureVersion { get; private set; }
+
+    /// <summary>Gets the last explicitly committed formula set until a history step changes it.</summary>
+    internal FormulaSet? LastCommittedFormulas { get; private set; }
+
+    /// <summary>Tracks structural steps of the current overlay.</summary>
+    private void TrackStructure() => Overlay.StructureChanged = () => StructureVersion++;
 
     // The last snapshot taken, and what it was taken from: it is returned again while none of those has changed.
     private DocumentSnapshot? _snapshot;
@@ -314,6 +326,7 @@ public sealed partial class CsvDocument : IDisposable
 
         LastNote = null;
         Overlay.EditFormulas(next);
+        LastCommittedFormulas = next;
         DropFuture();
     }
 
@@ -327,7 +340,12 @@ public sealed partial class CsvDocument : IDisposable
     {
         ThrowIfUnusable();
         LastNote = null;
-        if (Overlay.Undo()) return true;
+        FormulaSet before = Formulas;
+        if (Overlay.Undo())
+        {
+            if (Formulas != before) LastCommittedFormulas = null;
+            return true;
+        }
 
         // The boundary of a Transformed generation is a step of its own: crossing it is the undo. The boundary of a Consolidated one is
         // invisible (the previous generation ends where it starts), so the undo goes on into the previous generation: its last step, or
@@ -362,7 +380,12 @@ public sealed partial class CsvDocument : IDisposable
     {
         ThrowIfUnusable();
         LastNote = null;
-        if (Overlay.Redo()) return true;
+        FormulaSet before = Formulas;
+        if (Overlay.Redo())
+        {
+            if (Formulas != before) LastCommittedFormulas = null;
+            return true;
+        }
 
         // As for Undo: a Transformed boundary is the step; a Consolidated one is crossed invisibly and the redo goes on into that
         // generation's first step. A generation with nothing to redo is passed the same way; when nothing is found, nothing moves.
@@ -384,11 +407,13 @@ public sealed partial class CsvDocument : IDisposable
     /// </summary>
     private bool MoveToPast(int crossings, bool stepInTarget)
     {
+        FormulaSet before = Formulas;
         Generation target = _past[^crossings];
         bool collapsed = target.IsCollapsed;
         int steps = target.CollapsedSteps;
         for (int n = 0; n < crossings; n++)
         {
+            if (_current.IsTransformed) StructureVersion++;
             Generation previous = _past[^1];
             _past.RemoveAt(_past.Count - 1);
             _current.Deactivate();
@@ -397,6 +422,7 @@ public sealed partial class CsvDocument : IDisposable
         }
 
         _current.Activate();
+        TrackStructure();
         _baseVersion++;
         if (stepInTarget)
         {
@@ -404,9 +430,11 @@ public sealed partial class CsvDocument : IDisposable
         }
         else if (collapsed && steps > 0)
         {
+            if (target.CollapsedStructuralSteps) StructureVersion++;
             LastNote = UndoNote(steps);
         }
 
+        if (Formulas != before) LastCommittedFormulas = null;
         EnforceMemory();
         return true;
     }
@@ -417,18 +445,22 @@ public sealed partial class CsvDocument : IDisposable
     /// </summary>
     private bool MoveToFuture(int crossings, bool stepInTarget)
     {
+        FormulaSet before = Formulas;
         for (int n = 0; n < crossings; n++)
         {
             Generation next = _future[^1];
             _future.RemoveAt(_future.Count - 1);
+            if (next.IsTransformed || _current.CollapsedStructuralSteps) StructureVersion++;
             _current.Deactivate();
             _past.Add(_current);
             _current = next;
         }
 
         _current.Activate();
+        TrackStructure();
         _baseVersion++;
         if (stepInTarget) Overlay.Redo();
+        if (Formulas != before) LastCommittedFormulas = null;
         EnforceMemory();
         EnforceDisk();
         return true;
@@ -469,6 +501,7 @@ public sealed partial class CsvDocument : IDisposable
         if (hash is null || !hash.AsSpan().SequenceEqual(known.Sha256)) return false;
         if (ReadStat(Path) != now) return false;
 
+        if (_fileBaseStat == _stat) _fileBaseStat = now;
         _stat = now;
         _contentHash = (now, hash);
         return true;
@@ -552,14 +585,20 @@ public sealed partial class CsvDocument : IDisposable
     /// </summary>
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
+        lock (_tempLock)
+        {
+            if (_disposed) return;
+            _disposed = true;
+        }
         _lifetime.Cancel();
         _current.Dispose();
         DropPast();
         DropFuture();
-        _tempFolder?.Dispose();
-        _tempFolder = null;
+        lock (_tempLock)
+        {
+            _tempFolder?.Dispose();
+            _tempFolder = null;
+        }
     }
 
     /// <summary>Takes the snapshot of the file as the base: copies it to memory or a temp file, then switches the base to the copy.</summary>
@@ -635,7 +674,43 @@ public sealed partial class CsvDocument : IDisposable
     }
 
     /// <summary>The per-document temp folder, created on first use under <see cref="DocumentOptions.TempRoot"/>.</summary>
-    private TempFolder Folder() => _tempFolder ??= TempFolder.Create(_options.TempRoot);
+    private TempFolder Folder()
+    {
+        lock (_tempLock)
+        {
+            ThrowIfDisposed();
+            return _tempFolder ??= TempFolder.Create(_options.TempRoot);
+        }
+    }
+
+    /// <summary>Opens a private formula spill file in the document's temp folder from a background job.</summary>
+    internal FileStream CreateFormulaTempFile()
+    {
+        lock (_tempLock)
+        {
+            return new FileStream(Folder().NewFilePath("formula-", ".bin"), FileMode.CreateNew, FileAccess.ReadWrite,
+                FileShare.Delete, 4096, FileOptions.DeleteOnClose);
+        }
+    }
+
+    /// <summary>Captures the expected stat while a formula snapshot still reads the original file.</summary>
+    internal FileStat? CaptureFormulaBaseStat() => _current.Source is FileSource ? _fileBaseStat : null;
+
+    /// <summary>Verifies the original file stat before publishing values from a formula snapshot.</summary>
+    internal void CheckFormulaBaseStat(FileStat? expected)
+    {
+        if (expected is { } stat && ReadStat(Path) != stat) throw new FileChangedException(Path);
+    }
+
+    /// <summary>Reserves or releases spill bytes from the document's disk budget.</summary>
+    internal void ChangeFormulaTempBytes(long bytes)
+    {
+        lock (_tempLock)
+        {
+            if (bytes > _diskBudget - _formulaTempBytes) throw new IOException("Formula values exceed the document's disk budget.");
+            Interlocked.Add(ref _formulaTempBytes, bytes);
+        }
+    }
 
     private void ThrowIfUnusable()
     {
@@ -684,14 +759,14 @@ public sealed partial class CsvDocument : IDisposable
     }
 
     /// <summary>
-    /// Keeps the disk for undo: while the temp files of the past generations exceed the disk budget, the oldest past generation is dropped
-    /// entirely (its file is deleted) and <see cref="LastNote"/> says so.
+    /// Keeps the disk for undo: while the temp files of past generations and the formula spills exceed the disk budget, the oldest
+    /// past generation is dropped entirely (its file is deleted) and <see cref="LastNote"/> says so.
     /// </summary>
-    private void EnforceDisk()
+    internal void EnforceDisk()
     {
         long total = _past.Sum(past => past.TempBytes);
         bool dropped = false;
-        while (total > _diskBudget && _past.Count > 0)
+        while (total > _diskBudget - Interlocked.Read(ref _formulaTempBytes) && _past.Count > 0)
         {
             Generation oldest = _past[0];
             _past.RemoveAt(0);
@@ -862,6 +937,12 @@ public sealed partial class CsvDocument : IDisposable
         /// <summary>The undo steps the overlay had when it was collapsed.</summary>
         public int CollapsedSteps { get; private set; }
 
+        /// <summary>True when dropping the overlay discarded structural changes.</summary>
+        public bool CollapsedStructuralSteps { get; private set; }
+
+        /// <summary>Forgets discarded positions when a new generation branches from the active overlay.</summary>
+        public void ForgetCollapsedStructure() => CollapsedStructuralSteps = false;
+
         public bool IsCollapsed => Overlay is null;
 
         /// <summary>The size of the base when it is a temp file (the disk budget counts it), else 0.</summary>
@@ -885,6 +966,7 @@ public sealed partial class CsvDocument : IDisposable
         public void Collapse()
         {
             CollapsedSteps = Overlay!.UndoSteps;
+            CollapsedStructuralSteps = Overlay.HasStructuralSteps;
             Overlay = null;
         }
 

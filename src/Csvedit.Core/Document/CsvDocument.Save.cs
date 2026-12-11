@@ -165,11 +165,12 @@ public sealed partial class CsvDocument
         DropPast();
         DropFuture();
         _current = next;
+        TrackStructure();
         Layout = saved;
         old.Dispose();
         LastNote = null;
         _stat = outcome.Stat;
-        _fileBaseLength = outcome.Stat.Length;
+        _fileBaseStat = outcome.Stat;
         _contentHash = IsWithinContentLimit(outcome.Stat.Length) ? (outcome.Stat, outcome.Sha256) : null;
         _baseVersion++;
         completion.TrySetResult();

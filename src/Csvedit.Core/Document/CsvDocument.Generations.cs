@@ -191,10 +191,14 @@ public sealed partial class CsvDocument
         }
 
         Generation retired = _current;
+        retired.ForgetCollapsedStructure();
         retired.Overlay?.DropRedo();
         retired.Deactivate();
         _past.Add(retired);
         _current = next;
+        TrackStructure();
+        if (transformed) StructureVersion++;
+        if (Formulas != retired.Overlay?.Formulas) LastCommittedFormulas = null;
         DropFuture();
         LastNote = null;
         _baseVersion++;

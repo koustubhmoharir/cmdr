@@ -9,8 +9,20 @@ public static class FormulaRewriter
     /// Maps the owner and each reference endpoint. A missing endpoint replaces its cell or entire range with #REF!.
     /// The caller removes definitions whose owners were deleted.
     /// </summary>
-    public static Formula Rewrite(Formula formula, Func<ColumnId, ColumnId?> map) =>
-        new(formula.OwnColumn is { } own ? map(own) : null, RewriteNode(formula.Root, map), formula.TextLength);
+    public static Formula Rewrite(Formula formula, Func<ColumnId, ColumnId?> map)
+    {
+        bool changed = false;
+        ColumnId? own = formula.OwnColumn is { } owner ? Track(owner) : null;
+        FormulaNode root = RewriteNode(formula.Root, Track);
+        return changed ? new(own, root, formula.TextLength) : formula;
+
+        ColumnId? Track(ColumnId column)
+        {
+            ColumnId? target = map(column);
+            changed |= target != column;
+            return target;
+        }
+    }
 
     /// <summary>Rewrites the column references in one expression.</summary>
     private static FormulaNode RewriteNode(FormulaNode root, Func<ColumnId, ColumnId?> map)

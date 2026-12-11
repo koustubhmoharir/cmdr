@@ -129,7 +129,7 @@ public sealed partial class CsvDocument
 
             if (_current.Source is FileSource) TakeSnapshot();
             long before = Overlay.Version;
-            Overlay.SetCellValues(writes);
+            Overlay.SetCellValues(writes, replacesContent: true);
             if (Overlay.Version != before) DropFuture();
             LastNote = null;
             long rows = writes.Select(write => write.Row).Distinct().LongCount();

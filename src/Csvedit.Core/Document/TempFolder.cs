@@ -47,10 +47,10 @@ internal sealed class TempFolder : IDisposable
 
     /// <summary>A new file path inside the folder, named with prefix and a random part. The file is not created.</summary>
     /// <exception cref="ObjectDisposedException">The folder has been disposed.</exception>
-    public string NewFilePath(string prefix)
+    public string NewFilePath(string prefix, string extension = ".csv")
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return System.IO.Path.Combine(Path, prefix + Guid.NewGuid().ToString("N") + ".csv");
+        return System.IO.Path.Combine(Path, prefix + Guid.NewGuid().ToString("N") + extension);
     }
 
     /// <summary>Closes the lock and deletes the folder with its files. A folder that cannot be deleted now is left behind.</summary>

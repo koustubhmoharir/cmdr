@@ -4,7 +4,7 @@ namespace Csvedit.Core.Formulas;
 
 public sealed partial class FormulaEngine
 {
-    /// <summary>The message for a stored column or an unavailable live value that depends on one.</summary>
+    /// <summary>The placeholder message used by the current window for stored columns.</summary>
     public const string StoredValuesPending = "Stored column: recalculation comes later";
 
     private Dictionary<int, FormulaRules.Rule> _rules = [];
@@ -53,6 +53,15 @@ public sealed partial class FormulaEngine
     /// </summary>
     public Task<string?> CopyLiveAsync(int firstRow, int lastRow, IReadOnlyCollection<int> formulaIds,
         Func<DocumentSnapshot, Func<int, int, FormulaValue>, CancellationToken, string?> consume,
+        Action<int, int> progress, CancellationToken cancellation) =>
+        CopyBasicAsync(firstRow, lastRow, formulaIds, consume, progress, cancellation);
+
+    /// <summary>
+    /// Streams file, live and fresh stored values through one background copy consumer.
+    /// The consumer reads file cells from the snapshot and formula cells by ID, in ascending row order.
+    /// </summary>
+    public Task<string?> CopyBasicAsync(int firstRow, int lastRow, IReadOnlyCollection<int> formulaIds,
+        Func<DocumentSnapshot, Func<int, int, FormulaValue>, CancellationToken, string?> consume,
         Action<int, int> progress, CancellationToken cancellation)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
@@ -60,8 +69,7 @@ public sealed partial class FormulaEngine
             throw new InvalidOperationException("A current basic-mode view is required.");
 
         int[] ids = formulaIds.Distinct().ToArray();
-        if (ids.Length == 0 || ids.Any(id => !_rules.TryGetValue(id, out FormulaRules.Rule? rule) || !rule.Live))
-            throw new InvalidOperationException(StoredValuesPending);
+        if (CopyRefusal(ids) is { } refusal) throw new InvalidOperationException(refusal);
         ArgumentOutOfRangeException.ThrowIfNegative(firstRow);
         ArgumentOutOfRangeException.ThrowIfLessThan(lastRow, firstRow);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(lastRow, _document.RowCount);
@@ -75,6 +83,27 @@ public sealed partial class FormulaEngine
         return copy.Completion.Task.WaitAsync(cancellation);
     }
 
+    /// <summary>Checks whether all selected formulas can be copied from current values.</summary>
+    private string? CopyRefusal(int[] ids)
+    {
+        foreach (int id in ids)
+        {
+            if (!_rules.TryGetValue(id, out FormulaRules.Rule? rule)) return "The formula column is missing.";
+            if (rule.Live)
+            {
+                if (IsStaleDependent(id)) return StaleValuesMessage;
+                continue;
+            }
+
+            switch (PublishedStoredState(id))
+            {
+                case StoredFormulaState.Stale: return StaleValuesMessage;
+                case StoredFormulaState.NoValues: return NoStoredValuesMessage;
+            }
+        }
+        return null;
+    }
+
     /// <summary>Binds the classification to the current definitions and view.</summary>
     private void ClassifyBasic(JobKey key)
     {
@@ -86,15 +115,24 @@ public sealed partial class FormulaEngine
     /// <summary>Releases cached pages and cancels pending copy work.</summary>
     private void ClearBasic()
     {
+        InvalidateBasicPages();
+        _pendingCopy?.Completion.TrySetCanceled();
+        _pendingCopy = null;
+    }
+
+    /// <summary>Clears pages and demand from the previous published values.</summary>
+    private void InvalidateBasicPages(bool keepDemand = false)
+    {
         _cacheBytes = 0;
         _cached.Clear();
         _recent.Clear();
-        _wanted.Clear();
-        _wantedNodes.Clear();
+        if (!keepDemand)
+        {
+            _wanted.Clear();
+            _wantedNodes.Clear();
+        }
         _viewport = null;
         _requestedInView.Clear();
-        _pendingCopy?.Completion.TrySetCanceled();
-        _pendingCopy = null;
     }
 
     /// <summary>Updates the basic state after a key or index change.</summary>
@@ -105,14 +143,20 @@ public sealed partial class FormulaEngine
             Publish(_wanted.Count > 0 ? FormulaEngineState.Computing : FormulaEngineState.Ready);
         }
 
-        if (_wanted.Count > 0 || _pendingCopy is not null) ScheduleBasic();
+        if (_wanted.Count > 0 || _pendingCopy is not null || _pendingStored.Count > 0) ScheduleBasic();
     }
 
     /// <summary>Returns a cached value or records a page request without doing snapshot work on the draw path.</summary>
     private bool TryGetBasicValue(int id, int row, out FormulaValue value, bool request = true)
     {
         value = FormulaValue.Blank;
-        if (row >= _document.RowCount || !_rules.TryGetValue(id, out FormulaRules.Rule? rule) || !rule.Live) return false;
+        if (row >= _document.RowCount || !_rules.TryGetValue(id, out FormulaRules.Rule? rule)) return false;
+        if (!rule.Live)
+        {
+            if (!_stored.TryGetValue(id, out StoredColumn? column)) return false;
+            value = column.Values.Read(row);
+            return true;
+        }
 
         int number = row / FormulaPageJobs.PageSize;
         if (_cached.TryGetValue(number, out var cached))
@@ -156,7 +200,7 @@ public sealed partial class FormulaEngine
     private void ScheduleBasic()
     {
         if (_disposed || _dispatchPosted || _running is not null || !_document.Index.Complete ||
-            (_wanted.Count == 0 && _pendingCopy is null && State != FormulaEngineState.Computing)) return;
+            (_wanted.Count == 0 && _pendingCopy is null && _pendingStored.Count == 0 && State != FormulaEngineState.Computing)) return;
         _dispatchPosted = true;
         _post(() =>
         {
@@ -172,6 +216,13 @@ public sealed partial class FormulaEngine
             !_document.Index.Complete || _document.Index.Failure is not null)
             return;
 
+        if (_pendingStored.Count > 0)
+        {
+            StartStored(key);
+            return;
+        }
+
+        Func<int, int, FormulaValue> readStored = CaptureStoredReads();
         if (_pendingCopy is { } copy)
         {
             _pendingCopy = null;
@@ -179,9 +230,15 @@ public sealed partial class FormulaEngine
             {
                 copy.Completion.TrySetCanceled(copy.Cancellation);
             }
+            else if (CopyRefusal(copy.Ids) is { } refusal)
+            {
+                copy.Completion.TrySetException(new InvalidOperationException(refusal));
+            }
             else
             {
-                StartBasicJob(key, copy.Cancellation, (snapshot, rules, options, job) => ReadCopy(copy, snapshot, rules, options, job),
+                int[] live = copy.Ids.Where(id => _rules[id].Live).ToArray();
+                StartBasicJob(key, copy.Cancellation,
+                    (snapshot, rules, options, job) => ReadCopy(copy, snapshot, rules, live, readStored, options, job),
                     (current, result, error) =>
                     {
                         if (!current || error is OperationCanceledException) copy.Completion.TrySetCanceled();
@@ -206,14 +263,15 @@ public sealed partial class FormulaEngine
         int[] columns = _liveColumns;
         StartBasicJob(key, default,
             (snapshot, rules, options, job) => FormulaPageJobs.Evaluate(snapshot, key.Map, rules, first,
-                Math.Min(snapshot.RowCount - 1, first + FormulaPageJobs.PageSize - 1), columns, options, job.Cancellation.Token),
+                Math.Min(snapshot.RowCount - 1, first + FormulaPageJobs.PageSize - 1), columns, options, job.Cancellation.Token,
+                readStored: readStored),
             (current, page, error) => FinishPage(current, number, page, error));
     }
 
     /// <summary>Runs background work with captured inputs and completes it on the UI thread.</summary>
     private void StartBasicJob<T>(JobKey key, CancellationToken cancellation,
         Func<DocumentSnapshot, Dictionary<int, FormulaRules.Rule>, DocumentOptions, RunningJob, T> work,
-        Action<bool, T?, Exception?> finish)
+        Action<bool, T?, Exception?> finish, bool stored = false)
     {
         DocumentSnapshot snapshot = _document.Snapshot();
         Dictionary<int, FormulaRules.Rule> rules = _rules;
@@ -228,7 +286,9 @@ public sealed partial class FormulaEngine
             Exception? error = null;
             try
             {
-                result = await Task.Run(() => work(snapshot, rules, options, job), job.Cancellation.Token).ConfigureAwait(false);
+                Task<T> worker = Task.Run(() => work(snapshot, rules, options, job), job.Cancellation.Token);
+                job.Worker = worker;
+                result = await worker.ConfigureAwait(false);
             }
             catch (Exception exception)
             {
@@ -237,9 +297,12 @@ public sealed partial class FormulaEngine
 
             _post(() =>
             {
-                bool current = !_disposed && _key == key && IsCurrent(key) && !job.Cancellation.IsCancellationRequested;
+                bool current = !_disposed && !job.Cancellation.IsCancellationRequested && (stored
+                    ? _document.FormulaMode == key.Mode && _document.Formulas.Revision == key.FormulaRevision
+                    : _key == key && IsCurrent(key));
                 job.Cancellation.Dispose();
                 _running = null;
+                ReleaseRetiredStores();
                 finish(current, result, error);
                 if (!_disposed && _key is { } latest && IsCurrent(latest))
                 {
@@ -284,7 +347,7 @@ public sealed partial class FormulaEngine
 
     /// <summary>Feeds the text serializer with a single page of selected values at a time.</summary>
     private string? ReadCopy(CopyRequest copy, DocumentSnapshot snapshot, Dictionary<int, FormulaRules.Rule> rules,
-        DocumentOptions options, RunningJob job)
+        int[] live, Func<int, int, FormulaValue> readStored, DocumentOptions options, RunningJob job)
     {
         CancellationToken cancellation = job.Cancellation.Token;
         FormulaPageJobs.Page? page = null;
@@ -305,8 +368,12 @@ public sealed partial class FormulaEngine
                 ArgumentOutOfRangeException.ThrowIfLessThan(number, priorPage);
                 int first = number * FormulaPageJobs.PageSize;
                 page = null;
-                page = FormulaPageJobs.Evaluate(snapshot, copy.Key.Map, rules, Math.Max(first, copy.FirstRow),
-                    Math.Min(first + FormulaPageJobs.PageSize - 1, copy.LastRow), copy.Ids, options, cancellation);
+                if (live.Length > 0)
+                {
+                    page = FormulaPageJobs.Evaluate(snapshot, copy.Key.Map, rules, Math.Max(first, copy.FirstRow),
+                        Math.Min(first + FormulaPageJobs.PageSize - 1, copy.LastRow), live, options, cancellation,
+                        readStored: readStored);
+                }
                 priorPage = number;
                 int done = number - firstPage + 1;
                 if (done % Math.Max(1, pages / 100) == 0 || done == pages)
@@ -320,8 +387,8 @@ public sealed partial class FormulaEngine
                 }
             }
 
-            FormulaValue value = page!.Cell(id, row);
-            if (value == FormulaValue.Unavailable) throw new InvalidOperationException(StoredValuesPending);
+            FormulaValue value = rules[id].Live ? page!.Cell(id, row) : readStored(id, row);
+            if (value == FormulaValue.Unavailable) throw new InvalidOperationException(NoStoredValuesMessage);
             return value;
         }
     }

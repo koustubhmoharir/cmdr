@@ -45,6 +45,38 @@ internal static class FormulaRules
         return rules;
     }
 
+    /// <summary>Enumerates earlier formula columns read by a formula, including those inside a range.</summary>
+    internal static IEnumerable<int> FormulaDependencies(FormulaColumn owner, ColumnMap map)
+    {
+        int position = map.ViewOf(ColumnId.Formula(owner.Id));
+        var pending = new Stack<FormulaNode>();
+        pending.Push(owner.Formula.Root);
+        while (pending.TryPop(out FormulaNode? node))
+        {
+            if (node is ReferenceNode reference)
+            {
+                ColumnId target = reference.Endpoint.Column;
+                int at = map.ViewOf(target);
+                if (target.IsFormula && at >= 0 && at < position) yield return target.Index;
+            }
+            else if (node is RangeNode range)
+            {
+                int first = map.ViewOf(range.First.Column);
+                int last = map.ViewOf(range.Last.Column);
+                if (first < 0 || last < 0) continue;
+                int end = Math.Min(position - 1, Math.Max(first, last));
+                for (int at = Math.Min(first, last); at <= end; at++)
+                {
+                    if (map[at].IsFormula) yield return map[at].Index;
+                }
+            }
+            else
+            {
+                node.PushChildren(pending);
+            }
+        }
+    }
+
     /// <summary>Walks the expression and records its normalized row windows.</summary>
     private static Rule ClassifyColumn(ColumnId owner, FormulaColumn definition, ColumnMap map, Dictionary<int, Rule> rules)
     {

@@ -22,7 +22,7 @@ internal static class FormulaPageJobs
     /// <summary>Evaluates the requested rows and live columns of a page, including all their live dependencies.</summary>
     internal static Page Evaluate(DocumentSnapshot snapshot, ColumnMap map, Dictionary<int, FormulaRules.Rule> rules,
         int firstRow, int lastRow, IReadOnlyCollection<int> columns, DocumentOptions options, CancellationToken cancellation,
-        Action<ColumnId, int>? onRead = null)
+        Action<ColumnId, int>? onRead = null, Func<int, int, FormulaValue>? readStored = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var needed = new Dictionary<int, RowRanges>();
@@ -125,7 +125,7 @@ internal static class FormulaPageJobs
         FormulaValue ReadFormula(int id, int row)
         {
             if (!rules.TryGetValue(id, out FormulaRules.Rule? rule)) return FormulaValue.ReferenceError;
-            if (!rule.Live) return FormulaValue.Unavailable;
+            if (!rule.Live) return readStored?.Invoke(id, row) ?? FormulaValue.Unavailable;
 
             int segment = needed.TryGetValue(id, out RowRanges? ranges) ? ranges.Find(row) : -1;
             Debug.Assert(segment >= 0 && evaluated.ContainsKey(id), "A live read was not planned and evaluated.");
