@@ -4,7 +4,7 @@ using Dbx.Core.Providers;
 namespace Dbx.Core.Queries;
 
 /// <summary>
-/// The queries dbx ships for each provider: listings of tables, views, columns, indexes, routines, sizes and sessions. They are
+/// The queries dbx ships for each provider: listings of tables, views, columns, indexes, routines and sizes. They are
 /// SQL templates like a saved query's, so values go through parameters and identifiers through the dialect.
 /// </summary>
 public static class BuiltInQueries
@@ -54,14 +54,6 @@ public static class BuiltInQueries
             order by i.relname
             """,
             [PostgresSchema, PostgresTable]),
-        new BuiltInQuery(
-            "Sessions",
-            """
-            select pid, usename as "user", datname as "database", state, query_start, query
-            from pg_catalog.pg_stat_activity
-            order by query_start, pid
-            """,
-            []),
         new BuiltInQuery(
             "Table sizes",
             """
@@ -136,16 +128,6 @@ public static class BuiltInQueries
             join sys.schemas s on s.schema_id = o.schema_id
             where o.type in ('P', 'PC', 'FN', 'FS', 'IF', 'TF', 'FT', 'AF') and o.is_ms_shipped = 0
             order by s.name, o.name
-            """,
-            []),
-        new BuiltInQuery(
-            "Sessions",
-            """
-            select s.session_id, s.login_name, db_name(s.database_id) as [database], s.status, s.host_name,
-                   s.program_name, s.login_time, s.last_request_start_time
-            from sys.dm_exec_sessions s
-            where s.is_user_process = 1
-            order by s.session_id
             """,
             []),
         new BuiltInQuery(

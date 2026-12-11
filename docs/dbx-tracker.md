@@ -105,5 +105,4 @@ See [Sessions](dbx-design.md#the-sessions-tab) and the [user guide](dbx.md#sessi
       into cfgedit; decide whether to split the check into a lighter assembly first).
 - [ ] Config check: placeholders only in values of keywords the provider types as text (checked today when opening).
 - [ ] PostgreSQL error lines in multi-statement texts (Npgsql reports positions within the failing statement).
-- [ ] SQL Server "Sessions" built-in without query text: `sys.dm_exec_sql_text` needs VIEW SERVER STATE.
 - [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, more providers (Oracle, MySQL, SQLite, ODBC), `envScript`.

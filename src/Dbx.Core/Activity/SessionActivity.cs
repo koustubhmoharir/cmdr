@@ -18,6 +18,7 @@ namespace Dbx.Core.Activity;
 /// since its last request ended. Null when the server does not say.
 /// </param>
 /// <param name="Started">When the current query started, or for an idle session the last one; null when unknown.</param>
+/// <param name="Connected">When the session connected, that is logged in on the server; null when unknown.</param>
 /// <param name="Query">
 /// The full text of the current statement, or for an idle session the last statement. Null when the text is unknown or hidden.
 /// </param>
@@ -34,5 +35,6 @@ public sealed record SessionActivity(
     IReadOnlyList<int> BlockedBy,
     TimeSpan? Elapsed,
     DateTimeOffset? Started,
+    DateTimeOffset? Connected,
     string? Query,
     bool QueryHidden);

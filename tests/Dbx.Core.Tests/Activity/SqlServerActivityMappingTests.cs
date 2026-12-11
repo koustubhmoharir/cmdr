@@ -101,6 +101,15 @@ public sealed class SqlServerActivityMappingTests
     }
 
     [Fact]
+    public void The_login_time_is_the_connected_time_and_null_when_the_server_does_not_say()
+    {
+        var connected = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.FromHours(1));
+
+        Assert.Equal(connected, SqlServerActivity.Map(Row(hasRequest: false, connected: connected)).Connected);
+        Assert.Null(SqlServerActivity.Map(Row(hasRequest: false, connected: null)).Connected);
+    }
+
+    [Fact]
     public void An_idle_statement_the_login_cannot_read_is_hidden_without_view_server_state_and_not_with_it()
     {
         SqlServerActivity.SqlServerRow idle = Row(hasRequest: false, sessionStatus: "sleeping", hasHandle: false, queryText: null);
@@ -123,7 +132,8 @@ public sealed class SqlServerActivityMappingTests
         bool hasHandle = true,
         DateTimeOffset? started = null,
         long? elapsedMilliseconds = 1_000,
-        string? queryText = "select 1") =>
+        string? queryText = "select 1",
+        DateTimeOffset? connected = null) =>
         new(
             SessionId: 57,
             Database: "dbx_tests",
@@ -139,5 +149,6 @@ public sealed class SqlServerActivityMappingTests
             HasHandle: hasHandle,
             Started: started,
             ElapsedMilliseconds: elapsedMilliseconds,
-            QueryText: queryText);
+            QueryText: queryText,
+            LoginTime: connected);
 }

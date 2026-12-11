@@ -25,6 +25,7 @@ internal static class ActivitySamples
             BlockedBy: [],
             Elapsed: seconds is { } s ? TimeSpan.FromSeconds(s) : null,
             Started: null,
+            Connected: null,
             Query: query,
             QueryHidden: false);
     }

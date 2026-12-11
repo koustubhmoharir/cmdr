@@ -209,8 +209,8 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 ### Queries
 
 Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views) and [Sessions](#sessions)), then its saved
-queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts,
-sessions). Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
+queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts).
+Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
 value used in the tab or the declared default.
 
@@ -286,7 +286,8 @@ reloads every 5 seconds while it is shown, and it is read-only except for stoppi
 ```
 
 - **Rows.** Longest running first; idle sessions last. Running for is the time on the server's clock (`d.hh:mm:ss`,
-  `hh:mm:ss` or `mm:ss`); the Query column shows the query text, cut to one line (Enter shows all of it).
+  `hh:mm:ss` or `mm:ss`); Started is when the current (or last) query started and Connected when the session
+  connected, both in local time; the Query column shows the query text, cut to one line (Enter shows all of it).
 - **Tab number.** When a query of this session runs in one of dbx's query tabs, the Session column adds the tab's
   number, dimmed: `[#2]` is the second tab of this connection (Alt+2 selects it), `[alpha #1]` the first tab of another
   connection to the same server. dbx's own sessions show nothing.

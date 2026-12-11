@@ -133,10 +133,11 @@ internal static class ActivityFixtures
         string stateText = "active",
         TimeSpan? elapsed = null,
         DateTimeOffset? started = null,
+        DateTimeOffset? connected = null,
         string? query = null,
         string? wait = null,
         params int[] blockedBy) =>
-        new(id, database, user, "10.0.0.7", "psql", state, stateText, wait, blockedBy, elapsed, started, query, QueryHidden: false);
+        new(id, database, user, "10.0.0.7", "psql", state, stateText, wait, blockedBy, elapsed, started, connected, query, QueryHidden: false);
 
     /// <summary>The PostgreSQL provider of the fakes, as the connections of the tests use it.</summary>
     public static ProviderInfo PostgreSql => KnownProviders.PostgreSql;

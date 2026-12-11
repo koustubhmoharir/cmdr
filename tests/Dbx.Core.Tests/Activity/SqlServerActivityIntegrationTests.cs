@@ -40,6 +40,8 @@ public sealed class SqlServerActivityIntegrationTests
                 Assert.True(found.Elapsed > TimeSpan.Zero, "the elapsed time is measured on the server and is positive once the request runs");
                 Assert.Contains("waitfor", found.Query);
                 Assert.False(found.QueryHidden);
+                Assert.NotNull(found.Connected);
+                Assert.True(found.Connected <= found.Started, "the session logged in before its request started");
 
                 StopOutcome outcome = await loader.KillSessionAsync(spec, spid, NoCancel);
                 Assert.True(outcome.Kind is StopKind.Done or StopKind.NotAllowed, $"unexpected kill outcome {outcome.Kind}");

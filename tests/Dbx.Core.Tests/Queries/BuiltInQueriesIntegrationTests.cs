@@ -95,10 +95,6 @@ public sealed class BuiltInQueriesIntegrationTests
                 Assert.Contains(table, sink.ResultSets.Single().Rows.Select(row => ValueText.Format(row[1])));
                 break;
 
-            case "Sessions":
-                // The run's own session is always listed, with or without VIEW SERVER STATE on SQL Server.
-                Assert.NotEmpty(sink.ResultSets.Single().Rows);
-                break;
         }
     }
 

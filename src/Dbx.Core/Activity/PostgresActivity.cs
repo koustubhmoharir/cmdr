@@ -37,7 +37,8 @@ internal sealed class PostgresActivity : IActivityMonitor
                (extract(epoch from clock_timestamp() - case
                     when a.state = 'active' then a.query_start
                     when a.state like 'idle in transaction%' then a.xact_start
-                    else a.state_change end) * 1000)::bigint as elapsed_ms
+                    else a.state_change end) * 1000)::bigint as elapsed_ms,
+               a.backend_start
         from pg_stat_activity as a
         where a.backend_type = 'client backend' and a.pid <> pg_backend_pid()
         order by a.pid
@@ -122,6 +123,7 @@ internal sealed class PostgresActivity : IActivityMonitor
             BlockedBy: row.BlockedBy,
             Elapsed: row.ElapsedMilliseconds is { } ms ? TimeSpan.FromMilliseconds(Math.Max(0, ms)) : null,
             Started: row.QueryStart,
+            Connected: row.BackendStart,
             Query: hidden ? null : row.Query,
             QueryHidden: hidden);
     }
@@ -140,7 +142,8 @@ internal sealed class PostgresActivity : IActivityMonitor
             BlockedBy: reader.IsDBNull(8) ? [] : reader.GetFieldValue<int[]>(8),
             QueryStart: reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),
             Query: NullableString(reader, 10),
-            ElapsedMilliseconds: reader.IsDBNull(11) ? null : reader.GetInt64(11));
+            ElapsedMilliseconds: reader.IsDBNull(11) ? null : reader.GetInt64(11),
+            BackendStart: reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12));
     }
 
     private static string? NullableString(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
@@ -194,6 +197,7 @@ internal sealed class PostgresActivity : IActivityMonitor
     /// <param name="QueryStart">When the current or last query started.</param>
     /// <param name="Query">The query text, possibly the hidden-text marker.</param>
     /// <param name="ElapsedMilliseconds">The server-measured elapsed time for the session's state; null when unknown.</param>
+    /// <param name="BackendStart">When the backend process started, which is when the session connected; null when unknown.</param>
     internal sealed record PostgresRow(
         int Pid,
         string? Database,
@@ -206,5 +210,6 @@ internal sealed class PostgresActivity : IActivityMonitor
         IReadOnlyList<int> BlockedBy,
         DateTimeOffset? QueryStart,
         string? Query,
-        long? ElapsedMilliseconds);
+        long? ElapsedMilliseconds,
+        DateTimeOffset? BackendStart);
 }

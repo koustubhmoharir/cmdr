@@ -49,7 +49,8 @@ internal sealed class SqlServerActivity : IActivityMonitor
                     substring(t.text, r.statement_start_offset / 2 + 1,
                         (case when r.statement_end_offset = -1 then datalength(t.text) else r.statement_end_offset end
                             - r.statement_start_offset) / 2 + 1)
-                    else t.text end as query_text
+                    else t.text end as query_text,
+               todatetimeoffset(s.login_time, datepart(tzoffset, sysdatetimeoffset())) as login_time
         from sys.dm_exec_sessions as s
         left join sys.dm_exec_requests as r on r.session_id = s.session_id
 
@@ -164,6 +165,7 @@ internal sealed class SqlServerActivity : IActivityMonitor
             BlockedBy: row.HasRequest && row.BlockingSessionId > 0 ? [row.BlockingSessionId] : [],
             Elapsed: row.ElapsedMilliseconds is { } ms ? TimeSpan.FromMilliseconds(Math.Max(0, ms)) : null,
             Started: row.Started,
+            Connected: row.LoginTime,
             Query: hidden ? null : row.QueryText,
             QueryHidden: hidden);
     }
@@ -185,7 +187,8 @@ internal sealed class SqlServerActivity : IActivityMonitor
             HasHandle: reader.GetInt32(11) == 1,
             Started: reader.IsDBNull(12) ? null : reader.GetFieldValue<DateTimeOffset>(12),
             ElapsedMilliseconds: reader.IsDBNull(13) ? null : reader.GetInt64(13),
-            QueryText: NullableString(reader, 14));
+            QueryText: NullableString(reader, 14),
+            LoginTime: reader.IsDBNull(15) ? null : reader.GetFieldValue<DateTimeOffset>(15));
     }
 
     private static string? NullableString(DbDataReader reader, int ordinal) => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
@@ -206,6 +209,7 @@ internal sealed class SqlServerActivity : IActivityMonitor
     /// <param name="Started">When the current or last request started.</param>
     /// <param name="ElapsedMilliseconds">The server-measured elapsed time for the session's state; null when unknown.</param>
     /// <param name="QueryText">The statement's text; null when the server does not show it.</param>
+    /// <param name="LoginTime">When the session logged in, in the server's offset; null when the server does not say.</param>
     internal sealed record SqlServerRow(
         int SessionId,
         string? Database,
@@ -221,5 +225,6 @@ internal sealed class SqlServerActivity : IActivityMonitor
         bool HasHandle,
         DateTimeOffset? Started,
         long? ElapsedMilliseconds,
-        string? QueryText);
+        string? QueryText,
+        DateTimeOffset? LoginTime);
 }

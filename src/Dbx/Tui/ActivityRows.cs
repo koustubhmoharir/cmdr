@@ -49,7 +49,7 @@ internal static class ActivityRows
     /// </summary>
     public static readonly IReadOnlyList<string> Headers =
     [
-        "Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Query",
+        "Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Connected", "Query",
     ];
 
     /// <summary>The column of the session id, which carries the note of the owner tab (see <see cref="ActivityRow.Tab"/>).</summary>
@@ -59,7 +59,7 @@ internal static class ActivityRows
     public const int DatabaseColumn = 1;
 
     /// <summary>The column of the query text (the last one), which the full-text copies and the value viewer read.</summary>
-    public const int QueryColumn = 10;
+    public const int QueryColumn = 11;
 
     /// <summary>The first entry of the database box: every database.</summary>
     public const string AllDatabases = "All databases";
@@ -92,6 +92,7 @@ internal static class ActivityRows
             Optional(BlockedBy(session.BlockedBy)),
             Optional(session.Elapsed is { } elapsed ? RunningFor(elapsed) : null),
             Optional(session.Started is { } started ? Started(started) : null),
+            Optional(session.Connected is { } connected ? Started(connected) : null),
             Optional(ActivityText.OneLine(session.Query)),
         ];
     }
@@ -124,7 +125,7 @@ internal static class ActivityRows
             : $"{minutes:00}:{rest:00}";
     }
 
-    /// <summary>A start time in local time, as <c>yyyy-MM-dd HH:mm:ss</c>.</summary>
+    /// <summary>A start or connect time in local time, as <c>yyyy-MM-dd HH:mm:ss</c>; the Started and Connected columns share the format.</summary>
     /// <param name="started">The time.</param>
     public static string Started(DateTimeOffset started) =>
         started.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);

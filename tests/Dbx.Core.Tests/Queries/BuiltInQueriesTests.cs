@@ -18,7 +18,6 @@ public sealed class BuiltInQueriesTests
         "Columns of a table",
         "Functions and procedures",
         "Indexes of a table",
-        "Sessions",
         "Table sizes",
         "Tables",
         "Views",
@@ -29,7 +28,6 @@ public sealed class BuiltInQueriesTests
         "Columns of a table",
         "Indexes of a table",
         "Procedures and functions",
-        "Sessions",
         "Table row counts",
         "Tables",
         "Views",
@@ -38,13 +36,13 @@ public sealed class BuiltInQueriesTests
     private static readonly ProviderInfo Unknown = new("Plain.Test", "Plain", [], null, SqlClientFactory.Instance);
 
     [Fact]
-    public void PostgreSQL_has_the_seven_queries_by_name()
+    public void PostgreSQL_has_the_six_queries_by_name()
     {
         Assert.Equal(PostgresNames, BuiltInQueries.For(KnownProviders.PostgreSql).Select(query => query.Name));
     }
 
     [Fact]
-    public void SQL_Server_has_the_seven_queries_by_name()
+    public void SQL_Server_has_the_six_queries_by_name()
     {
         Assert.Equal(SqlServerNames, BuiltInQueries.For(KnownProviders.SqlServer).Select(query => query.Name));
     }

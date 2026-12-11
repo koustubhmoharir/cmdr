@@ -36,6 +36,8 @@ public sealed class PostgresActivityIntegrationTests
             Assert.Equal("active", running.StateText);
             Assert.True(running.Elapsed > TimeSpan.Zero, "the elapsed time is measured on the server and is positive once the query runs");
             Assert.NotNull(running.Started);
+            Assert.NotNull(running.Connected);
+            Assert.True(running.Connected <= running.Started, "the session connected before its query started");
             Assert.Contains("pg_sleep", running.Query);
             Assert.False(running.QueryHidden);
 

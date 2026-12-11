@@ -47,6 +47,19 @@ public sealed class ActivityRowsTests
     }
 
     [Fact]
+    public void A_connect_time_is_shown_in_the_started_format_and_is_not_dim()
+    {
+        var connected = Started.AddMinutes(-5);
+        var session = new SessionActivity(9, "sales", "app", null, null, ActivityState.Idle, "idle", null, [], null, Started, connected, "select 1", false);
+        IReadOnlyList<ActivityCell> cells = ActivityRows.Cells(new ActivityRow(session, string.Empty));
+
+        Assert.Equal(ActivityRows.Started(connected), cells[10].Text);
+        Assert.Equal(connected.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture), cells[10].Text);
+        Assert.False(cells[10].Dim);
+        Assert.Equal(ActivityRows.Started(Started), cells[9].Text);
+    }
+
+    [Fact]
     public void Blocked_by_is_a_comma_list_and_empty_for_none()
     {
         Assert.Equal("101, 205", ActivityRows.BlockedBy([101, 205]));
@@ -57,9 +70,9 @@ public sealed class ActivityRowsTests
     public void The_headers_have_no_Tab_column_and_the_session_id_leads()
     {
         Assert.Equal(
-            ["Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Query"],
+            ["Session", "Database", "User", "Host", "Program", "State", "Wait", "Blocked by", "Running for", "Started", "Connected", "Query"],
             ActivityRows.Headers);
-        Assert.Equal(10, ActivityRows.QueryColumn);
+        Assert.Equal(11, ActivityRows.QueryColumn);
         Assert.Equal(0, ActivityRows.SessionColumn);
         Assert.Equal(1, ActivityRows.DatabaseColumn);
     }
@@ -67,14 +80,14 @@ public sealed class ActivityRowsTests
     [Fact]
     public void Columns_leave_the_database_out_only_when_it_is_not_shown()
     {
-        Assert.Equal(Enumerable.Range(0, 11), ActivityRows.Columns(showDatabase: true));
-        Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10], ActivityRows.Columns(showDatabase: false));
+        Assert.Equal(Enumerable.Range(0, 12), ActivityRows.Columns(showDatabase: true));
+        Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], ActivityRows.Columns(showDatabase: false));
     }
 
     [Fact]
     public void Cells_with_no_value_are_dim_and_the_others_are_not()
     {
-        var idle = new SessionActivity(7, null, "app", null, null, ActivityState.Idle, "idle", null, [], null, null, null, false);
+        var idle = new SessionActivity(7, null, "app", null, null, ActivityState.Idle, "idle", null, [], null, null, null, null, false);
         IReadOnlyList<ActivityCell> cells = ActivityRows.Cells(new ActivityRow(idle, string.Empty));
 
         Assert.Equal(ActivityRows.Headers.Count, cells.Count);
@@ -86,13 +99,14 @@ public sealed class ActivityRowsTests
         Assert.True(cells[7].Dim, "no blockers is dim");
         Assert.True(cells[8].Dim, "a null elapsed time is dim");
         Assert.True(cells[9].Dim, "a null start is dim");
+        Assert.True(cells[10].Dim, "a null connect time is dim");
         Assert.True(cells[ActivityRows.QueryColumn].Dim, "a null query is dim");
     }
 
     [Fact]
     public void The_session_cell_carries_the_owner_note_after_the_id_and_the_other_cells_do_not()
     {
-        var session = new SessionActivity(103, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", null, [], null, null, null, false);
+        var session = new SessionActivity(103, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", null, [], null, null, null, null, false);
 
         Assert.Equal("103 [#2]", ActivityRows.Cells(new ActivityRow(session, "[#2]"))[ActivityRows.SessionColumn].Text);
         Assert.Equal("103", ActivityRows.Cells(new ActivityRow(session, string.Empty))[ActivityRows.SessionColumn].Text);
@@ -104,10 +118,10 @@ public sealed class ActivityRowsTests
     [Fact]
     public void The_grid_data_draws_the_dim_cells_dim_and_reads_the_full_query()
     {
-        var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, "select\n 1", false);
+        var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, Started.AddMinutes(-5), "select\n 1", false);
         var data = new ActivityGridData([new ActivityRow(session, "[#2]")]);
 
-        Assert.Equal(11, data.ColumnCount);
+        Assert.Equal(12, data.ColumnCount);
         Assert.Equal(GridCellStyle.Normal, data.Style(0, ActivityRows.DatabaseColumn));
         Assert.Equal(GridCellStyle.Normal, data.Style(0, 0));
         Assert.Equal("4", data.CellText(0, 7));
@@ -121,7 +135,7 @@ public sealed class ActivityRowsTests
     [Fact]
     public void The_session_cell_dims_its_owner_note_from_the_space_before_it_and_no_other_cell_is_dimmed_that_way()
     {
-        var session = new SessionActivity(103, "sales", "app", null, null, ActivityState.Running, "active", null, [], null, null, null, false);
+        var session = new SessionActivity(103, "sales", "app", null, null, ActivityState.Running, "active", null, [], null, null, null, null, false);
         var owned = new ActivityGridData([new ActivityRow(session, "[#2]")]);
         var orphan = new ActivityGridData([new ActivityRow(session, string.Empty)]);
 
@@ -135,16 +149,16 @@ public sealed class ActivityRowsTests
     [Fact]
     public void The_grid_data_over_the_columns_of_a_chosen_database_maps_each_column_to_its_logical_one()
     {
-        var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, "select\n 1", false);
+        var session = new SessionActivity(9, "sales", "app", "10.0.0.7", "psql", ActivityState.Running, "active", "Lock: x", [4], TimeSpan.FromSeconds(3), Started, Started.AddMinutes(-5), "select\n 1", false);
         var data = new ActivityGridData([new ActivityRow(session, "[#2]")], ActivityRows.Columns(showDatabase: false));
 
-        Assert.Equal(10, data.ColumnCount);
+        Assert.Equal(11, data.ColumnCount);
         Assert.Equal("User", data.Header(1));
         Assert.Equal("app", data.CellText(0, 1));
         Assert.Equal("select\n 1", data.FullText(0, data.ColumnCount - 1));
         Assert.Equal(-1, data.DimFrom(0, 1));
         Assert.Equal(1, data.DimFrom(0, 0));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ActivityGridData([], [11]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ActivityGridData([], [12]));
     }
 
     [Fact]
@@ -196,7 +210,7 @@ public sealed class ActivityRowsTests
     [Fact]
     public void The_full_text_of_a_cell_is_the_whole_query_in_its_column_and_the_cell_text_elsewhere()
     {
-        var session = new SessionActivity(9, "sales", null, null, null, ActivityState.Running, "active", null, [], TimeSpan.Zero, null, "select\n1", false);
+        var session = new SessionActivity(9, "sales", null, null, null, ActivityState.Running, "active", null, [], TimeSpan.Zero, null, null, "select\n1", false);
         var row = new ActivityRow(session, string.Empty);
 
         Assert.Equal("select\n1", ActivityRows.FullText(row, ActivityRows.QueryColumn));
@@ -287,16 +301,16 @@ public sealed class ActivityViewTests : IDisposable
     ];
 
     private static SessionActivity Blocked() => ActivityFixtures.Session(
-        103, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(185), Started.AddSeconds(5), "select *\n  from orders", "Lock: transactionid", 101);
+        103, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(185), Started.AddSeconds(5), Started.AddMinutes(-10), "select *\n  from orders", "Lock: transactionid", 101);
 
     private static SessionActivity Blocker() => ActivityFixtures.Session(
-        101, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(61), Started, "select pg_sleep(60)");
+        101, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(61), Started, Started.AddMinutes(-20), "select pg_sleep(60)");
 
     private static SessionActivity IdleInTransaction() => ActivityFixtures.Session(
-        102, "reports", "app", ActivityState.IdleInTransaction, "idle in transaction", TimeSpan.FromMinutes(5), Started.AddMinutes(-1), "update orders set total = 0");
+        102, "reports", "app", ActivityState.IdleInTransaction, "idle in transaction", TimeSpan.FromMinutes(5), Started.AddMinutes(-1), null, "update orders set total = 0");
 
     private static SessionActivity Idle() => ActivityFixtures.Session(
-        104, "sales", "reader", ActivityState.Idle, "idle", TimeSpan.FromHours(1), Started.AddHours(-1), "select 1");
+        104, "sales", "reader", ActivityState.Idle, "idle", TimeSpan.FromHours(1), Started.AddHours(-1), Started.AddDays(-1), "select 1");
 
     // The four sessions in the order of the view: the running ones, longest first (103, then 101); the transaction (102); the idle one (104).
     private static SessionActivity[] Four() => [Blocker(), Idle(), IdleInTransaction(), Blocked()];
@@ -534,9 +548,9 @@ public sealed class ActivityViewTests : IDisposable
     public void The_cursor_stays_on_its_session_when_a_refresh_changes_the_order()
     {
         // Running 10 s (201) and 20 s (202): 202 is first. A refresh adds 203 at 300 s, which puts 203 first and 201 last.
-        var slower = ActivityFixtures.Session(201, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(10), Started, "select 1");
-        var longer = ActivityFixtures.Session(202, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(20), Started, "select 2");
-        var longest = ActivityFixtures.Session(203, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(300), Started, "select 3");
+        var slower = ActivityFixtures.Session(201, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(10), Started, null, "select 1");
+        var longer = ActivityFixtures.Session(202, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(20), Started, null, "select 2");
+        var longest = ActivityFixtures.Session(203, "sales", "app", ActivityState.Running, "active", TimeSpan.FromSeconds(300), Started, null, "select 3");
 
         Run([
             .. OpenActivityOf("alpha"),
@@ -926,7 +940,7 @@ public sealed class ActivityViewTests : IDisposable
             () => Press(Key.CursorRight),
             () => Assert.Equal(2, View.CursorGridColumn),
             () => View.DatabaseBox.Choose(2),
-            () => Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10], View.Columns),
+            () => Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], View.Columns),
             () => Assert.Equal(1, View.CursorGridColumn),
             () => View.Pane.SetFocus(),
             () => Press(Key.Y.WithCtrl),
@@ -941,7 +955,7 @@ public sealed class ActivityViewTests : IDisposable
 
         Run([
             () => View.DatabaseBox.Choose(0),
-            () => Assert.Equal(Enumerable.Range(0, 11), View.Columns),
+            () => Assert.Equal(Enumerable.Range(0, 12), View.Columns),
             () => Assert.Equal(2, View.CursorGridColumn),
             () => View.Pane.SetFocus(),
             () => Press(Key.Y.WithCtrl),

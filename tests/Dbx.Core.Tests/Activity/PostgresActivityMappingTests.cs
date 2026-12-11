@@ -45,6 +45,15 @@ public sealed class PostgresActivityMappingTests
     }
 
     [Fact]
+    public void The_backend_start_is_the_connected_time_and_null_when_the_server_does_not_say()
+    {
+        var connected = new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.Zero);
+
+        Assert.Equal(connected, PostgresActivity.Map(Row(state: "idle", backendStart: connected)).Connected);
+        Assert.Null(PostgresActivity.Map(Row(state: "idle", backendStart: null)).Connected);
+    }
+
+    [Fact]
     public void The_hidden_query_marker_gives_no_query_and_says_it_is_hidden()
     {
         SessionActivity session = PostgresActivity.Map(Row(state: "active", query: PostgresActivity.HiddenQueryText));
@@ -120,7 +129,8 @@ public sealed class PostgresActivityMappingTests
         string? database = "dbx_tests",
         string? user = "dbx_test",
         string? host = null,
-        string? program = "psql") =>
+        string? program = "psql",
+        DateTimeOffset? backendStart = null) =>
         new(
             Pid: 42,
             Database: database,
@@ -133,5 +143,6 @@ public sealed class PostgresActivityMappingTests
             BlockedBy: blockedBy ?? [],
             QueryStart: queryStart,
             Query: query,
-            ElapsedMilliseconds: elapsedMilliseconds);
+            ElapsedMilliseconds: elapsedMilliseconds,
+            BackendStart: backendStart);
 }
