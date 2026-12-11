@@ -53,6 +53,16 @@ internal sealed class ResultsPane : View
         Add(_grid, _messages);
         _grid.Visible = false;
         _messages.Visible = false;
+
+        // The grid's cursor is drawn as the focus only while the pane has it (see DataGrid.Active).
+        _grid.Active = HasFocus;
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHasFocusChanged(bool newHasFocus, View? previousFocusedView, View? focusedView)
+    {
+        base.OnHasFocusChanged(newHasFocus, previousFocusedView, focusedView);
+        _grid.Active = newHasFocus;
     }
 
     /// <summary>Raised when the pane changes the selected sub-tab, with the keys, so that the window shows the new tab.</summary>
@@ -69,6 +79,9 @@ internal sealed class ResultsPane : View
 
     /// <summary>Raised by F3 (false) and Shift+F3 (true) on a shown result set: the next (or previous) match is wanted.</summary>
     public event Action<bool>? FindNextRequested;
+
+    /// <summary>The grid of the pane (its <see cref="DataGrid.Active"/> follows the pane's focus). Tests read it.</summary>
+    internal DataGrid Grid => _grid;
 
     /// <summary>The result set the grid shows, or null when Messages or the placeholder is shown.</summary>
     public ResultSetData? ShownSet => _grid.Model as ResultSetData;

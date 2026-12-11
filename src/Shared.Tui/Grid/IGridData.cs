@@ -63,4 +63,13 @@ public interface IGridData
     /// <summary>Whether a column is right-aligned (dbx: numeric).</summary>
     /// <param name="column">The column, zero-based.</param>
     bool IsRightAligned(int column);
+
+    /// <summary>
+    /// The index in <see cref="CellText(int, int)"/> from which the rest of the cell's text is drawn dim (a note after the value, such as dbx's
+    /// tab number); -1 for none. The text before the index keeps the cell's own style, and the grid maps the index onto the fitted text, so that
+    /// an ellipsis cut inside the dim part is dim too and a cut before it leaves no dim text.
+    /// </summary>
+    /// <param name="row">The row, zero-based.</param>
+    /// <param name="column">The column, zero-based.</param>
+    int DimFrom(int row, int column) => -1;
 }

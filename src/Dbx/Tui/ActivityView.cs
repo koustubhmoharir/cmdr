@@ -106,6 +106,10 @@ internal sealed partial class ActivityView : BuiltInTabView
         _pane.Add(_grid);
         _grid.Clicked += () => _pane.SetFocus();
 
+        // The grid's cursor is drawn as the focus only while its pane has it (see DataGrid.Active).
+        _pane.HasFocusChanged += (_, _) => _grid.Active = _pane.HasFocus;
+        _grid.Active = _pane.HasFocus;
+
         _search = new SearchField(OnSearchKey) { X = SearchLabelX + SearchLabelWidth, Y = 0, Width = Dim.Fill(), Height = 1 };
         _search.ValueChanged += (_, _) => ApplyRows();
 

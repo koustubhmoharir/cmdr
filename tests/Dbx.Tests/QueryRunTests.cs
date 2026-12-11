@@ -411,6 +411,25 @@ public sealed class QueryRunTests : IDisposable
     }
 
     [Fact]
+    public void The_grid_cursor_is_inactive_while_the_editor_has_the_focus_and_active_once_F6_moves_into_the_results()
+    {
+        DataGrid grid = ((ResultsPane)_window.ResultsView).Grid;
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1; select 2",
+            () => Press(Key.F5),
+            () => FinishTwoResultSets(),
+            () => Assert.True(Editor().HasFocus),
+            () => Assert.False(grid.Active, "the editor has the focus, so the cursor is inactive"),
+            () => Press(Key.F6),
+            () => Assert.True(_window.ResultsView.HasFocus),
+            () => Assert.True(grid.Active, "F6 gives the pane the focus, so the cursor is active"),
+            () => Press(Key.Tab.WithShift),
+            () => Assert.True(Editor().HasFocus),
+            () => Assert.False(grid.Active, "and Shift+Tab back to the editor makes it inactive again"));
+    }
+
+    [Fact]
     public void With_the_results_focused_the_hints_show_Enter_Value_and_Copy_and_a_running_query_shows_Cancel()
     {
         TerminalScreen screen = Run(

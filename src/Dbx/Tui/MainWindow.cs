@@ -717,8 +717,12 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 });
 
             // A connection's name is drawn as it is: the menu would read an underscore in it as a hotkey marker and drop it.
-            item.CommandView.HotKeySpecifier = (System.Text.Rune)0xFFFF;
-            item.CommandView.Text = text;
+            if (item.CommandView is { } command)
+            {
+                command.HotKeySpecifier = (System.Text.Rune)0xFFFF;
+                command.Text = text;
+            }
+
             items.Add(item);
         }
 

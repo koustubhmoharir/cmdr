@@ -31,6 +31,16 @@ namespace Shared.Tui.Grid;
 /// and bottom edges; a click on the gutter of a row selects that row. The selected cells are drawn on <see cref="SelectionBackground"/>, and the
 /// cursor cell keeps the cursor's colours. With the option off the grid behaves as before (dbx).
 /// </para>
+/// <para>
+/// <b>Inactive cursor.</b> The grid does not take the focus, so it says whether its owner has it: with <see cref="Active"/> false the cursor cell
+/// is drawn on <see cref="InactiveCursorBackground"/> in the cell's own colours, so that the cursor's place stays visible without the cursor's
+/// blue claiming the focus. The cursor's row band is the same either way.
+/// </para>
+/// <para>
+/// <b>Dim tail.</b> A cell whose data gives a <see cref="IGridData.DimFrom"/> index is drawn in two runs: the text before the index in the
+/// cell's own style, the rest (and an ellipsis cut inside it) dim. The cursor cell keeps the cursor's colours whole, unless the grid is inactive,
+/// when its tail is dim on the inactive background. Searches match the whole cell's text, the tail included.
+/// </para>
 /// </remarks>
 public sealed class DataGrid : View
 {
@@ -43,6 +53,12 @@ public sealed class DataGrid : View
     /// and the selection read apart, and the cursor cell (on the cursor's colours) stands out in the selection.
     /// </summary>
     public static readonly Color SelectionBackground = new(0x3A, 0x62, 0x8C);
+
+    /// <summary>
+    /// The background of the cursor cell while the grid is not <see cref="Active"/>: a grey that marks where the cursor is without claiming the
+    /// focus, which the cursor's blue does.
+    /// </summary>
+    public static readonly Color InactiveCursorBackground = new(0x4C, 0x56, 0x6A);
 
     /// <summary>
     /// The background of an edited cell (<see cref="GridCellStyle.Edited"/>): a dark amber, the SheetKraft "edited cells yellow" darkened so that
@@ -61,6 +77,7 @@ public sealed class DataGrid : View
 
     private IGridModel? _model;
     private Func<int, int, bool>? _highlight;
+    private bool _active = true;
     private IDriver? _subscribedDriver;
 
     // The state of a left press on a row, until its release: the cell the press began on, whether the gutter, and whether the pointer moved.
@@ -112,6 +129,27 @@ public sealed class DataGrid : View
     /// remarks). Off by default, so that dbx's grid is unchanged.
     /// </summary>
     public bool AllowsRangeSelection { get; set; }
+
+    /// <summary>
+    /// Whether the grid's owner has the focus. The owner sets it from its focus (the grid cannot take the focus itself). While it is false the
+    /// cursor cell is drawn on <see cref="InactiveCursorBackground"/> in the cell's own colours, and its dim tail (see
+    /// <see cref="IGridData.DimFrom"/>) is dim on that background; while it is true the cursor cell is drawn in the cursor's colours. It is true
+    /// by default, so an owner that never sets it keeps the cursor's look. Setting a different value redraws the grid.
+    /// </summary>
+    public bool Active
+    {
+        get => _active;
+        set
+        {
+            if (_active == value)
+            {
+                return;
+            }
+
+            _active = value;
+            SetNeedsDraw();
+        }
+    }
 
     /// <summary>
     /// The rectangle of the range selection, from the anchor to the cursor, or null when there is no range (or the option is off). The callers
@@ -462,10 +500,12 @@ public sealed class DataGrid : View
             foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width, position.FrozenColumns))
             {
                 bool isCursor = row == position.Row && segment.Column == position.Column;
+                bool cursorActive = isCursor && Active;
 
-                // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line.
+                // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line. An inactive cursor cell
+                // keeps the cell's own foreground on the inactive cursor's background.
                 Attribute attribute = segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
-                    : isCursor ? cursor
+                    : cursorActive ? cursor
                     : layout.Data.Style(row, segment.Column) switch
                     {
                         GridCellStyle.Dim => dim,
@@ -473,27 +513,56 @@ public sealed class DataGrid : View
                         GridCellStyle.Marked => marked,
                         _ => normal,
                     };
+                if (isCursor && !Active)
+                {
+                    attribute = new Attribute(attribute.Foreground, InactiveCursorBackground);
+                }
+
+                // The dim tail of a cell is drawn in the dim colour on the cell's own background, and it takes the same adjustments as the rest
+                // of the cell. The cursor cell keeps the cursor's colours whole while the grid is active.
+                int tailColumn = segment.Column >= 0 && !cursorActive ? layout.DimColumn(row, segment.Column) : -1;
+                Attribute tail = new(DimText, attribute.Background);
 
                 // A selected cell takes the selection's background; the cursor's cell keeps the cursor's colours.
-                if (!isCursor && range is { } selected && selected.Contains(row, segment.Column))
-                {
-                    attribute = new Attribute(attribute.Foreground, SelectionBackground);
-                }
+                bool selectedCell = !isCursor && range is { } selected && selected.Contains(row, segment.Column);
 
                 // A match of a search is drawn in the match colours, whole cell. The cursor's cell keeps the cursor's colours.
-                if (!isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true)
+                bool matched = !isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true;
+                Attribute Paint(Attribute value)
                 {
-                    attribute = SearchColors.Match(attribute);
+                    if (selectedCell)
+                    {
+                        value = new Attribute(value.Foreground, SelectionBackground);
+                    }
+
+                    if (matched)
+                    {
+                        value = SearchColors.Match(value);
+                    }
+
+                    return band is { } background ? RowStripe.Apply(value, normal.Background, background) : value;
                 }
 
-                if (band is { } background)
+                if (tailColumn < 0)
                 {
-                    attribute = RowStripe.Apply(attribute, normal.Background, background);
+                    Move(segment.X, y);
+                    SetAttribute(Paint(attribute));
+                    AddStr(segment.Text);
+                    continue;
                 }
 
+                // The text before the dim tail, then the tail: the tail's column is within the fitted text, and the text may be cut at the right
+                // edge of the line, which the split respects.
+                (string before, string after) = SplitAtColumn(segment.Text, tailColumn);
                 Move(segment.X, y);
-                SetAttribute(attribute);
-                AddStr(segment.Text);
+                SetAttribute(Paint(attribute));
+                AddStr(before);
+                if (after.Length > 0)
+                {
+                    Move(segment.X + TextWidth.Columns(before), y);
+                    SetAttribute(Paint(tail));
+                    AddStr(after);
+                }
             }
         }
 
@@ -503,6 +572,24 @@ public sealed class DataGrid : View
     // Whether a screen row is striped: the rows below the header are numbered from 0, and the odd-numbered ones are striped, so the rows
     // 2, 4, … of the screen. The header (row 0) is not.
     private static bool IsStriped(int y) => y > 0 && y % 2 == 0;
+
+    // The text split at a display column: the graphemes that start before the column, and the graphemes from it on. A text shorter than the
+    // column is all before.
+    private static (string Before, string After) SplitAtColumn(string text, int column)
+    {
+        int x = 0;
+        foreach ((int offset, _, int columns) in TextWidth.Graphemes(text))
+        {
+            if (x >= column)
+            {
+                return (text[..offset], text[offset..]);
+            }
+
+            x += columns;
+        }
+
+        return (text, string.Empty);
+    }
 
     /// <inheritdoc/>
     protected override void Dispose(bool disposing)

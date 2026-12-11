@@ -139,6 +139,36 @@ public sealed class GridLayout
     /// <param name="column">The column, zero-based.</param>
     public string Cell(int row, int column) => Fit(CellText(row, column), Widths[column], RightAligned[column]);
 
+    /// <summary>
+    /// The display column, within <see cref="Cell"/>, where the dim tail of a cell starts (see <see cref="IGridData.DimFrom"/>), or -1 when the
+    /// cell has no dim tail or the tail is cut off entirely. The tail's index is mapped through the cut: the text before it is measured as it is
+    /// drawn, so a wide character before the index counts two columns. A cell cut with an ellipsis before the index has no dim tail; one cut
+    /// with the ellipsis at or after it has the ellipsis in its dim tail. Padding is part of the tail when it follows it.
+    /// </summary>
+    /// <param name="row">The row, zero-based.</param>
+    /// <param name="column">The column, zero-based.</param>
+    public int DimColumn(int row, int column)
+    {
+        int from = Data.DimFrom(row, column);
+        if (from < 0)
+        {
+            return -1;
+        }
+
+        string text = CellText(row, column);
+        int width = Widths[column];
+        string cut = TextWidth.Truncate(text, width);
+        int cutWidth = TextWidth.Columns(cut);
+        int offset = TextWidth.Columns(text[..Math.Min(from, text.Length)]);
+        if (offset >= cutWidth)
+        {
+            return -1;
+        }
+
+        // The fitted text is the cut, padded on the left when right-aligned and on the right otherwise (see Fit).
+        return RightAligned[column] ? Math.Max(0, width - cutWidth) + offset : offset;
+    }
+
     /// <summary>The header of a column, fitted to its width.</summary>
     /// <param name="column">The column, zero-based.</param>
     public string Header(int column) => Fit(Data.Header(column), Widths[column], RightAligned[column]);

@@ -371,6 +371,24 @@ public sealed class ActivityViewTests : IDisposable
     }
 
     [Fact]
+    public void The_grid_cursor_is_active_only_while_its_pane_has_the_focus()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => Assert.True(View.Pane.HasFocus),
+            () => Assert.True(View.Grid.Active, "the grid's pane has the focus, so the cursor is active"),
+            () => Press(Key.Tab),
+            () => Press(Key.Tab),
+            () => Assert.True(View.SearchBox.HasFocus),
+            () => Assert.False(View.Grid.Active, "the search field has the focus, so the cursor is inactive"),
+            () => Press(Key.CursorDown),
+            () => Assert.True(View.Pane.HasFocus),
+            () => Assert.True(View.Grid.Active, "Down from the search field gives the pane the focus again"),
+        ]);
+    }
+
+    [Fact]
     public void The_refresh_loads_every_tick_while_shown_and_skips_a_tick_while_a_load_runs()
     {
         Run([
