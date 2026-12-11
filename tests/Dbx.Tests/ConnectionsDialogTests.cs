@@ -1131,6 +1131,287 @@ public sealed class ConnectionsDialogTests : IDisposable
             }));
     }
 
+    [Fact]
+    public void Ins_with_the_save_password_box_unchecked_keeps_the_typed_password_so_Enter_asks_nothing()
+    {
+        const string typed = "Typed-A1";
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                edit.PasswordField.Text = typed;
+                Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(2, d.Selection);
+                Press(Key.Enter);
+            }),
+
+            // The next dialog is the connecting window: a password prompt here would fail the step.
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 1));
+
+        Assert.Equal("gamma", dialog.Result?.Name);
+        Assert.Equal(typed, dialog.Result?.Password?.Value);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        Assert.Equal(1, _tester.Started);
+        Assert.DoesNotContain(typed, File.ReadAllText(_path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void F2_with_the_save_password_box_unchecked_keeps_the_typed_password_so_Ctrl_T_asks_nothing()
+    {
+        const string typed = "Typed-B2";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.PasswordField.Text = typed;
+                Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+
+            // The next dialog is the connecting window: a password prompt here would fail the step.
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 1),
+
+            // Ctrl+T shows the result and leaves the dialog open.
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.StartsWith("Connected to", d.Status, StringComparison.Ordinal);
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(1, _tester.Started);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        Assert.DoesNotContain(typed, File.ReadAllText(_path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_password_typed_in_the_prompt_for_Ctrl_T_is_kept_so_the_following_Enter_asks_nothing()
+    {
+        const string typed = "Typed-C3";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompt.PasswordField.Text = typed;
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 1),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.StartsWith("Connected to", d.Status, StringComparison.Ordinal);
+                Press(Key.Enter);
+            }),
+
+            // No prompt in between: the next dialog is the connecting window of the second attempt.
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 2));
+
+        Assert.Equal(2, _tester.Started);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        Assert.Equal("gamma", dialog.Result?.Name);
+        Assert.Equal(typed, dialog.Result?.Password?.Value);
+    }
+
+    [Fact]
+    public void A_typed_password_that_fails_is_forgotten_so_the_following_Enter_asks_again()
+    {
+        const string first = "Typed-D4";
+        const string second = "Typed-D4b";
+        const string error = "connection 'gamma': login failed for user 'sa'";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+        string? failedStatus = null;
+        int prompts = 0;
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompt.PasswordField.Text = first;
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(_ => _tester.Fail(error), () => _tester.Started == 1),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                failedStatus = d.Status;
+                Press(Key.Enter);
+            }),
+
+            // The failed password was forgotten: Enter asks again.
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompts++;
+                prompt.PasswordField.Text = second;
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 2));
+
+        Assert.Equal(error, failedStatus);
+        Assert.Equal(1, prompts);
+        Assert.Equal(2, _tester.Started);
+        Assert.Equal(second, _tester.LastSpec.Password?.Value);
+        Assert.Equal(second, dialog.Result?.Password?.Value);
+    }
+
+    [Fact]
+    public void F2_that_changes_the_connection_string_without_a_password_forgets_the_kept_one_so_Enter_asks()
+    {
+        const string typed = "Typed-E5";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+        int prompts = 0;
+        string? cancelledStatus = null;
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompt.PasswordField.Text = typed;
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 1),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.ConnectionField.Text = "Server=sql;Database=h;User ID=sa";
+                Assert.Equal(string.Empty, edit.PasswordField.Text);
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+
+            // The kept password was forgotten with the old string: the prompt is shown, and Cancel ends the attempt before it starts.
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompts++;
+                Choose(prompt, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                cancelledStatus = d.Status;
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(1, prompts);
+        Assert.Equal("Cancelled.", cancelledStatus);
+        Assert.Equal(1, _tester.Started);
+        Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void F2_that_only_renames_moves_the_kept_password_to_the_new_name_so_Enter_asks_nothing()
+    {
+        const string typed = "Typed-F6";
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.T.WithCtrl)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompt.PasswordField.Text = typed;
+                Choose(prompt, "OK");
+            }),
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 1),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "delta";
+                Assert.Equal(string.Empty, edit.PasswordField.Text);
+                Choose(edit, "OK");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal(0, d.Selection);
+                Press(Key.Enter);
+            }),
+
+            // No prompt: the next dialog is the connecting window of the second attempt, under the new name.
+            PlayerStep.On<ConnectingDialog>(
+                _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                () => _tester.Started == 2));
+
+        Assert.Equal(2, _tester.Started);
+        Assert.Equal("delta", _tester.LastSpec.Name);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        Assert.Equal("delta", dialog.Result?.Name);
+    }
+
+    [Fact]
+    public void A_cancelled_prompt_keeps_nothing_so_the_next_Enter_asks_again()
+    {
+        File.WriteAllText(_path, NeedsPassword);
+        using ConnectionsDialog dialog = Open(Config());
+        int prompts = 0;
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompts++;
+                Choose(prompt, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Cancelled.", d.Status);
+                Press(Key.Enter);
+            }),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                prompts++;
+                Choose(prompt, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(d =>
+            {
+                Assert.Equal("Cancelled.", d.Status);
+                Press(Key.Esc);
+            }));
+
+        Assert.Equal(2, prompts);
+        Assert.Equal(0, _tester.Started);
+        Assert.Null(dialog.Result);
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {

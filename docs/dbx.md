@@ -186,7 +186,9 @@ With the password typed (not a secret reference), **Save password** says whether
 checked when the connection already stores a password, unchecked otherwise. Unchecked, OK takes every password out of
 the stored string (a typed one is still used by `^T Test`, and to open a connection just added at startup), and dbx asks
 for the password when the connection opens or is tested: the **Password** window names the connection and its login;
-Enter connects, Esc cancels. Each new tab asks again; the password is kept in memory only, for the tab.
+Enter connects, Esc cancels. While the connections dialog stays open, a password typed there (in the prompt, or in an
+add or edit that does not save it) is not asked for again until the connection string changes or a connection attempt
+with it fails. Each new tab opened later asks again; the password is kept in memory only, for the tab.
 
 A password written in the connection string is moved to the Password field when the string is pasted into it, or when
 the field loses the focus: every `Password=` or `PWD=` pair (the provider's password keywords) is taken out of the string,

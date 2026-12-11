@@ -630,6 +630,100 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void At_startup_a_first_connection_saved_without_its_password_and_cancelled_is_not_asked_for_again_by_Enter_in_the_connections_dialog()
+    {
+        const string typed = "Typed-8";
+        File.WriteAllText(_path, "{ \"connections\": {} }");
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
+        string? status = null;
+        int? selection = null;
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionEditDialog>(edit =>
+                {
+                    edit.NameField.Text = "gamma";
+                    edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                    edit.PasswordField.Text = typed;
+                    Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
+                    Choose(edit, "OK");
+                }),
+
+                // The attempt is cancelled in the connecting window: the connections dialog opens with the password kept for its connection.
+                PlayerStep.On<ConnectingDialog>(_ => Press(Key.Esc), () => _tester.Started == 1),
+                PlayerStep.On<ConnectionsDialog>(dialog =>
+                {
+                    status = dialog.Status;
+                    selection = dialog.Selection;
+                    Press(Key.Enter);
+                }),
+
+                // No prompt: the next dialog is the connecting window of the second attempt.
+                PlayerStep.On<ConnectingDialog>(
+                    _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                    () => _tester.Started == 2),
+            ]);
+        player.Start();
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        Assert.Equal("Cancelled.", status);
+        Assert.Equal(0, selection);
+        Assert.Equal(2, _tester.Started);
+        Assert.Equal(typed, _tester.LastSpec.Password?.Value);
+        ConnectionTab tab = Assert.Single(window.Workspace.ConnectionTabs);
+        Assert.Equal(typed, tab.Spec.Password?.Value);
+        Assert.DoesNotContain(typed, File.ReadAllText(_path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void At_startup_a_first_connection_saved_without_its_password_whose_test_fails_is_asked_for_by_Enter_in_the_connections_dialog()
+    {
+        const string typed = "Typed-9";
+        const string retyped = "Retyped-9";
+        File.WriteAllText(_path, "{ \"connections\": {} }");
+        var window = new MainWindow(_app, ConfigFixtures.At(_path), EditFile, Reload, _ => _tester, schemas: _ => new FakeSchemaLoader());
+        bool prompted = false;
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionEditDialog>(edit =>
+                {
+                    edit.NameField.Text = "gamma";
+                    edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                    edit.PasswordField.Text = typed;
+                    Choose(edit, "OK");
+                }),
+
+                // The attempt fails, maybe because of the password: the connections dialog does not keep it.
+                PlayerStep.On<ConnectingDialog>(_ => _tester.Fail("Login failed for user 'sa'."), () => _tester.Started == 1),
+                PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Enter)),
+                PlayerStep.On<PasswordPromptDialog>(prompt =>
+                {
+                    prompted = true;
+                    prompt.PasswordField.Text = retyped;
+                    Choose(prompt, "OK");
+                }),
+                PlayerStep.On<ConnectingDialog>(
+                    _ => _tester.Succeed(new ConnectionTestResult("16.2", "sqlserver", "g", TimeSpan.FromMilliseconds(250))),
+                    () => _tester.Started == 2),
+            ]);
+        player.Start();
+
+        TerminalHarness.RunWindow(_app, window, Width, Height, () => window.OpenConnectionsAtStartup());
+        player.Finish();
+
+        Assert.True(prompted);
+        Assert.Equal(2, _tester.Started);
+        Assert.Equal(retyped, _tester.LastSpec.Password?.Value);
+        ConnectionTab tab = Assert.Single(window.Workspace.ConnectionTabs);
+        Assert.Equal(retyped, tab.Spec.Password?.Value);
+    }
+
+    [Fact]
     public void Ctrl_Q_quits_when_no_query_is_modified()
     {
         Run(

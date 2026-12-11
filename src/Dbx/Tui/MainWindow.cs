@@ -659,15 +659,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return;
         }
 
-        // The configuration had no connections, so the saved one is the first row.
-        ShowConnections(initialSelection: 0, initialStatus: ConnectionsDialog.OutcomeText(outcome));
+        // The configuration had no connections, so the saved one is the first row. A typed password goes with it after a cancel, so Enter there does
+        // not ask again; after a failure it is dropped, since it may be the reason.
+        ShowConnections(initialSelection: 0, initialStatus: ConnectionsDialog.OutcomeText(outcome), typed: outcome.IsCancelled ? spec : null);
     }
 
     // Ctrl+O and the palette: the connections dialog. A connection it returns is opened as a new tab; a saved change replaces the window's config,
-    // and the open tabs keep the specs they were opened with. The dialog starts with the given row selected and the given status text.
-    private void ShowConnections(int initialSelection = 0, string? initialStatus = null)
+    // and the open tabs keep the specs they were opened with. The dialog starts with the given row selected and the given status text, and with
+    // the password typed for a connection before it, if any.
+    private void ShowConnections(int initialSelection = 0, string? initialStatus = null, ConnectionSpec? typed = null)
     {
-        var dialog = new ConnectionsDialog(_app, Config, _testers, initialSelection, initialStatus);
+        var dialog = new ConnectionsDialog(_app, Config, _testers, initialSelection, initialStatus, typed);
         dialog.ConfigChanged += ReplaceConfig;
 
         ConnectionSpec? spec;

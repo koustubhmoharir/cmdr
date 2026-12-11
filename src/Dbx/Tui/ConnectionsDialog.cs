@@ -14,7 +14,8 @@ namespace Dbx.Tui;
 /// row for the results and errors, and a hints row. Enter opens the selected connection: the dialog closes with its spec when the test succeeds,
 /// and stays with the error otherwise. A connection that needs a password its string does not give asks for it first, in the password prompt
 /// (Cancel there is reported in the status row and starts no test); the spec the dialog closes with carries the typed password for the session.
-/// Ctrl+T tests it, with the same prompt. Ins adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
+/// A password is asked for once: one typed in the prompt, or in an add or edit that does not save it, is used by the next Enter and Ctrl+T while
+/// the connection string is unchanged, and forgotten when an attempt with it fails. Ctrl+T tests it, with the same prompt. Ins adds a connection and F2 edits the selected one (<see cref="ConnectionEditDialog"/>),
 /// Del removes it after a confirmation. Esc closes without a result.
 /// </summary>
 /// <remarks>
@@ -44,19 +45,27 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
     private int _rowsWidth = -1;
     private bool _closing;
 
+    // The passwords typed for connections that are saved without them, by connection name, with the connection string they were typed for: the
+    // password of an add or an edit, and the one typed in the prompt. Enter and Ctrl+T use one while the string is unchanged, so the prompt does
+    // not ask again; an attempt that fails with it forgets it, so that the next one asks. Held in memory for the dialog only.
+    private readonly Dictionary<string, (string ConnectionString, SessionPassword Password)> _typed = new(StringComparer.Ordinal);
+
     /// <summary>Creates the dialog for a configuration. It is shown when it is run.</summary>
     /// <param name="app">The running application: the dialogs it opens run on it.</param>
     /// <param name="config">The configuration whose connections are listed.</param>
     /// <param name="testerFor">Makes the tester for a configuration. Called with the configuration at the start and after each change.</param>
     /// <param name="initialSelection">The index of the row selected at the start, clamped to the list. Zero for the first row.</param>
     /// <param name="initialStatus">The status row at the start, or <c>null</c> for an empty one. Used for the outcome of an attempt that came before the dialog.</param>
-    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    /// <param name="typed">A connection with the password typed for it before the dialog (by the add dialog at startup, or its prompt), or <c>null</c>.
+    /// Enter and Ctrl+T use the password as they use one typed in the dialog.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="initialStatus"/> and <paramref name="typed"/> is <c>null</c>.</exception>
     public ConnectionsDialog(
         IApplication app,
         DbxConfig config,
         Func<DbxConfig, IConnectionTester> testerFor,
         int initialSelection = 0,
-        string? initialStatus = null)
+        string? initialStatus = null,
+        ConnectionSpec? typed = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(config);
@@ -65,6 +74,10 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         _testerFor = testerFor;
         _config = config;
         _tester = testerFor(config);
+        if (typed?.Password is { } password)
+        {
+            _typed[typed.Name] = (typed.ConnectionString, password);
+        }
 
         Title = "Connections";
         Width = Dim.Func(_ => Math.Max(1, app.Screen.Width - 2 * HorizontalMargin));
@@ -150,8 +163,9 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         return true;
     }
 
-    // Enter: tests the selected connection, after the password prompt when it needs a password that is not saved. Success closes the dialog with
-    // the prepared spec, which carries the typed password for the connection the owner opens; a failure or a cancel leaves it open.
+    // Enter: tests the selected connection, with the password typed for it, or after the password prompt when it needs a password that is not
+    // saved. Success closes the dialog with the prepared spec, which carries the typed password for the connection the owner opens; a failure or a
+    // cancel leaves it open.
     private void Open()
     {
         ConnectionSpec? spec = Selected();
@@ -160,7 +174,7 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
             return;
         }
 
-        ConnectionSpec? prepared = PasswordPrompt.Prepare(_app, spec);
+        ConnectionSpec? prepared = Prepare(spec);
         if (prepared is null)
         {
             ShowOutcome(ConnectingOutcome.Cancelled);
@@ -177,7 +191,7 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         ShowOutcome(outcome);
     }
 
-    // Ctrl+T: tests the selected connection, after the password prompt when it needs one, and shows the result in the status row.
+    // Ctrl+T: tests the selected connection as Enter does, and shows the result in the status row.
     private void Test()
     {
         ConnectionSpec? spec = Selected();
@@ -186,8 +200,40 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
             return;
         }
 
-        ConnectionSpec? prepared = PasswordPrompt.Prepare(_app, spec);
+        ConnectionSpec? prepared = Prepare(spec);
         ShowOutcome(prepared is null ? ConnectingOutcome.Cancelled : Attempt(prepared));
+    }
+
+    // The spec to attempt: with the password typed for the connection while its string is unchanged, else through the password prompt. A password
+    // typed in the prompt is kept for the next attempt. Null when the prompt was cancelled.
+    private ConnectionSpec? Prepare(ConnectionSpec spec)
+    {
+        if (_typed.TryGetValue(spec.Name, out var typed) && typed.ConnectionString == spec.ConnectionString)
+        {
+            return spec with { Password = typed.Password };
+        }
+
+        ConnectionSpec? prepared = PasswordPrompt.Prepare(_app, spec);
+        Remember(prepared);
+        return prepared;
+    }
+
+    // Keeps the password a spec carries for its connection, or forgets the connection's password when it carries none.
+    private void Remember(ConnectionSpec? spec)
+    {
+        if (spec is null)
+        {
+            return;
+        }
+
+        if (spec.Password is { } password)
+        {
+            _typed[spec.Name] = (spec.ConnectionString, password);
+        }
+        else
+        {
+            _typed.Remove(spec.Name);
+        }
     }
 
     // F2: edits the selected connection; a saved edit replaces the configuration.
@@ -200,10 +246,19 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         }
 
         ConnectionEditResult? saved = ConnectionEditDialog.Ask(_app, _config, spec, _tester);
-        if (saved is not null)
+        if (saved is null)
         {
-            Changed(saved.Config, NameIndex(saved.Config, saved.Name));
+            return;
         }
+
+        // A password typed before the edit goes with the connection under its new name when the edit typed none; Saved forgets it when the edit
+        // changed the connection string.
+        if (_typed.Remove(spec.Name, out var before) && saved.Password is null)
+        {
+            _typed[saved.Name] = before;
+        }
+
+        Saved(saved);
     }
 
     // Ins: adds a connection; a saved add replaces the configuration and selects the new row.
@@ -212,8 +267,25 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         ConnectionEditResult? saved = ConnectionEditDialog.Ask(_app, _config, null, _tester);
         if (saved is not null)
         {
-            Changed(saved.Config, NameIndex(saved.Config, saved.Name));
+            Saved(saved);
         }
+    }
+
+    // A saved add or edit: the password typed in it and not saved is kept for the connection; with none typed, a password kept before stays only
+    // while the connection string is the one it was typed for. The configuration is replaced with the connection's row selected.
+    private void Saved(ConnectionEditResult saved)
+    {
+        ConnectionSpec stored = saved.Config.Connections.First(connection => connection.Name == saved.Name);
+        if (saved.Password is not null)
+        {
+            Remember(stored with { Password = saved.Password });
+        }
+        else if (_typed.TryGetValue(saved.Name, out var kept) && kept.ConnectionString != stored.ConnectionString)
+        {
+            _typed.Remove(saved.Name);
+        }
+
+        Changed(saved.Config, NameIndex(saved.Config, saved.Name));
     }
 
     // Del: removes the selected connection after a confirmation that names the saved queries it takes with it. The row after it is selected.
@@ -236,6 +308,7 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         try
         {
             DbxConfig config = new DbxConfigEditor(_config.Path).RemoveConnection(spec.Name);
+            _typed.Remove(spec.Name);
             Changed(config, index.Value);
         }
         catch (DbxException ex)
@@ -244,11 +317,18 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         }
     }
 
-    // Runs an attempt for the connection in the connecting window, with the tester the dialog has now.
+    // Runs an attempt for the connection in the connecting window, with the tester the dialog has now. A typed password that the attempt fails
+    // with is forgotten, so that the next attempt asks for it again.
     private ConnectingOutcome Attempt(ConnectionSpec spec)
     {
         IConnectionTester tester = _tester;
-        return ConnectingDialog.Run(_app, spec.Name, token => tester.TestAsync(spec, token));
+        ConnectingOutcome outcome = ConnectingDialog.Run(_app, spec.Name, token => tester.TestAsync(spec, token));
+        if (outcome.Error is not null && spec.Password is not null)
+        {
+            _typed.Remove(spec.Name);
+        }
+
+        return outcome;
     }
 
     /// <summary>

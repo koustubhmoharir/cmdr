@@ -78,7 +78,9 @@ password is needed, the TUI asks for it (`PasswordPrompt.Prepare`) before Test a
 only, as `ConnectionSpec.Password` (`SessionPassword`, whose `ToString` hides it), and `ConnectionOpener` puts it in
 place of the string's password after the secret placeholders are expanded, so a typed `${` is never read as a
 placeholder. An opened tab keeps the spec, so its queries, schema, catalog and activity loads reuse the password; each
-new tab asks again. An empty prompt opens without a password (PostgreSQL trust or peer logins).
+new opening of the connections dialog asks again (within one dialog, `ConnectionsDialog` keeps a typed password per
+connection while its string is unchanged, and drops it when an attempt with it fails). An empty prompt opens without a
+password (PostgreSQL trust or peer logins).
 
 ### Changes made by dbx
 
