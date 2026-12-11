@@ -27,8 +27,8 @@ public sealed class MainWindowTests : IDisposable
 
     // The hints row and the first and last rows of the editor and results panes at this size: the editor has 8 rows, then the divider.
     private const int HintsRow = Height - 1;
-    private const int DividerRow = 10;
-    private const int ResultsRow = 11;
+    private const int DividerRow = 9;
+    private const int ResultsRow = 10;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
     private readonly string _path;
@@ -68,14 +68,13 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void With_no_connection_the_tab_rows_are_empty_and_the_centred_text_is_in_the_area_below_them()
+    public void With_no_connection_the_top_row_is_empty_and_the_centred_text_is_in_the_area_below_it()
     {
         TerminalScreen screen = Run()[0];
 
         Assert.Equal(string.Empty, screen.Text(0));
-        Assert.Equal(string.Empty, screen.Text(1));
         int row = screen.RowOf("No connection open. Ctrl+O opens one.");
-        Assert.InRange(row, 2, Height - 2);
+        Assert.InRange(row, 1, Height - 2);
         string text = screen.Text(row);
         Assert.Equal((Width - "No connection open. Ctrl+O opens one.".Length) / 2, text.IndexOf("No connection", StringComparison.Ordinal));
         Assert.DoesNotContain("Results", string.Concat(Enumerable.Range(0, Height).Select(screen.Text)), StringComparison.Ordinal);
@@ -98,8 +97,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(() => _window.OpenConnection(WorkspaceTests.Spec("alpha")));
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal(" alpha │", screen.Text(0));
-        Assert.Equal(" Query 1 │", screen.Text(1));
+        Assert.Equal(" alpha ▾ ┃ Query 1 │", screen.Text(0));
         Assert.Equal(" Results " + new string('─', Width - " Results ".Length), screen.Text(DividerRow));
         Assert.Equal("No results yet.", screen.Text(ResultsRow));
         Assert.StartsWith("^O Connections  ^N New  ^P Open  F5 Run", screen.Text(HintsRow), StringComparison.Ordinal);
@@ -107,14 +105,13 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Two_connections_are_listed_in_tab_order_and_the_selected_query_row_is_the_selected_connections()
+    public void With_two_connections_the_top_row_shows_only_the_selected_one_and_its_query_tabs()
     {
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")));
 
-        Assert.Equal(" alpha │ beta │", screens[^1].Text(0));
-        Assert.Equal(" Query 1 │", screens[^1].Text(1));
+        Assert.Equal(" beta ▾ ┃ Query 1 │", screens[^1].Text(0));
     }
 
     [Fact]
@@ -125,9 +122,9 @@ public sealed class MainWindowTests : IDisposable
             () => Press(Key.F4.WithCtrl));
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal(string.Empty, screen.Text(1));
+        Assert.Equal(" alpha ▾ ┃", screen.Text(0));
         int row = screen.RowOf("No query open. Ctrl+N opens one.");
-        Assert.InRange(row, 2, DividerRow - 1);
+        Assert.InRange(row, 1, DividerRow - 1);
         Assert.StartsWith("^O Connections  ^N New", screen.Text(HintsRow), StringComparison.Ordinal);
         Assert.DoesNotContain("Queries", screen.Text(HintsRow), StringComparison.Ordinal);
     }
@@ -145,8 +142,8 @@ public sealed class MainWindowTests : IDisposable
             });
 
         TerminalScreen screen = screens[^1];
-        Assert.Equal("select 1", screen.Text(2));
-        Assert.Equal(" Query 1* │", screen.Text(1));
+        Assert.Equal("select 1", screen.Text(1));
+        Assert.Equal(" alpha* ▾ ┃ Query 1* │", screen.Text(0));
         Assert.Equal("select 1", query!.Text);
         Assert.True(query.IsModified);
     }
@@ -211,7 +208,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(["Query 1", "Query 2"], Titles());
         Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title);
         Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
-        Assert.Equal(" Query 1 │ Query 2 │", screens[^1].Text(1));
+        Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │", screens[^1].Text(0));
     }
 
     [Fact]
@@ -359,7 +356,7 @@ public sealed class MainWindowTests : IDisposable
             () => Press(Key.PageUp.WithCtrl),
             () => Assert.Equal("Query 3", _window.Workspace.SelectedQueryTab!.Title));
 
-        Assert.Equal(" Query 1 │ Query 2 │ Query 3 │", screens[^1].Text(1));
+        Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │ Query 3 │", screens[^1].Text(0));
     }
 
     [Fact]
@@ -853,22 +850,94 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Clicking_a_connection_tab_selects_it()
+    public void A_click_on_the_selector_opens_the_connections_menu_and_a_choice_selects_that_connection()
     {
-        Run(
+        int row = -1;
+        int column = -1;
+        List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
             () => Click(1, 0),
+            () =>
+            {
+                Assert.True(_window.ConnectionMenuOpen);
+                row = FindDrawnRow("alpha");
+                Assert.True(row > 0);
+                Assert.Contains("● beta", DrawnRowText(row + 1), StringComparison.Ordinal);
+                Assert.Contains("Open connection…", DrawnRowText(row + 2), StringComparison.Ordinal);
+                Assert.Contains("^O", DrawnRowText(row + 2), StringComparison.Ordinal);
+                column = DrawnRowText(row).IndexOf("alpha", StringComparison.Ordinal);
+            },
+            () => Click(column, row),
             () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title));
+
+        Assert.False(_window.ConnectionMenuOpen);
+        Assert.Equal(" alpha ▾ ┃ Query 1 │", screens[^1].Text(0));
     }
 
     [Fact]
-    public void Clicking_a_query_tab_selects_it_and_focuses_its_editor()
+    public void The_menu_entry_Open_connection_shows_the_connections_dialog_and_Esc_returns_to_the_window()
+    {
+        int row = -1;
+        int column = -1;
+        using var player = new DialogPlayer(
+            _app,
+            null,
+            [
+                PlayerStep.On<ConnectionsDialog>(dialog =>
+                {
+                    Assert.Equal("Connections", dialog.Title);
+                    Press(Key.Esc);
+                }),
+            ]);
+        player.Start();
+
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Click(1, 0),
+            () =>
+            {
+                row = FindDrawnRow("Open connection…");
+                column = DrawnRowText(row).IndexOf("Open", StringComparison.Ordinal);
+            },
+            () => Click(column, row));
+
+        player.Finish();
+        Assert.Equal(0, _tester.Started);
+        Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title);
+    }
+
+    [Fact]
+    public void A_release_alone_does_not_open_the_connections_menu()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () =>
+            {
+                InputInjectionEvent release = new MouseInjectionEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = new(1, 0) });
+                _app.InjectSequence([release]);
+            },
+            () => Assert.False(_window.ConnectionMenuOpen));
+    }
+
+    [Fact]
+    public void A_click_on_the_selector_separator_does_nothing()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Click(" alpha ▾ ┃".IndexOf('┃'), 0),
+            () => Assert.False(_window.ConnectionMenuOpen));
+    }
+
+    [Fact]
+    public void A_click_on_a_query_tab_to_the_right_of_the_selector_selects_it_and_focuses_its_editor()
+    {
+        int column = -1;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => Press(Key.N.WithCtrl),
-            () => Click(1, 1),
+            () => column = DrawnRowText(0).IndexOf("Query 1", StringComparison.Ordinal) + 1,
+            () => Click(column, 0),
             () =>
             {
                 Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
@@ -877,14 +946,27 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Clicking_the_separator_or_past_the_tabs_does_nothing()
+    public void Clicking_past_the_query_tabs_does_nothing()
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Click(7, 0),
             () => Click(40, 0),
             () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
+    }
+
+    [Fact]
+    public void Ctrl_Shift_brackets_switch_connections_and_the_top_row_follows()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Press(new Key('[').WithCtrl.WithShift),
+            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title),
+            () => Press(new Key(']').WithCtrl.WithShift),
+            () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
+
+        Assert.Equal(" beta ▾ ┃ Query 1 │", screens[^1].Text(0));
     }
 
     [Fact]
@@ -1026,7 +1108,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(BuiltInTabs.TablesAndViews, tab.Kind);
         Assert.Same(tab, _window.Workspace.SelectedBuiltInTab);
         Assert.Empty(connection.QueryTabs);
-        Assert.Equal(" Tables and views │", screens[^1].Text(1));
+        Assert.Equal(" alpha ▾ ┃ Tables and views │", screens[^1].Text(0));
         Assert.Single(_views);
         Assert.True(_views[0].Visible);
         Assert.True(_views[0].HasFocus);
@@ -1040,7 +1122,7 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
         Assert.Null(_window.Workspace.SelectedBuiltInTab);
         Assert.Empty(_views);
-        Assert.Equal(" Query 1 │", screens[^1].Text(1));
+        Assert.Equal(" alpha ▾ ┃ Query 1 │", screens[^1].Text(0));
     }
 
     [Fact]
@@ -1231,17 +1313,34 @@ public sealed class MainWindowTests : IDisposable
     }
 
     /// <summary>The text of the hints row as drawn now.</summary>
-    private string TerminalScreenText()
+    private string TerminalScreenText() => DrawnRowText(HintsRow);
+
+    /// <summary>The text of a row as drawn now, with the trailing spaces kept. Lays out and draws first.</summary>
+    private string DrawnRowText(int row)
     {
         _app.LayoutAndDraw();
         var driver = _app.Driver!;
         var text = new StringBuilder();
         for (int c = 0; c < Width; c++)
         {
-            text.Append(driver.Contents![HintsRow, c].Grapheme);
+            text.Append(driver.Contents![row, c].Grapheme);
         }
 
         return text.ToString();
+    }
+
+    /// <summary>The first row drawn now whose text contains <paramref name="text"/>, or -1.</summary>
+    private int FindDrawnRow(string text)
+    {
+        for (int row = 0; row < Height; row++)
+        {
+            if (DrawnRowText(row).Contains(text, StringComparison.Ordinal))
+            {
+                return row;
+            }
+        }
+
+        return -1;
     }
 
     /// <summary>Opens the palette, types the filter into it and chooses the first command, as the user does.</summary>

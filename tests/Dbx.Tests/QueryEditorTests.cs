@@ -22,8 +22,8 @@ public sealed class QueryEditorTests : IDisposable
     private const int Height = 24;
 
     // The editor's first row, below the two tab rows, and the popup's first row below the caret's row.
-    private const int EditorTop = 2;
-    private const int PopupTop = 3;
+    private const int EditorTop = 1;
+    private const int PopupTop = 2;
 
     private static readonly SchemaObject SalesOrders = new("sales", "orders", SchemaObjectKind.Table);
 
@@ -588,12 +588,12 @@ public sealed class QueryEditorTests : IDisposable
     [Fact]
     public void Near_the_bottom_of_the_window_the_popup_opens_above_the_caret()
     {
-        // At seven rows the editor shows three rows, the caret is on the third, and three items leave no room below the caret.
+        // At six rows (one tab row, then the editor) the editor shows three rows, the caret is on the third, and three items leave no room below the caret.
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             _app,
             _window,
             Width,
-            7,
+            6,
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => Press(Key.N.WithCtrl),
             () => Press(Key.Enter),
@@ -605,10 +605,10 @@ public sealed class QueryEditorTests : IDisposable
         Assert.Equal(3, editor.Completion.VisibleRows);
         // The popup is 16 columns wide (the longest item, the arrow gutter, the kind symbol and a space to spare), and the tab row's text shows past it.
         TerminalScreen screen = screens[^1];
-        Assert.Equal("ta", screen.Text(4));
-        Assert.StartsWith("▸ ⋄ table ", screen.Text(1), StringComparison.Ordinal);
-        Assert.StartsWith("  ⋄ tablesample", screen.Text(2), StringComparison.Ordinal);
-        Assert.StartsWith("  ƒ tan", screen.Text(3), StringComparison.Ordinal);
+        Assert.Equal("ta", screen.Text(3));
+        Assert.StartsWith("▸ ⋄ table ", screen.Text(0), StringComparison.Ordinal);
+        Assert.StartsWith("  ⋄ tablesample", screen.Text(1), StringComparison.Ordinal);
+        Assert.StartsWith("  ƒ tan", screen.Text(2), StringComparison.Ordinal);
     }
 
     // The theme's code colours for keywords and functions (Terminal.Gui's base scheme, as the editor's highlighting draws them), written out so that

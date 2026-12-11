@@ -25,9 +25,9 @@ public sealed class QueryRunTests : IDisposable
     private const int Width = 80;
     private const int Height = 24;
 
-    // The rows at this size: the editor has 8 rows, so the divider is row 10, the results start at row 11 and the hints are on the last row.
-    private const int DividerRow = 10;
-    private const int ResultsTop = 11;
+    // The rows at this size: the editor has 8 rows, so the divider is row 9, the results start at row 10 and the hints are on the last row.
+    private const int DividerRow = 9;
+    private const int ResultsTop = 10;
     private const int HintsRow = Height - 1;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));

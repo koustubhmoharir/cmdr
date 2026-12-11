@@ -8,8 +8,8 @@ keep. Progress is tracked in [dbx-tracker.md](dbx-tracker.md).
 ## Scope of the first cut
 
 - Named connections in a JSON config file: view (secrets never on screen), add, edit, remove, test and open.
-- Each open connection is a tab in the top row; at most one is selected.
-- Under it, a row of query tabs belonging to the selected connection. Each query tab is its own database session.
+- The top row: the selected connection on the left, a drop-down of the open connections; to its right, after a `┃`, the
+  tabs of the selected connection. Each query tab is its own database session.
 - The main area: the query text on top, the results (usually tables) below.
 - Saved queries per connection (parameterised, editable, saved in the config) and built-in queries per provider (tables,
   views, columns, ...).
@@ -161,8 +161,7 @@ session. Values are converted to the declared type and sent as parameters, never
 ## User interface
 
 ```
- sk-dev* │ mssql │                                   ← connection tabs (one selected)
- Tables and views* │ Query 1 │ Users by type │  ← tabs of the selected connection
+ sk-dev* ▾ ┃ Tables and views* │ Query 1 │ Users by type │  ← selected connection (drop-down), its tabs
 ┌──────────────────────────────────────────────────┐
 │ select * from …            (TextArea editor)     │
 ├──────────────────────────────────────────────────┤

@@ -23,9 +23,9 @@ public sealed class TablesAndViewsTests : IDisposable
     private const int Width = 80;
     private const int Height = 24;
 
-    // The filter row is the first row of the built-in tab; the outline is the rows below it; the hints are on the last row.
-    private const int FilterRow = 2;
-    private const int OutlineRow = 3;
+    // The filter row is the first row of the built-in tab, below the one tab row; the outline is the rows below it; the hints are on the last row.
+    private const int FilterRow = 1;
+    private const int OutlineRow = 2;
     private const int HintsRow = Height - 1;
 
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));

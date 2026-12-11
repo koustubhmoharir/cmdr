@@ -19,10 +19,10 @@ using Terminal.Gui.Views;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The borderless main window. The first row holds the connection tabs and the second the tabs of the selected connection, query tabs and
-/// built-in tabs. Below them is the editor, one <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results
-/// pane; a selected built-in tab shows its <see cref="BuiltInTabView"/> in the same rows instead. The key hints are on the last row. Without a
-/// connection the rows below the tabs show <c>No connection open.</c>; with a connection and no tab, the editor shows <c>No query open.</c>.
+/// The borderless main window. The first row holds the connection selector (the name of the selected connection, a button that lists the open
+/// connections) and, after it, the tabs of the selected connection: query tabs and built-in tabs. Below them is the editor, one
+/// <see cref="QueryEditor"/> per query tab with only the selected one visible, then the results pane; a selected built-in tab shows its
+/// <see cref="BuiltInTabView"/> in the same rows instead. The key hints are on the last row. Without a connection the rows below the tabs show <c>No connection open.</c>; with a connection and no tab, the editor shows <c>No query open.</c>.
 /// The window handles the application keys (see <see cref="DbxHints"/>) before the focused view gets them, so they work from the editor too.
 /// </summary>
 /// <remarks>
@@ -32,8 +32,8 @@ namespace Dbx.Tui;
 /// </remarks>
 internal sealed partial class MainWindow : Window, IGridSearchHost
 {
-    /// <summary>The rows of the connection tabs and the query tabs, at the top of the window.</summary>
-    private const int TabRows = 2;
+    /// <summary>The rows of the connection selector and the query tabs, at the top of the window: one row.</summary>
+    private const int TabRows = 1;
 
     private readonly IApplication _app;
     private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
@@ -43,7 +43,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly Func<DbxConfig, ISchemaLoader> _schemaLoaders;
     private readonly Func<TimeSpan> _clock;
     private readonly HostedEditorOptions _editOptions;
-    private readonly TabBar _connectionBar = new();
+    private readonly ConnectionSelector _selector = new();
+    private readonly PopupMenu _connectionMenu = new();
     private readonly TabBar _queryBar = new();
     private readonly View _panes = new();
     private readonly View _builtIns = new();
@@ -120,19 +121,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         // No outer frame: the tabs, the panes and the hints fill the whole window.
         BorderStyle = LineStyle.None;
 
-        _connectionBar.X = 0;
-        _connectionBar.Y = 0;
-        _connectionBar.Width = Dim.Fill();
-        _connectionBar.Height = 1;
-        _connectionBar.TabSelected += index =>
-        {
-            Workspace.SelectConnection(index);
-            Refresh();
-        };
-        Add(_connectionBar);
+        // The selector is the top row's start: its click opens the menu of the open connections, at its bottom-left cell. The query tabs follow it.
+        _selector.X = 0;
+        _selector.Y = 0;
+        _selector.Clicked += ShowConnectionMenu;
+        Add(_selector);
+        Disposing += (_, _) => _connectionMenu.Dispose();
 
-        _queryBar.X = 0;
-        _queryBar.Y = 1;
+        _queryBar.X = Pos.Right(_selector);
+        _queryBar.Y = 0;
         _queryBar.Width = Dim.Fill();
         _queryBar.Height = 1;
         _queryBar.TabSelected += index =>
@@ -238,6 +235,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
 
     /// <summary>The message shown in place of the hints, or null.</summary>
     internal string? Message => _message;
+
+    /// <summary>True while the menu of the open connections, shown by a click on the selector, is open.</summary>
+    internal bool ConnectionMenuOpen => _connectionMenu.IsOpen;
 
     /// <summary>The results pane, which F6 moves the focus to.</summary>
     internal View ResultsView => _results;
@@ -689,6 +689,34 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
     }
 
+    // A click on the selector: the menu of the open connections under it, the selected one marked with a dot, and the connections dialog last, with
+    // the key that opens it in the menu's help text (as the hints name it). A choice selects the connection and refreshes the window.
+    private void ShowConnectionMenu()
+    {
+        var items = new List<MenuItem>();
+        for (int index = 0; index < Workspace.ConnectionTabs.Count; index++)
+        {
+            int connection = index;
+            string mark = index == Workspace.SelectedConnection ? "●" : " ";
+            string text = $"{mark} {Workspace.ConnectionTabs[index].Title}";
+            var item = new MenuItem(
+                commandText: text,
+                action: () =>
+                {
+                    Workspace.SelectConnection(connection);
+                    Refresh();
+                });
+
+            // A connection's name is drawn as it is: the menu would read an underscore in it as a hotkey marker and drop it.
+            item.CommandView.HotKeySpecifier = (System.Text.Rune)0xFFFF;
+            item.CommandView.Text = text;
+            items.Add(item);
+        }
+
+        items.Add(new MenuItem(commandText: "Open connection…", helpText: "^O", action: () => ShowConnections()));
+        _connectionMenu.Show(App, items, _selector.ViewportToScreen(new System.Drawing.Point(0, _selector.Viewport.Height)));
+    }
+
     // F4: the config file opens in cfgedit. A missing file is created first (as an empty config), so that it can be edited. After a save it is loaded
     // again; a load that fails leaves the window as it is and shows the message.
     private void EditConfig()
@@ -866,10 +894,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             shown?.SetFocus();
         }
 
-        _connectionBar.Show(
-            Workspace.ConnectionTabs.Select(connection => new TabBarItem(connection.Title, connection.QueryTabs.Any(query => query.IsModified))).ToList(),
-            Workspace.SelectedConnection);
         ConnectionTab? selectedConnection = Workspace.SelectedConnectionTab;
+        _selector.Show(selectedConnection?.Title, selectedConnection?.QueryTabs.Any(query => query.IsModified) ?? false);
         _queryBar.Show(
             selectedConnection?.Tabs.Select(tab => new TabBarItem(tab.Title, tab.IsModified)).ToList() ?? [],
             selectedConnection?.SelectedIndex ?? -1);

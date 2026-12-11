@@ -157,7 +157,7 @@ public sealed class ActivityViewTests : IDisposable
 
     // The grid's header is the row below the database box and the search (the first row of the built-in tab); the status row is the last row
     // of the tab, and the hints the last row of the window.
-    private const int HeaderRow = 3;
+    private const int HeaderRow = 2;
     private const int StatusRow = Height - 2;
     private const int HintsRow = Height - 1;
 
