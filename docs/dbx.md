@@ -149,8 +149,9 @@ protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which ne
 Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available. The PgUp and
 PgDn keys always work.
 
-**Definitions.** Press F12 on a table or view name in the SQL editor. Its columns open in the Definitions tab
-below, and the cursor stays in the editor. Quoted names and schema-qualified names work. A bare name follows
+**Definitions.** Press F12 on a table or view name in the SQL editor, or right-click the name and choose
+**Show definition**. Its columns open in the Definitions tab below. The menu uses the name you clicked
+and leaves your caret and selection in place. Quoted names and schema-qualified names work. A bare name follows
 the same search path as completion. You can use F12 before running any SQL.
 
 Each query keeps its own list in lookup order. F12 on an existing entry returns to it. Running the query keeps

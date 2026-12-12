@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.CompilerServices;
 using Dbx.Core.Language;
 using Dbx.Core.Schema;
 using Shared.Core;
@@ -6,6 +7,7 @@ using Shared.Tui;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 
 namespace Dbx.Tui;
 
@@ -63,6 +65,7 @@ internal sealed class QueryEditor : TextArea
     private readonly View _host;
     private readonly CompletionSession _session = new();
     private readonly CompletionPopup _popup;
+    private int? _contextOffset;
 
     // The number of content changes so far: a pending opening is valid only for the text it was made for.
     private int _contentVersion;
@@ -89,23 +92,27 @@ internal sealed class QueryEditor : TextArea
     /// <param name="host">The view that the popup is added to: the window whose coordinates the popup uses.</param>
     /// <param name="schema">Returns the schema of the connection for the completion, or null while it is not loaded.</param>
     /// <param name="requestColumns">Asks for the columns of the tables and views the statement uses; the window loads those that are not loaded.</param>
+    /// <param name="showDefinition">Shows the definition at the offset chosen in the context menu.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public QueryEditor(
         SqlVocabulary? vocabulary,
         Func<IReadOnlyCollection<string>> variables,
         View host,
         Func<ISchemaInfo?> schema,
-        Action<IReadOnlyList<SchemaObject>> requestColumns)
+        Action<IReadOnlyList<SchemaObject>> requestColumns,
+        Action<int> showDefinition)
     {
         ArgumentNullException.ThrowIfNull(variables);
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(schema);
         ArgumentNullException.ThrowIfNull(requestColumns);
+        ArgumentNullException.ThrowIfNull(showDefinition);
         _vocabulary = vocabulary;
         _variables = variables;
         _schema = schema;
         _requestColumns = requestColumns;
         _host = host;
+        ContextMenu!.Root!.Add(new Line(), new MenuItem("Show definition", Key.F12, () => showDefinition(_contextOffset ?? CaretOffset)));
         _popup = new CompletionPopup(_session);
         _popup.ItemClicked += AcceptClicked;
         host.Add(_popup);
@@ -139,6 +146,8 @@ internal sealed class QueryEditor : TextArea
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        _contextOffset = null;
+
         // Every key starts a new change, so the flags describe this key, even when it changes nothing.
         _keyTyped = IsTypedCharacter(key);
         _selectionLengthBeforeKey = SelectionLength;
@@ -162,6 +171,21 @@ internal sealed class QueryEditor : TextArea
         }
 
         return base.OnKeyDown(key);
+    }
+
+    // The pinned editor does not expose hit testing publicly. Use its own mapping so tabs, scrolling and wide characters match its rendering.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "MousePositionToOffset")]
+    private static extern int MouseOffset(Terminal.Gui.Editor.Editor editor, Point position);
+
+    /// <inheritdoc/>
+    protected override bool OnMouseEvent(Mouse mouse)
+    {
+        if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+        {
+            _contextOffset = MouseOffset(this, ScreenToViewport(mouse.ScreenPosition));
+        }
+
+        return base.OnMouseEvent(mouse);
     }
 
     /// <inheritdoc/>

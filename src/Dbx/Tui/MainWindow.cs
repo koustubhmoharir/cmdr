@@ -1014,7 +1014,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             () => connection.Spec.Variables.Select(pair => pair.Key).ToList(),
             this,
             () => SchemaInfoOf(connection),
-            objects => RequestColumns(connection, objects))
+            objects => RequestColumns(connection, objects),
+            offset => ShowDefinition(offset))
         {
             X = 0,
             Y = 0,

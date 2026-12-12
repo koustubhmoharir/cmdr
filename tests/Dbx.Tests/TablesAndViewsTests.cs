@@ -1439,6 +1439,81 @@ public sealed class TablesAndViewsTests : IDisposable
     ];
 
     [Fact]
+    public void F12_context_menu_shows_definition_at_the_right_click_without_moving_the_caret()
+    {
+        var orders = Ref("sales", "orders");
+        var screens = Run([
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _schemas.NamesLoads[0].Complete(new DbSchema(["sales"],
+                [new("sales", "customers", SchemaObjectKind.Table), new("sales", "orders", SchemaObjectKind.Table)], [], ["sales"], false)),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                editor.Text = "select * from customers join orders";
+                editor.SelectRange(editor.Text.IndexOf("customers", StringComparison.Ordinal), 2);
+            },
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                var position = editor.ViewportToScreen(new System.Drawing.Point(editor.Text.IndexOf("orders", StringComparison.Ordinal) + 2, 0));
+                _app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = position });
+                Assert.Equal(editor.Text.IndexOf("customers", StringComparison.Ordinal) + 2, editor.CaretOffset);
+                Assert.Equal("cu", editor.SelectedText);
+            },
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                var menu = editor.ContextMenu!.Root!;
+                var item = menu.SubViews.OfType<MenuItem>().Single(i => i.Title == "Show definition");
+                Assert.Equal(Key.F12, item.Key);
+                var position = item.ViewportToScreen(new System.Drawing.Point(1, 0));
+                _app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
+                _app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = position });
+                Assert.False(editor.ContextMenu.Visible);
+            },
+            () => _loader.Details[0].Complete(Details(orders, Column(1, "order_id", "int", false))),
+        ]);
+
+        Assert.Contains("Undo", AllText(screens[5]));
+        Assert.Contains("Copy", AllText(screens[5]));
+        Assert.Contains("Paste", AllText(screens[5]));
+        Assert.Contains("Show definition", AllText(screens[5]));
+        Assert.Contains("F12", AllText(screens[5]));
+        Assert.Contains("order_id", AllText(screens[^1]));
+        Assert.Equal([orders], ((ResultsPane)_window.ResultsView).Definitions!.Outline.Listing!.Objects.Select(item => item.Ref));
+    }
+
+    [Fact]
+    public void F12_uses_the_caret_after_a_dismissed_mouse_menu()
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => _schemas.NamesLoads[0].Complete(new DbSchema(["sales"],
+                [new("sales", "customers", SchemaObjectKind.Table), new("sales", "orders", SchemaObjectKind.Table)], [], ["sales"], false)),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                editor.Text = "select * from customers join orders";
+                editor.CaretOffset = editor.Text.IndexOf("customers", StringComparison.Ordinal) + 2;
+            },
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                var position = editor.ViewportToScreen(new System.Drawing.Point(editor.Text.IndexOf("orders", StringComparison.Ordinal) + 2, 0));
+                _app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = position });
+            },
+            () => Press(Key.Esc),
+            () => Press(Key.F12),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "customer_id", "int", false))),
+        ]);
+
+        Assert.Equal([customers], ((ResultsPane)_window.ResultsView).Definitions!.Outline.Listing!.Objects.Select(item => item.Ref));
+    }
+
+    [Fact]
     public void F12_appends_definitions_in_order_before_a_run_and_revisits_a_table()
     {
         var customers = Ref("sales", "customers");

@@ -139,7 +139,7 @@ internal sealed partial class MainWindow
         StartRun(run, query, connection.Spec, text, firstLine, values);
     }
 
-    private void ShowDefinition()
+    private void ShowDefinition(int? offset = null)
     {
         if (_shown is not { } editor || Workspace.SelectedQueryTab is not { } query ||
             Workspace.SelectedConnectionTab is not { } connection) return;
@@ -156,7 +156,7 @@ internal sealed partial class MainWindow
             ShowMessage("Definition lookup is unavailable for this provider.");
             return;
         }
-        if (SqlDefinition.At(editor.Text, editor.CaretOffset, vocabulary.Dialect, schema) is not { } obj)
+        if (SqlDefinition.At(editor.Text, offset ?? editor.CaretOffset, vocabulary.Dialect, schema) is not { } obj)
         {
             ShowMessage("No matching table or view at the cursor.");
             return;
