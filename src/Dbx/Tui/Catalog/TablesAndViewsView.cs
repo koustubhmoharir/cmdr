@@ -872,7 +872,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <summary>
     /// The mouse on the outline: the wheel scrolls (Shift+wheel sideways); a click moves the cursor, and on a fold glyph opens or closes the
-    /// line; a double click opens or closes a foldable line.
+    /// line; a double click opens or closes a foldable line. A right click opens the table statement menu.
     /// </summary>
     /// <param name="mouse">The mouse event.</param>
     /// <returns><c>true</c> when the event is handled.</returns>
@@ -906,6 +906,12 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         }
 
         OutlineLine line = lines[row];
+        if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+        {
+            Statement(row, tablesOnly: true);
+            return true;
+        }
+
         bool onGlyph = OnFoldGlyph(line, point.X);
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked))
         {

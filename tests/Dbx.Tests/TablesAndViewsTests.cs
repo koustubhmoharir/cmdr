@@ -1006,6 +1006,92 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
+    public void Right_click_on_another_table_opens_its_menu_without_moving_the_cursor()
+    {
+        var orders = Ref("sales", "orders");
+        var details = Details(orders, Column(1, "id", "bigint", false));
+        TerminalScreen? menu = null;
+        int cursor = -1;
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => cursor = View.CursorLine,
+            () => RightClickAndPlay(ScreenReader.Read(_app, Width, Height).RowOf("sales.orders"), PlayerStep.Palette(_ =>
+            {
+                menu = ScreenReader.Read(_app, Width, Height);
+                Press(Key.Esc);
+            })),
+            () => Assert.Equal(cursor, View.CursorLine),
+            () => Assert.False(View.Outline.IsExpanded(orders)),
+            () => RightClickAndPlay(ScreenReader.Read(_app, Width, Height).RowOf("sales.orders"), PaletteKeys(Key.Enter)),
+            () => _loader.Details[0].Complete(details),
+        ]);
+        Assert.Contains("Insert", AllText(menu!), StringComparison.Ordinal);
+        Assert.Contains("Drop and recreate", AllText(menu!), StringComparison.Ordinal);
+        Assert.Equal("select orders", SelectedQuery()!.Title);
+        Assert.Equal(StatementScripts.Select(details, DialectOfAlpha), SelectedQuery()!.Text);
+    }
+
+    [Fact]
+    public void Right_click_on_expanded_line_and_deferred_index_picker_uses_clicked_table()
+    {
+        var customers = Ref("sales", "customers");
+        var orders = Ref("sales", "orders");
+        var details = DdlDetails(orders);
+        TerminalScreen? picker = null;
+        using var player = new DialogPlayer(_app, null, [PlayerStep.Palette(_ =>
+        {
+            picker = ScreenReader.Read(_app, Width, Height);
+            Type("ix_other");
+            Press(Key.Enter);
+        })]);
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => RightClickAndPlay(ScreenReader.Read(_app, Width, Height).RowOf("Columns (1)"), PaletteKeys(Key.Esc)),
+            () => Assert.True(View.Outline.IsExpanded(customers)),
+            () => RightClickAndPlay(ScreenReader.Read(_app, Width, Height).RowOf("sales.orders"), PlayerStep.Palette(_ => { Type("Drop and recreate index"); Press(Key.Enter); })),
+            () => player.Start(),
+            () => _loader.Details[1].Complete(details),
+        ]);
+        player.Finish();
+        Assert.Contains("ix_customers", AllText(picker!), StringComparison.Ordinal);
+        Assert.Equal(DdlScripts.RecreateIndex(details, SqlDialectKind.PostgreSql, details.Indexes!.Single(i => i.Name == "ix_other")), SelectedQuery()!.Text);
+        Assert.Contains("sales.orders", SelectedQuery()!.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Right_click_in_definitions_opens_the_table_menu()
+    {
+        var customers = Ref("sales", "customers");
+        var details = Details(customers, Column(1, "customer_id", "int", false));
+        Run([
+            .. DefinitionQuery(),
+            () => _loader.Details[0].Complete(details),
+            () => RightClickAndPlay(ScreenReader.Read(_app, Width, Height).RowOf("customer_id"), PaletteKeys(Key.Enter)),
+        ]);
+        Assert.Equal("select customers", SelectedQuery()!.Title);
+        Assert.Equal(StatementScripts.Select(details, DialectOfAlpha), SelectedQuery()!.Text);
+    }
+
+    [Fact]
+    public void Right_click_on_view_and_empty_space_does_not_open_sql()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(View("sales", "v_open_orders"))),
+            () => RightClick(ScreenReader.Read(_app, Width, Height).RowOf("sales.v_open_orders")),
+            () => RightClick(Height - 3),
+        ]);
+        Assert.Null(SelectedQuery());
+        Assert.Empty(_loader.Details);
+    }
+
+    [Fact]
     public void Enter_in_the_statement_menu_picks_Select_the_first_entry()
     {
         var customers = Ref("sales", "customers");
@@ -1508,6 +1594,16 @@ public sealed class TablesAndViewsTests : IDisposable
 
     /// <summary>Presses a key through the application's keyboard, as the terminal does.</summary>
     private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
+
+    private void RightClick(int row) => _app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(5, row) });
+
+    private void RightClickAndPlay(int row, params PlayerStep[] steps)
+    {
+        using var player = new DialogPlayer(_app, null, steps);
+        player.Start();
+        RightClick(row);
+        player.Finish();
+    }
 
     /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
     private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));

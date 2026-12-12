@@ -35,7 +35,8 @@ internal sealed partial class TablesAndViewsView
     /// <summary>A statement asked for, of an object whose details are not loaded yet.</summary>
     /// <param name="Object">The object.</param>
     /// <param name="Kind">The kind of statement.</param>
-    private sealed record PendingStatement(CatalogObjectRef Object, StatementKind Kind);
+    /// <param name="Anchor">The menu anchor in screen coordinates.</param>
+    private sealed record PendingStatement(CatalogObjectRef Object, StatementKind Kind, Point Anchor);
 
     // The statement request waiting for its object's details, or null when none waits.
     private PendingStatement? _pending;
@@ -48,16 +49,16 @@ internal sealed partial class TablesAndViewsView
             return false;
         }
 
-        Statement();
+        Statement(_cursor, tablesOnly: false);
         return true;
     }
 
     // Alt+S: on an object's line, a table opens the menu of its statements (Select is the first entry), and a view writes its select. A line
     // with no object does nothing.
-    private void Statement()
+    private void Statement(int row, bool tablesOnly)
     {
         IReadOnlyList<OutlineLine> lines = Lines();
-        if (_cursor < 0 || _cursor >= lines.Count || lines[_cursor].Object is not { } obj)
+        if (row < 0 || row >= lines.Count || lines[row].Object is not { } obj)
         {
             return;
         }
@@ -68,6 +69,11 @@ internal sealed partial class TablesAndViewsView
             return;
         }
 
+        bool isTable = listed.Kind is CatalogObjectKind.Table or CatalogObjectKind.PartitionedTable or CatalogObjectKind.ForeignTable;
+        if (tablesOnly && !isTable) return;
+
+        Point anchor = StatementMenuPosition(lines, obj, row);
+
         // Details that were loaded without columns say so at once: there is no statement to ask about.
         if (_outline.DetailsOf(obj) is { State: DetailsState.Loaded, Details.Columns: null })
         {
@@ -75,22 +81,22 @@ internal sealed partial class TablesAndViewsView
             return;
         }
 
-        if (listed.Kind is CatalogObjectKind.Table or CatalogObjectKind.PartitionedTable or CatalogObjectKind.ForeignTable)
+        if (isTable)
         {
-            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(StatementMenuPosition(lines, obj), new System.Drawing.Size(1, 1)), StatementItems(obj), DdlItems(listed));
+            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), StatementItems(obj, anchor), DdlItems(listed, anchor));
             return;
         }
 
-        Request(obj, StatementKind.Select);
+        Request(obj, StatementKind.Select, anchor);
     }
 
     // CRUD stays first and Select remains the default. DDL is a separate group for supported ordinary tables.
-    private List<PaletteCommand> StatementItems(CatalogObjectRef obj) =>
+    private List<PaletteCommand> StatementItems(CatalogObjectRef obj, Point anchor) =>
         new[] { StatementKind.Select, StatementKind.Insert, StatementKind.Update, StatementKind.Delete }
-            .Select(kind => new PaletteCommand(name: kind.ToString(), execute: () => Request(obj, kind)))
+            .Select(kind => new PaletteCommand(name: kind.ToString(), execute: () => Request(obj, kind, anchor)))
             .ToList();
 
-    private List<PaletteCommand> DdlItems(CatalogObject listed)
+    private List<PaletteCommand> DdlItems(CatalogObject listed, Point anchor)
     {
         SqlDialectKind? dialect = SqlVocabulary.For(_connection.Spec.ProviderInfo.Dialect)?.Dialect;
         if (listed.Kind != CatalogObjectKind.Table || dialect is not (SqlDialectKind.PostgreSql or SqlDialectKind.SqlServer))
@@ -103,16 +109,16 @@ internal sealed partial class TablesAndViewsView
         CatalogDetails? details = _outline.DetailsOf(obj) is { State: DetailsState.Loaded, Details: { } loaded } ? loaded : null;
         if (details?.TableDdlUnavailable is null)
         {
-            items.Add(new PaletteCommand("Drop and recreate table", () => Request(obj, StatementKind.RecreateTable)));
+            items.Add(new PaletteCommand("Drop and recreate table", () => Request(obj, StatementKind.RecreateTable, anchor)));
         }
         if (details is null || DdlScripts.HasPrimaryKey(details))
         {
-            items.Add(new PaletteCommand("Drop and recreate primary key", () => Request(obj, StatementKind.RecreatePrimaryKey)));
+            items.Add(new PaletteCommand("Drop and recreate primary key", () => Request(obj, StatementKind.RecreatePrimaryKey, anchor)));
         }
 
         if (details is null)
         {
-            items.Add(new PaletteCommand("Drop and recreate index…", () => Request(obj, StatementKind.RecreateIndex)));
+            items.Add(new PaletteCommand("Drop and recreate index…", () => Request(obj, StatementKind.RecreateIndex, anchor)));
         }
         else
         {
@@ -125,28 +131,28 @@ internal sealed partial class TablesAndViewsView
         return items;
     }
 
-    // The menu anchor is on the cursor's line, at the column where the object's name starts on the object's own line. A
+    // The menu anchor is on the requested line, at the column where the object's name starts on the object's own line. A
     // column row of an expanded table has the table's menu under the table's name, scrolled as the outline is. The menu is moved to fit the screen.
-    private Point StatementMenuPosition(IReadOnlyList<OutlineLine> lines, CatalogObjectRef obj)
+    private Point StatementMenuPosition(IReadOnlyList<OutlineLine> lines, CatalogObjectRef obj, int row)
     {
         // The object's line is found through the outline's index: the lines are built only when read, so a search would build them all.
         int index = _outline.LineOf(obj);
         OutlineLine? objectLine = index >= 0 && index < lines.Count ? lines[index] : null;
         int column = objectLine?.Spans.TakeWhile(span => span.Role != OutlineRole.Name).Sum(span => TextWidth.Columns(span.Text)) ?? 0;
-        return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), _cursor - _top));
+        return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), row - _top));
     }
 
     // The statement of an object: written at once when its details are loaded, else requested. A request replaces the pending one, and the
     // object is opened (as Right opens it) so that its details are asked for.
-    private void Request(CatalogObjectRef obj, StatementKind kind)
+    private void Request(CatalogObjectRef obj, StatementKind kind, Point anchor)
     {
         if (_outline.DetailsOf(obj) is { State: DetailsState.Loaded, Details: { } details })
         {
-            OpenStatement(details, kind);
+            OpenStatement(details, kind, anchor);
             return;
         }
 
-        _pending = new PendingStatement(obj, kind);
+        _pending = new PendingStatement(obj, kind, anchor);
         Change(() => _outline.Expand(obj));
         CompletePending();
     }
@@ -165,7 +171,7 @@ internal sealed partial class TablesAndViewsView
         {
             case DetailsState.Loaded when entry.Details is { } details:
                 _pending = null;
-                OpenStatement(details, pending.Kind);
+                OpenStatement(details, pending.Kind, pending.Anchor);
                 break;
             case DetailsState.Failed:
                 _pending = null;
@@ -180,7 +186,7 @@ internal sealed partial class TablesAndViewsView
 
     // Opens the statement in a query tab, titled with its kind and the table's name (without its schema). The text comes from StatementScripts,
     // in the dialect of the connection's provider.
-    private void OpenStatement(CatalogDetails details, StatementKind kind)
+    private void OpenStatement(CatalogDetails details, StatementKind kind, Point anchor)
     {
         _pending = null;
         if (details.Columns is null)
@@ -201,7 +207,7 @@ internal sealed partial class TablesAndViewsView
                     return;
                 }
 
-                CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(StatementMenuPosition(Lines(), details.Ref), new System.Drawing.Size(1, 1)),
+                CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)),
                     indexes.Select(index => new PaletteCommand(index.Name, () => OpenDdl(details, kind, index))).ToList());
                 return;
             }

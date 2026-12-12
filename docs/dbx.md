@@ -151,8 +151,8 @@ the same search path as completion. You can use F12 before running any SQL.
 
 Each query keeps its own list in lookup order. F12 on an existing entry returns to it. Running the query keeps
 the list. F6 moves focus into the displayed pane. In Definitions, use the same controls as in Tables and views
-to expand and fold sections, search with Ctrl+F, copy a line with Ctrl+C or generate SQL with Alt+S. Alt+R
-refreshes the expanded definitions while the pane has focus.
+to expand and fold sections, search with Ctrl+F and copy a line with Ctrl+C. Right-click a table or press Alt+S
+to generate SQL. Alt+R refreshes the expanded definitions while the pane has focus.
 
 Tab cycles through the editor, the last selected result set, Messages and Definitions, skipping missing tabs.
 Shift+Tab goes the other way. Before a run or lookup, Tab visits the empty results pane.
@@ -260,12 +260,13 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 - **Search.** Ctrl+F opens a search bar at the bottom of the tab (case, whole word and regex options); F3 and Shift+F3 go to
   the next and previous match. It searches what is loaded: the names, and the details of the objects that were expanded,
   folded parts included. Esc clears the search, then closes the bar.
-- **Statements.** Alt+S on a table opens a searchable menu with Select first, followed by Insert, Update and Delete.
-  A view opens its select directly. Each choice opens SQL in a new query tab after the selected tab. You decide when
+- **Statements.** Right-click a table or any of its expanded lines to open the same searchable menu as Alt+S.
+  Select comes first, followed by Insert, Update and Delete. On a view, Alt+S opens its select directly and
+  right-click does nothing. Each choice opens SQL in a new query tab after the selected tab. You decide when
   to run it. The select is aliased, every column, with a
   commented `where` and `order by` on the primary key. The insert leaves out the generated columns. The update and the
   delete filter on the primary key. Each value is a `null` placeholder, so an unedited update or delete changes no row; a
-  table without a primary key gets `1 = 0` in its place. If the object's details are not loaded yet, Alt+S loads them
+  table without a primary key gets `1 = 0` in its place. If the object's details are not loaded yet, the selected command loads them
   first and the statement opens when they arrive.
 - **Drop and recreate.** For ordinary PostgreSQL and SQL Server tables, Alt+S also offers a paired script for the
   table, its primary key if present, and each standalone index. If details are still unloaded, choose **Drop and
