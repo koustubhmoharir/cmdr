@@ -26,8 +26,32 @@ internal static class CommandPaletteRows
         return commands
             .Select((command, index) => (command, index))
             .Where(pair => Matches(pair.command, words))
-            .Select(pair => new FilterRow(pair.index, Label(pair.command, width)))
+            .Select(pair =>
+            {
+                string label = Label(pair.command, width);
+                return new FilterRow(pair.index, label)
+                {
+                    Shortcut = TextWidth.Columns(pair.command.KeyText) > width ? label : pair.command.KeyText,
+                };
+            })
             .ToList();
+    }
+
+    internal static IReadOnlyList<FilterRow> GroupedRows(IReadOnlyList<PaletteCommand>[] groups, string filter, int width)
+    {
+        var result = new List<FilterRow>();
+        int offset = 0;
+        foreach (var group in groups)
+        {
+            var rows = Rows(group, filter, width);
+            if (rows.Count > 0)
+            {
+                if (result.Count > 0) result.Add(new FilterRow(-1, new string('─', Math.Max(0, width))));
+                result.AddRange(rows.Select(row => row with { Item = row.Item + offset }));
+            }
+            offset += group.Count;
+        }
+        return result;
     }
 
     /// <summary>

@@ -18,8 +18,12 @@ namespace Cfgedit.Tui;
 /// <b>Cursor.</b> The cursor keys, hjkl, Home and End, PgUp and PgDn, and g and G move the cursor and keep it in view. The window's keys
 /// (editing, rows, undo, save) are not handled here: <see cref="HandleKey"/> returns false for them.
 /// </remarks>
-internal sealed class TableView : View
+internal sealed class TableView : View, IMenuAnchor
 {
+    System.Drawing.Rectangle? IMenuAnchor.MenuBounds => _model is null || _col < 0 ? null :
+        new System.Drawing.Rectangle(ViewportToScreen(new System.Drawing.Point(ColumnX(_col), 1 + _row - _top)),
+            new System.Drawing.Size(1, 1));
+
     /// <summary>The widest a column is drawn, in columns. A wider value is cut with an ellipsis.</summary>
     internal const int MaxColumnWidth = 30;
 
@@ -552,7 +556,9 @@ internal sealed class TableView : View
             (string text, StyleKind style, SchemaSeverity? severity) = cellOf(column);
             string shown = RowLayout.CellText(text, cellWidth);
             int pad = cellWidth - TextWidth.Columns(shown);
-            Attribute attr = TreeColors.For(style, normal, background);
+            Attribute attr = y == 0
+                ? new Attribute(AppLook.ColumnHeader(background, App?.Driver?.DefaultAttribute), background)
+                : TreeColors.For(style, normal, background);
             if (severity is { } problem)
             {
                 attr = TreeColors.Severity(attr, problem);

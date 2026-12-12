@@ -154,7 +154,7 @@ internal static class MdeditHints
             }
         }
 
-        commands.Add(new PaletteCommand("Context menu", PopoverMenu.DefaultKey, "⇧F10"));
+        commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
         commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
@@ -180,7 +180,7 @@ internal static class MdeditHints
         commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "^E"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
-        commands.Add(new PaletteCommand("Context menu", PopoverMenu.DefaultKey, "⇧F10"));
+        commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
         if (inTable)
         {
             commands.Add(new PaletteCommand("Next cell", Key.Tab, "Tab"));

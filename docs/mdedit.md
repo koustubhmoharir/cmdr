@@ -176,7 +176,7 @@ be read, Ctrl+V says that the clipboard is not available here.
 | Drag | Select from the press to the caret under the mouse; the selection stops before that character. Above or below the view, the text scrolls one line for each move |
 | Double-click | Select the word under the mouse, from its first character to its last (nothing on a space) |
 | Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Show the File path dialog (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
-| Right-click | Open the menu: Copy text, Copy Markdown, Cut (when there is a selection), Paste (when the clipboard holds text), and Fold or Unfold, Unfold all inside, and Fold section, for the section or code block at the mouse and the section around the caret (when there are any). Choose with the mouse, or with the arrow keys and Enter |
+| Right-click | Open the menu: Copy text, Copy Markdown, Cut (when there is a selection), Paste (when the clipboard holds text), and Fold or Unfold, Unfold all inside, and Fold section, for the section or code block at the mouse and the section around the caret (when there are any). Type to filter, then choose with the mouse, or with the arrow keys and Enter |
 
 A right-click inside the selection keeps it; outside, it moves the cursor there, as a click does.
 
@@ -208,8 +208,7 @@ last cell, Tab writes the cell and closes the field. A write is one undo step (C
 - Alt+Up and Alt+Down move the caret's row up and down; Alt+Left and Alt+Right move its column left and right. The caret
   moves with the row or column. Outside a table Alt+Left is still Back (see Links).
 - Alt+T opens the table menu at the caret, and the right-click menu over a table has the same items: Edit cell, Insert row
-  above and below, Duplicate row, Delete row, Move row up and down, a Column submenu (Insert column left and right, Delete
-  column, Move column left and right), and an Align column submenu (left, centre, right or none). An item that cannot be
+  above and below, Duplicate row, Delete row, Move row up and down, Insert column left and right, Delete column, Move column left and right, and Align column left, centre, right or none. An item that cannot be
   done is still shown; choosing it shows why.
 - An aligned table (every line's pipes at the same columns) is written aligned again after an edit. Any other table has
   only the cells and lines that change written.
@@ -461,7 +460,7 @@ link on a link; in a table cell the cell and table commands, which take the plac
 | Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
 | Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
 | Enter, or a double-click | Run the selected command, as its key would |
-| Esc, or Ctrl+F1 | Close the palette |
+| Esc, Ctrl+F1 or click X beside the filter | Close the palette |
 
 Some terminals take Ctrl+F1 for themselves (macOS uses it for keyboard access unless that shortcut is turned off); the hint
 can always be clicked. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.

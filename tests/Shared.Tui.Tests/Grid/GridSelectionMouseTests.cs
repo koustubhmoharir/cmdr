@@ -164,8 +164,8 @@ public sealed class GridSelectionMouseTests
         List<TerminalScreen> screens = Run(grid, 10);
 
         TerminalScreen screen = screens[0];
-        Assert.Equal(DataGrid.SelectionBackground, screen.Cells[1][ColumnA].Attribute.Background);
-        Assert.Equal(CursorRow.Background, screen.Cells[2][ColumnB].Attribute.Background);
+        Assert.Equal(CursorRow.Background, screen.Cells[1][ColumnA].Attribute.Background);
+        Assert.Equal(DataGrid.SelectionBackground, screen.Cells[2][ColumnB].Attribute.Background);
         Assert.NotEqual(DataGrid.SelectionBackground, screen.Cells[3][ColumnA].Attribute.Background);
     }
 

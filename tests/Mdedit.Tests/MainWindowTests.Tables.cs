@@ -331,79 +331,64 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Alt_T_shows_the_row_items_and_the_Column_and_Align_column_submenus_and_no_column_operation_at_the_top()
+    public void Alt_T_shows_row_column_and_alignment_commands()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.PlaceCaret(Index(Plain, "22"), null),
-            (_, window) => window.NewKeyDownEvent(MainWindow.TableMenuKey));
-
-        TerminalScreen screen = session.Screens[^1];
-        string text = AllText(screen);
-        Assert.Contains("Edit cell", text, StringComparison.Ordinal);
-        Assert.Contains("Duplicate row", text, StringComparison.Ordinal);
-        Assert.Contains("Column", text, StringComparison.Ordinal);
-        Assert.Contains("Align column", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Insert column left", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Align column right", text, StringComparison.Ordinal);
+        List<string> labels = [];
+        RunTable(Opened("notes.md", Plain), (app, window) =>
+        {
+            window.View.PlaceCaret(Index(Plain, "22"), null);
+            Context(app, () => window.NewKeyDownEvent(MainWindow.TableMenuKey), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+        });
+        Assert.Contains("Edit cell", labels);
+        Assert.Contains("Duplicate row", labels);
+        Assert.Contains("Insert column left", labels);
+        Assert.Contains("Align column right", labels);
     }
 
     [Fact]
-    public void Alt_T_menu_Align_column_right_in_its_submenu_runs_the_alignment()
+    public void Alt_T_menu_Align_column_right_runs_the_alignment()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.PlaceCaret(Index(Plain, "22"), null),
-            (_, window) => window.NewKeyDownEvent(MainWindow.TableMenuKey),
-            (app, _) => PressDown(app, 8),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight),
-            (app, _) => PressDown(app, 2),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
-
-        // The delimiter cell of the column becomes its alignment: the minimal rule writes only that cell.
+        Session session = RunTable(Opened("notes.md", Plain), (app, window) =>
+        {
+            window.View.PlaceCaret(Index(Plain, "22"), null);
+            Context(app, () => window.NewKeyDownEvent(MainWindow.TableMenuKey), dialog => ChooseContext(app, dialog, "Align column right"));
+        });
         Assert.Equal(Plain.Replace("|---|---|", "|---|---:|", StringComparison.Ordinal), session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
-    public void Alt_T_menu_Insert_column_left_in_the_Column_submenu_inserts_a_column_at_the_caret()
+    public void Alt_T_menu_Insert_column_left_inserts_a_column_at_the_caret()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.PlaceCaret(Index(Plain, "1"), null),
-            (_, window) => window.NewKeyDownEvent(MainWindow.TableMenuKey),
-            (app, _) => PressDown(app, 7),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
-
-        // The header had two cells and three pipes; a column inserted on the left adds one pipe to each line.
+        Session session = RunTable(Opened("notes.md", Plain), (app, window) =>
+        {
+            window.View.PlaceCaret(Index(Plain, "1"), null);
+            Context(app, () => window.NewKeyDownEvent(MainWindow.TableMenuKey), dialog => ChooseContext(app, dialog, "Insert column left"));
+        });
         string[] lines = session.Window.Editor.Buffer.Text.Split('\n');
         Assert.Equal(4, lines[0].Count(c => c == '|'));
         Assert.Equal(4, lines[2].Count(c => c == '|'));
     }
 
     [Fact]
-    public void The_right_click_menu_over_a_table_lists_the_copy_fold_row_and_submenu_items_within_the_screen()
+    public void The_right_click_menu_over_a_table_lists_copy_row_column_and_alignment_commands()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(2, 3), ScreenPosition = new Point(3, 5) }));
-
-        string text = AllText(session.Screens[^1]);
-        Assert.Contains("Copy Markdown", text, StringComparison.Ordinal);
-        Assert.Contains("Column", text, StringComparison.Ordinal);
-        Assert.Contains("Align column", text, StringComparison.Ordinal);
+        List<string> labels = [];
+        RunTable(Opened("notes.md", Plain), (app, window) => Context(app,
+            () => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(2, 3), ScreenPosition = new Point(3, 5) }),
+            dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
+        Assert.Contains("Copy Markdown", labels);
+        Assert.Contains("Insert column left", labels);
+        Assert.Contains("Align column right", labels);
     }
 
     [Fact]
     public void Alt_T_menu_Delete_row_on_the_header_shows_its_refusal()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.PlaceCaret(Index(Plain, "a"), null),
-            (_, window) => window.NewKeyDownEvent(MainWindow.TableMenuKey),
-            (app, _) => PressDown(app, 4),
-            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
-
+        Session session = RunTable(Opened("notes.md", Plain), (app, window) =>
+        {
+            window.View.PlaceCaret(Index(Plain, "a"), null);
+            Context(app, () => window.NewKeyDownEvent(MainWindow.TableMenuKey), dialog => ChooseContext(app, dialog, "Delete row"));
+        });
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(TableEdit.HeaderCannotBeDeleted, screen.Text(screen.RowOf(TableEdit.HeaderCannotBeDeleted)));
@@ -438,13 +423,13 @@ public sealed partial class MainWindowTests
     [Fact]
     public void The_right_click_menu_over_a_table_has_the_table_items_after_the_copy_items()
     {
-        Session session = RunTable(
-            Opened("notes.md", Plain),
-            (_, window) => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(2, 3), ScreenPosition = new Point(3, 5) }));
-
-        TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("Copy text", screen.Text(screen.RowOf("Copy text")), StringComparison.Ordinal);
-        Assert.Contains("Insert row below", screen.Text(screen.RowOf("Insert row below")), StringComparison.Ordinal);
+        List<string> labels = [];
+        RunTable(Opened("notes.md", Plain), (app, window) => Context(app,
+            () => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new Point(2, 3), ScreenPosition = new Point(3, 5) }),
+            dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim()))));
+        Assert.Contains("Copy text", labels);
+        Assert.Contains("Insert row below", labels);
+        Assert.True(labels.IndexOf("Copy text") < labels.IndexOf("Insert row below"));
     }
 
     [Fact]
@@ -527,12 +512,4 @@ public sealed partial class MainWindowTests
     // The text of every row of a screen, one after another.
     private static string AllText(TerminalScreen screen) => string.Concat(Enumerable.Range(0, screen.Cells.Count).Select(screen.Text));
 
-    // Moves the menu's selection down by a number of entries, as the keyboard does.
-    private static void PressDown(IApplication app, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
-        }
-    }
 }

@@ -1,4 +1,5 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Views;
 
@@ -30,7 +31,7 @@ public sealed class OpenFileDialogTests : IDisposable
 
     // Runs the dialog from a folder (or none). The first time the open dialog is the top runnable, the timer records its folder and either chooses
     // the file or cancels with Esc. A dialog that never appears is stopped after a while, so that the test fails instead of hanging.
-    private (string? Chosen, string? ShownFolder, bool Appeared) Run(string? startFolder, string? chooseFile)
+    private (string? Chosen, string? ShownFolder, bool Appeared) Run(string? startFolder, string? chooseFile, Action<IApplication>? inspect = null)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -49,6 +50,7 @@ public sealed class OpenFileDialogTests : IDisposable
             {
                 appeared = true;
                 shown = dialog.Path;
+                inspect?.Invoke(app);
                 if (chooseFile is null)
                 {
                     // Cancelled: the dialog is stopped with no file chosen.
@@ -77,6 +79,22 @@ public sealed class OpenFileDialogTests : IDisposable
     }
 
     private static string Folder(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    [Fact]
+    public void File_column_names_are_gold_on_the_header_background()
+    {
+        var colors = new List<Color>();
+        Run(_folder, null, app =>
+        {
+            app.LayoutAndDraw();
+            foreach (var cell in app.Driver!.Contents!)
+            {
+                if (cell.Attribute is { } attr && attr.Background == AppLook.HeaderBackground && !string.IsNullOrWhiteSpace(cell.Grapheme))
+                    colors.Add(attr.Foreground);
+            }
+        });
+        Assert.Contains(new Color(0xEB, 0xCB, 0x8B), colors);
+    }
 
     [Fact]
     public void The_dialog_starts_in_the_folder_given_and_returns_the_file_chosen()

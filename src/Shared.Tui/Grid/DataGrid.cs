@@ -13,7 +13,7 @@ namespace Shared.Tui.Grid;
 /// the style the data gives them (see <see cref="GridCellStyle"/>: dim for NULL in dbx, edited and marked cells in csvedit).
 /// The keys move the cursor and scroll it into view (<see cref="HandleKey"/>); the wheel scrolls the rows without moving the cursor; a left
 /// click selects the cell, and a click on the header toggles a column (or every column, on the gutter's header) without moving the cursor. A
-/// click on a separator, on the header or on a row, freezes the columns to its left, or unfreezes them when they are frozen to it already
+/// click on a separator toggles freezing. With AreaFreezeControls enabled only header separators respond
 /// (see <see cref="GridLayout.ToggleFreeze"/>); <see cref="ToggleFreezeAtCursor"/> does the same through the cursor's column. The
 /// grid does not take the focus: its pane does, and passes it the keys. Selected columns are drawn in the header, and the search's matches
 /// are drawn in the cells (see <see cref="SetHighlight"/>).
@@ -26,7 +26,7 @@ namespace Shared.Tui.Grid;
 /// number is drawn in the normal foreground. The shades are redrawn when the terminal reports its default colors.
 /// <para>
 /// <b>Range selection.</b> With <see cref="AllowsRangeSelection"/> on, the cells between the anchor and the cursor are selected (see
-/// <see cref="GridPosition.AnchorRow"/> and <see cref="SelectedRange"/>). Shift with a move sets the anchor at the cursor and moves the cursor;
+/// <see cref="GridPosition.AnchorRow"/> and <see cref="SelectedRange"/>). Shift extends the range while keeping the starting cell current;
 /// a move without Shift clears the range. A left drag from a cell selects the rectangle from the press to the pointer, scrolling past the top
 /// and bottom edges; a click on the gutter of a row selects that row. The selected cells are drawn on <see cref="SelectionBackground"/>, and the
 /// cursor cell keeps the cursor's colours. With the option off the grid behaves as before (dbx).
@@ -74,6 +74,10 @@ public sealed class DataGrid : View
 
     /// <summary>The Nord frost foreground of a computed cell.</summary>
     private static readonly Color ComputedText = new(0x88, 0xC0, 0xD0);
+    private static readonly Color HeaderLetter = new(0xA3, 0xBE, 0x8C);
+    private static readonly Color HeaderLetterDark = new(0x35, 0x60, 0x2B);
+    private static readonly Color HeaderType = new(0x91, 0x9A, 0xA5);
+    private static readonly Color HeaderTypeDark = new(0x49, 0x53, 0x5F);
 
     // The rows moved by one turn of the wheel.
     private const int WheelRows = 3;
@@ -90,6 +94,10 @@ public sealed class DataGrid : View
     private GridCell _pressCell;
     private bool _dragged;
     private bool _suppressClick;
+    private bool _separatorPressed;
+    private bool _separatorDragged;
+    private bool _suppressSeparatorClick;
+    private int _separatorMouseX;
 
     /// <summary>Creates the grid, showing nothing until it is given a model.</summary>
     public DataGrid()
@@ -109,6 +117,9 @@ public sealed class DataGrid : View
     /// </summary>
     public event Action<int, int>? CellActivated;
 
+    /// <summary>Raised on a right click on a cell, with its zero-based row and column, without moving the cursor.</summary>
+    public event Action<int, int>? CellRightClicked;
+
     /// <summary>
     /// Raised on a right click on a column's header cell (not on the gutter's header), with the column's index, zero-based. The click is taken only
     /// when there is a handler: with none, a right click is passed on as before.
@@ -124,14 +135,32 @@ public sealed class DataGrid : View
     /// </summary>
     public event Action<string>? PasteRequested;
 
+    /// <summary>Raised when a requested freeze cannot fit or belongs to the formula area.</summary>
+    public event Action<string>? FreezeRefused;
+
     /// <summary>The model shown, or null.</summary>
     public IGridModel? Model => _model;
+
+    /// <summary>A cell being referenced by an inline editor, independent of the grid cursor and selection.</summary>
+    public (int Row, int Column)? ReferenceCell
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            SetNeedsDraw();
+        }
+    }
 
     /// <summary>
     /// Whether the grid has a range selection: Shift with a move, a left drag and a click on the gutter select rectangles of cells (see the class
     /// remarks). Off by default, so that dbx's grid is unchanged.
     /// </summary>
     public bool AllowsRangeSelection { get; set; }
+
+    /// <summary>Enables header-only freeze controls and a draggable area divider.</summary>
+    public bool AreaFreezeControls { get; set; }
 
     /// <summary>
     /// Whether the grid's owner has the focus. The owner sets it from its focus (the grid cannot take the focus itself). While it is false the
@@ -175,13 +204,13 @@ public sealed class DataGrid : View
 
             GridLayout layout = _model.Layout;
             var anchor = new GridCell(Math.Clamp(anchorRow, 0, layout.RowCount - 1), Math.Clamp(anchorColumn, 0, layout.ColumnCount - 1));
-            var cursor = new GridCell(Math.Clamp(position.Row, 0, layout.RowCount - 1), Math.Clamp(position.Column, 0, layout.ColumnCount - 1));
+            var cursor = new GridCell(Math.Clamp(position.Row, 0, layout.RowCount - 1), Math.Clamp(position.Column, AreaFirst(layout, anchor.Column), AreaLast(layout, anchor.Column)));
             return GridRange.Between(anchor, cursor);
         }
     }
 
     /// <summary>
-    /// Selects every cell: the anchor goes to the first cell and the cursor to the last one, so the cursor moves to the last cell. Does nothing
+    /// Selects the active area from its first cell to its last. Does nothing
     /// when the range selection is off or the grid has no cells.
     /// </summary>
     public void SelectAll()
@@ -192,10 +221,11 @@ public sealed class DataGrid : View
         }
 
         GridPosition position = _model.Position;
+        position.ClearRange();
         position.AnchorRow = 0;
-        position.AnchorColumn = 0;
+        position.AnchorColumn = AreaFirst(_model.Layout, position.Column);
         position.Row = _model.Layout.RowCount - 1;
-        position.Column = _model.Layout.ColumnCount - 1;
+        position.Column = AreaLast(_model.Layout, position.Column);
         SetNeedsDraw();
     }
 
@@ -226,7 +256,7 @@ public sealed class DataGrid : View
             return;
         }
 
-        _model.Selection.ToggleColumn(_model.Position.Column);
+        _model.Selection.ToggleColumn(_model.Position.Column, _model.Layout.AreaBoundary);
         SetNeedsDraw();
     }
 
@@ -238,7 +268,7 @@ public sealed class DataGrid : View
             return;
         }
 
-        _model.Selection.ToggleAllColumns();
+        _model.Selection.ToggleAllColumns(_model.Position.Column, _model.Layout.AreaBoundary);
         SetNeedsDraw();
     }
 
@@ -253,8 +283,49 @@ public sealed class DataGrid : View
             return;
         }
 
-        _model.Layout.ToggleFreeze(_model.Position, _model.Position.Column + 1);
+        if (AreaFreezeControls)
+            TryFreeze(_model.Position.Column + 1);
+        else
+            _model.Layout.ToggleFreeze(_model.Position, _model.Position.Column + 1);
         SetNeedsDraw();
+    }
+
+    private void TryFreeze(int count)
+    {
+        if (_model is null) return;
+        GridLayout layout = _model.Layout;
+        if (!layout.TryToggleFreeze(_model.Position, count, Viewport.Width))
+            FreezeRefused?.Invoke(layout.AreaBoundary is { } boundary && count > boundary
+                ? "Freeze columns in the file area" : "Too many columns to freeze");
+    }
+
+    /// <summary>Toggles the area divider pin when the grid has one.</summary>
+    public void ToggleSeparator()
+    {
+        if (_model is null || _model.Layout.AreaBoundary is null) return;
+        _model.Layout.ToggleSeparator(_model.Position, Viewport.Width);
+        SetNeedsDraw();
+    }
+
+    /// <summary>Moves the area divider by one keyboard step.</summary>
+    public void StepSeparator(int direction)
+    {
+        if (_model is null || _model.Layout.AreaBoundary is null) return;
+        _model.Layout.StepSeparator(_model.Position, Viewport.Width, direction);
+        SetNeedsDraw();
+    }
+
+    private static int AreaFirst(GridLayout layout, int column) =>
+        layout.AreaBoundary is > 0 and var boundary && boundary < layout.ColumnCount && column >= boundary ? boundary : 0;
+
+    private static int AreaLast(GridLayout layout, int column) =>
+        layout.AreaBoundary is > 0 and var boundary && boundary < layout.ColumnCount && column < boundary ? boundary - 1 : layout.ColumnCount - 1;
+
+    private void ClearSelectionOnCrossing(GridLayout layout, int previous, int current)
+    {
+        if (_model is not null && layout.AreaBoundary is > 0 and var boundary && boundary < layout.ColumnCount
+            && (previous < boundary) != (current < boundary))
+            _model.Selection.ClearOtherArea(current, boundary);
     }
 
     /// <summary>Draws the grid again, for a change made by its owner: the cursor moved by a search, for example.</summary>
@@ -294,24 +365,42 @@ public sealed class DataGrid : View
 
         GridLayout layout = _model.Layout;
         GridPosition position = _model.Position;
+        // Opening an editor on the starting cell can bring it back from outside the selection viewport.
+        if (column == position.Column && (row == position.Row || row == -1)) position.FollowRangeEnd = false;
         layout.ScrollToCursor(position, Viewport.Width, Viewport.Height);
+        return VisibleCellRect(row, column);
+    }
+
+    /// <summary>Screen bounds of an already visible cell or header (-1), without scrolling or changing selection.</summary>
+    public System.Drawing.Rectangle? VisibleCellBounds(int row, int column)
+    {
+        if (_model is null || VisibleCellRect(row, column) is not { } rect) return null;
+        if (row == -1) rect = new(rect.X, 0, rect.Width, _model.Layout.HeaderRows);
+        return new System.Drawing.Rectangle(ViewportToScreen(rect.Location), rect.Size);
+    }
+
+    private System.Drawing.Rectangle? VisibleCellRect(int row, int column)
+    {
+        GridLayout layout = _model!.Layout;
+        GridPosition position = _model.Position;
         int y;
         if (row == -1)
         {
-            y = 0;
+            y = layout.HeaderRows - 1;
+            if (y >= Viewport.Height) return null;
         }
         else
         {
             int offset = row - position.FirstRow;
-            if (row < 0 || row >= layout.RowCount || offset < 0 || offset >= Viewport.Height - 1)
+            if (row < 0 || row >= layout.RowCount || offset < 0 || offset >= Viewport.Height - layout.HeaderRows)
             {
                 return null;
             }
 
-            y = offset + 1;
+            y = offset + layout.HeaderRows;
         }
 
-        foreach (GridSegment segment in layout.Segments(row == -1 ? null : row, position.FirstColumn, Viewport.Width, position.FrozenColumns))
+        foreach (GridSegment segment in layout.Segments(row == -1 ? null : row, position, Viewport.Width))
         {
             if (segment.Column == column)
             {
@@ -323,8 +412,8 @@ public sealed class DataGrid : View
     }
 
     /// <summary>
-    /// Moves the cursor for a navigation key. With the range selection on, Shift with the move sets the anchor at the cursor (when there is none)
-    /// and extends the range; a move without Shift clears it. Returns false for any other key.
+    /// Shift extends a selection from the current cell. An ordinary move clears the selection
+    /// and moves from that same cell. Returns false for other keys.
     /// </summary>
     /// <param name="key">The key.</param>
     public bool HandleKey(Key key)
@@ -342,26 +431,27 @@ public sealed class DataGrid : View
 
         GridLayout layout = _model.Layout;
         GridPosition position = _model.Position;
-        if (AllowsRangeSelection)
+        if (AllowsRangeSelection && key.IsShift)
         {
-            if (key.IsShift)
-            {
-                position.AnchorRow ??= position.Row;
-                position.AnchorColumn ??= position.Column;
-            }
-            else
-            {
-                position.ClearRange();
-            }
+            var end = new GridCell(position.AnchorRow ?? position.Row, position.AnchorColumn ?? position.Column);
+            var target = layout.MoveCell(end, gridMove, PageRows);
+            position.AnchorRow = target.Row;
+            position.AnchorColumn = Math.Clamp(target.Column, AreaFirst(layout, position.Column), AreaLast(layout, position.Column));
+            position.FollowRangeEnd = true;
         }
-
-        layout.Move(position, gridMove, PageRows);
+        else
+        {
+            if (AllowsRangeSelection) position.ClearRange();
+            int previousColumn = position.Column;
+            layout.Move(position, gridMove, PageRows);
+            ClearSelectionOnCrossing(layout, previousColumn, position.Column);
+        }
         SetNeedsDraw();
         return true;
     }
 
     // The rows of a page: the rows below the header.
-    private int PageRows => Math.Max(1, Viewport.Height - 1);
+    private int PageRows => Math.Max(1, Viewport.Height - (_model?.Layout.HeaderRows ?? 1));
 
     // The key of a cursor move, or null for a key the grid does not use.
     private static GridMove? MoveOf(Key key)
@@ -450,7 +540,8 @@ public sealed class DataGrid : View
             shown.Layout.ScrollToCursor(shown.Position, width, height);
             if (shown.Layout.RowCount > 0)
             {
-                cursorY = shown.Position.Row - shown.Position.FirstRow + 1;
+                int offset = shown.Position.Row - shown.Position.FirstRow;
+                if (offset >= 0) cursorY = offset + shown.Layout.HeaderRows;
             }
         }
 
@@ -459,7 +550,7 @@ public sealed class DataGrid : View
             // The whole line is filled first, so the gaps between the cells and the padding to the right edge are shaded too. The cursor's row
             // takes its own background in place of the stripe, whatever its parity.
             Move(0, y);
-            SetAttribute(y == cursorY ? highlighted : IsStriped(y) ? striped : normal);
+            SetAttribute(y == cursorY ? highlighted : IsStriped(y, _model?.Layout.HeaderRows ?? 1) ? striped : normal);
             AddStr(new string(' ', width));
         }
 
@@ -476,23 +567,69 @@ public sealed class DataGrid : View
         var edited = new Attribute(EditedText, EditedBackground);
         var marked = new Attribute(MarkedText, normal.Background);
         var computed = new Attribute(ComputedText, normal.Background);
+        var divider = new Attribute(ComputedText, normal.Background, TextStyle.Bold);
+        Color contrast = normal.Background.A != 0 ? normal.Background : App?.Driver?.DefaultAttribute?.Background ?? normal.Background;
+        var pinnedDivider = new Attribute(ColorContrast.Pick(new Color(0x00, 0xFF, 0xFF), new Color(0x00, 0x72, 0x78), contrast), normal.Background, TextStyle.Bold);
+        var areaDivider = new Attribute(ColorContrast.Pick(new Color(0x58, 0xA6, 0xB0), new Color(0x00, 0x68, 0x70), contrast), normal.Background, TextStyle.Bold);
+        var frozenDivider = new Attribute(ColorContrast.Pick(new Color(0xFF, 0xE0, 0x00), new Color(0x88, 0x68, 0x00), contrast), normal.Background, TextStyle.Bold);
+        Attribute? BoundaryAttribute(GridSegment segment) => !AreaFreezeControls || segment.Column >= 0 ? null
+            : segment.Text.Contains('█') ? pinnedDivider
+            : segment.Text.Contains('║') ? areaDivider
+            : segment.Text.Contains('┃') ? frozenDivider : null;
         var cursor = new Attribute(CursorText, CursorBackground);
+        var reference = new Attribute(new Color(0x20, 0x29, 0x22), HeaderLetter, TextStyle.Bold);
         GridRange? range = SelectedRange;
 
-        // A selected column's header takes the cursor's colours, and so does the gutter's header when every column is selected. The gutter is
-        // the first segment of a line; the separators are the other segments of no column.
-        foreach (GridSegment segment in layout.Segments(null, position.FirstColumn, width, position.FrozenColumns))
+        // Both plain and two-row headers use the same name colours. Selection changes the background.
+        var name = new Attribute(AppLook.ColumnHeader(contrast), normal.Background, TextStyle.Bold);
+        var selectedName = new Attribute(AppLook.ColumnHeader(CursorBackground), CursorBackground, TextStyle.Bold);
+        for (int headerRow = 0; headerRow < Math.Min(layout.HeaderRows, height); headerRow++)
         {
-            GridColumnSelection selection = _model.Selection;
-            bool selected = segment.Column >= 0 ? selection.SelectedColumns.Contains(segment.Column) : segment.X == 0 && selection.AllColumnsSelected;
-            Move(segment.X, 0);
-            SetAttribute(selected ? selectedHeader : header);
-            AddStr(segment.Text);
+            foreach (GridSegment segment in layout.Segments(null, position, width))
+            {
+                GridColumnSelection selection = _model.Selection;
+                bool selected = segment.Column >= 0 ? selection.SelectedColumns.Contains(segment.Column) : segment.X == 0 && selection.AllColumnsSelected;
+                Move(segment.X, headerRow);
+                if (segment.Column < 0)
+                {
+                    bool areaBoundary = segment.Boundary == layout.AreaBoundary && segment.Text.Contains('║');
+                    SetAttribute(BoundaryAttribute(segment) ?? (areaBoundary ? divider : selected ? selectedHeader : header));
+                    AddStr(segment.Text);
+                    continue;
+                }
+
+                Attribute nameAttribute = selected ? selectedName : name;
+                if (headerRow == 1 || layout.Data.HeaderParts(segment.Column) is not { } parts)
+                {
+                    SetAttribute(nameAttribute);
+                    AddStr(headerRow == 1
+                        ? TextWidth.Truncate(layout.HeaderName(segment.Column), TextWidth.Columns(segment.Text))
+                        : segment.Text);
+                    continue;
+                }
+
+                Color background = nameAttribute.Background;
+                Color contrastBackground = selected ? CursorBackground : contrast;
+                var letterAttribute = new Attribute(ColorContrast.Pick(HeaderLetter, HeaderLetterDark, contrastBackground), background, TextStyle.Bold);
+                int widthBeforeType = Math.Max(0, layout.Widths[segment.Column] - TextWidth.Columns(parts.Type + parts.Mark));
+                int letterWidth = Math.Min(TextWidth.Columns(parts.Letter), widthBeforeType);
+                (string letter, string remainder) = SplitAtColumn(segment.Text, letterWidth);
+                SetAttribute(letterAttribute);
+                AddStr(letter);
+                (string type, string mark) = SplitAtColumn(remainder, widthBeforeType - letterWidth + TextWidth.Columns(parts.Type));
+                SetAttribute(new Attribute(ColorContrast.Pick(HeaderType, HeaderTypeDark, contrastBackground), background));
+                AddStr(type);
+                if (mark.Length > 0)
+                {
+                    SetAttribute(nameAttribute);
+                    AddStr(mark);
+                }
+            }
         }
 
-        for (int y = 1; y < height; y++)
+        for (int y = layout.HeaderRows; y < height; y++)
         {
-            int row = position.FirstRow + y - 1;
+            int row = position.FirstRow + y - layout.HeaderRows;
             if (row >= layout.RowCount)
             {
                 break;
@@ -500,15 +637,16 @@ public sealed class DataGrid : View
 
             // The cursor's row takes its own background, and a striped row the stripe; a cell that has the normal background takes it, and a
             // cell with a background of its own keeps it.
-            Color? band = y == cursorY ? cursorRow : IsStriped(y) ? stripe : null;
-            foreach (GridSegment segment in layout.Segments(row, position.FirstColumn, width, position.FrozenColumns))
+            Color? band = y == cursorY ? cursorRow : IsStriped(y, layout.HeaderRows) ? stripe : null;
+            foreach (GridSegment segment in layout.Segments(row, position, width))
             {
                 bool isCursor = row == position.Row && segment.Column == position.Column;
                 bool cursorActive = isCursor && Active;
 
                 // The row number of the cursor's row is in the normal foreground, so that it reads as the cursor's line. An inactive cursor cell
                 // keeps the cell's own foreground on the inactive cursor's background.
-                Attribute attribute = segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
+                Attribute attribute = BoundaryAttribute(segment) ?? (segment.Column < 0 && segment.Boundary == layout.AreaBoundary && segment.Text.Contains('║') ? divider
+                    : segment.Column < 0 ? (segment.X == 0 && row == position.Row ? normal : dim)
                     : cursorActive ? cursor
                     : layout.Data.Style(row, segment.Column) switch
                     {
@@ -517,7 +655,7 @@ public sealed class DataGrid : View
                         GridCellStyle.Marked => marked,
                         GridCellStyle.Computed => computed,
                         _ => normal,
-                    };
+                    });
                 if (isCursor && !Active)
                 {
                     attribute = new Attribute(attribute.Foreground, InactiveCursorBackground);
@@ -535,6 +673,8 @@ public sealed class DataGrid : View
                 bool matched = !isCursor && segment.Column >= 0 && _highlight?.Invoke(row, segment.Column) == true;
                 Attribute Paint(Attribute value)
                 {
+                    if (ReferenceCell == (row, segment.Column)) return reference;
+
                     if (selectedCell)
                     {
                         value = new Attribute(value.Foreground, SelectionBackground);
@@ -545,7 +685,15 @@ public sealed class DataGrid : View
                         value = SearchColors.Match(value);
                     }
 
-                    return band is { } background ? RowStripe.Apply(value, normal.Background, background) : value;
+                    value = band is { } background ? RowStripe.Apply(value, normal.Background, background) : value;
+                    if (!matched && segment.Column >= 0)
+                    {
+                        Color actualBackground = value.Background.A != 0 ? value.Background : App?.Driver?.DefaultAttribute?.Background ?? value.Background;
+                        if (layout.Data.CellForeground(row, segment.Column, actualBackground) is { } foreground)
+                            value = new Attribute(foreground, value.Background);
+                    }
+
+                    return value;
                 }
 
                 if (tailColumn < 0)
@@ -576,7 +724,7 @@ public sealed class DataGrid : View
 
     // Whether a screen row is striped: the rows below the header are numbered from 0, and the odd-numbered ones are striped, so the rows
     // 2, 4, … of the screen. The header (row 0) is not.
-    private static bool IsStriped(int y) => y > 0 && y % 2 == 0;
+    private static bool IsStriped(int y, int headerRows) => y >= headerRows && (y - headerRows) % 2 == 1;
 
     // The text split at a display column: the graphemes that start before the column, and the graphemes from it on. A text shorter than the
     // column is all before.
@@ -666,6 +814,7 @@ public sealed class DataGrid : View
             }
 
             target.Row = activatedRow;
+            ClearSelectionOnCrossing(_model.Layout, target.Column, activatedColumn);
             target.Column = activatedColumn;
             SetNeedsDraw();
             Clicked?.Invoke();
@@ -674,10 +823,22 @@ public sealed class DataGrid : View
         }
 
         // A right click on a column's header is raised with the column, when the owner has a handler (the owner shows its menu for the column).
-        if (ColumnRightClicked is { } onRightClick && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked) && mouse.Position is { Y: 0 } header
-            && _model.Layout.ColumnAt(header.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) is { } rightClicked)
+        if (ColumnRightClicked is { } onRightClick && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked) && mouse.Position is { } header && header.Y >= 0 && header.Y < _model.Layout.HeaderRows
+            && _model.Layout.ColumnAt(header.X, _model.Position, Viewport.Width) is { } rightClicked)
         {
             onRightClick(rightClicked);
+            return true;
+        }
+
+        if (CellRightClicked is { } onCellRightClick && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked)
+            && mouse.Position is { } cell && TryCellAt(cell, out int cellRow, out int cellColumn))
+        {
+            onCellRightClick(cellRow, cellColumn);
+            return true;
+        }
+
+        if (AreaFreezeControls && HandleSeparatorMouse(mouse))
+        {
             return true;
         }
 
@@ -686,14 +847,17 @@ public sealed class DataGrid : View
             return true;
         }
 
-        // A single click on a separator freezes the columns to its left, or unfreezes them when they are frozen to it already. It is on the header
-        // and on the rows shown, and it moves neither the cursor nor the column selection. Only the single click counts, so a double click
-        // toggles once.
+        // In area mode only header separators are controls. Other grid users also accept row separators.
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) && mouse.Position is { } point
-            && _model.Layout.BoundaryAt(point.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) is { } boundary
-            && (point.Y == 0 || _model.Position.FirstRow + point.Y - 1 < _model.Layout.RowCount))
+            && _model.Layout.BoundaryAt(point.X, _model.Position, Viewport.Width) is { } boundary
+            && (point.Y >= 0 && (point.Y < _model.Layout.HeaderRows || (!AreaFreezeControls && _model.Position.FirstRow + point.Y - _model.Layout.HeaderRows < _model.Layout.RowCount))))
         {
-            _model.Layout.ToggleFreeze(_model.Position, boundary);
+            if (boundary == _model.Layout.AreaBoundary)
+                ToggleSeparator();
+            else if (AreaFreezeControls)
+                TryFreeze(boundary);
+            else
+                _model.Layout.ToggleFreeze(_model.Position, boundary);
             SetNeedsDraw();
             Clicked?.Invoke();
             return true;
@@ -701,7 +865,7 @@ public sealed class DataGrid : View
 
         // A quick second (or third) click arrives as a double (or triple) click; on the header it toggles again, as a single click does.
         bool repeated = mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) || mouse.Flags.HasFlag(MouseFlags.LeftButtonTripleClicked);
-        bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || (repeated && mouse.Position is { Y: 0 });
+        bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || (repeated && mouse.Position is { } repeatPoint && repeatPoint.Y >= 0 && repeatPoint.Y < _model.Layout.HeaderRows);
         if (!clicked || mouse.Position is not { } position)
         {
             return base.OnMouseEvent(mouse);
@@ -710,17 +874,21 @@ public sealed class DataGrid : View
         GridLayout layout = _model.Layout;
         GridPosition cursor = _model.Position;
 
-        // A click on the header selects the column whose name it is on, and a click on the gutter's header every column. The cursor does not
-        // move, but the pane takes the focus, as it does for a click on a cell.
-        if (position.Y == 0)
+        // Header selections stay in one area. Crossing the divider also switches the active area.
+        if (position.Y >= 0 && position.Y < layout.HeaderRows)
         {
-            if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } headed)
+            if (layout.ColumnAt(position.X, cursor, Viewport.Width) is { } headed)
             {
-                _model.Selection.ToggleColumn(headed);
+                if (layout.AreaBoundary is { } boundaryColumn)
+                {
+                    cursor.ClearRange();
+                    if ((headed < boundaryColumn) != (cursor.Column < boundaryColumn)) cursor.Column = headed;
+                }
+                _model.Selection.ToggleColumn(headed, layout.AreaBoundary);
             }
             else if (position.X < layout.GutterWidth + 1)
             {
-                _model.Selection.ToggleAllColumns();
+                _model.Selection.ToggleAllColumns(_model.Position.Column, _model.Layout.AreaBoundary);
             }
 
             SetNeedsDraw();
@@ -729,7 +897,7 @@ public sealed class DataGrid : View
         }
 
         // A click on a row moves the cursor to its cell. A click below the last row selects nothing.
-        int row = cursor.FirstRow + position.Y - 1;
+        int row = cursor.FirstRow + position.Y - layout.HeaderRows;
         if (row >= layout.RowCount)
         {
             return true;
@@ -745,11 +913,12 @@ public sealed class DataGrid : View
         if (AllowsRangeSelection && position.X < layout.GutterWidth + 1)
         {
             cursor.AnchorRow = row;
-            cursor.AnchorColumn = 0;
-            cursor.Column = layout.ColumnCount - 1;
+            cursor.AnchorColumn = AreaFirst(layout, cursor.Column);
+            cursor.Column = AreaLast(layout, cursor.Column);
         }
-        else if (layout.ColumnAt(position.X, cursor.FirstColumn, Viewport.Width, cursor.FrozenColumns) is { } column)
+        else if (layout.ColumnAt(position.X, cursor, Viewport.Width) is { } column)
         {
+            ClearSelectionOnCrossing(layout, cursor.Column, column);
             cursor.Column = column;
         }
 
@@ -758,20 +927,70 @@ public sealed class DataGrid : View
         return true;
     }
 
+    private bool HandleSeparatorMouse(Mouse mouse)
+    {
+        bool clicked = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked);
+        if (_separatorPressed && mouse.Flags.HasFlag(MouseFlags.PositionReport)
+            && !mouse.Flags.HasFlag(MouseFlags.LeftButtonReleased) && mouse.Position is { } moved)
+        {
+            int delta = moved.X - _separatorMouseX;
+            if (delta != 0)
+            {
+                _separatorDragged = true;
+                _separatorMouseX = moved.X;
+                _model!.Layout.MoveSeparator(_model.Position, Viewport.Width, delta);
+                SetNeedsDraw();
+            }
+            return true;
+        }
+
+        if (_separatorPressed && mouse.Flags.HasFlag(MouseFlags.LeftButtonReleased))
+        {
+            bool dragged = _separatorDragged;
+            _separatorPressed = false;
+            _separatorDragged = false;
+            App?.Mouse.UngrabMouse();
+            _suppressSeparatorClick = dragged && !clicked;
+            return dragged || !clicked;
+        }
+
+        if (_suppressSeparatorClick && clicked)
+        {
+            _suppressSeparatorClick = false;
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed) && mouse.Position is { } point)
+        {
+            _suppressSeparatorClick = false;
+            GridLayout layout = _model!.Layout;
+            if (point.Y >= 0 && point.Y < layout.HeaderRows && layout.AreaBoundary is { } boundary
+                && layout.BoundaryAt(point.X, _model.Position, Viewport.Width) == boundary)
+            {
+                _separatorPressed = true;
+                _separatorDragged = false;
+                _separatorMouseX = point.X;
+                App?.Mouse.GrabMouse(this);
+                return true;
+            }
+        }
+        return false;
+    }
+
     // The cell under a point of the rows (below the header): its row and column. False on the header, the gutter, a separator, or below the last row.
     private bool TryCellAt(Point point, out int row, out int column)
     {
         row = -1;
         column = -1;
-        if (_model is null || point.Y < 1)
+        if (_model is null || point.Y < _model.Layout.HeaderRows)
         {
             return false;
         }
 
         GridLayout layout = _model.Layout;
         GridPosition position = _model.Position;
-        row = position.FirstRow + point.Y - 1;
-        if (row >= layout.RowCount || layout.ColumnAt(point.X, position.FirstColumn, Viewport.Width, position.FrozenColumns) is not { } found)
+        row = position.FirstRow + point.Y - layout.HeaderRows;
+        if (row >= layout.RowCount || layout.ColumnAt(point.X, position, Viewport.Width) is not { } found)
         {
             return false;
         }
@@ -815,16 +1034,16 @@ public sealed class DataGrid : View
             _suppressClick = false;
 
             // The header is a click (a column's selection); a press below the last row is nothing.
-            int row = _model!.Position.FirstRow + point.Y - 1;
-            if (point.Y < 1 || row >= _model.Layout.RowCount)
+            int row = _model!.Position.FirstRow + point.Y - _model.Layout.HeaderRows;
+            if (point.Y < _model.Layout.HeaderRows || row >= _model.Layout.RowCount)
             {
                 return false;
             }
 
             bool gutter = point.X < _model.Layout.GutterWidth + 1;
             int column = gutter
-                ? 0
-                : _model.Layout.ColumnAt(point.X, _model.Position.FirstColumn, Viewport.Width, _model.Position.FrozenColumns) ?? _model.Position.Column;
+                ? AreaFirst(_model.Layout, _model.Position.Column)
+                : _model.Layout.ColumnAt(point.X, _model.Position, Viewport.Width) ?? _model.Position.Column;
             _pressed = true;
             _dragged = false;
             _pressedGutter = gutter;
@@ -855,7 +1074,7 @@ public sealed class DataGrid : View
         GridLayout layout = _model.Layout;
         GridPosition position = _model.Position;
         int row;
-        if (point.Y < 1)
+        if (point.Y < _model.Layout.HeaderRows)
         {
             ScrollRows(-1);
             row = position.FirstRow;
@@ -867,13 +1086,14 @@ public sealed class DataGrid : View
         }
         else
         {
-            row = position.FirstRow + point.Y - 1;
+            row = position.FirstRow + point.Y - layout.HeaderRows;
         }
 
         row = Math.Clamp(row, 0, layout.RowCount - 1);
         int column = _pressedGutter
-            ? layout.ColumnCount - 1
-            : layout.ColumnAt(point.X, position.FirstColumn, Viewport.Width, position.FrozenColumns) ?? position.Column;
+            ? AreaLast(layout, _pressCell.Column)
+            : layout.ColumnAt(point.X, position, Viewport.Width) ?? position.Column;
+        column = Math.Clamp(column, AreaFirst(layout, _pressCell.Column), AreaLast(layout, _pressCell.Column));
         if (!_dragged && (row != _pressCell.Row || (!_pressedGutter && column != _pressCell.Column)))
         {
             _dragged = true;
@@ -881,11 +1101,13 @@ public sealed class DataGrid : View
 
         if (_dragged)
         {
+            position.FollowRangeEnd = false;
             position.AnchorRow = _pressCell.Row;
-            position.AnchorColumn = _pressedGutter ? 0 : _pressCell.Column;
+            position.AnchorColumn = _pressCell.Column;
         }
 
         position.Row = row;
+        ClearSelectionOnCrossing(layout, position.Column, column);
         position.Column = column;
         SetNeedsDraw();
     }

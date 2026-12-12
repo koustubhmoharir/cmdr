@@ -1,5 +1,6 @@
 using System.Globalization;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Text;
 using Terminal.Gui.Views;
 
@@ -58,6 +59,10 @@ public static class OpenFileDialog
         dialog.Style.ShowTreeToggle = false;
         dialog.Style.AlternateRowBackground = AppLook.StripeBackground;
         dialog.Style.HeaderBackground = AppLook.HeaderBackground;
+        dialog.Style.TableStyle!.HeaderScheme = new Scheme
+        {
+            Normal = new Terminal.Gui.Drawing.Attribute(AppLook.ColumnHeader(AppLook.HeaderBackground), AppLook.HeaderBackground),
+        };
         dialog.Style.ColorFilenameOnly = true;
         dialog.Style.RecentlyModifiedForeground = AppLook.RecentlyModified;
         dialog.Style.SelectionGutter = true;

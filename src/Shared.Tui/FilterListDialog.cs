@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
@@ -9,7 +10,11 @@ namespace Shared.Tui;
 /// <summary>A row of a filter list: the index of the item it stands for in the caller's list, and the label the list shows.</summary>
 /// <param name="Item">The index of the item in the caller's item list.</param>
 /// <param name="Label">The row's text.</param>
-public sealed record FilterRow(int Item, string Label);
+public sealed record FilterRow(int Item, string Label)
+{
+    // The visible shortcut is a suffix of Label, including when the list was narrowed.
+    internal string Shortcut { get; init; } = string.Empty;
+}
 
 /// <summary>
 /// A filter field over a list: the field has the focus, and typing recomputes the rows the list shows. Up, Down, PgUp, PgDn, Home and End move the
@@ -29,9 +34,6 @@ public sealed record FilterRow(int Item, string Label);
 /// </remarks>
 public abstract class FilterListDialog : Dialog<int?>
 {
-    // The rows the dialog takes beyond its items: the filter field, the two borders, and the row Terminal.Gui keeps for the button area.
-    private const int ChromeRows = 4;
-
     private readonly IApplication _app;
     private readonly Func<string, int, IReadOnlyList<FilterRow>> _rowsFor;
     private readonly TextField _filter;
@@ -44,6 +46,10 @@ public abstract class FilterListDialog : Dialog<int?>
 
     // Set once the dialog has chosen or cancelled: a key that arrives while it is stopping does not change the result.
     private bool _closing;
+    /// <summary>Outer width limit, including the dialog border.</summary>
+    protected int WidthLimit { get; init; }
+    private readonly int _itemCount;
+    private readonly bool _grouped;
 
     /// <summary>Creates the dialog. It is not shown until it is run.</summary>
     /// <param name="app">The application.</param>
@@ -52,6 +58,8 @@ public abstract class FilterListDialog : Dialog<int?>
     /// <param name="itemCount">The number of items. The dialog is tall enough for all of them, so that a filter does not resize it.</param>
     /// <param name="initialRow">The row selected at the start, with an empty filter.</param>
     /// <param name="rowsFor">Makes the rows for a filter text and a list viewport width. Called with the filter and the width as they are.</param>
+    /// <param name="singleClickAccepts">Whether a single mouse click accepts a row.</param>
+    /// <param name="grouped">Whether rows with negative item indices are non-selectable separators.</param>
     /// <exception cref="ArgumentNullException">A reference argument is <c>null</c>.</exception>
     protected FilterListDialog(
         IApplication app,
@@ -59,27 +67,49 @@ public abstract class FilterListDialog : Dialog<int?>
         int maxWidth,
         int itemCount,
         int initialRow,
-        Func<string, int, IReadOnlyList<FilterRow>> rowsFor)
+        Func<string, int, IReadOnlyList<FilterRow>> rowsFor,
+        bool singleClickAccepts = false,
+        bool grouped = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(rowsFor);
 
         _app = app;
+        WidthLimit = maxWidth;
+        _itemCount = itemCount;
+        _grouped = grouped;
         _rowsFor = rowsFor;
         Title = title;
+        // Terminal.Gui uses null to remove the shadow and its reserved margin.
+        ShadowStyle = null;
 
         // Sized from the screen at every layout, and tall enough for every item, so that a filter does not resize it.
-        Width = Dim.Func(_ => Math.Max(1, Math.Min(maxWidth, _app.Screen.Width)));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(itemCount + ChromeRows, _app.Screen.Height)));
+        Width = Dim.Func(_ => MenuWidth);
+        Height = Dim.Func(_ => MenuHeight);
 
-        _filter = new FilterField(OnFieldKey) { X = 0, Y = 0, Width = Dim.Fill() };
-        _list = new ListView { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        if (MenuAnchor.Focused(app) is { } location) AnchorTo(location);
+        _filter = new FilterField(OnFieldKey) { X = 0, Y = 0, Width = Dim.Fill(1) };
+        _list = new PaletteList(this, grouped) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        Add(new CloseView(Cancel) { X = Pos.AnchorEnd(1), Y = 0, Width = 1, Height = 1, Text = "X" });
         _list.Accepting += (_, e) =>
         {
             e.Handled = true;
             Choose();
         };
+        if (singleClickAccepts)
+        {
+            _list.Activated += (_, e) =>
+            {
+                if (e.Value?.Binding is MouseBinding { MouseEvent: { } mouse }
+                    && mouse.Flags == MouseFlags.LeftButtonClicked
+                    && mouse.Position is { } position
+                    && _list.Viewport.Y + position.Y == _list.SelectedItem)
+                {
+                    Choose();
+                }
+            };
+        }
 
         ShowRows(string.Empty, initialRow, null);
         _filter.ValueChanged += (_, _) => ShowRows(_filter.Text, 0, null);
@@ -137,7 +167,7 @@ public abstract class FilterListDialog : Dialog<int?>
         _rowsFilter = filter;
         _rows = _rowsFor(filter, _list.Viewport.Width);
         _rowsWidth = _list.Viewport.Width;
-        _list.Source = new ListWrapper<string>(new ObservableCollection<string>(_rows.Select(row => row.Label)));
+        _list.Source = new FilterSource(_rows);
 
         int selected = rowIndex ?? RowOf(item) ?? 0;
         _list.SelectedItem = _rows.Count == 0 ? null : Math.Clamp(selected, 0, _rows.Count - 1);
@@ -186,7 +216,7 @@ public abstract class FilterListDialog : Dialog<int?>
 
         if (IsListKey(key))
         {
-            return _list.NewKeyDownEvent(key);
+            return _grouped ? MoveGrouped(key) : _list.NewKeyDownEvent(key);
         }
 
         return false;
@@ -198,7 +228,7 @@ public abstract class FilterListDialog : Dialog<int?>
     // Ends the dialog with the selected row's item. Nothing happens when no row is selected.
     private void Choose()
     {
-        if (_closing || _list.SelectedItem is not int index || index < 0 || index >= _rows.Count)
+        if (_closing || _list.SelectedItem is not int index || index < 0 || index >= _rows.Count || _rows[index].Item < 0)
         {
             return;
         }
@@ -211,6 +241,77 @@ public abstract class FilterListDialog : Dialog<int?>
     {
         _closing = true;
         _app.RequestStop(this);
+    }
+
+    private int MenuWidth => Math.Clamp(WidthLimit, 1, Math.Max(1, _app.Screen.Width));
+    // The filter occupies one row above the list.
+    private int MenuHeight => Math.Clamp(_itemCount + 1 + GetAdornmentsThickness().Vertical, 1, Math.Max(1, _app.Screen.Height));
+
+    /// <summary>Positions the dialog relative to an anchor in screen coordinates.</summary>
+    public void AnchorTo(System.Drawing.Rectangle anchor)
+    {
+        X = Pos.Func(_ => MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height,
+            MenuWidth, MenuHeight).X);
+        Y = Pos.Func(_ => MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height,
+            MenuWidth, MenuHeight).Y);
+    }
+
+    private bool MoveGrouped(Key key)
+    {
+        if (_rows.Count == 0) return true;
+        int current = _list.SelectedItem ?? 0;
+        int direction = key == Key.CursorUp || key == Key.PageUp || key == Key.End ? -1 : 1;
+        int target = key == Key.Home ? 0 : key == Key.End ? _rows.Count - 1 :
+            Math.Clamp(current + direction * (key == Key.PageUp || key == Key.PageDown ? Math.Max(1, _list.Viewport.Height) : 1), 0, _rows.Count - 1);
+        while (target >= 0 && target < _rows.Count && _rows[target].Item < 0) target += direction;
+        if (target >= 0 && target < _rows.Count) _list.SelectedItem = target;
+        return true;
+    }
+
+    private sealed class FilterSource(IReadOnlyList<FilterRow> rows)
+        : ListWrapper<string>(new ObservableCollection<string>(rows.Select(row => row.Label))), IListDataSource
+    {
+        void IListDataSource.Render(ListView list, bool selected, int item, int col, int line, int width, int viewportX)
+        {
+            FilterRow row = rows[item];
+            if (row.Shortcut.Length == 0 || viewportX != 0 || TextWidth.Columns(row.Label) != width)
+            {
+                base.Render(list, selected, item, col, line, width, viewportX);
+                return;
+            }
+
+            var normal = list.GetCurrentAttribute();
+            var accent = ColorContrast.Pick(new Color(0x8D, 0xDE, 0xEE), new Color(0x00, 0x48, 0x64), normal.Background);
+            list.Move(col, line);
+            list.AddStr(row.Label[..^row.Shortcut.Length]);
+            list.SetAttribute(normal with { Foreground = accent });
+            list.AddStr(row.Shortcut);
+            list.SetAttribute(normal);
+        }
+    }
+
+    private sealed class PaletteList(FilterListDialog owner, bool grouped) : ListView
+    {
+        protected override bool OnMouseEvent(Mouse mouse)
+        {
+            if (mouse.Position is not { } position) return base.OnMouseEvent(mouse);
+            int row = Viewport.Y + position.Y;
+            if (grouped && row >= 0 && row < owner._rows.Count && owner._rows[row].Item < 0) return true;
+            return base.OnMouseEvent(mouse);
+        }
+
+        protected override bool OnKeyDown(Key key) =>
+            grouped && IsListKey(key) ? owner.MoveGrouped(key) : base.OnKeyDown(key);
+
+    }
+
+    private sealed class CloseView(Action close) : View
+    {
+        protected override bool OnMouseEvent(Mouse mouse)
+        {
+            if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)) close();
+            return true;
+        }
     }
 
     // The filter field, which hands the list's keys to the dialog before it takes them itself: a TextField would move its caret on Home and End.

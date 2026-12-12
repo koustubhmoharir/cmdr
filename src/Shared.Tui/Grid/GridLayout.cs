@@ -54,7 +54,7 @@ public enum GridMove
 /// Columns can be frozen: the leading columns of a position stay on the screen while the others scroll. The separator after the frozen columns
 /// is <see cref="FrozenSeparator"/>, and the scrolling part starts at the position's first column, which is never inside the frozen ones.
 /// </remarks>
-public sealed class GridLayout
+public sealed partial class GridLayout
 {
     /// <summary>The widest a column is, in columns.</summary>
     public const int MaxColumnWidth = 40;
@@ -70,6 +70,9 @@ public sealed class GridLayout
 
     /// <summary>The separator after the frozen columns, drawn heavier than <see cref="Separator"/> so that the frozen part reads as apart.</summary>
     public const string FrozenSeparator = " ┃ ";
+
+    /// <summary>The separator between the two areas.</summary>
+    public const string AreaSeparator = " ║ ";
 
     private const int SeparatorWidth = 3;
 
@@ -99,6 +102,8 @@ public sealed class GridLayout
         Widths = Enumerable.Range(0, data.ColumnCount)
             .Select(column => Math.Clamp(fixedWidth?.Invoke(column) ?? WidthOf(column, sampleRows), MinColumnWidth, MaxColumnWidth))
             .ToArray();
+        _starts = new int[ColumnCount + 1];
+        for (int c = 0; c < ColumnCount; c++) _starts[c + 1] = _starts[c] + Widths[c] + SeparatorWidth;
         RightAligned = AlignmentsOf(data);
     }
 
@@ -107,6 +112,7 @@ public sealed class GridLayout
     {
         Data = layout.Data;
         Widths = layout.Widths;
+        _starts = layout._starts;
         RightAligned = AlignmentsOf(Data);
     }
 
@@ -119,6 +125,12 @@ public sealed class GridLayout
 
     /// <summary>The cells the layout is over.</summary>
     public IGridData Data { get; }
+
+    /// <summary>The first column of the optional second area.</summary>
+    public int? AreaBoundary => Data.AreaBoundary;
+
+    /// <summary>The number of header rows.</summary>
+    public int HeaderRows => Data.ShowHeaderNames ? 2 : 1;
 
     /// <summary>The number of columns.</summary>
     public int ColumnCount => Data.ColumnCount;
@@ -188,7 +200,22 @@ public sealed class GridLayout
 
     /// <summary>The header of a column, fitted to its width.</summary>
     /// <param name="column">The column, zero-based.</param>
-    public string Header(int column) => Fit(Data.Header(column), Widths[column], RightAligned[column]);
+    public string Header(int column)
+    {
+        if (Data.HeaderParts(column) is not { } parts)
+        {
+            return Fit(Data.Header(column), Widths[column], RightAligned[column]);
+        }
+
+        int width = Widths[column];
+        string mark = TextWidth.Truncate(parts.Type + parts.Mark, width);
+        int markWidth = TextWidth.Columns(mark);
+        string left = parts.Letter;
+        return TextWidth.Fit(left, width - markWidth) + mark;
+    }
+
+    /// <summary>The column name fitted for the second header row.</summary>
+    public string HeaderName(int column) => Fit(Data.HeaderParts(column)?.Name ?? Data.Header(column), Widths[column], false);
 
     /// <summary>
     /// The pieces of a line of the grid, cut to <paramref name="width"/> columns. The line is the gutter, then the frozen columns with their
@@ -202,57 +229,30 @@ public sealed class GridLayout
     /// <param name="frozenColumns">The number of leading columns that are frozen, or 0 for none.</param>
     public IReadOnlyList<GridSegment> Segments(int? row, int firstColumn, int width, int frozenColumns = 0)
     {
-        var segments = new List<GridSegment>();
-        if (width <= 0)
-        {
-            return segments;
-        }
+        int frozen = Math.Clamp(frozenColumns, 0, ColumnCount);
+        return Render(row, width, new Horizontal(frozen, Math.Max(firstColumn, frozen), null, 0));
+    }
 
-        // The row number, then the mark column when the data has marks (a one-column mark; a wider one is drawn as a space), then a space.
+    private GridSegment Gutter(int? row, int width)
+    {
         string number = row is { } r
             ? (r + 1).ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(NumberWidth)
             : new string(' ', NumberWidth);
         string mark = !Data.HasGutterMarks ? string.Empty
             : row is { } marked ? Fit(Data.GutterMark(marked) ?? " ", 1, right: false)
             : " ";
-        string gutter = number + mark + " ";
-        string shownGutter = TextWidth.Truncate(gutter, width);
-        segments.Add(new GridSegment(0, -1, shownGutter));
-        int x = TextWidth.Columns(shownGutter);
-        int frozen = Math.Clamp(frozenColumns, 0, ColumnCount);
-        int scrolled = Math.Max(firstColumn, frozen);
-        int previous = -1;
-        foreach (int column in Enumerable.Range(0, frozen).Concat(Enumerable.Range(scrolled, Math.Max(0, ColumnCount - scrolled))))
-        {
-            if (x >= width)
-            {
-                break;
-            }
-
-            // The separator before a column is the frozen one when the column is the first scrolled one after the frozen columns. A column
-            // that starts the line has none.
-            if (previous >= 0)
-            {
-                bool frozenBoundary = previous == frozen - 1;
-                string separator = frozenBoundary ? FrozenSeparator : Separator;
-                string shownSeparator = TextWidth.Columns(separator) <= width - x ? separator : TextWidth.Truncate(separator, width - x);
-                segments.Add(new GridSegment(x, -1, shownSeparator, frozenBoundary ? frozen : column));
-                x += TextWidth.Columns(shownSeparator);
-                if (x >= width)
-                {
-                    break;
-                }
-            }
-
-            string text = row is { } cellRow ? Cell(cellRow, column) : Header(column);
-            string shown = TextWidth.Columns(text) <= width - x ? text : TextWidth.Truncate(text, width - x);
-            segments.Add(new GridSegment(x, column, shown));
-            x += TextWidth.Columns(shown);
-            previous = column;
-        }
-
-        return segments;
+        return new GridSegment(0, -1, TextWidth.Truncate(number + mark + " ", width));
     }
+
+    /// <summary>The column at a screen coordinate using the position's area scroll offsets.</summary>
+    public int? ColumnAt(int x, GridPosition position, int width) =>
+        Segments(null, position, width).Where(s => s.Column >= 0 && x >= s.X && x < s.X + TextWidth.Columns(s.Text))
+            .Select(s => (int?)s.Column).FirstOrDefault();
+
+    /// <summary>The boundary at a screen coordinate using the position's area scroll offsets.</summary>
+    public int? BoundaryAt(int x, GridPosition position, int width) =>
+        Segments(null, position, width).Where(s => s.Boundary >= 0 && x >= s.X && x < s.X + TextWidth.Columns(s.Text))
+            .Select(s => (int?)s.Boundary).FirstOrDefault();
 
     /// <summary>The text of a line of the grid: the segments of <see cref="Segments"/> joined.</summary>
     /// <param name="row">The row, zero-based, or null for the header.</param>
@@ -330,51 +330,37 @@ public sealed class GridLayout
     public void Move(GridPosition position, GridMove move, int pageRows)
     {
         ArgumentNullException.ThrowIfNull(position);
+        var target = MoveCell(new GridCell(position.Row, position.Column), move, pageRows);
+        position.Row = target.Row;
+        position.Column = target.Column;
+    }
+
+    internal GridCell MoveCell(GridCell cell, GridMove move, int pageRows)
+    {
         int page = Math.Max(1, pageRows);
         int lastRow = Math.Max(0, RowCount - 1);
         int lastColumn = Math.Max(0, ColumnCount - 1);
+        int row = cell.Row, column = cell.Column;
         switch (move)
         {
-            case GridMove.Up:
-                position.Row--;
-                break;
-            case GridMove.Down:
-                position.Row++;
-                break;
-            case GridMove.Left:
-                position.Column--;
-                break;
-            case GridMove.Right:
-                position.Column++;
-                break;
-            case GridMove.PageUp:
-                position.Row -= page;
-                break;
-            case GridMove.PageDown:
-                position.Row += page;
-                break;
-            case GridMove.FirstColumn:
-                position.Column = 0;
-                break;
-            case GridMove.LastColumn:
-                position.Column = lastColumn;
-                break;
-            case GridMove.FirstRow:
-                position.Row = 0;
-                break;
-            case GridMove.LastRow:
-                position.Row = lastRow;
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(move), move, "The move is not known.");
+            case GridMove.Up: row--; break;
+            case GridMove.Down: row++; break;
+            case GridMove.Left: column--; break;
+            case GridMove.Right: column++; break;
+            case GridMove.PageUp: row -= page; break;
+            case GridMove.PageDown: row += page; break;
+            case GridMove.FirstColumn: column = 0; break;
+            case GridMove.LastColumn: column = lastColumn; break;
+            case GridMove.FirstRow: row = 0; break;
+            case GridMove.LastRow: row = lastRow; break;
+            default: throw new ArgumentOutOfRangeException(nameof(move), move, "The move is not known.");
         }
 
-        position.Row = Math.Clamp(position.Row, 0, lastRow);
-        position.Column = Math.Clamp(position.Column, 0, lastColumn);
+        return new GridCell(Math.Clamp(row, 0, lastRow), Math.Clamp(column, 0, lastColumn));
     }
 
     /// <summary>
-    /// Scrolls the position so that its cursor is shown in a view of <paramref name="width"/> by <paramref name="height"/>: the header takes the
+    /// Shows the cursor or the moving edge of a keyboard selection in a view of <paramref name="width"/> by <paramref name="height"/>: the header takes the
     /// first row, and a column scrolls whole, so the cursor's column is shown in full when it fits. The frozen columns do not scroll: the
     /// scrolling part starts after them, and a cursor in a frozen column scrolls nothing.
     /// </summary>
@@ -384,54 +370,27 @@ public sealed class GridLayout
     public void ScrollToCursor(GridPosition position, int width, int height)
     {
         ArgumentNullException.ThrowIfNull(position);
-        int rows = Math.Max(1, height - 1);
-        if (position.Row < position.FirstRow)
+        int rows = Math.Max(1, height - HeaderRows);
+        if (position.ScrollRow < position.FirstRow)
         {
-            position.FirstRow = position.Row;
+            position.FirstRow = position.ScrollRow;
         }
-        else if (position.Row >= position.FirstRow + rows)
+        else if (position.ScrollRow >= position.FirstRow + rows)
         {
-            position.FirstRow = position.Row - rows + 1;
+            position.FirstRow = position.ScrollRow - rows + 1;
         }
 
         position.FirstRow = Math.Clamp(position.FirstRow, 0, Math.Max(0, RowCount - rows));
 
-        // A cursor in a frozen column is shown whatever the scroll, so the scrolling part does not move for it; it only keeps its first column
-        // past the frozen ones.
-        int frozen = Math.Clamp(position.FrozenColumns, 0, ColumnCount);
-        if (position.Column >= frozen && position.Column < position.FirstColumn)
-        {
-            position.FirstColumn = position.Column;
-        }
-
-        position.FirstColumn = Math.Max(position.FirstColumn, frozen);
-        while (position.FirstColumn < position.Column && !Fits(position.FirstColumn, position.Column, width, frozen))
-        {
-            position.FirstColumn++;
-        }
-    }
-
-    // Whether the column ends within the width when the scrolling part starts at the first column, after the frozen columns.
-    private bool Fits(int firstColumn, int column, int width, int frozen)
-    {
-        int x = GutterWidth + 1;
-        for (int c = 0; c < frozen; c++)
-        {
-            x += Widths[c] + SeparatorWidth;
-        }
-
-        for (int c = firstColumn; c < column; c++)
-        {
-            x += Widths[c] + SeparatorWidth;
-        }
-
-        return x + Widths[column] <= width;
+        ScrollHorizontal(position, width);
     }
 
     /// <summary>Measures the widest text in a column's header and sampled rows.</summary>
     private int WidthOf(int column, IReadOnlyList<int>? sampleRows)
     {
-        int width = TextWidth.Columns(Data.Header(column));
+        int width = Data.HeaderParts(column) is { } parts
+            ? Math.Max(TextWidth.Columns(parts.Letter) + 1 + TextWidth.Columns(parts.Type + parts.Mark), TextWidth.Columns(parts.Name))
+            : TextWidth.Columns(Data.Header(column));
         if (sampleRows is not null)
         {
             foreach (int row in sampleRows)

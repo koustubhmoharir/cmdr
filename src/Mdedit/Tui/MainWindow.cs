@@ -158,7 +158,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private readonly EditorFolds _folds;
     private readonly DocumentSearch _search;
     private ImmutableArray<OutlineEntry> _outline;
-    private readonly PopupMenu _menu = new();
     private Action? _cancelExpiry;
 
     // The timer of the folds' update that is pending, or null (see ScheduleFoldUpdate).
@@ -519,7 +518,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == PopoverMenu.DefaultKey)
+        if (key == Key.F10.WithShift)
         {
             ShowContextMenu(_view.CursorScreenPosition);
             return true;
@@ -986,43 +985,44 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// table items (see <see cref="TableItems"/>) when the caret is in a table cell. Read mode has none of the editing entries (Cut, Paste and the
     /// table items). The menu is built for each opening, since its entries depend on the position.
     /// </summary>
-    /// <param name="screen">The position of the menu's top-left corner, on the screen.</param>
+    /// <param name="screen">The screen cell to open the menu beside.</param>
     private void ShowContextMenu(Point screen)
     {
-        var items = new List<MenuItem>
+        var items = new List<PaletteCommand>
         {
-            new MenuItem(commandText: "Copy text", action: () => CopyView(markdown: false)),
-            new MenuItem(commandText: "Copy Markdown", action: () => CopyView(markdown: true)),
+            new PaletteCommand("Copy text", () => CopyView(markdown: false)),
+            new PaletteCommand("Copy Markdown", () => CopyView(markdown: true)),
         };
         // Read mode has no edits, so its menu has no Cut, Paste or table items (see MainWindow.Tables.cs), which are the edits of the menu.
         if (!_reading && _view.SelectionRange is not null)
         {
-            items.Add(new MenuItem(commandText: "Cut", action: () => CutSelection()));
+            items.Add(new PaletteCommand("Cut", () => CutSelection()));
         }
 
         if (!_reading && ClipboardHasText())
         {
-            items.Add(new MenuItem(commandText: "Paste", action: () => PasteFromClipboard()));
+            items.Add(new PaletteCommand("Paste", () => PasteFromClipboard()));
         }
 
         if (_view.FoldUnitAtScreen(screen) is { } unit)
         {
             string label = _view.IsFolded(unit) ? "Unfold" : "Fold";
-            items.Add(new MenuItem(commandText: label, action: () => _view.ToggleFold(unit)));
-            items.Add(new MenuItem(commandText: "Unfold all inside", action: () => _view.UnfoldInside(unit)));
+            items.Add(new PaletteCommand(label, () => _view.ToggleFold(unit)));
+            items.Add(new PaletteCommand("Unfold all inside", () => _view.UnfoldInside(unit)));
         }
 
         if (_view.SectionAroundCaret() is { } section)
         {
-            items.Add(new MenuItem(commandText: "Fold section", action: () => _view.FoldSection(section)));
+            items.Add(new PaletteCommand("Fold section", () => _view.FoldSection(section)));
         }
 
         if (!_reading && _view.TableCellAtCaret() is { } cell)
         {
-            items.AddRange(TableItems(cell));
+            CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), items, TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
+            return;
         }
 
-        _menu.Show(App, items, screen);
+        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), items);
     }
 
     /// <inheritdoc/>
@@ -1056,7 +1056,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
         {
             StopExternalTimer();
             CancelFoldTimer();
-            _menu.Dispose();
         }
 
         base.Dispose(disposing);
@@ -1386,7 +1385,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// True when no save or close flow runs, no dialog, picker, context menu or table cell field is open, and this window is the application's top runnable.
     /// A dialog or the picker is a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && !_menu.IsOpen && App?.TopRunnableView == this;
+    private bool IsIdle => !_flowing && _cellField is null && App?.TopRunnableView == this;
 
     /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
     private T InFlow<T>(Func<T> flow)

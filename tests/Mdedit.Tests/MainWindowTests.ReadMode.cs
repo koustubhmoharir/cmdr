@@ -500,24 +500,18 @@ public sealed partial class MainWindowTests
         var clipboard = new FakeClipboard();
         clipboard.SetClipboardData("gamma ");
         int beta = Index(Sentence, "beta");
-
-        Session session = Run(
-            Opened("notes.md", Sentence),
-            ReadWidth,
-            ReadHeight,
-            (app, window) =>
-            {
-                app.Driver!.Clipboard = clipboard;
-                window.NewKeyDownEvent(MainWindow.ReadKey);
-                window.View.SelectRange(new SourceRange(beta, beta + 4));
-                // The right-click is on "beta", inside the selection, so the selection stays and Cut would be listed in view mode.
-                window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new(7, 0), ScreenPosition = new(5, 3) });
-            });
-
-        string screen = Whole(session.Screens[^1]);
-        Assert.Contains("Copy text", screen, StringComparison.Ordinal);
-        Assert.DoesNotContain("Cut", screen, StringComparison.Ordinal);
-        Assert.DoesNotContain("Paste", screen, StringComparison.Ordinal);
+        List<string> labels = [];
+        Run(Opened("notes.md", Sentence), ReadWidth, ReadHeight, (app, window) =>
+        {
+            app.Driver!.Clipboard = clipboard;
+            window.NewKeyDownEvent(MainWindow.ReadKey);
+            window.View.SelectRange(new SourceRange(beta, beta + 4));
+            Context(app, () => window.View.HandleMouse(new Mouse { Flags = MouseFlags.RightButtonClicked, Position = new(7, 0), ScreenPosition = new(5, 3) }),
+                dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+        });
+        Assert.Contains("Copy text", labels);
+        Assert.DoesNotContain("Cut", labels);
+        Assert.DoesNotContain("Paste", labels);
     }
 
     [Fact]

@@ -37,8 +37,12 @@ namespace Logvu.Tui;
 /// header is not striped. The shade is redrawn when the terminal reports its default colors (see <see cref="Subscribe"/>).
 /// </para>
 /// </remarks>
-internal sealed class TimelineView : View
+internal sealed class TimelineView : View, IMenuAnchor
 {
+    System.Drawing.Rectangle? IMenuAnchor.MenuBounds => _model.ShownSelectedScreenRow < 0 ? null :
+        new System.Drawing.Rectangle(ViewportToScreen(new System.Drawing.Point(0, _model.ShownSelectedScreenRow + 1)),
+            new System.Drawing.Size(Viewport.Width, 1));
+
     /// <summary>The number of rows the wheel moves the viewport by, per event.</summary>
     internal const int WheelRows = 3;
 
@@ -390,7 +394,7 @@ internal sealed class TimelineView : View
         }
 
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
-        var header = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
+        var header = new Attribute(AppLook.ColumnHeader(normal.Background, App?.Driver?.DefaultAttribute), normal.Background, TextStyle.Bold);
         var shade = new RowShade(normal.Background, RowStripe.For(normal, App?.Driver?.DefaultAttribute));
 
         IReadOnlyList<EventRow> visible = _model.ShownRows;

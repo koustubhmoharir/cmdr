@@ -30,36 +30,62 @@ public sealed class RangeSelectionKeyTests
     }
 
     [Fact]
-    public void Shift_with_the_moves_sets_the_anchor_at_the_first_cursor_and_extends_the_range()
+    public void Shift_moves_the_far_corner_and_keeps_the_starting_cell_current()
     {
         var grid = new DataGrid { AllowsRangeSelection = true };
         FakeGridModel model = Model();
         grid.Show(model);
 
         grid.HandleKey(Key.CursorRight.WithShift);
-        Assert.Equal((0, 0), (model.Position.AnchorRow, model.Position.AnchorColumn));
-        Assert.Equal((0, 1), (model.Position.Row, model.Position.Column));
-
+        Assert.Equal(new GridRange(0, 0, 0, 1), grid.SelectedRange);
         grid.HandleKey(Key.CursorDown.WithShift);
-
-        Assert.Equal((0, 0), (model.Position.AnchorRow, model.Position.AnchorColumn));
-        Assert.Equal((1, 1), (model.Position.Row, model.Position.Column));
+        Assert.Equal((0, 0), (model.Position.Row, model.Position.Column));
         Assert.Equal(new GridRange(0, 0, 1, 1), grid.SelectedRange);
     }
 
-    [Fact]
-    public void A_move_without_Shift_clears_the_range()
+    [Theory]
+    [InlineData(GridMove.Up, 0, 1)]
+    [InlineData(GridMove.Down, 2, 1)]
+    [InlineData(GridMove.Left, 1, 0)]
+    [InlineData(GridMove.Right, 1, 2)]
+    public void Plain_arrows_move_from_the_start_after_reversing_a_selection(GridMove move, int row, int column)
     {
         var grid = new DataGrid { AllowsRangeSelection = true };
-        FakeGridModel model = Model();
+        var model = Model();
         grid.Show(model);
-        grid.HandleKey(Key.CursorDown.WithShift);
-
         grid.HandleKey(Key.CursorDown);
-
+        grid.HandleKey(Key.CursorRight);
+        grid.HandleKey(Key.CursorRight.WithShift);
+        grid.HandleKey(Key.CursorLeft.WithShift);
+        grid.HandleKey(Key.CursorLeft.WithShift);
+        grid.HandleKey(Key.CursorDown.WithShift);
+        grid.HandleKey(Key.CursorDown.WithShift);
+        Assert.Equal(new GridRange(1, 0, 3, 1), grid.SelectedRange);
+        grid.HandleKey(move switch
+        {
+            GridMove.Up => Key.CursorUp,
+            GridMove.Down => Key.CursorDown,
+            GridMove.Left => Key.CursorLeft,
+            _ => Key.CursorRight
+        });
         Assert.Null(grid.SelectedRange);
-        Assert.Null(model.Position.AnchorRow);
-        Assert.Equal(2, model.Position.Row);
+        Assert.Equal((row, column), (model.Position.Row, model.Position.Column));
+    }
+
+    [Fact]
+    public void Scrolling_follows_the_moving_end_then_returns_to_the_active_cell()
+    {
+        var grid = new DataGrid { AllowsRangeSelection = true };
+        var model = Model();
+        grid.Show(model);
+        grid.HandleKey(Key.End.WithCtrl.WithShift);
+        grid.HandleKey(Key.End.WithShift);
+        model.Layout.ScrollToCursor(model.Position, 6, 3);
+        Assert.Equal((2, 2), (model.Position.FirstRow, model.Position.FirstColumn));
+        grid.HandleKey(Key.CursorDown);
+        model.Layout.ScrollToCursor(model.Position, 6, 3);
+        Assert.Equal((1, 0), (model.Position.Row, model.Position.Column));
+        Assert.Equal((1, 0), (model.Position.FirstRow, model.Position.FirstColumn));
     }
 
     [Fact]

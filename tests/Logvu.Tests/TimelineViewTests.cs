@@ -36,7 +36,13 @@ public sealed class TimelineViewTests
         // The gutter takes the first column, so at 40 columns the message has 20 columns and nothing is dropped: the header has Time,
         // Level and Message, after the blank gutter.
         Assert.Equal(" Time" + new string(' ', 9) + "Level Message", screen.Text(0));
-        Assert.True(screen.Cells[0][1].Attribute.Style.HasFlag(TextStyle.Bold));
+        foreach (string name in new[] { "Time", "Level", "Message" })
+        {
+            int column = screen.Text(0).IndexOf(name, StringComparison.Ordinal);
+            Attribute header = screen.Cells[0][column].Attribute;
+            Assert.True(header.Style.HasFlag(TextStyle.Bold));
+            Assert.Equal(new Color(0xEB, 0xCB, 0x8B), header.Foreground);
+        }
     }
 
     [Fact]

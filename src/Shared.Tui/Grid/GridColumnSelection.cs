@@ -60,4 +60,36 @@ public sealed class GridColumnSelection
 
         _selected.UnionWith(Enumerable.Range(0, ColumnCount));
     }
+
+    /// <summary>Clears selected columns outside the area containing the given column.</summary>
+    public void ClearOtherArea(int column, int? boundary)
+    {
+        if (boundary is > 0 && boundary < ColumnCount)
+            _selected.RemoveWhere(selected => (selected < boundary) != (column < boundary));
+    }
+
+    /// <summary>Toggles a column, keeping selections within its area.</summary>
+    public void ToggleColumn(int column, int? boundary)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(column);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(column, ColumnCount);
+        ClearOtherArea(column, boundary);
+        ToggleColumn(column);
+    }
+
+    /// <summary>Toggles all columns in the area containing the given column.</summary>
+    public void ToggleAllColumns(int column, int? boundary)
+    {
+        if (boundary is not > 0 || boundary >= ColumnCount)
+        {
+            ToggleAllColumns();
+            return;
+        }
+
+        int first = column < boundary ? 0 : boundary.Value;
+        int end = column < boundary ? boundary.Value : ColumnCount;
+        bool all = Enumerable.Range(first, end - first).All(_selected.Contains);
+        _selected.Clear();
+        if (!all) _selected.UnionWith(Enumerable.Range(first, end - first));
+    }
 }

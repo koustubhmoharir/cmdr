@@ -215,7 +215,7 @@ file, and its last command goes back to the host. The palette is not offered whi
 | Typing | Filters the list: a command stays when every word typed occurs in its name or its key, ignoring case |
 | Up / Down, PgUp / PgDn, Home / End | Move the selection in the list |
 | Enter, or a double-click | Run the selected command, as its key would |
-| Esc, or Ctrl+F1 | Close the palette |
+| Esc, Ctrl+F1 or click X beside the filter | Close the palette |
 
 ## Table editor
 

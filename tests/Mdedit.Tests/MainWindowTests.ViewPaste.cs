@@ -324,21 +324,15 @@ public sealed partial class MainWindowTests
         var clipboard = new FakeClipboard();
         clipboard.SetClipboardData("pasted");
         int beta = Index(Sentence, "beta");
-
-        Session session = Run(
-            Opened("notes.md", Sentence),
-            PasteWidth,
-            PasteHeight,
-            (app, window) =>
-            {
-                app.Driver!.Clipboard = clipboard;
-                window.View.SelectRange(new SourceRange(beta, beta + 4));
-            },
-            (_, window) => window.NewKeyDownEvent(PopoverMenu.DefaultKey));
-
-        string text = AllText(session.Screens[^1]);
-        Assert.Contains("Cut", text, StringComparison.Ordinal);
-        Assert.Contains("Paste", text, StringComparison.Ordinal);
+        List<string> labels = [];
+        Run(Opened("notes.md", Sentence), PasteWidth, PasteHeight, (app, window) =>
+        {
+            app.Driver!.Clipboard = clipboard;
+            window.View.SelectRange(new SourceRange(beta, beta + 4));
+            Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+        });
+        Assert.Contains("Cut", labels);
+        Assert.Contains("Paste", labels);
     }
 
     [Fact]
@@ -346,21 +340,16 @@ public sealed partial class MainWindowTests
     {
         var clipboard = new FakeClipboard();
 
-        Session session = Run(
-            Opened("notes.md", Sentence),
-            PasteWidth,
-            PasteHeight,
-            (app, window) =>
-            {
-                app.Driver!.Clipboard = clipboard;
-                window.View.PlaceCaret(Index(Sentence, "beta"), null);
-            },
-            (_, window) => window.NewKeyDownEvent(PopoverMenu.DefaultKey));
-
-        string text = AllText(session.Screens[^1]);
-        Assert.Contains("Copy text", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Cut", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("Paste", text, StringComparison.Ordinal);
+        List<string> labels = [];
+        Run(Opened("notes.md", Sentence), PasteWidth, PasteHeight, (app, window) =>
+        {
+            app.Driver!.Clipboard = clipboard;
+            window.View.PlaceCaret(Index(Sentence, "beta"), null);
+            Context(app, () => window.NewKeyDownEvent(Key.F10.WithShift), dialog => labels.AddRange(dialog.Rows.Select(row => row.Label.Trim())));
+        });
+        Assert.Contains("Copy text", labels);
+        Assert.DoesNotContain("Cut", labels);
+        Assert.DoesNotContain("Paste", labels);
     }
 
     [Fact]

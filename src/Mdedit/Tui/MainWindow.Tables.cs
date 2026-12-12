@@ -1,5 +1,6 @@
 using Mdedit.Core.Render;
 using Mdedit.Core.Tables;
+using Shared.Tui;
 using Terminal.Gui.Input;
 using Terminal.Gui.Views;
 
@@ -186,7 +187,8 @@ internal sealed partial class MainWindow
             return;
         }
 
-        _menu.Show(App, TableItems(cell), _view.CursorScreenPosition);
+        var screen = _view.CursorScreenPosition;
+        CommandPalette.ShowContext(Ui, new System.Drawing.Rectangle(screen.X, screen.Y, 1, 1), TableItems(cell), ColumnItems(cell), AlignmentItems(cell));
     }
 
     /// <summary>
@@ -194,21 +196,19 @@ internal sealed partial class MainWindow
     /// still shown, and choosing it gives the refusal's message.
     /// </summary>
     /// <param name="cell">The cell the items act on.</param>
-    private List<MenuItem> TableItems(RenderedView.TableCell cell) =>
+    private List<PaletteCommand> TableItems(RenderedView.TableCell cell) =>
     [
-        new MenuItem(commandText: "Edit cell", action: () => OpenCellField(cell)),
+        new PaletteCommand("Edit cell", () => OpenCellField(cell)),
         TableItem("Insert row above", cell, (text, table, c) => AtColumn(TableEdit.InsertRow(text, table, c.Row), c.Column)),
         TableItem("Insert row below", cell, (text, table, c) => AtColumn(TableEdit.InsertRow(text, table, c.Row + 1), c.Column)),
         TableItem("Duplicate row", cell, (text, table, c) => AtColumn(TableEdit.DuplicateRow(text, table, c.Row), c.Column)),
         TableItem("Delete row", cell, (text, table, c) => AtColumn(TableEdit.DeleteRow(text, table, c.Row), c.Column)),
         TableItem("Move row up", cell, (text, table, c) => AtColumn(TableEdit.MoveRow(text, table, c.Row, -1), c.Column)),
         TableItem("Move row down", cell, (text, table, c) => AtColumn(TableEdit.MoveRow(text, table, c.Row, 1), c.Column)),
-        new MenuItem(commandText: "Column", subMenu: new Menu(ColumnItems(cell))),
-        new MenuItem(commandText: "Align column", subMenu: new Menu(AlignmentItems(cell))),
     ];
 
-    /// <summary>The operations on a column, the submenu of "Column": insert left and right, delete, and move left and right.</summary>
-    private List<MenuItem> ColumnItems(RenderedView.TableCell cell) =>
+    /// <summary>The operations on a column,  insert left and right, delete, and move left and right.</summary>
+    private List<PaletteCommand> ColumnItems(RenderedView.TableCell cell) =>
     [
         TableItem("Insert column left", cell, (text, table, c) => AtRow(TableEdit.InsertColumn(text, table, c.Column), c.Row)),
         TableItem("Insert column right", cell, (text, table, c) => AtRow(TableEdit.InsertColumn(text, table, c.Column + 1), c.Row)),
@@ -217,17 +217,17 @@ internal sealed partial class MainWindow
         TableItem("Move column right", cell, (text, table, c) => AtRow(TableEdit.MoveColumn(text, table, c.Column, 1), c.Row)),
     ];
 
-    /// <summary>The alignments of a column, the submenu of "Align column": left, centre, right, or none.</summary>
-    private List<MenuItem> AlignmentItems(RenderedView.TableCell cell) =>
+    /// <summary>The alignments of a column,  left, centre, right, or none.</summary>
+    private List<PaletteCommand> AlignmentItems(RenderedView.TableCell cell) =>
     [
-        TableItem("Left", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Left), c.Row)),
-        TableItem("Centre", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Center), c.Row)),
-        TableItem("Right", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Right), c.Row)),
-        TableItem("None", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, null), c.Row)),
+        TableItem("Align column left", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Left), c.Row)),
+        TableItem("Align column centre", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Center), c.Row)),
+        TableItem("Align column right", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, ColumnAlignment.Right), c.Row)),
+        TableItem("Align column none", cell, (text, table, c) => AtRow(TableEdit.SetAlignment(text, table, c.Column, null), c.Row)),
     ];
 
-    private MenuItem TableItem(string label, RenderedView.TableCell cell, TableOperation operation) =>
-        new(commandText: label, action: () => ApplyOperation(cell, operation));
+    private PaletteCommand TableItem(string label, RenderedView.TableCell cell, TableOperation operation) =>
+        new(label, () => ApplyOperation(cell, operation));
 
     /// <summary>Runs an operation on the cell's table and applies its result (see <see cref="ApplyTableEdit"/>).</summary>
     private void ApplyOperation(RenderedView.TableCell cell, TableOperation operation) =>

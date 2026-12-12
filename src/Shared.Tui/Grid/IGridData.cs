@@ -1,3 +1,5 @@
+using Terminal.Gui.Drawing;
+
 namespace Shared.Tui.Grid;
 
 /// <summary>
@@ -37,9 +39,22 @@ public interface IGridData
     /// <summary>Whether the gutter has a mark column, after the row number (see <see cref="GutterMark"/>). Its width is one column more when true.</summary>
     bool HasGutterMarks { get; }
 
+    /// <summary>The first column of an optional second area, or null for a single area.</summary>
+    int? AreaBoundary => null;
+
+    /// <summary>Whether column names occupy a second header row.</summary>
+    bool ShowHeaderNames => false;
+
+    /// <summary>An optional foreground for a cell on its actual background.</summary>
+    Color? CellForeground(int row, int column, Color background) => null;
+
     /// <summary>The name of a column, unfitted.</summary>
     /// <param name="column">The column, zero-based.</param>
     string Header(int column);
+
+    /// <summary>Optional parts of a split-colored header: its letter, name, right-aligned type and optional trailing mark.</summary>
+    /// <param name="column">The column, zero-based.</param>
+    (string Letter, string Name, string Type, string Mark)? HeaderParts(int column) => null;
 
     /// <summary>The text of a cell in the grid, before it is fitted to its column (one line).</summary>
     /// <param name="row">The row, zero-based.</param>

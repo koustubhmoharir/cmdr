@@ -10,6 +10,16 @@ namespace Shared.Tui.Tests;
 public sealed class AppLookTests
 {
     [Fact]
+    public void Column_headers_use_the_terminal_background_only_when_the_view_inherits_it()
+    {
+        var black = new Color(0, 0, 0);
+        var white = new Color(255, 255, 255);
+        var defaults = new Attribute(black, white);
+        Assert.Equal(new Color(0x79, 0x55, 0x0B), AppLook.ColumnHeader(Color.None, defaults));
+        Assert.Equal(new Color(0xEB, 0xCB, 0x8B), AppLook.ColumnHeader(black, defaults));
+    }
+
+    [Fact]
     public void The_dialog_scheme_has_the_dark_neutral_colours()
     {
         Scheme scheme = AppLook.DialogScheme;

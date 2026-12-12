@@ -11,6 +11,13 @@ namespace Shared.Tui;
 /// </summary>
 public static class AppLook
 {
+    private static readonly Color HeaderGold = new(0xEB, 0xCB, 0x8B);
+    private static readonly Color HeaderGoldDark = new(0x79, 0x55, 0x0B);
+
+    /// <summary>Gold column names, using the terminal's background when the view inherits it.</summary>
+    public static Color ColumnHeader(Color background, Attribute? terminalDefaults = null) =>
+        ColorContrast.Pick(HeaderGold, HeaderGoldDark, background.A != 0 ? background : terminalDefaults?.Background ?? background);
+
     /// <summary>The background of the odd rows of the file dialog's table (see <see cref="Terminal.Gui.Views.FileDialogStyle.AlternateRowBackground"/>).</summary>
     public static readonly Color StripeBackground = new(0x26, 0x26, 0x26);
 

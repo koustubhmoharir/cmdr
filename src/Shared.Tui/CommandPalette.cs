@@ -7,15 +7,24 @@ namespace Shared.Tui;
 /// <param name="Name">The command's name, such as <c>Find next</c>.</param>
 /// <param name="Key">The key that runs the command. The palette raises it after it closes.</param>
 /// <param name="KeyText">The key's text, such as <c>F3</c> or <c>⇧F3</c>.</param>
-public sealed record PaletteCommand(string Name, Key Key, string KeyText);
+public sealed record PaletteCommand(string Name, Key Key, string KeyText)
+{
+    /// <summary>Creates a command that invokes an action after the palette closes.</summary>
+    public PaletteCommand(string name, Action execute, string keyText = "") : this(name, Key.Empty, keyText)
+    {
+        Execute = execute ?? throw new ArgumentNullException(nameof(execute));
+    }
+
+    /// <summary>The action to invoke instead of raising a key, if any.</summary>
+    public Action? Execute { get; }
+}
 
 /// <summary>
 /// The command palette: Ctrl+F1 opens a <see cref="FilterListDialog"/> over the commands of the application. Typing filters them (see
 /// <see cref="CommandPaletteRows"/>), Enter runs the selected command, and Esc or Ctrl+F1 closes it without running one.
 /// </summary>
 /// <remarks>
-/// A command is run by raising its key once the palette has closed, so the key reaches the window that was in front of the palette, as a key
-/// press from the terminal does.
+/// After the palette closes, it invokes the command's action or raises its key in the window that opened the palette.
 /// </remarks>
 public static class CommandPalette
 {
@@ -34,8 +43,9 @@ public static class CommandPalette
     /// </summary>
     /// <param name="app">The application.</param>
     /// <param name="commands">The commands, in the order they are shown.</param>
+    /// <param name="singleClickAccepts">Whether a single mouse click accepts a command.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static bool Show(IApplication app, IReadOnlyList<PaletteCommand> commands)
+    public static bool Show(IApplication app, IReadOnlyList<PaletteCommand> commands, bool singleClickAccepts = false)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(commands);
@@ -44,15 +54,17 @@ public static class CommandPalette
             return false;
         }
 
-        int? chosen = Choose(app, commands);
-        if (chosen is not int index)
-        {
-            return false;
-        }
+        return Run(app, commands, new CommandPaletteDialog(app, commands, singleClickAccepts));
+    }
 
-        // The palette is closed by now (its dialog was disposed in Choose), so the key goes to the window behind it.
-        app.Keyboard.RaiseKeyDownEvent(commands[index].Key);
-        return true;
+    /// <summary>Shows grouped commands beside a screen cell or header.</summary>
+    public static bool ShowContext(IApplication app, System.Drawing.Rectangle anchor, params IReadOnlyList<PaletteCommand>[] groups)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(groups);
+        var commands = groups.SelectMany(group => group).ToArray();
+        if (commands.Length == 0) return false;
+        return Run(app, commands, new CommandPaletteDialog(app, groups, anchor));
     }
 
     /// <summary>
@@ -88,12 +100,19 @@ public static class CommandPalette
         return chosen;
     }
 
-    // Runs the palette and returns the index of the command chosen, or null when it was cancelled. The dialog is disposed before this returns.
-    private static int? Choose(IApplication app, IReadOnlyList<PaletteCommand> commands)
+    // Dispose the modal before dispatching the command to the original window.
+    private static bool Run(IApplication app, IReadOnlyList<PaletteCommand> commands, CommandPaletteDialog dialog)
     {
-        using var dialog = new CommandPaletteDialog(app, commands);
-        app.Run(dialog);
-        return dialog.Result;
+        int? chosen;
+        using (dialog)
+        {
+            app.Run(dialog);
+            chosen = dialog.Result;
+        }
+        if (chosen is not int index) return false;
+        if (commands[index].Execute is { } execute) execute();
+        else app.Keyboard.RaiseKeyDownEvent(commands[index].Key);
+        return true;
     }
 }
 
@@ -106,15 +125,28 @@ internal sealed class CommandPaletteDialog : FilterListDialog
     /// <summary>Creates the dialog over the commands. It is not shown until it is run.</summary>
     /// <param name="app">The application.</param>
     /// <param name="commands">The commands, in the order they are shown. Must not be empty.</param>
-    internal CommandPaletteDialog(IApplication app, IReadOnlyList<PaletteCommand> commands)
+    /// <param name="singleClickAccepts">Whether a single mouse click accepts a command.</param>
+    internal CommandPaletteDialog(IApplication app, IReadOnlyList<PaletteCommand> commands, bool singleClickAccepts = false)
         : base(
             app,
             "Commands",
             CommandPalette.MaxWidth,
             commands.Count,
             0,
-            (filter, width) => CommandPaletteRows.Rows(commands, filter, width))
+            (filter, width) => CommandPaletteRows.Rows(commands, filter, width),
+            singleClickAccepts)
     {
+    }
+
+    internal CommandPaletteDialog(IApplication app, IReadOnlyList<PaletteCommand>[] groups, System.Drawing.Rectangle anchor)
+        : base(app, "Commands", CommandPalette.MaxWidth, groups.Sum(g => g.Count) + Math.Max(0, groups.Count(g => g.Count > 0) - 1),
+            0, (filter, width) => CommandPaletteRows.GroupedRows(groups, filter, width), singleClickAccepts: true, grouped: true)
+    {
+        int contentWidth = groups.SelectMany(group => group)
+            .Max(command => TextWidth.Columns(command.Name) + CommandPaletteRows.MinGap + TextWidth.Columns(command.KeyText));
+        // Leave room for the Commands title even when every entry is short.
+        WidthLimit = Math.Max(16, contentWidth + GetAdornmentsThickness().Horizontal);
+        AnchorTo(anchor);
     }
 
     /// <inheritdoc/>

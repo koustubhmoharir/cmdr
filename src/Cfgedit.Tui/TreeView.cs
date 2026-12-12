@@ -24,8 +24,25 @@ namespace Cfgedit.Tui;
 /// cursor row leaves the view.
 /// </para>
 /// </remarks>
-internal sealed class TreeView : View
+internal sealed class TreeView : View, IMenuAnchor
 {
+    System.Drawing.Rectangle? IMenuAnchor.MenuBounds
+    {
+        get
+        {
+            if (_rows.Count == 0) return null;
+            int y = LineStartOf(_row) - _top;
+            int x = Gutter;
+            if (_part >= 0 && _part < LayoutOf(_row).Parts.Count)
+            {
+                PartRange range = LayoutOf(_row).Parts[_part];
+                x += range.Start;
+                y += range.Line;
+            }
+            return new System.Drawing.Rectangle(ViewportToScreen(new System.Drawing.Point(x, y)), new System.Drawing.Size(1, 1));
+        }
+    }
+
     /// <summary>The display lines the wheel scrolls per event.</summary>
     internal const int WheelLines = 3;
 

@@ -45,6 +45,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("#  name  port  tags", Inside(screen, 1));
+        Assert.Equal(new Color(0xEB, 0xCB, 0x8B), screen.At("port").Foreground);
         Assert.Equal("0  web   8080  \x00B7", Inside(screen, 2));
         Assert.Equal("1  db    5432  x", Inside(screen, 3));
         Assert.Contains("list.json ▾ [jsonc] [table $]", screen.Text(0), StringComparison.Ordinal);
@@ -174,6 +175,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("#  name  port  tags", Inside(screen, 1));
+        Assert.Equal(new Color(0xEB, 0xCB, 0x8B), screen.At("port").Foreground);
         Assert.Equal("0  web   8080  \x00B7", Inside(screen, 2));
         Assert.Equal("1  db    5432  x", Inside(screen, 3));
 

@@ -408,7 +408,7 @@ off at first, and a folded unit showed nothing at all in edit mode.)
 ### External changes
 
 As cfgedit's: a 1 s timer from the window's start to its stop calls `CheckExternalChange` when the window is idle (no
-dialog, popover menu, picker or save/close flow; a deferred check is not queued). `TextFile.PollDisk()`:
+dialog, context menu, picker or save/close flow; a deferred check is not queued). `TextFile.PollDisk()`:
 
 - `Changed`, buffer clean: the buffer's whole text is replaced by the file's as one undo step (`TextDocument.Replace` in an
   undo group); message `Reloaded` unless the undo history was empty. Caret, selection and folds are kept by offset where
@@ -545,8 +545,7 @@ in a backslash before a typed `|` (`a\|b`) is refused by the verification, since
   refusal shows on the message line and the field stays open with the text. While the field is open, the external-change
   check waits, as it does for dialogs.
 - **Table menu** (Alt+T, and the right-click menu over a table): Edit cell, Insert row above / below, Duplicate row,
-  Delete row, Move row up / down, a **Column** submenu (insert left / right, delete, move left / right) and an **Align
-  column** submenu (left / centre / right / none), so that both menus fit an 80x24 terminal. Items that would be refused
+  Delete row, Move row up / down, column operations (insert left / right, delete, move left / right) and alignment operations (left / centre / right / none). Type to filter the searchable menu. Items that would be refused
   are still shown and give their message.
 - **Empty cells are caret stops**: the layout maps one blank of an empty cell to the cell's position in the source (just
   before its closing pipe, recorded by the lowering in `TableRowModel.Positions`; Markdig gives an empty cell no span).
