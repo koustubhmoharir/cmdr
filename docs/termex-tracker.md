@@ -8,7 +8,6 @@
 ## Tasks
 
 - Register Markdown, CSV and Text in termex and include extracted libraries in the solution.
-- Verify full-screen browser resize, missing folders, search refresh and F10 in a mounted workspace.
 - Integrate shell and command execution.
 - Run dbx tab regressions and verify cross-editor behavior.
 - Include termex in publishing, verify single-file output and document usage.
