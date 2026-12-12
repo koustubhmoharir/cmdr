@@ -8,7 +8,6 @@
 ## Tasks
 
 - Implement Windows console handoff with verified reader shutdown and mode restoration.
-- Add the generic text editor.
 - Register Markdown, CSV and Text in termex and include extracted libraries in the solution.
 - Verify full-screen browser resize, missing folders, search refresh and F10 in a mounted workspace.
 - Integrate shell and command execution.

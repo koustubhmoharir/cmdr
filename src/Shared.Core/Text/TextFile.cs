@@ -11,6 +11,7 @@ namespace Shared.Core;
 public sealed class TextFile
 {
     private readonly Func<byte[], string, SourceText> _decode;
+    private readonly int? _maxBytes;
 
     // Null after CreateNew until the first save: there is then no file state to compare with.
     private Snapshot? _snapshot;
@@ -25,10 +26,11 @@ public sealed class TextFile
     private byte[] _bytes;
 
     private TextFile(
-        string path, Func<byte[], string, SourceText> decode, bool exists, SourceText text, byte[] bytes, Snapshot? snapshot)
+        string path, Func<byte[], string, SourceText> decode, bool exists, SourceText text, byte[] bytes, Snapshot? snapshot, int? maxBytes = null)
     {
         Path = path;
         _decode = decode;
+        _maxBytes = maxBytes;
         Exists = exists;
         Text = text;
         _bytes = bytes;
@@ -64,12 +66,12 @@ public sealed class TextFile
     /// The path is not valid, the file does not exist, it is a folder, it cannot be read, or the decoder fails.
     /// <see cref="TextFileException.Path"/> is the full path.
     /// </exception>
-    public static TextFile Open(string path, Func<byte[], string, SourceText> decode)
+    public static TextFile Open(string path, Func<byte[], string, SourceText> decode, int? maxBytes = null)
     {
         ArgumentNullException.ThrowIfNull(decode);
         string full = FullPathOf(path);
-        (Snapshot snapshot, byte[] bytes, SourceText text) = Load(full, decode);
-        return new TextFile(full, decode, exists: true, text, bytes, snapshot);
+        (Snapshot snapshot, byte[] bytes, SourceText text) = Load(full, decode, maxBytes);
+        return new TextFile(full, decode, exists: true, text, bytes, snapshot, maxBytes);
     }
 
     /// <summary>
@@ -92,13 +94,13 @@ public sealed class TextFile
     /// <param name="text">The initial text.</param>
     /// <param name="decode">Decodes the file's bytes on reload, given the full path for any error.</param>
     /// <exception cref="TextFileException">The path is not valid, or the text cannot be encoded.</exception>
-    public static TextFile CreateNew(string path, SourceText text, Func<byte[], string, SourceText> decode)
+    public static TextFile CreateNew(string path, SourceText text, Func<byte[], string, SourceText> decode, int? maxBytes = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(decode);
         string full = FullPathOf(path);
         byte[] bytes = EncodeAt(text, full);
-        return new TextFile(full, decode, exists: false, text, bytes, snapshot: null);
+        return new TextFile(full, decode, exists: false, text, bytes, snapshot: null, maxBytes);
     }
 
     /// <summary>
@@ -128,7 +130,7 @@ public sealed class TextFile
             return true;
         }
 
-        byte[] bytes = ReadBytes(Path);
+        byte[] bytes = ReadBytes(Path, _maxBytes);
         return !SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot.Sha256);
     }
 
@@ -174,7 +176,7 @@ public sealed class TextFile
             return _snapshot is null ? DiskChange.Unchanged : DiskChange.Deleted;
         }
 
-        byte[] bytes = ReadBytes(Path);
+        byte[] bytes = ReadBytes(Path, _maxBytes);
         bool same = _snapshot is not null && SHA256.HashData(bytes).AsSpan().SequenceEqual(_snapshot.Sha256);
         return same ? DiskChange.Unchanged : DiskChange.Changed;
     }
@@ -229,7 +231,7 @@ public sealed class TextFile
     // Reload and AcceptDiskState do the same here; they differ in what an editor does with the result.
     private void LoadFromDisk()
     {
-        (Snapshot snapshot, byte[] bytes, SourceText text) = Load(Path, _decode);
+        (Snapshot snapshot, byte[] bytes, SourceText text) = Load(Path, _decode, _maxBytes);
         SetSnapshot(snapshot);
         Exists = true;
         Text = text;
@@ -253,7 +255,7 @@ public sealed class TextFile
             throw new TextFileException($"the file '{Path}' cannot be saved: {ex.Message}", ex) { Path = Path };
         }
 
-        (Snapshot snapshot, byte[] written) = Observe(Path);
+        (Snapshot snapshot, byte[] written) = Observe(Path, _maxBytes);
         if (!written.AsSpan().SequenceEqual(bytes))
         {
             throw new TextFileException($"the saved file does not match what was written: '{Path}'") { Path = Path };
@@ -273,9 +275,9 @@ public sealed class TextFile
     /// <summary>
     /// Reads and decodes a file. A decoding error throws, with the full path set when the decoder did not set one.
     /// </summary>
-    private static (Snapshot Snapshot, byte[] Bytes, SourceText Text) Load(string full, Func<byte[], string, SourceText> decode)
+    private static (Snapshot Snapshot, byte[] Bytes, SourceText Text) Load(string full, Func<byte[], string, SourceText> decode, int? maxBytes)
     {
-        (Snapshot snapshot, byte[] bytes) = Observe(full);
+        (Snapshot snapshot, byte[] bytes) = Observe(full, maxBytes);
         try
         {
             return (snapshot, bytes, decode(bytes, full));
@@ -302,18 +304,29 @@ public sealed class TextFile
     /// Reads a file and records what it is. The state is taken before the bytes are read, so a change made in between is seen as
     /// a change later, never missed.
     /// </summary>
-    private static (Snapshot Snapshot, byte[] Bytes) Observe(string full)
+    private static (Snapshot Snapshot, byte[] Bytes) Observe(string full, int? maxBytes)
     {
         FileStat stat = FileStat.Read(full);
-        byte[] bytes = ReadBytes(full);
+        byte[] bytes = ReadBytes(full, maxBytes);
         return (new Snapshot(stat, SHA256.HashData(bytes)), bytes);
     }
 
-    private static byte[] ReadBytes(string full)
+    private static byte[] ReadBytes(string full, int? maxBytes)
     {
         try
         {
-            return File.ReadAllBytes(full);
+            if (maxBytes is null) return File.ReadAllBytes(full);
+            using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > maxBytes.Value) throw new TextFileException($"the file exceeds the {maxBytes.Value} byte text limit") { Path = full };
+            using var result = new MemoryStream();
+            byte[] buffer = new byte[81920];
+            int read;
+            while ((read = stream.Read(buffer, 0, Math.Min(buffer.Length, maxBytes.Value + 1 - (int)result.Length))) > 0)
+            {
+                result.Write(buffer, 0, read);
+                if (result.Length > maxBytes.Value) throw new TextFileException($"the file exceeds the {maxBytes.Value} byte text limit") { Path = full };
+            }
+            return result.ToArray();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
