@@ -252,4 +252,101 @@ public sealed class ContextPaletteTests
         app.Run(dialog);
         Assert.Equal(1, dialog.Result);
     }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Hover_selects_a_command_without_focusing_or_executing_it(bool grouped)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        PaletteCommand[] commands = [new("First", Key.F1, "F1"), new("Second", Key.F2, "F2")];
+        using var dialog = grouped
+            ? new CommandPaletteDialog(app, [commands], new Rectangle(5, 5, 1, 1))
+            : new CommandPaletteDialog(app, commands);
+        int? hovered = null;
+        bool filterFocused = false, hoverLeftResultEmpty = false, highlightMatchesKeyboard = false;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            Rectangle bounds = dialog.List.ViewportToScreen();
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            app.LayoutAndDraw();
+            var keyboardAttribute = app.Driver!.Contents![bounds.Top + 1, bounds.Left].Attribute;
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new Point(bounds.Left, bounds.Top + 1) });
+            app.LayoutAndDraw();
+            highlightMatchesKeyboard = keyboardAttribute == app.Driver!.Contents![bounds.Top + 1, bounds.Left].Attribute;
+            hovered = dialog.List.SelectedItem;
+            filterFocused = dialog.Filter.HasFocus;
+            hoverLeftResultEmpty = dialog.Result is null;
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            app.RequestStop(dialog);
+            return false;
+        });
+        app.Run(dialog);
+        Assert.Equal(1, hovered);
+        Assert.True(filterFocused);
+        Assert.True(hoverLeftResultEmpty);
+        Assert.True(highlightMatchesKeyboard);
+        Assert.Equal(1, dialog.Result);
+    }
+
+    [Fact]
+    public void Hover_ignores_separators_and_blank_rows_after_filtering()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        IReadOnlyList<PaletteCommand>[] groups = [[new("Find first", Key.F1, "F1"), new("Other", Key.F2, "F2")], [new("Find second", Key.F3, "F3")]];
+        using var dialog = new CommandPaletteDialog(app, groups, new Rectangle(5, 5, 1, 1));
+        int? afterSeparator = null, afterBlank = null, afterCommand = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            dialog.Filter.Text = "find";
+            Rectangle bounds = dialog.List.ViewportToScreen();
+            void Hover(int y) => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new Point(bounds.Left, bounds.Top + y) });
+            Hover(1);
+            afterSeparator = dialog.List.SelectedItem;
+            Hover(3);
+            afterBlank = dialog.List.SelectedItem;
+            Hover(2);
+            afterCommand = dialog.List.SelectedItem;
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            app.RequestStop(dialog);
+            return false;
+        });
+        app.Run(dialog);
+        Assert.Equal(0, afterSeparator);
+        Assert.Equal(0, afterBlank);
+        Assert.Equal(2, afterCommand);
+        Assert.Equal(2, dialog.Result);
+    }
+
+    [Fact]
+    public void Hover_selects_the_visible_row_in_a_scrolled_list()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(40, 8);
+        PaletteCommand[] commands = Enumerable.Range(0, 12).Select(i => new PaletteCommand($"Command {i}", Key.F1, "F1")).ToArray();
+        using var dialog = new CommandPaletteDialog(app, commands);
+        int offset = 0;
+        int? hovered = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            app.Keyboard.RaiseKeyDownEvent(Key.End);
+            offset = dialog.List.Viewport.Y;
+            Rectangle bounds = dialog.List.ViewportToScreen();
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new Point(bounds.Left, bounds.Top) });
+            hovered = dialog.List.SelectedItem;
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            app.RequestStop(dialog);
+            return false;
+        });
+        app.Run(dialog);
+        Assert.True(offset > 0);
+        Assert.Equal(offset, hovered);
+        Assert.Equal(offset, dialog.Result);
+    }
+
 }

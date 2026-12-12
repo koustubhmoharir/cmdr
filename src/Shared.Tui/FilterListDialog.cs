@@ -90,7 +90,7 @@ public abstract class FilterListDialog : Dialog<int?>
 
         if (MenuAnchor.Focused(app) is { } location) AnchorTo(location);
         _filter = new FilterField(OnFieldKey) { X = 0, Y = 0, Width = Dim.Fill(1) };
-        _list = new PaletteList(this, grouped) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _list = new PaletteList(this, grouped) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), MousePositionTracking = true };
         Add(new CloseView(Cancel) { X = Pos.AnchorEnd(1), Y = 0, Width = 1, Height = 1, Text = "X" });
         _list.Accepting += (_, e) =>
         {
@@ -296,6 +296,15 @@ public abstract class FilterListDialog : Dialog<int?>
         {
             if (mouse.Position is not { } position) return base.OnMouseEvent(mouse);
             int row = Viewport.Y + position.Y;
+            if (mouse.Flags == MouseFlags.PositionReport)
+            {
+                if (position.X >= 0 && position.X < Viewport.Width && position.Y >= 0 && position.Y < Viewport.Height
+                    && row >= 0 && row < owner._rows.Count && owner._rows[row].Item >= 0)
+                {
+                    SelectedItem = row;
+                }
+                return true;
+            }
             if (grouped && row >= 0 && row < owner._rows.Count && owner._rows[row].Item < 0) return true;
             return base.OnMouseEvent(mouse);
         }
