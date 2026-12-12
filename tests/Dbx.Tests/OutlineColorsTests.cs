@@ -114,4 +114,21 @@ public sealed class OutlineColorsTests
         Assert.Equal(DarkName, OutlineColors.SectionName(White));
         Assert.Equal(new Color(0x79, 0x55, 0x0B), OutlineColors.TableHeader(White));
     }
+    [Fact]
+    public void Names_and_types_pick_distinct_colors_for_dark_and_light_backgrounds()
+    {
+        Assert.Equal(new Color(0x8F, 0xA3, 0xB8), OutlineColors.Schema(Dark));
+        Assert.Equal(new Color(0x4F, 0x62, 0x75), OutlineColors.Schema(White));
+        Assert.Equal(new Color(0xC2, 0xB4, 0xD8), OutlineColors.Name(Dark));
+        Assert.Equal(new Color(0x69, 0x54, 0x80), OutlineColors.Name(White));
+        Assert.Equal(new Color(0x9F, 0xCE, 0xAF), OutlineColors.ColumnName(Dark));
+        Assert.Equal(new Color(0x29, 0x64, 0x44), OutlineColors.ColumnName(White));
+        Assert.Equal(new Color(0x91, 0xA6, 0xB5), OutlineColors.ColumnType(Dark));
+        Assert.Equal(new Color(0x57, 0x6B, 0x79), OutlineColors.ColumnType(White));
+        foreach (Color background in new[] { Dark, White })
+        {
+            Assert.True(ColorContrast.ContrastRatio(OutlineColors.ColumnName(background), background) >
+                ColorContrast.ContrastRatio(OutlineColors.ColumnType(background), background));
+        }
+    }
 }

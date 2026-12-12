@@ -204,13 +204,36 @@ internal static class OutlineLines
 
         yield return Line(OutlineLineKind.TableHeader, 2, obj, section, false, false, Spans(ContentIndent, [.. headerSpans]), null);
 
-        foreach (string[] row in table.Rows)
+        for (int rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
         {
+            string[] row = table.Rows[rowIndex];
             var spans = new List<OutlineSpan>();
             for (int i = 0; i < kept.Length; i++)
             {
                 OutlineRole role = table.Roles?[kept[i]] ?? OutlineRole.Value;
-                spans.Add(Span(Cell(row[kept[i]], widths[i], last: i == kept.Length - 1), role));
+                int column = kept[i];
+                string cell = Cell(row[column], widths[i], last: i == kept.Length - 1);
+                IReadOnlyList<OutlineSpan>? parts = table.Parts?.Invoke(rowIndex, column);
+                if (parts is null)
+                {
+                    spans.Add(Span(cell, role));
+                    continue;
+                }
+
+                // Use the existing cell formatting as the source of truth for truncation and padding.
+                string cleanCell = TextWidth.Clean(cell);
+                string full = TextWidth.Clean(row[column]);
+                bool clipped = TextWidth.Columns(row[column]) > widths[i];
+                int prefix = clipped ? TextWidth.Truncate(full, widths[i]).Length - 1 : full.Length;
+                int remaining = prefix;
+                foreach (OutlineSpan part in parts)
+                {
+                    string cleanPart = TextWidth.Clean(part.Text);
+                    int length = Math.Min(remaining, cleanPart.Length);
+                    if (length > 0) spans.Add(new OutlineSpan(cleanPart[..length], part.Role));
+                    remaining -= length;
+                }
+                if (prefix < cleanCell.Length) spans.Add(new OutlineSpan(cleanCell[prefix..], OutlineRole.Value));
             }
 
             var cells = kept.Select(column => (table.Headers[column], row[column])).ToList();
@@ -280,11 +303,18 @@ internal static class OutlineLines
             index.Kind ?? string.Empty,
             index.Unique == true ? "unique" : string.Empty,
             index.Primary == true ? "primary" : string.Empty,
-            string.Join(", ", index.Columns.Select(column => column.Descending == true ? column.Name + " desc" : column.Name)),
-            string.Join(", ", index.Includes),
+            ColumnText(ColumnParts(index.Columns.Select(column => (column.Name, column.Descending == true)))),
+            ColumnText(ColumnParts(index.Includes.Select(name => (name, false)))),
             index.Filter ?? string.Empty,
             index.Disabled == true ? "disabled" : string.Empty,
-        }).ToList());
+        }).ToList(),
+        Roles: [OutlineRole.Name, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value],
+        Parts: (row, column) => column switch
+        {
+            4 => ColumnParts(indexes[row].Columns.Select(c => (c.Name, c.Descending == true))),
+            5 => ColumnParts(indexes[row].Includes.Select(name => (name, false))),
+            _ => null,
+        });
 
     private static Table KeyTable(IReadOnlyList<CatalogKey> keys) => new(
         ["kind", "name", "columns", "references", "on delete", "on update", "definition"],
@@ -292,12 +322,30 @@ internal static class OutlineLines
         {
             KeyKindText(key),
             key.Name,
-            string.Join(", ", key.Incoming ? key.ReferencedColumns : key.Columns),
+            ColumnText(ColumnParts((key.Incoming ? key.ReferencedColumns : key.Columns).Select(name => (name, false)))),
             References(key),
             key.OnDelete ?? string.Empty,
             key.OnUpdate ?? string.Empty,
             key.Definition ?? string.Empty,
-        }).ToList());
+        }).ToList(),
+        Roles: [OutlineRole.Value, OutlineRole.Name, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value, OutlineRole.Value],
+        Parts: (row, column) => column == 2
+            ? ColumnParts((keys[row].Incoming ? keys[row].ReferencedColumns : keys[row].Columns).Select(name => (name, false)))
+            : null);
+
+    private static IReadOnlyList<OutlineSpan> ColumnParts(IEnumerable<(string Name, bool Descending)> columns)
+    {
+        var parts = new List<OutlineSpan>();
+        foreach ((string name, bool descending) in columns)
+        {
+            if (parts.Count > 0) parts.Add(new OutlineSpan(", ", OutlineRole.Value));
+            parts.Add(new OutlineSpan(name, OutlineRole.ColumnName));
+            if (descending) parts.Add(new OutlineSpan(" desc", OutlineRole.Value));
+        }
+        return parts;
+    }
+
+    private static string ColumnText(IReadOnlyList<OutlineSpan> parts) => string.Concat(parts.Select(part => part.Text));
 
     private static string KeyKindText(CatalogKey key)
     {
@@ -377,5 +425,5 @@ internal static class OutlineLines
     /// the columns that are drawn even when all their cells are empty; null keeps only the columns with a value. <paramref name="Roles"/>
     /// are the roles of the cells by column index, one for each header; null gives every cell a <see cref="OutlineRole.Value"/>.
     /// </summary>
-    private sealed record Table(string[] Headers, IReadOnlyList<string[]> Rows, IReadOnlySet<int>? AlwaysKept = null, OutlineRole[]? Roles = null);
+    private sealed record Table(string[] Headers, IReadOnlyList<string[]> Rows, IReadOnlySet<int>? AlwaysKept = null, OutlineRole[]? Roles = null, Func<int, int, IReadOnlyList<OutlineSpan>?>? Parts = null);
 }

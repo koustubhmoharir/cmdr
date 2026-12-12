@@ -516,8 +516,9 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   with its expression, collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
   invalid), **Keys** (primary key, unique constraints, outgoing and incoming foreign keys with actions, check constraints),
   **Definition** (views and materialized views). A section is laid out as a small table with its own column widths, at most
-  40 columns each, cut with `…`. Colours: names in bold, section names and table
-  headers in their own bright or dark colour (`OutlineColors`), column types in the code colour; while the
+  40 columns each, cut with `…`. Colours: schema names are muted blue-gray, object, index and key names are lavender, column names are green,
+  and column types are subdued gray-blue. Section names and gold table headers have their own colours; each has
+  bright and dark variants chosen for the background (`OutlineColors`). While the
   outline has the focus, the text of the cursor's line is drawn on its own colour, as the commands pane selects, and its
   padding and the fill stay plain.
 - **Model.** The lines come from a pure model (`CatalogOutline`, Dbx): the listing, the filter, the expansion state and the

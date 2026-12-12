@@ -194,19 +194,46 @@ public sealed class TablesAndViewsTests : IDisposable
         // The fill of an unselected row is the normal attribute, which the view draws in the terminal's own colours here.
         Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
 
-        // The object's name is bold in the normal colours; the section's name and the table header have their own colours, not bold.
+        // Schema, object, section and table header have their own colors without bold.
         Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
-        Assert.Equal(normal.Foreground, name.Foreground);
-        Assert.True(name.Style.HasFlag(TextStyle.Bold));
+        Assert.Equal(OutlineColors.Schema(Color.None), name.Foreground);
+        Assert.Equal(OutlineColors.Name(Color.None), CellOf(screen, OutlineRow, "customers").Foreground);
+        Assert.False(name.Style.HasFlag(TextStyle.Bold));
         Terminal.Gui.Drawing.Attribute section = CellOf(screen, OutlineRow + 1, "Columns");
         Assert.Equal(new Color(0x8F, 0xA3, 0xB8), section.Foreground);
         Assert.False(section.Style.HasFlag(TextStyle.Bold));
         Assert.Equal(new Color(0xEB, 0xCB, 0x8B), CellOf(screen, OutlineRow + 2, "name").Foreground);
 
-        // The primary-key position is in the normal colour, the name is in the normal colour too, and the type is in the code colour.
+        // The primary-key position is normal; column names and types have distinct colors.
         Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "1↑").Foreground);
-        Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "id").Foreground);
-        Assert.Equal(View.GetAttributeForRole(VisualRole.CodeType).Foreground, CellOf(screen, OutlineRow + 3, "bigint").Foreground);
+        Assert.Equal(OutlineColors.ColumnName(Color.None), CellOf(screen, OutlineRow + 3, "id").Foreground);
+        Assert.Equal(OutlineColors.ColumnType(Color.None), CellOf(screen, OutlineRow + 3, "bigint").Foreground);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Outline_draws_role_foregrounds_on_light_and_dark_backgrounds(bool light)
+    {
+        Color background = light ? new Color(255, 255, 255) : new Color(30, 30, 30);
+        var customers = Ref("sales", "customers");
+        List<TerminalScreen> screens = Run([
+            .. OpenTab(),
+            () => View.SubViews.OfType<OutlineArea>().Single().SetScheme(new Scheme(new Terminal.Gui.Drawing.Attribute(new Color(0, 0, 0), background))),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"), Table("sales", "orders"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorDown),
+        ]);
+        TerminalScreen screen = screens[^1];
+        Assert.Equal(OutlineColors.Schema(background), CellOf(screen, OutlineRow, "sales").Foreground);
+        Assert.Equal(OutlineColors.Name(background), CellOf(screen, OutlineRow, "customers").Foreground);
+        Assert.Equal(OutlineColors.ColumnName(background), CellOf(screen, OutlineRow + 3, "id").Foreground);
+        Assert.Equal(OutlineColors.ColumnType(background), CellOf(screen, OutlineRow + 3, "bigint").Foreground);
     }
 
     [Fact]
@@ -224,13 +251,11 @@ public sealed class TablesAndViewsTests : IDisposable
         TerminalScreen screen = screens[^1];
         Assert.Equal(OutlineRow, screen.RowOf("sales.customers"));
         Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
-        Terminal.Gui.Drawing.Attribute focus = View.GetAttributeForRole(VisualRole.Focus);
 
-        // The name's text has no colour of its own here, so it is drawn in the focus colours, in bold.
+        // The schema has its own selection color.
         Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
-        Assert.Equal(focus.Background, name.Background);
-        Assert.Equal(focus.Foreground, name.Foreground);
-        Assert.True(name.Style.HasFlag(TextStyle.Bold));
+        Assert.Equal(OutlineColors.Schema(Color.None), name.Background);
+        Assert.False(name.Style.HasFlag(TextStyle.Bold));
 
         // The fold glyph is on its own dim colour; the space after it is the line's text gap and keeps the normal background.
         Assert.Equal(TablesAndViewsView.DimText, screen.Cells[OutlineRow][0].Attribute.Background);
@@ -239,7 +264,7 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     [Fact]
-    public void With_the_outline_focused_the_cursor_column_row_shows_its_type_on_the_code_colour_and_the_padding_stays_plain()
+    public void With_the_outline_focused_the_cursor_column_row_shows_its_type_on_its_colour_and_the_padding_stays_plain()
     {
         var customers = Ref("sales", "customers");
         List<TerminalScreen> screens = Run([
@@ -256,12 +281,11 @@ public sealed class TablesAndViewsTests : IDisposable
         TerminalScreen screen = screens[^1];
         int row = OutlineRow + 3;
         Assert.Equal(row, screen.RowOf("bigint"));
-        Color code = View.GetAttributeForRole(VisualRole.CodeType).Foreground;
+        Color code = OutlineColors.ColumnType(Color.None);
         Assert.Equal(code, CellOf(screen, row, "bigint").Background);
 
-        // The name has no colour of its own here, so it is drawn in the focus colours.
-        Terminal.Gui.Drawing.Attribute focus = View.GetAttributeForRole(VisualRole.Focus);
-        Assert.Equal(focus.Background, CellOf(screen, row, "id").Background);
+        // The column name uses its own selection color.
+        Assert.Equal(OutlineColors.ColumnName(Color.None), CellOf(screen, row, "id").Background);
 
         // The name "id" is padded to the width of its column: the padding after it is not in the name's text, so it keeps the normal background.
         Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
@@ -287,7 +311,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Terminal.Gui.Drawing.Attribute name = CellOf(screen, OutlineRow, "sales.customers");
         Terminal.Gui.Drawing.Attribute normal = screen.Cells[OutlineRow + 1][Width - 1].Attribute;
         Assert.Equal(normal.Background, name.Background);
-        Assert.Equal(normal.Foreground, name.Foreground);
+        Assert.Equal(OutlineColors.Schema(Color.None), name.Foreground);
     }
 
     [Fact]

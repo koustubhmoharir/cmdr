@@ -20,6 +20,11 @@ internal static class OutlineColors
     private static readonly Color SectionNameBright = new(0x8F, 0xA3, 0xB8);
     private static readonly Color SectionNameDark = new(0x4F, 0x62, 0x75);
 
+    public static Color Schema(Color background) => ColorContrast.Pick(new Color(0x8F, 0xA3, 0xB8), new Color(0x4F, 0x62, 0x75), background);
+    public static Color Name(Color background) => ColorContrast.Pick(new Color(0xC2, 0xB4, 0xD8), new Color(0x69, 0x54, 0x80), background);
+    public static Color ColumnName(Color background) => ColorContrast.Pick(new Color(0x9F, 0xCE, 0xAF), new Color(0x29, 0x64, 0x44), background);
+    public static Color ColumnType(Color background) => ColorContrast.Pick(new Color(0x91, 0xA6, 0xB5), new Color(0x57, 0x6B, 0x79), background);
+
     /// <summary>
     /// The background the outline's variant colours are picked against: the normal background when it is explicit, else the terminal's default
     /// background when the terminal reported an explicit one, else the normal background as it is (unset, so the bright variant is picked).

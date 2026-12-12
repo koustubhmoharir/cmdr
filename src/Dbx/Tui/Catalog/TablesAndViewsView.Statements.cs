@@ -138,7 +138,7 @@ internal sealed partial class TablesAndViewsView
         // The object's line is found through the outline's index: the lines are built only when read, so a search would build them all.
         int index = _outline.LineOf(obj);
         OutlineLine? objectLine = index >= 0 && index < lines.Count ? lines[index] : null;
-        int column = objectLine?.Spans.TakeWhile(span => span.Role != OutlineRole.Name).Sum(span => TextWidth.Columns(span.Text)) ?? 0;
+        int column = objectLine?.Spans.TakeWhile(span => span.Role is not (OutlineRole.Schema or OutlineRole.Name)).Sum(span => TextWidth.Columns(span.Text)) ?? 0;
         return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), row - _top));
     }
 

@@ -907,6 +907,29 @@ public sealed class CatalogOutlineTests
     }
 
     [Fact]
+    public void Index_and_incoming_key_column_parts_keep_names_and_separators_distinct_when_clipped()
+    {
+        var t = Ref("sales", "t");
+        var details = new CatalogDetails(t, [], [],
+            [new CatalogIndex("ix", null, null, null,
+                [new CatalogIndexColumn("a, b", true), new CatalogIndexColumn("literal desc", false), new CatalogIndexColumn(new string('x', 50), false)],
+                ["included, name"], null, null)],
+            [new CatalogKey("fk", CatalogKeyKind.ForeignKey, ["other"], t, ["local, desc", "next"], null, null, null, true)], null);
+        var lines = OutlineLines.Details(t, CatalogObjectKind.Table, details, new HashSet<CatalogSection> { CatalogSection.Indexes, CatalogSection.Keys });
+        var index = lines.Single(line => line.Kind == OutlineLineKind.TableRow && line.Section == CatalogSection.Indexes);
+        Assert.Contains(index.Spans, span => span.Text.Trim() == "ix" && span.Role == OutlineRole.Name);
+        Assert.Contains(index.Spans, span => span.Text == "a, b" && span.Role == OutlineRole.ColumnName);
+        Assert.Contains(index.Spans, span => span.Text == " desc" && span.Role == OutlineRole.Value);
+        Assert.Contains(index.Spans, span => span.Text == "literal desc" && span.Role == OutlineRole.ColumnName);
+        Assert.Contains(index.Spans, span => span.Text.Contains('…') && span.Role == OutlineRole.Value);
+        Assert.Contains(index.Spans, span => span.Text == "included, name" && span.Role == OutlineRole.ColumnName);
+        var key = lines.Single(line => line.Kind == OutlineLineKind.TableRow && line.Section == CatalogSection.Keys);
+        Assert.Contains(key.Spans, span => span.Text.Trim() == "fk" && span.Role == OutlineRole.Name);
+        Assert.Contains(key.Spans, span => span.Text == "local, desc" && span.Role == OutlineRole.ColumnName);
+        Assert.Contains(key.Spans, span => span.Text == "next" && span.Role == OutlineRole.ColumnName);
+    }
+
+    [Fact]
     public void Lines_have_the_roles_the_view_colours_them_by()
     {
         CatalogOutline outline = Loaded(Obj(null, "t", CatalogObjectKind.Table, 5));

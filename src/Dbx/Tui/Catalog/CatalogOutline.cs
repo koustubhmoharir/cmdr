@@ -483,8 +483,12 @@ internal sealed partial class CatalogOutline
             new(" ", OutlineRole.Dim),
             new(OutlineLines.KindSymbol(obj.Kind), OutlineRole.KindSymbol),
             new(" ", OutlineRole.Dim),
-            new(TextWidth.Clean(OutlineFilter.Qualified(obj.Ref)), OutlineRole.Name),
         };
+        if (obj.Ref.Schema is { } schema)
+        {
+            spans.Add(new OutlineSpan(TextWidth.Clean(schema + "."), OutlineRole.Schema));
+        }
+        spans.Add(new OutlineSpan(TextWidth.Clean(obj.Ref.Name), OutlineRole.Name));
         int used = spans.Sum(span => TextWidth.Columns(span.Text));
 
         string? snippet = _columns is not null ? ColumnSnippet(obj) : _words.Count == 0 ? null : OutlineFilter.Snippet(obj, _words);

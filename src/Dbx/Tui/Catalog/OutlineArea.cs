@@ -145,15 +145,16 @@ internal sealed class OutlineArea : View
         run.Clear();
     }
 
-    // The attribute of a span's role on the view's background: the dim grey for the secondary text, the kind symbol and the column types in the
-    // code colour, the object names in bold, the section names and table headers in their own colours, the errors in the status colour, and
-    // the other names and values in the normal colours.
-    // The variant colours are picked against variantBase (see OutlineColors.Base).
+    // The attribute of a span's role on the view's background. Variant colors are picked against variantBase
+    // (see OutlineColors.Base); selection and search colors are applied separately while drawing.
     private Attribute RoleAttribute(OutlineRole role, Attribute normal, Color variantBase) => role switch
     {
         OutlineRole.Fold or OutlineRole.Dim or OutlineRole.Message or OutlineRole.Null => new Attribute(TablesAndViewsView.DimText, normal.Background),
-        OutlineRole.KindSymbol or OutlineRole.ColumnType => new Attribute(GetAttributeForRole(VisualRole.CodeType).Foreground, normal.Background),
-        OutlineRole.Name => new Attribute(normal.Foreground, normal.Background, TextStyle.Bold),
+        OutlineRole.KindSymbol => new Attribute(GetAttributeForRole(VisualRole.CodeType).Foreground, normal.Background),
+        OutlineRole.Schema => new Attribute(OutlineColors.Schema(variantBase), normal.Background),
+        OutlineRole.Name => new Attribute(OutlineColors.Name(variantBase), normal.Background),
+        OutlineRole.ColumnName => new Attribute(OutlineColors.ColumnName(variantBase), normal.Background),
+        OutlineRole.ColumnType => new Attribute(OutlineColors.ColumnType(variantBase), normal.Background),
         OutlineRole.SectionName => new Attribute(OutlineColors.SectionName(variantBase), normal.Background),
         OutlineRole.TableHeader => new Attribute(OutlineColors.TableHeader(variantBase), normal.Background),
         OutlineRole.Error => new Attribute(StatusColors.Error, normal.Background),

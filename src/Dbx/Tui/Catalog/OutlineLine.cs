@@ -37,7 +37,10 @@ internal enum OutlineRole
     /// <summary>The kind symbol of an object.</summary>
     KindSymbol,
 
-    /// <summary>The name of an object.</summary>
+    /// <summary>The schema and dot of a qualified object name.</summary>
+    Schema,
+
+    /// <summary>The name of an object, index, or key.</summary>
     Name,
 
     /// <summary>Secondary text: a metadata key, a row estimate, a filter snippet, and padding.</summary>
