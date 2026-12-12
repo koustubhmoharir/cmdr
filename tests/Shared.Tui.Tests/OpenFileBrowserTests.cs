@@ -61,6 +61,75 @@ public sealed class OpenFileBrowserTests
     }
 
     [Fact]
+    public void Browser_starts_with_the_focus_in_the_list_and_reopens_with_a_folder_selected()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"browser-focus-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(Path.Combine(folder, "docs"));
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 24);
+            var browser = new Shared.Tui.FileBrowser(folder, "test");
+
+            // The second show restores a selected folder: it stays selected, and the browser does not enter it.
+            for (int show = 0; show < 2; show++)
+            {
+                string? selected = null;
+                app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+                {
+                    if (app.TopRunnableView is not OpenDialog dialog) return true;
+                    selected = dialog.BrowserSelectedPath;
+                    app.RequestStop(dialog);
+                    return false;
+                });
+                browser.Show(app, [new AllowedTypeAny()]);
+                Assert.Equal(Path.Combine(folder, "docs"), selected);
+                Assert.Equal(folder, browser.State!.Directory);
+                Assert.Equal("list", browser.State.Focus);
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
+    public void Reopened_browser_goes_up_to_the_folder_it_left_also_when_it_first_loads_the_parent()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), $"browser-up-{Guid.NewGuid():N}");
+        string docs = Path.Combine(folder, "docs");
+        Directory.CreateDirectory(docs);
+        Directory.CreateDirectory(Path.Combine(folder, "a-first"));
+        File.WriteAllText(Path.Combine(docs, "readme.md"), "");
+        var current = new FileDialogFolderView(docs, "readme.md", 0, 0);
+        var saved = new FileDialogBrowserState(docs, Path.Combine(docs, "readme.md"), "", 0, 0, true,
+            "list", [new FileDialogFolderView(folder, "docs", 1, 0), current], [], [], current);
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 24);
+
+            // The dialog shows the parent before it restores the state, as it does when the parent is the current directory.
+            using var dialog = new OpenDialog { OpenMode = OpenMode.File, MustExist = true, Path = folder };
+            dialog.RestoreBrowserState(saved);
+            string? restored = null, afterLeft = null;
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (app.TopRunnable != dialog) return true;
+                restored = dialog.BrowserSelectedPath;
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                afterLeft = dialog.BrowserSelectedPath;
+                app.RequestStop(dialog);
+                return false;
+            });
+            app.Run(dialog);
+            Assert.Equal(Path.Combine(docs, "readme.md"), restored);
+            Assert.Equal(docs, afterLeft);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void Missing_saved_directory_falls_back_to_existing_parent_and_clamps_selection()
     {
         string folder = Path.Combine(Path.GetTempPath(), $"browser-missing-{Guid.NewGuid():N}");

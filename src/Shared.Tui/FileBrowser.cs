@@ -41,6 +41,11 @@ public sealed class FileBrowser
     /// <summary>Select a file the next time the browser is shown.</summary>
     public void RevealOnNextShow(string path) => _revealPath = Path.GetFullPath(path);
 
+    // The first show: the launch directory with the focus in the list, where the dialog on its own would start in the path box.
+    private FileDialogBrowserState InitialState() =>
+        new(_launchDirectory, _launchDirectory, Search: "", FilterIndex: 0, SortColumn: 0, SortAscending: true, Focus: "list",
+            Folders: [], Back: [], Forward: [], Current: new FileDialogFolderView(_launchDirectory, null, 0, 0));
+
     /// <summary>Displays a fresh listing and returns the selected file, or null on cancellation.</summary>
     public string? Show(IApplication app, IReadOnlyList<IAllowedType> fileTypes)
     {
@@ -58,8 +63,7 @@ public sealed class FileBrowser
         dialog.BorderStyle = LineStyle.None;
         dialog.Arrangement = ViewArrangement.Fixed;
         dialog.Style.KeyHints = "F10 Menu  ← Up  Alt+←/→ Back/Fwd  ^Q Quit";
-        if (_state is { }) dialog.RestoreBrowserState(_state);
-        else if (Directory.Exists(_launchDirectory)) dialog.Path = _launchDirectory;
+        dialog.RestoreBrowserState(_state ?? InitialState());
         foreach (var (label, action) in new[] {
             ("Open with…", FileBrowserAction.OpenWith), ("New file…", FileBrowserAction.NewFile),
             ("Reveal active file", FileBrowserAction.RevealActiveFile), ("Recent files", FileBrowserAction.Recent),
