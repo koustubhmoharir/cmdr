@@ -122,6 +122,52 @@ public sealed class InputDialogPickerTests
     }
 
     [Fact]
+    public void Hover_highlights_a_filtered_choice_without_accepting_until_Enter()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 40);
+        using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Listed(Values)));
+        ExceptionDispatchInfo? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                TextField field = Fields(dialog)[0];
+                field.SetFocus();
+                field.Text = "BET";
+                app.LayoutAndDraw();
+                ListView popup = Popup(dialog);
+                System.Drawing.Rectangle screen = popup.ViewportToScreen();
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new(screen.X + 1, screen.Y + 1) });
+
+                Assert.Equal("Gamma-BETA", dialog.PopupHighlighted);
+                Assert.Equal("BET", field.Text);
+                Assert.True(field.HasFocus);
+                Assert.Equal(2, dialog.PopupValues.Count);
+                Assert.Null(dialog.Result);
+                field.NewKeyDownEvent(Key.Enter);
+                Assert.Equal("Gamma-BETA", field.Text);
+                Assert.Empty(dialog.PopupValues);
+                Assert.True(field.HasFocus);
+                Assert.Null(dialog.Result);
+            }
+            catch (Exception ex)
+            {
+                failure = ExceptionDispatchInfo.Capture(ex);
+            }
+            finally
+            {
+                app.RequestStop(dialog);
+            }
+
+            return false;
+        });
+        app.Run(dialog);
+        failure?.Throw();
+    }
+
+    [Fact]
     public void Tab_in_the_popup_puts_the_highlighted_value_in_the_field()
     {
         using var app = Application.Create();

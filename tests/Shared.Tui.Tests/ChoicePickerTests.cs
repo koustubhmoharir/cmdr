@@ -305,6 +305,66 @@ public sealed class ChoicePickerTests
         });
     }
 
+    [Fact]
+    public void Hover_in_a_scrolled_filtered_popup_highlights_without_accepting_and_Enter_accepts_the_full_list_index()
+    {
+        Run(20, new[] { 0 }, (app, window, fields) =>
+        {
+            string[] values = Enumerable.Range(0, 25).Select(i => i % 2 == 0 ? $"match{i:00}" : $"other{i:00}").ToArray();
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], values);
+            var accepted = new List<int>();
+            picker.Accepted += accepted.Add;
+            fields[0].SetFocus();
+            fields[0].Text = "match";
+            for (int i = 0; i < 10; i++) fields[0].NewKeyDownEvent(Key.CursorDown);
+            app.LayoutAndDraw();
+
+            ListView popup = Popup(window);
+            Assert.True(popup.Viewport.Y > 0);
+            int row = popup.Viewport.Y + 1;
+            System.Drawing.Rectangle screen = popup.ViewportToScreen();
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new(screen.X + 1, screen.Y + 1) });
+            Assert.Equal(values[row * 2], picker.Highlighted);
+            Assert.Equal("match", fields[0].Text);
+            Assert.True(fields[0].HasFocus);
+            Assert.True(picker.IsOpen);
+            Assert.Empty(accepted);
+
+            fields[0].NewKeyDownEvent(Key.Enter);
+            Assert.Equal(values[row * 2], fields[0].Text);
+            Assert.Equal(new[] { row * 2 }, accepted);
+            Assert.False(picker.IsOpen);
+        });
+    }
+
+    [Fact]
+    public void Hover_in_list_mode_highlights_and_Tab_accepts_without_changing_the_anchor_text()
+    {
+        Run(20, new[] { 0 }, (app, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForList(window, fields[0], Values, () => 0);
+            var accepted = new List<int>();
+            picker.Accepted += accepted.Add;
+            fields[0].Text = "keep";
+            fields[0].SetFocus();
+            picker.Open();
+            app.LayoutAndDraw();
+            ListView popup = Popup(window);
+            System.Drawing.Rectangle screen = popup.ViewportToScreen();
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new(screen.X + 1, screen.Y + 2) });
+
+            Assert.Equal("Gamma-BETA", picker.Highlighted);
+            Assert.True(fields[0].HasFocus);
+            Assert.Equal("keep", fields[0].Text);
+            Assert.True(picker.IsOpen);
+            Assert.Empty(accepted);
+            fields[0].NewKeyDownEvent(Key.Tab);
+            Assert.Equal(new[] { 2 }, accepted);
+            Assert.Equal("keep", fields[0].Text);
+            Assert.False(picker.IsOpen);
+        });
+    }
+
     private static string[] Twenty() => Enumerable.Range(1, 20).Select(i => $"value{i:00}").ToArray();
 
     /// <summary>The popup of the window: the only list the picker adds to its host.</summary>

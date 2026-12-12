@@ -66,7 +66,7 @@ public sealed class ChoicePicker
         _current = current;
 
         // Added last to the host, so that it is drawn over the other subviews the host has.
-        _popup = new ListView { X = 0, Y = 0, Width = 1, Height = 1, CanFocus = false, Visible = false };
+        _popup = new PopupList(this) { X = 0, Y = 0, Width = 1, Height = 1, CanFocus = false, Visible = false, MousePositionTracking = true };
         _popup.SetScheme(PopupScheme);
 
         // A click on a row activates it (the list selects the row first), and accepts it, as Enter does.
@@ -94,6 +94,29 @@ public sealed class ChoicePicker
                 Close();
             }
         };
+    }
+
+    private sealed class PopupList(ChoicePicker owner) : ListView
+    {
+        protected override bool OnMouseEvent(Mouse mouse)
+        {
+            if (mouse.Flags == MouseFlags.PositionReport)
+            {
+                if (owner.IsOpen && mouse.Position is { } position
+                    && position.X >= 0 && position.X < Viewport.Width && position.Y >= 0 && position.Y < Viewport.Height)
+                {
+                    int row = Viewport.Y + position.Y;
+                    if (row >= 0 && row < owner._shown.Count)
+                    {
+                        SelectedItem = row;
+                    }
+                }
+
+                return true;
+            }
+
+            return base.OnMouseEvent(mouse);
+        }
     }
 
     /// <summary>The values the popup shows now, in order: empty when it is closed.</summary>
