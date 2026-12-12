@@ -101,7 +101,7 @@ public sealed class DbxHintsTests
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Complete", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -149,7 +149,7 @@ public sealed class DbxHintsTests
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(commands));
         Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[5]);
         Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
@@ -195,7 +195,7 @@ public sealed class DbxHintsTests
         Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Complete", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
     }
 
     [Fact]

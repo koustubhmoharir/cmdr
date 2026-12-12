@@ -185,6 +185,11 @@ session. Values are converted to the declared type and sent as parameters, never
   SQL Server reports the line within the batch. PostgreSQL reports a position within the failing statement only, so in
   a text with several statements the line can be too small; a single statement is exact. (Known limitation; dbx may
   later split statements itself.)
+- **Definitions.** F12 uses `SqlDefinition` to resolve the identifier at the editor caret with the SQL scanner
+  and the connection's completion schema. Each query lazily creates a `TablesAndViewsView` with a listing
+  populated by lookups. It shares detail loading, rendering, folding, search and SQL generation with the built-in
+  tab. The Definitions tab follows Messages and can appear before the first run. Closing the query cancels
+  outstanding lookups.
 - **Results.** One sub-tab per result set and a Messages tab (rows affected, `PRINT` / notices, errors with line
   numbers). Rows stream into the grid up to a row cap, with a notice. NULL has its own style, binary shows as `0x…`,
   a long value opens in full. Widths go through `DisplayWidth`. Rows are striped (`RowStripe`), and the cursor's row

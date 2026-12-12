@@ -1,6 +1,10 @@
 using System.Diagnostics;
 using Dbx.Core;
+using Dbx.Core.Catalog;
 using Dbx.Core.Config;
+using Dbx.Core.Language;
+using Dbx.Core.Schema;
+using Terminal.Gui.ViewBase;
 using Dbx.Core.Execution;
 using Dbx.Core.Templates;
 using Shared.Tui;
@@ -23,6 +27,8 @@ internal sealed class QueryRun
 
     /// <summary>The results of the tab: the latest run and its state.</summary>
     public QueryResults Results { get; }
+
+    public TablesAndViewsView? Definitions { get; set; }
 
     /// <summary>The tab's runner, or null until its first run.</summary>
     public IQueryRunner? Runner { get; set; }
@@ -133,7 +139,46 @@ internal sealed partial class MainWindow
         StartRun(run, query, connection.Spec, text, firstLine, values);
     }
 
-    // The run state of a query tab, made on its first run.
+    private void ShowDefinition()
+    {
+        if (_shown is not { } editor || Workspace.SelectedQueryTab is not { } query ||
+            Workspace.SelectedConnectionTab is not { } connection) return;
+
+        editor.CloseCompletion();
+        if (SchemaInfoOf(connection) is not { } schema)
+        {
+            ShowMessage("Schema unavailable. Wait for it to load or refresh with Alt+R.");
+            return;
+        }
+
+        if (SqlVocabulary.For(connection.Spec.ProviderInfo.Dialect) is not { } vocabulary)
+        {
+            ShowMessage("Definition lookup is unavailable for this provider.");
+            return;
+        }
+        if (SqlDefinition.At(editor.Text, editor.CaretOffset, vocabulary.Dialect, schema) is not { } obj)
+        {
+            ShowMessage("No matching table or view at the cursor.");
+            return;
+        }
+
+        var run = RunOf(query);
+        if (run.Definitions is null)
+        {
+            run.Definitions = new TablesAndViewsView(TabContext(connection), definitionsOnly: true)
+            {
+                Width = Dim.Fill(), Height = Dim.Fill(), Visible = false,
+            };
+            _results.Add(run.Definitions);
+        }
+        _search.Close();
+        run.Results.ShowDefinitions();
+        RefreshResults();
+        var kind = obj.Kind == SchemaObjectKind.View ? CatalogObjectKind.View : CatalogObjectKind.Table;
+        run.Definitions.ShowDefinition(new CatalogObject(new CatalogObjectRef(obj.Schema, obj.Name), kind, [], null));
+    }
+
+    // The run state of a query tab, made on its first run or definition lookup.
     private QueryRun RunOf(QueryTab query)
     {
         if (!_runs.TryGetValue(query, out QueryRun? run))
@@ -234,14 +279,23 @@ internal sealed partial class MainWindow
             labels.Add("Messages");
         }
 
+        if (results is { HasDefinitions: true }) labels.Add("Definitions");
         _divider.Show(labels, tab, results is null ? string.Empty : ResultsStatus.Text(results, tab, _clock()));
-        _results.Show(results);
+        _results.Show(results, results is { DefinitionsSelected: true } && Workspace.SelectedQueryTab is { } query
+            ? _runs[query].Definitions : null);
     }
 
     // Cancels a run and closes its session off the UI thread. The task completes when the session is closed; the window does not wait for it
     // unless it quits.
-    private static Task CloseRun(QueryRun run)
+    private Task CloseRun(QueryRun run)
     {
+        if (run.Definitions is { } view)
+        {
+            view.Shutdown();
+            if (_results.Definitions == view) _results.Show(null);
+            _results.Remove(view);
+            view.Dispose();
+        }
         run.Cancel?.Cancel();
         run.Cancel = null;
         return run.Runner is { } runner

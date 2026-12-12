@@ -12,6 +12,30 @@ public sealed class QueryResultsTests
     private static readonly ResultColumn Name = new("name", "text", typeof(string));
 
     [Fact]
+    public void Definitions_follow_messages_as_results_arrive_and_survive_the_next_run()
+    {
+        var results = new QueryResults();
+        results.ShowDefinitions();
+        Assert.Equal(0, results.SelectedTab);
+        Assert.False(results.HasRun);
+        results.Start(TimeSpan.Zero);
+        Assert.True(results.MessagesSelected);
+        results.SelectNextTab();
+        results.ResultSetStarted(0, [Id]);
+        results.ResultSetStarted(1, [Name]);
+        Assert.Equal(3, results.SelectedTab);
+        Assert.True(results.DefinitionsSelected);
+        results.SelectNextTab();
+        Assert.Equal(0, results.SelectedTab);
+        results.SelectPreviousTab();
+        Assert.True(results.DefinitionsSelected);
+        results.Start(TimeSpan.Zero);
+        Assert.True(results.HasDefinitions);
+        Assert.Equal(2, results.TabCount);
+        Assert.True(results.MessagesSelected);
+    }
+
+    [Fact]
     public void Before_any_run_there_are_no_tabs_and_nothing_is_selected()
     {
         var results = new QueryResults();

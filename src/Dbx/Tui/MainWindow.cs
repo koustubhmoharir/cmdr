@@ -417,6 +417,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 _shown?.CloseCompletion();
                 RunQuery();
                 break;
+            case DbxAction.Definition:
+                ShowDefinition();
+                break;
             case DbxAction.Complete:
                 CompleteInEditor();
                 break;
@@ -517,7 +520,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     // Alt+R: the selected built-in tab loads its data again; with a query tab, or none, the schema of the connection is refreshed.
     private void RefreshSelectedData()
     {
-        if (SelectedBuiltInView() is { } view)
+        if (ActiveCatalogOrBuiltIn() is { } view)
         {
             view.RefreshData();
         }
@@ -923,14 +926,14 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         }
 
         Hint left = DbxHints.Left(State());
-        _hints.Show(SelectedBuiltInView()?.Hints is { } viewHints ? KeyHints.Join(viewHints, left) : left, DbxHints.Right);
+        _hints.Show(ActiveCatalogOrBuiltIn()?.Hints is { } viewHints ? KeyHints.Join(viewHints, left) : left, DbxHints.Right);
     }
 
     // The palette's commands: the selected built-in tab's view's first, then the window's available ones.
     private IReadOnlyList<PaletteCommand> WindowPaletteCommands()
     {
         var commands = new List<PaletteCommand>();
-        if (SelectedBuiltInView() is { } view)
+        if (ActiveCatalogOrBuiltIn() is { } view)
         {
             commands.AddRange(view.PaletteCommands);
         }
@@ -941,9 +944,10 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         return commands;
     }
 
-    // The view of the selected built-in tab, or null when no built-in tab is selected.
-    private BuiltInTabView? SelectedBuiltInView() =>
-        Workspace.SelectedBuiltInTab is { } tab && _builtInViews.TryGetValue(tab, out BuiltInTabView? view) ? view : null;
+    // The selected built-in tab or the focused Definitions outline.
+    private BuiltInTabView? ActiveCatalogOrBuiltIn() =>
+        Workspace.SelectedBuiltInTab is { } tab && _builtInViews.TryGetValue(tab, out BuiltInTabView? view) ? view :
+        _results.HasFocus ? _results.Definitions : null;
 
     // The state the commands depend on: the workspace, whether the selected query tab runs a query, whether the results pane has the focus, and
     // whether it shows a result set.
@@ -985,17 +989,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private void AddBuiltInView(BuiltInTab tab, ConnectionTab connection)
     {
         BuiltInTabDefinition definition = _builtInTabs(connection.Spec.ProviderInfo).First(candidate => candidate.Kind == tab.Kind);
-        var context = new BuiltInTabContext(
-            _app,
-            connection,
-            _catalogLoader,
-            CopyText,
-            ShowMessage,
-            OpenGeneratedQuery,
-            _activityLoader,
-            session => FindSessionTab(connection, session),
-            GoToTab);
-        BuiltInTabView view = definition.Create(context);
+        BuiltInTabView view = definition.Create(TabContext(connection));
         view.X = 0;
         view.Y = 0;
         view.Width = Dim.Fill();
@@ -1004,6 +998,17 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _builtIns.Add(view);
         _builtInViews[tab] = view;
     }
+
+    private BuiltInTabContext TabContext(ConnectionTab connection) => new(
+        _app,
+        connection,
+        _catalogLoader,
+        CopyText,
+        ShowMessage,
+        OpenGeneratedQuery,
+        _activityLoader,
+        session => FindSessionTab(connection, session),
+        GoToTab);
 
     // A built-in tab's request for a query tab with generated text: the tab opens after the selected one, unmodified, and the editor shows it
     // with the focus, as a new query does.

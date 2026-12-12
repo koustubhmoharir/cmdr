@@ -17,10 +17,8 @@ namespace Dbx.Tui;
 /// <see cref="FindRequested"/>). Other keys pass on to the window, Esc among them.
 /// </summary>
 /// <remarks>
-/// Tab moves through the tabs of the cycle editor, result set, Messages, editor: from a result set to Messages, and from Messages or before a run
-/// to the editor (<see cref="EditorRequested"/>). Shift+Tab goes back: from Messages to the last result set, and from a result set or before a
-/// run to the editor. The editor's Tab into the pane is <see cref="FocusFromEditor"/>, which the window calls. The pane takes Tab itself, so a
-/// view that takes Tab in a later version (a search field) keeps it: the focused view is asked before the pane.
+/// Tab cycles through the editor, last result set, Messages and Definitions, skipping absent tabs.
+/// Shift+Tab moves in reverse. Before any run or definition lookup the placeholder still takes focus.
 /// </remarks>
 internal sealed class ResultsPane : View, IMenuAnchor
 {
@@ -33,6 +31,7 @@ internal sealed class ResultsPane : View, IMenuAnchor
     private readonly DataGrid _grid = new();
     private readonly MessagesView _messages = new();
     private QueryResults? _results;
+    internal TablesAndViewsView? Definitions { get; private set; }
 
     /// <summary>Creates the pane, showing <c>No results yet.</c> until a run starts.</summary>
     /// <param name="app">The running application: the value viewer runs on it.</param>
@@ -103,16 +102,14 @@ internal sealed class ResultsPane : View, IMenuAnchor
     public void RedrawGrid() => _grid.Redraw();
 
     /// <summary>
-    /// Moves the focus from the editor into the pane, on the tab the cycle gives: from Tab, the last selected result set, or Messages when the run
-    /// has none; from Shift+Tab, Messages. Before a run there is no tab to select, and the pane shows its placeholder.
+    /// Enters the first or last available pane from the editor.
     /// </summary>
     /// <param name="backward">True for Shift+Tab.</param>
     public void FocusFromEditor(bool backward)
     {
         if (_results is { HasRun: true } results)
         {
-            bool messages = backward || results.LastResultTab < 0;
-            results.SelectTab(messages ? results.MessagesTab : results.LastResultTab);
+            results.SelectTab(backward ? results.TabCount - 1 : results.LastResultTab < 0 ? results.MessagesTab : results.LastResultTab);
         }
 
         SetFocus();
@@ -124,8 +121,21 @@ internal sealed class ResultsPane : View, IMenuAnchor
 
     /// <summary>Shows the results of a query tab: the selected sub-tab, or the placeholder when no run has started (or none is shown).</summary>
     /// <param name="results">The results of the shown query tab, or null.</param>
-    public void Show(QueryResults? results)
+    /// <param name="definitions">The current query’s outline when Definitions is selected.</param>
+    public void Show(QueryResults? results, TablesAndViewsView? definitions = null)
     {
+        if (Definitions != definitions)
+        {
+            bool focused = HasFocus;
+            if (Definitions is not null) Definitions.Visible = false;
+            Definitions = definitions;
+            if (definitions is not null) definitions.Visible = true;
+            if (focused)
+            {
+                if (definitions is null) SetFocus();
+                else definitions.SetFocus();
+            }
+        }
         ShownVersion++;
         _results = results;
         bool hasRun = results is { HasRun: true };
@@ -138,7 +148,7 @@ internal sealed class ResultsPane : View, IMenuAnchor
 
         _grid.Show(set);
         _messages.Show(messages ? results : null);
-        _grid.Visible = hasRun && !messages;
+        _grid.Visible = set is not null;
         _messages.Visible = hasRun && messages;
         SetNeedsDraw();
     }
@@ -146,7 +156,7 @@ internal sealed class ResultsPane : View, IMenuAnchor
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {
-        if (_results is { HasRun: true })
+        if (_results is { TabCount: > 0 })
         {
             return true;
         }
@@ -172,10 +182,9 @@ internal sealed class ResultsPane : View, IMenuAnchor
     {
         if (key == Key.Tab)
         {
-            // A result set goes to Messages; Messages (and the placeholder) go on to the editor.
-            if (_results is { HasRun: true } shown && !shown.MessagesSelected)
+            if (_results is { HasRun: true, DefinitionsSelected: false } shown && (!shown.MessagesSelected || shown.HasDefinitions))
             {
-                shown.SelectTab(shown.MessagesTab);
+                shown.SelectTab(shown.MessagesSelected ? shown.DefinitionsTab : shown.MessagesTab);
                 SelectionChanged?.Invoke();
                 return true;
             }
@@ -186,10 +195,9 @@ internal sealed class ResultsPane : View, IMenuAnchor
 
         if (key == Key.Tab.WithShift)
         {
-            // Messages goes back to the last result set, when there is one; a result set and the placeholder go on to the editor.
-            if (_results is { HasRun: true } shown && shown.MessagesSelected && shown.LastResultTab >= 0)
+            if (_results is { HasRun: true } shown && (shown.DefinitionsSelected || (shown.MessagesSelected && shown.LastResultTab >= 0)))
             {
-                shown.SelectTab(shown.LastResultTab);
+                shown.SelectTab(shown.DefinitionsSelected ? shown.MessagesTab : shown.LastResultTab);
                 SelectionChanged?.Invoke();
                 return true;
             }
@@ -216,6 +224,8 @@ internal sealed class ResultsPane : View, IMenuAnchor
             SelectionChanged?.Invoke();
             return true;
         }
+
+        if (results.DefinitionsSelected) return base.OnKeyDown(key);
 
         if (results.MessagesSelected)
         {

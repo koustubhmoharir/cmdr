@@ -1,3 +1,4 @@
+using Dbx.Core.Schema;
 using Dbx.Core.Catalog;
 using Dbx.Core.Language;
 using Dbx.Core.Providers;
@@ -32,6 +33,7 @@ public sealed class TablesAndViewsTests : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "dbx-tests", Guid.NewGuid().ToString("N"));
     private readonly string _path;
     private readonly IApplication _app;
+    private readonly FakeSchemaLoader _schemas = new();
     private readonly FakeCatalogLoader _loader = new();
     private readonly FakeQueryRunnerFactory _runners = new();
     private readonly List<TablesAndViewsView> _views = [];
@@ -51,7 +53,7 @@ public sealed class TablesAndViewsTests : IDisposable
         _window = new MainWindow(
             _app,
             ConfigFixtures.At(_path, "alpha", "beta"),
-            schemas: _ => new FakeSchemaLoader(),
+            schemas: _ => _schemas,
             catalogs: _ => _loader,
             runners: _ => _runners,
             writeRaw: sequence => _written.Add(sequence),
@@ -1311,7 +1313,129 @@ public sealed class TablesAndViewsTests : IDisposable
         ]);
     }
 
-    // The statement the tab's query tab holds, or null when the selected tab is not a query tab.
+    private Action[] DefinitionQuery() =>
+    [
+        () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+        () => _schemas.NamesLoads[0].Complete(new DbSchema(["sales"],
+            [new("sales", "customers", SchemaObjectKind.Table), new("sales", "orders", SchemaObjectKind.Table)], [], ["sales"], false)),
+        () => Press(Key.N.WithCtrl),
+        () =>
+        {
+            var editor = _window.EditorFor(SelectedQuery()!)!;
+            editor.Text = "select * from sales.customers join orders";
+            editor.CaretOffset = editor.Text.IndexOf("customers", StringComparison.Ordinal) + 2;
+            Press(Key.F12);
+        },
+    ];
+
+    [Fact]
+    public void F12_appends_definitions_in_order_before_a_run_and_revisits_a_table()
+    {
+        var customers = Ref("sales", "customers");
+        var orders = Ref("sales", "orders");
+        var screens = Run([
+            .. DefinitionQuery(),
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                Assert.True(editor.HasFocus);
+                editor.CaretOffset = editor.Text.Length;
+                Press(Key.F12);
+            },
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "customer_id", "int", false))),
+            () => _loader.Details[1].Complete(Details(orders, Column(1, "order_id", "bigint", false))),
+            () => Press(Key.F12),
+            () => Press(Key.F6),
+            () => Press(Key.Home),
+            () => Press(Key.CursorLeft),
+            () => Press(Key.Tab),
+        ]);
+        Assert.Contains("Definitions", AllText(screens[4]));
+        Assert.Contains("order_id", AllText(screens[7]));
+        Assert.True(_window.EditorFor(SelectedQuery()!)!.HasFocus);
+        var outline = ((ResultsPane)_window.ResultsView).Definitions!.Outline;
+        Assert.Equal([customers, orders], outline.Listing!.Objects.Select(item => item.Ref));
+        Assert.False(outline.IsExpanded(customers));
+        Assert.True(outline.IsExpanded(orders));
+        Assert.Equal(2, _loader.Details.Count);
+        Assert.Single(_loader.Listings);
+        Assert.Empty(_runners.Made);
+    }
+
+    [Fact]
+    public void F12_unknown_table_preserves_existing_definition_without_loading_details_again()
+    {
+        var customers = Ref("sales", "customers");
+        var screens = Run([
+            .. DefinitionQuery(),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "customer_id", "int", false))),
+            () =>
+            {
+                var editor = _window.EditorFor(SelectedQuery()!)!;
+                editor.Text = "select * from missing_table";
+                editor.CaretOffset = editor.Text.Length;
+                Press(Key.F12);
+            },
+        ]);
+
+        Assert.Contains("customer_id", AllText(screens[^1]));
+        Assert.Equal([customers], ((ResultsPane)_window.ResultsView).Definitions!.Outline.Listing!.Objects.Select(item => item.Ref));
+        Assert.Single(_loader.Details);
+    }
+
+    [Fact]
+    public void F12_preserves_definitions_across_runs_and_supports_tab_navigation()
+    {
+        Run([
+            .. DefinitionQuery(),
+            () =>
+            {
+                var results = _window.ResultsOf(SelectedQuery()!)!;
+                results.Start(TimeSpan.Zero);
+                results.ResultSetStarted(0, []);
+                _window.RefreshResults();
+            },
+            () => Press(Key.Tab.WithShift),
+            () =>
+            {
+                Assert.True(_window.ResultsOf(SelectedQuery()!)!.DefinitionsSelected);
+                Press(Key.CursorLeft.WithAlt);
+            },
+            () =>
+            {
+                Assert.True(_window.ResultsOf(SelectedQuery()!)!.MessagesSelected);
+                Press(Key.Tab);
+            },
+            () =>
+            {
+                Assert.True(_window.ResultsOf(SelectedQuery()!)!.DefinitionsSelected);
+                Press(Key.Tab);
+            },
+        ]);
+        Assert.True(_window.EditorFor(SelectedQuery()!)!.HasFocus);
+    }
+
+    [Fact]
+    public void F12_is_local_to_the_query_and_close_cancels_its_load()
+    {
+        Run([
+            .. DefinitionQuery(),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                Assert.Null(((ResultsPane)_window.ResultsView).Definitions);
+                Press(Key.F4.WithCtrl);
+            },
+            () =>
+            {
+                Assert.NotNull(((ResultsPane)_window.ResultsView).Definitions);
+                _window.EditorFor(SelectedQuery()!)!.Text = "";
+                Press(Key.F4.WithCtrl);
+            },
+        ]);
+        Assert.True(_loader.Details[0].Token.IsCancellationRequested);
+    }
+
     private QueryTab? SelectedQuery() => _window.Workspace.SelectedQueryTab;
 
     // The dialect of the connection "alpha", as the statements are written in it.

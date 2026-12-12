@@ -165,14 +165,23 @@ internal sealed class QueryResults
     /// <summary>The index of the Messages tab: after the result sets.</summary>
     public int MessagesTab => _sets.Count;
 
-    /// <summary>The number of tabs: the result sets and Messages once a run has started; none before.</summary>
-    public int TabCount => HasRun ? _sets.Count + 1 : 0;
+    /// <summary>Whether this query has a Definitions tab. It survives new runs.</summary>
+    public bool HasDefinitions { get; private set; }
+    public bool DefinitionsSelected { get; private set; }
+    public int DefinitionsTab => HasRun ? MessagesTab + 1 : 0;
+    public int TabCount => DefinitionsTab + (HasDefinitions ? 1 : 0);
 
-    /// <summary>The index of the selected tab, or -1 when no run has started.</summary>
-    public int SelectedTab => !HasRun ? -1 : _messagesSelected ? MessagesTab : _selectedResult;
+    public void ShowDefinitions()
+    {
+        HasDefinitions = true;
+        SelectTab(DefinitionsTab);
+    }
+
+    /// <summary>The selected tab index, or -1 when there are no tabs.</summary>
+    public int SelectedTab => DefinitionsSelected ? DefinitionsTab : !HasRun ? -1 : _messagesSelected ? MessagesTab : _selectedResult;
 
     /// <summary>Whether the Messages tab is selected.</summary>
-    public bool MessagesSelected => HasRun && _messagesSelected;
+    public bool MessagesSelected => HasRun && !DefinitionsSelected && _messagesSelected;
 
     /// <summary>
     /// The result set that was selected last. It stays the one remembered while Messages is selected, so that Tab returns to it; -1 when the
@@ -184,6 +193,7 @@ internal sealed class QueryResults
     /// <param name="startedAt">When the run started, on the window's clock.</param>
     public void Start(TimeSpan startedAt)
     {
+        DefinitionsSelected = false;
         Run++;
         State = RunState.Running;
         StartedAt = startedAt;
@@ -253,15 +263,18 @@ internal sealed class QueryResults
         State = summary.Cancelled ? RunState.Cancelled : summary.Error is not null ? RunState.Failed : RunState.Done;
     }
 
-    /// <summary>Selects a tab: a result set by its index, or <see cref="MessagesTab"/>. Does nothing before a run.</summary>
+    /// <summary>Selects a result set, Messages or Definitions. Definitions can exist before the first run.</summary>
     /// <param name="tab">The index of the tab.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tab"/> is not a tab.</exception>
     public void SelectTab(int tab)
     {
-        if (!HasRun)
+        if (HasDefinitions && tab == DefinitionsTab)
         {
+            DefinitionsSelected = true;
             return;
         }
+        if (!HasRun) return;
+        DefinitionsSelected = false;
 
         if (tab == MessagesTab)
         {

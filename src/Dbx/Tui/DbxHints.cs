@@ -33,6 +33,7 @@ internal enum DbxAction
     FindPrevious,
     Complete,
     ToggleComment,
+    Definition,
     SelectColumn,
     SelectAllColumns,
     FreezeColumns,
@@ -179,6 +180,7 @@ internal static class DbxHints
         // Ctrl+Space is also Select column, of the results pane. The two are never available together: Complete is available when the results pane
         // has no focus, and Select column only with it focused. Complete comes first, so the window, which finds a key's command with Find, gets it.
         new(DbxAction.Complete, "Complete", Key.Space.WithCtrl, "^Space", null, state => state.Query && !state.Results),
+        new(DbxAction.Definition, "Show definition", Key.F12, "F12", null, state => state.Query && !state.Results),
         new(DbxAction.ToggleComment, "Toggle comment", Key.K.WithCtrl, "^K", null, state => state.Query && !state.Results),
         new(DbxAction.SelectColumn, "Select column", Key.Space.WithCtrl, "^Space", null, state => state.Grid, ResultsOnly: true),
         new(DbxAction.SelectAllColumns, "Select all columns", Key.A.WithCtrl, "^A", null, state => state.Grid, ResultsOnly: true),

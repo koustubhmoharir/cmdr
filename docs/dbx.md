@@ -124,6 +124,7 @@ separates the tabs from their content.
 | Ctrl+N | New query tab |
 | Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
 | F5 | Run the selection, or the whole text |
+| F12 | Show the definition of the table or view at the cursor |
 | Shift+F5 | Cancel the running query |
 | Ctrl+K | Comment or uncomment the selected lines (the caret's line without a selection) with `--` |
 | Ctrl+S | Save the query (a new or built-in one asks for a name) |
@@ -133,7 +134,7 @@ separates the tabs from their content.
 | Ctrl+[ / Ctrl+] | Previous / next tab (Ctrl+PgUp / Ctrl+PgDn work too) |
 | Alt+1 … Alt+9 | Select tab 1 … 9 of the connection (the number the Sessions tab shows) |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |
-| Tab / Shift+Tab | Move between the editor, the results and Messages (see below) |
+| Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
 | Ctrl+F1 | Open the command palette near the current selection. Click X or press Esc to close it. |
@@ -144,12 +145,20 @@ protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which ne
 Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available. The PgUp and
 PgDn keys always work.
 
-Tab moves the focus from the editor to the results: to the result set shown last, or to Messages when the run has no
-result sets (before a run, to the placeholder). From a result set Tab goes to Messages, and from Messages back to the
-editor. Shift+Tab goes the other way, from the editor to Messages and from Messages to the last result set.
+**Definitions.** Press F12 on a table or view name in the SQL editor. Its columns open in the Definitions tab
+below, and the cursor stays in the editor. Quoted names and schema-qualified names work. A bare name follows
+the same search path as completion. You can use F12 before running any SQL.
+
+Each query keeps its own list in lookup order. F12 on an existing entry returns to it. Running the query keeps
+the list. F6 moves focus into the displayed pane. In Definitions, use the same controls as in Tables and views
+to expand and fold sections, search with Ctrl+F, copy a line with Ctrl+C or generate SQL with Alt+S. Alt+R
+refreshes the expanded definitions while the pane has focus.
+
+Tab cycles through the editor, the last selected result set, Messages and Definitions, skipping missing tabs.
+Shift+Tab goes the other way. Before a run or lookup, Tab visits the empty results pane.
 
 In the results: arrows, PgUp/PgDn, Home/End and Ctrl+Home/Ctrl+End move the selected cell; Enter shows the whole value;
-Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets and Messages. NULL is
+Ctrl+C copies it (through the terminal, OSC 52); Alt+Left/Alt+Right switch between result sets, Messages and Definitions. NULL is
 shown as `NULL` in a dim style. At most 10 000 rows of a result set are kept; the status then says how many there were.
 Every second row is striped, and the selected cell's whole row has a background of its own, a shade toward the selected
 cell's blue.

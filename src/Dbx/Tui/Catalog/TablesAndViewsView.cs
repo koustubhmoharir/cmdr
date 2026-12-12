@@ -66,6 +66,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     private readonly Action<string> _showMessage;
     private readonly Action<string, string> _openQuery;
     private readonly CatalogOutline _outline;
+    private readonly bool _definitionsOnly;
     private readonly Label _label;
     private readonly FilterField _filter;
     private readonly OutlineArea _area;
@@ -87,10 +88,12 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <summary>Creates the view and starts the listing load. The filter has the focus.</summary>
     /// <param name="context">The application, the connection tab, the catalog loader and the window's copy and message.</param>
+    /// <param name="definitionsOnly">Show only objects requested from the editor, without the catalog filter.</param>
     /// <exception cref="ArgumentNullException"><paramref name="context"/> is <c>null</c>.</exception>
-    public TablesAndViewsView(BuiltInTabContext context)
+    public TablesAndViewsView(BuiltInTabContext context, bool definitionsOnly = false)
     {
         ArgumentNullException.ThrowIfNull(context);
+        _definitionsOnly = definitionsOnly;
         _app = context.App;
         _connection = context.Connection;
         _catalog = context.Catalog;
@@ -101,13 +104,36 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
         _label = new Label { X = 0, Y = 0, Text = FilterLabel };
         _filter = new FilterField(OnFilterKey) { X = FilterLabel.Length, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _area = new OutlineArea(this) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _area = new OutlineArea(this) { X = 0, Y = definitionsOnly ? 0 : 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _filter.ValueChanged += (_, _) => OnFilterTextChanged();
         Add(_label, _filter, _area);
         InitSearch();
 
+        if (definitionsOnly)
+        {
+            _label.Visible = _filter.Visible = false;
+            _outline.SetListing(new CatalogListing([], false));
+            return;
+        }
         _outline.SetListingLoading();
         StartListing(announce: false);
+    }
+
+    // A query keeps its own ordered subset. Use the same expansion, detail loader,
+    // cursor anchoring and outline as the full catalog, without listing the database again.
+    internal void ShowDefinition(CatalogObject item)
+    {
+        Change(() =>
+        {
+            var listing = _outline.Listing!;
+            if (!listing.Objects.Any(existing => existing.Ref == item.Ref))
+                _outline.SetListing(new CatalogListing([.. listing.Objects, item], false));
+            _outline.Expand(item.Ref);
+            _outline.Expand(item.Ref, CatalogSection.Columns);
+        });
+        _top = _cursor = _outline.LineOf(item.Ref);
+        _left = 0;
+        _area.SetNeedsDraw();
     }
 
     /// <inheritdoc/>
@@ -121,6 +147,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
+        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab).ToArray() :
         _outline.Capabilities.HasFlag(CatalogCapabilities.ColumnSearch) ? CommandsWithColumnSearch : Commands;
 
     /// <summary>The line the cursor is on, for the tests and the outline's drawing.</summary>
@@ -151,6 +178,16 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
         // In column mode the search runs again once the listing has loaded (see ListingLoaded).
         StopColumnSearch();
+        if (_definitionsOnly)
+        {
+            var listing = _outline.Listing!;
+            Change(() =>
+            {
+                _outline.Reset();
+                _outline.SetListing(listing);
+            });
+            return;
+        }
         Change(_outline.Reset);
         StartListing(announce: true);
     }
@@ -177,7 +214,8 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         // The window gives the view the focus when it shows the tab; the filter takes it, as it does when the tab opens.
         if (newHasFocus && !_filter.HasFocus && !_area.HasFocus)
         {
-            _filter.SetFocus();
+            if (_definitionsOnly) _area.SetFocus();
+            else _filter.SetFocus();
         }
     }
 
@@ -328,7 +366,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     // The rows of the outline that are shown: the view's rows less the filter's row and the search bar's row while it is open. At least one, so
     // that the cursor's line is kept in view before the view is laid out. Computed here, not read from the outline's viewport, because the bar's
     // row is taken as soon as the search opens, before the next layout.
-    private int ViewHeight => Math.Max(1, Viewport.Height - 1 - (_searchOpen ? 1 : 0));
+    private int ViewHeight => Math.Max(1, Viewport.Height - (_definitionsOnly ? 0 : 1) - (_searchOpen ? 1 : 0));
 
     /// <summary>The first column shown, kept within the widest visible line; the drawing asks for it.</summary>
     internal int ClampedLeft()
@@ -467,7 +505,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     {
         int width = Viewport.Width;
         string count = _outline.CountText;
-        if (width <= 0 || count.Length == 0)
+        if (_definitionsOnly || width <= 0 || count.Length == 0)
         {
             return true;
         }
@@ -525,7 +563,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
-        if (OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
+        if ((!_definitionsOnly && OnColumnKey(key)) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -536,7 +574,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
             return true;
         }
 
-        if (key == Key.Tab)
+        if (!_definitionsOnly && key == Key.Tab)
         {
             _ = _filter.SetFocus();
             return true;
@@ -585,7 +623,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         }
 
         // Up on the first line goes back to the filter.
-        if (key == Key.CursorUp && _cursor == 0)
+        if (!_definitionsOnly && key == Key.CursorUp && _cursor == 0)
         {
             _ = _filter.SetFocus();
             return true;
@@ -598,7 +636,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
         // A printable key starts a filter: it is appended to the text, and the filter takes the focus. A field that takes the focus
         // selects its text, so the selection is cleared and the caret goes to the end, or the next key would replace the text.
-        if (!key.IsCtrl && !key.IsAlt && key.AsRune.Value != 0 && !Rune.IsControl(key.AsRune))
+        if (!_definitionsOnly && !key.IsCtrl && !key.IsAlt && key.AsRune.Value != 0 && !Rune.IsControl(key.AsRune))
         {
             _filter.Text += key.AsRune.ToString();
             _ = _filter.SetFocus();
