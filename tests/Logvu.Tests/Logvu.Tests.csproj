@@ -28,4 +28,9 @@
                       AdditionalProperties="$(TerminalGuiBuildProperties)" />
   </ItemGroup>
 
+
+  <ItemGroup>
+    <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
+  </ItemGroup>
+
 </Project>

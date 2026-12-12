@@ -27,7 +27,7 @@ namespace Cmdr.Tui;
 internal sealed class CommandDialog : Dialog<bool>
 {
     private const int DialogWidth = 78;
-    private const int DialogHeight = 21;
+    private const int DialogHeight = 20;
     private const int LeftWidth = 37;
     private const int RightX = 40;
     private const int RightWidth = 36;

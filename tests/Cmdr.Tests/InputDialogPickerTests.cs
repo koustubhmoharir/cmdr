@@ -275,8 +275,8 @@ public sealed class InputDialogPickerTests
         using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Listed(Twenty())));
         dialog.Layout();
 
-        // One field row, the six rows of the frame, and the 8 rows the popup needs.
-        Assert.Equal(15, dialog.Frame.Height);
+        // One field row, the four rows of the frame, and the 8 rows the popup needs.
+        Assert.Equal(13, dialog.Frame.Height);
 
         Fields(dialog)[0].NewKeyDownEvent(Key.CursorDown);
 
@@ -295,7 +295,7 @@ public sealed class InputDialogPickerTests
         using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Listed(Values)));
         dialog.Layout();
 
-        Assert.Equal(10, dialog.Frame.Height);
+        Assert.Equal(8, dialog.Frame.Height);
 
         Fields(dialog)[0].NewKeyDownEvent(Key.CursorDown);
 

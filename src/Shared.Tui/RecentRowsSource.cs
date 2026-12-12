@@ -9,7 +9,8 @@ namespace Shared.Tui;
 
 /// <summary>
 /// Renders the rows of the recent-configs picker (see <see cref="RecentRow"/>). Each row starts with a two-column gutter: "&gt; " on the
-/// selected row, two spaces on the others. The selected row is bold, every part keeping its own colour. No row takes the focus colours:
+/// selected row, two spaces on the others. The selected row is bold, every part keeping its own colour, except the file name: it is a block of
+/// its own colour with contrasting text (see <see cref="SelectionColors.OnOwnColor"/>), without its padding. No row takes the focus colours:
 /// all rows use the list's normal background. The parts are drawn in <see cref="PickerColors"/>, and each is cut at the right edge as
 /// the list cuts its text. The rows never change, so the source raises no change events. UI thread only.
 /// </summary>
@@ -119,7 +120,14 @@ internal sealed class RecentRowsSource : IListDataSource
         yield return new Segment(selected ? SelectedGutter : OtherGutter, Part.Plain);
         yield return new Segment(record.Number, Part.Number);
         yield return new Segment(Separator, Part.Plain);
-        yield return new Segment(record.Name, Part.Name);
+
+        // The name is padded to the widest name; only its own text is coloured, and on the selected row blocked.
+        string name = record.Name.TrimEnd(' ');
+        yield return new Segment(name, Part.Name);
+        if (name.Length < record.Name.Length)
+        {
+            yield return new Segment(record.Name[name.Length..], Part.Plain);
+        }
 
         if (record.MissingColumn)
         {
@@ -157,8 +165,15 @@ internal sealed class RecentRowsSource : IListDataSource
 
     private static Attribute AttributeOf(Part part, Attribute normal, bool selected)
     {
+        // The selected name is a block of its own colour with contrasting text, as the focused row of a list draws its name.
+        if (part == Part.Name && selected)
+        {
+            return SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false);
+        }
+
         Color foreground = part switch
         {
+            Part.Name => PickerColors.Repo,
             Part.Directory => PickerColors.Directory,
             Part.Repo => PickerColors.Repo,
             Part.Missing => PickerColors.Missing,

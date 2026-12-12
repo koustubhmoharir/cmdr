@@ -22,7 +22,7 @@ namespace Cmdr.Tui;
 internal sealed class FileDialog : Dialog<bool>
 {
     private const int DialogWidth = 70;
-    private const int DialogHeight = 17;
+    private const int DialogHeight = 16;
     private const int LeftWidth = 32;
     private const int RightX = 36;
     private const int RightWidth = 32;

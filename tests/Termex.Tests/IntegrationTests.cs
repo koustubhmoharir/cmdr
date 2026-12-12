@@ -50,6 +50,12 @@ public class IntegrationTests
                     Assert.Same(sessions[0], workspace.Active);
                     app.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
                     Assert.Same(sessions[3], workspace.Active);
+
+                    // The rule is on screen row 1, and the active editor starts on row 2, whichever editor it is.
+                    app.LayoutAndDraw();
+                    Assert.Equal(1, workspace.SubViews.OfType<TabRule>().Single().FrameToScreen().Y);
+                    Assert.Equal(2, workspace.Active!.View.FrameToScreen().Y);
+                    Assert.Equal(new string('─', 100), string.Concat(Enumerable.Range(0, 100).Select(c => app.Driver!.Contents![1, c].Grapheme)));
                     Assert.All(sessions, s => Assert.NotNull(s.View.SuperView));
                     Assert.True(factories.Single(f => f.Id == "csv").Matches("DATA.CSV"));
                 }

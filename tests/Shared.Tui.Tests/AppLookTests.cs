@@ -1,3 +1,6 @@
+using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Terminal.Gui.Drawing;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
@@ -37,6 +40,44 @@ public sealed class AppLookTests
     public void The_stripe_background_is_the_dark_grey_of_the_odd_rows()
     {
         Assert.Equal(new Color(0x26, 0x26, 0x26), AppLook.StripeBackground);
+    }
+
+    [Fact]
+    public void A_dialog_has_no_shadow_and_no_margin_without_AppLook_Apply()
+    {
+        using var dialog = new Dialog();
+
+        Assert.Equal(ShadowStyles.None, Dialog.DefaultShadow);
+        Assert.Equal(ShadowStyles.None, Button.DefaultShadow);
+        Assert.True(dialog.ShadowStyle is null or ShadowStyles.None);
+        Assert.Equal(Thickness.Empty, dialog.Margin.Thickness);
+    }
+
+    [Fact]
+    public void A_message_box_has_no_shadow_and_no_margin_without_AppLook_Apply()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        Dialog? shown = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (app.TopRunnable is not Dialog dialog)
+            {
+                return true;
+            }
+
+            shown = dialog;
+            Assert.Equal(Thickness.Empty, dialog.Margin.Thickness);
+            Assert.True(dialog.ShadowStyle is null or ShadowStyles.None);
+            Assert.All(dialog.Buttons, button => Assert.True(button.ShadowStyle is null or ShadowStyles.None));
+            app.RequestStop(dialog);
+            return false;
+        });
+
+        MessageBox.Query(app, "Title", "Message", "_OK");
+
+        Assert.NotNull(shown);
     }
 
     private static void AssertAttribute(Attribute attribute, int foreground, int background, TextStyle style)

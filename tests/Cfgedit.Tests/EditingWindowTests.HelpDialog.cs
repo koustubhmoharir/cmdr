@@ -197,19 +197,19 @@ public sealed partial class EditingWindowTests
         Assert.NotNull(atEnd);
         Assert.NotNull(backAtStart);
 
-        // The dialog fills the screen: the top border on row 0, twenty-one content rows, the bottom border on row 22 and the shadow row 23.
+        // The dialog fills the screen: the top border on row 0, twenty-two content rows and the bottom border on row 23.
         Assert.Contains("Type: string", top.Text(1), StringComparison.Ordinal);
         Assert.Contains("Allowed values:", Lines(top), StringComparison.Ordinal);
-        Assert.Contains(BottomRightCorner, top.Text(22));
+        Assert.Contains(BottomRightCorner, top.Text(23));
         Assert.Contains("Type: string", backAtStart.Text(1), StringComparison.Ordinal);
 
         // A page down scrolls by the content's height, so the first line shown is no longer the type.
         Assert.DoesNotContain("Type: string", pagedDown.Text(1), StringComparison.Ordinal);
-        Assert.Contains(BottomRightCorner, pagedDown.Text(22));
+        Assert.Contains(BottomRightCorner, pagedDown.Text(23));
 
         // At the end, the last line of the help is the last content row, directly above the border: nothing is hidden under it.
-        Assert.False(string.IsNullOrWhiteSpace(atEnd.Text(21)), Lines(atEnd));
-        Assert.Contains(BottomRightCorner, atEnd.Text(22));
+        Assert.False(string.IsNullOrWhiteSpace(atEnd.Text(22)), Lines(atEnd));
+        Assert.Contains(BottomRightCorner, atEnd.Text(23));
         Assert.Contains("Schema:", Lines(atEnd), StringComparison.Ordinal);
     }
 
@@ -246,11 +246,11 @@ public sealed partial class EditingWindowTests
         Assert.NotNull(shown);
         string drawn = Lines(shown);
 
-        // Scrolled to its end, the last content row (row 9) holds the end of the help, and the bottom border is on row 10 with the shadow on row 11.
+        // Scrolled to its end, the last content row (row 10) holds the end of the help, and the bottom border is on row 11, the last row.
         Assert.Equal(12, shown.Cells.Count);
-        Assert.Contains(BottomRightCorner, shown.Text(10));
-        Assert.False(string.IsNullOrWhiteSpace(shown.Text(9)), drawn);
-        Assert.Contains("port", shown.Text(9), StringComparison.Ordinal);
+        Assert.Contains(BottomRightCorner, shown.Text(11));
+        Assert.False(string.IsNullOrWhiteSpace(shown.Text(10)), drawn);
+        Assert.Contains("port", shown.Text(10), StringComparison.Ordinal);
     }
 
     [Theory]

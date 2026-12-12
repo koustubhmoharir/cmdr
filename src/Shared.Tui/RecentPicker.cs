@@ -49,7 +49,7 @@ public sealed class RecentPicker<T> : Window
     private readonly Func<string, string?> _repoRootOf;
     private readonly string? _home;
     private readonly NumberTyping _typing = new();
-    private readonly FrameView _frame;
+    private readonly TitleBar _titleBar;
     private readonly RecentList _list;
     private readonly Label _empty;
     private readonly HintsLine _hints;
@@ -66,7 +66,7 @@ public sealed class RecentPicker<T> : Window
     /// with a null error when the user cancelled inside the load (for example by declining a question): the picker then stays as it
     /// is, with the list unchanged and no error shown.
     /// </param>
-    /// <param name="title">The title of the frame around the list.</param>
+    /// <param name="title">The title, on a title bar on the first row, above the list. It is not clickable.</param>
     /// <param name="hint">
     /// The key hints on the bottom row. A click on a key's label performs the key, as typing it does. Lists the Open file key when
     /// <paramref name="openFile"/> is set.
@@ -152,15 +152,15 @@ public sealed class RecentPicker<T> : Window
         _repoRootOf = repoRootOf ?? RepoOf;
         _home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
 
-        // No outer frame: the list has its own border, as the panes of the main window do.
+        // No window frame: the title bar is the first row, then the list, and the hints are the last row.
         BorderStyle = LineStyle.None;
 
         _list = new RecentList(OnListKey)
         {
             X = 0,
-            Y = 0,
+            Y = 1,
             Width = Dim.Fill(),
-            Height = Dim.Fill(),
+            Height = Dim.Fill(1),
             // Type-to-search would take the digit keys; numbers select instead.
             KeystrokeNavigator = null,
         };
@@ -173,20 +173,20 @@ public sealed class RecentPicker<T> : Window
         _empty = new Label
         {
             X = 0,
-            Y = 0,
+            Y = 1,
             Width = Dim.Fill(),
             Height = 1,
             Text = openFile ? $"No recent {itemsName}. Press Ctrl+O to open one." : $"No recent {itemsName}.",
             Visible = false,
         };
 
-        _frame = new FrameView { Title = title, X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1) };
-        _frame.Add(_list, _empty);
+        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        _titleBar.SetTitle(string.Empty, title);
 
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _hints.Show(hint);
 
-        Add(_frame, _hints);
+        Add(_titleBar, _list, _empty, _hints);
         Rebuild(0);
         _list.SetFocus();
     }

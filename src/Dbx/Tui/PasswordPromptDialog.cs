@@ -19,7 +19,7 @@ internal sealed class PasswordPromptDialog : Dialog<string?>
 {
     // The width limit in columns, and the height the dialog asks for: the rows of the name, the login and the field, above the buttons.
     private const int MaxWidth = 60;
-    private const int WantedHeight = 8;
+    private const int WantedHeight = 7;
 
     private readonly IApplication _app;
     private readonly TextField _password;

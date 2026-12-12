@@ -58,7 +58,7 @@ close and reopen it. This avoids two independent writers and implicit conversion
 
 ## Workspace
 
-Use a single dbx-style tab row, the active editor below it and the editor's status and hints at the bottom.
+Use a single dbx-style tab row with a full-width rule under it (row 1, shared with dbx), the active editor from row 2 and the editor's status and hints at the bottom.
 Show the full path and editor mode in the active document's detail area. The window has no frame, and hosted editors have no title bar: the tab shows the name and the star, and the editor's status line shows the rest at its right. Use the basename on tabs,
 adding the shortest distinguishing parent suffix for duplicates. Show `*` for unsaved file changes.
 Keep the selected tab visible on resize. A searchable tab list shows full paths even when labels truncate.

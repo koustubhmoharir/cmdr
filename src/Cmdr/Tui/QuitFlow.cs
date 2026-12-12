@@ -143,7 +143,7 @@ internal sealed class QuitFlow
             _forceKill = forceKill;
             Title = title;
             Width = 56;
-            Height = 7;
+            Height = 6;
 
             _text = new Label { X = 1, Y = 0, Width = 52, Height = 2 };
             Add(_text);

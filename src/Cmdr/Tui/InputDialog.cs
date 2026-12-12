@@ -98,8 +98,8 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         // Sized from the screen at every layout, so the dialog follows the terminal when it is resized.
         Width = Dim.Func(_ => DialogWidth(_app.Screen.Width));
 
-        // Two border rows and the button area (a blank row, the buttons and their shadow), and the blank rows the popup needs.
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rowCount + 6 + _extraRows, _app.Screen.Height)));
+        // Two border rows and the button area (a blank row and the buttons), and the blank rows the popup needs.
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rowCount + 4 + _extraRows, _app.Screen.Height)));
 
         _fields = new TextField[requests.Count];
         _labels = new Label[requests.Count];

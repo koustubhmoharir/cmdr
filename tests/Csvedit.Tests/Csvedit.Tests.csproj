@@ -28,4 +28,9 @@
     <ProjectReference Include="..\..\Terminal.Gui\Terminal.Gui\Terminal.Gui.csproj" AdditionalProperties="$(TerminalGuiBuildProperties)" />
   </ItemGroup>
 
+
+  <ItemGroup>
+    <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
+  </ItemGroup>
+
 </Project>

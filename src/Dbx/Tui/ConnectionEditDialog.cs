@@ -37,7 +37,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
     // The width of the form in columns, and the column where the fields start after the captions.
     private const int MaxWidth = 72;
     private const int FieldX = 18;
-    private const int MaxHeight = 16;
+    private const int MaxHeight = 15;
 
     private readonly IApplication _app;
     private readonly DbxConfig _config;

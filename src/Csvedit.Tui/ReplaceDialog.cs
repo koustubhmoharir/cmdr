@@ -33,9 +33,8 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
     private const int MaxWidth = 72;
     private const int ContentRows = 7;
 
-    // The rows the dialog takes beyond its content: the two borders, the button row and the row above it that Terminal.Gui keeps for the buttons.
-    // Measured in a pty at 80x24: with four, the message row was still drawn under the buttons, so five are needed.
-    private const int ChromeRows = 5;
+    // The rows the dialog takes beyond its content: the two borders and the button area (the buttons and the blank row above them that Terminal.Gui keeps).
+    private const int ChromeRows = 4;
 
     // The column where the second and third option start.
     private const int WordX = 15;

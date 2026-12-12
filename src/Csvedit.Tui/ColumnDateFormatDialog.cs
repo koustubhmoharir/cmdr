@@ -21,7 +21,7 @@ internal sealed class ColumnDateFormatDialog : Dialog<string?>
         _withTime = withTime;
         Title = withTime ? "DateTime format" : "Date format";
         Width = Dim.Func(_ => Math.Max(1, Math.Min(60, _app.Screen.Width)));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(7, _app.Screen.Height)));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(6, _app.Screen.Height)));
         var hint = new Label
         {
             Text = withTime ? "Example: yyyy-MM-dd HH:mm:ss" : "Examples: dd/MM/yyyy, MM/dd/yyyy",

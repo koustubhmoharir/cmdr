@@ -11,6 +11,9 @@ namespace Termex;
 /// <summary>Owns document sessions and routes workspace actions on the UI thread.</summary>
 public sealed class Workspace : Window, IEditorHost
 {
+    /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
+    private const string AppTitle = "termex";
+
     private sealed class Tab(IEditorSession session, IEditorFactory factory, string key)
     {
         public IEditorSession Session = session;
@@ -21,7 +24,8 @@ public sealed class Workspace : Window, IEditorHost
     private readonly List<Tab> _tabs = [];
     private readonly IReadOnlyList<IEditorFactory> _factories;
     private readonly TabBar _bar = new() { Y = 0, Width = Dim.Fill(), Height = 1 };
-    private readonly View _area = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
+    private readonly TabRule _rule = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
+    private readonly View _area = new() { X = 0, Y = 2, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
     private readonly DropDownTitle _menu = new() { X = 0, Y = 0 };
     private readonly HintsLine _overlay = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Visible = false };
     private IReadOnlyList<TabBarItem> _barItems = [];
@@ -64,7 +68,7 @@ public sealed class Workspace : Window, IEditorHost
         WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
         _factories = factories.ToArray();
         _launchDirectory = Path.GetFullPath(directory);
-        _browser = new FileBrowser(_launchDirectory);
+        _browser = new FileBrowser(_launchDirectory, AppTitle);
         _browser.FileOperationGuard = GuardFileOperation;
         _browser.ActionRequested = BrowserAction;
         _recent = recent;
@@ -73,7 +77,7 @@ public sealed class Workspace : Window, IEditorHost
         Width = Dim.Fill();
         Height = Dim.Fill();
 
-        // No frame, as the other apps' windows: the screen is the tab row and the editor. The title is still set (see Refresh), and the border
+        // No frame, as the other apps' windows: the screen is the tab row, the rule under it and the editor. The title is still set (see Refresh), and the border
         // view emits it as the terminal title.
         BorderStyle = LineStyle.None;
         _menu.Show("termex", false);
@@ -83,7 +87,7 @@ public sealed class Workspace : Window, IEditorHost
         _bar.TabContextRequested += r => Context(_tabs[r.Tab], r);
 
         // The overlay is added after the area, so it covers the active editor's last row while it is shown.
-        Add(_area, _overlay, _bar, _menu);
+        Add(_area, _overlay, _rule, _bar, _menu);
         App.Keyboard.KeyDown += GlobalKey;
         App.Mouse.MouseEvent += OnMouse;
     }
@@ -210,7 +214,7 @@ public sealed class Workspace : Window, IEditorHost
         }
         _barItems = _tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray();
         _bar.Show(_barItems, _active == null ? -1 : _tabs.IndexOf(_active));
-        Title = _active == null ? "termex" : $"{_active.Session.Path} — {_active.Factory.Name}";
+        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory.Name}";
     }
     private void Save(Tab tab)
     {
@@ -451,7 +455,7 @@ public sealed class Workspace : Window, IEditorHost
     }
     private string? AskFileName()
     {
-        using var dialog = new Dialog<bool> { Title = "New file", Width = 50, Height = 7 };
+        using var dialog = new Dialog<bool> { Title = "New file", Width = 50, Height = 6 };
         var field = new TextField { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
         var cancel = new Button { Text = "_Cancel" };
         var ok = new Button { Text = "_Create", IsDefault = true };

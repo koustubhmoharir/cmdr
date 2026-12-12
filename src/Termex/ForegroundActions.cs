@@ -101,7 +101,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
 
     private string? AskCommand(string detail)
     {
-        using var dialog = new Dialog<bool> { Title = $"Run command ({(OperatingSystem.IsWindows() ? "cmd" : "sh")})", Width = 70, Height = 10 };
+        using var dialog = new Dialog<bool> { Title = $"Run command ({(OperatingSystem.IsWindows() ? "cmd" : "sh")})", Width = 70, Height = 9 };
         var label = new Label { X = 0, Y = 0, Width = Dim.Fill(), Height = 3, Text = detail };
         var field = new TextField { X = 0, Y = 3, Width = Dim.Fill(), Height = 1 };
         var cancel = new Button { Text = "_Cancel" };

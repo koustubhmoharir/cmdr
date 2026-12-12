@@ -1,16 +1,15 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The rule under the top row: a full-width line of <c>─</c> that separates the connection selector and the query tabs from the panes below.
-/// It is drawn in <see cref="BarColors.TargetBackground"/> on the window's normal background, not on the bar background, so it reads as a line
-/// rather than as a third bar. The row cannot take the focus and handles no mouse event, so clicks on it do nothing.
+/// The rule under a tab row: a full-width line of <c>─</c> that separates the row's tabs (and the selector or menu title before them) from the
+/// content below. It is drawn in <see cref="BarColors.TargetBackground"/> on the window's normal background, not on the bar background, so it
+/// reads as a line rather than as a second bar. The row cannot take the focus and handles no mouse event, so clicks on it do nothing.
 /// </summary>
-internal sealed class TabRule : View
+public sealed class TabRule : View
 {
     private const char Glyph = '─';
 

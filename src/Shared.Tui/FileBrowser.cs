@@ -16,7 +16,19 @@ public sealed class FileBrowser
     private FileDialogBrowserState? _state;
     private string? _revealPath;
 
-    public FileBrowser(string launchDirectory) => _launchDirectory = Path.GetFullPath(launchDirectory);
+    private readonly string _title;
+
+    /// <param name="launchDirectory">The folder the browser starts in.</param>
+    /// <param name="title">
+    /// The title of the browser. It has no frame, so the title is not drawn; it is the terminal title while the browser is shown. Without it
+    /// the dialog fills in its own default title.
+    /// </param>
+    public FileBrowser(string launchDirectory, string title)
+    {
+        ArgumentNullException.ThrowIfNull(title);
+        _launchDirectory = Path.GetFullPath(launchDirectory);
+        _title = title;
+    }
 
     /// <summary>Called for workspace commands; the dialog remains open while the callback runs.</summary>
     public Action<FileBrowserAction, OpenDialog>? ActionRequested { get; set; }
@@ -37,14 +49,13 @@ public sealed class FileBrowser
         using var dialog = new OpenDialog
         {
             AllowedTypes = [.. fileTypes], OpenMode = OpenMode.File, AllowsMultipleSelection = false,
-            MustExist = true, X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(),
+            MustExist = true, X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Title = _title,
             FileOperationGuard = FileOperationGuard, BrowserFallbackDirectory = _launchDirectory,
         };
         OpenFileDialog.Setup(dialog);
 
-        // The browser is the whole screen: no frame, no shadow (null removes it and its margin), and a fixed position, so the content fills the screen.
+        // The browser is the whole screen: no frame and a fixed position, so the content fills the screen.
         dialog.BorderStyle = LineStyle.None;
-        dialog.ShadowStyle = null;
         dialog.Arrangement = ViewArrangement.Fixed;
         dialog.Style.KeyHints = "F10 Menu  ← Up  Alt+←/→ Back/Fwd  ^Q Quit";
         if (_state is { }) dialog.RestoreBrowserState(_state);

@@ -14,8 +14,8 @@ namespace Cfgedit.Tui;
 /// </summary>
 internal sealed class ProblemsDialog : Dialog<bool>
 {
-    // The rows the dialog takes beyond its items: the two borders, and the row Terminal.Gui keeps for the button area even with no buttons.
-    private const int ChromeRows = 3;
+    // The rows the dialog takes beyond its items: the two borders.
+    private const int ChromeRows = 2;
 
     // The two border columns.
     private const int ChromeColumns = 2;

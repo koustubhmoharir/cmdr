@@ -81,8 +81,6 @@ public abstract class FilterListDialog : Dialog<int?>
         _grouped = grouped;
         _rowsFor = rowsFor;
         Title = title;
-        // Terminal.Gui uses null to remove the shadow and its reserved margin.
-        ShadowStyle = null;
 
         // Sized from the screen at every layout, and tall enough for every item, so that a filter does not resize it.
         Width = Dim.Func(_ => MenuWidth);

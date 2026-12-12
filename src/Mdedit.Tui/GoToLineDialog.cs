@@ -29,8 +29,8 @@ internal sealed class GoToLineDialog : Dialog<int?>
     // The rows of text: the label, the field and the error.
     private const int Rows = 3;
 
-    // The rows the dialog takes beyond its rows of text: the two borders and the row Terminal.Gui keeps for the button area.
-    private const int ChromeRows = 3;
+    // The rows the dialog takes beyond its rows of text: the two borders.
+    private const int ChromeRows = 2;
 
     private readonly IApplication _app;
     private readonly int _lineCount;

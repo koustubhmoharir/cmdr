@@ -41,9 +41,9 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
     /// <summary>The hints row of the list.</summary>
     internal const string HintsText = "Enter Open  F2 Rename  Del Remove  Esc Close";
 
-    // The width limit in columns, and the rows the dialog takes beyond its entries: the filter, the hints row, and the frame.
+    // The width limit in columns, and the rows the dialog takes beyond its entries: the filter, the hints row, and the two borders.
     private const int MaxWidth = 72;
-    private const int ChromeRows = 5;
+    private const int ChromeRows = 4;
 
     // The messages of F2 and Del on a built-in query and on a built-in tab.
     private const string BuiltInMessage = "Built-in queries cannot be renamed or removed.";

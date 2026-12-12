@@ -8,7 +8,7 @@ namespace Cfgedit.Tui;
 
 /// <summary>
 /// A list of choices. Enter picks the highlighted item and Esc cancels, so the dialog has no buttons: its rows are the items and the two
-/// borders and one more row, which lets all seven JSON types show at 40 by 12. The list starts on the given item.
+/// borders, so every item shows. The list starts on the given item.
 /// </summary>
 internal sealed class ChoiceDialog : Dialog<bool>
 {
@@ -18,8 +18,8 @@ internal sealed class ChoiceDialog : Dialog<bool>
     /// <summary>The text of a separator row: a line the width of the dialog. The row is never chosen.</summary>
     internal static readonly string SeparatorLine = new('─', MaxWidth - 2);
 
-    // The rows the dialog takes beyond its items: the two borders, and the row Terminal.Gui keeps for the button area even with no buttons.
-    private const int ChromeRows = 3;
+    // The rows the dialog takes beyond its items: the two borders.
+    private const int ChromeRows = 2;
 
     private readonly IApplication _app;
     private readonly ListView _list;

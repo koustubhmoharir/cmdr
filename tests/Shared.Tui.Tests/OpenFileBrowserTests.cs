@@ -17,7 +17,7 @@ public sealed class OpenFileBrowserTests
             using IApplication app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(80, 24);
-            var browser = new Shared.Tui.FileBrowser(folder);
+            var browser = new Shared.Tui.FileBrowser(folder, "test");
             Exception? error = null;
             int stage = 0, ticks = 0;
             app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>

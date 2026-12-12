@@ -25,7 +25,7 @@ internal sealed class AddDialog : Dialog<bool>
     internal const int MaxWidth = 60;
 
     /// <summary>The height the dialog asks for: the kind, the name, the text, a blank row and the error, above the buttons.</summary>
-    internal const int WantedHeight = 10;
+    internal const int WantedHeight = 9;
 
     private const int LabelWidth = 7;
 

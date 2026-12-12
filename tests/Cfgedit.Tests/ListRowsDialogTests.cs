@@ -87,22 +87,22 @@ public sealed partial class EditingWindowTests
         Assert.NotNull(shown);
         Assert.NotNull(last);
 
-        // The frame is 40 by 12 and the border is drawn one column and one row short of it (the shadow): the title is row 0, the filter row 1, the
-        // list rows 2 to 4, the rule row 5, the pane rows 6 to 9, the bottom border row 10, and row 11 is the shadow.
+        // The frame is 40 by 11 (the border is the whole frame): the title is row 0, the filter row 1, the
+        // list rows 2 to 4, the rule row 5, the pane rows 6 to 9 and the bottom border row 10.
         Assert.Equal(0, shown.RowOf(ListTitle));
         Assert.Equal("Type to filter", Cells(shown, 1, 1, 14));
 
-        // Four rows in three list rows: the scroll bar takes the list's last column (37), so the names have 36 columns.
-        Assert.Equal("name", Cells(shown, 2, 1, 36).TrimEnd());
-        Assert.Equal("old", Cells(shown, 4, 1, 36).TrimEnd());
-        Assert.Equal(new string('─', 37), Cells(shown, 5, 1, 37));
-        Assert.Equal("The name.", Cells(shown, 6, 1, 37).TrimEnd());
-        Assert.Equal("Type: any", Cells(shown, 8, 1, 37).TrimEnd());
+        // Four rows in three list rows: the scroll bar takes the list's last column (38), so the names have 37 columns.
+        Assert.Equal("name", Cells(shown, 2, 1, 37).TrimEnd());
+        Assert.Equal("old", Cells(shown, 4, 1, 37).TrimEnd());
+        Assert.Equal(new string('─', 38), Cells(shown, 5, 1, 38));
+        Assert.Equal("The name.", Cells(shown, 6, 1, 38).TrimEnd());
+        Assert.Equal("Type: any", Cells(shown, 8, 1, 38).TrimEnd());
         Assert.StartsWith("┗", Cells(shown, 10, 0, 40), StringComparison.Ordinal);
 
         // End selects the fourth row, which scrolls into the list: it is drawn on the last list row, just above the rule, and the bottom border
         // stays on its own row.
-        Assert.Equal("Other key…", Cells(last, 4, 1, 36).TrimEnd());
+        Assert.Equal("Other key…", Cells(last, 4, 1, 37).TrimEnd());
         Assert.StartsWith("┗", Cells(last, 10, 0, 40), StringComparison.Ordinal);
     }
 
@@ -140,14 +140,14 @@ public sealed partial class EditingWindowTests
         // The list is 12 columns: the name in 11 and the scroll bar in the last, which shows the list is at its end.
         Assert.Equal("item59".PadRight(11) + "▼", Cells(atEnd, atEnd.RowOf("item59"), 1, 12));
         // The pane describes the highlighted row from its top line (row 2: the filter is row 1), wherever the row is in the list.
-        Assert.Equal("Item 59.", Cells(atEnd, 2, 14, 64).TrimEnd());
+        Assert.Equal("Item 59.", Cells(atEnd, 2, 14, 65).TrimEnd());
         Assert.DoesNotContain("item00", Drawn(atEnd), StringComparison.Ordinal);
 
         Assert.NotNull(afterPageDown);
-        // A page is the list's twenty visible rows: from the first row, Page Down selects the twenty-first, and it is drawn.
-        Assert.Equal(20, selectedAfterPageDown);
-        Assert.Equal("item20", Cells(afterPageDown, afterPageDown.RowOf("item20"), 1, 11).TrimEnd());
-        Assert.Equal("Item 20.", Cells(afterPageDown, 2, 14, 64).TrimEnd());
+        // A page is the list's twenty-one visible rows: from the first row, Page Down selects the twenty-second, and it is drawn.
+        Assert.Equal(21, selectedAfterPageDown);
+        Assert.Equal("item21", Cells(afterPageDown, afterPageDown.RowOf("item21"), 1, 11).TrimEnd());
+        Assert.Equal("Item 21.", Cells(afterPageDown, 2, 14, 65).TrimEnd());
     }
 
     [Fact]
@@ -268,19 +268,19 @@ public sealed partial class EditingWindowTests
 
         Assert.NotNull(shown);
 
-        // Eleven columns (the title with its brackets), centred: the border is columns 34 to 43, and column 44 is the shadow. The frame is six
+        // Eleven columns (the title with its brackets), centred: the border is columns 34 to 44. The frame is five
         // rows, centred: its top border is row 9.
         Assert.Equal(9, shown.RowOf("Props"));
 
         // The dialog's border is the heavy one: ┏ ┓ for the corners, ┃ for the sides.
         Assert.Equal("┏", Cells(shown, 9, 34, 1));
-        Assert.Equal("┓", Cells(shown, 9, 43, 1));
+        Assert.Equal("┓", Cells(shown, 9, 44, 1));
         Assert.Equal("┃", Cells(shown, 10, 34, 1));
 
-        // The filter line is the list's eight columns, so the hint is cut to them.
-        Assert.Equal("Type to…", Cells(shown, 10, 35, 8));
-        Assert.Equal("┃alpha   ┃", Cells(shown, 11, 34, 10));
-        Assert.Equal("┃be      ┃", Cells(shown, 12, 34, 10));
+        // The filter line is the list's nine columns, so the hint is cut to them.
+        Assert.Equal("Type to …", Cells(shown, 10, 35, 9));
+        Assert.Equal("┃alpha    ┃", Cells(shown, 11, 34, 11));
+        Assert.Equal("┃be       ┃", Cells(shown, 12, 34, 11));
         Assert.DoesNotContain("Type:", Drawn(shown), StringComparison.Ordinal);
     }
 

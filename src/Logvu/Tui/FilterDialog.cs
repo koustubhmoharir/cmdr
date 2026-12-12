@@ -35,7 +35,7 @@ internal sealed class FilterDialog : Dialog<FilterEdit>
     // The rows of the content, from the top: a row per field, the text options on their own row, and two hint rows. The dialog's
     // button area is below them, so the content height is the number of rows the form needs.
     private const int ContentRows = 12;
-    private const int ButtonAreaRows = 6;
+    private const int ButtonAreaRows = 5;
 
     private readonly IApplication _app;
     private readonly TimeZoneInfo _zone;

@@ -3,6 +3,7 @@ using Shared.Tui;
 using Terminal.Gui.Input;
 using Terminal.Gui.App;
 using Terminal.Gui.Views;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Testing;
 
 namespace Shared.Tui.Tests;
@@ -226,7 +227,7 @@ public sealed class ContextPaletteTests
         app.Run(dialog);
         Assert.True(new Rectangle(0, 0, 40, 12).Contains(frame));
         Assert.False(frame.IntersectsWith(anchor));
-        Assert.Null(dialog.ShadowStyle);
+        Assert.True(dialog.ShadowStyle is null or ShadowStyles.None);
         Assert.Equal(0, dialog.Margin.Thickness.Horizontal);
         Assert.Equal(4, frame.Height); // Two borders, the filter and one command.
         Assert.Equal(1, dialog.List.Viewport.Height);

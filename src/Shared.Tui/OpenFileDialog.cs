@@ -74,7 +74,9 @@ public static class OpenFileDialog
         {
             Normal = new Terminal.Gui.Drawing.Attribute(AppLook.ColumnHeader(AppLook.HeaderBackground), AppLook.HeaderBackground),
         };
-        dialog.Style.ColorFilenameOnly = true;
+        dialog.Style.ColorTypeOnly = true;
+        dialog.Style.FilenameForeground = PickerColors.Repo;
+        dialog.Style.SelectedFilenameAttribute = SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false);
         dialog.Style.RecentlyModifiedForeground = AppLook.RecentlyModified;
         dialog.Style.SelectionGutter = true;
         dialog.Style.DateFormat = "g";

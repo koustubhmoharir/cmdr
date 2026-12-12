@@ -155,6 +155,11 @@ public sealed class WorkspaceTests
             Assert.Equal(0, bar.FrameToScreen().Y);
             Assert.Equal(menu.FrameToScreen().Right, bar.FrameToScreen().Left);
             Assert.StartsWith(" termex ▾ ┃", Row(app, 0));
+
+            // The rule is the second row, the whole width, and the active editor starts under it.
+            Assert.Equal(new string('─', 80), Row(app, 1));
+            Assert.Equal(1, workspace.SubViews.OfType<TabRule>().Single().FrameToScreen().Y);
+            Assert.Equal(2, workspace.Active!.View.FrameToScreen().Y);
         });
     }
 

@@ -128,4 +128,16 @@ public sealed class OpenFileDialogTests : IDisposable
         Assert.True(result.Appeared, "The open dialog did not appear.");
         Assert.Equal(Folder(Directory.GetCurrentDirectory()), Folder(result.ShownFolder!));
     }
+
+    [Fact]
+    public void Setup_colours_the_type_column_only_and_every_name_in_the_repository_blue_with_a_block_on_the_selected_one()
+    {
+        using var dialog = new OpenDialog();
+
+        OpenFileDialog.Setup(dialog);
+
+        Assert.True(dialog.Style.ColorTypeOnly);
+        Assert.Equal(PickerColors.Repo, dialog.Style.FilenameForeground);
+        Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false), dialog.Style.SelectedFilenameAttribute);
+    }
 }

@@ -85,9 +85,9 @@ internal sealed class ParametersDialog : Dialog<ParameterAnswer?>
     private const int MaxNameWidth = 20;
     private const int NullWidth = 8;
 
-    // The rows the dialog takes besides its fields: the message line, and the frame and buttons.
+    // The rows the dialog takes besides its fields and the message: the two borders, the button area (a blank row and the buttons) and a blank row above it.
     private const int MessageRows = 1;
-    private const int ChromeRows = 6;
+    private const int ChromeRows = 5;
 
     private readonly IApplication _app;
     private readonly Func<IReadOnlyList<(string Name, object? Value)>, ParameterValues> _bind;

@@ -26,10 +26,10 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>
         _cancel = cancel;
 
         Title = "Open";
-        // 60 columns and 7 rows fit an 80x24 terminal. The text has two rows, above the button row: a long file name wraps onto the
+        // 60 columns and 6 rows fit an 80x24 terminal. The text has two rows, above the button row: a long file name wraps onto the
         // second row rather than being cut off.
         Width = 60;
-        Height = 7;
+        Height = 6;
 
         _text = new Label { X = 1, Y = 0, Width = Dim.Fill(1), Height = 2 };
         _text.TextFormatter.WordWrap = true;

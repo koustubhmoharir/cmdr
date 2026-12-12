@@ -13,8 +13,8 @@ namespace Cfgedit.Tui;
 /// </summary>
 internal sealed class SchemaPickDialog : Dialog<bool>
 {
-    // The rows the dialog takes beyond its items: the two borders, and the row Terminal.Gui keeps for the button area even with no buttons.
-    private const int ChromeRows = 3;
+    // The rows the dialog takes beyond its items: the two borders.
+    private const int ChromeRows = 2;
 
     // The filter line above the rows.
     private const int FilterRows = 1;

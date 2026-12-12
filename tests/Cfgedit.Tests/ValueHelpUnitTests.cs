@@ -348,11 +348,11 @@ public sealed class ValueHelpUnitTests
         Assert.True(layout.HasPane);
         Assert.True(layout.SideBySide);
         Assert.Equal(80, layout.DialogWidth);
-        Assert.Equal(12, layout.DialogHeight);
+        Assert.Equal(11, layout.DialogHeight);
         Assert.Equal(new LayoutRegion(0, 1, 12, 8), layout.List);
         Assert.Equal(new LayoutRegion(12, 1, 1, 8), layout.Separator);
-        // The frame is 80 wide: 77 columns of content (the borders and the shadow column take three), the list 12, the rule 1, the pane 64.
-        Assert.Equal(new LayoutRegion(13, 1, 64, 8), layout.Pane);
+        // The frame is 80 wide: 78 columns of content (the borders take two), the list 12, the rule 1, the pane 65.
+        Assert.Equal(new LayoutRegion(13, 1, 65, 8), layout.Pane);
     }
 
     [Fact]
@@ -362,19 +362,19 @@ public sealed class ValueHelpUnitTests
 
         Assert.True(layout.HasPane);
         Assert.False(layout.SideBySide);
-        Assert.Equal(new LayoutRegion(0, 1, 47, 3), layout.List);
-        Assert.Equal(new LayoutRegion(0, 4, 47, 1), layout.Separator);
-        Assert.Equal(new LayoutRegion(0, 5, 47, 4), layout.Pane);
+        Assert.Equal(new LayoutRegion(0, 1, 48, 3), layout.List);
+        Assert.Equal(new LayoutRegion(0, 4, 48, 1), layout.Separator);
+        Assert.Equal(new LayoutRegion(0, 5, 48, 4), layout.Pane);
     }
 
     [Fact]
     public void A_stacked_pane_is_dropped_when_fewer_than_three_list_rows_would_remain()
     {
-        // Ten rows tall: the body is six rows, a pane of four and a rule would leave one list row.
+        // Ten rows tall: the body is seven rows, a pane of four and a rule would leave two list rows.
         ListRowsLayout layout = ListRowsLayout.Compute(40, 10, Named(6), hasPane: true, "");
 
         Assert.False(layout.HasPane);
-        Assert.Equal(10, layout.DialogHeight);
+        Assert.Equal(9, layout.DialogHeight);
         Assert.Equal(new LayoutRegion(0, 1, 6, 6), layout.List);
     }
 
@@ -385,11 +385,11 @@ public sealed class ValueHelpUnitTests
 
         ListRowsLayout layout = ListRowsLayout.Compute(80, 24, rows, hasPane: false, "Props");
 
-        // Five columns of row, three of border and shadow and one of scroll bar: nine. The title "Props" needs eleven with its brackets.
+        // Five columns of row, two of border and one of scroll bar: eight. The title "Props" needs eleven with its brackets.
         Assert.False(layout.HasPane);
         Assert.Equal(11, layout.DialogWidth);
-        Assert.Equal(6, layout.DialogHeight);
-        Assert.Equal(new LayoutRegion(0, 1, 8, 2), layout.List);
+        Assert.Equal(5, layout.DialogHeight);
+        Assert.Equal(new LayoutRegion(0, 1, 9, 2), layout.List);
     }
 
     [Fact]
@@ -399,9 +399,9 @@ public sealed class ValueHelpUnitTests
         ListRowsLayout plain = ListRowsLayout.Compute(80, 24, Named(60), hasPane: false, "$");
 
         Assert.Equal(24, withPane.DialogHeight);
-        Assert.Equal(20, withPane.List.Height);
+        Assert.Equal(21, withPane.List.Height);
         Assert.Equal(24, plain.DialogHeight);
-        Assert.Equal(20, plain.List.Height);
+        Assert.Equal(21, plain.List.Height);
     }
 
     [Fact]

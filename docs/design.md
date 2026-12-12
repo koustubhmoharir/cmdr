@@ -55,7 +55,10 @@ the user cancels shows nothing. The picker records the file it opens and stops, 
 type-to-search (`KeystrokeNavigator`) is off so digits reach the picker. Rows are data (`RecentRow`, from `RecentRows.Build`,
 which takes the outermost repository of a directory from `RepoRoot.Outermost`). `RecentRowsSource` draws them: a two-column
 gutter (`> ` on the selected row, which is bold), no focus background on any row, the number faint, the directory grey, and
-only the name of the repository's own folder in the directory blue (`PickerColors`).
+only the name of the repository's own folder in the directory blue (`PickerColors`). Every file name is blue too; on the selected
+row the name text (not its padding) is a block of that blue with contrasting text (`SelectionColors.OnOwnColor`). The screen has
+no frame: a title bar (`TitleBar`, nothing clickable) is row 0, the list and the empty-state line start on row 1, and the hints
+are the last row.
 
 `RecentFiles` (Shared.Core) is the store: `<LocalApplicationData>/cmdr/recent.json`, `{ "files": [...] }`, most
 recent first, at most 20, full paths compared like base-file paths. Every successful load is recorded
@@ -508,7 +511,7 @@ acting, or captures a snapshot and acts only on that.
   the buttons, which the shared Open file dialog uses; the file dialog's headers keep their colours when the list has
   focus, a click on a header sorts by it and a double click on a header does nothing; opt-in FileDialogStyle options
   ShowNavigationButtons, ShowParentEntry, ShowTreeToggle (off puts the type filter at the left of the button row) and
-  AlternateRowBackground). cmdr builds it with
+  AlternateRowBackground, SelectionGutter, ColorTypeOnly, FilenameForeground and SelectedFilenameAttribute). cmdr builds it with
   `TerminalGuiBuildProperties` (root `Directory.Build.props`): GitVersion off with an explicit version, no package. To run
   the fork's own tests, pass the same: `dotnet test --project Tests/UnitTestsParallelizable -c Release
   -p:DisableGitVersionTask=true -p:Version=2.6.0 -p:GeneratePackageOnBuild=false`. Without the version the assembly is
@@ -519,8 +522,15 @@ acting, or captures a snapshot and acts only on that.
   value in the culture), and draws Nerd Font icons when `NerdFontDetector.Detect` says the font has them (`CMDR_NERD_FONT`
   overrides; Windows Terminal's profile font is read from its settings.json, through the Windows drive mount (`/mnt/c/Users`, or
   `[automount] root` in /etc/wsl.conf) when the app runs in WSL without LOCALAPPDATA, taking the newest user's file; WezTerm, Ghostty and kitty ship the
-  symbols). `AppLook.Apply`, called after every `app.Init()`, sets the dark neutral "Dialog" scheme and removes button
-  shadows in all dialogs.
+  symbols). The dialog colours every file and folder name blue (`PickerColors.Repo`, `FileDialogStyle.FilenameForeground`).
+  The file type colour is only in the Type column (`ColorTypeOnly`); Modified keeps its recent-file yellow. With the gutter on,
+  the `> ` mark is drawn in the row's normal colours (on the stripe when there is one), and while the list has focus the selected
+  name (with its icon) is a block of that blue with contrasting text (`SelectedFilenameAttribute`); unfocused it is blue and bold.
+  Folders differ from files by the leading `/` in the name and the `<Directory>` type.
+  `AppLook.Apply`, called after every `app.Init()`, sets the dark neutral "Dialog" scheme. No dialog has a shadow: a module
+  initializer in Shared.Tui (`AppLook.RemoveShadows`) sets the dialog and button default shadow to none when the assembly loads,
+  so the apps and their tests have the same geometry, and no dialog reserves a margin row or column for one. A dialog that
+  touches Terminal.Gui before any Shared.Tui type loads would still get the default shadow.
   Default quit key is Esc; adding Ctrl+Q does not remove it — the Esc binding must be removed
   (or Esc intercepted in `OnKeyDown`) since Esc must not quit here. The main window swallows unhandled Esc.
 - NuGet sources: the root `nuget.config` is self-contained (`<clear />`, one feed keyed `nuget`, every package mapped to

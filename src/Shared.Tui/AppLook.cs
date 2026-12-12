@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Terminal.Gui.Configuration;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
@@ -7,7 +9,8 @@ namespace Shared.Tui;
 
 /// <summary>
 /// The look shared by the config apps' dialogs: a dark neutral scheme for every dialog (message boxes, confirmations, the file dialog) and no
-/// shadow under the buttons. <see cref="Apply"/> runs once, right after the application is initialised, so the look is the same in every app.
+/// shadow under dialogs or buttons. <see cref="Apply"/> runs once, right after the application is initialised, so the look is the same in
+/// every app. The shadows are removed when the assembly loads (see <see cref="RemoveShadows"/>).
 /// </summary>
 public static class AppLook
 {
@@ -49,12 +52,25 @@ public static class AppLook
     };
 
     /// <summary>
-    /// Applies the look to the running application: registers <see cref="DialogScheme"/> as the "Dialog" scheme and turns off the
-    /// shadow under buttons. Call it once, after <c>app.Init()</c>. It changes process-wide settings, so tests must not call it.
+    /// Applies the look to the running application: registers <see cref="DialogScheme"/> as the "Dialog" scheme. Call it once, after
+    /// <c>app.Init()</c>. It changes process-wide settings, so tests must not call it.
     /// </summary>
     public static void Apply()
     {
         SchemeManager.AddScheme("Dialog", DialogScheme);
+    }
+
+    /// <summary>
+    /// Turns off the shadow of every dialog, message box and button when the Shared.Tui assembly loads, so that no dialog shows a shadow
+    /// or reserves the margin for one. It runs here, not in <see cref="Apply"/>, so that tests and the applications have the same dialog
+    /// geometry. Terminal.Gui applies its configuration in its own module initializer, which has run by the time this one reads its
+    /// settings, and nothing applies the configuration again.
+    /// </summary>
+    [ModuleInitializer]
+    [SuppressMessage("Usage", "CA2255:The 'ModuleInitializer' attribute should not be used in libraries", Justification = "The applications that use this library and their tests need the dialogs without shadows before the first dialog is created, so the initializer is the intended mechanism.")]
+    internal static void RemoveShadows()
+    {
+        DialogSettings.Current = DialogSettings.Current with { DefaultShadow = ShadowStyles.None };
         ButtonSettings.Current = ButtonSettings.Current with { DefaultShadow = ShadowStyles.None };
     }
 }

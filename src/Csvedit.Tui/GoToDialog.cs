@@ -19,9 +19,9 @@ internal sealed class GoToDialog : Dialog<GoToTarget?>
     // The columns the dialog takes beyond its text: the two borders and the padding at each side of the text.
     private const int ChromeColumns = 4;
 
-    // The rows of text: the label, the field and the error; and the rows the dialog takes beyond them: the two borders and the button row.
+    // The rows of text: the label, the field and the error; and the rows the dialog takes beyond them: the two borders.
     private const int Rows = 3;
-    private const int ChromeRows = 3;
+    private const int ChromeRows = 2;
 
     private readonly IApplication _app;
     private readonly Func<string, (GoToTarget? Target, string? Error)> _parse;

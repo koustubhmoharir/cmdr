@@ -60,6 +60,8 @@ public sealed class BrowserTests
                     }
                     else if (stage == 1 && app.TopRunnableView is OpenDialog dialog)
                     {
+                        // The browser has no frame, so its title is the terminal title: the application's name, whatever documents are open.
+                        Assert.Equal("termex", dialog.Title);
                         Assert.Equal(80, dialog.Frame.Width);
                         Assert.Equal(25, dialog.Frame.Height);
                         Assert.Equal(80, dialog.Viewport.Width);
@@ -77,6 +79,7 @@ public sealed class BrowserTests
                     else if (stage == 2 && app.TopRunnableView == workspace)
                     {
                         Assert.True(workspace.Active!.View.HasFocus);
+                        Assert.Equal($"{file} — Test", workspace.Title);
                         stage = 3;
                         app.AddTimeout(TimeSpan.FromMilliseconds(20), () => { workspace.Browse(); return false; });
                     }

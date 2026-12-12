@@ -21,7 +21,7 @@ namespace Cmdr.Tui;
 internal sealed class EnvScriptDialog : Dialog<bool>
 {
     private const int DialogWidth = 70;
-    private const int DialogHeight = 16;
+    private const int DialogHeight = 15;
     private const int FieldX = 12;
     private const int FieldWidth = 56;
 

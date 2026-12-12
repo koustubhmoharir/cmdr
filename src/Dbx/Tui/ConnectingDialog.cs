@@ -54,7 +54,7 @@ internal sealed class ConnectingDialog : Dialog<ConnectingOutcome>
 
         Title = "Connect";
         Width = Dim.Func(_ => Math.Min(MaxWidth, app.Screen.Width));
-        Height = Dim.Func(_ => Math.Min(7, app.Screen.Height));
+        Height = Dim.Func(_ => Math.Min(6, app.Screen.Height));
 
         _text = LiteralLabel.Literal(new Label { X = 1, Y = 0, Width = Dim.Fill(1), Height = 2 });
         _text.TextFormatter.WordWrap = true;

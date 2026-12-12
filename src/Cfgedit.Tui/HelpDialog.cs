@@ -14,8 +14,8 @@ namespace Cfgedit.Tui;
 /// taller than the screen allows, the dialog is as tall as the screen, the text scrolls and its lines are wrapped one column narrower, so the
 /// vertical scroll bar takes that column. Pure: no Terminal.Gui types, so the sizes are tested without a screen.
 /// </summary>
-/// <param name="DialogWidth">The dialog's width, borders and shadow included.</param>
-/// <param name="DialogHeight">The dialog's height, borders and shadow included.</param>
+/// <param name="DialogWidth">The dialog's width, borders included.</param>
+/// <param name="DialogHeight">The dialog's height, borders included.</param>
 /// <param name="HasScrollBar">True when the text is taller than the dialog, so it scrolls and shows a vertical scroll bar.</param>
 /// <param name="TextWidth">The width in columns the text is wrapped to (less the scroll bar's column when it scrolls).</param>
 internal sealed record HelpDialogLayout(int DialogWidth, int DialogHeight, bool HasScrollBar, int TextWidth)
@@ -24,12 +24,12 @@ internal sealed record HelpDialogLayout(int DialogWidth, int DialogHeight, bool 
     public const int MaxWidth = 80;
 
     /// <summary>
-    /// The rows the dialog takes beyond its text: the top and bottom borders, and the shadow row under the bottom border (see
+    /// The rows the dialog takes beyond its text: the top and bottom borders (see
     /// <see cref="ListRowsLayout.ChromeRows"/>).
     /// </summary>
     public const int ChromeRows = ListRowsLayout.ChromeRows;
 
-    /// <summary>The columns the dialog takes beyond its text: the left and right borders, and the shadow column (see <see cref="ListRowsLayout.ChromeColumns"/>).</summary>
+    /// <summary>The columns the dialog takes beyond its text: the left and right borders (see <see cref="ListRowsLayout.ChromeColumns"/>).</summary>
     public const int ChromeColumns = ListRowsLayout.ChromeColumns;
 
     /// <summary>

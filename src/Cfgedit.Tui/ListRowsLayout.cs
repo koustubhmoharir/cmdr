@@ -56,13 +56,12 @@ internal sealed record ListRowsLayout(
     public const int FilterRows = 1;
 
     /// <summary>
-    /// The rows the dialog takes beyond its content: the top and bottom borders, and the shadow row under the bottom border that Terminal.Gui
-    /// draws in the dialog's frame (the frame is one column and one row larger than the border drawn inside it).
+    /// The rows the dialog takes beyond its content: the top and bottom borders (the dialogs have no shadow, so no row is reserved for one).
     /// </summary>
-    public const int ChromeRows = 3;
+    public const int ChromeRows = 2;
 
-    /// <summary>The columns the dialog takes beyond its content: the left and right borders, and the shadow column beside the right border.</summary>
-    public const int ChromeColumns = 3;
+    /// <summary>The columns the dialog takes beyond its content: the left and right borders.</summary>
+    public const int ChromeColumns = 2;
 
     /// <summary>The column the list's vertical scroll bar takes beside a plain list.</summary>
     public const int ScrollBarColumns = 1;
