@@ -26,4 +26,8 @@ public sealed record CatalogKey(
     string? OnDelete,
     string? OnUpdate,
     string? Definition,
-    bool Incoming);
+    bool Incoming)
+{
+    /// <summary>The native constraint definition, when available.</summary>
+    public string? ConstraintSql { get; init; }
+}

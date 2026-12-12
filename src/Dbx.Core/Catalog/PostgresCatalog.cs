@@ -11,11 +11,8 @@ namespace Dbx.Core.Catalog;
 /// and the comments as metadata (<see cref="PostgresComments"/>).
 /// </summary>
 /// <remarks>
-/// Left out, as the model does not hold them: temporary tables (a session's own schema, not the database's objects); deferrability
-/// of constraints; NULLS NOT DISTINCT of unique constraints and indexes (its <c>to_jsonb</c> gate is therefore not needed); the
-/// trigger, rule and row security flags of a table; sqla's expression flag of an index (the expression text is the column's name).
-/// Indexes that back a primary key or unique constraint are not listed as indexes (sqla's filter), since <see cref="CatalogKey"/>
-/// shows the constraint itself; so a listed index is never primary.
+/// The outline shows the column names and expressions. DDL additionally uses native index and constraint definitions.
+/// Indexes include those owned by primary, unique and exclusion constraints.
 /// </remarks>
 public sealed class PostgresCatalog : IObjectCatalog
 {
@@ -195,13 +192,27 @@ public sealed class PostgresCatalog : IObjectCatalog
                a.attidentity::text as identity,
                case when a.attcollation <> t.typcollation then co.collname end as collation_name,
                col_description(c.oid, a.attnum) as comment,
-               {{GeneratedSelect(major)}}
+               {{GeneratedSelect(major)}},
+               {{(major >= 18 ? "a.attgenerated = 'v'" : "false")}} as is_virtual,
+               case when a.attcollation <> t.typcollation then format('%I.%I', cn.nspname, co.collname) end,
+               case when seq.seqrelid is not null then format('%I.%I', n.nspname, sc.relname) end,
+               case when seq.seqrelid is not null then
+                   (case when a.attidentity = '' then 'as ' || format_type(seq.seqtypid, null) || ' ' else '' end)
+                   || format('start with %s increment by %s minvalue %s maxvalue %s cache %s %s',
+                       seq.seqstart, seq.seqincrement, seq.seqmin, seq.seqmax, seq.seqcache,
+                       case when seq.seqcycle then 'cycle' else 'no cycle' end)
+               end
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         join pg_catalog.pg_attribute a on a.attrelid = c.oid
         join pg_catalog.pg_type t on a.atttypid = t.oid
         left join pg_catalog.pg_attrdef d on a.attrelid = d.adrelid and a.attnum = d.adnum
         left join pg_catalog.pg_collation co on co.oid = a.attcollation
+        left join pg_catalog.pg_namespace cn on cn.oid = co.collnamespace
+        left join pg_catalog.pg_sequence seq on seq.seqrelid =
+            case when a.attidentity <> '' or d.adbin is not null
+                 then pg_get_serial_sequence(format('%I.%I', n.nspname, c.relname), a.attname)::regclass end
+        left join pg_catalog.pg_class sc on sc.oid = seq.seqrelid
         where n.nspname = @schema and c.relname = @name and c.relkind in ('r', 'p', 'v', 'm', 'f')
           and a.attnum > 0 and not a.attisdropped
         order by a.attnum
@@ -265,7 +276,10 @@ public sealed class PostgresCatalog : IObjectCatalog
 
     /// <summary>The table row: its kind and its comment. Its absence means the object is not in the database.</summary>
     private const string TableSql = """
-        select c.relkind::text, obj_description(c.oid, 'pg_class')
+        select c.relkind::text, obj_description(c.oid, 'pg_class'),
+               c.relkind <> 'r' or c.relpersistence <> 'p' or c.relispartition
+               or exists (select 1 from pg_catalog.pg_inherits h where h.inhrelid = c.oid or h.inhparent = c.oid)
+               or exists (select 1 from pg_catalog.pg_constraint k where k.conrelid = c.oid and k.contype = 'x')
         from pg_catalog.pg_class c
         join pg_catalog.pg_namespace n on n.oid = c.relnamespace
         where n.nspname = @schema and c.relname = @name and c.relkind in ('r', 'p', 'v', 'm', 'f')
@@ -273,7 +287,7 @@ public sealed class PostgresCatalog : IObjectCatalog
 
     /// <summary>sqla's <c>pgPrimaryKeyQuery</c>, with the constraint's columns in key order.</summary>
     private const string PrimaryKeySql = """
-        select c.conname, a.attname
+        select c.conname, a.attname, pg_get_constraintdef(c.oid)
         from pg_catalog.pg_constraint c
         join pg_catalog.pg_class t on c.conrelid = t.oid
         join pg_catalog.pg_namespace n on t.relnamespace = n.oid
@@ -287,7 +301,7 @@ public sealed class PostgresCatalog : IObjectCatalog
     /// sqla's <c>pgUniqueConstraintsQuery</c>, without the join to <c>pg_index</c> that only the NULLS NOT DISTINCT flag needed.
     /// </summary>
     private const string UniqueSql = """
-        select c.conname, a.attname
+        select c.conname, a.attname, pg_get_constraintdef(c.oid)
         from pg_catalog.pg_constraint c
         join pg_catalog.pg_class t on c.conrelid = t.oid
         join pg_catalog.pg_namespace n on t.relnamespace = n.oid
@@ -313,7 +327,10 @@ public sealed class PostgresCatalog : IObjectCatalog
                ix.indisunique,
                ix.indisvalid,
                pg_get_expr(ix.indpred, ix.indrelid) as filter_expr,
-               ix.indisprimary
+               ix.indisprimary,
+               case when uc.ord = 1 then pg_get_indexdef(ix.indexrelid) end as create_sql,
+               uc.ord = 1 and exists (select 1 from pg_catalog.pg_constraint c
+                                     where c.conindid = ix.indexrelid and c.contype in ('p', 'u', 'x')) as constraint_backed
         from pg_catalog.pg_index ix
         join pg_catalog.pg_class i on i.oid = ix.indexrelid
         join pg_catalog.pg_class t on t.oid = ix.indrelid
@@ -330,7 +347,8 @@ public sealed class PostgresCatalog : IObjectCatalog
     /// sqla's <c>getForeignKeys</c>: the outgoing keys of the table, with the referenced table in its own schema. Each row is one column.
     /// </summary>
     private const string ForeignKeysSql = """
-        select c.conname, a.attname, nr.nspname, cr.relname, ar.attname, c.confupdtype::text, c.confdeltype::text
+        select c.conname, a.attname, nr.nspname, cr.relname, ar.attname, c.confupdtype::text, c.confdeltype::text,
+               pg_get_constraintdef(c.oid)
         from pg_catalog.pg_constraint c
         join pg_catalog.pg_class t on c.conrelid = t.oid
         join pg_catalog.pg_namespace n on t.relnamespace = n.oid
@@ -432,6 +450,7 @@ public sealed class PostgresCatalog : IObjectCatalog
 
         /// <summary>True when the table query found the object.</summary>
         private bool found;
+        private bool unsupportedTable;
 
         /// <summary>The object's comment, as stored.</summary>
         private string? comment;
@@ -467,6 +486,9 @@ public sealed class PostgresCatalog : IObjectCatalog
         /// <summary>The details read, or null when the object is not in the database.</summary>
         public CatalogDetails? Details() => found
             ? new CatalogDetails(Ref, PostgresComments.Parse(comment), columns, indexes, keys, definition)
+            {
+                TableDdlUnavailable = unsupportedTable ? "Only ordinary permanent tables without inheritance or exclusion constraints can be recreated." : null,
+            }
             : null;
 
         /// <summary>The parameters of every query of the object: its schema and its name.</summary>
@@ -481,6 +503,7 @@ public sealed class PostgresCatalog : IObjectCatalog
             {
                 found = true;
                 comment = Text(reader, 1);
+                unsupportedTable = reader.GetBoolean(2);
             }
         }
 
@@ -503,7 +526,12 @@ public sealed class PostgresCatalog : IObjectCatalog
                     generated ? null : defaultText,
                     GenerationOf(reader.GetString(4), generated, Text(reader, 8)),
                     Text(reader, 5),
-                    PostgresComments.Parse(Text(reader, 6))));
+                    PostgresComments.Parse(Text(reader, 6)))
+                {
+                    Virtual = reader.GetBoolean(9),
+                    CollationSql = Text(reader, 10),
+                    OwnedSequence = Text(reader, 11) is { } sequence ? (sequence, reader.GetString(12)) : null,
+                });
             }
         }
 
@@ -515,6 +543,7 @@ public sealed class PostgresCatalog : IObjectCatalog
         {
             var names = new List<string>();
             var byName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            var definitions = new Dictionary<string, string>(StringComparer.Ordinal);
             while (await reader.ReadAsync(token).ConfigureAwait(false))
             {
                 string name = reader.GetString(0);
@@ -522,6 +551,7 @@ public sealed class PostgresCatalog : IObjectCatalog
                 {
                     columnNames = [];
                     byName[name] = columnNames;
+                    definitions[name] = reader.GetString(2);
                     names.Add(name);
                 }
 
@@ -530,7 +560,7 @@ public sealed class PostgresCatalog : IObjectCatalog
 
             foreach (string name in names)
             {
-                keys.Add(new CatalogKey(name, kind, byName[name], null, [], null, null, null, false));
+                keys.Add(new CatalogKey(name, kind, byName[name], null, [], null, null, null, false) { ConstraintSql = definitions[name] });
             }
         }
 
@@ -549,7 +579,7 @@ public sealed class PostgresCatalog : IObjectCatalog
                 string name = reader.GetString(0);
                 if (!byName.TryGetValue(name, out IndexRows? index))
                 {
-                    index = new IndexRows(name, reader.GetString(1), reader.GetBoolean(5), !reader.GetBoolean(6), Text(reader, 7), reader.GetBoolean(8));
+                    index = new IndexRows(name, reader.GetString(1), reader.GetBoolean(5), !reader.GetBoolean(6), Text(reader, 7), reader.GetBoolean(8), reader.GetString(9), reader.GetBoolean(10));
                     byName[name] = index;
                     names.Add(name);
                 }
@@ -568,7 +598,11 @@ public sealed class PostgresCatalog : IObjectCatalog
             foreach (string name in names)
             {
                 IndexRows index = byName[name];
-                indexes.Add(new CatalogIndex(index.Name, index.Kind, index.Unique, index.Primary, index.Columns, index.Includes, index.Filter, index.Disabled));
+                indexes.Add(new CatalogIndex(index.Name, index.Kind, index.Unique, index.Primary, index.Columns, index.Includes, index.Filter, index.Disabled)
+                {
+                    CreateSql = index.CreateSql,
+                    ConstraintBacked = index.ConstraintBacked,
+                });
             }
         }
 
@@ -592,7 +626,7 @@ public sealed class PostgresCatalog : IObjectCatalog
                         key.Item3,
                         new CatalogObjectRef(key.Item1, key.Item2),
                         ActionWord(reader.GetString(5)),
-                        ActionWord(reader.GetString(6)));
+                        ActionWord(reader.GetString(6))) { ConstraintSql = incoming ? null : reader.GetString(7) };
                     byKey[key] = foreignKey;
                     order.Add(key);
                 }
@@ -613,7 +647,7 @@ public sealed class PostgresCatalog : IObjectCatalog
                     foreignKey.OnDelete,
                     foreignKey.OnUpdate,
                     null,
-                    incoming));
+                    incoming) { ConstraintSql = foreignKey.ConstraintSql });
             }
         }
 
@@ -646,10 +680,18 @@ public sealed class PostgresCatalog : IObjectCatalog
         /// <param name="disabled">Whether the index is not valid.</param>
         /// <param name="filter">The predicate of a partial index; null when there is none.</param>
         /// <param name="primary">Whether the index backs the primary key.</param>
-        private sealed class IndexRows(string name, string kind, bool unique, bool disabled, string? filter, bool primary)
+        /// <param name="createSql">The native CREATE INDEX statement.</param>
+        /// <param name="constraintBacked">Whether a constraint owns the index.</param>
+        private sealed class IndexRows(string name, string kind, bool unique, bool disabled, string? filter, bool primary, string createSql, bool constraintBacked)
         {
             /// <summary>Whether the index backs the primary key.</summary>
             public bool Primary { get; } = primary;
+
+            /// <summary>The native CREATE INDEX statement.</summary>
+            public string CreateSql { get; } = createSql;
+
+            /// <summary>Whether a constraint owns the index.</summary>
+            public bool ConstraintBacked { get; } = constraintBacked;
 
             /// <summary>The index's name.</summary>
             public string Name { get; } = name;
@@ -685,6 +727,9 @@ public sealed class PostgresCatalog : IObjectCatalog
 
             /// <summary>The other table.</summary>
             public CatalogObjectRef Other { get; } = other;
+
+            /// <summary>Preserve match type, deferrability and validation of outgoing keys.</summary>
+            public string? ConstraintSql { get; init; }
 
             /// <summary>The update action's word; null when unknown.</summary>
             public string? OnUpdate { get; } = onUpdate;

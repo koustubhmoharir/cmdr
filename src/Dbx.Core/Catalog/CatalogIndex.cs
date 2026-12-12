@@ -19,4 +19,11 @@ public sealed record CatalogIndex(
     IReadOnlyList<CatalogIndexColumn> Columns,
     IReadOnlyList<string> Includes,
     string? Filter,
-    bool? Disabled);
+    bool? Disabled)
+{
+    /// <summary>The native CREATE INDEX statement, when available.</summary>
+    public string? CreateSql { get; init; }
+
+    /// <summary>Whether a primary, unique, or exclusion constraint owns this index.</summary>
+    public bool ConstraintBacked { get; init; }
+}

@@ -16,4 +16,8 @@ public sealed record CatalogDetails(
     IReadOnlyList<CatalogColumn>? Columns,
     IReadOnlyList<CatalogIndex>? Indexes,
     IReadOnlyList<CatalogKey>? Keys,
-    string? Definition);
+    string? Definition)
+{
+    /// <summary>Why the catalog cannot reproduce this table's structure, when known.</summary>
+    public string? TableDdlUnavailable { get; init; }
+}

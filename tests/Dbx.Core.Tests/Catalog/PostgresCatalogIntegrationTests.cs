@@ -90,6 +90,9 @@ public sealed class PostgresCatalogIntegrationTests
                 ],
                 parent.Columns!.Select(Column).ToArray());
             Assert.Equal(new[] { "comment=Parent table" }, parent.Metadata.Select(Entry));
+            Assert.Equal("PRIMARY KEY (id)", Assert.Single(parent.Keys!, key => key.Kind == CatalogKeyKind.PrimaryKey).ConstraintSql);
+            Assert.Equal("UNIQUE (code)", Assert.Single(parent.Keys!, key => key.Kind == CatalogKeyKind.Unique).ConstraintSql);
+            Assert.All(parent.Indexes!, index => Assert.True(index.ConstraintBacked));
 
             // The indexes that back the primary key and the unique constraint are listed, flagged.
             Assert.Equal(
@@ -120,6 +123,16 @@ public sealed class PostgresCatalogIntegrationTests
                 ],
                 child.Columns!.Select(Column).ToArray());
 
+            CatalogIndex partial = Assert.Single(child.Indexes!, index => index.Name == fixture.Child + "_b_partial");
+            Assert.Contains("WHERE (b > 0)", partial.CreateSql);
+            CatalogIndex expression = Assert.Single(child.Indexes!, index => index.Name == fixture.Child + "_lower");
+            Assert.Contains("lower(label)", expression.CreateSql);
+            CatalogIndex included = Assert.Single(child.Indexes!, index => index.Name == fixture.Child + "_incl");
+            Assert.Contains("INCLUDE (b)", included.CreateSql);
+            Assert.False(Assert.Single(child.Indexes!, index => index.Name == fixture.Child + "_uq_b").ConstraintBacked);
+            Assert.True(Assert.Single(child.Indexes!, index => index.Primary == true).ConstraintBacked);
+            Assert.All(child.Indexes!, index => Assert.StartsWith("CREATE ", index.CreateSql));
+
             Assert.Equal(
                 [
                     (fixture.Child + "_ab", "btree", false, false, "a, b desc", "", (string?)null, false),
@@ -130,6 +143,19 @@ public sealed class PostgresCatalogIntegrationTests
                     ("pk_child_" + fixture.Id, "btree", true, true, "id", "", (string?)null, false),
                 ],
                 child.Indexes!.OrderBy(index => index.Name, StringComparer.Ordinal).Select(Index).ToArray());
+        });
+    }
+
+    [PostgresFact]
+    public async Task A_foreign_key_reference_does_not_make_a_standalone_unique_index_constraint_backed()
+    {
+        await WithFixtureAsync(async (fixture, opener) =>
+        {
+            await ExecuteAsync(opener, fixture, [$"alter table \"{fixture.Child}\" add foreign key (b) references \"{fixture.Child}\" (b)"]);
+            await ExecuteAsync(opener, fixture, [$"alter table \"{fixture.Child}\" add constraint \"ex_{fixture.Id}\" exclude using gist (int4range(a, b) with &&)"]);
+            CatalogDetails child = await DetailsOfAsync(fixture, opener, fixture.ChildRef);
+            Assert.False(Assert.Single(child.Indexes!, index => index.Name == fixture.Child + "_uq_b").ConstraintBacked);
+            Assert.True(Assert.Single(child.Indexes!, index => index.Name == "ex_" + fixture.Id).ConstraintBacked);
         });
     }
 

@@ -20,4 +20,17 @@ public sealed record CatalogColumn(
     string? Default,
     string? Generation,
     string? Collation,
-    IReadOnlyList<MetadataEntry> Metadata);
+    IReadOnlyList<MetadataEntry> Metadata)
+{
+    /// <summary>Native sequence name and creation options for a PostgreSQL serial or identity column.</summary>
+    public (string NameSql, string OptionsSql)? OwnedSequence { get; init; }
+
+    /// <summary>Schema-qualified PostgreSQL collation, quoted by the server.</summary>
+    public string? CollationSql { get; init; }
+
+    /// <summary>Whether the PostgreSQL generated expression is virtual.</summary>
+    public bool Virtual { get; init; }
+
+    /// <summary>A user-named SQL Server default constraint.</summary>
+    public string? DefaultConstraint { get; init; }
+}

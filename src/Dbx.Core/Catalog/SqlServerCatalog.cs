@@ -333,7 +333,8 @@ public sealed class SqlServerCatalog : IObjectCatalog
                cc.definition as computed_definition,
                cast(coalesce(cc.is_persisted, 0) as bit) as is_persisted,
                cast(ic.seed_value as nvarchar(40)) as identity_seed,
-               cast(ic.increment_value as nvarchar(40)) as identity_increment
+               cast(ic.increment_value as nvarchar(40)) as identity_increment,
+               case when d.is_system_named = 0 then d.name end as default_constraint
         from sys.columns c
         join sys.objects o on o.object_id = c.object_id and o.type in ('U', 'V')
         join sys.schemas s on s.schema_id = o.schema_id
@@ -386,7 +387,7 @@ public sealed class SqlServerCatalog : IObjectCatalog
         left join sys.index_columns ic on ic.object_id = i.object_id and ic.index_id = i.index_id
         left join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id
         where s.name = @schema and o.name = @name and i.type > 0
-        order by i.name, ic.is_included_column, ic.key_ordinal
+        order by i.name, ic.is_included_column, ic.key_ordinal, ic.index_column_id
         """;
 
     /// <summary>
@@ -664,7 +665,7 @@ public sealed class SqlServerCatalog : IObjectCatalog
                     Text(reader, 3),
                     generation,
                     collation,
-                    [])));
+                    []) { DefaultConstraint = Text(reader, 17) }));
             }
         }
 
