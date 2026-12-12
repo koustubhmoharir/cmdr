@@ -7,7 +7,6 @@
 
 ## Tasks
 
-- Extract dbx tab controls into Shared.Tui.
 - Add reusable full-screen picker state and actions to the Terminal.Gui fork and Shared.Tui.
 - Provide reversible foreground terminal handoff in the fork.
 - Define the editor contract and adapt cfgedit while preserving hosted and standalone behavior.
@@ -17,5 +16,5 @@
 - Extract and host csvedit with asynchronous save and formula loss safeguards.
 - Integrate directory browsing, recent files and file operation guards.
 - Integrate shell and command execution.
-- Verify cross-editor behavior, publishing and user documentation.
+- Run dbx tab regressions and verify cross-editor behavior, publishing and user documentation.
 - Verify terminal handoff on Linux and Windows.

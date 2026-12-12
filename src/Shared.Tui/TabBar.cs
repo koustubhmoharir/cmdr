@@ -1,14 +1,13 @@
 using System.Text;
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// A row of tabs: the titles of the connections or of the queries, the selected one highlighted, and a modified tab marked with <c>*</c>. The
+/// A row of tabs: the titles of the tabs, the selected one highlighted, and a modified tab marked with <c>*</c>. The
 /// row is laid out by <see cref="TabBarLayout"/> and drawn on the bar background (<see cref="BarColors.Background"/>). The selected tab is drawn
 /// in bold dark text on the yellow <see cref="SelectedBackground"/>; the other tabs, the separators and the scroll marks in the muted
 /// <see cref="MutedText"/>.

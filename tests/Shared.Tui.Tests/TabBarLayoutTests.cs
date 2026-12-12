@@ -1,7 +1,6 @@
-using Dbx.Tui;
 using Shared.Tui;
 
-namespace Dbx.Tests;
+namespace Shared.Tui.Tests;
 
 /// <summary>
 /// The tab row's layout with exact expected strings: the separators, the modified mark, cut titles, scrolling to the selected tab with the

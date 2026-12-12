@@ -1,6 +1,4 @@
-using Shared.Tui;
-
-namespace Dbx.Tui;
+namespace Shared.Tui;
 
 /// <summary>A tab's label: its title, and whether the tab has changes that are not saved (drawn as <c>*</c> after the title).</summary>
 /// <param name="Title">The title. Cut to <see cref="TabBarLayout.MaxTitleWidth"/> columns when drawn.</param>
