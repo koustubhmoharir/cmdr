@@ -2,6 +2,7 @@ using Csvedit.Core.Formulas;
 using Csvedit.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Views;
 
 namespace Csvedit.Tests;
@@ -49,6 +50,30 @@ public class EditorSessionTests
             session.Activate();
             Assert.Single(window.Document.Formulas.Columns);
         });
+    }
+
+    [Fact]
+    public void HostedWindowHasNoTitleBarStartsTheGridAtRowZeroAndShowsThePositionOnTheMessageLine()
+    {
+        using var fixture = new WindowFixture();
+        var file = fixture.Opened("hosted.csv", "name,size\nalpha,1\n");
+        var queue = new PostQueue();
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(60, 10);
+        var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null),
+            () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        using var session = new CsvEditorSession(new Host(app), window, file.Path);
+        using var workspace = new Window { BorderStyle = LineStyle.None };
+        workspace.Add(window);
+        queue.WaitUntil(() => window.Document.Index.Complete);
+        TerminalScreen screen = TerminalHarness.RunWindow(app, workspace, 60, 10, () => session.Activate())[0];
+
+        // The column headers are the first row; the file name is not on screen; the position ends the message line.
+        Assert.Contains("A Text", screen.Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("hosted.csv", screen.Text(0));
+        Assert.EndsWith(window.PositionText(), screen.Text(WindowFixture.MessageRow));
+        workspace.Remove(window);
     }
 
     [Fact]

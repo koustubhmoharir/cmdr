@@ -42,8 +42,8 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("    name: web", Inside(screen, 2));
-        Assert.Equal("w", screen.Cells[2][11].Grapheme);
-        Assert.Equal(" ", screen.Cells[2][10].Grapheme);
+        Assert.Equal("w", screen.Cells[2][10].Grapheme);
+        Assert.Equal(" ", screen.Cells[2][9].Grapheme);
         AssertHints(screen, EditingHints);
     }
 
@@ -117,7 +117,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         // The field widens before it would scroll, so every typed character stays on screen, not only the last ones.
         TerminalScreen typed = session.Screens[2];
-        Assert.StartsWith("│    name: " + new string('a', 15) + " ", typed.Text(2), StringComparison.Ordinal);
+        Assert.StartsWith("    name: " + new string('a', 15), typed.Text(2), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("n", screen.Cells[2][5].Grapheme);
+        Assert.Equal("n", screen.Cells[2][4].Grapheme);
         Assert.Equal("    name", Inside(screen, 2));
     }
 
@@ -178,8 +178,8 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(new string(' ', 9) + "note=\"" + new string('b', 22), Inside(screen, 3));
-        Assert.Equal("=", screen.Cells[3][14].Grapheme);
-        Assert.Equal("b", screen.Cells[3][16].Grapheme);
+        Assert.Equal("=", screen.Cells[3][13].Grapheme);
+        Assert.Equal("b", screen.Cells[3][15].Grapheme);
     }
 
     [Fact]
@@ -190,7 +190,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("h", screen.Cells[2][11].Grapheme);
+        Assert.Equal("h", screen.Cells[2][10].Grapheme);
         // The field is 10 columns wide: it covers the rest of the closing tag after the text.
         Assert.Equal("    <note>hello     e>", Inside(screen, 2));
     }
@@ -275,7 +275,7 @@ public sealed partial class EditingWindowTests : IDisposable
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(JsonText, Text(session));
         Assert.Equal("'8080x' is not a valid number", screen.Text(22));
-        Assert.Equal("8", screen.Cells[3][11].Grapheme);
+        Assert.Equal("8", screen.Cells[3][10].Grapheme);
         AssertHints(screen, EditingHints);
     }
 
@@ -1357,12 +1357,9 @@ public sealed partial class EditingWindowTests : IDisposable
         return shown ?? throw new InvalidOperationException("The multi-line editor was not shown.");
     }
 
-    /// <summary>A row of the tree as drawn inside its frame: the cells between the two border columns, trailing spaces trimmed.</summary>
-    private static string Inside(TerminalScreen screen, int row)
-    {
-        int width = screen.Cells[row].Length;
-        return string.Concat(screen.Cells[row].Skip(1).Take(width - 2).Select(cell => cell.Grapheme)).TrimEnd();
-    }
+    /// <summary>A row of the tree as drawn: the cells of the whole row (the tree has no border, so it starts at the first column), trailing spaces trimmed.</summary>
+    private static string Inside(TerminalScreen screen, int row) =>
+        string.Concat(screen.Cells[row].Select(cell => cell.Grapheme)).TrimEnd();
 
     // The inline field the tree holds while a value is edited.
     private static InlineEditor EditorOf(MainWindow window) => window.Tree.GetSubViews().OfType<InlineEditor>().Single();

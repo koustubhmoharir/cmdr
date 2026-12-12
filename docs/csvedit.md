@@ -63,7 +63,7 @@ customer: Brightside & Co
 ↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Open                 ^F1 Commands  ^Q Quit
 ```
 
-- **Title bar:** the file name (a click opens the file path dialog, as Shift+F1 does), then the cursor's row and the row
+- **Title bar:** the file name (a click opens the file path menu, as Shift+F1 does), then the cursor's row and the row
   count, and its column. While the file is still being read, the count is followed by `… reading`.
 - **Column headers** show green spreadsheet letters on the left and muted blue-gray column types on the right.
   Yellow column names appear on a second line only if the file has names. Click either line to select a column.
@@ -128,7 +128,7 @@ inference. These choices affect the current view only and leave the CSV values u
 | Alt+Shift+F | Pin or release the formula divider |
 | Alt+Shift+Left / Right | Move the divider one column width and pin it |
 | Alt+L | Layout dialog |
-| Shift+F1 | File path dialog: copies the path (relative to the repository, absolute, or the name) |
+| Shift+F1 | File path menu under the file name: copies the path (relative to the repository, absolute, or the name) |
 | Ctrl+F1 | Open the command palette near the current cell. Click X or press Esc to close it. |
 | Ctrl+O | Open another file |
 | Ctrl+Q | Quit |

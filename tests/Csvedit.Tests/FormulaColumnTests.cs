@@ -1267,7 +1267,7 @@ public sealed class FormulaColumnTests : IDisposable
     /// <summary>Opens a commands dialog and chooses the named command, closing the dialog even if an assertion fails.</summary>
     private static void Choose(IApplication app, Action open, string name, Action<TerminalScreen>? inspect = null)
     {
-        using var watch = new DialogWatch(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+        using var watch = new DialogWatch(app, "the command palette", view => view is CommandPaletteDialog, dialog =>
         {
             try
             {

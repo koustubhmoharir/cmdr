@@ -40,7 +40,7 @@ internal sealed partial class MainWindow : Window
     /// <summary>How long a message stays on the message line.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
 
-    /// <summary>Shift+F1: the file path dialog.</summary>
+    /// <summary>Shift+F1: the file path menu.</summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>Alt+Z: freezes the columns through the cursor's column, or unfreezes them.</summary>
@@ -51,9 +51,6 @@ internal sealed partial class MainWindow : Window
 
     /// <summary>Ctrl+Space: selects the cursor's column, or clears its selection.</summary>
     internal static readonly Key SelectColumnKey = Key.Space.WithCtrl;
-
-    /// <summary>The message of a copy whose text is too large for the terminal's clipboard.</summary>
-    internal const string TooLargeToCopy = "Too large to copy";
 
     /// <summary>The position's text while the index is still reading the file.</summary>
     internal const string Reading = "… reading";
@@ -78,7 +75,23 @@ internal sealed partial class MainWindow : Window
     private Action? _cancelExpiry;
     private Exception? _failureShown;
     private bool _disposed;
-    internal IEditorHost? Host { get; set; }
+    private IEditorHost? _host;
+
+    /// <summary>
+    /// The workspace that hosts the window, or null when it runs on its own. Setting it hides the title bar (the tab shows the name and the star)
+    /// and gives its row to the grid; the read-only mark and the position move to the message line (see <see cref="RefreshBars"/>).
+    /// </summary>
+    internal IEditorHost? Host
+    {
+        get => _host;
+        set
+        {
+            _host = value;
+            _titleBar.Visible = value is null;
+            _grid.Y = value is null ? 1 : 0;
+            RefreshBars();
+        }
+    }
     internal IEditorSession? Session { get; set; }
     internal event Action? SessionChanged;
     internal long SessionRevision { get; private set; }
@@ -371,7 +384,7 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (key == FilePathKey)
+        if (key == FilePathKey && Host is null)
         {
             ShowFilePath();
             return true;
@@ -467,7 +480,16 @@ internal sealed partial class MainWindow : Window
     {
         _model.RememberColumn();
         _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
-        _titleBar.SetPosition(PositionText());
+        if (Host is null)
+        {
+            _titleBar.SetPosition(PositionText());
+        }
+        else
+        {
+            // Hosted, the title bar is hidden: the read-only mark and the position are the message line's right part.
+            _message.SetPosition((_readOnly ? ReadOnlyMark.Trim() + "  " : string.Empty) + PositionText());
+        }
+
         _message.SetStatus(RecalculationStatus() ?? FormulaEditorStatus() ?? CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
@@ -528,25 +550,10 @@ internal sealed partial class MainWindow : Window
 
     private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(_document.Layout.SkipLines > 0, _model.Position.PinnedSeparatorX.HasValue));
 
-    // Shift+F1: the file path dialog. Enter copies the chosen path through OSC 52 and to the application clipboard, and says so.
-    private void ShowFilePath()
-    {
-        string? text = FilePathDialog.Ask(Ui, FilePaths.Describe(_opened.Path, Environment.CurrentDirectory, RepoRoot.HasGitEntry));
-        if (text is null)
-        {
-            return;
-        }
-
-        if (!Osc52.Fits(text))
-        {
-            ShowMessage(TooLargeToCopy, error: true);
-            return;
-        }
-
-        WriteRaw(Osc52.Build(text));
-        App?.Clipboard?.TrySetClipboardData(text);
-        ShowMessage($"Copied {text}", error: false);
-    }
+    // Shift+F1 and a click on the file name: the file path menu under the name (see FilePathMenu). A chosen item is copied through OSC 52 and to the
+    // application clipboard, and the message says so. A hosted window has no title bar: the workspace shows the menu, so the key is not handled here.
+    private void ShowFilePath() =>
+        FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
 
     /// <summary>
     /// Alt+L: the Layout dialog over the current layout (without a reason). OK with a different layout reopens the document with it in this

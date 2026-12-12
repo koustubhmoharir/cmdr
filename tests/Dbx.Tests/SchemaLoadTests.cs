@@ -345,7 +345,7 @@ public sealed class SchemaLoadTests : IDisposable
     {
         _ = _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
         {
-            if (_app.TopRunnableView is not Dialog<int?> dialog || dialog.Title != "Commands")
+            if (_app.TopRunnableView is not CommandPaletteDialog dialog)
             {
                 return true;
             }

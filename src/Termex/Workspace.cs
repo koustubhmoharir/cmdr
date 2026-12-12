@@ -1,6 +1,7 @@
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -21,7 +22,11 @@ public sealed class Workspace : Window, IEditorHost
     private readonly IReadOnlyList<IEditorFactory> _factories;
     private readonly TabBar _bar = new() { Y = 0, Width = Dim.Fill(), Height = 1 };
     private readonly View _area = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
-    private readonly Button _menu = new() { X = 0, Y = 0, Text = "Menu" };
+    private readonly DropDownTitle _menu = new() { X = 0, Y = 0 };
+    private readonly HintsLine _overlay = new() { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Visible = false };
+    private IReadOnlyList<TabBarItem> _barItems = [];
+    private string? _closeText;
+    private string? _infoText;
     private readonly Stack<(IEditorSession Session, Action Position)> _back = new();
     private readonly Stack<(IEditorSession Session, Action Position)> _forward = new();
     private Action? _cancelClose;
@@ -56,6 +61,7 @@ public sealed class Workspace : Window, IEditorHost
     internal Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory, RecentFiles? recent)
     {
         App = app;
+        WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
         _factories = factories.ToArray();
         _launchDirectory = Path.GetFullPath(directory);
         _browser = new FileBrowser(_launchDirectory);
@@ -66,21 +72,31 @@ public sealed class Workspace : Window, IEditorHost
         Y = 0;
         Width = Dim.Fill();
         Height = Dim.Fill();
-        _bar.X = Pos.Right(_menu) + 1;
-        _menu.Accepting += (_, e) =>
-        {
-            e.Handled = true;
-            Menu();
-        };
+
+        // No frame, as the other apps' windows: the screen is the tab row and the editor. The title is still set (see Refresh), and the border
+        // view emits it as the terminal title.
+        BorderStyle = LineStyle.None;
+        _menu.Show("termex", false);
+        _menu.Clicked += Menu;
+        _bar.X = Pos.Right(_menu);
         _bar.TabSelected += i => Select(_tabs[i]);
         _bar.TabContextRequested += r => Context(_tabs[r.Tab], r);
-        Add(_area, _bar, _menu);
+
+        // The overlay is added after the area, so it covers the active editor's last row while it is shown.
+        Add(_area, _overlay, _bar, _menu);
         App.Keyboard.KeyDown += GlobalKey;
+        App.Mouse.MouseEvent += OnMouse;
+    }
+
+    private void OnMouse(object? sender, Mouse mouse)
+    {
+        if (mouse.IsPressed && App.TopRunnableView == this) ClearInfo();
     }
 
     private void GlobalKey(object? sender, Key key)
     {
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
+        ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
         if (key == Key.O.WithCtrl) Browse();
         else if (key == Key.Q.WithCtrl) Quit();
@@ -192,7 +208,8 @@ public sealed class Workspace : Window, IEditorHost
                 if (_tabs.Where((_, j) => j != i).All(t => !PathComparer.Equals(string.Join(Path.DirectorySeparatorChar, t.Session.Path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).TakeLast(n)), suffix))) { labels[i] = suffix; break; }
             }
         }
-        _bar.Show(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray(), _active == null ? -1 : _tabs.IndexOf(_active));
+        _barItems = _tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray();
+        _bar.Show(_barItems, _active == null ? -1 : _tabs.IndexOf(_active));
         Title = _active == null ? "termex" : $"{_active.Session.Path} — {_active.Factory.Name}";
     }
     private void Save(Tab tab)
@@ -223,6 +240,7 @@ public sealed class Workspace : Window, IEditorHost
             _area.Enabled = true;
             _bar.Enabled = true;
             _menu.Enabled = true;
+            ShowCloseProgress(null);
             previousFocus?.SetFocus();
             Refresh();
         }
@@ -274,7 +292,7 @@ public sealed class Workspace : Window, IEditorHost
                 }
                 tab.Session.Changed += Changed;
                 stopWaiting = () => tab.Session.Changed -= Changed;
-                Title = $"Waiting for {tab.Session.Path} — Esc cancels close";
+                ShowCloseProgress($"Waiting for {tab.Session.Path} — Esc cancels close");
                 return;
             }
             tab = targets[index];
@@ -290,7 +308,7 @@ public sealed class Workspace : Window, IEditorHost
                 {
                     int saving = generation;
                     long beforeSave = tab.Session.Revision;
-                    Title = $"Saving {tab.Session.Path} — Esc cancels close";
+                    ShowCloseProgress($"Saving {tab.Session.Path} — Esc cancels close");
                     tab.Session.Save(ok =>
                     {
                         if (saving != generation || !_closing) return;
@@ -480,44 +498,111 @@ public sealed class Workspace : Window, IEditorHost
         Prune(_back);
         Prune(_forward);
     }
+    // The dropdown under the title, as dbx's connection menu (ShowConnectionMenu): the open tabs first (the active one marked with a dot), then the
+    // file and browse commands, the tab commands, the terminal actions and Quit. Focus goes to the editor first, so a cancel leaves it there.
     private void Menu()
     {
         if (_closing) return;
         _active?.Session.View.SetFocus();
-        var commands = new List<PaletteCommand>
-        {
+        string HereDirectory() => Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
+        PaletteCommand[] tabs = [.. _tabs.Select(t => new PaletteCommand($"{(t == _active ? "●" : " ")} {t.Session.Path}", () => Select(t)))];
+        PaletteCommand[] files =
+        [
             new("Browse", Browse, "^O"),
             new("Reveal active file", RevealActive),
             new("Recent files", () => ShowRecent()),
-            new("Open shell here", () => RunTerminalAction(FileBrowserAction.OpenShell, Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory)),
-            new("Run command…", () => RunTerminalAction(FileBrowserAction.RunCommand, Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory)),
+        ];
+        PaletteCommand[] tabCommands =
+        [
             new("Previous tab", () => Shift(-1), "^PgUp"),
             new("Next tab", () => Shift(1), "^PgDn"),
             new("Save", () => { if (_active != null) Save(_active); }, "^S"),
             new("Close", () => { if (_active != null) Close(_active.Session); }, "^F4"),
             new("Close others", () => CloseSet(_tabs.Where(t => t != _active).ToArray(), false)),
             new("Close all", () => CloseSet(_tabs.ToArray(), false)),
-            new("Quit", Quit, "^Q"),
-        };
-        commands.AddRange(_tabs.Select(t => new PaletteCommand(t.Session.Path, () => Select(t))));
-        CommandPalette.Show(App, commands);
+            new("Copy file path…", ShowFilePathMenu, FilePathKeyText),
+        ];
+        PaletteCommand[] terminal =
+        [
+            new("Open shell here", () => RunTerminalAction(FileBrowserAction.OpenShell, HereDirectory())),
+            new("Run command…", () => RunTerminalAction(FileBrowserAction.RunCommand, HereDirectory())),
+        ];
+        PaletteCommand[] quit = [new("Quit", Quit, "^Q")];
+        var anchor = _menu.ViewportToScreen(new System.Drawing.Point(0, _menu.Viewport.Height - 1));
+        CommandPalette.ShowContext(App, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)),
+            tabs.Length == 0 ? [files, tabCommands, terminal, quit] : [tabs, files, tabCommands, terminal, quit]);
     }
 
+    // The right-click menu of a tab header: the file path items (copy a path of the tab's file, whether or not the tab is selected), then the close
+    // commands.
     private void Context(Tab tab, TabBarRange range)
     {
         if (_closing) return;
-        var origin = _bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0));
-        var anchor = new System.Drawing.Rectangle(origin, new System.Drawing.Size(range.End - range.Start, 1));
-        CommandPalette.ShowContext(App, anchor,
-        [
-            new PaletteCommand("Close", () => Close(tab.Session)),
-            new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != tab).ToArray(), false)),
-            new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)),
-        ]);
+        CommandPalette.ShowContext(App, TabAnchor(range),
+            CopyPathItems(tab),
+            [
+                new PaletteCommand("Close", () => Close(tab.Session)),
+                new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != tab).ToArray(), false)),
+                new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)),
+            ]);
+    }
+
+    // The screen area of a tab's header, which a menu for the tab opens under.
+    private System.Drawing.Rectangle TabAnchor(TabBarRange range) =>
+        new(_bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0)), new System.Drawing.Size(range.End - range.Start, 1));
+
+    private static readonly Key FilePathKey = Key.F1.WithShift;
+    private const string FilePathKeyText = "⇧F1";
+
+    /// <summary>Writes a raw sequence to the terminal: the application's driver. A test replaces it to capture the OSC 52 sequence.</summary>
+    internal Action<string> WriteRaw { get; set; }
+
+    // The items that copy a path of a tab's file (see FilePathMenu). The overlay line says what was copied, or that it is too large.
+    private IReadOnlyList<PaletteCommand> CopyPathItems(Tab tab) =>
+        FilePathMenu.Commands(App, tab.Session.Path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
+
+    // Shift+F1 and the dropdown's Copy file path…: the file path items alone, under the active tab's header. The editors do not handle the key
+    // while they are hosted, so it reaches the workspace.
+    private void ShowFilePathMenu()
+    {
+        if (_closing || _active == null) return;
+        int index = _tabs.IndexOf(_active);
+        TabBarRange range = TabBarLayout.Layout(_barItems, _bar.Viewport.Width, index).Ranges.FirstOrDefault(r => r.Tab == index);
+        CommandPalette.ShowContext(App, TabAnchor(range), CopyPathItems(_active));
+    }
+
+    // The overlay line shows the close progress, or else the info message. The progress is the workspace's own state and the info is cleared by
+    // the next key or mouse press, so a press never takes the progress away.
+    private void ShowCloseProgress(string? text)
+    {
+        _closeText = text;
+        ShowOverlay();
+    }
+
+    private void ShowInfo(string text)
+    {
+        _infoText = text;
+        ShowOverlay();
+    }
+
+    private void ClearInfo()
+    {
+        if (_infoText == null) return;
+        _infoText = null;
+        ShowOverlay();
+    }
+
+    private void ShowOverlay()
+    {
+        string? text = _closeText ?? _infoText;
+        if (text != null) _overlay.Show(text, message: true);
+        _overlay.Visible = text != null;
     }
 
     protected override bool OnKeyDown(Key key)
     {
+        // Shift+F1 reaches the workspace only when the editor did not handle it; the active tab's file path is shown.
+        if (key == FilePathKey && _active != null) { ShowFilePathMenu(); return true; }
         // Esc belongs to the editor; an unhandled Esc must not trigger the framework quit binding.
         return key == Key.Esc || base.OnKeyDown(key);
     }
@@ -526,6 +611,7 @@ public sealed class Workspace : Window, IEditorHost
         if (disposing)
         {
             App.Keyboard.KeyDown -= GlobalKey;
+            App.Mouse.MouseEvent -= OnMouse;
             foreach (Tab tab in _tabs.ToArray())
             {
                 tab.Session.Changed -= Refresh;

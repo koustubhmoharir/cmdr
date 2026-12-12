@@ -86,12 +86,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
-    /// <summary>Shift+F1, in both modes: shows the File path dialog for the file (see <see cref="ShowFilePath"/>).</summary>
+    /// <summary>Shift+F1, in both modes: shows the file path menu for the file (see <see cref="ShowFilePath"/>).</summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
-
-    /// <summary>The message of a path copied from the File path dialog: <c>Copied</c> and the path.</summary>
-    /// <param name="text">The path that was copied.</param>
-    internal static string CopiedFile(string text) => $"Copied {text}";
 
     /// <summary>The size, in bytes on disk, above which a file opens in edit mode, and a view render asks first.</summary>
     internal const long LargeFileBytes = 2 * 1024 * 1024;
@@ -415,9 +411,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == FilePathKey)
+        if (key == FilePathKey && _host is null)
         {
-            // Shift+F1 in both modes. The editor does not bind it, so it reaches here in edit mode too.
+            // Shift+F1 in both modes. The editor does not bind it, so it reaches here in edit mode too. Hosted, it is left to the workspace.
             ShowFilePath();
             return true;
         }
@@ -854,7 +850,37 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// The title bar's title: the file name, <c> *</c> when the text differs from the file, and the down-arrow glyph <c> ▾</c> that marks the name
     /// as clickable (the clickable part, see <see cref="TitleBar.SetTitle"/>), then <c> [edit]</c> in edit mode, or <c> [view]</c> in read mode.
     /// </summary>
-    private void UpdateTitle() => _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : _reading ? " [view]" : string.Empty);
+    private void UpdateTitle()
+    {
+        _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : _reading ? " [view]" : string.Empty);
+        ShowPosition();
+    }
+
+    // The position as the title bar shows it, as set by ShowStatus (see SetPosition).
+    private string _position = string.Empty;
+
+    /// <summary>Sets the position: on the title bar, or on the message line when hosted (see <see cref="ShowPosition"/>).</summary>
+    private void SetPosition(string position)
+    {
+        _position = position;
+        ShowPosition();
+    }
+
+    /// <summary>
+    /// Shows the position. Hosted, the title bar is hidden (the tab shows the name and the star), so the mode and the position are the right part of
+    /// the message line: <c>[view]  Top  12 lines</c>. Otherwise the position is the title bar's, and the mode is part of its title.
+    /// </summary>
+    private void ShowPosition()
+    {
+        if (_host is null)
+        {
+            _titleBar.SetPosition(_position);
+            return;
+        }
+
+        string mode = _editing ? "[edit]" : _reading ? "[view]" : string.Empty;
+        _message.SetPosition(mode.Length == 0 ? _position : mode + PositionGap + _position);
+    }
 
     /// <summary>The key hints of the current mode, with the palette's key and Quit at the right.</summary>
     private void ShowHints() => _hints.Show(_editing ? MdeditHints.Edit : _reading ? MdeditHints.Read : MdeditHints.View, MdeditHints.Right);
@@ -966,28 +992,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Shift+F1 and a click on the clickable part of the title (the name, its mark and the glyph): the File path dialog for the file. The row the user chooses is written to the clipboard (OSC 52, and the
-    /// application clipboard as <see cref="CopyView"/> does) and the message says what was copied. Escape copies nothing. A path over
-    /// <see cref="Osc52.MaxBytes"/> is not copied.
+    /// Shift+F1 and a click on the clickable part of the title (the name, its mark and the glyph): the file path menu, under the name (see
+    /// <see cref="FilePathMenu"/>). The item the user chooses is copied (OSC 52, and the application clipboard as <see cref="CopyView"/> does) and the
+    /// message says what was copied. Esc copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied. A hosted window has no title bar:
+    /// the workspace shows the menu for Shift+F1 (see <see cref="IEditorHost"/>), so the key is not handled here.
     /// </summary>
-    internal void ShowFilePath()
-    {
-        string? text = FilePathDialog.Ask(Ui, FilePaths.Describe(_opened.Path, Environment.CurrentDirectory, RepoRoot.HasGitEntry));
-        if (text is null)
-        {
-            return;
-        }
-
-        if (!Osc52.Fits(text))
-        {
-            ShowMessage(TooLargeToCopy, error: true);
-            return;
-        }
-
-        WriteRaw(Osc52.Build(text));
-        WriteApplicationClipboard(text);
-        ShowMessage(CopiedFile(text), error: false);
-    }
+    internal void ShowFilePath() =>
+        FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
 
     /// <summary>
     /// Opens the context menu at a screen position, the mouse's for a right-click and the cursor's for the menu key. The entries are Copy
@@ -1134,13 +1145,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (_editing)
         {
             _message.SetStatus(string.Empty);
-            _titleBar.SetPosition(CaretLocation(_editor) + PositionGap + count);
+            SetPosition(CaretLocation(_editor) + PositionGap + count);
             return;
         }
 
         // A link's status (its URL, with an arrow) is not a heading path, so it does not get the heading path's marker.
         _message.SetStatus(LeftStatus(), headingPath: _view.CaretLink is null);
-        _titleBar.SetPosition(ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines) + PositionGap + count);
+        SetPosition(ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines) + PositionGap + count);
     }
 
     /// <summary>The gap between the parts of the title bar's position: the scroll position or caret location, and the line count.</summary>
@@ -1498,6 +1509,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     {
         _host = host;
         _session = session;
+
+        // The tab shows the name and the star, so the title bar's row goes to the document, and the mode and position move to the message line.
+        _titleBar.Visible = false;
+        _content.Y = 0;
+        ShowPosition();
     }
     internal void ActivateSession()
     {

@@ -1,5 +1,6 @@
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 
 namespace Shared.Tui;
 
@@ -17,6 +18,12 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
 
     /// <summary>The action to invoke instead of raising a key, if any.</summary>
     public Action? Execute { get; }
+
+    /// <summary>
+    /// Cuts the name to a width when the row is narrower than the name, instead of the cut at its end (see <see cref="TextWidth.Truncate"/>): the
+    /// file path menu cuts a path in the middle (see <see cref="FilePaths.CutMiddle"/>). The filter still matches the whole name.
+    /// </summary>
+    public Func<string, int, string>? Cut { get; init; }
 }
 
 /// <summary>
@@ -136,10 +143,10 @@ public static class CommandPalette
 }
 
 /// <summary>
-/// The palette's dialog: the commands as rows, labelled with their key text on the right (see <see cref="CommandPaletteRows"/>). Ctrl+F1 cancels it
+/// The palette's dialog (it has no title): the commands as rows, labelled with their key text on the right (see <see cref="CommandPaletteRows"/>). Ctrl+F1 cancels it
 /// as well as Esc.
 /// </summary>
-internal sealed class CommandPaletteDialog : FilterListDialog
+public sealed class CommandPaletteDialog : FilterListDialog
 {
     /// <summary>Creates the dialog over the commands. It is not shown until it is run.</summary>
     /// <param name="app">The application.</param>
@@ -148,25 +155,29 @@ internal sealed class CommandPaletteDialog : FilterListDialog
     internal CommandPaletteDialog(IApplication app, IReadOnlyList<PaletteCommand> commands, bool singleClickAccepts = false)
         : base(
             app,
-            "Commands",
+            string.Empty,
             CommandPalette.MaxWidth,
             commands.Count,
             0,
             (filter, width) => CommandPaletteRows.Rows(commands, filter, width),
             singleClickAccepts)
     {
+        KeepTerminalTitle();
     }
 
     internal CommandPaletteDialog(IApplication app, IReadOnlyList<PaletteCommand>[] groups, System.Drawing.Rectangle anchor)
-        : base(app, "Commands", CommandPalette.MaxWidth, groups.Sum(g => g.Count) + Math.Max(0, groups.Count(g => g.Count > 0) - 1),
+        : base(app, string.Empty, CommandPalette.MaxWidth, groups.Sum(g => g.Count) + Math.Max(0, groups.Count(g => g.Count > 0) - 1),
             0, (filter, width) => CommandPaletteRows.GroupedRows(groups, filter, width), singleClickAccepts: true, grouped: true)
     {
+        KeepTerminalTitle();
         int contentWidth = groups.SelectMany(group => group)
             .Max(command => TextWidth.Columns(command.Name) + CommandPaletteRows.MinGap + TextWidth.Columns(command.KeyText));
-        // Leave room for the Commands title even when every entry is short.
-        WidthLimit = Math.Max(16, contentWidth + GetAdornmentsThickness().Horizontal);
+        WidthLimit = contentWidth + GetAdornmentsThickness().Horizontal;
         AnchorTo(anchor);
     }
+
+    // The dialog has no title, and an empty one must not replace the terminal's title (the application's window title stays).
+    private void KeepTerminalTitle() => Border.Settings &= ~BorderSettings.TerminalTitle;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)

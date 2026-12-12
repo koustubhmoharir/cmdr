@@ -22,7 +22,7 @@ internal sealed record PlayerStep(Func<View, bool> Ready, Action<View> Act)
 
     /// <summary>A step for the command palette modal.</summary>
     public static PlayerStep Palette(Action<View> act) =>
-        new(view => view is Shared.Tui.FilterListDialog { Title: "Commands" }, act);
+        new(view => view is Shared.Tui.CommandPaletteDialog, act);
 
     /// <summary>A step for the message box or dialog with the title.</summary>
     /// <param name="title">The title of the dialog.</param>

@@ -64,7 +64,7 @@ public sealed partial class MainWindowTests
     // Watches for the palette: its dialog is the one titled Commands. While it is open the screen is read, then Esc closes it, unless the
     // action has already closed it, so that a failing test never leaves the dialog open.
     private static DialogWatch WatchPalette(IApplication app, MainWindow window, Action<TerminalScreen> whileOpen) =>
-        new(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+        new(app, "the command palette", view => view is CommandPaletteDialog, dialog =>
         {
             try
             {

@@ -51,11 +51,11 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(), 80, 24).Screens[0];
 
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("port: 70000")), StringComparison.Ordinal);
-        Assert.StartsWith("│!", screen.Text(screen.RowOf("name: again")), StringComparison.Ordinal);
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("host: 5")), StringComparison.Ordinal);
-        Assert.Equal(" ", screen.Cells[screen.RowOf("name: web")][1].Grapheme);
-        Assert.Equal(" ", screen.Cells[screen.RowOf("$schema")][1].Grapheme);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("port: 70000")), StringComparison.Ordinal);
+        Assert.StartsWith("!", screen.Text(screen.RowOf("name: again")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("host: 5")), StringComparison.Ordinal);
+        Assert.Equal(" ", screen.Cells[screen.RowOf("name: web")][0].Grapheme);
+        Assert.Equal(" ", screen.Cells[screen.RowOf("$schema")][0].Grapheme);
     }
 
     [Fact]
@@ -73,8 +73,8 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen collapsed = session.Screens[^1];
         int row = collapsed.RowOf("server");
-        Assert.Equal("•", collapsed.Cells[row][1].Grapheme);
-        Assert.True(collapsed.Cells[row][1].Attribute.Style.HasFlag(TextStyle.Faint));
+        Assert.Equal("•", collapsed.Cells[row][0].Grapheme);
+        Assert.True(collapsed.Cells[row][0].Attribute.Style.HasFlag(TextStyle.Faint));
         Assert.DoesNotContain("host: 5", Drawn(collapsed), StringComparison.Ordinal);
     }
 
@@ -99,7 +99,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen screen = RunSchema(file, Schema(noSchema: true), 80, 24).Screens[0];
 
         Assert.DoesNotContain("schema", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("│", screen.Cells[screen.RowOf("port: 70000")][0].Grapheme);
+        Assert.Equal(" ", screen.Cells[screen.RowOf("port: 70000")][0].Grapheme);
         foreach (int row in Enumerable.Range(1, 21))
         {
             Assert.DoesNotContain("✗", screen.Text(row), StringComparison.Ordinal);
@@ -228,8 +228,8 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen shown = session.Screens[^1];
         Assert.Equal("✗ " + HostMessage, shown.Text(22));
-        Assert.Equal(" ", shown.Cells[shown.RowOf("server")][1].Grapheme);
-        Assert.Equal("│✗", shown.Text(shown.RowOf("host: 5")).Substring(0, 2));
+        Assert.Equal(" ", shown.Cells[shown.RowOf("server")][0].Grapheme);
+        Assert.Equal("✗", shown.Text(shown.RowOf("host: 5")).Substring(0, 1));
     }
 
     [Fact]
@@ -370,11 +370,11 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen fixedScreen = session.Screens[4];
         Assert.Contains("config.json* ▾ [jsonc] schema: app ✗ 1 ! 1", fixedScreen.Text(0), StringComparison.Ordinal);
-        Assert.Equal(" ", fixedScreen.Cells[fixedScreen.RowOf("port: 1000")][1].Grapheme);
+        Assert.Equal(" ", fixedScreen.Cells[fixedScreen.RowOf("port: 1000")][0].Grapheme);
 
         TerminalScreen undone = session.Screens[^1];
         Assert.Contains("schema: app ✗ 2 ! 1", undone.Text(0), StringComparison.Ordinal);
-        Assert.Equal("✗", undone.Cells[undone.RowOf("port: 70000")][1].Grapheme);
+        Assert.Equal("✗", undone.Cells[undone.RowOf("port: 70000")][0].Grapheme);
     }
 
     [Fact]

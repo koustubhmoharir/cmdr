@@ -42,7 +42,7 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.Equal("Commands", title);
+        Assert.Equal(string.Empty, title);
         Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false).Count, labels.Count);
         Assert.StartsWith("Edit source", labels[0], StringComparison.Ordinal);
         Assert.EndsWith("^E", labels[0], StringComparison.Ordinal);

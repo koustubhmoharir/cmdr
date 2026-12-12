@@ -1,4 +1,5 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -40,6 +41,11 @@ public sealed class FileBrowser
             FileOperationGuard = FileOperationGuard, BrowserFallbackDirectory = _launchDirectory,
         };
         OpenFileDialog.Setup(dialog);
+
+        // The browser is the whole screen: no frame, no shadow (null removes it and its margin), and a fixed position, so the content fills the screen.
+        dialog.BorderStyle = LineStyle.None;
+        dialog.ShadowStyle = null;
+        dialog.Arrangement = ViewArrangement.Fixed;
         dialog.Style.KeyHints = "F10 Menu  ← Up  Alt+←/→ Back/Fwd  ^Q Quit";
         if (_state is { }) dialog.RestoreBrowserState(_state);
         else if (Directory.Exists(_launchDirectory)) dialog.Path = _launchDirectory;

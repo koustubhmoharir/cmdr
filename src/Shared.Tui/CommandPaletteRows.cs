@@ -78,7 +78,8 @@ internal static class CommandPaletteRows
         }
 
         // The name gets what the key and the gap leave. With no room for it the label is the key alone, right-aligned.
-        string name = TextWidth.Truncate(command.Name, Math.Max(0, width - keyColumns - MinGap));
+        int nameRoom = Math.Max(0, width - keyColumns - MinGap);
+        string name = command.Cut is { } cut ? cut(command.Name, nameRoom) : TextWidth.Truncate(command.Name, nameRoom);
         int nameColumns = TextWidth.Columns(name);
         return name + new string(' ', width - nameColumns - keyColumns) + command.KeyText;
     }

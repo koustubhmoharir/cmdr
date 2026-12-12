@@ -1,6 +1,7 @@
 using Cfgedit.Tui;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
@@ -43,6 +44,34 @@ public sealed class ConfigEditorSessionTests
             });
             parent.Remove(window);
             Assert.Equal("{\"a\": 1}", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Hosted_window_has_no_frame_so_the_tree_fills_the_area_and_the_format_is_on_the_detail_line()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cfgedit-hosted-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{\"alpha\": 1}");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 24);
+            using IEditorSession session = new ConfigEditorFactory([]).Open(new Host(app), path, false)!;
+            var window = (MainWindow)session.View;
+            using var parent = new Window { BorderStyle = LineStyle.None };
+            window.Width = Dim.Fill();
+            window.Height = Dim.Fill();
+            parent.Add(window);
+            TerminalScreen screen = TerminalHarness.RunWindow(app, parent, 80, 24, () => session.Activate())[0];
+
+            // No title bar and no border: the root row is the first row, and the detail line (row 22) ends with the format.
+            Assert.DoesNotContain("╭", screen.Text(0), StringComparison.Ordinal);
+            Assert.DoesNotContain("cfgedit-hosted-", screen.Text(0));
+            Assert.Contains("alpha", screen.Text(1));
+            Assert.EndsWith("[jsonc]", screen.Text(22));
+            parent.Remove(window);
         }
         finally { File.Delete(path); }
     }

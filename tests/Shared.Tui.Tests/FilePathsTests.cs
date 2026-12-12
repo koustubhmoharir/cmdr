@@ -2,7 +2,7 @@ using Shared.Tui;
 
 namespace Shared.Tui.Tests;
 
-/// <summary>The rows of the File path dialog (<see cref="FilePaths.Describe"/>): the repository's relative path, the current directory's, the absolute path and the name.</summary>
+/// <summary>The paths of the file path menu (<see cref="FilePaths.Describe"/>): the repository's relative path, the current directory's, the absolute path and the name.</summary>
 public sealed class FilePathsTests
 {
     // The folders of the tests are built with Path.Combine, so the same tests run with the platform's separator.
@@ -135,5 +135,33 @@ public sealed class FilePathsTests
         Assert.Throws<ArgumentNullException>(() => FilePaths.Describe(null!, Root, _ => false));
         Assert.Throws<ArgumentNullException>(() => FilePaths.Describe(Root, null!, _ => false));
         Assert.Throws<ArgumentNullException>(() => FilePaths.Describe(Root, Root, null!));
+    }
+
+    [Fact]
+    public void A_short_path_is_not_cut()
+    {
+        Assert.Equal("abc", FilePaths.CutMiddle("abc", 5));
+        Assert.Equal("abcde", FilePaths.CutMiddle("abcde", 5));
+    }
+
+    [Theory]
+    [InlineData("abcdefghij", 5, "ab…ij")]
+    [InlineData("abcdefghij", 4, "ab…j")]
+    [InlineData("abcdefghij", 2, "a…")]
+    [InlineData("abcdefghij", 1, "…")]
+    [InlineData("abcdefghij", 0, "")]
+    [InlineData("日本語テキスト", 7, "日…ト")]
+    public void A_long_path_is_cut_in_the_middle_with_both_ends_kept(string text, int columns, string expected)
+    {
+        Assert.Equal(expected, FilePaths.CutMiddle(text, columns));
+    }
+
+    [Fact]
+    public void A_cut_never_splits_a_grapheme_cluster()
+    {
+        // "e" followed by a combining acute accent is one grapheme of one column: the cut keeps it whole or drops it whole.
+        string text = "ab" + "é" + "cdefg";
+
+        Assert.Equal("ab…g", FilePaths.CutMiddle(text, 4));
     }
 }

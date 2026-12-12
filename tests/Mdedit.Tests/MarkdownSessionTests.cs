@@ -46,6 +46,30 @@ public sealed class MarkdownSessionTests
         finally { Directory.Delete(directory, recursive: true); }
     }
 
+    [Fact]
+    public void Hosted_window_has_no_title_bar_starts_the_document_at_row_zero_and_shows_the_position_on_the_message_line()
+    {
+        string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"mdsession-{Guid.NewGuid():N}.md");
+        File.WriteAllText(path, "# First\n\nText\n");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 20);
+            using IEditorSession session = new MarkdownEditorFactory().Open(new Host(app), path, false)!;
+            using var window = new Window { BorderStyle = LineStyle.None };
+            window.Add(session.View);
+            TerminalScreen screen = TerminalHarness.RunWindow(app, window, 80, 20, () => session.Activate())[0];
+
+            // The document starts on the first row, with no file name or glyph above it; the message line (row 18) ends with the position.
+            Assert.Contains("First", screen.Text(0));
+            Assert.DoesNotContain("mdsession-", screen.Text(0));
+            Assert.EndsWith("All  4 lines", screen.Text(18));
+            window.Remove(session.View);
+        }
+        finally { File.Delete(path); }
+    }
+
     private sealed class Host(IApplication app) : IEditorHost
     {
         public IApplication App => app;

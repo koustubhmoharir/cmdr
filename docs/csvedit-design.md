@@ -49,7 +49,7 @@ CSV files are diffed, imported by other tools and re-read by Excel, so csvedit n
 |---|---|
 | SheetKraft `CsvPaging` (ported, see below) | Encoding detection and validation (UTF-8, UTF-8 BOM, UTF-16 LE/BE with BOM), newline detection, delimiter suggestion, record reading from byte offsets with field spans and bounded memory, physical lines for the preview, range-replacing writes, search, count, whole-file replace |
 | `Shared.Tui.Grid` (`DataGrid`, `GridLayout`, `CursorRow`; dbx's grid, moved in M0a) | The grid: header, gutter with row numbers, column widths, striping, the cursor row, frozen columns with `┃`, column selection by header click, search highlights |
-| Shared.Tui | `RecentPicker` (with the Open file dialog), `Confirm`, `HintsLine`/`KeyHints`, `SearchBar`, `CommandPalette`, `FilePathDialog`, `Osc52`, `TextArea` (multi-line cell editor), `RowStripe`, `DisplayWidthSetup`, `BarColors` |
+| Shared.Tui | `RecentPicker` (with the Open file dialog), `Confirm`, `HintsLine`/`KeyHints`, `SearchBar`, `CommandPalette`, `FilePathMenu`, `Osc52`, `TextArea` (multi-line cell editor), `RowStripe`, `DisplayWidthSetup`, `BarColors` |
 | Shared.Core | `AtomicFile`, `FileIdentity`, `RecentFiles` (store `csvedit/recent.json`), `SearchPattern`/`SearchHistory`, `DisplayWidth` |
 | SheetKraft `csvx` (Go) | The check that a file starting with a ZIP (`.xlsx`) or OLE (`.xls`) signature is a workbook, with a message that asks for the CSV file instead of reporting garbage |
 
@@ -372,7 +372,7 @@ an edit (see Cell editing).
 | Alt+L | Layout dialog |
 | Alt+Left/Right | Narrow / widen the cursor's column by one, remembered for the file (**Assumption**: dbx has no width keys) |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
-| Shift+F1 | File path dialog (mdedit) |
+| Shift+F1 | File path menu (mdedit) |
 | Ctrl+F1 | Command palette (every command, as in the other apps) |
 | Ctrl+S, Ctrl+O, Ctrl+Q | Save, open another file, quit (unsaved-changes flow) |
 

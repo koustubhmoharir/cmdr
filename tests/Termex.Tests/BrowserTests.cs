@@ -1,5 +1,6 @@
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -61,6 +62,11 @@ public sealed class BrowserTests
                     {
                         Assert.Equal(80, dialog.Frame.Width);
                         Assert.Equal(25, dialog.Frame.Height);
+                        Assert.Equal(80, dialog.Viewport.Width);
+                        // The button row is the dialog's padding below the content, so it is the only part of the screen the viewport leaves out.
+                        Assert.Equal(Thickness.Empty, dialog.Border.Thickness);
+                        Assert.Equal(Thickness.Empty, dialog.Margin.Thickness);
+                        Assert.Equal(25 - dialog.Padding.Thickness.Bottom, dialog.Viewport.Height);
                         dialog.RevealBrowserFile(file);
                         app.Keyboard.RaiseKeyDownEvent(Key.F10);
                         Assert.True(app.Popovers?.GetActivePopover()?.Visible);

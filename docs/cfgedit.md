@@ -49,18 +49,17 @@ that starts in the selected file's folder, or the current directory when the lis
 ## Screen
 
 ```
-╭┤web.config [xml]├───────────────────────────────────────────────╮
-│  <?xml version="1.0" encoding="utf-8"?>                         │
-│▾ <configuration>                                                │
-│    <!-- application settings -->                                │
-│  ▾ <appSettings>                                                │
-│      <add key="Environment" value="Production"/>                │
-│      <add key="ConnectionTimeout" value="30"/>                  │
-│    </appSettings>                                               │
-│  ▾ <system.web>                                                 │
-│      <compilation debug="false" targetFramework="4.8"           │
-│                   batch="true"/>                                │
-╰─────────────────────────────────────────────────────────────────╯
+web.config ▾ [xml]
+  <?xml version="1.0" encoding="utf-8"?>
+▾ <configuration>
+    <!-- application settings -->
+  ▾ <appSettings>
+      <add key="Environment" value="Production"/>
+      <add key="ConnectionTimeout" value="30"/>
+    </appSettings>
+  ▾ <system.web>
+      <compilation debug="false" targetFramework="4.8"
+                   batch="true"/>
 /configuration/appSettings/add[1]/@value  attribute  Production
 a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next …^F1 Commands  ^Q Quit
 ```
@@ -77,7 +76,7 @@ description. The last line lists the main keys; `^F1 Commands` and `^Q Quit` sta
 
 Values are shown as they are, without quotes or escapes: a line break shows as `⏎`, a tab as `→`, other control
 characters as `·`. An empty JSON string shows as a dim `""`. XML attributes that do not fit on the line wrap under the
-first attribute. A title ending in `*` means there are unsaved changes.
+first attribute. The title bar on the first row shows the file name, then `[format]`, the mode and the schema. A name ending in `*` means there are unsaved changes. Hosted in termex there is no title bar: the tab shows the name, and the format, the mode and the schema are at the right of the detail line.
 
 ## Keys
 
@@ -99,7 +98,7 @@ first attribute. A title ending in `*` means there are unsaved changes.
 | Alt+Shift+Up/Down | Move the node into the object, array or element just above it (as its last child) / just below it (as its first child). When the node is first / last in its parent, it moves out, before / after the parent. Next to a value that holds nothing, it moves one step, like Alt+Up/Down. An array item going into an object asks for its key; a member going into an array loses its key; a key already taken there gets the next number (`port2`) |
 | Alt+Left/Right | Move the attribute |
 | Ctrl+F1 | Open the command palette (see Command palette). Not while a field is open |
-| Shift+F1 | Show the file's paths in a File path dialog: relative to the outermost git repository that holds the file (named, as `Relative to repository cmdr`), or else to the current directory when the file is inside it; the absolute path (with `/`); and the file name. Up/Down choose a row, Enter copies it (OSC 52) and says `Copied …`, Esc closes. A click on the clickable part of the title (the file name, its unsaved `*` and the `▾` glyph after them, in the top border) does the same; the `[format]`, the schema and the position are not clickable |
+| Shift+F1 | Open the file path menu under the file name: `Copy` and a path of the file, for the path relative to the outermost git repository that holds the file (or else to the current directory when the file is inside it), the absolute path (with `/`) and the file name, such as `Copy docs/app.json`. Typing filters the items by the whole path; a path too wide for the screen is shown cut in the middle. Enter copies the chosen item (OSC 52 and the clipboard) and says `Copied …`; Esc closes. A click on the clickable part of the title bar (the file name, its unsaved `*` and the `▾` glyph after them) does the same; the `[format]`, the schema and the position are not clickable. Hosted in termex, the workspace shows the menu under the tab instead |
 | `t` | Change a JSON value's type. Changing to array wraps the value: `"a": 1` becomes `"a": [1]` (a null becomes `[]`). A one-element array changed to its element's type unwraps: `"a": [1]` becomes `"a": 1` |
 | `d` | Duplicate the node. The copy goes right after it, with its attached comments, and the cursor moves to the copy. A copied key gets a number: `port` gives `port2`, `server1` gives `server2`, then the next free number |
 | `T` | Open the table editor |

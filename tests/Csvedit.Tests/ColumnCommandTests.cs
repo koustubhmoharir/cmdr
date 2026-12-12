@@ -78,7 +78,7 @@ public sealed class ColumnCommandTests : IDisposable
                 Assert.Equal(original, window.Document.Rows.Fields(0)[1]);
                 Assert.False(window.Document.IsDirty);
                 bool opened = false;
-                using var watch = new DialogWatch(app, "the cell menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                using var watch = new DialogWatch(app, "the cell menu", view => view is CommandPaletteDialog, dialog =>
                 {
                     opened = true;
                     TerminalScreen menu = TerminalHarness.Snapshot(app, dialog, Width, Height);
@@ -691,7 +691,7 @@ public sealed class ColumnCommandTests : IDisposable
             },
             (app, window) =>
             {
-                using var watch = new DialogWatch(app, "the header menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                using var watch = new DialogWatch(app, "the header menu", view => view is CommandPaletteDialog, dialog =>
                 {
                     TerminalScreen screen = TerminalHarness.Snapshot(app, dialog, Width, Height);
                     int y = screen.RowOf("X");
@@ -721,7 +721,7 @@ public sealed class ColumnCommandTests : IDisposable
                 int y = before.RowOf("5");
                 int x = before.Text(y).IndexOf("5", StringComparison.Ordinal);
                 Assert.True(x >= 0);
-                using var watch = new DialogWatch(app, "the cell menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                using var watch = new DialogWatch(app, "the cell menu", view => view is CommandPaletteDialog, dialog =>
                 {
                     TerminalScreen menu = TerminalHarness.Snapshot(app, dialog, Width, Height);
                     string[] rows = Enumerable.Range(0, Height).Select(menu.Text).ToArray();
@@ -982,7 +982,7 @@ public sealed class ColumnCommandTests : IDisposable
 
     private static void ClickMenuCommand(IApplication app, Action open, string command, string filter = "")
     {
-        using var palette = new DialogWatch(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+        using var palette = new DialogWatch(app, "the command palette", view => view is CommandPaletteDialog, dialog =>
         {
             try
             {
@@ -1025,7 +1025,7 @@ public sealed class ColumnCommandTests : IDisposable
     // palette is watched by its title, so one that does not open fails the test; the screen is read once it shows, for the names it lists.
     private static void Choose(IApplication app, Action open, string name, Action<TerminalScreen>? whileOpen = null)
     {
-        using var palette = new DialogWatch(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+        using var palette = new DialogWatch(app, "the command palette", view => view is CommandPaletteDialog, dialog =>
         {
             try
             {

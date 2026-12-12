@@ -53,6 +53,13 @@ public sealed class TitleBar : View
         SetNeedsDraw();
     }
 
+    /// <summary>
+    /// The screen bounds of the clickable part as the bar shows it (one row), for a menu that opens under the file name. At least one column wide,
+    /// so that a menu has an anchor when no title is set yet.
+    /// </summary>
+    public System.Drawing.Rectangle ClickableBounds =>
+        new(ViewportToScreen(new System.Drawing.Point(0, 0)), new System.Drawing.Size(Math.Max(1, ClickableColumns(Math.Max(0, Viewport.Width))), 1));
+
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
     {

@@ -307,7 +307,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("schema: app ✗ 1", screen.Text(0), StringComparison.Ordinal);
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("a: x")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("a: x")), StringComparison.Ordinal);
         Assert.Contains("fake: bad value", screen.Text(22), StringComparison.Ordinal);
     }
 
@@ -320,7 +320,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("schema: app ! 1", screen.Text(0), StringComparison.Ordinal);
-        Assert.StartsWith("│!", screen.Text(screen.RowOf("$schema")), StringComparison.Ordinal);
+        Assert.StartsWith("!", screen.Text(screen.RowOf("$schema")), StringComparison.Ordinal);
         Assert.Contains($"this file names {OtherSchemaUri}; cmdr checks it with ", screen.Text(22), StringComparison.Ordinal);
     }
 

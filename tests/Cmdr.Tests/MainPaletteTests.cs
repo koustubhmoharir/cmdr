@@ -13,7 +13,7 @@ using Terminal.Gui.Views;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// The command palette in the main window, through the application loop: Ctrl+F1 opens it titled "Commands" with the commands of the focused
+/// The command palette in the main window, through the application loop: Ctrl+F1 opens it, with no title, with the commands of the focused
 /// pane and row, a chosen command runs as its key does, Esc changes nothing, and the hints row ends with the palette's key and the quit key.
 /// The palette is answered by <see cref="PaletteWatch"/>, which closes it and fails the test when it does not open or is left open.
 /// </summary>
@@ -47,7 +47,7 @@ public sealed class MainPaletteTests
             watch.Finish();
         });
 
-        Assert.Equal("Commands", title);
+        Assert.Equal(string.Empty, title);
         Assert.Contains("Stop", drawn, StringComparison.Ordinal);
         Assert.Contains("Restart", drawn, StringComparison.Ordinal);
         Assert.DoesNotContain("New command", drawn, StringComparison.Ordinal);
@@ -401,7 +401,7 @@ public sealed class MainPaletteTests
             _app = app;
             _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
             {
-                if (_opened || app.TopRunnableView is not Dialog<int?> dialog || dialog.Title != "Commands")
+                if (_opened || app.TopRunnableView is not CommandPaletteDialog dialog)
                 {
                     return true;
                 }
@@ -438,7 +438,7 @@ public sealed class MainPaletteTests
             Dispose();
             _failure?.Throw();
             Assert.True(_opened, "the command palette did not open");
-            Assert.False(_app.TopRunnableView is Dialog<int?> { Title: "Commands" }, "the command palette was left open");
+            Assert.False(_app.TopRunnableView is CommandPaletteDialog, "the command palette was left open");
         }
 
         public void Dispose()

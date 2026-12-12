@@ -44,7 +44,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly Func<DbxConfig, ISchemaLoader> _schemaLoaders;
     private readonly Func<TimeSpan> _clock;
     private readonly HostedEditorOptions _editOptions;
-    private readonly ConnectionSelector _selector = new();
+    private readonly DropDownTitle _selector = new();
     private readonly TabBar _queryBar = new();
     private readonly TabRule _rule = new();
     private readonly View _panes = new();

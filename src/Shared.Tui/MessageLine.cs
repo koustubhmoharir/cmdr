@@ -7,7 +7,7 @@ namespace Shared.Tui;
 /// <summary>
 /// The message line above the key hints: the status, or a message in its place while one is shown. The status is whatever the app sets (mdedit
 /// sets the heading path in view mode, or nothing in edit mode); the position of the document is on the title bar (see <see cref="TitleBar"/>),
-/// not here. The whole row is a band on <see cref="StatusColors.Background"/>, the padding included, so the line stands apart from the document.
+/// not here, unless the editor is hosted without a title bar and sets a right part (see <see cref="SetPosition"/>). The whole row is a band on <see cref="StatusColors.Background"/>, the padding included, so the line stands apart from the document.
 /// The status is drawn in <see cref="StatusColors.Text"/>. A status that is a heading path (set with <c>headingPath</c>) starts with the optional
 /// marker <see cref="HeadingMarker"/>, and a status that is not (a link's, a cell's value) does not. A message is drawn bold, in the error colour
 /// when it reports an error, else in the status text colour. It never takes the focus.
@@ -21,6 +21,7 @@ public sealed class MessageLine : View
 
     private string _status = string.Empty;
     private bool _statusIsHeadingPath;
+    private string _right = string.Empty;
     private string? _message;
     private bool _messageIsError;
 
@@ -44,6 +45,19 @@ public sealed class MessageLine : View
         ArgumentNullException.ThrowIfNull(status);
         _status = status;
         _statusIsHeadingPath = headingPath;
+        SetNeedsDraw();
+    }
+
+    /// <summary>
+    /// Sets the right part, at the right edge of the line (a hosted editor's mode and position, which its title bar shows when it is not hosted).
+    /// It stays while a message is shown. It takes at most half the line, and the left text is cut with a gap of two columns before it (see
+    /// <see cref="RightPartLayout"/>). It is empty until set, and then the line is drawn as without it.
+    /// </summary>
+    /// <param name="position">The right part, or empty for none.</param>
+    public void SetPosition(string position)
+    {
+        ArgumentNullException.ThrowIfNull(position);
+        _right = position;
         SetNeedsDraw();
     }
 
@@ -79,16 +93,21 @@ public sealed class MessageLine : View
             return true;
         }
 
+        var plain = new Attribute(StatusColors.Text, StatusColors.Background, TextStyle.None);
         string status = _statusIsHeadingPath && _status.Length > 0 ? HeadingMarker + _status : _status;
-        string text = TextWidth.Truncate(_message ?? status, width);
+        RightPartLayout layout = RightPartLayout.For(width, _right);
+        string text = TextWidth.Truncate(_message ?? status, layout.LeftWidth);
         Attribute attribute = _message is null
-            ? new Attribute(StatusColors.Text, StatusColors.Background, TextStyle.None)
+            ? plain
             : new Attribute(_messageIsError ? StatusColors.Error : StatusColors.Text, StatusColors.Background, TextStyle.Bold);
 
         // The row is padded to the width, on the band, so a shorter text clears the longer one drawn before it and the band spans the row.
+        // The right part is drawn in the plain attribute, also while a message is shown.
         Move(0, 0);
         SetAttribute(attribute);
-        AddStr(text + new string(' ', Math.Max(0, width - TextWidth.Columns(text))));
+        AddStr(text + new string(' ', Math.Max(0, layout.RightStart - TextWidth.Columns(text))));
+        SetAttribute(plain);
+        AddStr(layout.Right);
         return true;
     }
 }

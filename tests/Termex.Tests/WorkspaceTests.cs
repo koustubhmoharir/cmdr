@@ -88,7 +88,7 @@ public sealed class WorkspaceTests
             try
             {
                 Assert.True(workspace.Open("menu.test"));
-                var menu = workspace.SubViews.OfType<Button>().Single();
+                var menu = workspace.SubViews.OfType<DropDownTitle>().Single();
                 var bar = workspace.SubViews.OfType<TabBar>().Single();
                 Assert.True(menu.FrameToScreen().Right <= bar.FrameToScreen().Left);
                 bool paletteOpened = false;
@@ -112,6 +112,163 @@ public sealed class WorkspaceTests
         });
         app.Run(workspace);
         if (error != null) throw error;
+    }
+
+    // The text of a screen row, as the driver holds it after a layout and draw.
+    private static string Row(IApplication app, int row)
+    {
+        app.LayoutAndDraw();
+        return string.Concat(Enumerable.Range(0, app.Screen.Width).Select(c => app.Driver!.Contents![row, c].Grapheme));
+    }
+
+    // Runs the workspace with a callback after it started, and rethrows what the callback threw.
+    private static void RunWith(IApplication app, Workspace workspace, Action body)
+    {
+        Exception? error = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+        {
+            try { body(); }
+            catch (Exception ex) { error = ex; }
+            finally { app.RequestStop(workspace); }
+            return false;
+        });
+        app.Run(workspace);
+        if (error != null) throw error;
+    }
+
+    [Fact]
+    public void The_workspace_has_no_frame_and_the_dropdown_title_and_tab_bar_start_the_first_row()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        RunWith(app, workspace, () =>
+        {
+            Assert.True(workspace.Open("one.test"));
+            Assert.Equal(new System.Drawing.Size(80, 25), workspace.Viewport.Size);
+            var menu = workspace.SubViews.OfType<DropDownTitle>().Single();
+            var bar = workspace.SubViews.OfType<TabBar>().Single();
+            Assert.Equal(0, menu.FrameToScreen().Y);
+            Assert.Equal(0, menu.FrameToScreen().X);
+            Assert.Equal(0, bar.FrameToScreen().Y);
+            Assert.Equal(menu.FrameToScreen().Right, bar.FrameToScreen().Left);
+            Assert.StartsWith(" termex ▾ ┃", Row(app, 0));
+        });
+    }
+
+    [Fact]
+    public void Close_progress_is_shown_on_the_last_row_until_escape_and_the_title_is_unchanged()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(200, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        RunWith(app, workspace, () =>
+        {
+            Assert.True(workspace.Open("save.test"));
+            string title = workspace.Title;
+            factory.Opened[0].IsDirty = true;
+            workspace.ClosePrompt = _ => 0;
+            workspace.Close(factory.Opened[0]);
+            Assert.NotNull(factory.Opened[0].PendingSave);
+            Assert.Equal(title, workspace.Title);
+            Assert.Contains("Saving", Row(app, 24));
+            Assert.Contains("Esc cancels close", Row(app, 24));
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.DoesNotContain("Saving", Row(app, 24));
+            Assert.Equal(title, workspace.Title);
+            Assert.Single(workspace.Sessions);
+        });
+    }
+
+    [Fact]
+    public void File_path_items_open_the_tab_menu_first_copy_for_that_tab_without_selecting_it_and_the_message_clears_on_a_key()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        var written = new List<string>();
+        workspace.WriteRaw = written.Add;
+        int stage = 0;
+        var items = new List<string>();
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (stage == 1 && app.TopRunnableView is CommandPaletteDialog)
+            {
+                stage = 2;
+                items.AddRange(Enumerable.Range(0, 25).Select(r => Row(app, r)));
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            }
+            return stage < 2;
+        });
+        RunWith(app, workspace, () =>
+        {
+            Assert.True(workspace.Open("first.test"));
+            Assert.True(workspace.Open("second.test"));
+            Assert.Same(factory.Opened[1], workspace.Active);
+            var bar = workspace.SubViews.OfType<TabBar>().Single();
+            stage = 1;
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = bar.ViewportToScreen(new System.Drawing.Point(2, 0)) });
+            Assert.Equal(2, stage);
+
+            // The Copy items are the first group, directly above the close commands.
+            int copy = items.FindIndex(item => item.Contains("Copy ") && item.Contains("first.test"));
+            int close = items.FindIndex(item => item.Contains("Close others"));
+            Assert.InRange(copy, 0, close - 1);
+            Assert.DoesNotContain(items, item => item.Contains("File path"));
+            Assert.Same(factory.Opened[1], workspace.Active);
+            Assert.Single(written);
+            Assert.StartsWith("Copied ", Row(app, 24).TrimStart());
+            Assert.Contains("first.test", Row(app, 24));
+            app.Keyboard.RaiseKeyDownEvent(Key.A);
+            Assert.DoesNotContain("Copied", Row(app, 24));
+        });
+    }
+
+    [Fact]
+    public void Shift_F1_opens_only_the_copy_items_for_the_active_tab_and_a_close_progress_message_is_not_cleared_by_a_key()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        var written = new List<string>();
+        workspace.WriteRaw = written.Add;
+        var items = new List<string>();
+        bool opened = false;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (opened || app.TopRunnableView is not CommandPaletteDialog) return true;
+            opened = true;
+            items.AddRange(Enumerable.Range(0, 25).Select(r => Row(app, r)));
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            return false;
+        });
+        RunWith(app, workspace, () =>
+        {
+            Assert.True(workspace.Open("first.test"));
+            Assert.True(workspace.Open("second.test"));
+            app.Keyboard.RaiseKeyDownEvent(Key.F1.WithShift);
+            Assert.True(opened);
+            Assert.DoesNotContain(items, item => item.Contains("Close"));
+            Assert.Contains(items, item => item.Contains("Copy ") && item.Contains("second.test"));
+            Assert.Single(written);
+            Assert.Contains("Copied", Row(app, 24));
+
+            // A close in progress shows its message, which the next key does not clear.
+            factory.Opened[1].IsDirty = true;
+            workspace.ClosePrompt = _ => 0;
+            workspace.Close(factory.Opened[1]);
+            Assert.Contains("Saving", Row(app, 24));
+            app.Keyboard.RaiseKeyDownEvent(Key.A);
+            Assert.Contains("Saving", Row(app, 24));
+        });
     }
 
     [Fact]

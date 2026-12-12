@@ -207,17 +207,16 @@ Limitations accepted for phase 1:
 ## Screen
 
 ```
-╭┤web.config├──────────────────────────────────────────────────────────────╮
-│▾ <configuration>                                                         │
-│    ▾ <appSettings>                                                       │
-│        <add key="Environment" value="Production" />                      │
-│        <add key="ConnectionTimeout" value="30" />                        │
-│      </appSettings>                                                      │
-│    ▸ <system.web targetFramework="4.8" debug="false" …>…</system.web>    │
-│    ▾ <log4net debug="false" threshold="ALL"                              │
-│               update="Merge">                                            │
-│  </configuration>                                                        │
-╰──────────────────────────────────────────────────────────────────────────╯
+web.config ▾ [xml]
+▾ <configuration>
+    ▾ <appSettings>
+        <add key="Environment" value="Production" />
+        <add key="ConnectionTimeout" value="30" />
+      </appSettings>
+    ▸ <system.web targetFramework="4.8" debug="false" …>…</system.web>
+    ▾ <log4net debug="false" threshold="ALL"
+               update="Merge">
+  </configuration>
 /configuration/appSettings/add[2]/@value   string   "30"
 a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next  ^O Open  ^Z Undo  ^S Save  Del Delete  Enter Edit  ^Q Quit
 ```

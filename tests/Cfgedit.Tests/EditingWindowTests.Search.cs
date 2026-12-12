@@ -25,7 +25,7 @@ public sealed partial class EditingWindowTests
 
     /// <summary>
     /// The text of the highlighted cells, row by row: every cell of a match or of the current match. Only the tree's rows are read: the
-    /// rows from the first under the top border to the one above the bar (the bar's toggles use the same colours).
+    /// rows from the first under the title bar to the one above the bar (the bar's toggles use the same colours).
     /// </summary>
     private static string Highlighted(TerminalScreen screen) => string.Concat(
         screen.Cells.Take(screen.Cells.Count - 3).Skip(1).SelectMany(row => row)
@@ -44,10 +44,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('/')), (_, w) => Type(w, "web"));
+        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('/')), (_, w) => Type(w, "web"),
+            (_, w) => Assert.Equal(BarRow, w.Tree.FrameToScreen().Bottom));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("\x2570", screen.Cells[BarRow - 1][0].Grapheme);
         Assert.StartsWith("Find: web", screen.Text(BarRow), StringComparison.Ordinal);
         Assert.Equal("webwebweb", Highlighted(screen));
         AssertHints(screen, TreeHints);
@@ -196,7 +196,8 @@ public sealed partial class EditingWindowTests
 
         Assert.StartsWith("Find: ", session.Screens[3].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[3]));
-        Assert.Equal("\x2570", session.Screens[4].Cells[BarRow][0].Grapheme);
+        // The bar is closed: its row is the tree's again.
+        Assert.DoesNotContain("Find:", session.Screens[4].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal("$.name  string", session.Screens[5].Text(MessageRow));
         Assert.StartsWith("Find: web", session.Screens[5].Text(BarRow), StringComparison.Ordinal);
     }
@@ -219,7 +220,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, new Key('n')));
 
         Assert.StartsWith("Find: web", session.Screens[3].Text(BarRow), StringComparison.Ordinal);
-        Assert.Equal("\x2570", session.Screens[4].Cells[BarRow][0].Grapheme);
+        // The bar is closed: its row is the tree's again.
+        Assert.DoesNotContain("Find:", session.Screens[4].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[4]));
         Assert.StartsWith("Find: web", session.Screens[5].Text(BarRow), StringComparison.Ordinal);
     }
@@ -292,13 +294,13 @@ public sealed partial class EditingWindowTests
     [Fact]
     public void A_match_in_a_truncated_value_is_highlighted_only_where_the_value_is_shown()
     {
-        // At 30 columns the tree is 28 wide. The member is at depth 1, so its value starts at column 10 and is cut at column 27, which is
+        // At 28 columns the tree is 28 wide (it has no border, so it is as wide as the screen). The member is at depth 1, so its value starts at column 10 and is cut at column 27, which is
         // the ellipsis: "abcdefghijklmnopq" is shown. "pqrs" is then highlighted on "pq" only.
         OpenedFile file = Open("settings.json", "{\"note\": \"abcdefghijklmnopqrstuvwxyz\"}");
 
         Session session = Run(
             file,
-            30,
+            28,
             12,
             null,
             null,
@@ -369,7 +371,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("\x2570", screen.Cells[BarRow][0].Grapheme);
+        // The bar is closed: its row is the tree's again.
+        Assert.DoesNotContain("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         AssertHints(screen, EditingHints);
     }
 

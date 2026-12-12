@@ -1,4 +1,5 @@
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.Views;
 
@@ -29,6 +30,11 @@ public sealed class OpenFileBrowserTests
                     {
                         Assert.Equal(80, dialog.Frame.Width);
                         Assert.Equal(24, dialog.Frame.Height);
+                        Assert.Equal(80, dialog.Viewport.Width);
+                        // The button row is the dialog's padding below the content, so it is the only part of the screen the viewport leaves out.
+                        Assert.Equal(Thickness.Empty, dialog.Border.Thickness);
+                        Assert.Equal(Thickness.Empty, dialog.Margin.Thickness);
+                        Assert.Equal(24 - dialog.Padding.Thickness.Bottom, dialog.Viewport.Height);
                         app.Keyboard.RaiseKeyDownEvent(Key.F10);
                         Assert.True(app.Popovers?.GetActivePopover()?.Visible);
                         app.Keyboard.RaiseKeyDownEvent(Key.Esc);
@@ -37,6 +43,8 @@ public sealed class OpenFileBrowserTests
                     }
                     else if (dialog.Frame.Width == 40 && dialog.Frame.Height == 12)
                     {
+                        Assert.Equal(40, dialog.Viewport.Width);
+                        Assert.Equal(12 - dialog.Padding.Thickness.Bottom, dialog.Viewport.Height);
                         stage = 2;
                         app.Keyboard.RaiseKeyDownEvent(Key.Esc);
                         return false;

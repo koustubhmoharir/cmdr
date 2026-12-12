@@ -31,13 +31,14 @@ Close it first to use a different editor.
 | Ctrl+O | Open the browser |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
-| Right-click a tab | Close it, close the other tabs, or close all |
+| Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
+| Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab |
 | Ctrl+S | Save the active document |
-| F10 or the tab row menu button | Open the workspace menu and searchable tab list |
+| F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu also offers tab commands, recent files, Reveal active file and terminal actions. Tab labels
+The menu lists the open tabs, then the browser, recent files and Reveal active file, the tab commands (including Copy file path), the terminal actions and Quit. The copy items show `Copy` and a path, such as `Copy docs/readme.md`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).

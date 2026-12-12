@@ -330,7 +330,7 @@ public sealed class ReplaceTests : IDisposable
                     opened = true;
                     app.Keyboard.RaiseKeyDownEvent(Key.Esc);
                 });
-                using var palette = new DialogWatch(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, _ =>
+                using var palette = new DialogWatch(app, "the command palette", view => view is CommandPaletteDialog, _ =>
                 {
                     foreach (char letter in "Replace")
                     {

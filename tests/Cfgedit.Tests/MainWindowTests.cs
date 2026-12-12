@@ -8,7 +8,7 @@ using Terminal.Gui.Input;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The main window as drawn: the title with the format tag, the tree in its frame, the detail line of the focused part, and the key hints.
+/// The main window as drawn: the title bar with the format tag, the tree under it, the detail line of the focused part, and the key hints.
 /// Keys go through the window, as the terminal sends them, and Ctrl+O and Ctrl+Q are checked against the picker's outcome.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -27,16 +27,15 @@ public sealed class MainWindowTests : IDisposable
     private readonly List<string> _folders = [];
 
     [Fact]
-    public void At_80_by_24_the_title_has_the_format_tag_the_frame_holds_the_tree_and_the_detail_and_hints_are_on_the_last_rows()
+    public void At_80_by_24_the_title_bar_has_the_format_tag_the_tree_fills_the_rows_below_it_and_the_detail_and_hints_are_on_the_last_rows()
     {
         OpenedFile file = Opened("settings.json", JsonText);
 
         TerminalScreen screen = Run(file, 80, 24).Screens[0];
 
-        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("\x256D", screen.Cells[0][0].Grapheme);
-        Assert.Equal("\x2570", screen.Cells[21][0].Grapheme);
-        Assert.StartsWith("\x2502\x25BE $ {…} (2)", screen.Text(1), StringComparison.Ordinal);
+        Assert.StartsWith("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        // No border: the tree starts at the first column of the row under the title bar.
+        Assert.StartsWith("\x25BE $ {…} (2)", screen.Text(1), StringComparison.Ordinal);
         // The detail line has the path and the kind; the value is in the tree, not on the line.
         Assert.Equal("$  object", screen.Text(22));
         Assert.Equal(HintsAt80, screen.Text(23));

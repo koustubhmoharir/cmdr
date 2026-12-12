@@ -59,7 +59,7 @@ close and reopen it. This avoids two independent writers and implicit conversion
 ## Workspace
 
 Use a single dbx-style tab row, the active editor below it and the editor's status and hints at the bottom.
-Show the full path and editor mode in the active document's detail area. Use the basename on tabs,
+Show the full path and editor mode in the active document's detail area. The window has no frame, and hosted editors have no title bar: the tab shows the name and the star, and the editor's status line shows the rest at its right. Use the basename on tabs,
 adding the shortest distinguishing parent suffix for duplicates. Show `*` for unsaved file changes.
 Keep the selected tab visible on resize. A searchable tab list shows full paths even when labels truncate.
 
@@ -69,9 +69,10 @@ Keep the selected tab visible on resize. A searchable tab list shows full paths 
 | Previous / next tab, wrapping | Ctrl+PgUp / Ctrl+PgDn |
 | Activate tab | Left-click its header or choose it in the tab list |
 | Close tab | Ctrl+F4 |
-| Close, Close others, Close all | Right-click a header, targeting it without selecting it |
+| Copy a path, Close, Close others, Close all | Right-click a header, targeting it without selecting it |
+| Copy a path of the active file | Shift+F1, in a menu under its header |
 | Save active document | Ctrl+S |
-| Workspace menu including tab list, browser, recent files and terminal actions | Click the menu button on the tab row or press F10 |
+| Workspace menu including tab list, browser, recent files and terminal actions | Click the `termex ▾` title on the tab row or press F10 |
 | Quit workspace | Ctrl+Q |
 
 Offer all tab commands in the workspace menu for terminals with limited key reporting. Keep Alt+digits

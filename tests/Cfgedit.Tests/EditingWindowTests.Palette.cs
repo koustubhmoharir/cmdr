@@ -19,7 +19,7 @@ public sealed partial class EditingWindowTests
     private const string PaletteTable = "[{\"name\": \"web\", \"port\": 8080}, {\"name\": \"db\", \"port\": 5432}]";
 
     // The palette's dialog: the title is Commands. The dialog is a FilterListDialog, which is not public enough to name its command type here.
-    private static bool IsPalette(View view) => view is Dialog<int?> dialog && dialog.Title == "Commands";
+    private static bool IsPalette(View view) => view is CommandPaletteDialog dialog;
 
     // Watches for the palette; the action runs while it is open, and it is closed by the action (or by Finish).
     private static DialogWatch WatchPalette(IApplication app, Action<View> whileOpen) =>
@@ -61,7 +61,7 @@ public sealed partial class EditingWindowTests
             palette.Finish();
         });
 
-        Assert.Equal("Commands", title);
+        Assert.Equal(string.Empty, title);
         Assert.NotNull(duplicateRow);
         Assert.EndsWith(" d", duplicateRow, StringComparison.Ordinal);
         Assert.NotNull(quitRow);

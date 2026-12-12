@@ -1,22 +1,20 @@
-using Shared.Tui;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
-namespace Dbx.Tui;
+namespace Shared.Tui;
 
 /// <summary>
-/// The selected connection's name at the start of the top row, as a button for the connections: <c>sk-dev* ▾ ┃</c>. The name is cut with an
-/// ellipsis when it is long (see <see cref="TabBarLayout.MaxTitleWidth"/>), and a <c>*</c> after it marks a connection with a modified query
-/// tab. The row is drawn on the bar colours in bold, and the separator <c>┃</c> at its end in the normal weight. With no connection the view is
-/// empty and takes no columns.
+/// A title at the start of the top row that opens a menu, as a button: <c>sk-dev* ▾ ┃</c>. The title is cut with an ellipsis when it is long (see
+/// <see cref="TabBarLayout.MaxTitleWidth"/>), and a <c>*</c> after it marks a modified item. The row is drawn on the bar colours in bold, and the
+/// separator <c>┃</c> at its end in the normal weight. With no title the view is empty and takes no columns.
 /// </summary>
 /// <remarks>
-/// A left click (a click, not a press or a release) on any column but the separator raises <see cref="Clicked"/>; the window shows the menu of
-/// the connections there. The view cannot take the focus.
+/// A left click (a click, not a press or a release) on any column but the separator raises <see cref="Clicked"/>; the window shows the menu there.
+/// The view cannot take the focus. dbx shows the selected connection in it, and termex its workspace menu.
 /// </remarks>
-internal sealed class ConnectionSelector : View
+public sealed class DropDownTitle : View
 {
     private const string Separator = "┃";
 
@@ -26,26 +24,26 @@ internal sealed class ConnectionSelector : View
     private string? _title;
     private bool _modified;
 
-    /// <summary>Creates the selector, empty. Its width follows its text, so it takes no columns until <see cref="Show"/> gives it a connection.</summary>
-    public ConnectionSelector()
+    /// <summary>Creates the view, empty. Its width follows its text, so it takes no columns until <see cref="Show"/> gives it a title.</summary>
+    public DropDownTitle()
     {
         CanFocus = false;
         Height = 1;
         Width = Dim.Func(_ => TextWidth.Columns(Label));
     }
 
-    /// <summary>Raised when a left click lands on the selector, but not on its separator.</summary>
+    /// <summary>Raised when a left click lands on the view, but not on its separator.</summary>
     public event Action? Clicked;
 
     /// <summary>
-    /// The text drawn: the connection's name, the <c>*</c> of a modified connection, the drop-down mark and the separator. Empty without a
-    /// connection. The view draws it itself; <see cref="View.Text"/> is not used.
+    /// The text drawn: the title, the <c>*</c> of a modified item, the drop-down mark and the separator. Empty without a title. The view draws it
+    /// itself; <see cref="View.Text"/> is not used.
     /// </summary>
-    internal string Label => _title is null ? string.Empty : Body + Separator;
+    public string Label => _title is null ? string.Empty : Body + Separator;
 
-    /// <summary>Shows the selected connection, or none.</summary>
-    /// <param name="title">The title of the connection, or null when no connection is selected.</param>
-    /// <param name="modified">Whether a query tab of the connection is modified.</param>
+    /// <summary>Shows the title, or none.</summary>
+    /// <param name="title">The title, or null for none.</param>
+    /// <param name="modified">Whether the title's item is modified.</param>
     public void Show(string? title, bool modified)
     {
         _title = title;

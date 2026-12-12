@@ -17,6 +17,7 @@ internal sealed class DetailLine : View
     private DocPart? _part;
     private string? _message;
     private bool _messageIsError;
+    private string _info = string.Empty;
 
     // The table's cell, when a table cell is shown instead of a part: its path, kind and raw value (null when the tree's part is shown).
     private string? _cellPath;
@@ -134,6 +135,19 @@ internal sealed class DetailLine : View
     private static string Compose(string path, string kind, string value, int width) =>
         TextWidth.Truncate(path + "  " + kind + "  " + value, width);
 
+    /// <summary>
+    /// Sets the info at the right edge of the line: a hosted window's title information (its format, mode and schema). It stays while a message
+    /// is shown, takes at most half the line, and the rest is cut with a gap of two columns before it (see <see cref="RightPartLayout"/>). Empty
+    /// for none, and then the line is drawn as without it.
+    /// </summary>
+    /// <param name="info">The info, or empty.</param>
+    public void SetInfo(string info)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        _info = info;
+        SetNeedsDraw();
+    }
+
     /// <summary>True while a message replaces the detail.</summary>
     public bool HasMessage => _message is not null;
 
@@ -172,24 +186,31 @@ internal sealed class DetailLine : View
             return true;
         }
 
+        // The info stays at the right edge, also while a message is shown; the rest of the line is cut to the columns it leaves.
+        RightPartLayout layout = RightPartLayout.For(width, _info);
+        width = layout.LeftWidth;
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
+        Move(0, 0);
         if (_message is not null)
         {
             Attribute attribute = _messageIsError ? new Attribute(TreeColors.Error, normal.Background, TextStyle.None) : normal;
-            Move(0, 0);
             SetAttribute(attribute);
             AddStr(TextWidth.Fit(_message, width));
-            return true;
+        }
+        else
+        {
+            string text = _cellPath is not null
+                ? Compose(_cellPath, _cellKind!, RowLayout.DisplayValue(_cellValue!, width), width)
+                : _problem is not null ? ProblemText(_problem, _problemMore, width)
+                : _document is null || _node is null ? string.Empty
+                : Describe(_document, _node, _part, _description, width);
+            SetAttribute(normal);
+            AddStr(TextWidth.Fit(text, width));
         }
 
-        string text = _cellPath is not null
-            ? Compose(_cellPath, _cellKind!, RowLayout.DisplayValue(_cellValue!, width), width)
-            : _problem is not null ? ProblemText(_problem, _problemMore, width)
-            : _document is null || _node is null ? string.Empty
-            : Describe(_document, _node, _part, _description, width);
-        Move(0, 0);
+        // The gap and the info, on the normal colours.
         SetAttribute(normal);
-        AddStr(TextWidth.Fit(text, width));
+        AddStr(new string(' ', layout.RightStart - width) + layout.Right);
         return true;
     }
 

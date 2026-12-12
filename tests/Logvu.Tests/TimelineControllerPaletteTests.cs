@@ -65,7 +65,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
             watch.Finish();
         });
 
-        Assert.Equal("Commands", title);
+        Assert.Equal(string.Empty, title);
         Assert.Contains("Raise minimum level", drawn, StringComparison.Ordinal);
         Assert.Contains("Clear filter", drawn, StringComparison.Ordinal);
         Assert.DoesNotContain("Toggle raw text", drawn, StringComparison.Ordinal);
@@ -300,7 +300,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
             _app = app;
             _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
             {
-                if (_opened || app.TopRunnableView is not Dialog<int?> dialog || dialog.Title != "Commands")
+                if (_opened || app.TopRunnableView is not CommandPaletteDialog dialog)
                 {
                     return true;
                 }
@@ -337,7 +337,7 @@ public sealed class TimelineControllerPaletteTests : IDisposable
             Dispose();
             _failure?.Throw();
             Assert.True(_opened, "the command palette did not open");
-            Assert.False(_app.TopRunnableView is Dialog<int?> { Title: "Commands" }, "the command palette was left open");
+            Assert.False(_app.TopRunnableView is CommandPaletteDialog, "the command palette was left open");
         }
 
         public void Dispose()

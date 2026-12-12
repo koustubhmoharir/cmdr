@@ -129,7 +129,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+G | Go to a line (see Go to line) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
-| Shift+F1 | Show the file's paths in the File path dialog, in both modes: relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Enter copies the chosen row (to the terminal and the clipboard) and says `Copied …`; Esc closes. The title shows the name with its ` *` mark and the `▾` glyph (`notes.md * ▾ [edit]`) |
+| Shift+F1 | Open the file path menu under the file name, in both modes: `Copy` and a path, for the path relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Typing filters by the whole path. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The title shows the name with its ` *` mark and the `▾` glyph (`notes.md * ▾ [edit]`) |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
 | F3 / Shift+F3 | Next / previous match, wrapping at the ends with a message |
@@ -175,7 +175,7 @@ be read, Ctrl+V says that the clipboard is not available here.
 | Click on a link, in read mode | Follows the link (see Links). In the editable view the click only places the caret |
 | Drag | Select from the press to the caret under the mouse; the selection stops before that character. Above or below the view, the text scrolls one line for each move |
 | Double-click | Select the word under the mouse, from its first character to its last (nothing on a space) |
-| Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Show the File path dialog (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
+| Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Open the file path menu (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
 | Right-click | Open the menu: Copy text, Copy Markdown, Cut (when there is a selection), Paste (when the clipboard holds text), and Fold or Unfold, Unfold all inside, and Fold section, for the section or code block at the mouse and the section around the caret (when there are any). Type to filter, then choose with the mouse, or with the arrow keys and Enter |
 
 A right-click inside the selection keeps it; outside, it moves the cursor there, as a click does. Click outside the menu
@@ -260,7 +260,7 @@ own line ending (a CRLF file gets CRLF).
 | Alt+0 | Fold every section and code block, or unfold them all when one is folded (as in view mode) |
 | Alt+O | Open the outline of the headings, to go to one (see Outline) |
 | Ctrl+F1 | Open the command palette (see Command palette) |
-| Shift+F1 | Show the file's paths in the File path dialog (see the Keys table in view mode) |
+| Shift+F1 | Open the file path menu (see the Keys table in view mode) |
 | `/` | Types a slash (in view mode it opens the search) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the editor's history |
 | Ctrl+F | Find in the source (the search bar, as in view mode). F3 / Shift+F3 go to the next / previous match, with the same wrap and no-match messages as view mode. Enter goes to the first match after the caret; the match is selected, with the caret at its start. Esc closes the bar, and the focus goes back to the editor |

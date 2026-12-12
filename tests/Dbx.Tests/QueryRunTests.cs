@@ -1355,7 +1355,7 @@ public sealed class QueryRunTests : IDisposable
         bool opened = false;
         object? timer = _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
         {
-            if (opened || _app.TopRunnableView is not Dialog<int?> { Title: "Commands" } dialog)
+            if (opened || _app.TopRunnableView is not CommandPaletteDialog dialog)
             {
                 return !opened;
             }
@@ -1375,7 +1375,7 @@ public sealed class QueryRunTests : IDisposable
         }
 
         Assert.True(opened, "the command palette did not open");
-        Assert.False(_app.TopRunnableView is Dialog<int?> { Title: "Commands" }, "the command palette was left open");
+        Assert.False(_app.TopRunnableView is CommandPaletteDialog, "the command palette was left open");
     }
 
     // The first text field under a view: the palette's filter field.

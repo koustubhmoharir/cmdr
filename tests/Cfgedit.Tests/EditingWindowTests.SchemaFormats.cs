@@ -77,9 +77,9 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[1];
         Assert.Contains("✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("port: 70000")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("port: 70000")), StringComparison.Ordinal);
         Assert.Contains("✗ " + MaxPortMessage, Drawn(screen), StringComparison.Ordinal);
-        Assert.Equal(" ", screen.Cells[screen.RowOf("name: web")][1].Grapheme);
+        Assert.Equal(" ", screen.Cells[screen.RowOf("name: web")][0].Grapheme);
         Assert.Contains("The port.", help, StringComparison.Ordinal);
     }
 
@@ -91,7 +91,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(schemaOption: SchemaOf(file)), 80, 24).Screens[0];
 
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("port: *b")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("port: *b")), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("✗ 1", screen.Text(0), StringComparison.Ordinal);
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("port = 70000")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("port = 70000")), StringComparison.Ordinal);
         Assert.Contains("✗ " + MaxPortMessage, Drawn(screen), StringComparison.Ordinal);
     }
 

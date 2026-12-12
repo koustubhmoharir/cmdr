@@ -9,8 +9,8 @@ namespace Cfgedit.Tests;
 /// <summary>
 /// The table editor, as drawn: entering with T and its refusals, the layout (header, frozen index column, widths and caps, missing and nested
 /// cells, truncation, horizontal scrolling), the edits (inline, multi-line, missing cells in column order, errors), the row operations, clearing,
-/// leaving with Esc or into the tree at a nested cell, copying, and a table that stops applying. Table rows are read between the frame's
-/// borders (<see cref="Inside"/>); the detail line and the hints are read whole. Assertions are on the drawn rows and on the document text.
+/// leaving with Esc or into the tree at a nested cell, copying, and a table that stops applying. Table rows are read across the whole row, with no border (
+/// <see cref="Inside"/>); the detail line and the hints are read whole. Assertions are on the drawn rows and on the document text.
 /// </summary>
 public sealed partial class EditingWindowTests
 {
@@ -255,7 +255,7 @@ public sealed partial class EditingWindowTests
 
         Session session = Run(
             file,
-            40,
+            38,
             12,
             null,
             null,
@@ -832,11 +832,11 @@ public sealed partial class EditingWindowTests
 
         Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
 
-        // Column 0 is the frame's border, so the index column is column 1: row 2 is the cursor's row and row 3 is not.
+        // The index column is column 0 (the tree has no border): row 2 is the cursor's row and row 3 is not.
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("0", screen.Cells[2][1].Grapheme);
-        Assert.Equal("1", screen.Cells[3][1].Grapheme);
-        Assert.NotEqual(screen.Cells[3][1].Attribute.Background, screen.Cells[2][1].Attribute.Background);
+        Assert.Equal("0", screen.Cells[2][0].Grapheme);
+        Assert.Equal("1", screen.Cells[3][0].Grapheme);
+        Assert.NotEqual(screen.Cells[3][0].Attribute.Background, screen.Cells[2][0].Attribute.Background);
     }
 
     // ----- Helpers -----

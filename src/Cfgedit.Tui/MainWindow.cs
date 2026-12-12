@@ -28,7 +28,7 @@ internal enum PickOutcome
 }
 
 /// <summary>
-/// The borderless main window: the tree in a frame whose title is the file name, a star when it has unsaved changes, and its format;
+/// The borderless main window: the title bar (the file name, a star when it has unsaved changes, and its format) over the tree;
 /// the detail line of the focused part, or a message in its place; and the key hints on the last row.
 /// </summary>
 /// <remarks>
@@ -79,12 +79,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
-    /// <summary>Shift+F1: shows the File path dialog for the file (see <see cref="ShowFilePath"/>).</summary>
+    /// <summary>Shift+F1: shows the file path menu for the file (see <see cref="ShowFilePath"/>).</summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
-
-    /// <summary>The message of a path copied from the File path dialog: <c>Copied</c> and the path.</summary>
-    /// <param name="text">The path that was copied.</param>
-    internal static string CopiedFile(string text) => $"Copied {text}";
 
     /// <summary>The message of F8 and <c>!</c> when the document has no schema problems.</summary>
     internal const string NoProblems = "no problems";
@@ -100,7 +96,8 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly OpenedFile _opened;
     private readonly EditController _controller;
     private readonly SchemaSession _schema;
-    private readonly FrameView _frame;
+    private readonly TitleBar _titleBar;
+    private readonly View _content;
     private readonly TreeView _tree;
     private readonly TextModeView _textView;
     private readonly TableView _tableView;
@@ -108,7 +105,28 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly HintsLine _hints;
     private readonly TreeSearch _search;
     private readonly Action? _onFirstSave;
-    internal IEditorHost? EditorHost { get; set; }
+    private IEditorHost? _editorHost;
+
+    /// <summary>
+    /// The workspace that hosts the window, or null (see also <see cref="HostedEditor"/>, which is another mode). Setting it hides the title bar
+    /// and gives its row to the document area (the tab shows the name and the star), and moves the title's other
+    /// information to the detail line's right part (see <see cref="ShowTitleInfo"/>).
+    /// </summary>
+    internal IEditorHost? EditorHost
+    {
+        get => _editorHost;
+        set
+        {
+            _editorHost = value;
+            _titleBar.Visible = value is null;
+            _content.Y = value is null ? 1 : 0;
+            ShowTitleInfo();
+            SetNeedsLayout();
+        }
+    }
+
+    // The title's information after the file name and star: [format], the mode and the schema's fragment, as UpdateTitle makes it.
+    private string _titleInfo = string.Empty;
     internal Func<CfgeditSettings>? SharedSettings { get; set; }
     internal Action<CfgeditSettings>? SettingsChanged { get; set; }
     internal IEditorSession? EditorSession { get; set; }
@@ -210,25 +228,28 @@ internal sealed class MainWindow : Window, ISearchHost
             _remote.Settled += OnRemoteSettled;
         }
 
-        // No outer frame: the tree's frame, the detail line and the hints fill the window.
+        // No border: the title bar, the document area, the detail line and the hints fill the window.
         BorderStyle = LineStyle.None;
 
         _tree = new TreeView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         _textView = new TextModeView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
         _tableView = new TableView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
-        _frame = new FrameView
-        {
-            BorderStyle = LineStyle.Rounded,
-            X = 0,
-            Y = 0,
-            Width = Dim.Fill(),
-            Height = Dim.Fill(2),
-        };
-        _frame.Add(_tree, _textView, _tableView);
+        // The document area is the rows between the title bar and the detail line (or the search bar), and has no border. It can hold the focus, as
+        // mdedit's does: a view cannot be focused while its parent cannot, and the tree, the text and the table are focused through it. It is a tab
+        // group, so Tab moves within them and does not stop on the area itself.
+        _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
+        _content.Add(_tree, _textView, _tableView);
 
-        // A click on the file name in the frame's top border opens the File path dialog. The border is an adornment: its mouse events are its own
-        // (see OnFrameBorderMouse), so the handler is on its view.
-        _frame.Border.GetOrCreateView().MouseEvent += OnFrameBorderMouse;
+        // The title bar on the first row: the file name, the star and the glyph are clickable (they open the file path menu), then the rest of the
+        // title. A click does nothing while a field is open, as the keys do not.
+        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        _titleBar.FileNameClicked += (_, _) =>
+        {
+            if (!FieldOpen)
+            {
+                ShowFilePath();
+            }
+        };
 
         _detail = new DetailLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
@@ -238,13 +259,13 @@ internal sealed class MainWindow : Window, ISearchHost
         _tree.SetProblemSource(CheckCurrent);
         _tableView.SetProblemSource(CheckCurrent);
 
-        // The search bar sits above the detail line. It is shown with the frame one row shorter (see ShowSearchBar).
+        // The search bar sits above the detail line. It is shown with the document area one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;
         _search.Bar.Y = Pos.AnchorEnd(3);
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
-        Add(_frame, _search.Bar, _detail, _hints);
+        Add(_titleBar, _content, _search.Bar, _detail, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         // T Table in the hints depends on the cursor's node, so the hints follow the cursor.
@@ -335,7 +356,7 @@ internal sealed class MainWindow : Window, ISearchHost
     protected override bool OnKeyDown(Key key)
     {
         ClearMessage();
-        if (key == FilePathKey && !FieldOpen)
+        if (key == FilePathKey && !FieldOpen && EditorHost is null)
         {
             // Shift+F1 shows the file's path. It is not F1 (the help), which tests the key without the shift. An open field keeps the key as it
             // keeps the other window keys (the key falls through, as ? does).
@@ -565,64 +586,22 @@ internal sealed class MainWindow : Window, ISearchHost
     private bool FieldOpen => InTable ? _tableView.IsEditing : _tree.IsEditing;
 
     /// <summary>
-    /// Shift+F1 and a click on the clickable title (the name, its star and the glyph): the File path dialog for the file. The row the user chooses is copied with OSC 52 and the message says
-    /// what was copied. Escape copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied.
+    /// Shift+F1 and a click on the clickable title (the name, its star and the glyph): the file path menu, under the name (see
+    /// <see cref="FilePathMenu"/>). The item the user chooses is copied (OSC 52, and the application clipboard) and the message says what was
+    /// copied. Esc copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied. A window hosted by a workspace has no title bar: the
+    /// workspace shows the menu for Shift+F1, so the key is not handled here.
     /// </summary>
-    private void ShowFilePath()
-    {
-        string? text = FilePathDialog.Ask(Ui, FilePaths.Describe(_opened.Path, Environment.CurrentDirectory, RepoRoot.HasGitEntry));
-        if (text is null)
-        {
-            return;
-        }
-
-        if (!Osc52.Fits(text))
-        {
-            ShowMessage(TooLargeToCopy, error: true);
-            return;
-        }
-
-        WriteRaw(Osc52.Build(text));
-        ShowMessage(CopiedFile(text), error: false);
-    }
-
-    // A mouse event on the frame's top border. A left click on the file name, which the title shows at the start of the border's top row, opens the
-    // File path dialog. Clicks while a field is open do nothing, as the keys do not.
-    private void OnFrameBorderMouse(object? sender, Mouse mouse)
-    {
-        // The click only, not the release before it: the terminal sends both, and the dialog would open again when it closes.
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)
-            || mouse.Position is not { } position
-            || position.Y != 0
-            || FileNameColumns(_frame.Frame.Width) is not { } columns
-            || position.X < columns.Start
-            || position.X >= columns.End
-            || FieldOpen)
-        {
-            return;
-        }
-
-        mouse.Handled = true;
-        ShowFilePath();
-    }
+    private void ShowFilePath() =>
+        FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
 
     // The title's clickable start: the file name, its unsaved star and the down-arrow glyph that says the name is a menu, as the title shows them
     // (cmdr.json* ▾). The [format], the mode and the schema after it are not clickable.
     private string NameText => $"{FileName}{(_controller.IsDirty ? "*" : string.Empty)} ▾";
 
-    // The columns of the clickable start in the frame's top border, as the border draws its title: the title starts two columns in, and is cut to the
-    // frame's width less the border's four columns (see BorderView's title). Null when no column of it is drawn.
-    private (int Start, int End)? FileNameColumns(int frameWidth)
-    {
-        const int start = 2;
-        int width = Math.Min(TextWidth.Columns(NameText), Math.Max(0, frameWidth - 4));
-        return width == 0 ? null : (start, start + width);
-    }
-
-    /// <summary>The search bar's row and the frame's height: the frame gives the bar one row while it is open.</summary>
+    /// <summary>The search bar's row and the document area's height: the area gives the bar one row while it is open.</summary>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _frame.Height = Dim.Fill(open ? 3 : 2);
+        _content.Height = Dim.Fill(open ? 3 : 2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -4203,10 +4182,15 @@ internal sealed class MainWindow : Window, ISearchHost
         string mode = _table is not null ? $" [table {TablePath()}]"
             : _controller.Mode == EditMode.Tree ? string.Empty
             : " [text]";
-        string title = $"{NameText} [{_controller.File.Format.Name}]{mode}";
-        string full = schema.Length == 0 ? title : $"{title} {schema}";
-        _frame.Title = Hosted ? $"{full} — {_hostName}" : full;
+        string info = $"[{_controller.File.Format.Name}]{mode}";
+        _titleInfo = schema.Length == 0 ? info : $"{info} {schema}";
+        _titleBar.SetTitle(NameText, Hosted ? $" {_titleInfo} — {_hostName}" : $" {_titleInfo}");
+        ShowTitleInfo();
     }
+
+    // Hosted by a workspace the title bar is hidden: the information is the detail line's right part, and the line cuts it as it
+    // cuts the message line's. Otherwise the line has no right part.
+    private void ShowTitleInfo() => _detail.SetInfo(EditorHost is null ? string.Empty : _titleInfo);
 
     // ----- Messages -----
 

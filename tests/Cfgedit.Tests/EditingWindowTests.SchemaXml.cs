@@ -158,8 +158,8 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(), 110, 24).Screens[0];
 
-        Assert.StartsWith("│✗", screen.Text(screen.RowOf("<item name=\"b\"")), StringComparison.Ordinal);
-        Assert.StartsWith("│ ", screen.Text(screen.RowOf("<item name=\"a\"")), StringComparison.Ordinal);
+        Assert.StartsWith("✗", screen.Text(screen.RowOf("<item name=\"b\"")), StringComparison.Ordinal);
+        Assert.StartsWith(" ", screen.Text(screen.RowOf("<item name=\"a\"")), StringComparison.Ordinal);
         Assert.Equal(ErrorColor, screen.At("turbo").Foreground);
         Assert.NotEqual(ErrorColor, screen.At("\"b\"").Foreground);
     }

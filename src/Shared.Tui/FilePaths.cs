@@ -1,19 +1,19 @@
 namespace Shared.Tui;
 
-/// <summary>One row of the File path dialog: what the path is relative to (the label) and the text the row copies.</summary>
+/// <summary>One path of a file: what it is relative to (the label) and its text, which the file path menu shows and copies.</summary>
 /// <param name="Label">The label of the row, such as <c>Relative to repository cmdr</c> or <c>Absolute</c>.</param>
-/// <param name="Text">The path as the row shows it and copies it: with <c>/</c> as the separator.</param>
+/// <param name="Text">The path as the menu shows it and copies it: with <c>/</c> as the separator.</param>
 public sealed record FilePathEntry(string Label, string Text);
 
 /// <summary>
-/// The paths of a file that the File path dialog offers: relative to the outermost git repository that holds the file (or else to the current
+/// The paths of a file that the file path menu offers (see <see cref="FilePathMenu"/>): relative to the outermost git repository that holds the file (or else to the current
 /// directory, when the file lies inside it), absolute, and the bare name. Pure apart from the <c>hasGit</c> check the caller passes in, so the
 /// rows are tested without a file system. Every path uses <c>/</c> as the separator, also on Windows.
 /// </summary>
 public static class FilePaths
 {
     /// <summary>
-    /// The rows for a file, in order: the relative path (only when the file is in a git repository, or lies inside
+    /// The paths of a file, in order: the relative path (only when the file is in a git repository, or lies inside
     /// <paramref name="currentDirectory"/>), the absolute path and the file name. Relative paths are taken from the outermost repository
     /// (see <see cref="RepoRoot.Outermost"/>), so a file in a nested repository is relative to the outer one.
     /// </summary>
@@ -79,4 +79,67 @@ public static class FilePaths
     // The separator of the rows is "/": a Windows path's backslashes become it. On Linux the directory separator is already "/", and a
     // backslash in a file name is kept.
     private static string Slashes(string path) => path.Replace(Path.DirectorySeparatorChar, '/').Replace(Path.AltDirectorySeparatorChar, '/');
+
+    /// <summary>
+    /// The text cut to <paramref name="columns"/> columns with an ellipsis in the middle, so that both its start and its end stay visible: the
+    /// start gets the extra column when the room is odd. Cut at grapheme boundaries. Text that fits is returned unchanged (control characters are
+    /// shown as one column each, as <see cref="TextWidth.Clean"/> does).
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="columns">The columns it may take.</param>
+    public static string CutMiddle(string text, int columns)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+
+        string shown = TextWidth.Clean(text);
+        if (columns <= 0)
+        {
+            return string.Empty;
+        }
+
+        if (TextWidth.Columns(shown) <= columns)
+        {
+            return shown;
+        }
+
+        const string ellipsis = "…";
+        int budget = columns - TextWidth.Columns(ellipsis);
+        if (budget <= 0)
+        {
+            return ellipsis;
+        }
+
+        int headBudget = (budget + 1) / 2;
+        int tailBudget = budget - headBudget;
+        List<(int Offset, int Length, int Width)> graphemes = TextWidth.Graphemes(shown).ToList();
+
+        int headEnd = 0;
+        int headWidth = 0;
+        foreach ((int offset, int length, int width) in graphemes)
+        {
+            if (headWidth + width > headBudget)
+            {
+                break;
+            }
+
+            headWidth += width;
+            headEnd = offset + length;
+        }
+
+        int tailStart = shown.Length;
+        int tailWidth = 0;
+        for (int i = graphemes.Count - 1; i >= 0; i--)
+        {
+            (int offset, _, int width) = graphemes[i];
+            if (offset < headEnd || tailWidth + width > tailBudget)
+            {
+                break;
+            }
+
+            tailWidth += width;
+            tailStart = offset;
+        }
+
+        return shown[..headEnd] + ellipsis + shown[tailStart..];
+    }
 }
