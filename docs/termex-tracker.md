@@ -7,6 +7,6 @@
 
 ## Tasks
 
-- Run dbx tab regressions.
 - Include termex in publishing, verify single-file output and document usage.
-- Verify terminal handoff with live undo, resize, pending ANSI input and interrupts on Linux and Windows.
+- Fix and verify terminal mode restoration after Linux foreground programs, including interrupts and pending ANSI input.
+- Verify Windows terminal handoff with live undo, resize, console modes and interrupts.
