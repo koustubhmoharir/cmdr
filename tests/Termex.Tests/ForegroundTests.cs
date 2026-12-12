@@ -6,6 +6,18 @@ namespace Termex.Tests;
 
 public class ForegroundTests
 {
+    [Theory]
+    [InlineData("hello\nnext", "next")]
+    [InlineData("hello", "")]
+    [InlineData("\nnext", "next")]
+    public void WaitForEnterDoesNotConsumeFollowingInput(string input, string remaining)
+    {
+        using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(input));
+        ForegroundActions.WaitForEnter(stream);
+        using var reader = new StreamReader(stream);
+        Assert.Equal(remaining, reader.ReadToEnd());
+    }
+
     [Fact]
     public void UnsupportedTerminalReportsFailure()
     {

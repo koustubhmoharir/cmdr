@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Win32.SafeHandles;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
@@ -53,7 +54,13 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
                     if (action == FileBrowserAction.RunCommand)
                     {
                         Console.WriteLine($"\nExit status: {process.ExitCode}. Press Enter to return to termex.");
-                        Console.ReadLine();
+                        if (OperatingSystem.IsWindows()) Console.ReadLine();
+                        else
+                        {
+                            // Console input caches terminal state and can restore the UI's raw mode on exit.
+                            using var input = new FileStream(new SafeFileHandle(IntPtr.Zero, ownsHandle: false), FileAccess.Read, bufferSize: 1);
+                            WaitForEnter(input);
+                        }
                     }
                 }
             }
@@ -67,6 +74,13 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
             focus?.SetFocus();
             _running = false;
         }
+    }
+
+    internal static void WaitForEnter(Stream input)
+    {
+        // Read only through the newline so input intended for the resumed UI stays available.
+        byte[] buffer = new byte[1];
+        while (input.Read(buffer, 0, 1) != 0 && buffer[0] != (byte)'\n') { }
     }
 
     internal static ProcessStartInfo CreateStartInfo(FileBrowserAction action, string directory, string? command)

@@ -7,5 +7,4 @@
 
 ## Tasks
 
-- Fix and verify terminal mode restoration after Linux foreground programs, including interrupts and pending ANSI input.
 - Verify Windows terminal handoff with live undo, resize, console modes and interrupts.
