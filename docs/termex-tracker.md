@@ -10,7 +10,7 @@
 - Implement Windows console handoff with verified reader shutdown and mode restoration.
 - Add the generic text editor.
 - Register Markdown, CSV and Text in termex and include extracted libraries in the solution.
-- Integrate directory browsing, recent files, Open with after load failures and file operation guards. Test resize, missing folders, menu access and guard vetoes.
+- Verify full-screen browser resize, missing folders, search refresh and F10 in a mounted workspace.
 - Integrate shell and command execution.
 - Run dbx tab regressions and verify cross-editor behavior, publishing and user documentation.
 - Verify terminal handoff with live undo, resize, pending ANSI input and interrupts on Linux and Windows.

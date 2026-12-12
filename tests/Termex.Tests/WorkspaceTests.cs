@@ -52,7 +52,7 @@ public sealed class WorkspaceTests
         app.Init("ansi");
         app.Driver!.SetScreenSize(80, 25);
         var factory = new Factory();
-        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory());
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
         Exception? error = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
         {
@@ -80,7 +80,7 @@ public sealed class WorkspaceTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         var factory = new Factory();
-        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory());
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
         workspace.Open("first.test");
         workspace.Open("second.test");
         factory.Opened.ForEach(s => s.IsDirty = true);
@@ -100,7 +100,7 @@ public sealed class WorkspaceTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         var factory = new Factory();
-        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory());
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
         workspace.Open("first.test");
         workspace.Navigate("second.test", "target");
         workspace.History(false);
@@ -115,7 +115,7 @@ public sealed class WorkspaceTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         var factory = new Factory();
-        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory());
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
         workspace.Open("revision-first.test");
         workspace.Open("revision-second.test");
         factory.Opened.ForEach(s => s.IsDirty = true);
@@ -144,7 +144,7 @@ public sealed class WorkspaceTests
             using IApplication app = Application.Create();
             app.Init("ansi");
             var factory = new Factory();
-            using var workspace = new Workspace(app, [factory], folder);
+            using var workspace = new Workspace(app, [factory], folder, null);
             Assert.True(workspace.Open(file));
             Assert.True(workspace.Open(link));
             File.Delete(file);

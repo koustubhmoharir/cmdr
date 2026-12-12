@@ -28,7 +28,16 @@ public sealed class Workspace : Window, IEditorHost
     private Action? _cancelClose;
     private Tab? _active;
     private bool _closing;
-    private string _browserDirectory;
+    private readonly FileBrowser _browser;
+    private readonly string _launchDirectory;
+    private readonly RecentFiles? _recent;
+    private bool _browserSeeded;
+    private bool _browserOpen;
+    private bool _browserExit;
+    private bool _browserQuit;
+    private bool _openError;
+    /// <summary>Receives terminal actions and their working directory.</summary>
+    public Action<FileBrowserAction, string>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
     internal IEditorSession? Active => _active?.Session;
@@ -36,10 +45,23 @@ public sealed class Workspace : Window, IEditorHost
     internal Action<string>? ReportError { get; set; }
 
     public Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory)
+        : this(app, factories, directory, LoadRecent()) { }
+
+    private static RecentFiles? LoadRecent()
+    {
+        string? path = RecentFiles.DefaultStorePathFor("termex");
+        return path == null ? null : RecentFiles.Load(path);
+    }
+
+    internal Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory, RecentFiles? recent)
     {
         App = app;
         _factories = factories.ToArray();
-        _browserDirectory = directory;
+        _launchDirectory = Path.GetFullPath(directory);
+        _browser = new FileBrowser(_launchDirectory);
+        _browser.FileOperationGuard = GuardFileOperation;
+        _browser.ActionRequested = BrowserAction;
+        _recent = recent;
         X = 0;
         Y = 0;
         Width = Dim.Fill();
@@ -69,6 +91,7 @@ public sealed class Workspace : Window, IEditorHost
     public bool Open(string path, string? editor = null, bool select = true)
     {
         if (_closing) return false;
+        _openError = false;
         try
         {
             string full = Path.GetFullPath(path);
@@ -114,6 +137,8 @@ public sealed class Workspace : Window, IEditorHost
                 session.Dispose();
                 return false;
             }
+            if (!_browserSeeded) { _browser.RevealOnNextShow(full); _browserSeeded = true; }
+            if (!create) RecordRecent(full);
             Refresh();
             return true;
         }
@@ -121,7 +146,7 @@ public sealed class Workspace : Window, IEditorHost
         { Error($"{path}: {ex.Message}"); return false; }
     }
     private static StringComparer PathComparer => PathComparison.Comparer;
-    private void Error(string message) { if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
+    private void Error(string message) { _openError = true; if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
     private bool Select(Tab tab)
     {
         if (_closing || _active == tab) return _active == tab;
@@ -161,7 +186,7 @@ public sealed class Workspace : Window, IEditorHost
         _bar.Show(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray(), _active == null ? -1 : _tabs.IndexOf(_active));
         Title = _active == null ? "termex" : $"{_active.Session.Path} — {_active.Factory.Name}";
     }
-    private void Save(Tab tab) { if (tab.Session.IsBusy) return; tab.Session.Save(ok => { if (ok) tab.Identity = FileIdentity.TryGet(tab.Key); Refresh(); }); }
+    private void Save(Tab tab) { if (tab.Session.IsBusy) return; tab.Session.Save(ok => { if (ok) { tab.Identity = FileIdentity.TryGet(tab.Key); RecordRecent(tab.Session.Path); } Refresh(); }); }
 
     public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), false);
     public void Quit() => CloseSet(_tabs.ToArray(), true);
@@ -258,6 +283,7 @@ public sealed class Workspace : Window, IEditorHost
                             return;
                         }
                         tab.Identity = FileIdentity.TryGet(tab.Key);
+                        RecordRecent(tab.Session.Path);
                         revisions[tab] = tab.Session.Revision;
                         Next(index + 1);
                     });
@@ -270,10 +296,126 @@ public sealed class Workspace : Window, IEditorHost
     }
     public void Browse()
     {
-        if (_closing || (_active != null && !_active.Session.PrepareToLeave())) return;
-        string? path = OpenFileDialog.Ask(App, [new AllowedTypeAny()], _browserDirectory);
-        if (path != null) { _browserDirectory = Path.GetDirectoryName(path) ?? _browserDirectory; Open(path); }
-        else if (_tabs.Count == 0) App.RequestStop(this);
+        if (_closing || _browserOpen || (_active != null && !_active.Session.PrepareToLeave())) return;
+        _browserOpen = true;
+        _browserSeeded = true;
+        _browserQuit = false;
+        _browserExit = false;
+        try
+        {
+            while (!_browserExit)
+            {
+                string? path = _browser.Show(App, [new AllowedTypeAny(), new AllowedType("Markdown files", [".md", ".markdown", ".mdown", ".mkd"]), new AllowedType("Delimited files", [".csv", ".tsv", ".tab"]), new AllowedType("Text files", ".txt")]);
+                if (_browserExit) break;
+                if (path == null)
+                {
+                    if (_tabs.Count == 0) App.RequestStop(this);
+                    break;
+                }
+                if (OpenFromBrowser(path)) break;
+            }
+        }
+        finally { _browserOpen = false; }
+        if (_browserQuit) Quit();
+    }
+
+    private bool OpenFromBrowser(string path, string? editor = null)
+    {
+        if (Open(path, editor)) return true;
+        if (_openError && editor == null && File.Exists(path) && Confirm.Choose(App, "Open file", $"Could not open {path}. Choose another editor?", "Open _with", "_Cancel") == 0)
+            return OpenWith(path);
+        return false;
+    }
+
+    private bool OpenWith(string path)
+    {
+        if (Directory.Exists(path) || _factories.Count == 0) return false;
+        int? choice = Confirm.Choose(App, "Open with", path, _factories.Select(f => f.Name).ToArray());
+        return choice is int i && Open(path, _factories[i].Id);
+    }
+
+    private void BrowserAction(FileBrowserAction action, OpenDialog dialog)
+    {
+        switch (action)
+        {
+            case FileBrowserAction.OpenWith:
+                if (dialog.BrowserSelectedPath is { } selected && OpenWith(selected)) { _browserExit = true; App.RequestStop(dialog); }
+                break;
+            case FileBrowserAction.NewFile:
+                string? name = AskFileName();
+                if (!string.IsNullOrWhiteSpace(name) && dialog.BrowserDirectory is { } directory)
+                {
+                    if (Path.GetFileName(name) != name || name is "." or "..") Error("Enter a file name in the current directory.");
+                    else if (OpenFromBrowser(Path.Combine(directory, name))) { _browserExit = true; App.RequestStop(dialog); }
+                }
+                break;
+            case FileBrowserAction.RevealActiveFile:
+                if (_active != null) dialog.RevealBrowserFile(_active.Session.Path);
+                break;
+            case FileBrowserAction.Recent:
+                if (ShowRecent() || _browserQuit) { _browserExit = true; App.RequestStop(dialog); }
+                break;
+            case FileBrowserAction.OpenShell:
+            case FileBrowserAction.RunCommand:
+                if (dialog.BrowserDirectory is { } cwd) { RunTerminalAction(action, cwd); dialog.RefreshBrowser(); }
+                break;
+            case FileBrowserAction.Quit:
+                _browserQuit = true; _browserExit = true; App.RequestStop(dialog);
+                break;
+        }
+    }
+
+    private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
+    private bool ShowRecent()
+    {
+        using var picker = new RecentPicker<string>(App, _recent,
+            path => !File.Exists(path) ? (null, $"File no longer exists: {path}") : OpenFromBrowser(path) ? (path, null) : (null, null),
+            "Recent files", KeyHints.Plain("Enter Open  Del Remove  Esc Back  ^Q Quit"), false, itemsName: "files", errorTitle: "Open file");
+        App.Run(picker);
+        if (picker.QuitRequested) { if (_browserOpen) { _browserQuit = true; _browserExit = true; } else Quit(); }
+        return picker.Opened != null;
+    }
+    private void RunTerminalAction(FileBrowserAction action, string directory)
+    {
+        if (TerminalActionRequested != null) TerminalActionRequested(action, directory);
+        else Error("Terminal actions are unavailable in this session.");
+    }
+    private void RevealActive()
+    {
+        if (_active == null) return;
+        _browser.RevealOnNextShow(_active.Session.Path);
+        Browse();
+    }
+    internal string? GuardFileOperation(string operation, string path)
+    {
+        try
+        {
+            string candidate = PhysicalPath.Resolve(path);
+            string prefix = Path.TrimEndingDirectorySeparator(candidate) + Path.DirectorySeparatorChar;
+            string? identity = FileIdentity.TryGet(candidate);
+            foreach (Tab tab in _tabs)
+            {
+                string key = PhysicalPath.Resolve(tab.Session.Path);
+                if (PathComparer.Equals(candidate, key) || (key.Length >= prefix.Length && PathComparer.Equals(key[..prefix.Length], prefix))
+                    || (identity != null && identity == FileIdentity.TryGet(key)))
+                    return $"Cannot {operation}: {tab.Session.Path} is open.";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        { return $"Cannot {operation}: {ex.Message}"; }
+        return null;
+    }
+    private string? AskFileName()
+    {
+        using var dialog = new Dialog<bool> { Title = "New file", Width = 50, Height = 7 };
+        var field = new TextField { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        var cancel = new Button { Text = "_Cancel" };
+        var ok = new Button { Text = "_Create", IsDefault = true };
+        cancel.Accepting += (_, e) => { e.Handled = true; App.RequestStop(dialog); };
+        ok.Accepting += (_, e) => { e.Handled = true; dialog.Result = true; App.RequestStop(dialog); };
+        dialog.Add(field); dialog.AddButton(cancel); dialog.AddButton(ok); field.SetFocus();
+        App.Run(dialog);
+        return dialog.Result == true ? field.Text : null;
     }
     public void Navigate(string path, string? fragment)
     {
@@ -318,6 +460,10 @@ public sealed class Workspace : Window, IEditorHost
         var commands = new List<PaletteCommand>
         {
             new("Browse", Browse, "^O"),
+            new("Reveal active file", RevealActive),
+            new("Recent files", () => ShowRecent()),
+            new("Open shell here", () => RunTerminalAction(FileBrowserAction.OpenShell, Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory)),
+            new("Run command…", () => RunTerminalAction(FileBrowserAction.RunCommand, Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory)),
             new("Previous tab", () => Shift(-1), "^PgUp"),
             new("Next tab", () => Shift(1), "^PgDn"),
             new("Save", () => { if (_active != null) Save(_active); }, "^S"),
