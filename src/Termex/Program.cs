@@ -1,4 +1,6 @@
 using Cfgedit.Tui;
+using Mdedit.Tui;
+using Csvedit.Tui;
 using Cmdr.Core.Config;
 using Logvu.Core.Config;
 using Shared.Core;
@@ -44,7 +46,9 @@ internal static class Program
             app.Init();
             AppLook.Apply();
             IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck()];
-            using var workspace = new Workspace(app, [new ConfigEditorFactory(checks)], directory);
+            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
+            var foreground = new ForegroundActions(app, workspace);
+            workspace.TerminalActionRequested = foreground.Request;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
             {
                 if (!(paths.Count == 1 && Directory.Exists(paths[0])))

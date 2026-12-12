@@ -10,6 +10,8 @@
 
   <ItemGroup>
     <ProjectReference Include="../Cfgedit.Tui/Cfgedit.Tui.csproj" />
+    <ProjectReference Include="../Mdedit.Tui/Mdedit.Tui.csproj" />
+    <ProjectReference Include="../Csvedit.Tui/Csvedit.Tui.csproj" />
     <ProjectReference Include="../Cmdr.Core/Cmdr.Core.csproj" />
     <ProjectReference Include="../Logvu.Core/Logvu.Core.csproj" />
     <ProjectReference Include="../Shared.Tui/Shared.Tui.csproj" />

@@ -7,8 +7,6 @@
 
 ## Tasks
 
-- Register Markdown, CSV and Text in termex and include extracted libraries in the solution.
-- Integrate shell and command execution.
-- Run dbx tab regressions and verify cross-editor behavior.
+- Run dbx tab regressions.
 - Include termex in publishing, verify single-file output and document usage.
 - Verify terminal handoff with live undo, resize, pending ANSI input and interrupts on Linux and Windows.

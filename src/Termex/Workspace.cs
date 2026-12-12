@@ -33,6 +33,7 @@ public sealed class Workspace : Window, IEditorHost
     private readonly RecentFiles? _recent;
     private bool _browserSeeded;
     private bool _browserOpen;
+    private IEditorSession? _terminalResume;
     private bool _browserExit;
     private bool _browserQuit;
     private bool _openError;
@@ -315,7 +316,12 @@ public sealed class Workspace : Window, IEditorHost
                 if (OpenFromBrowser(path)) break;
             }
         }
-        finally { _browserOpen = false; }
+        finally
+        {
+            _browserOpen = false;
+            if (_terminalResume == _active?.Session) _terminalResume?.Activate();
+            _terminalResume = null;
+        }
         if (_browserQuit) Quit();
     }
 
@@ -379,6 +385,11 @@ public sealed class Workspace : Window, IEditorHost
     {
         if (TerminalActionRequested != null) TerminalActionRequested(action, directory);
         else Error("Terminal actions are unavailable in this session.");
+    }
+    internal void ResumeAfterTerminal(IEditorSession session)
+    {
+        if (_browserOpen) _terminalResume = session;
+        else if (_active?.Session == session) session.Activate();
     }
     private void RevealActive()
     {
