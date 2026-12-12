@@ -354,14 +354,26 @@ public sealed class Workspace
     /// </summary>
     public void CloseTab()
     {
-        if (SelectedConnectionTab is not { SelectedIndex: >= 0 } connection)
+        if (SelectedConnectionTab is { SelectedIndex: >= 0 } connection)
+        {
+            CloseTab(connection.SelectedIndex);
+        }
+    }
+
+    /// <summary>Closes a tab by index, preserving the selection when another tab is closed.</summary>
+    public void CloseTab(int index)
+    {
+        if (SelectedConnectionTab is not { } connection || index < 0 || index >= connection.Tabs.Count)
         {
             return;
         }
 
-        int index = connection.SelectedIndex;
+        int selected = connection.SelectedIndex;
         connection.TabList.RemoveAt(index);
-        connection.SelectedIndex = connection.TabList.Count == 0 ? -1 : Math.Min(index, connection.TabList.Count - 1);
+        connection.SelectedIndex = connection.TabList.Count == 0 ? -1
+            : index < selected ? selected - 1
+            : index == selected ? Math.Min(index, connection.TabList.Count - 1)
+            : selected;
     }
 
     /// <summary>

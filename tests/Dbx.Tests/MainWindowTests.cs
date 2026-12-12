@@ -987,6 +987,87 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void Right_click_on_background_tab_closes_it_without_selecting_it()
+    {
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
+            {
+                Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title);
+                _app.LayoutAndDraw();
+                int row = FindDrawnRow("Close others");
+                Click(DrawnRowText(row - 1).IndexOf("Close", StringComparison.Ordinal), row - 1);
+            }),
+        ]);
+        player.Start();
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => RightClick(DrawnRowText(0).IndexOf("Query 1", StringComparison.Ordinal) + 1, 0));
+        player.Finish();
+        Assert.Equal(["Query 2"], Titles());
+        Assert.Equal("Query 2", _window.Workspace.SelectedQueryTab!.Title);
+    }
+
+    [Fact]
+    public void Right_click_on_builtin_close_others_keeps_it_and_confirms_modified_queries()
+    {
+        _offersTestTab = true;
+        string? message = null;
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
+            {
+                Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
+                _app.LayoutAndDraw();
+                int row = FindDrawnRow("Close others");
+                Click(DrawnRowText(row).IndexOf("Close others", StringComparison.Ordinal), row);
+            }),
+            PlayerStep.Titled("Close tabs", dialog =>
+            {
+                message = dialog.Text;
+                dialog.Buttons.Single(button => button.Text.TrimStart('_') == "Cancel").InvokeCommand(Command.Accept);
+            }),
+        ]);
+        player.Start();
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "select 1",
+            () => RightClick(DrawnRowText(0).IndexOf("Tables and views", StringComparison.Ordinal) + 1, 0));
+        player.Finish();
+        Assert.Contains("1 query tab has changes that are not saved", message, StringComparison.Ordinal);
+        Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+        Assert.Equal("Query 1", _window.Workspace.SelectedQueryTab!.Title);
+    }
+
+    [Theory]
+    [InlineData("Close others", 1, "Tables and views")]
+    [InlineData("Close all", 0, null)]
+    public void Tab_menu_batch_close_keeps_clicked_builtin_or_leaves_connection_open(string choice, int count, string? selected)
+    {
+        _offersTestTab = true;
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
+            {
+                _app.LayoutAndDraw();
+                int row = FindDrawnRow(choice);
+                Click(DrawnRowText(row).IndexOf(choice, StringComparison.Ordinal), row);
+            }),
+        ]);
+        player.Start();
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => RightClick(DrawnRowText(0).IndexOf("Tables and views", StringComparison.Ordinal) + 1, 0));
+        player.Finish();
+        Assert.Equal(count, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+        Assert.Equal(selected, _window.Workspace.SelectedTab?.Title);
+        Assert.Single(_window.Workspace.ConnectionTabs);
+    }
+
+    [Fact]
     public void Clicking_past_the_query_tabs_does_nothing()
     {
         Run(
@@ -1405,6 +1486,8 @@ public sealed class MainWindowTests : IDisposable
     private List<string> Titles() => _window.Workspace.SelectedConnectionTab!.QueryTabs.Select(query => query.Title).ToList();
 
     /// <summary>Clicks a column of a row of the screen with the real input pipeline.</summary>
+    private void RightClick(int column, int row) => _app.InjectSequence([new MouseInjectionEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, row) })]);
+
     private void Click(int column, int row) => _app.InjectSequence(InputInjectionExtensions.LeftButtonClick(new(column, row)));
 
     /// <summary>Clicks the first character of a hint on the hints row.</summary>

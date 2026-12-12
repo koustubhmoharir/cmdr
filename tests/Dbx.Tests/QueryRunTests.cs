@@ -367,6 +367,36 @@ public sealed class QueryRunTests : IDisposable
     }
 
     [Fact]
+    public void Close_all_with_a_running_query_can_be_cancelled_without_cancelling_the_run()
+    {
+        string? message = null;
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
+            {
+                int row = Enumerable.Range(0, Height).First(row => DrawnRow(row).Contains("Close all", StringComparison.Ordinal));
+                Click(DrawnRow(row).IndexOf("Close all", StringComparison.Ordinal), row);
+            }),
+            PlayerStep.Titled("Close tabs", dialog =>
+            {
+                message = dialog.Text;
+                dialog.Buttons.Single(button => button.Text.TrimStart('_') == "Keep").InvokeCommand(Command.Accept);
+            }),
+        ]);
+        player.Start();
+        Run(
+            () => Open(),
+            () => Editor().Text = "select 1",
+            () => Press(Key.F5),
+            () => _app.InjectSequence([new MouseInjectionEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(DrawnRow(0).IndexOf("Query 1", StringComparison.Ordinal) + 1, 0) })]));
+        player.Finish();
+        Assert.Contains("1 query is running", message, StringComparison.Ordinal);
+        Assert.Contains("1 query tab has changes that are not saved", message, StringComparison.Ordinal);
+        Assert.True(_window.HasRunningQuery(Query()));
+        Assert.False(Only().Token.IsCancellationRequested);
+    }
+
+    [Fact]
     public void Ctrl_Shift_F4_with_a_running_query_names_it_and_Keep_keeps_the_connection()
     {
         Run(

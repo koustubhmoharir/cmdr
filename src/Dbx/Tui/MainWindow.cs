@@ -137,6 +137,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             Workspace.SelectTab(index);
             Refresh();
         };
+        _queryBar.TabContextRequested += ShowTabMenu;
         Add(_queryBar);
 
         // The rule takes the row under the top row, always, so the panes start at the same row with or without a connection.
@@ -486,34 +487,83 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     // it has a running query or changes that are not saved, with Close as the default.
     private void CloseTab()
     {
+        if (Workspace.SelectedConnectionTab is { SelectedIndex: >= 0 } connection)
+        {
+            CloseTab(connection.SelectedIndex);
+        }
+    }
+
+    private void CloseTab(int index)
+    {
         SyncEditors();
-        if (Workspace.SelectedBuiltInTab is not null)
-        {
-            Workspace.CloseTab();
-            Refresh();
-            return;
-        }
-
-        QueryTab? query = Workspace.SelectedQueryTab;
-        if (query is null)
+        if (Workspace.SelectedConnectionTab is not { } connection || index < 0 || index >= connection.Tabs.Count)
         {
             return;
         }
 
-        // A running query is asked about alone, in its own words: a query that was never saved counts as changed, and the one question covers it.
-        if (HasRunningQuery(query))
+        if (connection.Tabs[index] is QueryTab query)
         {
-            if (Confirm.Choose(_app, "Close query", $"A query is running in '{query.Title}'. Cancel it and close the tab?", "Close", "Keep") != 0)
+            if (HasRunningQuery(query))
+            {
+                if (Confirm.Choose(_app, "Close query", $"A query is running in '{query.Title}'. Cancel it and close the tab?", "Close", "Keep") != 0)
+                {
+                    return;
+                }
+            }
+            else if (query.IsModified && Confirm.Choose(_app, "Close query", $"\"{query.Title}\" has changes that are not saved. Close it anyway?", "Close", "Cancel") != 0)
             {
                 return;
             }
         }
-        else if (query.IsModified && Confirm.Choose(_app, "Close query", $"\"{query.Title}\" has changes that are not saved. Close it anyway?", "Close", "Cancel") != 0)
+
+        Workspace.CloseTab(index);
+        Refresh();
+    }
+
+    private void ShowTabMenu(TabBarRange range)
+    {
+        var anchor = _queryBar.ViewportToScreen(new System.Drawing.Point(range.Start, 0));
+        PaletteCommand[] items =
+        [
+            new("Close", () => CloseTab(range.Tab)),
+            new("Close others", () => CloseTabs(range.Tab)),
+            new("Close all", () => CloseTabs(null)),
+        ];
+        CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(range.End - range.Start, 1)), items);
+    }
+
+    // Close all tabs, or all except the clicked tab, after one confirmation for the affected queries.
+    private void CloseTabs(int? retainedIndex)
+    {
+        SyncEditors();
+        if (Workspace.SelectedConnectionTab is not { } connection)
         {
             return;
         }
 
-        Workspace.CloseTab();
+        var affected = connection.Tabs.Where((_, index) => index != retainedIndex).OfType<QueryTab>().ToList();
+        int running = affected.Count(HasRunningQuery);
+        int modified = affected.Count(query => query.IsModified);
+        if (running > 0 || modified > 0)
+        {
+            string runningText = running == 1 ? "1 query is running." : $"{running} queries are running.";
+            string modifiedText = modified == 1 ? "1 query tab has changes that are not saved." : $"{modified} query tabs have changes that are not saved.";
+            string risks = running > 0 && modified > 0 ? $"{runningText} {modifiedText}" : running > 0 ? runningText : modifiedText;
+            string action = running == 1 ? " Cancel the query and close these tabs?" : running > 1 ? " Cancel the queries and close these tabs?" : " Close these tabs anyway?";
+            if (Confirm.Choose(_app, "Close tabs", risks + action, "Close", running > 0 ? "Keep" : "Cancel") != 0)
+            {
+                return;
+            }
+        }
+
+        for (int index = connection.Tabs.Count - 1; index >= 0; index--)
+        {
+            if (index != retainedIndex)
+            {
+                Workspace.CloseTab(index);
+            }
+        }
+
         Refresh();
     }
 

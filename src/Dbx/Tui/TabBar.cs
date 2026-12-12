@@ -43,6 +43,9 @@ public sealed class TabBar : View
     /// <summary>Raised when a left click lands on a tab's title, with the index of the tab.</summary>
     public event Action<int>? TabSelected;
 
+    /// <summary>Raised on a right click with the tab index and its visible range.</summary>
+    public event Action<TabBarRange>? TabContextRequested;
+
     /// <summary>Shows the tabs, replacing the ones shown.</summary>
     /// <param name="tabs">The tabs, in order.</param>
     /// <param name="selected">The index of the selected tab, or -1 for none.</param>
@@ -97,7 +100,7 @@ public sealed class TabBar : View
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse)
     {
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Position is not { } position)
+        if (!(mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Flags.HasFlag(MouseFlags.RightButtonClicked)) || mouse.Position is not { } position)
         {
             return base.OnMouseEvent(mouse);
         }
@@ -106,7 +109,14 @@ public sealed class TabBar : View
         {
             if (position.X >= range.Start && position.X < range.End)
             {
-                TabSelected?.Invoke(range.Tab);
+                if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+                {
+                    TabContextRequested?.Invoke(range);
+                }
+                else
+                {
+                    TabSelected?.Invoke(range.Tab);
+                }
                 break;
             }
         }
