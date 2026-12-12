@@ -118,23 +118,48 @@ internal sealed partial class MainWindow
     /// the wait. <paramref name="then"/> runs once the save succeeds, and is dropped when the save does not happen.
     /// </summary>
     /// <param name="then">The action after a successful save, or null.</param>
+    private Action<bool>? _sessionSave;
+    private bool? _sessionSaveResult;
+    internal void SaveSession(Action<bool> completed)
+    {
+        if (_sessionSave is not null || !PrepareSessionLeave()) { completed(false); return; }
+        _sessionSave = completed;
+        RequestSave(null);
+        SessionChanged?.Invoke();
+        FlushSessionSave();
+    }
+    private void CompleteSessionSave(bool success)
+    {
+        if (_sessionSave is not null) _sessionSaveResult ??= success;
+    }
+    private void FlushSessionSave()
+    {
+        if (_sessionSaveResult is not { } result || _sessionSave is not { } callback) return;
+        _sessionSave = null;
+        _sessionSaveResult = null;
+        callback(result);
+    }
+
     private void RequestSave(Action? then)
     {
         if (_readOnly)
         {
             ShowMessage(ReadOnlyMessage, error: true);
+            CompleteSessionSave(false);
             return;
         }
 
         if (BusyMessage() is { } busy)
         {
             ShowMessage(busy, error: true);
+            CompleteSessionSave(false);
             return;
         }
 
         if (_document.Index.Failure is not null)
         {
             ShowMessage(Unreadable, error: true);
+            CompleteSessionSave(false);
             return;
         }
 
@@ -181,6 +206,7 @@ internal sealed partial class MainWindow
                 case 1:
                     // Reload: the edits are discarded and the file is read again (the reopen drops the continuation of the save).
                     Reopen(_document.Layout, Reloaded);
+                    CompleteSessionSave(false);
                     return;
                 default:
                     Refuse(SaveCancelled);
@@ -247,6 +273,7 @@ internal sealed partial class MainWindow
         if (job.IsFaulted || job.IsCanceled)
         {
             _afterSave = null;
+            CompleteSessionSave(false);
             ShowMessage(job.IsFaulted ? job.Exception?.InnerException?.Message ?? Unreadable : SaveCancelled, error: job.IsFaulted);
             return;
         }
@@ -264,6 +291,7 @@ internal sealed partial class MainWindow
             _opened.OnFirstSave?.Invoke();
         }
 
+        CompleteSessionSave(true);
         if (_afterSave is { } then)
         {
             _afterSave = null;
@@ -407,7 +435,10 @@ internal sealed partial class MainWindow
     {
         _savePending = false;
         _afterSave = null;
+        CompleteSessionSave(false);
         ShowMessage(SaveCancelled, error: false);
+        SessionChanged?.Invoke();
+        FlushSessionSave();
     }
 
     // Drops the waiting save, the waiting replace, the waiting consolidation and the action after a save (a reopen of the document makes them meaningless).
@@ -425,6 +456,7 @@ internal sealed partial class MainWindow
     {
         _savePending = false;
         _afterSave = null;
+        CompleteSessionSave(false);
         ShowMessage(message, error: message != SaveCancelled);
     }
 

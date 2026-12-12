@@ -53,6 +53,22 @@ internal sealed partial class MainWindow
     internal bool ReturnToPicker { get; private set; }
 
     /// <summary>Whether the window is at rest: it runs, is the top runnable (no dialog or picker is over it), and no editor, job or save waits.</summary>
+    private bool _sessionActive;
+    private (long Length, DateTime Modified)? _declinedReload;
+    private (long Length, DateTime Modified)? DiskStamp()
+    {
+        try { var info = new FileInfo(_opened.Path); return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null; }
+        catch (IOException) { return null; }
+    }
+    private bool IsTopAncestor()
+    {
+        Terminal.Gui.ViewBase.View top = this;
+        while (top.SuperView is { } parent) top = parent;
+        return App?.TopRunnableView == top;
+    }
+    internal void ActivateSession() { _sessionActive = true; if (_watchDisk && _externalTimer is null) _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick); CheckExternalChange(); }
+    internal void DeactivateSession() { _sessionActive = false; StopExternalTimer(); }
+
     private bool IsIdle =>
         !_disposed
         && !Stopped
@@ -61,7 +77,7 @@ internal sealed partial class MainWindow
         && !_savePending
         && _replaceWaiting is null
         && !_document.IsBusy
-        && App?.TopRunnableView == this;
+        && (Host is null ? App?.TopRunnableView == this : _sessionActive && IsTopAncestor());
 
     /// <summary>
     /// Checks the file for a change on disk, as the timer does, and acts on it: a clean document is reloaded, a dirty one is asked about, and a
@@ -75,6 +91,8 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (_declinedReload is { } declined && DiskStamp() == declined) return;
+        _declinedReload = null;
         DiskChange change;
         try
         {
@@ -95,7 +113,7 @@ internal sealed partial class MainWindow
         switch (change)
         {
             case DiskChange.Changed when !_document.IsDirty:
-                Reopen(_document.Layout, ReloadedFromDisk);
+                if (!Reopen(_document.Layout, ReloadedFromDisk)) _declinedReload = DiskStamp();
                 break;
             case DiskChange.Changed:
                 AskChangedOnDisk();
@@ -112,7 +130,7 @@ internal sealed partial class MainWindow
         int? choice = Confirm.Choose(Ui, "Changed on disk", $"{FileName} changed on disk.", "Keep mine", "Reload");
         if (choice == 1)
         {
-            Reopen(_document.Layout, ReloadedFromDisk);
+            if (!Reopen(_document.Layout, ReloadedFromDisk)) _declinedReload = DiskStamp();
             return;
         }
 
@@ -172,7 +190,7 @@ internal sealed partial class MainWindow
     protected override void OnIsRunningChanged(bool newIsRunning)
     {
         base.OnIsRunningChanged(newIsRunning);
-        if (!_watchDisk)
+        if (!_watchDisk || Host is not null)
         {
             return;
         }

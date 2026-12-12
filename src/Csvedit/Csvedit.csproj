@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <ProjectReference Include="..\Csvedit.Tui\Csvedit.Tui.csproj" />
     <ProjectReference Include="..\Csvedit.Core\Csvedit.Core.csproj" />
     <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
     <ProjectReference Include="..\Shared.Tui\Shared.Tui.csproj" />

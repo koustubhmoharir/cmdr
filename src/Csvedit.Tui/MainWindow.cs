@@ -78,6 +78,16 @@ internal sealed partial class MainWindow : Window
     private Action? _cancelExpiry;
     private Exception? _failureShown;
     private bool _disposed;
+    internal IEditorHost? Host { get; set; }
+    internal IEditorSession? Session { get; set; }
+    internal event Action? SessionChanged;
+    internal long SessionRevision { get; private set; }
+    private CsvDocument? _revisionDocument;
+    private long _revisionVersion;
+    private FormulaSet? _revisionFormulas;
+    internal bool SessionBusy => _savePending || BusyMessage() is not null;
+    internal string? SessionLossWarning => _document.Formulas.Columns.Any(c => c.Ranges.Any()) ? "Formula columns are session-only and will be lost." : null;
+    internal bool PrepareSessionLeave() { if (_field is not null) OnFieldAction(CellFieldAction.Commit); return _field is null; }
 
     // The background job of the document (a save or a consolidation), and what it is. Its result is handled on the UI thread once it completes
     // (see FinishJob). Null when none runs.
@@ -154,9 +164,12 @@ internal sealed partial class MainWindow : Window
         _options = options;
         _isNew = file.IsNew;
         _watchDisk = watchDisk;
-        _document = OpenDocument(layout);
+        _document = OpenDocument(layout, createNewOnly: file.IsNew);
         _formulaEngine = CreateFormulaEngine(_document);
         _model = new CsvGridModel(_document, _formulaEngine, UpdateFormulaViewport);
+        _revisionDocument = _document;
+        _revisionVersion = _document.Version;
+        _revisionFormulas = _document.Formulas;
         _savedFrozen = frozenColumns;
         _pendingFrozen = frozenColumns > 0 ? frozenColumns : null;
 
@@ -249,7 +262,12 @@ internal sealed partial class MainWindow : Window
             return;
         }
 
+        if (!ReferenceEquals(_revisionDocument, _document) || (_jobKind is not (JobKind.Save or JobKind.Consolidation) && _revisionVersion != _document.Version) || !ReferenceEquals(_revisionFormulas, _document.Formulas))
+            SessionRevision++;
         FinishJob();
+        _revisionDocument = _document;
+        _revisionVersion = _document.Version;
+        _revisionFormulas = _document.Formulas;
         GridLayout previousLayout = _model.Layout;
         _model.Refresh();
         ApplyPending();
@@ -272,6 +290,8 @@ internal sealed partial class MainWindow : Window
 
         StartWaiting();
         RefreshBars();
+        SessionChanged?.Invoke();
+        FlushSessionSave();
     }
 
     /// <summary>Shows a message in place of the cursor cell's text, for <see cref="MessageDuration"/> or until the next key.</summary>
@@ -323,7 +343,7 @@ internal sealed partial class MainWindow : Window
 
         if (key == Key.Q.WithCtrl)
         {
-            Guard(Stop);
+            if (Host is { } host) host.Quit(); else Guard(Stop);
             return true;
         }
 
@@ -365,7 +385,7 @@ internal sealed partial class MainWindow : Window
 
         if (key == Key.O.WithCtrl)
         {
-            Guard(OpenPicker);
+            if (Host is { } host) host.Browse(); else Guard(OpenPicker);
             return true;
         }
 
@@ -567,6 +587,10 @@ internal sealed partial class MainWindow : Window
     // Returns true when the document was replaced. A pending save or consolidation of the old document is dropped.
     private bool Reopen(CsvLayout layout, string? message = null)
     {
+        if (Host is not null && SessionLossWarning is not null
+            && Confirm.Choose(Ui, "Formula columns", "Formula columns are session-only. Reloading or changing the layout may affect them. Continue?", "Continue", "Cancel") != 0)
+            return false;
+
         CsvDocument next;
         try
         {
@@ -641,18 +665,16 @@ internal sealed partial class MainWindow : Window
     // Opens the document of the file with a layout: an unsaved document while the file does not exist yet (a new file), else the file. The posts
     // of the document are applied only while it is the window's document, so the batches of a document that was reopened are dropped. The file
     // is checked for write access here, so that the read-only state follows every (re)open; it is not checked for a new file.
-    private CsvDocument OpenDocument(CsvLayout layout, FormulaSet? initialFormulas = null)
+    private CsvDocument OpenDocument(CsvLayout layout, FormulaSet? initialFormulas = null, bool createNewOnly = false)
     {
-        bool create = _isNew && !File.Exists(_opened.Path);
+        bool create = _isNew && (createNewOnly || !File.Exists(_opened.Path));
         bool readOnly = !create && !CanWrite(_opened.Path);
         CsvDocument? document = null;
         Action<Action> post = action => _invoke(() =>
         {
+            if (_disposed || !ReferenceEquals(document, _document)) return;
             action();
-            if (ReferenceEquals(document, _document))
-            {
-                DocumentChanged();
-            }
+            DocumentChanged();
         });
         document = create
             ? CsvDocument.CreateNew(_opened.Path, layout, post, _options)
@@ -709,6 +731,7 @@ internal sealed partial class MainWindow : Window
 
     private void Stop()
     {
+        if (Host is { } host && Session is { } session) { host.Close(session); return; }
         Stopped = true;
         App?.RequestStop(this);
     }
@@ -753,6 +776,8 @@ internal sealed partial class MainWindow : Window
         if (disposing)
         {
             _disposed = true;
+            CompleteSessionSave(false);
+            FlushSessionSave();
             StopExternalTimer();
             _cancelExpiry?.Invoke();
             _cancelExpiry = null;

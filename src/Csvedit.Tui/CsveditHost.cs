@@ -223,11 +223,11 @@ internal static class CsveditHost
     }
 
     // A file with the layout it opens with, and the frozen columns to restore.
-    private sealed record Opening(OpenedCsv File, CsvLayout Layout, int FrozenColumns);
+    internal sealed record Opening(OpenedCsv File, CsvLayout Layout, int FrozenColumns);
 
     // The layout a file opens with: the remembered one, else the guess when it is accepted, else the one the Layout dialog gives (remembered
     // when it is chosen). Null when the dialog is cancelled, or when the chosen layout cannot be read.
-    private static Opening? ResolveOpening(IApplication app, OpenedCsv file, LayoutMemory layouts)
+    internal static Opening? ResolveOpening(IApplication app, OpenedCsv file, LayoutMemory layouts, bool throwOnError = false)
     {
         CsvLayout detected = file.Guess.Layout ?? throw new InvalidOperationException("An opened file has a layout.");
 
@@ -261,6 +261,7 @@ internal static class CsveditHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
+            if (throwOnError) throw new IOException($"{file.Path}: {ex.Message}", ex);
             Confirm.Choose(app, "Layout", $"{file.Path}: {ex.Message}", "OK");
             return null;
         }
