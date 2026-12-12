@@ -31,9 +31,16 @@ public sealed record FilterRow(int Item, string Label)
 /// <b>Size.</b> The height is sized to the item count, so that filtering does not resize the dialog; the width is the smaller of the limit and the
 /// screen.
 /// </para>
+/// <para>
+/// <b>Padding.</b> A blank column separates the text of the filter, the close mark and the rows from each side border (see <see cref="SidePadding"/>).
+/// The list itself is as wide as the dialog, so the selection and the separators reach both borders.
+/// </para>
 /// </remarks>
 public abstract class FilterListDialog : Dialog<int?>
 {
+    /// <summary>The blank columns between the text and the side borders, one on each side.</summary>
+    internal const int SidePadding = 2;
+
     private readonly IApplication _app;
     private readonly Func<string, int, IReadOnlyList<FilterRow>> _rowsFor;
     private readonly TextField _filter;
@@ -57,7 +64,7 @@ public abstract class FilterListDialog : Dialog<int?>
     /// <param name="maxWidth">The width limit: the dialog is no wider than this, and no wider than the screen.</param>
     /// <param name="itemCount">The number of items. The dialog is tall enough for all of them, so that a filter does not resize it.</param>
     /// <param name="initialRow">The row selected at the start, with an empty filter.</param>
-    /// <param name="rowsFor">Makes the rows for a filter text and a list viewport width. Called with the filter and the width as they are.</param>
+    /// <param name="rowsFor">Makes the rows for a filter text and a label width, which is the list's viewport width less the padding.</param>
     /// <param name="singleClickAccepts">Whether a single mouse click accepts a row.</param>
     /// <param name="grouped">Whether rows with negative item indices are non-selectable separators.</param>
     /// <exception cref="ArgumentNullException">A reference argument is <c>null</c>.</exception>
@@ -87,9 +94,9 @@ public abstract class FilterListDialog : Dialog<int?>
         Height = Dim.Func(_ => MenuHeight);
 
         if (MenuAnchor.Focused(app) is { } location) AnchorTo(location);
-        _filter = new FilterField(OnFieldKey) { X = 0, Y = 0, Width = Dim.Fill(1) };
+        _filter = new FilterField(OnFieldKey) { X = 1, Y = 0, Width = Dim.Fill(SidePadding) };
         _list = new PaletteList(this, grouped) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), MousePositionTracking = true };
-        Add(new CloseView(Cancel) { X = Pos.AnchorEnd(1), Y = 0, Width = 1, Height = 1, Text = "X" });
+        Add(new CloseView(Cancel) { X = Pos.AnchorEnd(SidePadding), Y = 0, Width = 1, Height = 1, Text = "X" });
         _list.Accepting += (_, e) =>
         {
             e.Handled = true;
@@ -163,7 +170,7 @@ public abstract class FilterListDialog : Dialog<int?>
     private void ShowRows(string filter, int? rowIndex, int? item)
     {
         _rowsFilter = filter;
-        _rows = _rowsFor(filter, _list.Viewport.Width);
+        _rows = _rowsFor(filter, Math.Max(0, _list.Viewport.Width - SidePadding));
         _rowsWidth = _list.Viewport.Width;
         _list.Source = new FilterSource(_rows);
 
@@ -266,25 +273,37 @@ public abstract class FilterListDialog : Dialog<int?>
         return true;
     }
 
+    // The row as the list draws it: a blank column on each side of the label, or a separator continued to both borders.
+    private static string Padded(FilterRow row) => row.Item < 0 ? $"─{row.Label}─" : $" {row.Label} ";
+
     private sealed class FilterSource(IReadOnlyList<FilterRow> rows)
-        : ListWrapper<string>(new ObservableCollection<string>(rows.Select(row => row.Label))), IListDataSource
+        : ListWrapper<string>(new ObservableCollection<string>(rows.Select(Padded))), IListDataSource
     {
         void IListDataSource.Render(ListView list, bool selected, int item, int col, int line, int width, int viewportX)
         {
             FilterRow row = rows[item];
-            if (row.Shortcut.Length == 0 || viewportX != 0 || TextWidth.Columns(row.Label) != width)
+            if (row.Item < 0 || viewportX != 0 || width <= SidePadding)
             {
                 base.Render(list, selected, item, col, line, width, viewportX);
+                return;
+            }
+
+            if (row.Shortcut.Length == 0 || TextWidth.Columns(row.Label) != width - SidePadding)
+            {
+                // The last column stays blank, also when the label is longer than the row.
+                base.Render(list, selected, item, col, line, width - 1, viewportX);
+                list.AddStr(" ");
                 return;
             }
 
             var normal = list.GetCurrentAttribute();
             var accent = ColorContrast.Pick(new Color(0x8D, 0xDE, 0xEE), new Color(0x00, 0x48, 0x64), normal.Background);
             list.Move(col, line);
-            list.AddStr(row.Label[..^row.Shortcut.Length]);
+            list.AddStr(" " + row.Label[..^row.Shortcut.Length]);
             list.SetAttribute(normal with { Foreground = accent });
             list.AddStr(row.Shortcut);
             list.SetAttribute(normal);
+            list.AddStr(" ");
         }
     }
 

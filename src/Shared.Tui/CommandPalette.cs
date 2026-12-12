@@ -172,7 +172,7 @@ public sealed class CommandPaletteDialog : FilterListDialog
         KeepTerminalTitle();
         int contentWidth = groups.SelectMany(group => group)
             .Max(command => TextWidth.Columns(command.Name) + CommandPaletteRows.MinGap + TextWidth.Columns(command.KeyText));
-        WidthLimit = contentWidth + GetAdornmentsThickness().Horizontal;
+        WidthLimit = contentWidth + SidePadding + GetAdornmentsThickness().Horizontal;
         AnchorTo(anchor);
     }
 

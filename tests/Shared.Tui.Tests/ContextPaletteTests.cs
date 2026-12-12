@@ -217,15 +217,25 @@ public sealed class ContextPaletteTests
         using var dialog = new CommandPaletteDialog(app, groups, anchor);
         Rectangle frame = default;
         string? label = null;
+        var drawn = new List<string>();
         app.AddTimeout(TimeSpan.FromMilliseconds(30), () =>
         {
             frame = dialog.FrameToScreen();
             label = dialog.Rows.FirstOrDefault()?.Label;
+            for (int line = 1; line <= 2; line++)
+            {
+                drawn.Add(string.Concat(Enumerable.Range(frame.Left, frame.Width).Select(column => app.Driver!.Contents![frame.Top + line, column].Grapheme)));
+            }
+
             app.RequestStop(dialog);
             return false;
         });
         app.Run(dialog);
         Assert.True(new Rectangle(0, 0, 40, 12).Contains(frame));
+
+        // A blank column is inside each border: beside the close mark on the filter's row, and around the command and its key.
+        Assert.EndsWith(" X ┃", drawn[0], StringComparison.Ordinal);
+        Assert.Equal("┃ Insert column right  ^I ┃", drawn[1]);
         Assert.False(frame.IntersectsWith(anchor));
         Assert.True(dialog.ShadowStyle is null or ShadowStyles.None);
         Assert.Equal(0, dialog.Margin.Thickness.Horizontal);
