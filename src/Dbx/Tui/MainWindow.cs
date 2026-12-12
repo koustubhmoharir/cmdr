@@ -45,7 +45,6 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly Func<TimeSpan> _clock;
     private readonly HostedEditorOptions _editOptions;
     private readonly ConnectionSelector _selector = new();
-    private readonly PopupMenu _connectionMenu = new();
     private readonly TabBar _queryBar = new();
     private readonly TabRule _rule = new();
     private readonly View _panes = new();
@@ -128,7 +127,6 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _selector.Y = 0;
         _selector.Clicked += ShowConnectionMenu;
         Add(_selector);
-        Disposing += (_, _) => _connectionMenu.Dispose();
 
         _queryBar.X = Pos.Right(_selector);
         _queryBar.Y = 0;
@@ -244,9 +242,6 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
 
     /// <summary>The message shown in place of the hints, or null.</summary>
     internal string? Message => _message;
-
-    /// <summary>True while the menu of the open connections, shown by a click on the selector, is open.</summary>
-    internal bool ConnectionMenuOpen => _connectionMenu.IsOpen;
 
     /// <summary>The results pane, which F6 moves the focus to.</summary>
     internal View ResultsView => _results;
@@ -713,32 +708,22 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     // the key that opens it in the menu's help text (as the hints name it). A choice selects the connection and refreshes the window.
     private void ShowConnectionMenu()
     {
-        var items = new List<MenuItem>();
+        var items = new List<PaletteCommand>();
         for (int index = 0; index < Workspace.ConnectionTabs.Count; index++)
         {
             int connection = index;
             string mark = index == Workspace.SelectedConnection ? "●" : " ";
             string text = $"{mark} {Workspace.ConnectionTabs[index].Title}";
-            var item = new MenuItem(
-                commandText: text,
-                action: () =>
-                {
-                    Workspace.SelectConnection(connection);
-                    Refresh();
-                });
-
-            // A connection's name is drawn as it is: the menu would read an underscore in it as a hotkey marker and drop it.
-            if (item.CommandView is { } command)
+            items.Add(new PaletteCommand(text, () =>
             {
-                command.HotKeySpecifier = (System.Text.Rune)0xFFFF;
-                command.Text = text;
-            }
-
-            items.Add(item);
+                Workspace.SelectConnection(connection);
+                Refresh();
+            }));
         }
 
-        items.Add(new MenuItem(commandText: "Open connection…", helpText: "^O", action: () => ShowConnections()));
-        _connectionMenu.Show(App, items, _selector.ViewportToScreen(new System.Drawing.Point(0, _selector.Viewport.Height)));
+        items.Add(new PaletteCommand("Open connection…", () => ShowConnections(), "^O"));
+        var anchor = _selector.ViewportToScreen(new System.Drawing.Point(0, _selector.Viewport.Height - 1));
+        CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), items);
     }
 
     // F4: the config file opens in cfgedit. A missing file is created first (as an empty config), so that it can be edited. After a save it is loaded

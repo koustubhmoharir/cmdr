@@ -511,7 +511,7 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   with its expression, collation, metadata), **Indexes** (name, kind, unique, primary, key columns with order, includes, filter, disabled or
   invalid), **Keys** (primary key, unique constraints, outgoing and incoming foreign keys with actions, check constraints),
   **Definition** (views and materialized views). A section is laid out as a small table with its own column widths, at most
-  40 columns each, cut with `…`. Table DDL is not generated in this version. Colours: names in bold, section names and table
+  40 columns each, cut with `…`. Colours: names in bold, section names and table
   headers in their own bright or dark colour (`OutlineColors`), column types in the code colour; while the
   outline has the focus, the text of the cursor's line is drawn on its own colour, as the commands pane selects, and its
   padding and the fill stay plain.
@@ -541,7 +541,10 @@ Metadata is shown as stored, under its own keys; no key is treated specially.
   PgUp, PgDn, Home, End move the cursor line; Right or Enter expands, Left collapses or moves to the parent; Shift+Right expands
   an object with all its sections; Enter on a line with cut values shows them in full in the value viewer; Ctrl+C copies the
   line's cells, separated by tabs; Ctrl+Left / Ctrl+Right and Shift+wheel scroll wide lines sideways; Alt+S writes a
-  statement of the object into a new query tab, the text from `StatementScripts` (Dbx.Core), after a menu of the statements for a table.
+  statement into a new query tab without executing it. `StatementScripts` supplies CRUD and `DdlScripts` supplies
+  paired drop and recreate scripts for a table, its primary key or one standalone index. PostgreSQL supplies native
+  index and constraint definitions. SQL Server scripts use catalog metadata for clustering, sort direction, included
+  columns and filters. An index request made before details arrive opens a searchable picker once they load.
   Keys are checked in a real terminal with the pty driver.
 
 ### The Sessions tab

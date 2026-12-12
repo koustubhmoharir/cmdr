@@ -22,8 +22,11 @@ namespace Dbx.Tui;
 /// run to the editor. The editor's Tab into the pane is <see cref="FocusFromEditor"/>, which the window calls. The pane takes Tab itself, so a
 /// view that takes Tab in a later version (a search field) keeps it: the focused view is asked before the pane.
 /// </remarks>
-internal sealed class ResultsPane : View
+internal sealed class ResultsPane : View, IMenuAnchor
 {
+    System.Drawing.Rectangle? IMenuAnchor.MenuBounds => _grid.Visible && _grid.Model?.Position is { } position
+        ? _grid.VisibleCellBounds(position.Row, position.Column) : null;
+
     private static readonly Color DimText = new(0x80, 0x80, 0x80);
 
     private readonly IApplication _app;

@@ -353,6 +353,7 @@ public sealed class ActivityViewTests : IDisposable
         int fourth = screen.RowOf("select 1");
         Assert.True(first < second && second < third && third < fourth);
         Assert.Equal(HeaderRow, screen.RowOf("Blocked by"));
+        Assert.Equal(new Terminal.Gui.Drawing.Color(0xEB, 0xCB, 0x8B), screen.At("Blocked by").Foreground);
         Assert.Contains("03:05", screen.Text(first), StringComparison.Ordinal);
         Assert.Contains("101", screen.Text(first), StringComparison.Ordinal);
         Assert.Contains("Lock: transactionid", screen.Text(first), StringComparison.Ordinal);
@@ -602,8 +603,7 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => Press(Key.C.WithCtrl),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.C.WithCtrl, PlayerStep.Palette(_ => Press(Key.Enter))),
         ]);
 
         Assert.Single(_loader.Stops);
@@ -625,9 +625,7 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => Press(Key.C.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.Enter, PlayerStep.Titled("Kill session", message =>
+            () => PressAndPlay(Key.C.WithCtrl, PaletteKeys(Key.CursorDown, Key.Enter), PlayerStep.Titled("Kill session", message =>
             {
                 Assert.Contains("103", message.Text, StringComparison.Ordinal);
                 Assert.Contains("select *", message.Text, StringComparison.Ordinal);
@@ -647,15 +645,12 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => Press(Key.C.WithCtrl),
-            () => Press(Key.Esc),
+            () => PressAndPlay(Key.C.WithCtrl, PlayerStep.Palette(_ => Press(Key.Esc))),
         ]);
         Assert.Empty(_loader.Stops);
 
         Run([
-            () => Press(Key.C.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => PressAndPlay(Key.Enter, PlayerStep.Titled("Kill session", message => Choose(message, "Cancel"))),
+            () => PressAndPlay(Key.C.WithCtrl, PaletteKeys(Key.CursorDown, Key.Enter), PlayerStep.Titled("Kill session", message => Choose(message, "Cancel"))),
         ]);
         Assert.Empty(_loader.Stops);
     }
@@ -714,17 +709,12 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PaletteKeys(Key.Enter)),
         ]);
         Assert.Contains(Osc52.Build("select *\n  from orders"), _written);
 
         Run([
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PlayerStep.Palette(_ => { Type("session id"); Press(Key.Enter); })),
         ]);
         Assert.Contains(Osc52.Build("103"), _written);
     }
@@ -892,9 +882,7 @@ public sealed class ActivityViewTests : IDisposable
         Run([
             .. OpenActivityOf("alpha"),
             () => _loader.Loads[0].Complete(Four()),
-            () => Press(Key.Y.WithCtrl),
-            () => drawn = Snapshot(),
-            () => Press(Key.Esc),
+            () => PressAndPlay(Key.Y.WithCtrl, PlayerStep.Palette(_ => { drawn = Snapshot(); Press(Key.Esc); })),
         ]);
 
         Assert.NotNull(drawn);
@@ -913,18 +901,12 @@ public sealed class ActivityViewTests : IDisposable
             () => _runners.Made[0].ServerSessionId = 103,
             .. OpenActivityHere(),
             () => _loader.Loads[^1].Complete(Four()),
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PaletteKeys(Key.CursorDown, Key.Enter)),
         ]);
         Assert.Contains(Osc52.Build("103 [#2]"), _written);
 
         Run([
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.Enter)),
         ]);
         Assert.Contains(Osc52.Build("103"), _written);
     }
@@ -943,9 +925,7 @@ public sealed class ActivityViewTests : IDisposable
             () => Assert.Equal([0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], View.Columns),
             () => Assert.Equal(1, View.CursorGridColumn),
             () => View.Pane.SetFocus(),
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PaletteKeys(Key.CursorDown, Key.Enter)),
             () => shown = Snapshot(),
         ]);
 
@@ -958,9 +938,7 @@ public sealed class ActivityViewTests : IDisposable
             () => Assert.Equal(Enumerable.Range(0, 12), View.Columns),
             () => Assert.Equal(2, View.CursorGridColumn),
             () => View.Pane.SetFocus(),
-            () => Press(Key.Y.WithCtrl),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.Y.WithCtrl, PaletteKeys(Key.CursorDown, Key.Enter)),
             () => shown = Snapshot(),
         ]);
 
@@ -1067,6 +1045,14 @@ public sealed class ActivityViewTests : IDisposable
     private void Press(Key key) => _app.Keyboard.RaiseKeyDownEvent(key);
 
     /// <summary>Plays the steps in the dialogs that the key opens; the key returns when they have all run, and the steps' failures are rethrown.</summary>
+    private PlayerStep PaletteKeys(params Key[] keys) => PlayerStep.Palette(_ =>
+    {
+        foreach (Key key in keys)
+        {
+            Press(key);
+        }
+    });
+
     private void PressAndPlay(Key key, params PlayerStep[] steps)
     {
         using var player = new DialogPlayer(_app, null, steps);

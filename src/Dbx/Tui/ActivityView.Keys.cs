@@ -64,13 +64,12 @@ internal sealed partial class ActivityView
         int id = row.Session.SessionId;
         if (_loader.CanCancelQuery(_connection.Spec))
         {
-            _menu.Show(
-                _app,
+            CommandPalette.ShowContext(
+                _app, new System.Drawing.Rectangle(MenuPosition(), new System.Drawing.Size(1, 1)),
                 [
-                    new MenuItem(commandText: "Cancel query", action: () => Stop(id, cancel: true)),
-                    new MenuItem(commandText: "Kill session", action: () => ConfirmKill(row)),
-                ],
-                MenuPosition());
+                    new PaletteCommand(name: "Cancel query", execute: () => Stop(id, cancel: true)),
+                    new PaletteCommand(name: "Kill session", execute: () => ConfirmKill(row)),
+                ]);
             return;
         }
 
@@ -141,18 +140,18 @@ internal sealed partial class ActivityView
 
         SessionActivity session = row.Session;
         int column = CursorColumn();
-        var items = new List<MenuItem>();
+        var items = new List<PaletteCommand>();
         if (session.Query is { Length: > 0 } query)
         {
-            items.Add(new MenuItem(commandText: "Copy query text", action: () => _copy(query)));
+            items.Add(new PaletteCommand(name: "Copy query text", execute: () => _copy(query)));
         }
 
-        items.Add(new MenuItem(commandText: "Copy cell", action: () => _copy(ActivityRows.FullText(row, column))));
-        items.Add(new MenuItem(commandText: "Copy row", action: () => _copy(string.Join('\t', ActivityRows.Cells(row).Select(cell => cell.Text)))));
-        items.Add(new MenuItem(
-            commandText: "Copy session id",
-            action: () => _copy(session.SessionId.ToString(CultureInfo.InvariantCulture))));
-        _menu.Show(_app, items, MenuPosition());
+        items.Add(new PaletteCommand(name: "Copy cell", execute: () => _copy(ActivityRows.FullText(row, column))));
+        items.Add(new PaletteCommand(name: "Copy row", execute: () => _copy(string.Join('\t', ActivityRows.Cells(row).Select(cell => cell.Text)))));
+        items.Add(new PaletteCommand(
+            name: "Copy session id",
+            execute: () => _copy(session.SessionId.ToString(CultureInfo.InvariantCulture))));
+        CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(MenuPosition(), new System.Drawing.Size(1, 1)), items);
     }
 
     // Ctrl+G: the query tab of this window that runs the session is selected; a session of no tab of dbx is said so.
@@ -192,11 +191,11 @@ internal sealed partial class ActivityView
         _app.Run(dialog);
     }
 
-    // The top-left corner of a menu: on the row below the cursor's row, at the grid's left edge.
+    // Anchor the menu at the left edge of the cursor's row.
     private Point MenuPosition()
     {
         int line = _model.Position.Row - _model.Position.FirstRow + 1;
-        return _grid.ViewportToScreen(new Point(0, line + 1));
+        return _grid.ViewportToScreen(new Point(0, line));
     }
 
     // Shows a notice, which the next key clears.

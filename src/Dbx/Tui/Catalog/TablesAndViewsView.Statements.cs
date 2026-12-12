@@ -8,10 +8,8 @@ using Point = System.Drawing.Point;
 namespace Dbx.Tui;
 
 /// <summary>
-/// The statements of the Tables and views tab. Alt+S on an object's line writes a statement of the table in a query tab after the selected
-/// one (<see cref="StatementScripts"/>): a table opens a menu of the statements (select, insert, update or delete, select first), a view gets
-/// its select at once. The object's details are needed for the statement: when they are not loaded, the object is opened (as Right does),
-/// and the statement opens when its details arrive.
+/// Alt+S previews SQL in a new query tab. Tables offer CRUD and supported DDL scripts, with Select first.
+/// Views open their select directly. Requests for unloaded details expand the object and wait for the catalog.
 /// </summary>
 /// <remarks>
 /// The pending request is one: a newer Alt+S replaces it. It is dropped when its object is collapsed, when the listing is refreshed, or when the
@@ -29,6 +27,9 @@ internal sealed partial class TablesAndViewsView
         Insert,
         Update,
         Delete,
+        RecreateTable,
+        RecreatePrimaryKey,
+        RecreateIndex,
     }
 
     /// <summary>A statement asked for, of an object whose details are not loaded yet.</summary>
@@ -38,9 +39,6 @@ internal sealed partial class TablesAndViewsView
 
     // The statement request waiting for its object's details, or null when none waits.
     private PendingStatement? _pending;
-
-    // The menu of a table's statements, open while the user chooses one. Shutdown closes it.
-    private readonly PopupMenu _menu = new();
 
     // The keys of the statements: Alt+S writes the statement of the cursor's object. Returns true for the key.
     private bool OnStatementKey(Key key)
@@ -79,20 +77,55 @@ internal sealed partial class TablesAndViewsView
 
         if (listed.Kind is CatalogObjectKind.Table or CatalogObjectKind.PartitionedTable or CatalogObjectKind.ForeignTable)
         {
-            _menu.Show(_app, StatementItems(obj), StatementMenuPosition(lines, obj));
+            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(StatementMenuPosition(lines, obj), new System.Drawing.Size(1, 1)), StatementItems(obj), DdlItems(listed));
             return;
         }
 
         Request(obj, StatementKind.Select);
     }
 
-    // The entries of the statement menu of a table: one for each kind, in the order of the enum.
-    private List<MenuItem> StatementItems(CatalogObjectRef obj) =>
-        Enum.GetValues<StatementKind>()
-            .Select(kind => new MenuItem(commandText: kind.ToString(), action: () => Request(obj, kind)))
+    // CRUD stays first and Select remains the default. DDL is a separate group for supported ordinary tables.
+    private List<PaletteCommand> StatementItems(CatalogObjectRef obj) =>
+        new[] { StatementKind.Select, StatementKind.Insert, StatementKind.Update, StatementKind.Delete }
+            .Select(kind => new PaletteCommand(name: kind.ToString(), execute: () => Request(obj, kind)))
             .ToList();
 
-    // The menu's top-left corner: on the row below the cursor's line, at the column where the object's name starts on the object's own line. A
+    private List<PaletteCommand> DdlItems(CatalogObject listed)
+    {
+        SqlDialectKind? dialect = SqlVocabulary.For(_connection.Spec.ProviderInfo.Dialect)?.Dialect;
+        if (listed.Kind != CatalogObjectKind.Table || dialect is not (SqlDialectKind.PostgreSql or SqlDialectKind.SqlServer))
+        {
+            return [];
+        }
+
+        CatalogObjectRef obj = listed.Ref;
+        var items = new List<PaletteCommand>();
+        CatalogDetails? details = _outline.DetailsOf(obj) is { State: DetailsState.Loaded, Details: { } loaded } ? loaded : null;
+        if (details?.TableDdlUnavailable is null)
+        {
+            items.Add(new PaletteCommand("Drop and recreate table", () => Request(obj, StatementKind.RecreateTable)));
+        }
+        if (details is null || DdlScripts.HasPrimaryKey(details))
+        {
+            items.Add(new PaletteCommand("Drop and recreate primary key", () => Request(obj, StatementKind.RecreatePrimaryKey)));
+        }
+
+        if (details is null)
+        {
+            items.Add(new PaletteCommand("Drop and recreate index…", () => Request(obj, StatementKind.RecreateIndex)));
+        }
+        else
+        {
+            foreach (CatalogIndex index in DdlScripts.StandaloneIndexes(details))
+            {
+                items.Add(new PaletteCommand("Drop and recreate index " + index.Name, () => OpenDdl(details, StatementKind.RecreateIndex, index)));
+            }
+        }
+
+        return items;
+    }
+
+    // The menu anchor is on the cursor's line, at the column where the object's name starts on the object's own line. A
     // column row of an expanded table has the table's menu under the table's name, scrolled as the outline is. The menu is moved to fit the screen.
     private Point StatementMenuPosition(IReadOnlyList<OutlineLine> lines, CatalogObjectRef obj)
     {
@@ -100,7 +133,7 @@ internal sealed partial class TablesAndViewsView
         int index = _outline.LineOf(obj);
         OutlineLine? objectLine = index >= 0 && index < lines.Count ? lines[index] : null;
         int column = objectLine?.Spans.TakeWhile(span => span.Role != OutlineRole.Name).Sum(span => TextWidth.Columns(span.Text)) ?? 0;
-        return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), _cursor - _top + 1));
+        return _area.ViewportToScreen(new Point(Math.Max(0, column - ClampedLeft()), _cursor - _top));
     }
 
     // The statement of an object: written at once when its details are loaded, else requested. A request replaces the pending one, and the
@@ -149,6 +182,7 @@ internal sealed partial class TablesAndViewsView
     // in the dialect of the connection's provider.
     private void OpenStatement(CatalogDetails details, StatementKind kind)
     {
+        _pending = null;
         if (details.Columns is null)
         {
             _showMessage(NoColumnsMessage);
@@ -156,6 +190,26 @@ internal sealed partial class TablesAndViewsView
         }
 
         SqlDialectKind? dialect = SqlVocabulary.For(_connection.Spec.ProviderInfo.Dialect)?.Dialect;
+        if (kind is StatementKind.RecreateTable or StatementKind.RecreatePrimaryKey or StatementKind.RecreateIndex)
+        {
+            if (kind == StatementKind.RecreateIndex)
+            {
+                IReadOnlyList<CatalogIndex> indexes = DdlScripts.StandaloneIndexes(details);
+                if (indexes.Count == 0)
+                {
+                    _showMessage("This table has no standalone indexes to recreate.");
+                    return;
+                }
+
+                CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(StatementMenuPosition(Lines(), details.Ref), new System.Drawing.Size(1, 1)),
+                    indexes.Select(index => new PaletteCommand(index.Name, () => OpenDdl(details, kind, index))).ToList());
+                return;
+            }
+
+            OpenDdl(details, kind);
+            return;
+        }
+
         string text = kind switch
         {
             StatementKind.Select => StatementScripts.Select(details, dialect),
@@ -165,6 +219,34 @@ internal sealed partial class TablesAndViewsView
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The statement is not known."),
         };
         _openQuery(kind.ToString().ToLowerInvariant() + " " + details.Ref.Name, text);
+    }
+
+    private void OpenDdl(CatalogDetails details, StatementKind kind, CatalogIndex? index = null)
+    {
+        _pending = null;
+        if (kind == StatementKind.RecreatePrimaryKey && !DdlScripts.HasPrimaryKey(details))
+        {
+            _showMessage("This table has no primary key to recreate.");
+            return;
+        }
+
+        SqlDialectKind? dialect = SqlVocabulary.For(_connection.Spec.ProviderInfo.Dialect)?.Dialect;
+        if (dialect is null) return;
+        try
+        {
+            (string title, string text) = kind switch
+            {
+                StatementKind.RecreateTable => ("recreate " + details.Ref.Name, DdlScripts.RecreateTable(details, dialect.Value)),
+                StatementKind.RecreatePrimaryKey => ("recreate primary key " + details.Ref.Name, DdlScripts.RecreatePrimaryKey(details, dialect.Value)),
+                StatementKind.RecreateIndex when index is not null => ("recreate index " + index.Name, DdlScripts.RecreateIndex(details, dialect.Value, index)),
+                _ => throw new ArgumentOutOfRangeException(nameof(kind)),
+            };
+            _openQuery(title, text);
+        }
+        catch (NotSupportedException error)
+        {
+            _showMessage(error.Message);
+        }
     }
 
     // A collapsed object's pending statement is dropped: its details are not asked for while it is closed.

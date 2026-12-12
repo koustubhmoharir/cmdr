@@ -899,56 +899,50 @@ public sealed class MainWindowTests : IDisposable
     [Fact]
     public void A_click_on_the_selector_opens_the_connections_menu_and_a_choice_selects_that_connection()
     {
-        int row = -1;
-        int column = -1;
-        List<TerminalScreen> screens = Run(
-            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
-            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Click(1, 0),
-            () =>
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
             {
-                Assert.True(_window.ConnectionMenuOpen);
-                row = FindDrawnRow("alpha");
+                _app.LayoutAndDraw();
+                int row = FindDrawnRow("alpha_one");
                 Assert.True(row > 0);
                 Assert.Contains("● beta", DrawnRowText(row + 1), StringComparison.Ordinal);
                 Assert.Contains("Open connection…", DrawnRowText(row + 2), StringComparison.Ordinal);
                 Assert.Contains("^O", DrawnRowText(row + 2), StringComparison.Ordinal);
-                column = DrawnRowText(row).IndexOf("alpha", StringComparison.Ordinal);
-            },
-            () => Click(column, row),
-            () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title));
-
-        Assert.False(_window.ConnectionMenuOpen);
-        Assert.Equal(" alpha ▾ ┃ Query 1 │", screens[^1].Text(0));
+                Click(DrawnRowText(row).IndexOf("alpha_one", StringComparison.Ordinal), row);
+            }),
+        ]);
+        player.Start();
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha_one")),
+            () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
+            () => Click(1, 0));
+        player.Finish();
+        Assert.Equal("alpha_one", _window.Workspace.SelectedConnectionTab!.Title);
+        Assert.Equal(" alpha_one ▾ ┃ Query 1 │", screens[^1].Text(0));
     }
 
     [Fact]
     public void The_menu_entry_Open_connection_shows_the_connections_dialog_and_Esc_returns_to_the_window()
     {
-        int row = -1;
-        int column = -1;
-        using var player = new DialogPlayer(
-            _app,
-            null,
-            [
-                PlayerStep.On<ConnectionsDialog>(dialog =>
-                {
-                    Assert.Equal("Connections", dialog.Title);
-                    Press(Key.Esc);
-                }),
-            ]);
+        using var player = new DialogPlayer(_app, null,
+        [
+            PlayerStep.Palette(_ =>
+            {
+                _app.LayoutAndDraw();
+                int row = FindDrawnRow("Open connection…");
+                Click(DrawnRowText(row).IndexOf("Open", StringComparison.Ordinal), row);
+            }),
+            PlayerStep.On<ConnectionsDialog>(dialog =>
+            {
+                Assert.Equal("Connections", dialog.Title);
+                Press(Key.Esc);
+            }),
+        ]);
         player.Start();
-
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
-            () => Click(1, 0),
-            () =>
-            {
-                row = FindDrawnRow("Open connection…");
-                column = DrawnRowText(row).IndexOf("Open", StringComparison.Ordinal);
-            },
-            () => Click(column, row));
-
+            () => Click(1, 0));
         player.Finish();
         Assert.Equal(0, _tester.Started);
         Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title);
@@ -964,7 +958,7 @@ public sealed class MainWindowTests : IDisposable
                 InputInjectionEvent release = new MouseInjectionEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = new(1, 0) });
                 _app.InjectSequence([release]);
             },
-            () => Assert.False(_window.ConnectionMenuOpen));
+            () => Assert.Same(_window, _app.TopRunnableView));
     }
 
     [Fact]
@@ -973,7 +967,7 @@ public sealed class MainWindowTests : IDisposable
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => Click(" alpha ▾ ┃".IndexOf('┃'), 0),
-            () => Assert.False(_window.ConnectionMenuOpen));
+            () => Assert.Same(_window, _app.TopRunnableView));
     }
 
     [Fact]

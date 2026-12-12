@@ -20,6 +20,10 @@ internal sealed record PlayerStep(Func<View, bool> Ready, Action<View> Act)
         where T : View =>
         new(view => view is T && (extra?.Invoke() ?? true), view => act((T)view));
 
+    /// <summary>A step for the command palette modal.</summary>
+    public static PlayerStep Palette(Action<View> act) =>
+        new(view => view is Shared.Tui.FilterListDialog { Title: "Commands" }, act);
+
     /// <summary>A step for the message box or dialog with the title.</summary>
     /// <param name="title">The title of the dialog.</param>
     /// <param name="act">The action, given the dialog.</param>

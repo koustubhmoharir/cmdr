@@ -33,6 +33,7 @@ public sealed class TablesAndViewsTests : IDisposable
     private readonly string _path;
     private readonly IApplication _app;
     private readonly FakeCatalogLoader _loader = new();
+    private readonly FakeQueryRunnerFactory _runners = new();
     private readonly List<TablesAndViewsView> _views = [];
     private readonly List<string> _written = [];
     private readonly MainWindow _window;
@@ -52,6 +53,7 @@ public sealed class TablesAndViewsTests : IDisposable
             ConfigFixtures.At(_path, "alpha", "beta"),
             schemas: _ => new FakeSchemaLoader(),
             catalogs: _ => _loader,
+            runners: _ => _runners,
             writeRaw: sequence => _written.Add(sequence),
             builtInTabs: Tracked);
     }
@@ -197,7 +199,7 @@ public sealed class TablesAndViewsTests : IDisposable
         Terminal.Gui.Drawing.Attribute section = CellOf(screen, OutlineRow + 1, "Columns");
         Assert.Equal(new Color(0x8F, 0xA3, 0xB8), section.Foreground);
         Assert.False(section.Style.HasFlag(TextStyle.Bold));
-        Assert.Equal(new Color(0xE5, 0xC0, 0x7B), CellOf(screen, OutlineRow + 2, "name").Foreground);
+        Assert.Equal(new Color(0xEB, 0xCB, 0x8B), CellOf(screen, OutlineRow + 2, "name").Foreground);
 
         // The primary-key position is in the normal colour, the name is in the normal colour too, and the type is in the code colour.
         Assert.Equal(normal.Foreground, CellOf(screen, OutlineRow + 3, "1↑").Foreground);
@@ -990,9 +992,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1014,8 +1014,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(details),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Enter)),
         ]);
 
         QueryTab query = SelectedQuery()!;
@@ -1027,23 +1026,25 @@ public sealed class TablesAndViewsTests : IDisposable
     public void Alt_S_on_a_table_shows_the_four_statements_in_order_on_the_row_below_the_cursor_line_at_the_name()
     {
         var customers = Ref("sales", "customers");
-        List<TerminalScreen> screens = Run([
+        TerminalScreen? drawn = null;
+        Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
-            () => Press(Key.S.WithAlt),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { drawn = ScreenReader.Read(_app, Width, Height); Press(Key.Esc); })),
         ]);
 
-        TerminalScreen screen = screens[^1];
+        TerminalScreen screen = drawn!;
         int cursorRow = OutlineRow + View.CursorLine - View.FirstLine;
         int select = screen.RowOf("Select");
-        Assert.Equal(cursorRow + 1, select);
+        Assert.Contains("X", screen.Text(cursorRow + 2), StringComparison.Ordinal);
+        Assert.Equal(cursorRow + 3, select);
         Assert.Equal(select + 1, screen.RowOf("Insert"));
         Assert.Equal(select + 2, screen.RowOf("Update"));
         Assert.Equal(select + 3, screen.RowOf("Delete"));
-        // The menu's left edge is at the name's column; its entries are drawn one column in from the edge.
+        // The entries start one column after the name's column.
         int name = screen.Text(cursorRow).IndexOf("sales.customers", StringComparison.Ordinal);
         Assert.Equal(name + 1, screen.Text(select).IndexOf("Select", StringComparison.Ordinal));
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
@@ -1059,14 +1060,100 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorRight),
             () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.Esc),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Esc)),
         ]);
 
         Assert.DoesNotContain("Insert", AllText(screens[^1]), StringComparison.Ordinal);
         Assert.Null(SelectedQuery());
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
     }
+
+    [Theory]
+    [InlineData("Drop and recreate table", "recreate customers")]
+    [InlineData("Drop and recreate primary key", "recreate primary key customers")]
+    [InlineData("Drop and recreate index ix_customers", "recreate index ix_customers")]
+    public void Ddl_commands_open_scripts_in_query_tabs(string command, string title)
+    {
+        var customers = Ref("sales", "customers");
+        var details = DdlDetails(customers);
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => Press(Key.CursorRight),
+            () => _loader.Details[0].Complete(details),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
+        ]);
+
+        QueryTab query = SelectedQuery()!;
+        Assert.Equal(title, query.Title);
+        string expected = title switch
+        {
+            "recreate customers" => DdlScripts.RecreateTable(details, SqlDialectKind.PostgreSql),
+            "recreate primary key customers" => DdlScripts.RecreatePrimaryKey(details, SqlDialectKind.PostgreSql),
+            _ => DdlScripts.RecreateIndex(details, SqlDialectKind.PostgreSql, details.Indexes!.Single(i => i.Name == "ix_customers")),
+        };
+        Assert.Equal(expected, query.Text);
+        Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
+        Assert.False(query.IsModified);
+        Assert.Equal(2, _window.Workspace.SelectedConnectionTab!.Tabs.Count);
+    }
+
+    [Theory]
+    [InlineData("Drop and recreate primary key", "This table has no primary key to recreate.")]
+    [InlineData("Drop and recreate index", "This table has no standalone indexes to recreate.")]
+    public void Pending_ddl_reports_missing_primary_key_or_standalone_index(string command, string message)
+    {
+        var customers = Ref("sales", "customers");
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type(command); Press(Key.Enter); })),
+            () => _loader.Details[0].Complete(Details(customers, Column(1, "id", "bigint", false))),
+        ]);
+
+        Assert.Equal(message, _window.Message);
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+    }
+
+    [Fact]
+    public void Pending_index_uses_searchable_picker_after_loading_and_excludes_constraint_indexes()
+    {
+        var customers = Ref("sales", "customers");
+        var details = DdlDetails(customers);
+        TerminalScreen? picker = null;
+        using var player = new DialogPlayer(_app, null, [PlayerStep.Palette(_ =>
+        {
+            picker = ScreenReader.Read(_app, Width, Height);
+            Type("ix_customers");
+            Press(Key.Enter);
+        })]);
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
+            () => Press(Key.CursorDown),
+            () => PressAndPlay(Key.S.WithAlt, PlayerStep.Palette(_ => { Type("Drop and recreate index"); Press(Key.Enter); })),
+            () => player.Start(),
+            () => _loader.Details[0].Complete(details),
+        ]);
+        player.Finish();
+
+        Assert.Contains("ix_other", AllText(picker!), StringComparison.Ordinal);
+        Assert.Contains("ix_customers", AllText(picker!), StringComparison.Ordinal);
+        Assert.DoesNotContain("pk_customers", AllText(picker!), StringComparison.Ordinal);
+        Assert.Equal("recreate index ix_customers", SelectedQuery()!.Title);
+        Assert.Equal(DdlScripts.RecreateIndex(details, SqlDialectKind.PostgreSql, details.Indexes!.Single(i => i.Name == "ix_customers")), SelectedQuery()!.Text);
+    }
+
+    private static CatalogDetails DdlDetails(CatalogObjectRef obj) => new(
+        obj, [], [Column(1, "id", "bigint", false)],
+        [
+            new CatalogIndex("pk_customers", "btree", true, true, [new CatalogIndexColumn("id", false)], [], null, false) { ConstraintBacked = true },
+            new CatalogIndex("ix_other", "btree", false, false, [new CatalogIndexColumn("id", true)], [], null, false),
+            new CatalogIndex("ix_customers", "btree", false, false, [new CatalogIndexColumn("id", false)], [], null, false) { CreateSql = "CREATE INDEX ix_customers ON sales.customers USING btree (id)" },
+        ],
+        [new CatalogKey("pk_customers", CatalogKeyKind.PrimaryKey, ["id"], null, [], null, null, null, false)], null);
 
     [Fact]
     public void Alt_S_on_a_view_opens_its_select_at_once_without_a_menu()
@@ -1100,10 +1187,7 @@ public sealed class TablesAndViewsTests : IDisposable
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
         ]);
 
         Assert.Equal("update customers", SelectedQuery()!.Title);
@@ -1119,9 +1203,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
             () =>
             {
                 Assert.Single(_loader.Details);
@@ -1143,8 +1225,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.Enter)),
             () => _loader.Details[0].Fail("connection 'alpha': could not read the catalog: boom"),
         ]);
 
@@ -1192,13 +1273,8 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.CursorDown, Key.Enter)),
             () => _loader.Details[0].Complete(details),
         ]);
 
@@ -1216,9 +1292,7 @@ public sealed class TablesAndViewsTests : IDisposable
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => Press(Key.CursorDown),
-            () => Press(Key.S.WithAlt),
-            () => Press(Key.CursorDown),
-            () => Press(Key.Enter),
+            () => PressAndPlay(Key.S.WithAlt, PaletteKeys(Key.CursorDown, Key.Enter)),
             () => Press(Key.CursorLeft),
             () => _loader.Details[0].Complete(details),
         ]);
@@ -1292,6 +1366,14 @@ public sealed class TablesAndViewsTests : IDisposable
     }
 
     // Plays the steps in the dialogs that the key opens; the key returns when they have all run, and the steps' failures are rethrown.
+    private PlayerStep PaletteKeys(params Key[] keys) => PlayerStep.Palette(_ =>
+    {
+        foreach (Key key in keys)
+        {
+            Press(key);
+        }
+    });
+
     private void PressAndPlay(Key key, params PlayerStep[] steps)
     {
         using var player = new DialogPlayer(_app, null, steps);

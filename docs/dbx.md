@@ -113,7 +113,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 ```
 
 The top row shows the selected connection on the left (`*` when one of its queries is modified) and its tabs to the
-right of the `┃`. A click on the connection opens a drop-down of the open connections (`●` marks the selected one) and
+right of the `┃`. A click on the connection opens a searchable menu of the open connections (`●` marks the selected one) and
 **Open connection… ^O**; Ctrl+Shift+[ / Ctrl+Shift+] switch connections from the keyboard, and Ctrl+[ / Ctrl+] the
 tabs. A click on a tab selects it. The selected tab is drawn on yellow, the others muted; a line under the row
 separates the tabs from their content.
@@ -136,7 +136,7 @@ separates the tabs from their content.
 | Tab / Shift+Tab | Move between the editor, the results and Messages (see below) |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 | The command palette: every command available now |
+| Ctrl+F1 | Open the command palette near the current selection. Click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
@@ -163,7 +163,8 @@ unfreezes. The cursor does not move.
 Columns can be selected in a result set (for the search below): Ctrl+Space selects or clears the cursor's column, and
 Ctrl+A selects every column, or clears the selection when all are selected. A left click on a column's header does the
 same for that column, and a click on the header above the row numbers does it for all of them; the cursor does not
-move. A selected header is drawn in the cursor's colours, and so is the row-number header when every column is selected.
+move. Column names are gold. Selected headers use the cursor's blue background. The row-number header
+also turns blue when every column is selected.
 With no column selected, the search covers every column.
 
 Ctrl+F opens the search bar above the hints row, with its field focused. Its text is matched against the whole value of
@@ -250,13 +251,19 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 - **Search.** Ctrl+F opens a search bar at the bottom of the tab (case, whole word and regex options); F3 and Shift+F3 go to
   the next and previous match. It searches what is loaded: the names, and the details of the objects that were expanded,
   folded parts included. Esc clears the search, then closes the bar.
-- **Statements.** Alt+S on an object's line opens a query tab after the selected one, titled `select`, `insert`, `update` or
-  `delete` with the table's name, holding a statement of the table, unmodified until it is edited. A table opens a
-  menu of its statements (Select is the first entry); a view gets its select at once. The select is aliased, every column, with a
+- **Statements.** Alt+S on a table opens a searchable menu with Select first, followed by Insert, Update and Delete.
+  A view opens its select directly. Each choice opens SQL in a new query tab after the selected tab. You decide when
+  to run it. The select is aliased, every column, with a
   commented `where` and `order by` on the primary key. The insert leaves out the generated columns. The update and the
   delete filter on the primary key. Each value is a `null` placeholder, so an unedited update or delete changes no row; a
   table without a primary key gets `1 = 0` in its place. If the object's details are not loaded yet, Alt+S loads them
   first and the statement opens when they arrive.
+- **Drop and recreate.** For ordinary PostgreSQL and SQL Server tables, Alt+S also offers a paired script for the
+  table, its primary key if present, and each standalone index. If details are still unloaded, choose **Drop and
+  recreate index…** to load them and search the index names. Constraint-owned indexes are recreated with their
+  constraints. The table script includes columns, constraints and indexes. **Running it deletes all rows.** It
+  omits triggers, grants and storage options. Review dependencies first, since references from other tables can
+  block a drop and dbx leaves them in place.
 
 | Key | Action |
 |---|---|
@@ -269,7 +276,7 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 | Ctrl+F, F3, Shift+F3 | Search, next, previous |
 | Alt+C | Column search on / off |
 | Alt+R | Load the list again (expanded objects load their details again) |
-| Alt+S | Statement of the object: a menu for a table (Select, Insert, Update, Delete), the select of a view |
+| Alt+S | Open the table statement menu (CRUD and supported DDL) or generate a select for a view |
 | Esc | In the filter: clear it |
 
 ### Sessions
@@ -298,12 +305,12 @@ reloads every 5 seconds while it is shown, and it is read-only except for stoppi
 - **Visibility.** The status row says what the login may see. Without `VIEW SERVER STATE`, SQL Server shows a login only
   the session that asks, which is dbx's own and is left out, so the list is empty, even for the login's other sessions;
   without `pg_read_all_stats` (PostgreSQL) other users' queries are hidden. Grant the permission to see every session.
-- **Stop.** On PostgreSQL, Ctrl+C offers **Cancel query** (the default) or **Kill session**. On SQL Server it asks to
+- **Stop.** On PostgreSQL, Ctrl+C opens a searchable menu offering **Cancel query** (the default) or **Kill session**. On SQL Server it asks to
   confirm the kill (Kill is the default). A refusal by the server is shown in the status row; the list refreshes after
   a stop. dbx's own loader session is never listed.
 - **Go to tab.** Ctrl+G opens the query tab that runs the selected session, on the same server only. A session of another
   server is not one of dbx's tabs.
-- **Keys.** Ctrl+C stop; Ctrl+Y copy menu (query text, cell, row, session id); Ctrl+G go to tab; Enter show the query (with SQL highlighting);
+- **Keys.** Ctrl+C stop; Ctrl+Y searchable copy menu (query text, cell, row, session id); Ctrl+G go to tab; Enter show the query (with SQL highlighting);
   Alt+P pause or resume the refresh; Alt+R refresh now. Tab goes round the box, the search field and the list.
 
 | Key | Action |

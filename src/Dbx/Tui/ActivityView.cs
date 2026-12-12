@@ -56,7 +56,6 @@ internal sealed partial class ActivityView : BuiltInTabView
     private readonly ActivityPane _pane;
     private readonly SearchField _search;
     private readonly Label _status;
-    private readonly PopupMenu _menu = new();
 
     // The database box is replaced when the databases change (its labels are fixed), with its drop-down popup, which Attach adds to this view.
     // Both are set by AddDatabaseBox, which the constructor calls first.
@@ -182,7 +181,7 @@ internal sealed partial class ActivityView : BuiltInTabView
     /// <summary>Loads the sessions again now (Alt+R). The load in progress is cancelled.</summary>
     public override void RefreshData() => RefreshNow();
 
-    /// <summary>Cancels the loads and the stops, closes the menu and removes the timer. A late result is dropped.</summary>
+    /// <summary>Cancels the loads and the stops, removes the timer. A late result is dropped.</summary>
     public override void Shutdown()
     {
         if (_shutdown)
@@ -193,7 +192,6 @@ internal sealed partial class ActivityView : BuiltInTabView
         _shutdown = true;
         _cancel.Cancel();
         _stopping.Cancel();
-        _menu.Close();
         if (_timer is { } timer)
         {
             _app.RemoveTimeout(timer);

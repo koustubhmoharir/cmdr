@@ -166,7 +166,6 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _shutdown = true;
         _cancel.Cancel();
         _pending = null;
-        _menu.Close();
         StopColumnSearch();
     }
 

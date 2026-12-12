@@ -788,7 +788,7 @@ public sealed class QueryRunTests : IDisposable
     }
 
     [Fact]
-    public void A_selected_column_header_is_drawn_in_the_cursor_colours_bold_and_the_others_are_not()
+    public void Column_names_stay_gold_and_bold_when_the_selection_background_changes()
     {
         var cursorBackground = new Color(0x26, 0x4F, 0x78);
         List<TerminalScreen> screens = Run(
@@ -803,7 +803,10 @@ public sealed class QueryRunTests : IDisposable
         int name = screen.Text(ResultsTop).IndexOf("name", StringComparison.Ordinal);
 
         Assert.Equal(cursorBackground, screen.Cells[ResultsTop][id].Attribute.Background);
-        Assert.Equal(new Color(0xFF, 0xFF, 0xFF), screen.Cells[ResultsTop][id].Attribute.Foreground);
+        var gold = new Color(0xEB, 0xCB, 0x8B);
+        Assert.Equal(gold, screen.Cells[ResultsTop][id].Attribute.Foreground);
+        Assert.Equal(gold, screen.Cells[ResultsTop][name].Attribute.Foreground);
+        Assert.True((screen.Cells[ResultsTop][name].Attribute.Style & TextStyle.Bold) != 0);
         Assert.True((screen.Cells[ResultsTop][id].Attribute.Style & TextStyle.Bold) != 0);
         Assert.NotEqual(cursorBackground, screen.Cells[ResultsTop][name].Attribute.Background);
 
