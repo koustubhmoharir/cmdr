@@ -121,6 +121,12 @@ public sealed partial class CsvDocument : IDisposable
     // The live overlay of the current generation: changed through edits, undo and redo.
     private Overlay Overlay => _current.Overlay!;
 
+    /// <summary>Gets the original value of a revertible edited base cell; null means the original field was missing.</summary>
+    public bool TryGetOriginalCell(int row, int column, out string? original) => Overlay.TryGetOriginalCell(row, column, out original);
+
+    /// <summary>True when a visible base row has a revertible edit in the file column.</summary>
+    public bool CanRevertColumn(int column) => Overlay.CanRevertColumn(column);
+
     /// <summary>The formula columns of the current generation, including its formula edits.</summary>
     public FormulaSet Formulas => Overlay.Formulas;
 

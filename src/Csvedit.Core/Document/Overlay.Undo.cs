@@ -184,7 +184,7 @@ public sealed partial class Overlay
         _startsValid = false;
     }
 
-    private void RawSetEdit(int baseRow, string?[]? edit)
+    private void RawSetEdit(int baseRow, int baseWidth, string?[]? edit)
     {
         string?[]? old = EditOrNull(baseRow);
         _editBytes += EditCost(edit) - EditCost(old);
@@ -194,7 +194,7 @@ public sealed partial class Overlay
         }
         else
         {
-            _edits[baseRow] = edit;
+            _edits[baseRow] = new BaseEdit(edit, baseWidth);
         }
     }
 
@@ -323,13 +323,13 @@ public sealed partial class Overlay
     }
 
     /// <summary>The edit of a base row, from one whole array to another (null: no edit).</summary>
-    private sealed class BaseEditChange(int baseRow, string?[]? before, string?[]? after) : Change
+    private sealed class BaseEditChange(int baseRow, int baseWidth, string?[]? before, string?[]? after) : Change
     {
         public override long HeldBytes => EditTextBytes(before) + EditTextBytes(after);
 
-        public override void Do(Overlay overlay) => overlay.RawSetEdit(baseRow, after);
+        public override void Do(Overlay overlay) => overlay.RawSetEdit(baseRow, baseWidth, after);
 
-        public override void Revert(Overlay overlay) => overlay.RawSetEdit(baseRow, before);
+        public override void Revert(Overlay overlay) => overlay.RawSetEdit(baseRow, baseWidth, before);
     }
 
     /// <summary>The fields of an inserted row, from one array to another.</summary>

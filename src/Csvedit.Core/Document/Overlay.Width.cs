@@ -29,17 +29,13 @@ public sealed partial class Overlay
             }
 
             IReadOnlyList<Piece> pieces = Pieces;
-            (int First, int Count)[] ranges = pieces
-                .OfType<BasePiece>()
-                .Select(piece => (piece.FirstRow, piece.Count))
-                .OrderBy(range => range.FirstRow)
-                .ToArray();
+            (int First, int Count)[] ranges = VisibleBaseRanges();
             int fields = Math.Max(baseFields, HeaderFields.Count);
-            foreach (KeyValuePair<int, string?[]> edit in _edits)
+            foreach (KeyValuePair<int, BaseEdit> edit in _edits)
             {
-                if (edit.Value.Length > fields && InRanges(edit.Key, ranges))
+                if (edit.Value.Fields.Length > fields && InRanges(edit.Key, ranges))
                 {
-                    fields = edit.Value.Length;
+                    fields = edit.Value.Fields.Length;
                 }
             }
 

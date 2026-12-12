@@ -42,8 +42,17 @@ public sealed partial class Overlay : IDocumentRows
     /// <summary>The pieces in document order. The open piece is stored with Count 0; <see cref="Pieces"/> reports its count.</summary>
     private readonly List<Piece> _pieces = [new BasePiece(0, 0, true)];
 
-    /// <summary>Edits of base rows by base index. An entry is null (the original) or has at least one non-null value.</summary>
-    private readonly Dictionary<int, string?[]> _edits = [];
+    /// <summary>An edited base row and its original width. Nulls beyond that width represent implicit empty gap fields.</summary>
+    private readonly record struct BaseEdit(string?[] Fields, int BaseWidth)
+    {
+        public string?[] CopyFields()
+        {
+            var copy = (string?[])Fields.Clone();
+            for (int i = BaseWidth; i < copy.Length; i++) copy[i] ??= string.Empty;
+            return copy;
+        }
+    }
+    private readonly Dictionary<int, BaseEdit> _edits = [];
 
     private string?[]? _headerEdit;
     private string? _skipped;
@@ -104,7 +113,7 @@ public sealed partial class Overlay : IDocumentRows
     public string? SkippedText => _skipped;
 
     /// <summary>A copy of the edit of base row <paramref name="baseRow"/> (null entries are the original fields), or null when it is not edited.</summary>
-    public string?[]? EditOf(int baseRow) => _edits.TryGetValue(baseRow, out string?[]? edit) ? (string?[])edit.Clone() : null;
+    public string?[]? EditOf(int baseRow) => _edits.TryGetValue(baseRow, out BaseEdit edit) ? edit.CopyFields() : null;
 
     /// <summary>The document row's identity.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The row is outside the document.</exception>
@@ -138,7 +147,7 @@ public sealed partial class Overlay : IDocumentRows
         int baseRow = ((BaseRowRef)rowRef).BaseRow;
         CsvRecord record = _base.Record(baseRow);
         string?[]? edit = EditOrNull(baseRow);
-        bool edited = edit is not null && column < edit.Length && edit[column] is not null;
+        bool edited = edit is not null && column < edit.Length && (edit[column] is not null || column >= record.Fields.Length);
         CellState state = CellState.None;
         if (edited)
         {
@@ -300,16 +309,17 @@ public sealed partial class Overlay : IDocumentRows
     private void CommitCells(Dictionary<RowRef, List<(int Column, string Value)>> writesByRow, List<InsertedRow> added,
         bool replacesContent = false)
     {
-        var baseEdits = new List<(int Row, string?[]? Before, string?[]? After)>();
+        var baseEdits = new List<(int Row, int Width, string?[]? Before, string?[]? After)>();
         var insertedEdits = new List<(InsertedRow Row, string[] Before, string[] After)>();
         foreach (KeyValuePair<RowRef, List<(int Column, string Value)>> entry in writesByRow)
         {
             if (entry.Key is BaseRowRef baseRef)
             {
                 string?[]? edit = EditOrNull(baseRef.BaseRow);
-                if (PlanBaseEdit(_base.Record(baseRef.BaseRow), edit, entry.Value, out string?[]? after))
+                var record = _base.Record(baseRef.BaseRow);
+                if (PlanBaseEdit(record, edit, entry.Value, out string?[]? after, sparseGaps: true))
                 {
-                    baseEdits.Add((baseRef.BaseRow, edit, after));
+                    baseEdits.Add((baseRef.BaseRow, record.Fields.Length, edit, after));
                 }
             }
             else
@@ -331,12 +341,14 @@ public sealed partial class Overlay : IDocumentRows
         {
             if (added.Count > 0)
             {
-                Apply(new SpliceChange(Boundary(RowCount), [], [new InsertedPiece(added)]));
+                int at = RowCount;
+                Apply(new SpliceChange(Boundary(at), [], [new InsertedPiece(added)]));
+                ApplyFormulas(Formulas.InsertRows(at, added.Count));
             }
 
             foreach (var edit in baseEdits)
             {
-                Apply(new BaseEditChange(edit.Row, edit.Before, edit.After));
+                Apply(new BaseEditChange(edit.Row, edit.Width, edit.Before, edit.After));
             }
 
             foreach (var edit in insertedEdits)
@@ -369,6 +381,7 @@ public sealed partial class Overlay : IDocumentRows
         {
             SplitAt(at);
             Apply(new SpliceChange(Boundary(at), [], [new InsertedPiece(rows)]));
+            ApplyFormulas(Formulas.InsertRows(at, count));
         });
     }
 
@@ -389,6 +402,7 @@ public sealed partial class Overlay : IDocumentRows
                 ? [new BasePiece(_base.RowCount, 0, true)]
                 : Array.Empty<Piece>();
             Apply(new SpliceChange(a, removed, added));
+            ApplyFormulas(Formulas.DeleteRows(first, count));
         });
     }
 
@@ -421,6 +435,7 @@ public sealed partial class Overlay : IDocumentRows
             Apply(new SpliceChange(a, block, Array.Empty<Piece>()));
             SplitAt(to);
             Apply(new SpliceChange(Boundary(to), Array.Empty<Piece>(), block));
+            ApplyFormulas(Formulas.MoveRows(first, count, to));
         });
     }
 
@@ -451,7 +466,17 @@ public sealed partial class Overlay : IDocumentRows
         {
             SplitAt(at);
             Apply(new SpliceChange(Boundary(at), [], [new InsertedPiece(copies)]));
+            ApplyFormulas(Formulas.DuplicateRows(first, count));
         });
+    }
+
+    /// <summary>Records a row transformation of formulas in the current structural step.</summary>
+    private void ApplyFormulas(FormulaSet next)
+    {
+        if (!ReferenceEquals(Formulas, next))
+        {
+            Apply(new FormulaChange(Formulas, next));
+        }
     }
 
     /// <summary>Sets header cells from <paramref name="column"/> on. Refused when the file has no header row.</summary>
@@ -521,7 +546,7 @@ public sealed partial class Overlay : IDocumentRows
         return Merge(_base.Record(baseRow), EditOrNull(baseRow));
     }
 
-    private string?[]? EditOrNull(int baseRow) => _edits.GetValueOrDefault(baseRow);
+    private string?[]? EditOrNull(int baseRow) => _edits.TryGetValue(baseRow, out BaseEdit edit) ? edit.Fields : null;
 
     /// <summary>The number of fields of a base row or the header: its record's, or the edit's when the edit is longer.</summary>
     private static int FieldCount(CsvRecord record, string?[]? edit) => Math.Max(record.Fields.Length, edit?.Length ?? 0);
@@ -559,7 +584,7 @@ public sealed partial class Overlay : IDocumentRows
     /// Plans the edit of a base record (a row or the header) for the writes. Returns false when nothing changes. Throws when a
     /// write would change a truncated value or the field count of a row with hidden fields.
     /// </summary>
-    private static bool PlanBaseEdit(CsvRecord record, string?[]? edit, IReadOnlyList<(int Column, string Value)> writes, out string?[]? after)
+    private static bool PlanBaseEdit(CsvRecord record, string?[]? edit, IReadOnlyList<(int Column, string Value)> writes, out string?[]? after, bool sparseGaps = false)
     {
         int count = FieldCount(record, edit);
         int oldLength = edit?.Length ?? 0;
@@ -568,7 +593,7 @@ public sealed partial class Overlay : IDocumentRows
         {
             if (column < count)
             {
-                string current = edit is not null && column < oldLength && edit[column] is { } edited ? edited : record.Fields[column];
+                string current = edit is not null && column < oldLength && edit[column] is { } edited ? edited : column < record.Fields.Length ? record.Fields[column] : string.Empty;
                 if (current == value)
                 {
                     continue;
@@ -597,8 +622,8 @@ public sealed partial class Overlay : IDocumentRows
         var result = new string?[length];
         for (int i = 0; i < length; i++)
         {
-            // Entries past the original count that the edit did not set are empty fields (a filled gap); entries before it are the original.
-            result[i] = i < oldLength ? edit![i] : (i < count ? null : string.Empty);
+            // Base-row gaps use null internally; header gaps remain explicit empty fields.
+            result[i] = i < oldLength ? edit![i] : (i < count || sparseGaps ? null : string.Empty);
         }
 
         foreach ((int column, string value) in pending)
@@ -607,7 +632,7 @@ public sealed partial class Overlay : IDocumentRows
             result[column] = value == original ? null : value;
         }
 
-        after = result.All(v => v is null) ? null : result;
+        after = result.All(v => v is null) && result.Length <= record.Fields.Length ? null : result;
         return true;
     }
 

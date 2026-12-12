@@ -33,11 +33,11 @@ public sealed partial class Overlay
             .OrderBy(range => range.FirstRow)
             .ToArray();
         var edits = new Dictionary<int, string?[]>();
-        foreach ((int row, string?[] fields) in _edits)
+        foreach ((int row, BaseEdit edit) in _edits)
         {
             if (InRanges(ranges, row))
             {
-                edits[row] = (string?[])fields.Clone();
+                edits[row] = edit.CopyFields();
             }
         }
 
