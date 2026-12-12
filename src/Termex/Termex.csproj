@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>termex</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Cfgedit.Tui/Cfgedit.Tui.csproj" />
+    <ProjectReference Include="../Cmdr.Core/Cmdr.Core.csproj" />
+    <ProjectReference Include="../Logvu.Core/Logvu.Core.csproj" />
+    <ProjectReference Include="../Shared.Tui/Shared.Tui.csproj" />
+    <ProjectReference Include="../../Terminal.Gui/Terminal.Gui/Terminal.Gui.csproj"
+                      AdditionalProperties="$(TerminalGuiBuildProperties)" />
+    <InternalsVisibleTo Include="Termex.Tests" />
+  </ItemGroup>
+
+</Project>

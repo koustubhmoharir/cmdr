@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Termex/Termex.csproj" />
     <Project Path="src/Cmdr.Core/Cmdr.Core.csproj" />
     <Project Path="src/Cmdr/Cmdr.csproj" />
     <Project Path="src/Shared.Core/Shared.Core.csproj" />
@@ -18,6 +19,7 @@
     <Project Path="src/Csvedit/Csvedit.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Termex.Tests/Termex.Tests.csproj" />
     <Project Path="tests/Cmdr.Core.Tests/Cmdr.Core.Tests.csproj" />
     <Project Path="tests/Cmdr.Tests/Cmdr.Tests.csproj" />
     <Project Path="tests/Shared.Core.Tests/Shared.Core.Tests.csproj" />
