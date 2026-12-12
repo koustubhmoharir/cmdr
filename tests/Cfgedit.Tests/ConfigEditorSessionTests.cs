@@ -1,0 +1,70 @@
+using Cfgedit.Tui;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Cfgedit.Tests;
+
+public sealed class ConfigEditorSessionTests
+{
+    [Fact]
+    public void Mounted_session_tracks_edits_and_saves_through_the_host_contract()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"cfgedit-session-{Guid.NewGuid():N}.json");
+        File.WriteAllText(path, "{ broken");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 24);
+            var host = new Host(app);
+            var factory = new ConfigEditorFactory([]);
+            using IEditorSession session = factory.Open(host, path, false)!;
+            var window = (MainWindow)session.View;
+            using var parent = new Window();
+            window.Width = Dim.Fill();
+            window.Height = Dim.Fill();
+            parent.Add(window);
+            int changes = 0;
+            session.Changed += () => changes++;
+            TerminalHarness.RunWindow(app, parent, 80, 24, () =>
+            {
+                session.Activate();
+                window.TextView.Text = "{\"a\": 1}";
+                Assert.True(session.IsDirty);
+                Assert.True(session.Revision > 0);
+                Assert.True(changes > 0);
+                int calls = 0;
+                session.Save(success => { Assert.True(success); calls++; });
+                Assert.Equal(1, calls);
+                Assert.False(session.IsDirty);
+                session.Deactivate();
+            });
+            parent.Remove(window);
+            Assert.Equal("{\"a\": 1}", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Factory_recognizes_config_paths_and_wraps_load_errors()
+    {
+        using IApplication app = Application.Create();
+        var factory = new ConfigEditorFactory([]);
+        Assert.True(factory.Matches(".env.local"));
+        Assert.False(factory.Matches("notes.txt"));
+        string path = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.json");
+        Assert.Contains(path, Assert.Throws<IOException>(() => factory.Open(new Host(app), path, false)).Message);
+    }
+
+    private sealed class Host(IApplication app) : IEditorHost
+    {
+        public IApplication App => app;
+        public void Browse() { }
+        public void Quit() { }
+        public void Close(IEditorSession session) { }
+        public void Navigate(string path, string? fragment) { }
+        public void History(bool forward) { }
+    }
+}

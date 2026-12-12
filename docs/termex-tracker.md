@@ -8,7 +8,6 @@
 ## Tasks
 
 - Implement Windows console handoff with verified reader shutdown and mode restoration.
-- Adapt cfgedit while preserving hosted and standalone behavior.
 - Build the termex workspace, editor routing, tab lifecycle and close safeguards.
 - Add the generic text editor.
 - Extract and host mdedit with cross-tab link navigation.

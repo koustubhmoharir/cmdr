@@ -108,6 +108,16 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly HintsLine _hints;
     private readonly TreeSearch _search;
     private readonly Action? _onFirstSave;
+    internal IEditorHost? EditorHost { get; set; }
+    internal Func<CfgeditSettings>? SharedSettings { get; set; }
+    internal Action<CfgeditSettings>? SettingsChanged { get; set; }
+    internal IEditorSession? EditorSession { get; set; }
+    internal event Action? SessionChanged;
+    private string? _sessionText;
+    private bool _sessionDirty;
+    internal long SessionRevision { get; private set; }
+    internal bool SessionBusy => _flowing;
+    private bool _sessionDisposed;
 
     // The host's name when the window is hosted, else null. A hosted window has no switch to another file and no schema picker.
     private readonly string? _hostName;
@@ -1016,6 +1026,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         _schema.UseSettings(next);
+        SettingsChanged?.Invoke(next);
         return error;
     }
 
@@ -1230,12 +1241,13 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Ctrl+S in text mode: the save flow of the text. The text parses, or the user agrees to save it as it is, which is then asked for
     /// with the error in the question.
     /// </summary>
-    private void SaveFromText()
+    private bool SaveFromText()
     {
         bool wasNew = !_controller.File.Exists;
         SaveResult result = InFlow(() => _controller.TextSaveFlow(AskExternalChange, ConfirmReload, AskUnparsedSave));
         ShowSaveResult(result, wasNew);
         SyncMode();
+        return result.Outcome == SaveOutcome.Saved;
     }
 
     /// <summary>
@@ -3599,10 +3611,39 @@ internal sealed class MainWindow : Window, ISearchHost
         Refresh(focus ?? _tree.CursorNode?.Path);
     }
 
-    private void Save()
+    private bool Save()
     {
         bool wasNew = !_controller.File.Exists;
-        ShowSaveResult(InFlow(() => _controller.SaveFlow(AskExternalChange, ConfirmReload)), wasNew);
+        SaveResult result = InFlow(() => _controller.SaveFlow(AskExternalChange, ConfirmReload));
+        ShowSaveResult(result, wasNew);
+        return result.Outcome == SaveOutcome.Saved;
+    }
+
+    internal void InitializeSessionState()
+    {
+        _sessionText = (_controller.Text ?? _controller.Document.Source).Text;
+        _sessionDirty = _controller.IsDirty;
+    }
+
+    internal bool PrepareSession() => !FieldOpen || CommitInline();
+
+    internal bool SaveSession() => PrepareSession() && (_controller.Mode == EditMode.Text ? SaveFromText() : Save());
+
+    internal void ActivateSession()
+    {
+        if (SharedSettings is not null)
+            _schema.UseSettings(SharedSettings());
+        CheckExternalChange();
+        if (_sessionDisposed || Stopped) return;
+        _externalTimer ??= App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
+        if (_remote is not null)
+            _remoteTimer ??= App?.AddTimeout(RemoteCheckInterval, OnRemoteTick);
+    }
+
+    internal void DeactivateSession()
+    {
+        StopExternalTimer();
+        StopRemoteTimer();
     }
 
     /// <summary>
@@ -3688,12 +3729,21 @@ internal sealed class MainWindow : Window, ISearchHost
     /// True when no inline editor is open, no save or close flow runs, and this window is the application's top runnable. A dialog, the
     /// multi-line editor, the add dialog and the picker are each a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && !_tree.IsEditing && !_tableView.IsEditing && App?.TopRunnableView == this;
+    private bool IsIdle => !_flowing && !_tree.IsEditing && !_tableView.IsEditing && IsTopRunnableAncestor();
+
+    private bool IsTopRunnableAncestor()
+    {
+        View? top = App?.TopRunnableView as View;
+        for (View? view = this; view is not null; view = view.SuperView)
+            if (view == top) return true;
+        return false;
+    }
 
     /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
     private T InFlow<T>(Func<T> flow)
     {
         _flowing = true;
+        SessionChanged?.Invoke();
         try
         {
             return flow();
@@ -3701,6 +3751,7 @@ internal sealed class MainWindow : Window, ISearchHost
         finally
         {
             _flowing = false;
+            SessionChanged?.Invoke();
         }
     }
 
@@ -3749,6 +3800,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     protected override void Dispose(bool disposing)
     {
+        _sessionDisposed = true;
         StopExternalTimer();
         StopRemoteTimer();
         _remote?.Dispose();
@@ -3954,6 +4006,7 @@ internal sealed class MainWindow : Window, ISearchHost
         if (error is null && current.FilePath is { } file)
         {
             _schema.UseSettings(CfgeditSettings.Load(file));
+            SettingsChanged?.Invoke(_schema.Settings);
         }
 
         return error;
@@ -3980,6 +4033,12 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void Quit()
     {
+        if (EditorHost is not null)
+        {
+            EditorHost.Quit();
+            return;
+        }
+
         if (CloseOrKeep("Quit") == CloseOutcome.Closed)
         {
             Stop();
@@ -3988,6 +4047,12 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void OpenPicker()
     {
+        if (EditorHost is not null)
+        {
+            EditorHost.Browse();
+            return;
+        }
+
         // A hosted window never switches files: the host owns the file list, and its picker is not shown here.
         if (Hosted)
         {
@@ -4083,6 +4148,11 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void Stop()
     {
+        if (EditorHost is not null && EditorSession is not null)
+        {
+            EditorHost.Close(EditorSession);
+            return;
+        }
         Stopped = true;
         // The fetches that run are cancelled, and their outcomes are not posted: quitting does not wait for the network.
         _remote?.Cancel();
@@ -4109,6 +4179,22 @@ internal sealed class MainWindow : Window, ISearchHost
     // host's name is appended after an em dash (app.json [json] schema: cmdr — cmdr).
     private void UpdateTitle()
     {
+        if (EditorHost is not null)
+        {
+            string text = (_controller.Text ?? _controller.Document.Source).Text;
+            bool dirty = _controller.IsDirty;
+            if (_sessionText != text)
+            {
+                _sessionText = text;
+                SessionRevision++;
+                SessionChanged?.Invoke();
+            }
+            if (_sessionDirty != dirty)
+            {
+                _sessionDirty = dirty;
+                SessionChanged?.Invoke();
+            }
+        }
         string schema = SyncSchema();
         string mode = _table is not null ? $" [table {TablePath()}]"
             : _controller.Mode == EditMode.Tree ? string.Empty
