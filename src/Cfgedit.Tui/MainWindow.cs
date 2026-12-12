@@ -118,6 +118,7 @@ internal sealed class MainWindow : Window, ISearchHost
     internal long SessionRevision { get; private set; }
     internal bool SessionBusy => _flowing;
     private bool _sessionDisposed;
+    private bool _sessionActive;
 
     // The host's name when the window is hosted, else null. A hosted window has no switch to another file and no schema picker.
     private readonly string? _hostName;
@@ -3631,6 +3632,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     internal void ActivateSession()
     {
+        _sessionActive = true;
         if (SharedSettings is not null)
             _schema.UseSettings(SharedSettings());
         CheckExternalChange();
@@ -3642,6 +3644,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     internal void DeactivateSession()
     {
+        _sessionActive = false;
         StopExternalTimer();
         StopRemoteTimer();
     }
@@ -3729,7 +3732,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// True when no inline editor is open, no save or close flow runs, and this window is the application's top runnable. A dialog, the
     /// multi-line editor, the add dialog and the picker are each a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && !_tree.IsEditing && !_tableView.IsEditing && IsTopRunnableAncestor();
+    private bool IsIdle => !_flowing && !_tree.IsEditing && !_tableView.IsEditing
+        && (EditorHost is null || _sessionActive) && IsTopRunnableAncestor();
 
     private bool IsTopRunnableAncestor()
     {
