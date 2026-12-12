@@ -64,7 +64,7 @@ public static class CommandPalette
         ArgumentNullException.ThrowIfNull(groups);
         var commands = groups.SelectMany(group => group).ToArray();
         if (commands.Length == 0) return false;
-        return Run(app, commands, new CommandPaletteDialog(app, groups, anchor));
+        return Run(app, commands, new CommandPaletteDialog(app, groups, anchor), dismissOutside: true);
     }
 
     /// <summary>
@@ -101,12 +101,31 @@ public static class CommandPalette
     }
 
     // Dispose the modal before dispatching the command to the original window.
-    private static bool Run(IApplication app, IReadOnlyList<PaletteCommand> commands, CommandPaletteDialog dialog)
+    private static bool Run(IApplication app, IReadOnlyList<PaletteCommand> commands, CommandPaletteDialog dialog, bool dismissOutside = false)
     {
         int? chosen;
         using (dialog)
         {
-            app.Run(dialog);
+            bool outsidePress = false;
+            void OnMouse(object? sender, Mouse mouse)
+            {
+                if (app.TopRunnableView != dialog) return;
+                bool outside = !dialog.FrameToScreen().Contains(mouse.ScreenPosition);
+                if (mouse.IsPressed) outsidePress = outside;
+                if (outside && mouse.IsSingleDoubleOrTripleClicked)
+                {
+                    mouse.Handled = true;
+                    app.RequestStop(dialog);
+                }
+                else if (outsidePress && (mouse.IsPressed || mouse.IsReleased))
+                {
+                    mouse.Handled = true;
+                }
+            }
+
+            if (dismissOutside) app.Mouse.MouseEvent += OnMouse;
+            try { app.Run(dialog); }
+            finally { if (dismissOutside) app.Mouse.MouseEvent -= OnMouse; }
             chosen = dialog.Result;
         }
         if (chosen is not int index) return false;

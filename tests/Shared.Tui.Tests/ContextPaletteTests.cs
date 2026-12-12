@@ -3,12 +3,142 @@ using Shared.Tui;
 using Terminal.Gui.Input;
 using Terminal.Gui.App;
 using Terminal.Gui.Views;
+using Terminal.Gui.Testing;
 
 namespace Shared.Tui.Tests;
 
 [Collection("Terminal GUI")]
 public sealed class ContextPaletteTests
 {
+    [Theory]
+    [InlineData(MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased)]
+    [InlineData(MouseFlags.RightButtonPressed, MouseFlags.RightButtonReleased)]
+    public void Terminal_mouse_click_outside_cancels_context_menu(MouseFlags press, MouseFlags release)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        bool timedOut = false, executed = false;
+        TerminalHarness.RunWindow(app, new Window(), 80, 24, () =>
+        {
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                var injector = app.GetInputInjector();
+                var options = new InputInjectionOptions { Mode = InputInjectionMode.Pipeline };
+                injector.InjectMouse(new Mouse { Flags = press, ScreenPosition = new Point(2, 2) }, options);
+                injector.InjectMouse(new Mouse { Flags = release, ScreenPosition = new Point(2, 2) }, options);
+                return false;
+            });
+            app.AddTimeout(TimeSpan.FromSeconds(2), () =>
+            {
+                timedOut = true;
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                return false;
+            });
+            Assert.False(CommandPalette.ShowContext(app, new Rectangle(10, 5, 1, 1),
+                [new PaletteCommand("First", () => executed = true)]));
+        });
+        Assert.False(timedOut);
+        Assert.False(executed);
+    }
+
+    [Theory]
+    [InlineData(MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked)]
+    [InlineData(MouseFlags.RightButtonPressed, MouseFlags.RightButtonReleased, MouseFlags.RightButtonClicked)]
+    public void Outside_click_cancels_context_menu_and_is_consumed(MouseFlags press, MouseFlags release, MouseFlags click)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        var window = new Window();
+        bool executed = false, timedOut = false;
+        var events = new List<Mouse>();
+        TerminalHarness.RunWindow(app, window, 80, 24, () =>
+        {
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                foreach (var flag in new[] { press, release, click })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = new Point(2, 2) };
+                    events.Add(mouse);
+                    app.Mouse.RaiseMouseEvent(mouse);
+                }
+                return false;
+            });
+            app.AddTimeout(TimeSpan.FromSeconds(2), () =>
+            {
+                timedOut = true;
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                return false;
+            });
+            Assert.False(CommandPalette.ShowContext(app, new Rectangle(10, 5, 1, 1),
+                [new PaletteCommand("First", () => executed = true)]));
+        });
+        Assert.False(timedOut);
+        Assert.False(executed);
+        Assert.All(events, mouse => Assert.True(mouse.Handled));
+    }
+
+    [Fact]
+    public void Context_menu_item_click_executes_command()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        bool executed = false, timedOut = false;
+        TerminalHarness.RunWindow(app, new Window(), 80, 24, () =>
+        {
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new Point(11, 8) });
+                return false;
+            });
+            app.AddTimeout(TimeSpan.FromSeconds(2), () =>
+            {
+                timedOut = true;
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                return false;
+            });
+            Assert.True(CommandPalette.ShowContext(app, new Rectangle(10, 5, 1, 1),
+                [new PaletteCommand("First", () => executed = true)]));
+        });
+        Assert.False(timedOut);
+        Assert.True(executed);
+    }
+
+    [Fact]
+    public void Context_menu_close_button_cancels_and_ignores_outside_motion_and_wheel()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        bool executed = false, timedOut = false;
+        var motion = new Mouse { Flags = MouseFlags.PositionReport, ScreenPosition = new Point(2, 2) };
+        var wheel = new Mouse { Flags = MouseFlags.WheeledDown, ScreenPosition = new Point(2, 2) };
+        TerminalHarness.RunWindow(app, new Window(), 80, 24, () =>
+        {
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                app.Mouse.RaiseMouseEvent(motion);
+                app.Mouse.RaiseMouseEvent(wheel);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new Point(24, 7) });
+                return false;
+            });
+            app.AddTimeout(TimeSpan.FromSeconds(2), () =>
+            {
+                timedOut = true;
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                return false;
+            });
+            Assert.False(CommandPalette.ShowContext(app, new Rectangle(10, 5, 1, 1),
+                [new PaletteCommand("First", () => executed = true)]));
+        });
+        Assert.False(timedOut);
+        Assert.False(executed);
+        Assert.False(motion.Handled);
+        Assert.False(wheel.Handled);
+    }
+
     [Fact]
     public void Placement_prefers_below_then_above_then_beside_and_clamps()
     {

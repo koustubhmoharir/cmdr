@@ -152,6 +152,7 @@ Nothing changes until you commit an edit:
   leaves your selection in place. Cell actions apply to the clicked cell. Row and column operations use the
   selection when you click inside it, or the clicked row or column when you click outside it.
   Click an option to run it, or click **X** beside the search field or press **Esc** to dismiss the menu.
+  Clicking outside also dismisses it without activating what is underneath.
 - Right-click an edited cell and choose **Revert to** followed by the original value. The menu previews long
   values on one line. The command restores the full value, including line breaks.
 - Right-click a header and choose **Revert column** to restore the edited data cells in that column. The

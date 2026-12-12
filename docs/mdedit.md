@@ -178,7 +178,8 @@ be read, Ctrl+V says that the clipboard is not available here.
 | Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Show the File path dialog (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
 | Right-click | Open the menu: Copy text, Copy Markdown, Cut (when there is a selection), Paste (when the clipboard holds text), and Fold or Unfold, Unfold all inside, and Fold section, for the section or code block at the mouse and the section around the caret (when there are any). Type to filter, then choose with the mouse, or with the arrow keys and Enter |
 
-A right-click inside the selection keeps it; outside, it moves the cursor there, as a click does.
+A right-click inside the selection keeps it; outside, it moves the cursor there, as a click does. Click outside the menu
+to dismiss it without activating what is underneath, or click **X** or press **Esc**.
 
 ## Tables
 
