@@ -75,6 +75,46 @@ public sealed class WorkspaceTests
     }
 
     [Fact]
+    public void Mounted_menu_cancel_restores_editor_focus_and_does_not_quit()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        Exception? error = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+        {
+            try
+            {
+                Assert.True(workspace.Open("menu.test"));
+                var menu = workspace.SubViews.OfType<Button>().Single();
+                var bar = workspace.SubViews.OfType<TabBar>().Single();
+                Assert.True(menu.FrameToScreen().Right <= bar.FrameToScreen().Left);
+                bool paletteOpened = false;
+                app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+                {
+                    paletteOpened = app.TopRunnableView != workspace;
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                    return false;
+                });
+                var point = menu.ViewportToScreen(new System.Drawing.Point(1, 0));
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
+                Assert.True(paletteOpened);
+                Assert.Same(workspace, app.TopRunnableView);
+                Assert.Same(factory.Opened[0], workspace.Active);
+                Assert.True(factory.Opened[0].View.HasFocus);
+                Assert.False(factory.Opened[0].Disposed);
+            }
+            catch (Exception ex) { error = ex; }
+            finally { app.RequestStop(workspace); }
+            return false;
+        });
+        app.Run(workspace);
+        if (error != null) throw error;
+    }
+
+    [Fact]
     public void Close_all_keeps_discarded_buffers_when_a_later_save_cancels()
     {
         using IApplication app = Application.Create();

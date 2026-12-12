@@ -15,12 +15,11 @@ public sealed class Workspace : Window, IEditorHost
         public IEditorSession Session = session;
         public IEditorFactory Factory = factory;
         public string Key = key;
-        public string? Identity = FileIdentity.TryGet(key);
         public View? Focus;
     }
     private readonly List<Tab> _tabs = [];
     private readonly IReadOnlyList<IEditorFactory> _factories;
-    private readonly TabBar _bar = new() { X = 8, Y = 0, Width = Dim.Fill(), Height = 1 };
+    private readonly TabBar _bar = new() { Y = 0, Width = Dim.Fill(), Height = 1 };
     private readonly View _area = new() { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
     private readonly Button _menu = new() { X = 0, Y = 0, Text = "Menu" };
     private readonly Stack<(IEditorSession Session, Action Position)> _back = new();
@@ -67,7 +66,12 @@ public sealed class Workspace : Window, IEditorHost
         Y = 0;
         Width = Dim.Fill();
         Height = Dim.Fill();
-        _menu.Accepting += (_, _) => Menu();
+        _bar.X = Pos.Right(_menu) + 1;
+        _menu.Accepting += (_, e) =>
+        {
+            e.Handled = true;
+            Menu();
+        };
         _bar.TabSelected += i => Select(_tabs[i]);
         _bar.TabContextRequested += r => Context(_tabs[r.Tab], r);
         Add(_area, _bar, _menu);
@@ -150,7 +154,12 @@ public sealed class Workspace : Window, IEditorHost
     private void Error(string message) { _openError = true; if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
     private bool Select(Tab tab)
     {
-        if (_closing || _active == tab) return _active == tab;
+        if (_closing) return false;
+        if (_active == tab)
+        {
+            tab.Session.View.SetFocus();
+            return true;
+        }
         if (_active != null && !_active.Session.PrepareToLeave()) return false;
         if (_active != null)
         {
@@ -161,7 +170,6 @@ public sealed class Workspace : Window, IEditorHost
         _active = tab;
         tab.Session.View.Visible = true;
         tab.Session.Activate();
-        tab.Identity = FileIdentity.TryGet(tab.Key);
         if (tab.Focus?.SetFocus() != true) tab.Session.View.SetFocus();
         Refresh();
         return true;
@@ -187,7 +195,15 @@ public sealed class Workspace : Window, IEditorHost
         _bar.Show(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray(), _active == null ? -1 : _tabs.IndexOf(_active));
         Title = _active == null ? "termex" : $"{_active.Session.Path} — {_active.Factory.Name}";
     }
-    private void Save(Tab tab) { if (tab.Session.IsBusy) return; tab.Session.Save(ok => { if (ok) { tab.Identity = FileIdentity.TryGet(tab.Key); RecordRecent(tab.Session.Path); } Refresh(); }); }
+    private void Save(Tab tab)
+    {
+        if (tab.Session.IsBusy) return;
+        tab.Session.Save(ok =>
+        {
+            if (ok) RecordRecent(tab.Session.Path);
+            Refresh();
+        });
+    }
 
     public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), false);
     public void Quit() => CloseSet(_tabs.ToArray(), true);
@@ -283,7 +299,6 @@ public sealed class Workspace : Window, IEditorHost
                             Abort(tab);
                             return;
                         }
-                        tab.Identity = FileIdentity.TryGet(tab.Key);
                         RecordRecent(tab.Session.Path);
                         revisions[tab] = tab.Session.Revision;
                         Next(index + 1);
@@ -468,6 +483,7 @@ public sealed class Workspace : Window, IEditorHost
     private void Menu()
     {
         if (_closing) return;
+        _active?.Session.View.SetFocus();
         var commands = new List<PaletteCommand>
         {
             new("Browse", Browse, "^O"),
@@ -490,7 +506,8 @@ public sealed class Workspace : Window, IEditorHost
     private void Context(Tab tab, TabBarRange range)
     {
         if (_closing) return;
-        var anchor = new System.Drawing.Rectangle(range.Start + 8, 0, range.End - range.Start, 1);
+        var origin = _bar.ViewportToScreen(new System.Drawing.Point(range.Start, 0));
+        var anchor = new System.Drawing.Rectangle(origin, new System.Drawing.Size(range.End - range.Start, 1));
         CommandPalette.ShowContext(App, anchor,
         [
             new PaletteCommand("Close", () => Close(tab.Session)),
