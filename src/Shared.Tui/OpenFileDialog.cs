@@ -54,6 +54,17 @@ public static class OpenFileDialog
             dialog.Path = startFolder;
         }
 
+        Setup(dialog);
+        app.Run(dialog);
+
+        string? path = dialog.FilePaths.FirstOrDefault();
+        return string.IsNullOrWhiteSpace(path) ? null : path;
+    }
+
+    /// <summary>Applies the shared file picker appearance.</summary>
+    public static void Setup(OpenDialog dialog)
+    {
+        ArgumentNullException.ThrowIfNull(dialog);
         dialog.Style.ShowNavigationButtons = false;
         dialog.Style.ShowParentEntry = false;
         dialog.Style.ShowTreeToggle = false;
@@ -70,10 +81,6 @@ public static class OpenFileDialog
         dialog.Style.IconProvider.UseNerdIcons = NerdFontDetector.Detect();
         dialog.Style.TableStyle!.GetOrCreateColumnStyle(ModifiedColumn).MinWidth = ModifiedColumnWidth(CultureInfo.CurrentCulture);
         dialog.Style.KeyHints = KeyHints;
-        app.Run(dialog);
-
-        string? path = dialog.FilePaths.FirstOrDefault();
-        return string.IsNullOrWhiteSpace(path) ? null : path;
     }
 
     /// <summary>
