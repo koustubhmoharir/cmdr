@@ -180,6 +180,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     // True while a save or close flow runs (see InFlow). The external check waits for it.
     private bool _flowing;
+    private IEditorHost? _host;
+    private bool _active;
+    internal event Action? SessionChanged;
+    internal long Revision { get; private set; }
+    internal bool Dirty => _dirty;
 
     /// <summary>
     /// Creates the window over a file, with the view at the document's start.
@@ -322,8 +327,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         ApplyLineNumbers();
         ApplyStart(restore, fragment, file.File.Text.Text.Length);
+        bool previous = _dirty;
         _dirty = _controller.IsDirty(_editor.Buffer.Text);
         UpdateTitle();
+        if (previous != _dirty) SessionChanged?.Invoke();
         ShowHints();
         ShowStatus();
     }
@@ -821,6 +828,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void OnBufferChanged()
     {
+        Revision++;
+        SessionChanged?.Invoke();
         RefreshDirty();
         if (_editing)
         {
@@ -835,8 +844,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>Recomputes the dirty state from the buffer and the file, and updates the title.</summary>
     private void RefreshDirty()
     {
+        bool previous = _dirty;
         _dirty = _controller.IsDirty(_editor.Buffer.Text);
         UpdateTitle();
+        if (previous != _dirty) SessionChanged?.Invoke();
     }
 
     /// <summary>
@@ -1178,6 +1189,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>Ctrl+Q: the document closes when the unsaved-changes flow lets it, and the window stops.</summary>
     private void Quit()
     {
+        if (_host is not null)
+        {
+            _host.Quit();
+            return;
+        }
         if (CloseOrKeep("Quit") == CloseOutcome.Closed)
         {
             Stop();
@@ -1190,6 +1206,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void OpenPicker()
     {
+        if (_host is not null)
+        {
+            _host.Browse();
+            return;
+        }
         (PickOutcome outcome, OpenedFile? file) = _pickFile();
         switch (outcome)
         {
@@ -1253,7 +1274,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// Ctrl+S: writes the text to the file, after the question about a change on disk. The result is shown; a first save of a new file calls
     /// the first-save action.
     /// </summary>
-    private void Save()
+    private bool Save()
     {
         bool wasNew = !_opened.File.Exists;
         SaveResult result = InFlow(() => _controller.SaveFlow(_editor.Buffer.Text, AskExternalChange));
@@ -1276,6 +1297,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
                 ShowMessage(result.Error ?? "the file cannot be saved", error: true);
                 break;
         }
+        return result.Outcome == SaveOutcome.Saved;
     }
 
     /// <summary>The question for a file that changed on disk before a save. Overwrite is the default, and Esc cancels.</summary>
@@ -1371,8 +1393,15 @@ internal sealed partial class MainWindow : Window, ISearchHost
                 ShowMessage(KeptDeleted, error: false);
                 break;
             case ExternalOutcome.Close:
-                ReturnToPicker = true;
-                Stop();
+                if (_host is not null)
+                {
+                    _host.Close(_session!);
+                }
+                else
+                {
+                    ReturnToPicker = true;
+                    Stop();
+                }
                 break;
             case ExternalOutcome.Failed:
                 RefreshDirty();
@@ -1385,7 +1414,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// True when no save or close flow runs, no dialog, picker, context menu or table cell field is open, and this window is the application's top runnable.
     /// A dialog or the picker is a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && App?.TopRunnableView == this;
+    private bool IsIdle => !_flowing && _cellField is null && (_host is null ? App?.TopRunnableView == this : _active && HasTopAncestor());
+
+    private bool HasTopAncestor()
+    {
+        for (View? view = this; view is not null; view = view.SuperView)
+        {
+            if (view == App?.TopRunnableView) return true;
+        }
+        return false;
+    }
 
     /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
     private T InFlow<T>(Func<T> flow)
@@ -1424,6 +1462,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     protected override void OnIsRunningChanged(bool newIsRunning)
     {
         base.OnIsRunningChanged(newIsRunning);
+        if (_host is not null) return;
         if (newIsRunning)
         {
             _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
@@ -1451,6 +1490,32 @@ internal sealed partial class MainWindow : Window, ISearchHost
             App?.RemoveTimeout(_externalTimer);
             _externalTimer = null;
         }
+    }
+
+
+    private IEditorSession? _session;
+    internal void Mount(IEditorHost host, IEditorSession session)
+    {
+        _host = host;
+        _session = session;
+    }
+    internal void ActivateSession()
+    {
+        _active = true;
+        _externalTimer ??= App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
+        CheckExternalChange();
+    }
+    internal void DeactivateSession()
+    {
+        _active = false;
+        StopExternalTimer();
+    }
+    internal bool SaveSession() => Save();
+    internal bool PrepareSession()
+    {
+        if (_cellField is null) return true;
+        OnCellFieldAction(CellFieldAction.Commit);
+        return _cellField is null;
     }
 
     private void Stop()

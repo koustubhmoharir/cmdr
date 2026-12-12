@@ -22,8 +22,8 @@ internal sealed partial class MainWindow
 
         bool onLink = _view.CaretLink is not null;
         bool inTable = _view.TableCellAtCaret() is not null;
-        bool canGoBack = _back.Peek() is not null;
-        bool canGoForward = _back.PeekForward() is not null;
+        bool canGoBack = _host is not null || _back.Peek() is not null;
+        bool canGoForward = _host is not null || _back.PeekForward() is not null;
         return _reading
             ? MdeditHints.ReadCommands(onLink, inTable, canGoBack, canGoForward)
             : MdeditHints.ViewCommands(onLink, inTable, canGoBack, canGoForward);

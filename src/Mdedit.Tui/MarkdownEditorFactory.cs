@@ -1,0 +1,63 @@
+using System.Text;
+using Shared.Core;
+using Shared.Tui;
+using Terminal.Gui.ViewBase;
+
+namespace Mdedit.Tui;
+
+/// <summary>Opens Markdown documents in a workspace.</summary>
+public sealed class MarkdownEditorFactory : IEditorFactory
+{
+    public string Id => "md";
+    public string Name => "Markdown";
+    public bool Matches(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown" or ".mkd";
+
+    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    {
+        path = System.IO.Path.GetFullPath(path);
+        OpenedFile file;
+        try
+        {
+            if (create && MdeditHost.Missing(path))
+            {
+                if (!Directory.Exists(System.IO.Path.GetDirectoryName(path)))
+                {
+                    throw new IOException("The parent directory does not exist.");
+                }
+
+                if (!MdeditHost.AskNewFile(host.App, path)) return null;
+                file = new OpenedFile(path, TextFile.CreateNew(path, SourceText.Create(string.Empty, new UTF8Encoding(false), hasBom: false)));
+            }
+            else file = MdeditHost.Load(path);
+        }
+        catch (TextFileException ex) { throw new IOException(MdeditHost.Describe(ex), ex); }
+        return new MarkdownEditorSession(host, file);
+    }
+}
+
+internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
+{
+    private readonly MainWindow _window;
+    public MarkdownEditorSession(IEditorHost host, OpenedFile file)
+    {
+        Path = file.Path;
+        _window = new MainWindow(file, () => (PickOutcome.Back, null), display: MdeditHost.StartDisplay(StartMode.View));
+        _window.Mount(host, this);
+        _window.SessionChanged += OnChanged;
+    }
+    public View View => _window;
+    public string Path { get; }
+    public bool IsDirty => _window.Dirty;
+    public bool IsBusy => false;
+    public long Revision => _window.Revision;
+    public string? LossWarning => null;
+    public event Action? Changed;
+    private void OnChanged() => Changed?.Invoke();
+    public bool PrepareToLeave() => _window.PrepareSession();
+    public void Activate() => _window.ActivateSession();
+    public void Deactivate() => _window.DeactivateSession();
+    public void Save(Action<bool> completed) => completed(_window.PrepareSession() && _window.SaveSession());
+    public Action CapturePosition() => _window.CaptureSessionPosition();
+    public void GoToFragment(string fragment) => _window.NavigateFragment(fragment);
+    public void Dispose() { _window.SessionChanged -= OnChanged; _window.Dispose(); }
+}

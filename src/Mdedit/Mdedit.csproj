@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
-    <ProjectReference Include="..\Mdedit.Core\Mdedit.Core.csproj" />
+    <ProjectReference Include="..\Mdedit.Tui\Mdedit.Tui.csproj" />
     <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
     <ProjectReference Include="..\Shared.Tui\Shared.Tui.csproj" />
   </ItemGroup>

@@ -155,7 +155,8 @@ internal sealed partial class MainWindow
         switch (LinkTargets.Classify(link.Url))
         {
             case LinkTarget.Anchor anchor:
-                FollowAnchor(anchor.Fragment);
+                if (_host is not null) _host.Navigate(CurrentPath, anchor.Fragment);
+                else FollowAnchor(anchor.Fragment);
                 break;
             case LinkTarget.File file:
                 FollowFile(file.Path, file.Fragment);
@@ -188,6 +189,15 @@ internal sealed partial class MainWindow
     private void FollowFile(string path, string? fragment)
     {
         string full = Path.GetFullPath(path, Path.GetDirectoryName(CurrentPath)!);
+        if (_host is not null)
+        {
+            if (string.Equals(full, CurrentPath, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+            {
+                if (fragment is not null) _host.Navigate(full, fragment);
+            }
+            else _host.Navigate(full, fragment);
+            return;
+        }
         if (!File.Exists(full))
         {
             ShowMessage($"Not found: {path}", error: true);
@@ -213,6 +223,29 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>The place the window is in now: its file, the caret and the top line. What Back and Forward leave, and a followed link leaves.</summary>
+    internal Action CaptureSessionPosition()
+    {
+        int caret = _editing ? _editor.CaretOffset : _view.CursorOffset;
+        int top = _view.TopOffset;
+        return () => PlaceStart(caret, top);
+    }
+    internal void NavigateFragment(string fragment)
+    {
+        if (_editing && _renderedVersion != _editor.Version)
+        {
+            RenderBuffer();
+        }
+
+        if (HeadingAnchors.Find(HeadingAnchors.Of(_view.Document), fragment) is { } start)
+        {
+            PlaceStart(start, start);
+        }
+        else
+        {
+            ShowMessage(NoHeading(fragment), error: true);
+        }
+    }
+
     private BackEntry Here() => new(CurrentPath, _view.CursorOffset, _view.TopOffset);
 
     /// <summary>
@@ -221,6 +254,7 @@ internal sealed partial class MainWindow
     /// </summary>
     private void GoBack()
     {
+        if (_host is not null) { _host.History(false); return; }
         if (_back.Peek() is not { } entry)
         {
             ShowMessage(NoPreviousFile, error: true);
@@ -254,6 +288,7 @@ internal sealed partial class MainWindow
     /// </summary>
     private void GoForward()
     {
+        if (_host is not null) { _host.History(true); return; }
         if (_back.PeekForward() is not { } entry)
         {
             ShowMessage(NoNextFile, error: true);
