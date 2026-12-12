@@ -8,7 +8,8 @@
 ## Tasks
 
 - Add reusable full-screen picker state and actions to the Terminal.Gui fork and Shared.Tui.
-- Provide reversible foreground terminal handoff in the fork.
+- Provide reversible Linux foreground terminal handoff in the fork.
+- Implement Windows console handoff with verified reader shutdown and mode restoration.
 - Define the editor contract and adapt cfgedit while preserving hosted and standalone behavior.
 - Build the termex workspace, editor routing, tab lifecycle and close safeguards.
 - Add the generic text editor.
