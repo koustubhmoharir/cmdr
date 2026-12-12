@@ -50,12 +50,20 @@ internal sealed class CellField : TextField
         Width = Dim.Func(_ => WidthForText());
     }
 
+    /// <summary>Optional key handler for specialized cell editors.</summary>
+    public Func<Key, bool>? KeyHandler { get; set; }
+
     /// <summary>Raised when a key the window decides is pressed in the field.</summary>
     public event Action<CellFieldAction>? ActionRequested;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        if (KeyHandler?.Invoke(key) == true)
+        {
+            return true;
+        }
+
         CellFieldAction? action = null;
         if (key == Key.Enter)
         {

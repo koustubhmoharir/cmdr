@@ -1,15 +1,25 @@
 # csvedit formula columns (design)
 
-**Status** · Implemented through stored values and recalculation in the window. Dated decisions record the design review.
+**Status** · Per-cell formulas with explicit Fill Down. Dated decisions record the design review.
 
 ## Purpose
 
-A **formula column** is a temporary column of computed values, shown in the grid between the file's columns. It is never
+A **formula column** is a temporary column of computed values, shown to the right of all file columns. It is never
 written to the file and lives only for the session. Its main use: compute values, copy them, and paste them into real
 columns. A file cell whose text starts with `=` stays literal text; formulas never reach the writer.
 
 Every grid column is either a **file column** (a field of the records) or a **formula column**. A formula column has
-one formula, which applies to every data row (as an Excel calculated column), and a session-only name.
+a session-only name and an independent formula or blank in each data row.
+
+### Cell definitions
+
+Each column holds immutable, ordered, non-overlapping runs of rows. A run shares a bound formula across
+its inclusive, zero-based data-row interval. Gaps read as blanks. Editing one cell can split a run.
+Fill Down reuses the source expression, so each destination evaluates relative offsets from its own row
+and keeps absolute row numbers. The size of a filled definition is independent of the number of rows filled.
+
+Inserts leave gaps, deletes remove the corresponding definitions, and moves and duplicates carry the
+definitions with their rows. These operations preserve relative offsets and fixed row numbers.
 
 ## The ordering rule (no dependency graph)
 
@@ -62,7 +72,8 @@ document or to the formula columns, the values are recomputed.
 
 ### Basic mode (larger files)
 
-Still no restriction on what may be written. Each formula column is classified when it is committed, left to right:
+Each formula column is classified left to right across all its definitions. One stored formula makes the
+whole column stored. Live pages request dependencies only where a definition applies.
 
 - Its **reach** is the largest vertical distance from the row being computed to any cell it needs: for a relative
   reference, its offset; for a live formula column it references, that column's reach added to the offset; an
@@ -95,69 +106,64 @@ Still no restriction on what may be written. Each formula column is classified w
 - The stat of a `FileSource` base is compared before a stored result is published; a change drops it (the
   external-change check reloads).
 
-## Syntax (proof of concept, user, 2026-12-12)
+## Syntax
 
-Formula behaviour is not meant to match Excel exactly; it is specified in more detail later. The first version:
+See the [function reference](csvedit-functions.md) for signatures, conversions, errors and examples.
 
 - A formula starts with `=` (a value typed without `=` is refused with a hint). At most 8,192 characters.
 - **References:** A1 style only, with `$` for absolute column and row: `B5`, `$B5`, `B$5`, `$B$5`; ranges `B2:C10` (the
   endpoints in any order; normalised to a rectangle), whole columns `B:B`. No Excel table syntax, no sheet names, no
-  names. R1C1 display comes later (user). A range is accepted only as a direct argument of `SUM` (the only function
-  that takes one in the proof of concept). An own-column range needs both row endpoints relative and above.
+  names. R1C1 display comes later (user). A range is accepted only as a direct argument in a function position
+  that supports ranges. An own-column range needs both row endpoints relative and above.
 - **Columns** are lettered by **view** position (A, B, C… over all shown columns, file and formula), so a formula can
-  reference an earlier formula column. While any formula column exists, the header shows each column's letter before its
-  name (`C amount`); the raw names stay what Go to matches.
+  reference an earlier formula column. Letters continue across the divider. Go to matches raw names.
 - **Rows** are the gutter's data-row numbers (1 = the first data row; the header is not addressable). A cell above row 1
   or below the last row reads as blank.
 - **Storage:** references are bound to column identities (a file column's index, a formula column's id) and rows
   relative or absolute; `$` markers are kept for display. The editor shows the formula rewritten for the row it is opened
   on; if a relative reference would land above row 1 there, it shows the formula as on the nearest row where every
   reference is valid, and the message line says `Formula as on row N`.
-- **Literals:** numbers (invariant culture), strings in double quotes (`""` for a quote), and `#REF!` (a broken
-  reference, see below; it evaluates to `#REF!`).
-- **Operators:** unary `-` and `+`, `^` (left-associative), `*`, `/`, `+`, `-`, `&`, parentheses. Precedence from
-  highest: unary sign, `^`, `* /`, `+ -`, `&` (Excel's: `-2^2` is 4).
-- **Functions:** `LEN`, `LEFT`, `RIGHT`, `MID`, `SUM`, case-insensitive. An unknown name or a wrong argument count is
-  refused at entry.
+- Literals include invariant numbers, strings in double quotes (`""` escapes a quote), `TRUE`, `FALSE`
+  and `#REF!` for broken references.
+- Operators include unary signs, percent, powers, multiplication and division, addition and subtraction,
+  text concatenation (`&`) and comparisons (`=`, `<>`, `<`, `<=`, `>`, `>=`). Parentheses group expressions.
+- Function names are case-insensitive. The parser validates arity and reference arguments against
+  `FormulaFunctions`, which also supplies completion and signature help in the editor.
 
-### Values (proof of concept)
+### Values
 
-- A value is a number (finite double), text, blank, or an error (`#VALUE!`, `#DIV/0!`, `#REF!`, `#NUM!`).
-- **A file cell** is text; an empty field and a missing cell are blank. A truncated value reads as `#VALUE!`. A malformed
-  record's fields are used as split (as shown).
-- **Text to number** (user, 2026-12-12): the trimmed text parsed with `NumberStyles.Float` in the invariant culture;
-  `Infinity`, `NaN` and out-of-range values do not count as numbers. Arithmetic on text that does not parse is `#VALUE!`;
-  blank is 0 in arithmetic and empty in text.
-- **Number to text** (for `&`, the text functions, display and copy) (**Assumption**): rounded to 15 significant digits,
-  shortest form, invariant, no exponent for magnitudes in [1e-6, 1e15), `E` notation otherwise (`0.1+0.2` → `0.3`). It
-  does not always round-trip the double; accepted for the proof of concept. A non-finite result is `#NUM!`.
-- `LEFT(text, [n=1])`, `RIGHT(text, [n=1])`, `MID(text, start, n)`: counts in UTF-16 code units, truncated to integers;
-  a negative count or `start` < 1 is `#VALUE!`. A cut never splits a surrogate pair: the lone half is left out.
-- `SUM(arg, …)`: a number, numeric text or blank argument is added (blank as 0, non-numeric text is `#VALUE!`); in a
-  range, cells that do not parse as numbers are skipped; the first error in order is the result.
-- In an operator, the left operand's error wins. A text result over 32,767 characters is `#VALUE!`.
+Each expression evaluates to Text, Integer, Decimal, Number, Boolean, Date, DateTime or an error.
+Empty text represents blank. File references use the column classification and retain mismatches as Text.
+`RAW` bypasses conversion for a file cell. Formula results keep their types through references, caching
+and spill to disk. `TYPE` and the type predicates inspect these values directly. `COLUMNTYPE` reads
+the selected type or the classification inferred from the first 100 data rows.
 
 ## Columns of the view
 
-A `ColumnMap` (view column ↔ file column index or formula column id) is the one place that knows the interleaving.
-Rendering and navigation work in view columns; every data boundary in the window dispatches through the map.
+`ColumnMap` lists the file columns in file order followed by the ordered formula identities from
+`FormulaSet`. File columns retain their file indices in the view. The first formula index is the file
+column count. A file without fields keeps its synthetic first column.
 
-- **Placement:** a formula column belongs to a **gap**: after file column k (k = −1: before the first). Formula columns
-  in one gap keep their order. Insert left/right of a column puts the new formula column in that column's gap, next to it.
-  When file column k is deleted, its gap's formula columns join the gap of the nearest surviving file column to its left
-  (or the leading gap), after the ones already there. A file with no fields keeps its synthetic first column.
+- **Selection** stays in one area for Shift, mouse dragging, row and header selections and Ctrl+A.
+  Ordinary navigation and formula reference picking can cross the divider.
+- **Alt+Shift+F** pins or releases the divider independently of the frozen file columns. Its
+  cyan double line becomes a solid cyan bar when pinned. Click the divider in either header row
+  to toggle it or drag to reposition it. Alt+Shift+Left or Right moves it a column width.
+  Rejoining the panes uses the nearest whole-column offset to preserve the cursor's screen position.
+  Narrow windows temporarily clamp the divider or suspend it and, if necessary, the file freeze.
 - **Map changes** (insert, remove, undo, a column command) remap the cursor, the selected columns and the rectangle by
   identity; a target that is gone moves to the nearest column to its left, and a rectangle that cannot be kept exactly
   is cleared.
-- **Freeze:** the session keeps a view prefix; `layouts.json` keeps its file-column count. (Column widths are not set by
+- **Freeze:** the session and `layouts.json` keep the requested file prefix. (Column widths are not set by
   hand in csvedit today; formula column widths come from a stable default (the name's width, at least 10) and the
   first computed page, never a blocking read.)
 - **Find, Count, highlights:** file columns only. The scope is projected to file columns; a scope of only formula columns
-  says `Find covers file columns only`. A start in a formula column starts from its gap, in the search's direction; hits
+  says `Find covers file columns only`. A start in a formula column starts after the last file column. Hits
   are mapped back with the same map revision. Formula cells are never highlighted. A search in flight is restarted when
   the map changes.
 - **Replace:** the scope is projected to file columns (formula columns skipped); only formula columns → the same message.
-- **Delete, Ctrl+X:** a selection with any formula cell is refused whole, before anything is copied or changed.
+- **Delete** clears formula-only selections in one step.
+  **Ctrl+X** refuses any selection containing a formula column before copying.
 - **Paste:** refused whole when its footprint (rows × the widest pasted row, from the cursor) covers a formula column.
   Ctrl+V and terminal paste alike.
 - **Editing:** a formula column's cells open the formula editor (below); its header cell renames it (also in a file
@@ -173,25 +179,34 @@ Rendering and navigation work in view columns; every data boundary in the window
 
 ### Column commands with formula columns
 
-- **Insert column left / right** (file columns) with a selection: the selection's file columns decide position and count
-  as today; a selection of only formula columns inserts as many file columns as are selected, at their gap.
-- **Delete columns** with a mixed selection: the file columns are deleted by the transform; the formula columns are
-  removed in the same history step, when the transform's generation is installed (both or neither; cancel changes
-  nothing). Only formula columns: a formula-set step, no transform.
+- **Ctrl+I** inserts after the last target and **Ctrl+Shift+I** before the first. Each adds as many
+  empty columns as there are targets. File columns use the document transform. Formula columns use
+  a single `InsertEmpty` operation, including on read-only files.
+- **Alt+Delete** (**Delete columns**) removes the selected file columns with a transform or the selected formula columns
+  with one formula history step.
 - **References:** a reference to a file column moves with the column; a reference to a deleted file or formula column
   becomes `#REF!` in the formula text. A range whose endpoint is deleted becomes `#REF!`; a range keeps whatever columns
   lie between its endpoints in the view at evaluation time.
 
 ## Commands
 
-- **Insert formula column left / right**: palette and the header right-click menu. The formula editor opens at once; Esc
-  leaves no column. The name defaults to the formula text.
+- **Alt+F** switches between the two areas at the current row, remembering the active column on each
+  side. If needed it creates one blank formula column. **Alt+Z** freezes through the current file column.
 - **Edit the formula:** F2, Enter, or a typed character on any cell of a formula column opens the inline editor with the
-  column's formula for that row (a typed character replaces it). Committing changes the whole column. A formula that
+  cell's formula (a typed character replaces it). Committing changes only that cell. A formula that
   breaks the ordering rule or does not parse is refused with the reason on the message line, and the editor stays open.
+- **Pointing** starts when the formula editor opens. Arrows insert or replace a reference and move its highlight
+  independently of the grid cursor. F2 toggles between
+  pointing and moving the text caret. The status line shows the mode.
+- **F4** cycles each reference touched by the selection or caret, even in a draft that does not yet parse.
+  The order is relative, both fixed, row fixed, column fixed, then relative again. Whole-column endpoints
+  toggle their column marker. Quoted text stays literal. A pick remains active across F4.
+- **Fill Down** (Ctrl+Enter in a formula column, palette, header menu) fills through the last data row
+  or from the top through the bottom of a single-column rectangle. It overwrites existing formulas in one step.
+  Ctrl+Enter in a file column still shows the whole value. The palette provides Show value for both kinds.
 - **Recalculate formulas** (F9, palette) computes stored columns in basic mode. In full mode the message is
   `Not needed in full mode`.
-- **Header marks** use `ƒ` before a formula column's name and `ƒ!` when values are stale or missing.
+- **Header marks** sit at the right edge of the column. The mark is `ƒ` or, for stale or missing values, `ƒ!`.
 
 ## Undo (user, 2026-12-12)
 
@@ -200,6 +215,7 @@ with the edits, in both modes.
 
 - The formula columns are an immutable **formula set** with a revision. A `FormulaChange` in the overlay's history holds
   the set before and after; Do and Revert install it on the document.
+- A row operation records any accompanying formula changes within the same structural undo step.
 - A formula step goes through its own entry (`CsvDocument.EditFormulas`), not `Edit`: no snapshot of the file, and it
   drops redo (including future generations) as an edit does. It does not change `Overlay.IsDirty` (which is structural);
   its bytes count in the history estimate but never cause a consolidation by themselves.
@@ -230,6 +246,7 @@ with the edits, in both modes.
 4. Full mode: the job, the budget and work bound, publication; the grid, editor, commands, copy.
 5. Basic mode: classification and live pages.
 6. Basic mode: stored values, stale, F9.
+7. Per-cell definitions, Fill Down, and structural row edits with shared undo.
 
 ## Testing
 
@@ -249,5 +266,5 @@ with the edits, in both modes.
 
 ## Later
 
-- R1C1 display (user). More functions, comparisons, `IF`; the detailed specification of behaviour. A whole-column copy
+- R1C1 display (user). A whole-column copy
   or virtual copy (user). Find / filter over formula columns. Faster growing ranges.

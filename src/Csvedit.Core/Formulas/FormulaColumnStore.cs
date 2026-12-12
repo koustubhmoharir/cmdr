@@ -127,8 +127,11 @@ internal sealed class FormulaColumnStore(long memoryBudget, Func<FileStream> ope
     {
         long size = value.Kind switch
         {
-            FormulaValueKind.Number => 9,
             FormulaValueKind.Text => 3L + 2L * value.ToText().Length,
+            FormulaValueKind.Integer or FormulaValueKind.Number or FormulaValueKind.Date => 9,
+            FormulaValueKind.Decimal => 17,
+            FormulaValueKind.Boolean => 2,
+            FormulaValueKind.DateTime => 18,
             _ => 1,
         };
         changeDiskBytes(size);
@@ -142,51 +145,63 @@ internal sealed class FormulaColumnStore(long memoryBudget, Func<FileStream> ope
         _end += size;
     }
 
-    /// <summary>Writes UTF-16 code units directly so even unpaired surrogates round-trip.</summary>
+    /// <summary>Writes values without losing their types or UTF-16 code units.</summary>
     private static void WriteValue(BinaryWriter writer, FormulaValue value)
     {
         byte tag = value.Kind == FormulaValueKind.Error ? (byte)(value.ToText() switch
         {
-            "#VALUE!" => 3,
-            "#DIV/0!" => 4,
-            "#REF!" => 5,
-            "#NUM!" => 6,
-            "…" => 7,
-            _ => throw new InvalidDataException("Unknown formula error."),
+            "#VALUE!" => 8, "#DIV/0!" => 9, "#REF!" => 10, "#NUM!" => 11,
+            "…" => 12, "#N/A" => 13, _ => throw new InvalidDataException("Unknown formula error."),
         }) : (byte)value.Kind;
         writer.Write(tag);
-        if (value.Kind == FormulaValueKind.Number) writer.Write(value.Number);
-        if (value.Kind == FormulaValueKind.Text)
+        switch (value.Kind)
         {
-            string content = value.ToText();
-            writer.Write((ushort)content.Length);
-            writer.Write(MemoryMarshal.AsBytes(content.AsSpan()));
+            case FormulaValueKind.Text:
+                string content = value.ToText();
+                writer.Write((ushort)content.Length);
+                writer.Write(MemoryMarshal.AsBytes(content.AsSpan()));
+                break;
+            case FormulaValueKind.Integer: writer.Write(value.Integer); break;
+            case FormulaValueKind.Decimal: writer.Write(value.Decimal); break;
+            case FormulaValueKind.Number: writer.Write(value.Number); break;
+            case FormulaValueKind.Boolean: writer.Write(value.Boolean); break;
+            case FormulaValueKind.Date: writer.Write(value.Temporal.Ticks); break;
+            case FormulaValueKind.DateTime:
+                writer.Write(value.Temporal.Ticks); writer.Write(value.Offset.HasValue);
+                writer.Write(value.Offset?.Ticks ?? 0); break;
         }
     }
 
-    /// <summary>Reads one value from the current spill-file position.</summary>
     private static FormulaValue ReadValue(BinaryReader reader) => reader.ReadByte() switch
     {
-        0 => FormulaValue.Blank,
-        1 => FormulaValue.FromNumber(reader.ReadDouble()),
-        2 => FormulaValue.FromText(string.Create(reader.ReadUInt16(), reader.BaseStream,
+        0 => FormulaValue.FromText(string.Create(reader.ReadUInt16(), reader.BaseStream,
             static (chars, stream) => stream.ReadExactly(MemoryMarshal.AsBytes(chars)))),
-        3 => FormulaValue.ValueError,
-        4 => FormulaValue.DivideByZero,
-        5 => FormulaValue.ReferenceError,
-        6 => FormulaValue.NumberError,
-        7 => FormulaValue.Unavailable,
+        1 => FormulaValue.FromInteger(reader.ReadInt64()),
+        2 => FormulaValue.FromDecimal(reader.ReadDecimal()),
+        3 => FormulaValue.FromNumber(reader.ReadDouble()),
+        4 => FormulaValue.FromBoolean(reader.ReadBoolean()),
+        5 => FormulaValue.FromDate(new DateTime(reader.ReadInt64())),
+        6 => ReadDateTime(reader),
+        8 => FormulaValue.ValueError, 9 => FormulaValue.DivideByZero,
+        10 => FormulaValue.ReferenceError, 11 => FormulaValue.NumberError,
+        12 => FormulaValue.Unavailable, 13 => FormulaValue.NotAvailable,
         _ => throw new InvalidDataException("Invalid formula value tag."),
     };
 
-    /// <summary>Skips an encoded value without materializing its payload.</summary>
+    private static FormulaValue ReadDateTime(BinaryReader reader)
+    {
+        var date = new DateTime(reader.ReadInt64());
+        bool hasOffset = reader.ReadBoolean();
+        long ticks = reader.ReadInt64();
+        return FormulaValue.FromDateTime(date, hasOffset ? TimeSpan.FromTicks(ticks) : null);
+    }
+
     private static void SkipValue(BinaryReader reader)
     {
         int bytes = reader.ReadByte() switch
         {
-            1 => sizeof(double),
-            2 => 2 * reader.ReadUInt16(),
-            _ => 0,
+            0 => 2 * reader.ReadUInt16(), 1 or 3 or 5 => 8, 2 => 16,
+            4 => 1, 6 => 17, _ => 0,
         };
         if (bytes > 0) reader.BaseStream.Seek(bytes, SeekOrigin.Current);
     }

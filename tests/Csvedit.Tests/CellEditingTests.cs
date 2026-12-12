@@ -55,7 +55,7 @@ public sealed class CellEditingTests : IDisposable
 
         Assert.Equal("19", session.Window.Document.Rows.Fields(0)[0]);
         Assert.Equal(Status("data.csv * ▾", "row 2 / 3  col 1 / 3"), session.Screens[^1].Line(0));
-        Assert.Equal(Line("1   19 │ Ann  │   10.5"), session.Screens[^1].Line(2));
+        Assert.Equal(Line("1         19 │ Ann    │      10.5"), session.Screens[^1].Line(3));
         Assert.Equal(Line("id: 2"), session.Screens[^1].Line(MessageRow));
     }
 
@@ -267,7 +267,7 @@ public sealed class CellEditingTests : IDisposable
             });
 
         Assert.Equal("name2", session.Window.Document.Rows.HeaderFields[1]);
-        Assert.Contains("name2", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.Contains("name2", session.Screens[^1].Text(2), StringComparison.Ordinal);
         Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 2 / 3"), session.Screens[^1].Line(0));
     }
 
@@ -402,7 +402,7 @@ public sealed class CellEditingTests : IDisposable
         Assert.Equal(new[] { "p", "q" }, session.Window.Document.Rows.Fields(2).Take(2).ToArray());
         Assert.Equal(new[] { "r", "s" }, session.Window.Document.Rows.Fields(3).Take(2).ToArray());
         Assert.True(session.Window.Document.Rows.IsInserted(3));
-        Assert.StartsWith("4+", session.Screens[^1].Line(5), StringComparison.Ordinal);
+        Assert.StartsWith("4+", session.Screens[^1].Line(6), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -445,7 +445,7 @@ public sealed class CellEditingTests : IDisposable
             window.NewKeyDownEvent(Key.CursorRight);
         });
 
-        Assert.EndsWith("…✂", session.Screens[^1].Text(2), StringComparison.Ordinal);
+        Assert.EndsWith("…✂", session.Screens[^1].Text(3), StringComparison.Ordinal);
         Assert.Contains(" · cut at 32,767 characters, read-only", session.Screens[^1].Line(MessageRow), StringComparison.Ordinal);
     }
 
@@ -520,7 +520,7 @@ public sealed class CellEditingTests : IDisposable
         Session session = Run(file, null, (_, window) => window.NewKeyDownEvent(Key.CursorDown));
 
         Assert.True(session.Window.Document.Rows.IsMalformed(1));
-        Assert.StartsWith("2⚠", session.Screens[^1].Line(3), StringComparison.Ordinal);
+        Assert.StartsWith("2⚠", session.Screens[^1].Line(4), StringComparison.Ordinal);
         Assert.Contains(" · malformed: ", session.Screens[^1].Line(MessageRow), StringComparison.Ordinal);
     }
 

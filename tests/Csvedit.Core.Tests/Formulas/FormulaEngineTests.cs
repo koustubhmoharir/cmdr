@@ -110,7 +110,7 @@ public sealed class FormulaEngineTests
         queue.WaitUntil(() => engine.State == FormulaEngineState.Ready);
         Assert.Equal(2, Volatile.Read(ref calls));
         Assert.Same(finalMap, latestMap);
-        Assert.Equal([FormulaValue.FromNumber(12)], readyValues);
+        Assert.Equal([FormulaValue.FromInteger(12)], readyValues);
     }
 
     /// <summary>Drops an already-posted completion when the document changes before the UI drains it.</summary>
@@ -170,7 +170,7 @@ public sealed class FormulaEngineTests
     [Theory]
     [InlineData(1, 512, FormulaEngineState.TooCostly)]
     [InlineData(512, 1, FormulaEngineState.OverBudget)]
-    [InlineData(512, 52, FormulaEngineState.OverBudget)]
+    [InlineData(512, 70, FormulaEngineState.OverBudget)]
     public void LimitsPublishNumericErrors(long work, long budget, FormulaEngineState expected)
     {
         using var directory = new TempFolder();

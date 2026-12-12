@@ -72,8 +72,7 @@ The first version is M0a–M5.
 
 - [x] A new file has one column and there is no column command yet, so typing a value and Tab cannot start a second
       column (only a wider paste can). Decision: column commands (insert left / right, delete) as generations. (this commit)
-- [ ] The right-click menu on cells (Edit, Insert row, Duplicate, Delete rows, Copy, Paste, Freeze) in the design's Mouse
-      section was never built; only the header's right-click (column commands) exists.
+- [x] Right-click a cell for grouped cell, column and row commands. Right-click a header for column commands.
 - [x] Alt+N (Count) works only with the focus in the grid, not from the search field. (SearchBar.PassThroughKeys)
 - [x] Confirm a changed stat by the content hash for files under 64 MB, so that a touch (same bytes) is not a change.
 - [x] A clean document whose file changed on disk crashed on the next read of an uncached page (before the one-second check): the row reads as malformed ("The file changed on disk; reloading.") and the check reloads.
@@ -96,3 +95,9 @@ Design: [csvedit-formulas.md](csvedit-formulas.md) (session-only formula columns
 - [x] F6a: Basic mode stored values in Core: paged value store spilling to temp files, `StructureVersion`, whole-document
       stored job (evaluation on entry, Recalculate, all-or-none publication), stale states, copy. (ac603ce)
 - [x] F6b: Stored values in the window: F9 and palette, Esc, progress, `ƒ!` and stale cells, copy, docs. (this commit)
+- [x] F7: Independent formula cells, explicit Fill Down (Ctrl+Enter), sparse definitions and row operations with undo.
+- [x] F8: Insertion preview, colored header letters and names, right-aligned formula marks, single-click header menu.
+- [x] F9: Arrow-key reference entry, F2 mode switch and F4 cycling at the caret or within a selection.
+- [x] F10. Two-row headers, type inference, manual types and date formats, and distinct colors for types, Boolean values and mismatches.
+- [x] F11. Typed formula values, [expanded functions](csvedit-functions.md), completion and signature help.
+- [x] F12. Separate file and formula areas, area-specific insertion and selection, Alt+F navigation and a pinnable divider with independent horizontal scrolling.

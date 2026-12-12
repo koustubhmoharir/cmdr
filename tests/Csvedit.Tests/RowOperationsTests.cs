@@ -248,11 +248,11 @@ public sealed class RowOperationsTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown.WithShift),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.MoveDownKey));
 
-        // The block of rows 1 and 2 passes row 3: the selection is now rows 2 and 3 (one-based), the cursor on the second of them.
+        // The block of rows 1 and 2 passes row 3: the selection is now rows 2 and 3 (one-based), the cursor on the first of them.
         Assert.Equal(new[] { new[] { "3", "Cy" }, new[] { "1", "Ann" }, new[] { "2", "Bob" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(1, session.Window.Model.Position.AnchorRow);
-        Assert.Equal(2, session.Window.Model.Position.Row);
-        Assert.Equal("row 3 / 3  col 1 / 2", session.Window.PositionText());
+        Assert.Equal(2, session.Window.Model.Position.AnchorRow);
+        Assert.Equal(1, session.Window.Model.Position.Row);
+        Assert.Equal("row 2 / 3  col 1 / 2", session.Window.PositionText());
     }
 
     [Fact]

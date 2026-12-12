@@ -34,6 +34,7 @@ public sealed partial class FormulaEngine : IDisposable
     private readonly Action<Action> _post;
     private readonly Func<DocumentSnapshot, ColumnMap, DocumentOptions, CancellationToken, FormulaJobs.Outcome> _evaluate;
     private JobKey? _key;
+    private DateTimeOffset _calculationTime;
     private RunningJob? _running;
     private Dictionary<int, FormulaValue[]>? _values;
     private bool _disposed;
@@ -82,6 +83,7 @@ public sealed partial class FormulaEngine : IDisposable
         bool storedChanged = oldKey is { } prior && prior.StructureVersion != key.StructureVersion && _stored.Count > 0;
         if (keyChanged)
         {
+            _calculationTime = DateTimeOffset.Now;
             _values = null;
             if (_activeStored is null) _running?.Cancellation.Cancel();
             ClearBasic();
@@ -135,12 +137,14 @@ public sealed partial class FormulaEngine : IDisposable
         value = FormulaValue.Blank;
         if (_disposed || _key is not { } key || !IsCurrent(key) || row < 0) return false;
         if (key.Mode == FormulaMode.Basic) return TryGetBasicValue(formulaId, row, out value);
-
         if (_values is not null && _values.TryGetValue(formulaId, out FormulaValue[]? column) && row < column.Length)
         {
             value = column[row];
             return true;
         }
+
+        FormulaColumn? definition = _document.Formulas.Columns.FirstOrDefault(column => column.Id == formulaId);
+        if (definition is not null && row < _document.RowCount && definition.FormulaAt(row) is null) return true;
 
         if ((State is FormulaEngineState.TooCostly or FormulaEngineState.OverBudget or FormulaEngineState.Failed) &&
             key.Map.ViewOf(ColumnId.Formula(formulaId)) >= 0 && row < _document.Rows.RowCount)
@@ -245,5 +249,6 @@ public sealed partial class FormulaEngine : IDisposable
     {
         /// <summary>Gets or sets the worker that can still be reading stores after a window closes.</summary>
         internal Task? Worker { get; set; }
+        internal DateTimeOffset Now { get; init; }
     }
 }

@@ -43,8 +43,8 @@ internal sealed partial class MainWindow : Window
     /// <summary>Shift+F1: the file path dialog.</summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
 
-    /// <summary>Alt+F: freezes the columns through the cursor's column, or unfreezes them.</summary>
-    internal static readonly Key FreezeKey = Key.F.WithAlt;
+    /// <summary>Alt+Z: freezes the columns through the cursor's column, or unfreezes them.</summary>
+    internal static readonly Key FreezeKey = Key.Z.WithAlt;
 
     /// <summary>Alt+L: the Layout dialog, which reopens the file with the layout chosen.</summary>
     internal static readonly Key LayoutKey = Key.L.WithAlt;
@@ -165,7 +165,7 @@ internal sealed partial class MainWindow : Window
         _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
         _titleBar.FileNameClicked += (_, _) => ShowFilePath();
         // The grid takes the focus back from the search bar's field when Enter or Tab hands it over; the window's keys still come through the window.
-        _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, CanFocus = true };
+        _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, AreaFreezeControls = true, CanFocus = true };
         _grid.Show(_model);
         _grid.Clicked += () =>
         {
@@ -173,8 +173,10 @@ internal sealed partial class MainWindow : Window
             SaveFrozen();
         };
         _grid.CellActivated += (row, column) => EditCell(row, column, multiline: false);
+        _grid.CellRightClicked += (row, column) => ShowContextCommands(row, column);
         _grid.Scrolled += FollowField;
-        _grid.ColumnRightClicked += ShowColumnCommands;
+        _grid.ColumnRightClicked += column => ShowContextCommands(null, column);
+        _grid.FreezeRefused += message => ShowMessage(message, error: true);
         _grid.PasteRequested += text =>
         {
             if (_field is null)
@@ -432,6 +434,7 @@ internal sealed partial class MainWindow : Window
 
         position.Row = (int)(index / columns);
         position.Column = (int)(index % columns);
+        _model.Selection.ClearOtherArea(position.Column, layout.AreaBoundary);
         position.ClearRange();
         _grid.Redraw();
         RefreshBars();
@@ -442,6 +445,7 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     private void RefreshBars()
     {
+        _model.RememberColumn();
         _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
         _titleBar.SetPosition(PositionText());
         _message.SetStatus(RecalculationStatus() ?? FormulaEditorStatus() ?? CursorText());
@@ -502,7 +506,7 @@ internal sealed partial class MainWindow : Window
         RefreshBars();
     }
 
-    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(skippedLines: _document.Layout.SkipLines > 0));
+    private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(_document.Layout.SkipLines > 0, _model.Position.PinnedSeparatorX.HasValue));
 
     // Shift+F1: the file path dialog. Enter copies the chosen path through OSC 52 and to the application clipboard, and says so.
     private void ShowFilePath()

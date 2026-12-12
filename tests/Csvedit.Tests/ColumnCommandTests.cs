@@ -1,3 +1,4 @@
+using Csvedit.Core.Formulas;
 using Csvedit.Core.Document;
 using Csvedit.Tui;
 using Shared.Tui;
@@ -10,7 +11,7 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The column commands of the window: Insert column left and right and Delete columns, run from the palette (through their carrier keys) and from a
+/// The column commands of the window: Insert column left and right and Delete columns, run from shortcuts, the palette and a
 /// right-click on a column's header. The tests cover the target columns (the selection, the rectangle, the cursor's column), the header names and the
 /// cursor and selection after the change, the frozen count, one undo step, Esc and the busy refusal, the refusals (a read-only file, a row over the
 /// field limit), and a command over a file whose index is still reading. The palette is watched by its title, and the background work is applied by
@@ -33,13 +34,140 @@ public sealed class ColumnCommandTests : IDisposable
     private readonly List<MainWindow> _windows = [];
 
     [Fact]
-    public void The_palette_lists_the_column_commands_after_the_row_commands_with_no_key_text_and_their_own_keys()
+    public void Cell_menu_previews_the_original_and_a_single_click_reverts_only_the_clicked_cell()
+    {
+        var queue = new PostQueue();
+        var file = _fixture.Opened("data.csv", "id,name\n1,Ann\n2,Bob\n");
+        var session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (_, window) =>
+            {
+                window.Document.Edit(o => o.SetCells(0, 1, [["Chris"], ["Dara"]]));
+                window.Document.Edit(o => o.SetCells(1, 1, [["Edith"]]));
+                window.DocumentChanged();
+            },
+            (app, window) => ClickMenuCommand(app, () => RightClickValue(app, window, "Edith"), "Revert to Bob"),
+            (app, window) =>
+            {
+                Assert.Equal("id,name\n1,Chris\n2,Bob\n", Table(window));
+                Assert.Contains("Bob", TerminalHarness.Snapshot(app, window, Width, Height).Text(4));
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+            },
+            (app, window) =>
+            {
+                Assert.Equal("Edith", window.Document.Rows.Fields(1)[1]);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey);
+            });
+        Assert.Equal("id,name\n1,Chris\n2,Bob\n", Table(session.Window));
+    }
+
+    [Theory]
+    [InlineData("", "(empty)")]
+    [InlineData("first\nsecond", "first↵second")]
+    public void A_cell_revert_restores_the_full_original_and_removes_the_revert_command(string original, string preview)
+    {
+        var file = _fixture.Opened("data.csv", $"id,name\n1,\"{original}\"\n");
+        var session = Run(file, new PostQueue(), null, waitForIndex: true, drain: true,
+            (_, window) =>
+            {
+                window.Document.Edit(o => o.SetCells(0, 1, [["Changed"]]));
+                window.DocumentChanged();
+            },
+            (app, window) => ClickMenuCommand(app, () => RightClickValue(app, window, "Changed"), $"Revert to {preview}"),
+            (app, window) =>
+            {
+                Assert.Equal(original, window.Document.Rows.Fields(0)[1]);
+                Assert.False(window.Document.IsDirty);
+                bool opened = false;
+                using var watch = new DialogWatch(app, "the cell menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                {
+                    opened = true;
+                    TerminalScreen menu = TerminalHarness.Snapshot(app, dialog, Width, Height);
+                    Assert.DoesNotContain(Enumerable.Range(0, Height), row => menu.Text(row).Contains("Revert to", StringComparison.Ordinal));
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                });
+                int x = TerminalHarness.Snapshot(app, window, Width, Height).Text(2).IndexOf("name", StringComparison.Ordinal);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, 3) });
+                watch.Finish();
+                Assert.True(opened);
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+            });
+        Assert.Equal("Changed", session.Window.Document.Rows.Fields(0)[1]);
+    }
+
+    [Fact]
+    public void Reverting_an_added_field_preserves_an_explicit_empty_field_to_its_left()
+    {
+        var file = _fixture.Opened("short.csv", "id,name,amount\n1\n");
+        var session = Run(file, new PostQueue(), null, waitForIndex: true, drain: true,
+            (_, window) =>
+            {
+                window.Document.Edit(o => o.SetCells(0, 1, [["", "543"]]));
+                window.DocumentChanged();
+            },
+            (app, window) => ClickMenuCommand(app, () => RightClickValue(app, window, "543"), "Revert to (missing)"),
+            (app, window) =>
+            {
+                Assert.Equal("id,name,amount\n1,\n", Table(window));
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+            });
+        Assert.Equal("id,name,amount\n1,,543\n", Table(session.Window));
+    }
+
+    [Fact]
+    public void Header_reverts_the_clicked_column_in_one_undo_step_and_preserves_other_edits()
+    {
+        var queue = new PostQueue();
+        var file = _fixture.Opened("data.csv", Named);
+        var session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (_, window) =>
+            {
+                window.Document.Edit(o => o.SetCells(0, 0, [["a", "b"], ["c", "d"]]));
+                window.DocumentChanged();
+            },
+            (app, window) => ClickHeaderCommand(app, window, "c2", "Revert column", ""),
+            (app, window) =>
+            {
+                Assert.Equal("c1,c2,c3\na,2,3\nc,5,6\n", Table(window));
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
+            },
+            (app, window) =>
+            {
+                Assert.Equal("c1,c2,c3\na,b,3\nc,d,6\n", Table(window));
+                app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey);
+            });
+        Assert.Equal("c1,c2,c3\na,2,3\nc,5,6\n", Table(session.Window));
+    }
+
+    private static void RightClickValue(IApplication app, MainWindow window, string value)
+    {
+        TerminalScreen screen = TerminalHarness.Snapshot(app, window, Width, Height);
+        int y = screen.RowOf(value);
+        int x = screen.Text(y).IndexOf(value, StringComparison.Ordinal);
+        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, y) });
+    }
+
+    [Theory]
+    [InlineData("Insert column left", "", "c1,,c2,c3\n1,,2,3\n4,,5,6\n")]
+    [InlineData("Insert column right", "", "c1,c2,,c3\n1,2,,3\n4,5,,6\n")]
+    [InlineData("Delete columns", "Delete", "c1,c3\n1,3\n4,6\n")]
+    public void A_single_click_on_a_header_menu_command_runs_it_on_the_clicked_column(string command, string filter, string expected)
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, window) => ClickHeaderCommand(app, window, "c2", command, filter),
+            (app, window) => WaitForMessage(queue, app, window, command == "Delete columns" ? "Deleted 1 column" : "Inserted 1 column"));
+        Assert.Equal(expected, Table(session.Window));
+    }
+
+    [Fact]
+    public void The_palette_lists_the_column_commands_after_the_row_commands_with_insertion_and_deletion_shortcuts()
     {
         List<PaletteCommand> commands = CsveditHints.GridCommands().ToList();
         int rowsEnd = commands.FindIndex(command => command.Name == "Move rows down");
 
         Assert.Equal(new[] { "Insert column left", "Insert column right", "Delete columns" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Name));
-        Assert.All(commands.Skip(rowsEnd + 1).Take(3), command => Assert.Equal(string.Empty, command.KeyText));
+        Assert.Equal(new[] { "^⇧I", "^I", "Alt+Del" }, commands.Skip(rowsEnd + 1).Take(3).Select(command => command.KeyText));
         Assert.Equal(
             new[] { MainWindow.InsertLeftKey, MainWindow.InsertRightKey, MainWindow.DeleteColumnsKey },
             commands.Skip(rowsEnd + 1).Take(3).Select(command => command.Key));
@@ -78,8 +206,10 @@ public sealed class ColumnCommandTests : IDisposable
         Assert.Equal(new[] { "value," }, File.ReadAllLines(path));
     }
 
-    [Fact]
-    public void Insert_column_left_of_two_selected_columns_inserts_two_empty_columns_before_the_lowest_and_selects_them()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Insert_column_left_of_two_selected_columns_inserts_two_empty_columns_before_the_lowest_and_selects_them(bool shortcut)
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("data.csv", Named);
@@ -91,7 +221,11 @@ public sealed class ColumnCommandTests : IDisposable
             waitForIndex: true,
             drain: true,
             (app, _) => SelectColumnsOneAndTwo(app),
-            (app, _) => ChooseCommand(app, "Insert column left"),
+            (app, _) =>
+            {
+                if (shortcut) app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl.WithShift);
+                else ChooseCommand(app, "Insert column left");
+            },
             (app, window) => WaitForMessage(queue, app, window, "Inserted 2 columns"));
 
         Assert.Equal("c1,,,c2,c3\n1,,,2,3\n4,,,5,6\n", Table(session.Window));
@@ -99,8 +233,10 @@ public sealed class ColumnCommandTests : IDisposable
         Assert.Equal(new[] { 1, 2 }, session.Window.Model.Selection.SelectedColumns.Order());
     }
 
-    [Fact]
-    public void Insert_column_right_of_two_selected_columns_inserts_two_empty_columns_after_the_highest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Insert_column_right_of_two_selected_columns_inserts_two_empty_columns_after_the_highest(bool shortcut)
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("data.csv", Named);
@@ -112,7 +248,11 @@ public sealed class ColumnCommandTests : IDisposable
             waitForIndex: true,
             drain: true,
             (app, _) => SelectColumnsOneAndTwo(app),
-            (app, _) => ChooseCommand(app, "Insert column right"),
+            (app, _) =>
+            {
+                if (shortcut) app.Keyboard.RaiseKeyDownEvent(Key.I.WithCtrl);
+                else ChooseCommand(app, "Insert column right");
+            },
             (app, window) => WaitForMessage(queue, app, window, "Inserted 2 columns"));
 
         Assert.Equal("c1,c2,c3,,\n1,2,3,,\n4,5,6,,\n", Table(session.Window));
@@ -138,12 +278,15 @@ public sealed class ColumnCommandTests : IDisposable
             (app, window) => WaitForMessage(queue, app, window, "Inserted 1 column"));
 
         Assert.Equal("1,,2,3\n4,,5,6\n", Table(session.Window));
+        Assert.Equal(1, session.Window.Model.Layout.HeaderRows);
         Assert.Equal("B", session.Window.Model.Layout.Data.Header(1));
         Assert.Equal("C", session.Window.Model.Layout.Data.Header(2));
     }
 
-    [Fact]
-    public void Delete_columns_with_no_selection_deletes_the_cursors_column_and_the_cursor_stays_at_its_index()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Delete_columns_with_no_selection_deletes_the_cursors_column_and_the_cursor_stays_at_its_index(bool shortcut)
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("data.csv", Named);
@@ -155,7 +298,19 @@ public sealed class ColumnCommandTests : IDisposable
             waitForIndex: true,
             drain: true,
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight),
-            (app, _) => ChooseCommand(app, "Delete columns"),
+            (app, _) =>
+            {
+                if (!shortcut)
+                {
+                    ChooseCommand(app, "Delete columns");
+                    return;
+                }
+
+                // xterm and tmux encode Alt+Delete as CSI 3;3~.
+                var key = new Terminal.Gui.Drivers.CsiKeyPattern().GetKey("\u001b[3;3~");
+                Assert.Equal(Key.Delete.WithAlt, key);
+                app.Keyboard.RaiseKeyDownEvent(key!);
+            },
             (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
 
         Assert.Equal("c1,c3\n1,3\n4,6\n", Table(session.Window));
@@ -335,13 +490,21 @@ public sealed class ColumnCommandTests : IDisposable
             waitForIndex: true,
             drain: true,
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight),
+            (_, window) => window.Model.SetColumnType([1], CsvColumnType.Text),
             (app, _) => ChooseCommand(app, "Insert column left"),
             (app, window) => WaitForMessage(queue, app, window, "Inserted 1 column"),
+            (_, window) =>
+            {
+                Assert.Equal(CsvColumnType.Auto, window.Model.ColumnTypeOverride(1));
+                Assert.Equal(CsvColumnType.Text, window.Model.ColumnTypeOverride(2));
+            },
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey),
             (_, window) => queue.WaitUntil(() => Table(window) == Named),
+            (_, window) => Assert.Equal(CsvColumnType.Text, window.Model.ColumnTypeOverride(1)),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey),
             (_, window) => queue.WaitUntil(() => Table(window) == inserted));
 
+        Assert.Equal(CsvColumnType.Text, session.Window.Model.ColumnTypeOverride(2));
         Assert.Equal(inserted, Table(session.Window));
     }
 
@@ -451,7 +614,7 @@ public sealed class ColumnCommandTests : IDisposable
     }
 
     [Fact]
-    public void A_right_click_on_a_header_lists_the_three_column_commands_and_Delete_columns_deletes_that_column()
+    public void A_right_click_on_a_header_lists_column_commands_and_Delete_columns_deletes_that_column()
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("data.csv", Named);
@@ -466,7 +629,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, window) => Choose(app, () => RightClickHeader(app, window, "c2"), "Delete columns", screen => listed.AddRange(ListedNames(screen))),
             (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
 
-        Assert.Equal(new[] { "Insert column left", "Insert column right", "Delete columns" }, listed);
+        Assert.Equal(new[] { "Insert column left", "Insert column right", "Delete columns", "Set column type" }, listed);
         Assert.Equal("c1,c3\n1,3\n4,6\n", Table(session.Window));
     }
 
@@ -495,7 +658,7 @@ public sealed class ColumnCommandTests : IDisposable
     }
 
     [Fact]
-    public void A_right_click_on_a_column_outside_the_selection_selects_only_that_column()
+    public void A_header_command_outside_the_selection_applies_only_to_the_clicked_column()
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("data.csv", Named);
@@ -511,6 +674,239 @@ public sealed class ColumnCommandTests : IDisposable
             (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
 
         Assert.Equal("c1,c2\n1,2\n4,5\n", Table(session.Window));
+    }
+
+    [Fact]
+    public void Dismissing_a_header_menu_with_the_close_button_preserves_cursor_range_and_column_selection()
+    {
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        Run(file, new PostQueue(), null, waitForIndex: true, drain: true,
+            (_, window) =>
+            {
+                window.Model.Position.Row = 0;
+                window.Model.Position.Column = 0;
+                window.Model.Position.AnchorRow = 1;
+                window.Model.Position.AnchorColumn = 1;
+                window.Model.Selection.ToggleColumn(0);
+            },
+            (app, window) =>
+            {
+                using var watch = new DialogWatch(app, "the header menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                {
+                    TerminalScreen screen = TerminalHarness.Snapshot(app, dialog, Width, Height);
+                    int y = screen.RowOf("X");
+                    int x = screen.Text(y).IndexOf("X", StringComparison.Ordinal);
+                    Assert.True(x >= 0);
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(x, y) });
+                });
+                RightClickHeader(app, window, "c3");
+                watch.Finish();
+                Assert.Equal(0, window.Model.Position.Row);
+                Assert.Equal(0, window.Model.Position.Column);
+                Assert.Equal(1, window.Model.Position.AnchorRow);
+                Assert.Equal(1, window.Model.Position.AnchorColumn);
+                Assert.Equal([0], window.Model.Selection.SelectedColumns);
+                Assert.Equal(Named, Table(window));
+            });
+    }
+
+    [Fact]
+    public void An_unmodified_cell_menu_lists_grouped_commands_avoids_the_cell_and_escape_changes_nothing()
+    {
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        Run(file, new PostQueue(), null, waitForIndex: true, drain: true,
+            (app, window) =>
+            {
+                TerminalScreen before = TerminalHarness.Snapshot(app, window, Width, Height);
+                int y = before.RowOf("5");
+                int x = before.Text(y).IndexOf("5", StringComparison.Ordinal);
+                Assert.True(x >= 0);
+                using var watch = new DialogWatch(app, "the cell menu", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+                {
+                    TerminalScreen menu = TerminalHarness.Snapshot(app, dialog, Width, Height);
+                    string[] rows = Enumerable.Range(0, Height).Select(menu.Text).ToArray();
+                    foreach (string command in new[] { "Edit cell", "Copy", "Show value", "Insert column left", "Insert column right", "Delete columns", "Set column type", "Insert row below", "Delete rows" })
+                    {
+                        Assert.Contains(rows, row => row.Contains(command, StringComparison.Ordinal));
+                    }
+                    Assert.Contains("^Enter", menu.Text(menu.RowOf("Fill down")), StringComparison.Ordinal);
+                    Assert.NotEqual(menu.At("Fill down").Foreground, menu.At("^Enter").Foreground);
+                    Assert.Equal(menu.At("Fill down").Background, menu.At("^Enter").Background);
+                    Assert.True(rows.Count(row => row.Contains('─')) >= 2);
+                    Assert.False(dialog.FrameToScreen().Contains(x, y));
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                });
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, y) });
+                watch.Finish();
+                Assert.Equal(0, window.Model.Position.Row);
+                Assert.Equal(0, window.Model.Position.Column);
+                Assert.Null(window.Model.Position.AnchorRow);
+                Assert.Null(window.Model.Position.AnchorColumn);
+                Assert.Empty(window.Model.Selection.SelectedColumns);
+                Assert.Equal(Named, Table(window));
+                Assert.False(window.Document.IsDirty);
+            });
+    }
+
+    [Fact]
+    public void A_cell_menu_row_command_targets_the_clicked_row()
+    {
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, new PostQueue(), null, waitForIndex: true, drain: true,
+            (app, window) => Choose(app, () => RightClickValue(app, window, "5"), "Insert row below"));
+        Assert.Equal("c1,c2,c3\n1,2,3\n4,5,6\n,,\n", Table(session.Window));
+    }
+
+    [Fact]
+    public void A_cell_menu_column_command_targets_the_clicked_column()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, window) => Choose(app, () => RightClickValue(app, window, "5"), "Delete columns"),
+            (app, window) => WaitForMessage(queue, app, window, "Deleted 1 column"));
+        Assert.Equal("c1,c3\n1,3\n4,6\n", Table(session.Window));
+    }
+
+    [Fact]
+    public void Set_column_type_applies_to_selected_columns_and_Auto_clears_the_override()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, _) => SelectColumnsOneAndTwo(app),
+            (app, _) => ChooseType(app, () => ChooseCommand(app, "Set column type"), "Text", click: true),
+            (_, window) =>
+            {
+                Assert.Equal(CsvColumnType.Auto, window.Model.ColumnTypeOverride(0));
+                Assert.Equal(CsvColumnType.Text, window.Model.ColumnTypeOverride(1));
+                Assert.Equal(CsvColumnType.Text, window.Model.ColumnTypeOverride(2));
+            },
+            (app, _) => ChooseType(app, () => app.Keyboard.RaiseKeyDownEvent(MainWindow.SetColumnTypeKey), "Auto"));
+
+        Assert.Equal(CsvColumnType.Auto, session.Window.Model.ColumnTypeOverride(1));
+        Assert.Equal(CsvColumnType.Auto, session.Window.Model.ColumnTypeOverride(2));
+        Assert.Equal(Named, Table(session.Window));
+        Assert.False(session.Window.Document.IsDirty);
+    }
+
+    [Fact]
+    public void Cancelling_the_column_type_picker_keeps_the_override()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, _) => ChooseType(app, () => app.Keyboard.RaiseKeyDownEvent(MainWindow.SetColumnTypeKey), "Text"),
+            (app, _) => ChooseType(app, () => app.Keyboard.RaiseKeyDownEvent(MainWindow.SetColumnTypeKey), null));
+
+        Assert.Equal(CsvColumnType.Text, session.Window.Model.ColumnTypeOverride(0));
+        Assert.Equal(Named, Table(session.Window));
+    }
+
+    [Fact]
+    public void Header_menu_sets_the_clicked_column_type()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("data.csv", Named);
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, window) => ChooseType(app,
+                () => Choose(app, () => RightClickHeader(app, window, "c2"), "Set column type"), "Integer"));
+
+        Assert.Equal(CsvColumnType.Auto, session.Window.Model.ColumnTypeOverride(0));
+        Assert.Equal(CsvColumnType.Integer, session.Window.Model.ColumnTypeOverride(1));
+        Assert.Equal(Named, Table(session.Window));
+    }
+
+    [Fact]
+    public void Date_type_requires_a_valid_explicit_format_and_cancel_keeps_the_previous_format()
+    {
+        var queue = new PostQueue();
+        OpenedCsv file = _fixture.Opened("dates.csv", "date\n01/02/2024\n");
+        WindowFixture.Session session = Run(file, queue, null, waitForIndex: true, drain: true,
+            (app, _) => ChooseDateFormat(app, "dd/MM/yyyy", cancel: false),
+            (_, window) =>
+            {
+                Assert.Equal(CsvColumnType.Date, window.Model.ColumnTypeOverride(0));
+                Assert.Equal("dd/MM/yyyy", window.Model.Data.DateFormat(0));
+            },
+            (app, _) => ChooseDateFormat(app, "MM/dd/yyyy", cancel: true));
+
+        Assert.Equal("dd/MM/yyyy", session.Window.Model.Data.DateFormat(0));
+        Assert.Equal("date\n01/02/2024\n", Table(session.Window));
+        Assert.False(session.Window.Document.IsDirty);
+    }
+
+    private static void ChooseDateFormat(IApplication app, string format, bool cancel)
+    {
+        using var prompt = new DialogWatch(app, "the date format prompt", view => view is Dialog<string?> { Title: "Date format" }, dialog =>
+        {
+            try
+            {
+                var field = dialog.SubViews.OfType<TextField>().Single();
+                if (cancel)
+                {
+                    Assert.Equal("dd/MM/yyyy", field.Text);
+                }
+                else
+                {
+                    field.Text = "invalid";
+                    app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                    Assert.Same(dialog, app.TopRunnableView);
+                }
+
+                field.Text = format;
+                app.Keyboard.RaiseKeyDownEvent(cancel ? Key.Esc : Key.Enter);
+            }
+            finally
+            {
+                if (app.TopRunnableView == dialog && dialog is IRunnable runnable)
+                {
+                    app.RequestStop(runnable);
+                }
+            }
+        });
+        ChooseType(app, () => app.Keyboard.RaiseKeyDownEvent(MainWindow.SetColumnTypeKey), "Date");
+        prompt.Finish();
+    }
+
+    private static void ChooseType(IApplication app, Action open, string? type, bool click = false)
+    {
+        using var picker = new DialogWatch(app, "the column type picker", view => view is Dialog<int?> { Title: "Set column type" }, dialog =>
+        {
+            try
+            {
+                if (type is null)
+                {
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                    return;
+                }
+
+                foreach (char letter in type)
+                {
+                    app.Keyboard.RaiseKeyDownEvent(new Key(letter));
+                }
+
+                if (click)
+                {
+                    var list = dialog.SubViews.OfType<ListView>().Single();
+                    System.Drawing.Rectangle bounds = list.ViewportToScreen();
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(bounds.X, bounds.Y) });
+                }
+                else
+                {
+                    app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                }
+            }
+            finally
+            {
+                if (app.TopRunnableView == dialog && dialog is IRunnable runnable)
+                {
+                    app.RequestStop(runnable);
+                }
+            }
+        });
+        open();
+        picker.Finish();
     }
 
     /// <inheritdoc/>
@@ -572,13 +968,53 @@ public sealed class ColumnCommandTests : IDisposable
         app.Keyboard.RaiseKeyDownEvent(MainWindow.SelectColumnKey);
     }
 
-    // Right-clicks the header cell of the named column on the screen (the header is the grid's first row, the second row of the window).
+    // Right-clicks the name row of the header, below the letters and types.
     private static void RightClickHeader(IApplication app, MainWindow window, string name)
     {
         TerminalScreen screen = TerminalHarness.Snapshot(app, window, Width, Height);
-        int column = screen.Text(1).IndexOf(name, StringComparison.Ordinal);
+        int column = screen.Text(2).IndexOf(name, StringComparison.Ordinal);
         Assert.True(column >= 0, $"The header {name} is not on the screen.");
-        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, 1) });
+        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, 2) });
+    }
+
+    private static void ClickHeaderCommand(IApplication app, MainWindow window, string header, string command, string filter) =>
+        ClickMenuCommand(app, () => RightClickHeader(app, window, header), command, filter);
+
+    private static void ClickMenuCommand(IApplication app, Action open, string command, string filter = "")
+    {
+        using var palette = new DialogWatch(app, "the command palette", view => view is Dialog<int?> { Title: "Commands" }, dialog =>
+        {
+            try
+            {
+                foreach (char letter in filter)
+                {
+                    app.Keyboard.RaiseKeyDownEvent(new Key(letter));
+                }
+
+                if (filter.Length > 0)
+                {
+                    var list = dialog.SubViews.OfType<ListView>().Single();
+                    System.Drawing.Rectangle bounds = list.ViewportToScreen();
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(bounds.X, bounds.Y + 1) });
+                    Assert.Same(dialog, app.TopRunnableView);
+                    Assert.Null(((Dialog<int?>)dialog).Result);
+                }
+
+                TerminalScreen screen = TerminalHarness.Snapshot(app, dialog, Width, Height);
+                int row = Enumerable.Range(0, Height).First(index => screen.Text(index).Contains(command, StringComparison.Ordinal));
+                int column = screen.Text(row).IndexOf(command, StringComparison.Ordinal);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(column, row) });
+            }
+            finally
+            {
+                if (app.TopRunnableView == dialog && dialog is IRunnable runnable)
+                {
+                    app.RequestStop(runnable);
+                }
+            }
+        });
+        open();
+        palette.Finish();
     }
 
     // Opens the palette with Ctrl+F1 and chooses a command by its name, typed into the filter, then Enter.
@@ -613,9 +1049,9 @@ public sealed class ColumnCommandTests : IDisposable
         palette.Finish();
     }
 
-    // The names of the commands the palette lists on the screen, in the rows' order: the three the header's palette shows.
+    // The names of the commands checked in the header's palette, plus a grid-only command.
     private static IEnumerable<string> ListedNames(TerminalScreen screen) =>
-        new[] { "Insert column left", "Insert column right", "Delete columns", "Next cell" }
+        new[] { "Insert column left", "Insert column right", "Delete columns", "Set column type", "Revert column", "Next cell" }
             .Where(name => Enumerable.Range(0, Height).Any(row => screen.Text(row).Contains(name, StringComparison.Ordinal)));
 
     // Waits until the message line shows the text: the result of a job is applied when the queue is drained, and a message says when it is.

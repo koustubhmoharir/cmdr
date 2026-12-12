@@ -77,7 +77,7 @@ internal sealed partial class MainWindow
     // Inserts an empty row below (or above) the cursor's row, or the first row of a document with no rows, and moves the cursor to it.
     private void InsertRow(bool above)
     {
-        CursorCell(out int row, out int column);
+        RowCommandCell(out int row, out int column);
         int at = _document.RowCount == 0 ? 0 : above ? row : row + 1;
         if (!ApplyRowEdit(o => o.InsertRows(at, 1)))
         {
@@ -113,7 +113,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        CursorCell(out int row, out int column);
+        RowCommandCell(out int row, out int column);
         (int first, int count) = TargetRows();
         if (!ApplyRowEdit(o => o.DeleteRows(first, count)))
         {
@@ -148,6 +148,12 @@ internal sealed partial class MainWindow
             return;
         }
 
+        if (_menuTarget is { Row: int row } target && (_grid.SelectedRange is null || OutsideSelectedRange))
+        {
+            _model.Position.ClearRange();
+            _model.Position.Row = row;
+            _model.Position.Column = target.Column;
+        }
         _model.Position.Row += delta;
         if (_model.Position.AnchorRow is { } anchor)
         {
@@ -160,12 +166,12 @@ internal sealed partial class MainWindow
     // The rows a row operation acts on: the selected rows, or the cursor's row alone. The first row and the count.
     private (int First, int Count) TargetRows()
     {
-        if (_grid.SelectedRange is { } range)
+        if (!OutsideSelectedRange && _grid.SelectedRange is { } range)
         {
             return (range.FirstRow, range.RowCount);
         }
 
-        CursorCell(out int row, out _);
+        RowCommandCell(out int row, out _);
         return (row, 1);
     }
 

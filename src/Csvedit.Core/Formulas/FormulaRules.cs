@@ -20,7 +20,7 @@ internal static class FormulaRules
     internal const int MaxReach = 256;
 
     /// <summary>A direct read of a relative interval or one absolute row in a referenced column.</summary>
-    internal readonly record struct RowWindow(ColumnId Column, bool Absolute, long First, long Last);
+    internal readonly record struct RowWindow(ColumnId Column, bool Absolute, long First, long Last, int AppliesFirst = 0, int AppliesLast = int.MaxValue - 1);
 
     /// <summary>A column's classification, relative reach and direct row requirements.</summary>
     internal sealed record Rule(FormulaColumn Definition, string? Reason, int Reach, IReadOnlyList<RowWindow> Windows)
@@ -50,7 +50,7 @@ internal static class FormulaRules
     {
         int position = map.ViewOf(ColumnId.Formula(owner.Id));
         var pending = new Stack<FormulaNode>();
-        pending.Push(owner.Formula.Root);
+        foreach (FormulaRange range in owner.Ranges) pending.Push(range.Formula.Root);
         while (pending.TryPop(out FormulaNode? node))
         {
             if (node is ReferenceNode reference)
@@ -82,53 +82,69 @@ internal static class FormulaRules
     {
         var windows = new HashSet<RowWindow>();
         var pending = new Stack<FormulaNode>();
-        pending.Push(definition.Formula.Root);
         long reach = 0;
         string? reason = null;
-        while (reason is null && pending.TryPop(out FormulaNode? node))
+        int applicableFirst = 0, applicableLast = 0;
+        foreach (FormulaRange applicable in definition.Ranges)
         {
-            switch (node)
+            applicableFirst = applicable.First;
+            applicableLast = applicable.Last;
+            pending.Push(applicable.Formula.Root);
+            while (reason is null && pending.TryPop(out FormulaNode? node))
             {
-                case ReferenceNode reference:
-                    FormulaRow row = reference.Endpoint.Row!.Value;
-                    AddWindow(reference.Endpoint.Column, row.Absolute, row.Value, row.Value);
-                    break;
-                case RangeNode range:
-                    int first = map.ViewOf(range.First.Column);
-                    int last = map.ViewOf(range.Last.Column);
-                    if (range.First.Row is not { } top || range.Last.Row is not { } bottom)
-                    {
-                        reason = "whole-column range";
-                    }
-                    else if (top.Absolute || bottom.Absolute)
-                    {
-                        reason = "range with a fixed row";
-                    }
-                    else
-                    {
-                        long lo = Math.Min(top.Value, bottom.Value);
-                        long hi = Math.Max(top.Value, bottom.Value);
-                        if (hi - lo >= MaxReach)
+                switch (node)
+                {
+                    case CallNode { Name: "COLUMNTYPE" } metadata:
+                        ColumnId? source = metadata.Arguments[0] switch
                         {
-                            reason = "range spans more than 256 rows";
+                            ReferenceNode r => r.Endpoint.Column,
+                            RangeNode rr => rr.First.Column,
+                            _ => null,
+                        };
+                        if (source is { IsFormula: true } id && map.TypeOf(id).Type == CsvColumnType.Auto)
+                            AddWindow(id, true, 1, 100);
+                        break;
+                    case ReferenceNode reference:
+                        FormulaRow row = reference.Endpoint.Row!.Value;
+                        AddWindow(reference.Endpoint.Column, row.Absolute, row.Value, row.Value);
+                        break;
+                    case RangeNode range:
+                        int first = map.ViewOf(range.First.Column);
+                        int last = map.ViewOf(range.Last.Column);
+                        if (range.First.Row is not { } top || range.Last.Row is not { } bottom)
+                        {
+                            reason = "whole-column range";
                         }
-                        else if (lo < -MaxReach || hi > MaxReach)
+                        else if (top.Absolute || bottom.Absolute)
                         {
-                            reason = "range reaches beyond 256 rows";
+                            reason = "range with a fixed row";
                         }
-                        else if (first >= 0 && last >= 0)
+                        else
                         {
-                            for (int at = Math.Min(first, last); at <= Math.Max(first, last) && reason is null; at++)
+                            long lo = Math.Min(top.Value, bottom.Value);
+                            long hi = Math.Max(top.Value, bottom.Value);
+                            if (hi - lo >= MaxReach)
                             {
-                                AddWindow(map[at], false, lo, hi);
+                                reason = "range spans more than 256 rows";
+                            }
+                            else if (lo < -MaxReach || hi > MaxReach)
+                            {
+                                reason = "range reaches beyond 256 rows";
+                            }
+                            else if (first >= 0 && last >= 0)
+                            {
+                                for (int at = Math.Min(first, last); at <= Math.Max(first, last) && reason is null; at++)
+                                {
+                                    AddWindow(map[at], false, lo, hi);
+                                }
                             }
                         }
-                    }
 
-                    break;
-                default:
-                    node.PushChildren(pending);
-                    break;
+                        break;
+                    default:
+                        node.PushChildren(pending);
+                        break;
+                }
             }
         }
 
@@ -145,7 +161,7 @@ internal static class FormulaRules
 
             if (map.ViewOf(column) < 0) return;
 
-            windows.Add(new(column, absolute, lo, hi));
+            windows.Add(new(column, absolute, lo, hi, applicableFirst, applicableLast));
             if (absolute) return;
             Rule? dependency = rules.GetValueOrDefault(column.Index);
             if (column.IsFormula && dependency?.Live != true) return;

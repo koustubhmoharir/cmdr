@@ -12,8 +12,8 @@ namespace Csvedit.Tests;
 /// </summary>
 public sealed partial class MainWindowTests
 {
-    // A taller window shows all 41 commands, plus Edit skipped lines when the layout skips lines.
-    private const int PaletteHeight = 46;
+    // A taller window shows all 45 commands, plus Edit skipped lines when the layout skips lines.
+    private const int PaletteHeight = 49;
 
     [Fact]
     public void Ctrl_F1_opens_the_palette_listing_the_grid_commands_with_their_keys_and_Esc_closes_it()
@@ -37,16 +37,20 @@ public sealed partial class MainWindowTests
                 row => open.Text(row).Contains(command.Name, StringComparison.Ordinal) && open.Text(row).Contains(command.KeyText, StringComparison.Ordinal));
         }
 
+        // The first command is highlighted while focus is in the filter.
+        Assert.NotEqual(open.At("Next cell").Foreground, open.At("Tab").Foreground);
+        Assert.Equal(open.At("Next cell").Background, open.At("Tab").Background);
+
         // Esc closes the palette, and the window is still there with its cursor where it was.
         Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), session.Screens[^1].Line(0));
         Assert.False(session.Window.Stopped);
     }
 
     [Fact]
-    public void The_palette_lists_41_commands_and_42_when_the_layout_skips_lines()
+    public void The_palette_lists_45_commands_and_46_when_the_layout_skips_lines()
     {
-        Assert.Equal(41, CsveditHints.GridCommands().Count);
-        Assert.Equal(42, CsveditHints.GridCommands(skippedLines: true).Count);
+        Assert.Equal(45, CsveditHints.GridCommands().Count);
+        Assert.Equal(46, CsveditHints.GridCommands(skippedLines: true).Count);
     }
 
     [Fact]

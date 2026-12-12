@@ -43,7 +43,15 @@ public sealed class FormulaEvaluatorTests
     public void ReturnsNumbers(string text, double expected)
     {
         FormulaValue result = Evaluate(text, new Table(View));
-        Assert.Equal(FormulaValueKind.Number, result.Kind);
+        FormulaValueKind expectedKind = text switch
+        {
+            "=+A99" or "=A2+1" or "=A3+1" or "=(1+2)*3" or "=2*-3"
+                or "=LEN(\"a\"\"b\")" or "=LEN(\"😀x\")" or "=LEN(0.1+0.2)" or "=LEN(A99)"
+                or "=SUM(A$99:B$100)" => FormulaValueKind.Integer,
+            "=8/2/2" => FormulaValueKind.Decimal,
+            _ => FormulaValueKind.Number,
+        };
+        Assert.Equal(expectedKind, result.Kind);
         Assert.Equal(expected, result.Number);
     }
 
@@ -247,7 +255,7 @@ public sealed class FormulaEvaluatorTests
     [InlineData("signs", 1)]
     [InlineData("addition", 4096)]
     [InlineData("calls", 1)]
-    public void HandlesDeepFormulas(string shape, double expected)
+    public void HandlesDeepFormulas(string shape, long expected)
     {
         string text = shape switch
         {
@@ -259,7 +267,7 @@ public sealed class FormulaEvaluatorTests
         Formula formula = FormulaSyntaxTests.Parse(text, View, View[2], 1);
         Formula rewritten = FormulaRewriter.Rewrite(formula, column => column);
         Assert.Equal(text, FormulaFormatter.Format(rewritten, View, 1).Text);
-        Assert.Equal(FormulaValue.FromNumber(expected), FormulaEvaluator.Evaluate(rewritten, 1, new Table(View)));
+        Assert.Equal(FormulaValue.FromInteger(expected), FormulaEvaluator.Evaluate(rewritten, 1, new Table(View)));
     }
 
     /// <summary>Parses and evaluates a formula using the default view.</summary>

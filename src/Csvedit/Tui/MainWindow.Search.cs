@@ -115,8 +115,8 @@ internal sealed partial class MainWindow : IGridSearchHost
             return Task.FromException<(GridCell?, bool)>(new InvalidOperationException(FindFileColumnsOnly));
         }
 
-        // The search excludes its starting column. From a gap, include the adjacent file column in the search direction.
-        int fileColumn = map.FileColumn(cursor.Column) ?? map.GapOf(cursor.Column) + (next ? 0 : 1);
+        // The search excludes its starting column. The formula area follows the last file column.
+        int fileColumn = map.FileColumn(cursor.Column) ?? map.FileColumnCount - (next ? 1 : 0);
         DocumentSnapshot snapshot = _document.Snapshot();
         return FindInSnapshotAsync(snapshot, map, pattern, fileColumns, cursor.Row, fileColumn, next, cancellation);
     }
@@ -259,7 +259,8 @@ internal sealed partial class MainWindow : IGridSearchHost
 
     /// <inheritdoc/>
     void IGridSearchHost.SetHighlights(Func<int, int, bool>? match) =>
-        _grid.SetHighlight(match is null ? null : (row, column) => _model.Map.FileColumn(column).HasValue && match(row, column));
+        _grid.SetHighlight(match is null ? null : (row, column) =>
+            _model.Map.FileColumn(column) is { } file && match(row, _model.Map.ViewOfFile(file)));
 
     /// <inheritdoc/>
     void IGridSearchHost.RedrawGrid()

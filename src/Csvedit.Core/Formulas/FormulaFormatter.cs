@@ -12,9 +12,9 @@ public readonly record struct FormulaDisplay(string Text, int Row);
 public static class FormulaFormatter
 {
     /// <summary>
-    /// Formats with uppercase names and exponents and no whitespace outside strings.
+    /// Formats with uppercase names and no whitespace outside strings.
     /// It preserves explicit parentheses, range endpoint order, dollar markers
-    /// and numeric literal spelling apart from exponent case. Row numbers are written without leading zeros.
+    /// and numeric literal spelling. Row numbers are written without leading zeros.
     /// It moves the display row down just far enough for all surviving relative references to have positive rows.
     /// The display row always fits in an int. A relative reference can resolve past int.MaxValue, in which case
     /// the formatter writes the full resolved number and the parser refuses that text.
@@ -67,7 +67,7 @@ public static class FormulaFormatter
         /// <summary>Writes an expression in canonical A1 form.</summary>
         internal void Write(FormulaNode node, int row)
         {
-            var pending = new Stack<(FormulaNode? Node, char Punctuation)>();
+            var pending = new Stack<(FormulaNode? Node, string? Punctuation)>();
             pending.Push((node, default));
             while (pending.TryPop(out var item))
             {
@@ -83,7 +83,7 @@ public static class FormulaFormatter
         }
 
         /// <summary>Writes the start of a node and schedules its remaining nodes and punctuation.</summary>
-        private void WriteNode(FormulaNode node, int row, Stack<(FormulaNode?, char)> pending)
+        private void WriteNode(FormulaNode node, int row, Stack<(FormulaNode?, string?)> pending)
         {
             switch (node)
             {
@@ -122,12 +122,20 @@ public static class FormulaFormatter
                     break;
                 case GroupNode group:
                     _text.Append('(');
-                    pending.Push((null, ')'));
+                    pending.Push((null, ")"));
                     pending.Push((group.Inner, default));
                     break;
                 case UnaryNode unary:
-                    _text.Append(Symbol(unary.Operator));
-                    pending.Push((unary.Operand, default));
+                    if (unary.Operator == FormulaTokenKind.Percent)
+                    {
+                        pending.Push((null, "%"));
+                        pending.Push((unary.Operand, default));
+                    }
+                    else
+                    {
+                        _text.Append(Symbol(unary.Operator));
+                        pending.Push((unary.Operand, default));
+                    }
                     break;
                 case BinaryNode binary:
                     pending.Push((binary.Right, default));
@@ -136,13 +144,13 @@ public static class FormulaFormatter
                     break;
                 case CallNode call:
                     _text.Append(call.Name).Append('(');
-                    pending.Push((null, ')'));
+                    pending.Push((null, ")"));
                     for (int index = call.Arguments.Length - 1; index >= 0; index--)
                     {
                         pending.Push((call.Arguments[index], default));
                         if (index > 0)
                         {
-                            pending.Push((null, ','));
+                            pending.Push((null, ","));
                         }
                     }
 
@@ -181,14 +189,20 @@ public static class FormulaFormatter
         }
 
         /// <summary>Returns the character for an operator used in the expression tree.</summary>
-        private static char Symbol(FormulaTokenKind kind) => kind switch
+        private static string Symbol(FormulaTokenKind kind) => kind switch
         {
-            FormulaTokenKind.Plus => '+',
-            FormulaTokenKind.Minus => '-',
-            FormulaTokenKind.Multiply => '*',
-            FormulaTokenKind.Divide => '/',
-            FormulaTokenKind.Power => '^',
-            FormulaTokenKind.Concat => '&',
+            FormulaTokenKind.Plus => "+",
+            FormulaTokenKind.Minus => "-",
+            FormulaTokenKind.Multiply => "*",
+            FormulaTokenKind.Divide => "/",
+            FormulaTokenKind.Power => "^",
+            FormulaTokenKind.Concat => "&",
+            FormulaTokenKind.Equal => "=",
+            FormulaTokenKind.NotEqual => "<>",
+            FormulaTokenKind.Less => "<",
+            FormulaTokenKind.LessEqual => "<=",
+            FormulaTokenKind.Greater => ">",
+            FormulaTokenKind.GreaterEqual => ">=",
             _ => throw new ArgumentOutOfRangeException(nameof(kind)),
         };
     }

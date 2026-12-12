@@ -10,6 +10,71 @@ public sealed class FormulaHistoryTests
     private static readonly CsvLayout Layout = new(',', 0, true, CsvEncoding.Utf8, "\n", QuoteAll: false);
     private const string Content = "a,b,c\nx,y,z\n";
 
+    /// <summary>Row operations move the formulas with their cells in the same undo step as the rows.</summary>
+    [Fact]
+    public void RowOperationsKeepFormulasWithRowsThroughHistory()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        FormulaSet initial = AddFormula(FormulaSet.Empty, text: "=A1");
+        Formula first = initial.Columns[0].FormulaAt(0)!;
+        var map = new ColumnMap(3, initial.Placements);
+        Formula second = Assert.IsType<Formula>(FormulaParser.Parse("=B1", map.View, ColumnId.Formula(0), 1).Formula);
+        initial = initial.SetRange(0, 0, FormulaRanges.MaxRow, null).SetRange(0, 0, 0, first).SetRange(0, 2, 2, second);
+        using CsvDocument document = Open(dir, queue, initialFormulas: initial, content: "a,b,c\nr0,x,x\nr1,x,x\nr2,x,x\n");
+
+        void Check(string[] rows, params Formula?[] formulas)
+        {
+            Assert.Equal(rows, Enumerable.Range(0, document.Rows.RowCount).Select(i => document.Rows.Fields(i)[0]));
+            Assert.Equal(formulas, Enumerable.Range(0, rows.Length).Select(i => document.Formulas.Columns[0].FormulaAt(i)));
+        }
+
+        document.Edit(o => o.InsertRows(1, 1));
+        Check(["r0", "", "r1", "r2"], first, null, null, second);
+        document.Edit(o => o.MoveRows(3, 1, 1));
+        Check(["r0", "r2", "", "r1"], first, second, null, null);
+        document.Edit(o => o.DuplicateRows(0, 2));
+        Check(["r0", "r2", "r0", "r2", "", "r1"], first, second, first, second, null, null);
+        document.Edit(o => o.DeleteRows(1, 2));
+        Check(["r0", "r2", "", "r1"], first, second, null, null);
+
+        Assert.True(document.Undo());
+        Check(["r0", "r2", "r0", "r2", "", "r1"], first, second, first, second, null, null);
+        Assert.True(document.Undo());
+        Check(["r0", "r2", "", "r1"], first, second, null, null);
+        Assert.True(document.Undo());
+        Check(["r0", "", "r1", "r2"], first, null, null, second);
+        Assert.True(document.Undo());
+        Check(["r0", "r1", "r2"], first, null, second);
+        Assert.False(document.Undo());
+        for (int i = 0; i < 4; i++) Assert.True(document.Redo());
+        Check(["r0", "r2", "", "r1"], first, second, null, null);
+    }
+
+    /// <summary>Rows appended by a paste start blank even when future formula ranges are populated.</summary>
+    [Fact]
+    public void PasteAppendInsertsBlankFormulaRowsAndSharesHistory()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        FormulaSet initial = AddFormula(FormulaSet.Empty);
+        Formula formula = initial.Columns[0].FormulaAt(0)!;
+        using CsvDocument document = Open(dir, queue, initialFormulas: initial);
+
+        document.Edit(o => o.SetCells(0, 0, [["edited"], ["appended"]]));
+        Assert.Equal(2, document.Rows.RowCount);
+        Assert.Equal("edited", document.Rows.Fields(0)[0]);
+        Assert.Null(document.Formulas.Columns[0].FormulaAt(1));
+        Assert.Same(formula, document.Formulas.Columns[0].FormulaAt(2));
+        Assert.True(document.Undo());
+        Assert.Same(initial, document.Formulas);
+        Assert.Equal("x", document.Rows.Fields(0)[0]);
+        Assert.Equal(1, document.Rows.RowCount);
+        Assert.True(document.Redo());
+        Assert.Null(document.Formulas.Columns[0].FormulaAt(1));
+        Assert.Equal("appended", document.Rows.Fields(1)[0]);
+    }
+
     /// <summary>A formula edit changes the version and leaves a clean file as the live base.</summary>
     [Fact]
     public void FormulaEditKeepsTheFileCleanAndSkipsTheFileSnapshot()
@@ -192,20 +257,20 @@ public sealed class FormulaHistoryTests
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
-        FormulaSet initial = AddFormula(FormulaSet.Empty, gap: 0);
-        initial = AddFormula(initial, gap: 2, text: "=A1+B1+C1+D1");
+        FormulaSet initial = AddFormula(FormulaSet.Empty);
+        initial = AddFormula(initial, text: "=A1+B1+C1+D1");
         using CsvDocument document = Open(dir, queue, initialFormulas: initial);
 
         queue.Await(document.InsertColumnsAsync(1, 1));
         FormulaSet inserted = document.Formulas;
-        Assert.Equal<(int, int)>([(0, 0), (1, 3)], inserted.Placements);
-        Assert.Equal("=A1+B1+D1+E1", Display(inserted, 4));
+        Assert.Equal<int>([0, 1], inserted.Placements);
+        Assert.Equal("=A1+C1+D1+E1", Display(inserted, 4));
         Assert.Equal(["a", "", "b", "c"], document.Rows.HeaderFields);
 
         queue.Await(document.DeleteColumnsAsync([0, 3], removedFormulaIds: [0]));
         FormulaSet deleted = document.Formulas;
-        Assert.Equal<(int, int)>([(1, 1)], deleted.Placements);
-        Assert.Equal("=#REF!+#REF!+B1+#REF!", Display(deleted, 2));
+        Assert.Equal<int>([1], deleted.Placements);
+        Assert.Equal("=#REF!+B1+#REF!+#REF!", Display(deleted, 2));
         Assert.Equal(["", "b"], document.Rows.HeaderFields);
 
         Assert.True(document.Undo());
@@ -327,18 +392,18 @@ public sealed class FormulaHistoryTests
         return document;
     }
 
-    /// <summary>Binds and inserts a formula at the only position in a gap.</summary>
-    private static FormulaSet AddFormula(FormulaSet set, string name = "Formula", int gap = 2, string text = "=A1")
+    /// <summary>Binds and inserts a formula at the end of the formula area.</summary>
+    private static FormulaSet AddFormula(FormulaSet set, string name = "Formula", string text = "=A1")
     {
-        var map = new ColumnMap(3, [.. set.Placements, (set.NextId, gap)]);
+        var map = new ColumnMap(3, [.. set.Placements, set.NextId]);
         FormulaParseResult result = FormulaParser.Parse(text, map.View, ColumnId.Formula(set.NextId), 1);
         Assert.Null(result.Message);
-        return set.Insert(gap, 0, name, Assert.IsType<Formula>(result.Formula));
+        return set.Insert(set.Columns.Length, name, Assert.IsType<Formula>(result.Formula));
     }
 
     /// <summary>Formats the final formula in the view on the first data row.</summary>
     private static string Display(FormulaSet set, int fileColumns) =>
-        FormulaFormatter.Format(set.Columns[^1].Formula, new ColumnMap(fileColumns, set.Placements).View, 1).Text;
+        FormulaFormatter.Format(set.Columns[^1].FormulaAt(0)!, new ColumnMap(fileColumns, set.Placements).View, 1).Text;
 
     /// <summary>Sets the first cell through the regular document edit path.</summary>
     private static void SetCell(CsvDocument document, string value) => document.Edit(overlay => overlay.SetCells(0, 0, [[value]]));

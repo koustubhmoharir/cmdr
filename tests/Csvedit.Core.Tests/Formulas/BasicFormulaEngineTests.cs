@@ -46,7 +46,7 @@ public sealed class BasicFormulaEngineTests
 
         Assert.Equal([300, 0], published);
         Assert.True(engine.TryGetValue(0, 300, out FormulaValue value));
-        Assert.Equal(FormulaValue.FromNumber(301), value);
+        Assert.Equal(FormulaValue.FromInteger(301), value);
     }
 
     /// <summary>Drops a page that was posted for a superseded map and document version.</summary>
@@ -77,7 +77,7 @@ public sealed class BasicFormulaEngineTests
         }
 
         Assert.True(engine.TryGetPublishedValue(0, 0, out FormulaValue fresh));
-        Assert.Equal(FormulaValue.FromNumber(24), fresh);
+        Assert.Equal(FormulaValue.FromInteger(24), fresh);
     }
 
     /// <summary>Evicts the least recently used page, and lets a later viewport request an evicted page again.</summary>
@@ -99,6 +99,8 @@ public sealed class BasicFormulaEngineTests
         Assert.True(engine.TryGetPublishedValue(0, 0, out _));
         Request(256);
         Assert.False(engine.TryGetPublishedValue(0, 0, out _));
+
+        Assert.Equal(CsvColumnType.Integer, engine.PublishedSampleType(0));
 
         void Request(int row)
         {
@@ -175,7 +177,7 @@ public sealed class BasicFormulaEngineTests
         using var directory = new TempFolder();
         var queue = new PostQueue();
         string csv = string.Concat(Enumerable.Repeat("1\n", 256)) + new string('x', 2000) + "\n";
-        var options = new DocumentOptions { MemorySnapshotLimit = 1, FormulaResultBudgetBytes = 9000 };
+        var options = new DocumentOptions { MemorySnapshotLimit = 1, FormulaResultBudgetBytes = 11000 };
         using CsvDocument document = FormulaTestDocument.Open(directory.File("copy-limit.csv"), queue, csv, options);
         ColumnMap map = FormulaTestDocument.Install(document, 1, 1, "=A1&A1&A1&A1");
         using var engine = new FormulaEngine(document, queue.Post);

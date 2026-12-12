@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Csvedit.Core.Document;
 using Csvedit.Core.Formulas;
 using Shared.Tui;
@@ -16,8 +17,19 @@ internal sealed class CsvGridModel : IGridModel
     // The number of bits the document's version keeps for the overlay: the base's version is above them (see CsvDocument.Version).
     private const int BaseShift = 32;
 
-    /// <summary>The minimum display width of a formula column.</summary>
-    private const int MinFormulaWidth = 10;
+    // Column transforms create a new index. Share the surviving columns' settings across undo and redo.
+    private sealed class ColumnSetting
+    {
+        internal CsvColumnType Type;
+        internal string? Format;
+    }
+
+    private readonly ConditionalWeakTable<RecordIndex, List<ColumnSetting>> _settingsByIndex = new();
+    private List<ColumnSetting> _fileSettings = [];
+    private readonly ConditionalWeakTable<FormulaSet, Dictionary<int, ColumnSetting>> _settingsByFormulaSet = new();
+    private Dictionary<int, ColumnSetting> _formulaSettings = [];
+    private long _version;
+    private string[] _headers = [];
 
     private readonly CsvDocument _document;
     private readonly FormulaEngine _engine;
@@ -45,9 +57,11 @@ internal sealed class CsvGridModel : IGridModel
         Position = new GridPosition();
         Map = new ColumnMap(ColumnCountOf(document), document.Formulas.Placements);
         _formulaRevision = document.Formulas.Revision;
-        _data = new CsvGridData(document.Rows, Map, document.Formulas, _engine, _beforeFormulaDraw);
+        UpdateColumnSettings(null);
+        _data = CreateData(Map);
+        Map = _data.CalculationMap();
         _complete = document.Index.Complete;
-        _layout = CreateLayout();
+        _layout = CreateLayout(_data, Map);
         _selection = new GridColumnSelection(_data.ColumnCount);
         _base = BaseOf(document);
     }
@@ -75,7 +89,7 @@ internal sealed class CsvGridModel : IGridModel
     public static int ColumnCountOf(CsvDocument document) => Math.Max(1, document.Rows.MaxFieldCount);
 
     /// <summary>Counts the file columns in the frozen view prefix.</summary>
-    public int FrozenFileColumns => Position.FrozenColumns == 0 ? 0 : Map.GapOf(Position.FrozenColumns - 1) + 1;
+    public int FrozenFileColumns => Math.Min(Position.FrozenColumns, Map.FileColumnCount);
 
     /// <summary>Freezes the view through the last file column of the given file prefix, clamped to the file columns in the map.</summary>
     public void FreezeFileColumns(int fileColumnCount)
@@ -95,7 +109,9 @@ internal sealed class CsvGridModel : IGridModel
         bool complete = _document.Index.Complete;
         int fileColumns = ColumnCountOf(_document);
         bool fileColumnsChanged = fileColumns > Map.FileColumnCount || (Map.HasFormulas && fileColumns < Map.FileColumnCount);
-        if (BaseOf(_document) != _base || fileColumnsChanged || sampled != _data.SampledRows ||
+        bool headerChanged = _version != _document.Version && !_headers.SequenceEqual(_document.Rows.HeaderFields);
+        _version = _document.Version;
+        if (headerChanged || BaseOf(_document) != _base || fileColumnsChanged || sampled != _data.SampledRows ||
             complete != _complete || _document.Formulas.Revision != _formulaRevision)
         {
             Recreate(fileColumns, mapFileColumn);
@@ -109,20 +125,95 @@ internal sealed class CsvGridModel : IGridModel
         Clamp();
     }
 
-    /// <summary>Updates the layout once when newly published values change a formula column's alignment.</summary>
-    public void RefreshFormulaAlignment()
+    private int _lastFile;
+    private int? _lastFormulaId;
+
+    public void RememberColumn()
     {
-        if (Enumerable.Range(0, Map.Count).Any(column =>
-            Map[column].IsFormula && _layout.RightAligned[column] != _data.IsRightAligned(column)))
-        {
-            _layout = _layout.Realigned();
-        }
+        ColumnId id = Map[Position.Column];
+        if (id.IsFormula) _lastFormulaId = id.Index;
+        else _lastFile = id.Index;
     }
 
-    /// <summary>Measures file columns and reserves space for the stale mark in basic-mode formula headers.</summary>
-    private GridLayout CreateLayout() => new(_data, SampleRowsOf(_document),
-        fixedWidth: column => Map[column].IsFormula
-            ? Math.Max(TextWidth.Columns(_data.FormulaHeader(column, stale: _document.FormulaMode == FormulaMode.Basic)), MinFormulaWidth)
+    public int OtherAreaColumn()
+    {
+        if (Map[Position.Column].IsFormula) return Math.Min(_lastFile, Map.FileColumnCount - 1);
+        int last = _lastFormulaId is { } id ? Map.ViewOf(ColumnId.Formula(id)) : -1;
+        return last < 0 ? Map.FileColumnCount : last;
+    }
+
+    private void UpdateColumnSettings(Func<int, int>? mapFileColumn)
+    {
+        _version = _document.Version;
+        _headers = _document.Rows.HeaderFields.ToArray();
+        if (!_settingsByIndex.TryGetValue(_document.Index, out var settings))
+        {
+            settings = new List<ColumnSetting>(Map.FileColumnCount);
+            for (int i = 0; i < Map.FileColumnCount; i++) settings.Add(new());
+            for (int old = 0; old < _fileSettings.Count; old++)
+            {
+                int next = mapFileColumn?.Invoke(old) ?? old;
+                if (next >= 0 && next < settings.Count) settings[next] = _fileSettings[old];
+            }
+            _settingsByIndex.Add(_document.Index, settings);
+        }
+        _fileSettings = settings;
+        while (_fileSettings.Count < Map.FileColumnCount) _fileSettings.Add(new());
+
+        // Undo can return to a set whose next formula ID will be reused by a new insertion.
+        FormulaSet formulas = _document.Formulas;
+        if (!_settingsByFormulaSet.TryGetValue(formulas, out var formulaSettings))
+        {
+            formulaSettings = formulas.Columns.ToDictionary(column => column.Id,
+                column => _formulaSettings.GetValueOrDefault(column.Id) ?? new ColumnSetting());
+            _settingsByFormulaSet.Add(formulas, formulaSettings);
+        }
+        _formulaSettings = formulaSettings;
+    }
+
+    private ColumnSetting Setting(ColumnId id) => id.IsFormula ? _formulaSettings[id.Index] : _fileSettings[id.Index];
+
+    public CsvColumnType ColumnTypeOverride(int viewColumn) => Setting(Map[viewColumn]).Type;
+
+    /// <summary>Changes the view only. Auto restores inference from the data sample.</summary>
+    public void SetColumnType(IEnumerable<int> viewColumns, CsvColumnType type, string? format = null)
+    {
+        foreach (int column in viewColumns)
+        {
+            ColumnSetting setting = Setting(Map[column]);
+            setting.Type = type;
+            setting.Format = format;
+        }
+        _data = CreateData(Map);
+        Map = _data.CalculationMap();
+        _layout = CreateLayout(_data, Map);
+        _engine.Update(Map);
+    }
+
+    private CsvGridData CreateData(ColumnMap map)
+    {
+        var types = new Dictionary<ColumnId, CsvColumnType>();
+        var formats = new Dictionary<ColumnId, string>();
+        foreach (ColumnId id in Map.View)
+        {
+            ColumnSetting setting = Setting(id);
+            if (setting.Type != CsvColumnType.Auto) types[id] = setting.Type;
+            if (setting.Format is { } format) formats[id] = format;
+        }
+        return new CsvGridData(_document.Rows, map, _document.Formulas, _engine, _beforeFormulaDraw, types, formats);
+    }
+
+    /// <summary>Refreshes inferred formula types after publication without changing column widths.</summary>
+    public void RefreshFormulaAlignment()
+    {
+        if (_data.RefreshFormulaTypes()) _layout = _layout.Realigned();
+    }
+
+    // Allow the longest type label and the stale mark without shifting the grid when results arrive.
+    private GridLayout CreateLayout(CsvGridData data, ColumnMap map) => new(data, SampleRowsOf(_document),
+        fixedWidth: column => map[column].IsFormula
+            ? Math.Max(TextWidth.Columns(data.ColumnRawName(column) ?? string.Empty),
+                CsvGridData.ColumnName(column).Length + (_document.FormulaMode == FormulaMode.Basic ? " DateTime ƒ!" : " DateTime ƒ").Length)
             : null);
 
     /// <summary>
@@ -163,8 +254,10 @@ internal sealed class CsvGridModel : IGridModel
         }
 
         _formulaRevision = formulas.Revision;
-        _data = new CsvGridData(_document.Rows, Map, formulas, _engine, _beforeFormulaDraw);
-        _layout = CreateLayout();
+        UpdateColumnSettings(mapFileColumn);
+        _data = CreateData(Map);
+        Map = _data.CalculationMap();
+        _layout = CreateLayout(_data, Map);
         if (ReferenceEquals(previous, Map) && mapFileColumn is null)
         {
             return;
@@ -186,13 +279,17 @@ internal sealed class CsvGridModel : IGridModel
             }
         }
 
+        _lastFile = Math.Clamp(AtOrLeft(_lastFile), 0, fileColumns - 1);
+        Position.FirstRightColumn = Map.HasFormulas
+            ? Math.Max(fileColumns, AtOrLeft(Position.FirstRightColumn)) : 0;
+        if (!Map.HasFormulas) Position.PinnedSeparatorX = null;
         Position.Column = Math.Max(0, AtOrLeft(oldCursor));
         Position.FirstColumn = Math.Max(0, AtOrLeft(Position.FirstColumn));
         Position.FrozenColumns = AtOrLeft(Position.FrozenColumns - 1) + 1;
         var selection = new GridColumnSelection(_data.ColumnCount);
         foreach (int view in _selection.SelectedColumns.Select(column => Math.Max(0, AtOrLeft(column))).Distinct())
         {
-            selection.ToggleColumn(view);
+            selection.ToggleColumn(view, _layout.AreaBoundary);
         }
 
         _selection = selection;

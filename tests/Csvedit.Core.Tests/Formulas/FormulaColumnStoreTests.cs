@@ -22,7 +22,11 @@ public sealed class FormulaColumnStoreTests
             FormulaValue.Blank, FormulaValue.FromNumber(-123.75), FormulaValue.FromNumber(-0d),
             FormulaValue.FromText(""), FormulaValue.FromText("😀\ud800\udfff\ud800!"),
             FormulaValue.ValueError, FormulaValue.DivideByZero, FormulaValue.ReferenceError,
-            FormulaValue.NumberError, FormulaValue.Unavailable,
+            FormulaValue.NumberError, FormulaValue.Unavailable, FormulaValue.NotAvailable,
+            FormulaValue.FromDecimal(0.0000000000000000000000000001m), FormulaValue.FromInteger(long.MinValue),
+            FormulaValue.FromBoolean(true), FormulaValue.FromDate(new DateTime(2024, 2, 29)),
+            FormulaValue.FromDateTime(new DateTime(2026, 1, 1, 1, 23, 45)),
+            FormulaValue.FromDateTime(new DateTime(2026, 1, 1, 1, 23, 45), TimeSpan.FromMinutes(330)),
         ];
         FormulaValue[] expected = Enumerable.Range(0, 520).Select(i => kinds[i % kinds.Length]).ToArray();
         expected[258] = FormulaValue.FromText(new string('x', FormulaValue.MaxTextLength - 1) + '\ud800');

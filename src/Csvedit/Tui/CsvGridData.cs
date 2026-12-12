@@ -1,9 +1,9 @@
-using System.Globalization;
 using System.Text;
 using Csvedit.Core.Document;
 using Csvedit.Core.Formulas;
 using Shared.Tui;
 using Shared.Tui.Grid;
+using Terminal.Gui.Drawing;
 
 namespace Csvedit.Tui;
 
@@ -13,8 +13,8 @@ namespace Csvedit.Tui;
 /// other control characters as their Control Pictures, and a cell the row does not have as a dim <c>·</c>.
 /// </summary>
 /// <remarks>
-/// The column count is fixed when the data is created (the grid model makes new data when it grows). The numeric columns are decided once, from
-/// the first <see cref="GridLayout.WidthSampleRows"/> rows that exist at creation, as the widths are.
+/// The column count is fixed when the data is created (the grid model makes new data when it grows). File column types use the first 100 data rows.
+/// Formula types refresh as results become available.
 /// </remarks>
 internal sealed class CsvGridData : IGridData
 {
@@ -47,7 +47,10 @@ internal sealed class CsvGridData : IGridData
 
     private readonly IDocumentRows _rows;
     private readonly ColumnMap _map;
-    private readonly bool[] _rightAligned;
+    private readonly CsvColumnType[] _types;
+    private readonly string?[] _dateFormats;
+    private readonly IReadOnlyDictionary<ColumnId, string> _requestedDateFormats;
+    private readonly IReadOnlyDictionary<ColumnId, CsvColumnType> _overrides;
     private readonly Dictionary<int, string> _formulaNames;
     private readonly FormulaEngine? _engine;
     private readonly Action? _beforeFormulaDraw;
@@ -62,7 +65,8 @@ internal sealed class CsvGridData : IGridData
     /// <param name="beforeFormulaDraw">Synchronizes page demand with the viewport before drawing a formula.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public CsvGridData(IDocumentRows rows, ColumnMap map, FormulaSet? formulas = null, FormulaEngine? engine = null,
-        Action? beforeFormulaDraw = null)
+        Action? beforeFormulaDraw = null, IReadOnlyDictionary<ColumnId, CsvColumnType>? overrides = null,
+        IReadOnlyDictionary<ColumnId, string>? dateFormats = null)
     {
         ArgumentNullException.ThrowIfNull(rows);
         ArgumentNullException.ThrowIfNull(map);
@@ -72,16 +76,27 @@ internal sealed class CsvGridData : IGridData
         _engine = engine;
         _beforeFormulaDraw = beforeFormulaDraw;
         SampledRows = Math.Min(GridLayout.WidthSampleRows, rows.RowCount);
-        _rightAligned = Numeric(rows, map.FileColumnCount, SampledRows);
+        _overrides = overrides is null ? new Dictionary<ColumnId, CsvColumnType>() : new Dictionary<ColumnId, CsvColumnType>(overrides);
+        _requestedDateFormats = dateFormats is null ? new Dictionary<ColumnId, string>() : new Dictionary<ColumnId, string>(dateFormats);
+        _types = new CsvColumnType[map.Count];
+        _dateFormats = new string?[map.Count];
+        ShowHeaderNames = rows.HeaderFields.Any(name => !string.IsNullOrWhiteSpace(name));
+        var sampledFields = new IReadOnlyList<string>[Math.Min(100, SampledRows)];
+        for (int row = 0; row < sampledFields.Length; row++) sampledFields[row] = rows.Fields(row);
+        for (int column = 0; column < map.Count; column++)
+        {
+            (_types[column], _dateFormats[column]) = InferColumn(column, sampledFields);
+        }
     }
 
     /// <summary>The number of columns, fixed at creation.</summary>
     public int ColumnCount => _map.Count;
+    public int? AreaBoundary => _map.HasFormulas ? _map.FileColumnCount : null;
 
     /// <summary>The number of rows, live: the rows the document has now.</summary>
     public int RowCount => _rows.RowCount;
 
-    /// <summary>The number of rows whose values decided the numeric columns: the first <see cref="GridLayout.WidthSampleRows"/> rows at creation.</summary>
+    /// <summary>The size of the initial width sample: the first <see cref="GridLayout.WidthSampleRows"/> rows at creation.</summary>
     public int SampledRows { get; }
 
     /// <summary>
@@ -148,26 +163,34 @@ internal sealed class CsvGridData : IGridData
     }
 
     /// <summary>
-    /// The name of a column: the header's field when the file has a header with that field, else the spreadsheet name of the column. The
-    /// header's name is shown as a value is (see <see cref="Display"/>).
+    /// The single-line header used in the value viewer. Formula views identify every column by its current letter.
     /// </summary>
     /// <param name="viewColumn">The view column, zero-based.</param>
     public string Header(int viewColumn)
     {
-        ColumnId column = _map[viewColumn];
-        if (column.IsFormula)
+        if (_map.HasFormulas)
         {
-            return FormulaHeader(viewColumn, HasStaleFormulaValues(column.Index));
+            ColumnId id = _map[viewColumn];
+            string mark = !id.IsFormula ? string.Empty : HasStaleFormulaValues(id.Index) ? "ƒ!" : "ƒ";
+            return JoinHeader(ColumnName(viewColumn), Display(ColumnRawName(viewColumn) ?? string.Empty), mark);
         }
 
-        IReadOnlyList<string> header = _rows.HeaderFields;
-        string name = column.Index < header.Count ? Display(header[column.Index]) : ColumnName(column.Index);
-        return _map.HasFormulas ? $"{ColumnName(viewColumn)} {name}" : name;
+        return ColumnRawName(viewColumn) is { } name ? Display(name) : ColumnName(viewColumn);
     }
 
-    /// <summary>Formats a formula header with the requested mark, including when sizing the column.</summary>
-    internal string FormulaHeader(int viewColumn, bool stale) =>
-        $"{ColumnName(viewColumn)} {(stale ? "ƒ!" : "ƒ")} {Display(_formulaNames[_map[viewColumn].Index])}";
+    /// <summary>The letter and optional name share the left edge. The formula mark sits at the right edge.</summary>
+    public (string Letter, string Name, string Type, string Mark)? HeaderParts(int column)
+    {
+        ColumnId id = _map[column];
+        string mark = !id.IsFormula ? string.Empty : HasStaleFormulaValues(id.Index) ? " ƒ!" : " ƒ";
+        return (ColumnName(column), Display(ColumnRawName(column) ?? string.Empty), _types[column].ToString(), mark);
+    }
+
+    private static string JoinHeader(string letter, string name, string mark) =>
+        letter + (name.Length == 0 ? "" : " " + name) + (mark.Length == 0 ? "" : " " + mark);
+
+    /// <summary>Whether the file supplies any nonblank header names.</summary>
+    public bool ShowHeaderNames { get; }
 
     /// <summary>Reports whether the header should show stale or missing stored results.</summary>
     private bool HasStaleFormulaValues(int id) =>
@@ -187,6 +210,7 @@ internal sealed class CsvGridData : IGridData
         ColumnId id = _map[viewColumn];
         if (id.IsFormula)
         {
+            if (!_formulaNames.ContainsKey(id.Index)) return string.Empty;
             _beforeFormulaDraw?.Invoke();
             return _engine?.TryGetValue(id.Index, row, out FormulaValue value) == true ? Display(value.ToText()) : Pending;
         }
@@ -214,7 +238,7 @@ internal sealed class CsvGridData : IGridData
         ColumnId id = _map[viewColumn];
         if (id.IsFormula)
         {
-            return _formulaNames[id.Index];
+            return _formulaNames.GetValueOrDefault(id.Index);
         }
 
         IReadOnlyList<string> header = _rows.HeaderFields;
@@ -278,6 +302,7 @@ internal sealed class CsvGridData : IGridData
         ColumnId id = _map[viewColumn];
         if (id.IsFormula)
         {
+            if (!_formulaNames.ContainsKey(id.Index)) return GridCellStyle.Normal;
             _beforeFormulaDraw?.Invoke();
             if (HasStaleFormulaValues(id.Index) ||
                 _engine?.StoredState(id.Index) == StoredFormulaState.Computing)
@@ -323,75 +348,135 @@ internal sealed class CsvGridData : IGridData
         return _rows.IsInserted(row) ? InsertedMark : null;
     }
 
-    /// <summary>
-    /// Whether a column is right-aligned: among the sampled rows, at least one value is not empty and every non-empty value is a number
-    /// (<see cref="decimal.TryParse(string, NumberStyles, IFormatProvider, out decimal)"/>, with floating-point syntax, invariant culture).
-    /// </summary>
-    /// <param name="viewColumn">The view column, zero-based.</param>
-    public bool IsRightAligned(int viewColumn)
+    /// <summary>Whether the inferred or overridden type is numeric.</summary>
+    public bool IsRightAligned(int viewColumn) => viewColumn >= 0 && viewColumn < ColumnCount &&
+        _types[viewColumn] is CsvColumnType.Integer or CsvColumnType.Decimal or CsvColumnType.Number;
+
+    /// <summary>The effective type of a view column.</summary>
+    internal CsvColumnType ColumnType(int viewColumn) => _types[viewColumn];
+
+    /// <summary>The effective date format, if the column has a date type.</summary>
+    internal string? DateFormat(int viewColumn) => _dateFormats[viewColumn];
+
+    /// <summary>Whether a nonblank, available value fails its column's effective type.</summary>
+    internal bool TypeMismatch(int row, int column) =>
+        TryValidatedSample(row, column, out _, out bool mismatch) && mismatch;
+
+    /// <summary>The type colour of an available value, chosen for the cell's background.</summary>
+    public Color? CellForeground(int row, int column, Color background)
     {
-        if (viewColumn < 0 || viewColumn >= ColumnCount)
+        if (!TryValidatedSample(row, column, out string value, out bool mismatch)) return null;
+        if (mismatch) return ColorContrast.Pick(new Color(0xFF, 0xA0, 0xA0), new Color(0x80, 0x00, 0x00), background);
+
+        (Color bright, Color dark) = _types[column] switch
         {
-            return false;
-        }
-
-        ColumnId column = _map[viewColumn];
-        if (!column.IsFormula)
-        {
-            return _rightAligned[column.Index];
-        }
-
-        if (_engine is not { State: FormulaEngineState.Ready })
-        {
-            return false;
-        }
-
-        bool hasNumber = false;
-        for (int row = 0; row < SampledRows; row++)
-        {
-            if (!_engine.TryGetPublishedValue(column.Index, row, out FormulaValue value) ||
-                value.Kind is not (FormulaValueKind.Number or FormulaValueKind.Blank))
-            {
-                return false;
-            }
-
-            hasNumber |= value.Kind == FormulaValueKind.Number;
-        }
-
-        return hasNumber;
+            CsvColumnType.Integer => (new Color(0x88, 0xC0, 0xD0), new Color(0x00, 0x40, 0x4C)),
+            CsvColumnType.Decimal => (new Color(0x68, 0xDE, 0xC0), new Color(0x00, 0x45, 0x38)),
+            CsvColumnType.Number => (new Color(0x9D, 0xB9, 0xFF), new Color(0x00, 0x2E, 0x88)),
+            CsvColumnType.Boolean when value.Trim().Equals("true", StringComparison.OrdinalIgnoreCase) =>
+                (new Color(0xA4, 0xC2, 0x9C), new Color(0x1C, 0x3D, 0x25)),
+            CsvColumnType.Boolean => (new Color(0xD8, 0xB1, 0x8B), new Color(0x55, 0x33, 0x1C)),
+            CsvColumnType.Date => (new Color(0xCF, 0xC1, 0x96), new Color(0x45, 0x39, 0x1F)),
+            CsvColumnType.DateTime => (new Color(0xBF, 0xB0, 0xCF), new Color(0x46, 0x30, 0x54)),
+            _ => (new Color(0xE0, 0xE0, 0xE0), new Color(0x30, 0x30, 0x30)),
+        };
+        return ColorContrast.Pick(bright, dark, background);
     }
 
-    // The numeric columns of the first sampled rows: a column with a value, and no value that is not a number.
-    private static bool[] Numeric(IDocumentRows rows, int columnCount, int sampled)
+    private bool TryValidatedSample(int row, int column, out string value, out bool mismatch)
     {
-        var hasValue = new bool[columnCount];
-        var allNumbers = new bool[columnCount];
-        Array.Fill(allNumbers, true);
-        for (int row = 0; row < sampled; row++)
+        mismatch = false;
+        value = string.Empty;
+        ColumnId id = _map[column];
+        var type = new FormulaColumnType(_types[column], _dateFormats[column]);
+        if (id.IsFormula)
         {
-            IReadOnlyList<string> fields = rows.Fields(row);
-            for (int column = 0; column < Math.Min(fields.Count, columnCount); column++)
+            if (!TryResult(row, id.Index, out var result)) return false;
+            value = result.ToText();
+            mismatch = !type.Matches(result);
+            return true;
+        }
+
+        var fields = _rows.Fields(row);
+        if (id.Index >= fields.Count || string.IsNullOrWhiteSpace(fields[id.Index]) ||
+            _rows.Cell(row, id.Index).HasFlag(CellState.Truncated)) return false;
+        value = fields[id.Index];
+        mismatch = type.Type != CsvColumnType.Text && type.Parse(value).Kind == FormulaValueKind.Text;
+        return true;
+    }
+
+    private bool TryResult(int row, int id, out FormulaValue result)
+    {
+        result = default;
+        return _formulaNames.ContainsKey(id) && !HasStaleFormulaValues(id) &&
+            _engine?.StoredState(id) != StoredFormulaState.Computing &&
+            _engine?.TryGetPublishedValue(id, row, out result) == true &&
+            result.Kind != FormulaValueKind.Error && !result.IsEmpty;
+    }
+
+    // Capture the interpretation used by this view. Inferred formula types depend on the
+    // results of the current job and must never be copied from a previous calculation.
+    internal ColumnMap CalculationMap()
+    {
+        var types = new Dictionary<ColumnId, FormulaColumnType>();
+        for (int i = 0; i < ColumnCount; i++)
+        {
+            var id = _map[i];
+            if (!id.IsFormula || _overrides.GetValueOrDefault(id) != CsvColumnType.Auto)
+                types[id] = new(_types[i], _dateFormats[i]);
+        }
+        return _map.WithTypes(types);
+    }
+
+    /// <summary>Re-infers formula columns after published results change.</summary>
+    internal bool RefreshFormulaTypes()
+    {
+        bool changed = false;
+        for (int column = 0; column < ColumnCount; column++)
+        {
+            if (!_map[column].IsFormula) continue;
+            (CsvColumnType inferred, string? format) = InferColumn(column);
+            if (_types[column] == inferred && _dateFormats[column] == format) continue;
+            _types[column] = inferred;
+            _dateFormats[column] = format;
+            changed = true;
+        }
+        return changed;
+    }
+
+    private (CsvColumnType Type, string? Format) InferColumn(int column, IReadOnlyList<string>[]? sampledFields = null)
+    {
+        ColumnId id = _map[column];
+        if (_overrides.TryGetValue(id, out CsvColumnType requested) && requested != CsvColumnType.Auto)
+        {
+            string? format = requested switch
             {
-                string value = fields[column];
-                if (value.Length == 0)
-                {
-                    continue;
-                }
-
-                hasValue[column] = true;
-                if (allNumbers[column] && !decimal.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                {
-                    allNumbers[column] = false;
-                }
-            }
+                CsvColumnType.Date => _requestedDateFormats.GetValueOrDefault(id) ?? "yyyy-MM-dd",
+                CsvColumnType.DateTime => _requestedDateFormats.GetValueOrDefault(id) ?? "yyyy-MM-dd HH:mm:ss",
+                _ => null,
+            };
+            return (requested, format);
         }
 
-        var numeric = new bool[columnCount];
-        for (int column = 0; column < columnCount; column++)
+        int count = Math.Min(100, SampledRows);
+        if (id.IsFormula)
         {
-            numeric[column] = hasValue[column] && allNumbers[column];
+            if (_engine?.PublishedSampleType(id.Index) is { } typeFromPage) return (typeFromPage, null);
+            var results = new List<FormulaValue>();
+            for (int row = 0; row < count; row++)
+                if (TryResult(row, id.Index, out var result)) results.Add(result);
+            var inferred = FormulaColumnType.InferResults(results);
+            return (inferred.Type, inferred.Format);
         }
 
-        return numeric;
+        var values = new List<string>();
+        for (int row = 0; row < count; row++)
+        {
+            var fields = sampledFields![row];
+            if (id.Index < fields.Count && !string.IsNullOrWhiteSpace(fields[id.Index]) &&
+                !_rows.Cell(row, id.Index).HasFlag(CellState.Truncated)) values.Add(fields[id.Index]);
+        }
+        var type = FormulaColumnType.Infer(values);
+        return (type.Type, type.Format);
     }
 }

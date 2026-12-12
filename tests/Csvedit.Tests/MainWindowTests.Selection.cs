@@ -327,12 +327,12 @@ public sealed partial class MainWindowTests
             (_, window, _) => window.NewKeyDownEvent(MainWindow.ScrollUpKey));
 
         // Screens: the first, then one after each step (the three cursor moves, then Ctrl+Down, then Ctrl+Up). The grid's rows start on the screen's
-        // line 2. After Ctrl+Down the top row is the second one, so the cursor's row (the fourth) is on line 4 and is still the cursor's; after
+        // line 3. After Ctrl+Down the top row is the second one, so the cursor's row (the fourth) is on line 5 and is still the cursor's; after
         // Ctrl+Up the top row is the first again.
         Assert.Equal(3, session.Window.Model.Position.Row);
-        Assert.StartsWith(" 2 ", session.Screens[2].Line(2));
-        Assert.StartsWith(" 4 ", session.Screens[2].Line(4));
-        Assert.StartsWith(" 1 ", session.Screens[3].Line(2));
+        Assert.StartsWith(" 2 ", session.Screens[2].Line(3));
+        Assert.StartsWith(" 4 ", session.Screens[2].Line(5));
+        Assert.StartsWith(" 1 ", session.Screens[3].Line(3));
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed partial class MainWindowTests
         Session session = RunQueued(file, Width, Height, null, (_, window, _) => window.NewKeyDownEvent(MainWindow.ScrollDownKey));
 
         Assert.Equal(0, session.Window.Model.Position.FirstRow);
-        Assert.StartsWith(" 1 ", session.Screens[^1].Line(2));
+        Assert.StartsWith(" 1 ", session.Screens[^1].Line(3));
     }
 
     // Four rows of one column named id, the ids 1 to the number given.

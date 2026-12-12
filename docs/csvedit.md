@@ -1,6 +1,6 @@
 # csvedit
 
-A terminal viewer and editor for CSV and TSV files. It shows the file as a grid, with a header row, row numbers and
+A terminal viewer and editor for CSV and TSV files. It shows the file as a grid, with column headers, row numbers and
 columns sized to their content, and it opens large files at once: rows appear while the rest of the file is still being
 read. Saving writes back every byte you did not change, so a diff of the file shows only your edits.
 
@@ -54,27 +54,52 @@ The skipped lines are kept in the file as they are; they are not part of the gri
 
 ```
 orders.csv ▾                                          row 1,204 / 48,311  col 3 / 9
-  #   id     │ customer          │ date       ┃ amount │ status    │ note
-1203  10442  │ Acme Ltd          │ 2026-11-02 ┃  120.00│ shipped   │
-1204  10443  │ Brightside & Co   │ 2026-11-02 ┃   99.50│ pending   │ call↵first
-1205  10444  │ Café Nord         │ 2026-11-03 ┃ 1450.00│ shipped   │ ·
+      A Integer │ B            Text │ C     Date ┃ D Number │ E Text  │ F     Text
+      id        │ customer          │ date       ┃ amount   │ status  │ note
+1203      10442 │ Acme Ltd          │ 2026-11-02 ┃   120.00 │ shipped │
+1204      10443 │ Brightside & Co   │ 2026-11-02 ┃    99.50 │ pending │ call↵first
+1205      10444 │ Café Nord         │ 2026-11-03 ┃  1450.00 │ shipped │ ·
 customer: Brightside & Co
-↑↓←→ Move  Alt+F Freeze  ^O Open  Alt+L Layout                    ^F1 Commands  ^Q Quit
+↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Open                 ^F1 Commands  ^Q Quit
 ```
 
 - **Title bar:** the file name (a click opens the file path dialog, as Shift+F1 does), then the cursor's row and the row
   count, and its column. While the file is still being read, the count is followed by `… reading`.
-- **Header row:** the column names; without a header, the columns are named `A`, `B`, … `AA` as in a spreadsheet. A click
-  on a column's name selects it (Ctrl+Space does the same for the cursor's column).
+- **Column headers** show green spreadsheet letters on the left and muted blue-gray column types on the right.
+  Yellow column names appear on a second line only if the file has names. Click either line to select a column.
 - **Row numbers:** the data rows, from 1, after the header.
 - **Cells:** one line each. A line break in a value shows as `↵`, a tab as `→`, other control characters as their symbols
   (`␀`); a value wider than its column is cut with `…`. A row with fewer fields than the others shows `·` in the missing
   cells. Numeric columns are right-aligned.
-- **Frozen columns:** Alt+F freezes every column up to the cursor's, which then stay on the screen while the others scroll;
-  a heavy `┃` marks the edge. Alt+F on the same column, or a click on `┃`, unfreezes them. A click on any column separator
-  freezes the columns to its left.
+- **Frozen file columns** — press Alt+Z in a file column or click the separator after it in either
+  header row. The yellow `┃` marks the frozen edge. Repeat to release it. If the columns would
+  crowd out the scrolling area, csvedit keeps the current layout and reports the problem.
+- **Formula area** — Alt+F switches between the file and formula columns. In either header row,
+  click `║` to pin it or drag it to a new position. The pinned divider is a bright cyan `█`.
+  Clicking or dragging in the data rows never changes either freeze.
 - **Message line:** the cursor cell's column name and value.
 - The last line lists the main keys; Ctrl+F1 lists every command.
+
+## Column types
+
+csvedit checks the first 100 data rows, ignoring blank cells within those rows. It infers Integer, Decimal, Number,
+Boolean (`true` or `false`, ignoring case), Date or DateTime when at least 90% of nonblank values match.
+Otherwise it uses Text. For numeric data, the type covering the most values wins. Ties favor Integer,
+then Decimal, then floating-point Number. Formula columns use the types of the results in the sample,
+excluding errors. Changing their column type affects highlighting and `COLUMNTYPE` but preserves each result.
+
+Text uses a neutral foreground. Integers appear in cyan, decimals in teal, floating-point numbers in blue, dates in muted gold and timestamps in
+soft violet. Boolean values use muted green for `true` and tan for `false`. Red identifies nonblank values that
+do not match the column type, including values beyond the sample.
+
+A date such as `13/02/2026` establishes day-first order for `01/02/2026` in the same sample. If both orders
+fit equally well, the column stays Text. Automatic recognition includes year-first dates, compact `yyyyMMdd`, `ddMMyyyy` and `MMddyyyy`,
+English month names and timestamps with a space or `T` before the time.
+
+Right-click a header and choose **Set column type** for that column or the selected columns. The command is
+also in the palette. For Date and DateTime, enter a .NET custom format such as `d/M/yyyy`, `M/d/yyyy` or
+`yyyy-MM-dd HH:mm:ss`. Uppercase `M` means month and lowercase `m` means minute. Choose **Auto** to restore
+inference. These choices affect the current view only and leave the CSV values unchanged.
 
 ## Keys
 
@@ -85,20 +110,26 @@ customer: Brightside & Co
 | Ctrl+Home / Ctrl+End | First / last row |
 | Tab / Shift+Tab | Next / previous cell, on to the next row |
 | Ctrl+Up / Ctrl+Down | Scroll one row, keeping the cursor |
-| Shift + a move key | Select a block of cells from the cursor |
-| Ctrl+A | Select every cell |
+| Shift + a move key | Extend a block while keeping the starting cell current. The next arrow without Shift moves from that cell. |
+| Ctrl+A | Select every cell in the active area |
 | Ctrl+C | Copy the selected cells (or the cursor's) as tab-separated text, the way spreadsheets paste it |
 | Alt+C | Copy them as CSV, with the file's delimiter and quoting |
 | Ctrl+G | Go to a row: `1204`, or a row and a column: `1204:3`, `1204:amount` (by number or name) |
-| Ctrl+Enter | Show the cursor's value whole, line breaks included |
+| Ctrl+Enter | Show the whole value in a file column, or Fill Down in a formula column |
 | Ctrl+F; F3 / Shift+F3 | Find; next / previous match (see Search) |
 | Alt+N | Count the rows that match the search |
 | Ctrl+R (or Ctrl+H) | Replace in the selection, the selected columns or all (see Search) |
 | Ctrl+Space | Select the cursor's column (or clear it) |
-| Alt+F | Freeze the columns through the cursor's, or unfreeze |
+| Alt+Delete | Delete the selected columns or the cursor’s column |
+| Ctrl+I | Insert columns after the selection in the same area |
+| Ctrl+Shift+I | Insert columns before the selection in the same area |
+| Alt+F | Switch between the file and formula areas, creating the first formula column if needed |
+| Alt+Z | Freeze through the current file column or unfreeze it |
+| Alt+Shift+F | Pin or release the formula divider |
+| Alt+Shift+Left / Right | Move the divider one column width and pin it |
 | Alt+L | Layout dialog |
 | Shift+F1 | File path dialog: copies the path (relative to the repository, absolute, or the name) |
-| Ctrl+F1 | Command palette |
+| Ctrl+F1 | Open the command palette near the current cell. Click X or press Esc to close it. |
 | Ctrl+O | Open another file |
 | Ctrl+Q | Quit |
 
@@ -117,7 +148,19 @@ Nothing changes until you commit an edit:
 - **Del** clears the selected cells, **Ctrl+X** copies and clears them, **Ctrl+V** (or pasting in the terminal) pastes a block
   at the cursor: tab-separated text as spreadsheets copy it, or text in the file's own delimiter. Rows past the last one
   are added, and columns past the widest row appear in the grid.
-- **Ctrl+Z / Ctrl+Y** undo and redo, one step per edit, paste or clear.
+- Right-click a cell for cell, column and row commands, or a header for column commands. Opening the menu
+  leaves your selection in place. Cell actions apply to the clicked cell. Row and column operations use the
+  selection when you click inside it, or the clicked row or column when you click outside it.
+  Click an option to run it, or click **X** beside the search field or press **Esc** to dismiss the menu.
+- Right-click an edited cell and choose **Revert to** followed by the original value. The menu previews long
+  values on one line. The command restores the full value, including line breaks.
+- Right-click a header and choose **Revert column** to restore the edited data cells in that column. The
+  column name and other selected columns stay unchanged.
+- **Ctrl+Z / Ctrl+Y** undo and redo. Reverting one cell or an entire column takes one undo step.
+
+Revert is available for changed cells that have an original in the current file snapshot. Newly inserted
+rows and formula results have no file value to restore. A save or an operation that rebuilds the snapshot
+(such as inserting a column) establishes a new baseline.
 
 Edited cells have an amber background until the file is saved; ` *` after the file name says there are unsaved changes.
 A row marked `⚠` is broken in the file (an unclosed quote, say): it is shown split as best it can be, and editing it writes
@@ -139,13 +182,19 @@ above the data in the multi-line editor; after a save the layout skips as many l
 
 ### Columns
 
-**Insert column left**, **Insert column right** and **Delete columns** are in the command palette (Ctrl+F1), and a
-right-click on a column name offers the three. They act on the columns of the selection, or the cursor's column: with
-three columns selected, an insert adds three. Each is one undo step.
+Press **Ctrl+I** to insert after the selection or **Ctrl+Shift+I** to insert before it. The new columns
+are empty and belong to the same area as the selection. A selected block supplies the columns. Otherwise
+the command uses the selected headers or the cursor's column. Selecting three columns inserts three in
+one undo step. Only file column changes rewrite the CSV data.
 
-- An inserted column is empty, and so is its name in the header row. Every row that reaches the column gets an empty
+If your terminal sends Ctrl+I as Tab or cannot distinguish Ctrl+Shift+I, use **Insert column right** or
+**Insert column left** in the command palette (Ctrl+F1) or the header's right-click menu. Both menus
+also offer **Delete columns** if your terminal intercepts **Alt+Delete**. This shortcut works in both
+areas and deletes the selected columns in one undo step.
+
+- An inserted file column is empty, and so is its name in the header row. Every row that reaches the column gets an empty
   field there; a shorter row is left as it is and shows the column as missing.
-- Every row of the file is rewritten, so on a large file this takes a while: the message line shows the progress, and
+- For file column changes every row of the file is rewritten, so on a large file this takes a while: the message line shows the progress, and
   Esc stops it without changing anything.
 - Fields you do not touch keep their quoting. A malformed row is written well-formed.
 - A file with a row of more than 1,000 fields cannot gain or lose columns; csvedit names the row and changes nothing.
@@ -154,21 +203,54 @@ Moving and sorting columns are not there yet.
 
 ## Formula columns
 
-A formula column computes one value per data row and lives only while the file is open in csvedit. Saving writes the file
+Formula columns live only for the session. Each cell can have its own formula or be blank. Saving writes only the file
 columns. Reloading the same file or changing its layout keeps the formulas and clears the undo history.
 
-- Use **Insert formula column left** or **right** in the command palette or the header's right-click menu. Type a formula
-  starting with `=` and press Enter. To edit the whole column's formula, press F2 or Enter on one of its cells. To rename it,
-  edit its header. Remove it with **Delete columns**. Ctrl+Z and Ctrl+Y undo and redo these changes.
+- **Alt+F** creates the first empty formula column to the right of all file columns. Press Alt+F again
+  to switch areas. Each area remembers its last active column. The row stays the same. The command
+  palette and header menu also offer **Formula area**.
+- Click the divider in either header row or press **Alt+Shift+F** to freeze or unfreeze it.
+  Dragging the divider pins it where you drop it. If the divider is off screen, the keyboard
+  command pins it near the middle. The two areas scroll horizontally on their own and share the
+  same rows. Frozen file columns stay fixed on the left. Releasing the divider rejoins the areas
+  with the active cell as close as possible to its previous screen position.
+- In a narrower window, the divider moves just enough to leave at least three character cells in
+  each scrolling area. If that cannot fit, the grid temporarily releases the divider first, then
+  the frozen file columns if necessary. Widening the window restores the settings automatically.
+  Deleting the last formula column removes the divider.
+- Arrows and Tab can move between areas. Shift selection, mouse drags, header selections and **Ctrl+A**
+  stay within one area. Formula reference picking can cross the divider.
+- **Ctrl+I** and **Ctrl+Shift+I** in the formula area add blank formula columns. A new column starts
+  unnamed, with `ƒ` at the right edge of the header. Edit the header to name it. Type a formula starting
+  with `=` or press F2 or Enter to edit a cell. Esc cancels the edit. Undo insertion separately with Ctrl+Z.
+- Formula editing starts in **Reference** mode. Use the arrow keys to pick a cell. More arrows move the
+  highlight and update the same reference. Type an operator to start another pick from the formula cell.
+  For example, in an empty C2, press F2, Left, `+`, Left, Left to enter `=B2+A2`.
+- Press **F2** again to move the text caret with the arrows. F2 switches back to picking references.
+  In either mode, **F4** cycles the reference at the caret through `A1` → `$A$1` → `A$1` → `$A1` → `A1`.
+  Select part of the formula to cycle all references in that selection. Enter commits and Esc cancels.
+- Press **Ctrl+Enter** on a formula cell to **Fill Down** through the last data row. To stop earlier, select a
+  single-column rectangle starting with the source formula. Fill Down overwrites the cells below the source in
+  one undo step. For example, filling `=A2*B$1` down from row 2 puts `=A3*B$1` in row 3. If your terminal sends
+  Ctrl+Enter as Enter, use **Fill Down** in the command palette (Ctrl+F1).
+- Inserting rows leaves new formula cells blank. Moving, duplicating or deleting rows carries their formulas
+  with them. Relative references keep their offsets and fixed rows keep their numbers. Ctrl+Z and Ctrl+Y undo
+  and redo the row and formula changes together.
 - Use A1 references such as `A1` and `$A$1`. The letters follow the view and the row numbers match the gutter. A formula
   can read any row in a column to its left, and rows above it in its own column. For example, type `=A1*B1` on the first
   data row of a formula column to the right of A and B.
-- Formulas support numbers, double-quoted text, parentheses, `+`, `-`, `*`, `/`, `^` and `&` (join text). The functions
-  are `LEN`, `LEFT`, `RIGHT`, `MID` and `SUM`. Use ranges such as `A1:B3` or `A:A` inside `SUM`.
+- Press **Ctrl+Space** while editing a formula to pick a function. The status line shows the signature
+  of the enclosing call. See the [function reference](csvedit-functions.md) for arguments and examples.
+- Use comparisons, percentages and Boolean literals alongside arithmetic and `&` for joining text.
+  For example, `=IF(B1=0,"",A1/B1)` skips division when B1 is zero. Use ranges such as `A1:B3` or
+  `A:A` in functions such as `SUM`, `MIN` and `COUNTIF`.
+- `RAW(A1)` reads the current file text, including leading zeros. `TYPE(A1)` reports the value type and
+  `COLUMNTYPE(A1)` reports the column type. For example, `=IFERROR(PARSEDATE(RAW(A1),"dd/MM/yyyy"),"")`
+  converts dates in the specified format and shows an empty cell on failure.
 - Full mode (files up to 64 MB with the default limit) computes values after the file is read and updates them after edits.
-  In basic mode, live values are computed for visible rows and follow edits. A formula is stored if its relative
-  reach exceeds 256 rows, it references its own column, or it uses a whole-column range, a range with a fixed row, or
-  a range outside the live limits. A single fixed cell such as `A$7` can be live.
+  In basic mode, live values are computed for visible rows and follow edits. The entire column uses stored
+  values if any formula has a relative reach above 256 rows, references its own column, or uses a whole-column range,
+  a range with a fixed row, or a range outside the live limits. A single fixed cell such as `A$7` can be live.
 - Stored columns compute on entry and when you press **F9** or choose **Recalculate formulas** from the command palette.
   An ordinary cell edit leaves their values as computed. Row operations, file-column changes, a Replace that changes
   cells, a reload, and a layout change mark stored results stale. A stale column shows `ƒ!` in its header and dims its
@@ -176,8 +258,8 @@ columns. Reloading the same file or changing its layout keeps the formulas and c
   show `ƒ!`. The status line gives the reason a column is stored and reports its state. Esc cancels recalculation and
   keeps any previous values.
 - Use Ctrl+C or Alt+C to copy values in view order and paste them into file columns. A copy can wait for calculation, and
-  Esc cancels the wait. Copy refuses stale or missing stored results. Ctrl+Enter shows the whole computed value, including
-  a stale value when available. Delete and Ctrl+X refuse selections containing formulas,
+  Esc cancels the wait. Copy refuses stale or missing stored results. **Show value** in the palette shows the whole
+  computed value, including a stale value when available. Delete clears selected formula cells. Ctrl+X refuses selections containing formula cells,
   and paste refuses blocks that would cover a formula column. Find, Count and Replace work on file columns only.
 - Ctrl+G takes a view column number or a raw header or formula name, such as `3:amount`. Use a number to go to an unnamed
   column.
@@ -251,5 +333,5 @@ does); so does the palette's "Replace".
 ## Mouse
 
 The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells; a click on a row number selects the
-row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a separator freezes or unfreezes; the title, the hints line
+row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a header separator freezes or unfreezes; the title, the hints line
 and the dialogs take clicks.

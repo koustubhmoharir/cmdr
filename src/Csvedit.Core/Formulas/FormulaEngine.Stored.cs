@@ -87,6 +87,7 @@ public sealed partial class FormulaEngine
         if (reason is not null) return false;
 
         StopStored();
+        _calculationTime = DateTimeOffset.Now;
         _pendingStored.UnionWith(_rules.Where(pair => !pair.Value.Live).Select(pair => pair.Key));
         StoredProgress = (0, 0);
         ScheduleBasic();
@@ -107,7 +108,7 @@ public sealed partial class FormulaEngine
     {
         if (!_stored.TryGetValue(id, out StoredColumn? published)) return StoredFormulaState.NoValues;
         return published.StructureVersion == _document.StructureVersion &&
-            ReferenceEquals(_rules.GetValueOrDefault(id)?.Definition.Formula, published.Formula)
+            published.DefinitionsValid
             ? StoredFormulaState.Fresh : StoredFormulaState.Stale;
     }
 
@@ -115,13 +116,14 @@ public sealed partial class FormulaEngine
     private bool SynchronizeStored(Dictionary<int, FormulaRules.Rule> previous, JobKey? oldKey, JobKey key)
     {
         bool changed = false;
+        bool typeChange = oldKey is { } prior && ReferenceEquals(prior.Map.View, key.Map.View) && prior.Map != key.Map;
         bool explicitCommit = ReferenceEquals(_document.Formulas, _document.LastCommittedFormulas);
         bool restoredDefinitions = !explicitCommit && oldKey?.FormulaRevision != key.FormulaRevision &&
             oldKey?.StructureVersion == key.StructureVersion;
         var interrupted = new HashSet<int>(_pendingStored);
         if (_activeStored is { } active && _running?.Cancellation.IsCancellationRequested == false)
             interrupted.UnionWith(active);
-        if (oldKey?.FormulaRevision != key.FormulaRevision || oldKey?.Mode != key.Mode)
+        if (typeChange || oldKey?.FormulaRevision != key.FormulaRevision || oldKey?.Mode != key.Mode)
         {
             changed = interrupted.Count != 0 || StoredMessage is not null;
             StopStored();
@@ -130,8 +132,10 @@ public sealed partial class FormulaEngine
 
         foreach (int id in _stored.Keys.ToArray())
         {
+            StoredColumn stored = _stored[id];
+            stored.DefinitionsValid = DefinitionsMatch(stored.Definitions, _rules, stored.Map, key.Map);
             if (_rules.TryGetValue(id, out FormulaRules.Rule? rule) && !rule.Live &&
-                (!restoredDefinitions || ReferenceEquals(rule.Definition.Formula, _stored[id].Formula)))
+                (!restoredDefinitions || PublishedStoredState(id) == StoredFormulaState.Fresh))
                 continue;
             ReleaseStore(_stored[id].Values);
             _stored.Remove(id);
@@ -144,12 +148,18 @@ public sealed partial class FormulaEngine
             {
                 if (rule.Live) continue;
                 FormulaRules.Rule? oldRule = previous.GetValueOrDefault(id);
-                if (oldRule is null || oldRule.Live || !ReferenceEquals(oldRule.Definition.Formula, rule.Definition.Formula) ||
+                if (oldRule is null || oldRule.Live || DependenciesChanged(id, previous, _rules, oldKey?.Map, key.Map) ||
                     interrupted.Contains(id))
                     _pendingStored.Add(id);
             }
             if (_pendingStored.Count > 0) StoredProgress = (0, 0);
             changed |= _pendingStored.Count > 0;
+        }
+
+        if (typeChange && key.Mode == FormulaMode.Basic)
+        {
+            _pendingStored.UnionWith(_rules.Where(p => !p.Value.Live).Select(p => p.Key));
+            changed = true;
         }
 
         changed |= _pendingStored.RemoveWhere(id => _rules.GetValueOrDefault(id)?.Live != false) > 0;
@@ -180,7 +190,7 @@ public sealed partial class FormulaEngine
             snapshot, key.Map, rules, ids, readStored, bytesLeft,
             budget => new FormulaColumnStore(budget, _document.CreateFormulaTempFile, _document.ChangeFormulaTempBytes, _storeCache),
             options.FormulaWorkLimit, (done, total) => PostStoredProgress(job, done, total),
-            job.Cancellation.Token), job.Cancellation.Token),
+            job.Cancellation.Token, job.Now), job.Cancellation.Token),
             (current, result, error) => FinishStored(current, result?.Take(), error, rules, structure, stat), stored: true);
     }
 
@@ -217,7 +227,8 @@ public sealed partial class FormulaEngine
             foreach ((int id, FormulaColumnStore values) in result)
             {
                 if (_stored.Remove(id, out StoredColumn? old)) ReleaseStore(old.Values);
-                _stored.Add(id, new(values, structure, rules[id].Definition.Formula));
+                _stored.Add(id, new(values, structure, _key!.Value.Map,
+                    DependencyDefinitions(id, rules, _key.Value.Map)));
             }
             _document.EnforceDisk();
             InvalidateBasicPages(keepDemand: true);
@@ -240,8 +251,10 @@ public sealed partial class FormulaEngine
     private Func<int, int, FormulaValue> CaptureStoredReads()
     {
         var stores = new Dictionary<int, StoredColumn>(_stored);
-        return (id, row) => stores.TryGetValue(id, out StoredColumn? column)
-            ? column.Values.Read(row) : FormulaValue.Unavailable;
+        var rules = _rules;
+        return (id, row) => rules.TryGetValue(id, out FormulaRules.Rule? rule) && rule.Definition.FormulaAt(row) is null
+            ? FormulaValue.Blank : stores.TryGetValue(id, out StoredColumn? column)
+                ? column.Values.Read(row) : FormulaValue.Unavailable;
     }
 
     /// <summary>Disposes a store immediately or defers it until the background worker has exited.</summary>
@@ -298,6 +311,73 @@ public sealed partial class FormulaEngine
         internal Dictionary<int, FormulaColumnStore>? Take() => Interlocked.Exchange(ref _stores, null);
     }
 
-    /// <summary>A published column with the structure and definition used to compute it.</summary>
-    private sealed record StoredColumn(FormulaColumnStore Values, long StructureVersion, Formula Formula);
+    /// <summary>Captures the definitions that can affect a stored result, including indirect dependencies.</summary>
+    private static Dictionary<int, FormulaRanges> DependencyDefinitions(int id,
+        Dictionary<int, FormulaRules.Rule> rules, ColumnMap map)
+    {
+        var result = new Dictionary<int, FormulaRanges>();
+        var pending = new Stack<int>();
+        pending.Push(id);
+        while (pending.TryPop(out int current))
+        {
+            if (result.ContainsKey(current) || !rules.TryGetValue(current, out FormulaRules.Rule? rule)) continue;
+            result.Add(current, rule.Definition.Ranges);
+            foreach (int dependency in FormulaRules.FormulaDependencies(rule.Definition, map)) pending.Push(dependency);
+        }
+        return result;
+    }
+
+    private static bool DependenciesChanged(int id, Dictionary<int, FormulaRules.Rule> previous,
+        Dictionary<int, FormulaRules.Rule> current, ColumnMap? oldMap, ColumnMap map)
+    {
+        if (oldMap is null) return true;
+        var oldDefinitions = DependencyDefinitions(id, previous, oldMap);
+        var definitions = DependencyDefinitions(id, current, map);
+        return oldDefinitions.Count != definitions.Count || !DefinitionsMatch(oldDefinitions, current, oldMap, map);
+    }
+
+    private static bool DefinitionsMatch(Dictionary<int, FormulaRanges> definitions,
+        Dictionary<int, FormulaRules.Rule> rules, ColumnMap oldMap, ColumnMap map)
+    {
+        foreach ((int id, FormulaRanges ranges) in definitions)
+        {
+            if (!rules.TryGetValue(id, out FormulaRules.Rule? rule) || !ReferenceEquals(ranges, rule.Definition.Ranges))
+                return false;
+            var pending = new Stack<FormulaNode>();
+            foreach (FormulaRange range in ranges) pending.Push(range.Formula.Root);
+            while (pending.TryPop(out FormulaNode? node))
+            {
+                if (node is ReferenceNode reference)
+                {
+                    ColumnId target = reference.Endpoint.Column;
+                    if ((oldMap.ViewOf(target) < 0) != (map.ViewOf(target) < 0)) return false;
+                }
+                else if (node is RangeNode range)
+                {
+                    int oldFirst = oldMap.ViewOf(range.First.Column), oldLast = oldMap.ViewOf(range.Last.Column);
+                    int first = map.ViewOf(range.First.Column), last = map.ViewOf(range.Last.Column);
+                    if (oldFirst < 0 || oldLast < 0 || first < 0 || last < 0)
+                    {
+                        if ((oldFirst < 0 || oldLast < 0) != (first < 0 || last < 0)) return false;
+                    }
+                    else
+                    {
+                        int oldLo = Math.Min(oldFirst, oldLast), lo = Math.Min(first, last);
+                        int count = Math.Abs(oldFirst - oldLast) + 1;
+                        if (count != Math.Abs(first - last) + 1) return false;
+                        for (int i = 0; i < count; i++) if (oldMap[oldLo + i] != map[lo + i]) return false;
+                    }
+                }
+                else node.PushChildren(pending);
+            }
+        }
+        return true;
+    }
+
+    /// <summary>A published column with the structure and definitions used to compute it.</summary>
+    private sealed record StoredColumn(FormulaColumnStore Values, long StructureVersion, ColumnMap Map,
+        Dictionary<int, FormulaRanges> Definitions)
+    {
+        internal bool DefinitionsValid { get; set; } = true;
+    }
 }

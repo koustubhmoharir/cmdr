@@ -87,8 +87,10 @@ results of an older generation are dropped.
 
 - **Row sequence:** a list of pieces, `Base(firstRow, count)` or `Inserted(InsertedRow[])`, with a prefix-count array
   rebuilt after each change (the piece count is bounded by the budget). Document row → (piece, offset) by binary search.
-- **Edited base rows:** `Dictionary<int baseRow, string?[] fields>` (null = the original field, raw); an inserted row holds
-  its `string[]`. The header has its own edit; the skipped lines have an optional replacement text.
+- **Edited base rows** store the original field count and an array of edits keyed by base row. A null entry
+  retains the original field. Column reversion checks these sparse edits against the live pieces, skipping
+  deleted rows and recording all changes in one undo step. Inserted rows hold their own `string[]`.
+  The header has its own edit and the skipped lines have optional replacement text.
 - **Operations** (each one undo step, recorded with what it needs to be undone): set cells (one or a block), insert rows,
   delete rows, move rows, duplicate rows, edit the header, replace the skipped lines. Delete keeps the removed pieces and
   their edits in the undo step.
@@ -173,19 +175,40 @@ the window treats that as stale and runs it again on a new snapshot.
   stops the transform with `CsvColumnsException` (record index from the start, and the problem); the document turns it
   into a `CsvEditException` whose message numbers the row as the grid does (the header is "The header").
 
+## Column headers and types
+
+`GridLayout.HeaderRows` drives drawing, scrolling, mouse hit testing and editor placement. csvedit uses the
+first row for letters, types and formula marks. A second row holds names when the CSV supplies any.
+Other clients of the shared grid keep a single row by default.
+
+The grid and formula jobs share `FormulaColumnType`, which infers types from the first 100 data rows, independently of the width sample. Blank cells,
+missing fields and truncated values are excluded. A candidate needs 90% of the remaining sample.
+`CsvDateFormat` scores invariant patterns against the sample and leaves ties unresolved. Formula columns
+use available results and refresh on publication. The grid asks `CsvGridData.CellForeground` for a color
+against the final cell background, including edits and selections. A mismatch takes the red foreground.
+Valid values use the type palette, with separate colors for the two Boolean values. Search results and
+formula reference highlights keep their own colors.
+
+`CsvGridModel` keeps manual type and format choices in the view. Surviving columns share their settings
+across file and formula revisions so undo and redo recover the correct column assignments. Opening a
+new view resets the choices.
+
 ## Formula columns
 
 - **Core** (`Csvedit.Core/Formulas/`). `FormulaLexer` and `FormulaParser` build a bound `Formula` from A1 text. References
   carry a file-column index or a formula-column ID and an absolute row or relative offset. `FormulaFormatter` writes A1
   text for the current view and row. `FormulaRewriter` moves or breaks references as columns change. `FormulaEvaluator`
-  produces a `FormulaValue` (number, text, blank or error), with invariant conversion in `FormulaNumber`.
-- **History**. `FormulaSet` is immutable and contains the definitions, their positions between file columns, and a
-  revision. `CsvDocument.EditFormulas` records a formula change in overlay history without making the CSV dirty.
+  produces a typed `FormulaValue` as described in the [function reference](csvedit-functions.md).
+- **History**. `FormulaSet` is immutable and contains the ordered definitions to the right of the file columns and a
+  revision. Each column's `FormulaRanges` maps runs of data rows to bound expressions. Gaps are blank.
+  `CsvDocument.EditFormulas` records a cell edit or Fill Down in overlay history without making the CSV dirty.
+  Structural row edits remap the runs in the same undo step as the file rows.
   Generations carry their starting sets, and file-column transforms install the rewritten set with the new generation.
 - **Evaluation**. Each window owns a `FormulaEngine` for its current document. It waits for the index and runs one
   calculation at a time over a `DocumentSnapshot`. In full mode, `FormulaJobs` computes every column left to right
   and rows top to bottom under work and result-size limits. In basic mode, `FormulaRules` classifies columns in view
-  order. `FormulaPageJobs` propagates required rows right to left, then computes live columns left to right. It merges
+  order using all definitions in each column. `FormulaPageJobs` propagates required rows right to left where each
+  definition applies, then computes live columns left to right. It merges
   overlapping or adjacent intervals and keeps distant fixed rows in separate intervals. The grid requests 256-row
   pages on demand and the engine caches the results within a least-recently-used memory budget. The key includes the
   document version, structure version, formula revision, mode and immutable `ColumnMap`. The engine cancels superseded work and
@@ -199,6 +222,12 @@ the window treats that as stale and runs it again on a new snapshot.
   advance the structure version. Ordinary cell edits preserve it. Reopen and undo of a removed definition can leave
   columns without a store.
 - **Window**. `CsvGridModel` uses `ColumnMap` to keep positions and selections attached to column identities.
+  `CsvGridData.AreaBoundary` exposes the first formula index to the shared grid when formulas exist.
+  `GridPosition` keeps the requested file prefix, divider position and separate horizontal offsets.
+  `GridLayout.Horizontal` computes the effective regions for the current width. Drawing, hit testing
+  and editor placement use the same segments. A resize never overwrites the saved freeze settings. The inline editor can pick references across both areas.
+  `FormulaReferences` uses the lexer to locate references in incomplete drafts. The editor converts
+  between text-field grapheme positions and the lexer's UTF-16 offsets for caret and selection edits.
   `CsvGridData` shows the engine's result or a pending mark and supplies raw text to the value viewer and bounded
   `CsvCopy` serializers. A waiting copy captures its rectangle, view and versions. In basic mode, the serializer
   streams file cells, private live pages and fresh stored values through `CopyBasicAsync` and stops at the clipboard

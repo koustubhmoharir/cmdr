@@ -105,6 +105,7 @@ public sealed class LayoutDialogTests : IDisposable
         Assert.NotNull(screen);
         Assert.Equal(Dim, screen.At("title line").Foreground);
         Assert.True(screen.At("id;name;amount").Style.HasFlag(TextStyle.Bold));
+        Assert.Equal(new Color(0xEB, 0xCB, 0x8B), screen.At("id;name;amount").Foreground);
         Assert.False(screen.At("1;Ann;10.5").Style.HasFlag(TextStyle.Bold));
         Assert.NotEqual(Dim, screen.At("1;Ann;10.5").Foreground);
     }

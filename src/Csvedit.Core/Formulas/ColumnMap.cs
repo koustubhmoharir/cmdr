@@ -4,69 +4,43 @@ namespace Csvedit.Core.Formulas;
 public sealed class ColumnMap
 {
     private readonly Dictionary<ColumnId, int> _positions = [];
-    private readonly int[] _gaps;
+    private readonly IReadOnlyDictionary<ColumnId, FormulaColumnType> _types;
 
-    /// <summary>Places the formulas in their gaps, keeping the given order within each gap.</summary>
-    /// <param name="fileColumnCount">The number of file columns.</param>
-    /// <param name="formulaPlacements">
-    /// The formula IDs and the file columns they follow. A gap of -1 is before the first file column. A gap beyond the last file
-    /// column is clamped to the last one (or to -1 if there are no file columns), for example after an undo shrinks the file.
-    /// </param>
-    /// <exception cref="ArgumentNullException"><paramref name="formulaPlacements"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The file column count is negative or a gap is less than -1.</exception>
-    /// <exception cref="ArgumentException">A formula ID occurs more than once.</exception>
-    public ColumnMap(int fileColumnCount, IReadOnlyList<(int FormulaId, int Gap)> formulaPlacements)
+    /// <summary>File classifications and explicit formula overrides captured for background readers.</summary>
+    public FormulaColumnType TypeOf(ColumnId column) => _types.GetValueOrDefault(column);
+
+    /// <summary>Creates a new calculation identity only when the effective types change.</summary>
+    public ColumnMap WithTypes(IReadOnlyDictionary<ColumnId, FormulaColumnType> types)
+    {
+        if (types.Count == _types.Count && types.All(p => TypeOf(p.Key) == p.Value)) return this;
+        return new ColumnMap(this, types);
+    }
+
+    private ColumnMap(ColumnMap source, IReadOnlyDictionary<ColumnId, FormulaColumnType> types)
+    {
+        FileColumnCount = source.FileColumnCount;
+        _positions = source._positions;
+        View = source.View;
+        _types = new Dictionary<ColumnId, FormulaColumnType>(types);
+    }
+
+
+    /// <summary>Places all file columns first, followed by the session's ordered formula identities.</summary>
+    public ColumnMap(int fileColumnCount, IReadOnlyList<int> formulaIds)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(fileColumnCount);
-        ArgumentNullException.ThrowIfNull(formulaPlacements);
+        ArgumentNullException.ThrowIfNull(formulaIds);
         FileColumnCount = fileColumnCount;
-
-        var formulasByGap = new Dictionary<int, List<int>>();
-        foreach ((int formulaId, int gap) in formulaPlacements)
+        _types = new Dictionary<ColumnId, FormulaColumnType>();
+        var view = new ColumnId[checked(fileColumnCount + formulaIds.Count)];
+        for (int i = 0; i < view.Length; i++)
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(gap, -1);
-            int clampedGap = Math.Min(gap, fileColumnCount - 1);
-            if (!formulasByGap.TryGetValue(clampedGap, out List<int>? formulas))
-            {
-                formulas = [];
-                formulasByGap.Add(clampedGap, formulas);
-            }
-
-            formulas.Add(formulaId);
+            var id = i < fileColumnCount ? ColumnId.File(i) : ColumnId.Formula(formulaIds[i - fileColumnCount]);
+            if (!_positions.TryAdd(id, i))
+                throw new ArgumentException($"Formula ID {id.Index} occurs more than once.", nameof(formulaIds));
+            view[i] = id;
         }
-
-        var view = new ColumnId[checked(fileColumnCount + formulaPlacements.Count)];
-        _gaps = new int[view.Length];
-        int position = 0;
-        for (int gap = -1; gap < fileColumnCount; gap++)
-        {
-            if (gap >= 0)
-            {
-                Add(ColumnId.File(gap), gap);
-            }
-
-            if (formulasByGap.TryGetValue(gap, out List<int>? formulas))
-            {
-                foreach (int formulaId in formulas)
-                {
-                    Add(ColumnId.Formula(formulaId), gap);
-                }
-            }
-        }
-
         View = Array.AsReadOnly(view);
-
-        void Add(ColumnId column, int gap)
-        {
-            if (!_positions.TryAdd(column, position))
-            {
-                throw new ArgumentException($"Formula ID {column.Index} occurs more than once.", nameof(formulaPlacements));
-            }
-
-            view[position] = column;
-            _gaps[position] = gap;
-            position++;
-        }
     }
 
     /// <summary>Gets the number of columns in the view.</summary>
@@ -89,9 +63,6 @@ public sealed class ColumnMap
 
     /// <summary>Gets the view index of the given file column, or -1 if it is absent.</summary>
     public int ViewOfFile(int fileColumn) => ViewOf(ColumnId.File(fileColumn));
-
-    /// <summary>Gets the gap of a formula column or the file index of a file column at the given view index.</summary>
-    public int GapOf(int view) => _gaps[view];
 
     /// <summary>Gets the distinct file columns of the given view columns, sorted by file index.</summary>
     public IReadOnlyList<int> FileColumns(IEnumerable<int> views)

@@ -5,6 +5,7 @@ namespace Csvedit.Core.Formulas;
 public sealed partial class FormulaEngine
 {
     private Dictionary<int, FormulaRules.Rule> _rules = [];
+    private readonly Dictionary<int, CsvColumnType> _sampleTypes = [];
     private int[] _liveColumns = [];
     private readonly LinkedList<int> _wanted = [];
     private readonly Dictionary<int, LinkedListNode<int>> _wantedNodes = [];
@@ -34,6 +35,11 @@ public sealed partial class FormulaEngine
         _wanted.Clear();
         _wantedNodes.Clear();
     }
+
+    /// <summary>Retains the inferred type even after the first live page has been evicted.</summary>
+    public CsvColumnType? PublishedSampleType(int formulaId) =>
+        !_disposed && _key is { Mode: FormulaMode.Basic } key && IsCurrent(key) &&
+        _sampleTypes.TryGetValue(formulaId, out var type) ? type : null;
 
     /// <summary>Gets a published value without requesting a page.</summary>
     public bool TryGetPublishedValue(int formulaId, int row, out FormulaValue value)
@@ -122,6 +128,7 @@ public sealed partial class FormulaEngine
     {
         _cacheBytes = 0;
         _cached.Clear();
+        _sampleTypes.Clear();
         _recent.Clear();
         if (!keepDemand)
         {
@@ -148,6 +155,7 @@ public sealed partial class FormulaEngine
     {
         value = FormulaValue.Blank;
         if (row >= _document.RowCount || !_rules.TryGetValue(id, out FormulaRules.Rule? rule)) return false;
+        if (rule.Definition.FormulaAt(row) is null) return true;
         if (!rule.Live)
         {
             if (!_stored.TryGetValue(id, out StoredColumn? column)) return false;
@@ -261,7 +269,7 @@ public sealed partial class FormulaEngine
         StartBasicJob(key, default,
             (snapshot, rules, options, job) => FormulaPageJobs.Evaluate(snapshot, key.Map, rules, first,
                 Math.Min(snapshot.RowCount - 1, first + FormulaPageJobs.PageSize - 1), columns, options, job.Cancellation.Token,
-                readStored: readStored),
+                readStored: readStored, now: job.Now),
             (current, page, error) => FinishPage(current, number, page, error));
     }
 
@@ -273,7 +281,7 @@ public sealed partial class FormulaEngine
         DocumentSnapshot snapshot = _document.Snapshot();
         Dictionary<int, FormulaRules.Rule> rules = _rules;
         DocumentOptions options = _document.Options;
-        var job = new RunningJob(key, CancellationTokenSource.CreateLinkedTokenSource(cancellation));
+        var job = new RunningJob(key, CancellationTokenSource.CreateLinkedTokenSource(cancellation)) { Now = _calculationTime };
         _running = job;
         _ = Run();
 
@@ -329,6 +337,12 @@ public sealed partial class FormulaEngine
             return;
         }
 
+        if (number == 0)
+        {
+            foreach (var (id, values) in page.Values)
+                _sampleTypes[id] = FormulaColumnType.InferResults(values).Type;
+        }
+
         _cacheBytes += page.Bytes;
         _cached.Add(number, _recent.AddFirst((number, page)));
         while (_cacheBytes > _document.Options.FormulaResultBudgetBytes && _recent.Last is { } oldest)
@@ -369,7 +383,7 @@ public sealed partial class FormulaEngine
                 {
                     page = FormulaPageJobs.Evaluate(snapshot, copy.Key.Map, rules, Math.Max(first, copy.FirstRow),
                         Math.Min(first + FormulaPageJobs.PageSize - 1, copy.LastRow), live, options, cancellation,
-                        readStored: readStored);
+                        readStored: readStored, now: job.Now);
                 }
                 priorPage = number;
                 int done = number - firstPage + 1;

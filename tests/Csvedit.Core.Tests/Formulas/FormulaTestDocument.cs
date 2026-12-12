@@ -23,13 +23,13 @@ internal static class FormulaTestDocument
     /// <summary>Binds formula texts to columns appended to the file columns and installs their definitions.</summary>
     internal static ColumnMap Install(CsvDocument document, int fileColumns, int entryRow, params string[] texts)
     {
-        var map = new ColumnMap(fileColumns, Enumerable.Range(0, texts.Length).Select(id => (id, fileColumns - 1)).ToArray());
+        var map = new ColumnMap(fileColumns, Enumerable.Range(0, texts.Length).ToArray());
         FormulaSet set = FormulaSet.Empty;
         for (int id = 0; id < texts.Length; id++)
         {
             FormulaParseResult parsed = FormulaParser.Parse(texts[id], map.View, ColumnId.Formula(id), entryRow);
             Assert.Null(parsed.Message);
-            set = set.Insert(fileColumns - 1, id, texts[id], Assert.IsType<Formula>(parsed.Formula));
+            set = set.Insert(id, texts[id], Assert.IsType<Formula>(parsed.Formula));
         }
 
         document.EditFormulas(set);

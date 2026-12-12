@@ -86,16 +86,26 @@ public static class FormulaParser
                             break;
                         case FormulaTokenKind.Word when _current.Kind == FormulaTokenKind.Open:
                             string name = Slice(token).ToString().ToUpperInvariant();
-                            (int minimum, int maximum) = FunctionArity(token, name);
+                            if (!FormulaFunctions.TryGet(name, out var signature))
+                                throw Problem(token, "Unknown function");
                             Take();
                             parents.Push(frame);
-                            frame = new Frame(name, token.Position, minimum, maximum);
+                            frame = new Frame(name, token.Position, signature);
                             break;
                         default:
                             frame.Add(ReadAtom(token, frame.AcceptsRange));
                             break;
                     }
 
+                    continue;
+                }
+
+                if (token.Kind == FormulaTokenKind.Percent)
+                {
+                    if (frame.Operands.Peek() is RangeNode) throw Problem(token, "A range cannot be used with");
+                    Take();
+                    frame.Reduce(6);
+                    frame.Add(new UnaryNode(FormulaTokenKind.Percent, frame.Operands.Pop()));
                     continue;
                 }
 
@@ -141,35 +151,26 @@ public static class FormulaParser
             switch (token.Kind)
             {
                 case FormulaTokenKind.Number:
-                    if (FormulaNumber.TryParse(Slice(token), out double number))
-                    {
-                        return new LiteralNode(FormulaValue.FromNumber(number), Slice(token).ToString().ToUpperInvariant());
-                    }
-
+                    string spelling = Slice(token).ToString();
+                    FormulaValue number = FormulaMath.Literal(spelling);
+                    if (number.Kind != FormulaValueKind.Error)
+                        return new LiteralNode(number, spelling);
                     throw Problem(token, "Expected a finite number at");
                 case FormulaTokenKind.String:
                     return new LiteralNode(FormulaValue.FromText(Slice(token)[1..^1].ToString().Replace("\"\"", "\"")));
                 case FormulaTokenKind.BrokenReference:
                     return LiteralNode.BrokenReference;
                 case FormulaTokenKind.Word:
+                    if (Slice(token).Equals("TRUE", StringComparison.OrdinalIgnoreCase)) return new LiteralNode(FormulaValue.FromBoolean(true));
+                    if (Slice(token).Equals("FALSE", StringComparison.OrdinalIgnoreCase)) return new LiteralNode(FormulaValue.FromBoolean(false));
                     return ReadReference(token, allowRange);
                 default:
                     throw Problem(token, "Expected an expression at");
             }
         }
 
-        /// <summary>Returns the allowed argument counts for a supported function.</summary>
-        private (int Minimum, int Maximum) FunctionArity(FormulaToken token, string name) => name switch
-        {
-            "LEN" => (1, 1),
-            "LEFT" or "RIGHT" => (1, 2),
-            "MID" => (3, 3),
-            "SUM" => (1, int.MaxValue),
-            _ => throw Problem(token, "Unknown function"),
-        };
-
         /// <summary>The pending operators, operands and arguments at one parenthesis level.</summary>
-        private sealed class Frame(string? name = null, int position = 0, int minimum = 0, int maximum = 0)
+        private sealed class Frame(string? name = null, int position = 0, FormulaFunctions.Signature signature = default)
         {
             /// <summary>The accumulated arguments, allocated only for a function call.</summary>
             private ImmutableArray<FormulaNode>.Builder? _arguments;
@@ -187,7 +188,7 @@ public static class FormulaParser
             internal bool NeedsOperand { get; set; } = true;
 
             /// <summary>True at the start of a direct SUM argument.</summary>
-            internal bool AcceptsRange => name == "SUM" && Operators.Count == 0 && Operands.Count == 0;
+            internal bool AcceptsRange => name is not null && FormulaFunctions.AllowsRange(name, _arguments?.Count ?? 0) && Operators.Count == 0 && Operands.Count == 0;
 
             /// <summary>True immediately after a function's opening parenthesis.</summary>
             internal bool IsEmptyCall => name is not null && _arguments is null && Operators.Count == 0 && Operands.Count == 0;
@@ -202,7 +203,7 @@ public static class FormulaParser
             /// <summary>Reduces operators at or above the given precedence to maintain left associativity.</summary>
             internal void Reduce(int precedence)
             {
-                while (Operators.TryPeek(out var op) && (op.Unary ? 5 : Precedence(op.Kind)) >= precedence)
+                while (Operators.TryPeek(out var op) && (op.Unary ? 7 : Precedence(op.Kind)) >= precedence)
                 {
                     Operators.Pop();
                     FormulaNode right = Operands.Pop();
@@ -220,7 +221,19 @@ public static class FormulaParser
             /// <summary>Completes one function argument and starts the next.</summary>
             internal void FinishArgument()
             {
-                (_arguments ??= ImmutableArray.CreateBuilder<FormulaNode>()).Add(FinishExpression());
+                FormulaNode argument = FinishExpression();
+                int index = _arguments?.Count ?? 0;
+                if (name is not null && FormulaFunctions.RequiresReference(name, index))
+                {
+                    bool broken = argument is LiteralNode literal && literal.Value.Equals(FormulaValue.ReferenceError);
+                    bool valid = argument is ReferenceNode || argument is RangeNode && FormulaFunctions.AllowsRange(name, index) || broken;
+                    if (name == "RAW" && argument is ReferenceNode raw)
+                        valid = !raw.Endpoint.Column.IsFormula;
+                    if (name == "COLUMNTYPE" && argument is RangeNode range)
+                        valid = range.First.Column == range.Last.Column;
+                    if (!valid) throw new Refusal($"{name} requires a reference for argument {index + 1}.", position);
+                }
+                (_arguments ??= ImmutableArray.CreateBuilder<FormulaNode>()).Add(argument);
                 NeedsOperand = true;
             }
 
@@ -236,14 +249,18 @@ public static class FormulaParser
                 {
                     FinishArgument();
                 }
+                else if (_arguments is not null)
+                {
+                    throw new Refusal($"{name} has an empty argument.", position);
+                }
 
                 int count = _arguments?.Count ?? 0;
-                if (count < minimum || count > maximum)
+                if (count < signature.Minimum || count > signature.Maximum || signature.Even && count % 2 != 0)
                 {
                     throw new Refusal($"{name} has the wrong number of arguments.", position);
                 }
 
-                return new CallNode(name, _arguments!.ToImmutable());
+                return new CallNode(name, _arguments?.ToImmutable() ?? ImmutableArray<FormulaNode>.Empty);
             }
         }
 
@@ -272,7 +289,7 @@ public static class FormulaParser
             FormulaToken colon = Take();
             if (!allowRange)
             {
-                throw Problem(colon, "Only SUM accepts a range at");
+                throw Problem(colon, "A range is not allowed at");
             }
 
             FormulaToken lastToken = Require(FormulaTokenKind.Word, "Expected a range endpoint at");
@@ -369,10 +386,11 @@ public static class FormulaParser
         /// <summary>Gets the precedence of a binary operator, or zero for other tokens.</summary>
         private static int Precedence(FormulaTokenKind kind) => kind switch
         {
-            FormulaTokenKind.Concat => 1,
-            FormulaTokenKind.Plus or FormulaTokenKind.Minus => 2,
-            FormulaTokenKind.Multiply or FormulaTokenKind.Divide => 3,
-            FormulaTokenKind.Power => 4,
+            FormulaTokenKind.Equal or FormulaTokenKind.NotEqual or FormulaTokenKind.Less or FormulaTokenKind.LessEqual or FormulaTokenKind.Greater or FormulaTokenKind.GreaterEqual => 1,
+            FormulaTokenKind.Concat => 2,
+            FormulaTokenKind.Plus or FormulaTokenKind.Minus => 3,
+            FormulaTokenKind.Multiply or FormulaTokenKind.Divide => 4,
+            FormulaTokenKind.Power => 5,
             _ => 0,
         };
 

@@ -20,10 +20,19 @@ public interface IFormulaCells
     /// and supplies #VALUE! for a truncated file cell.
     /// </summary>
     FormulaValue Cell(ColumnId column, int row);
+
+    /// <summary>Unconverted file text.</summary>
+    FormulaValue Raw(ColumnId column, int row) => Cell(column, row);
+
+    /// <summary>Effective classification of the column, independent of the current row.</summary>
+    CsvColumnType ColumnType(ColumnId column) => CsvColumnType.Text;
+
+    /// <summary>One clock reading shared by all evaluations of the calculation.</summary>
+    DateTimeOffset Now => DateTimeOffset.Now;
 }
 
 /// <summary>Evaluates a bound formula against a cell source.</summary>
-public static class FormulaEvaluator
+public static partial class FormulaEvaluator
 {
     /// <summary>
     /// Evaluates the formula on the given one-based data row. Rows outside the data read as blank without
@@ -37,27 +46,27 @@ public static class FormulaEvaluator
             .ValueOf(formula.Root, new Stack<Step>());
     }
 
-    /// <summary>A node to evaluate or resume after evaluating one of its operands.</summary>
-    /// <param name="Node">The node being evaluated.</param>
-    /// <param name="Stage">Zero to start, or the operand position to resume after.</param>
-    /// <param name="Saved">The left operand, running total or text argument.</param>
-    /// <param name="Start">The truncated start position for MID.</param>
-    private readonly record struct Step(FormulaNode Node, int Stage = 0, FormulaValue Saved = default, double Start = 0);
+    // All continuations live on this stack, including lazy branches. Even a maximum-length
+    // chain of nested functions does not consume the process call stack.
+    private readonly record struct Step(FormulaNode Node, int Stage = 0, FormulaValue Saved = default, Arguments? Args = null);
 
-    /// <summary>Reusable evaluation storage for one job, with a range cache scoped to the current formula.</summary>
-    internal sealed class Workspace
+    private sealed class Arguments(int length)
+    {
+        internal readonly FormulaValue[] Values = new FormulaValue[length];
+        internal FormulaValue Total = FormulaValue.FromInteger(0);
+        internal long Count;
+        internal FormulaValue? Unknown;
+        internal System.Text.StringBuilder? Joined;
+    }
+
+    private sealed class RangeCache() : Dictionary<RangeNode, (FormulaValue Seed, FormulaValue Result)>(ReferenceEqualityComparer.Instance);
+
+    internal sealed class Workspace(bool cacheInvariantRanges)
     {
         private readonly Stack<Step> _pending = new();
-        private readonly Dictionary<RangeNode, (long Seed, FormulaValue Result)>? _ranges;
+        private readonly RangeCache? _ranges = cacheInvariantRanges ? new() : null;
         private Formula? _formula;
 
-        /// <summary>Creates scratch storage with optional memoization for fixed ranges.</summary>
-        internal Workspace(bool cacheInvariantRanges)
-        {
-            if (cacheInvariantRanges) _ranges = new(ReferenceEqualityComparer.Instance);
-        }
-
-        /// <summary>Evaluates a cell and releases references in the stack even when evaluation exits early.</summary>
         internal FormulaValue Evaluate(Formula formula, int row, IFormulaCells cells, CancellationToken cancellation)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -66,331 +75,240 @@ public static class FormulaEvaluator
                 _ranges?.Clear();
                 _formula = formula;
             }
-
             try
             {
                 return new Evaluation(formula.OwnColumn, row, cells, cancellation, _ranges).ValueOf(formula.Root, _pending);
             }
-            finally
-            {
-                _pending.Clear();
-            }
+            finally { _pending.Clear(); }
         }
     }
 
-    /// <summary>The context for evaluating one formula cell.</summary>
-    private readonly struct Evaluation(
-        ColumnId? ownColumn, int row, IFormulaCells cells, CancellationToken cancellationToken,
-        Dictionary<RangeNode, (long Seed, FormulaValue Result)>? ranges)
+    private readonly partial struct Evaluation(ColumnId? ownColumn, int row, IFormulaCells cells,
+        CancellationToken cancellationToken, RangeCache? ranges)
     {
-        /// <summary>Evaluates one scalar expression without using the call stack for expression nesting.</summary>
+        private readonly DateTimeOffset _now = cells.Now;
+
         internal FormulaValue ValueOf(FormulaNode root, Stack<Step> pending)
         {
             pending.Push(new(root));
-            FormulaValue value = FormulaValue.Blank;
+            FormulaValue value = default;
             while (pending.TryPop(out Step step))
             {
-                if (step.Stage == 0)
+                switch (step.Node)
                 {
-                    value = StartNode(step.Node, pending);
-                }
-                else
-                {
-                    value = step.Node switch
-                    {
-                        UnaryNode unary => EvaluateUnary(unary, value),
-                        BinaryNode binary => EvaluateBinary(binary, step, value, pending),
-                        CallNode call when call.Name == "SUM" => ContinueSum(call, step.Stage, Add(step.Saved, value.ToNumber()), pending),
-                        CallNode call => TextFunction(call, step, value, pending),
-                        _ => throw new InvalidOperationException("The formula step cannot be resumed."),
-                    };
+                    case LiteralNode literal:
+                        value = literal.Value;
+                        break;
+                    case ReferenceNode reference:
+                        value = ReadReference(reference.Endpoint);
+                        break;
+                    case GroupNode group:
+                        pending.Push(new(group.Inner));
+                        break;
+                    case UnaryNode unary when step.Stage == 0:
+                        pending.Push(new(unary, 1));
+                        pending.Push(new(unary.Operand));
+                        break;
+                    case UnaryNode unary:
+                        value = Unary(unary.Operator, value);
+                        break;
+                    case BinaryNode binary when step.Stage == 0:
+                        pending.Push(new(binary, 1));
+                        pending.Push(new(binary.Left));
+                        break;
+                    case BinaryNode binary when step.Stage == 1:
+                        if (value.Kind == FormulaValueKind.Error) break;
+                        if (IsArithmetic(binary.Operator) && !IsTemporal(value))
+                            value = Numeric(value);
+                        if (value.Kind == FormulaValueKind.Error) break;
+                        pending.Push(new(binary, 2, value));
+                        pending.Push(new(binary.Right));
+                        break;
+                    case BinaryNode binary:
+                        value = Binary(binary.Operator, step.Saved, value);
+                        break;
+                    case CallNode call:
+                        value = Call(call, step.Stage, step.Args ?? new Arguments(call.Arguments.Length), value, pending);
+                        break;
+                    default:
+                        return FormulaValue.ReferenceError;
                 }
 
-                if (value.Kind == FormulaValueKind.Error)
-                {
-                    return value;
-                }
+                // A pending read is an engine state. No formula, including IFERROR, may observe it.
+                if (value == FormulaValue.Unavailable) return value;
             }
-
             return value;
         }
 
-        /// <summary>Reads a leaf or schedules the first operand of an expression.</summary>
-        private FormulaValue StartNode(FormulaNode node, Stack<Step> pending)
-        {
-            switch (node)
-            {
-                case LiteralNode literal:
-                    return literal.Value;
-                case ReferenceNode reference:
-                    return ReadReference(reference.Endpoint);
-                case GroupNode group:
-                    pending.Push(new(group.Inner));
-                    break;
-                case UnaryNode unary:
-                    pending.Push(new(unary, 1));
-                    pending.Push(new(unary.Operand));
-                    break;
-                case BinaryNode binary:
-                    pending.Push(new(binary, 1));
-                    pending.Push(new(binary.Left));
-                    break;
-                case CallNode call when call.Name == "SUM":
-                    return ContinueSum(call, 0, FormulaValue.FromNumber(0), pending);
-                case CallNode call:
-                    pending.Push(new(call, 1));
-                    pending.Push(new(call.Arguments[0]));
-                    break;
-                default:
-                    throw new InvalidOperationException("A range requires SUM.");
-            }
-
-            return FormulaValue.Blank;
-        }
-
-        /// <summary>Reads a single cell or returns #REF! when the column no longer exists.</summary>
         private FormulaValue ReadReference(FormulaEndpoint endpoint) => cells.PositionOf(endpoint.Column) < 0
-            ? FormulaValue.ReferenceError
-            : ReadCell(endpoint.Column, endpoint.Row!.Value.Resolve(row));
+            ? FormulaValue.ReferenceError : ReadCell(endpoint.Column, endpoint.Row!.Value.Resolve(row));
 
-        /// <summary>Reads an in-bounds cell. The owner's current and future rows are blank.</summary>
         private FormulaValue ReadCell(ColumnId column, long target) =>
-            target < 1 || target > cells.RowCount ? FormulaValue.Blank : ReadCell(column, (int)target);
+            target < 1 || target > cells.RowCount || column == ownColumn && target >= row
+                ? FormulaValue.Blank : cells.Cell(column, (int)target);
 
-        /// <summary>Reads a known data row unless it reaches the owner's current or future rows.</summary>
-        private FormulaValue ReadCell(ColumnId column, int target) =>
-            column == ownColumn && target >= row
-                ? FormulaValue.Blank
-                : cells.Cell(column, target);
-
-        /// <summary>Evaluates a sign after converting the operand to a number.</summary>
-        private static FormulaValue EvaluateUnary(UnaryNode node, FormulaValue operand)
+        private static FormulaValue Schedule(CallNode call, int index, Arguments args, Stack<Step> pending)
         {
-            FormulaValue value = operand.ToNumber();
-            return node.Operator == FormulaTokenKind.Minus && value.Kind != FormulaValueKind.Error
-                ? FormulaValue.FromNumber(-value.Number)
-                : value;
+            pending.Push(new(call, index + 1, Args: args));
+            pending.Push(new(call.Arguments[index]));
+            return default;
         }
 
-        /// <summary>Evaluates and coerces the left operand before evaluating the right operand.</summary>
-        private static FormulaValue EvaluateBinary(BinaryNode node, Step step, FormulaValue operand, Stack<Step> pending)
+        // Stage n resumes after scalar argument n-1. Ranges are streamed in place and never materialized.
+        private FormulaValue Call(CallNode call, int stage, Arguments args, FormulaValue value, Stack<Step> pending)
         {
-            bool concat = node.Operator == FormulaTokenKind.Concat;
-            FormulaValue value = concat ? operand : operand.ToNumber();
-            if (value.Kind == FormulaValueKind.Error)
+            string name = call.Name;
+            int length = call.Arguments.Length;
+            var a = args.Values;
+            if (stage != 0)
             {
-                return value;
+                int index = stage - 1;
+                a[index] = value;
+                bool error = value.Kind == FormulaValueKind.Error;
+                switch (name)
+                {
+                    case "IF":
+                    case "IFS":
+                        var condition = Logical(value);
+                        if (condition.Kind == FormulaValueKind.Error) return condition;
+                        if (condition.Boolean || name == "IF")
+                        {
+                            pending.Push(new(call.Arguments[condition.Boolean ? stage : 2]));
+                            return default;
+                        }
+                        if (++stage == length) return FormulaValue.NotAvailable;
+                        break;
+                    case "IFERROR":
+                    case "IFNA":
+                        if (!error || stage == length || name == "IFNA" && value != FormulaValue.NotAvailable) return value;
+                        break;
+                    case "COALESCE":
+                        if (!value.IsEmpty) return value;
+                        if (stage == length) return FormulaValue.NotAvailable;
+                        break;
+                    case "TYPE": return FormulaValue.FromText(value.Kind.ToString());
+                    case "ISERROR": return Bool(error);
+                    case "ISNOTERROR": return Bool(!error);
+                    case "ISNA": return Bool(value == FormulaValue.NotAvailable);
+                    case "ISBLANK": return Bool(value.IsEmpty);
+                    case "ISNUMBER": return Bool(value.IsNumeric);
+                    case "ISINTEGER": return Bool(value.Kind == FormulaValueKind.Integer);
+                    case "ISDECIMAL": return Bool(value.Kind == FormulaValueKind.Decimal);
+                    case "ISLOGICAL": return Bool(value.Kind == FormulaValueKind.Boolean);
+                    case "ISTEXT": return Bool(value.Kind == FormulaValueKind.Text);
+                    case "ISDATE": return Bool(value.Kind == FormulaValueKind.Date);
+                    case "ISDATETIME": return Bool(value.Kind == FormulaValueKind.DateTime);
+                    case "NOT":
+                        var logical = Logical(value);
+                        return logical.Kind == FormulaValueKind.Error ? logical : Bool(!logical.Boolean);
+                    default:
+                        if (IsFold(name, index))
+                        {
+                            if (Accumulate(name, args, value, false) is { } result) return result;
+                        }
+                        else if (error) return value;
+                        else if (name == "TEXTJOIN" && index == 1)
+                        {
+                            a[1] = Logical(value);
+                            if (a[1].Kind == FormulaValueKind.Error) return a[1];
+                        }
+                        else if (name == "MID" && index == 1 && value.ToNumber().Number < 1)
+                            return FormulaValue.ValueError;
+                        break;
+                }
             }
 
-            if (step.Stage == 1)
+            for (; stage < length; stage++)
             {
-                pending.Push(new(node, 2, value));
-                pending.Push(new(node.Right));
-                return FormulaValue.Blank;
+                if (ReferenceArgument(name, stage)) continue;
+                if (call.Arguments[stage] is RangeNode range)
+                {
+                    if (FoldRange(name, args, range) is { } result) return result;
+                }
+                else return Schedule(call, stage, args, pending);
             }
-
-            return concat
-                ? Concatenate(step.Saved.ToText(), value.ToText())
-                : Arithmetic(node.Operator, step.Saved.Number, value.Number);
+            if (IsFold(name, length - 1)) return Finish(name, args);
+            return name switch
+            {
+                "NA" => FormulaValue.NotAvailable,
+                "ROW" or "COLUMN" or "RAW" or "COLUMNTYPE" or "ROWS" or "COLUMNS" or "INDEX" or "MATCH" or "XLOOKUP"
+                    or "SUMIF" or "COUNTIF" => ReferenceFunction(call, a, pending),
+                "DATE" or "DATETIME" or "PARSEDATE" or "PARSEDATETIME" or "TODAY" or "NOW" or "UTCNOW" or "YEAR"
+                    or "MONTH" or "DAY" or "HOUR" or "MINUTE" or "SECOND" or "WEEKDAY" or "DAYOFYEAR" or "DATEONLY"
+                    or "EDATE" or "EOMONTH" or "HASOFFSET" or "OFFSETMINUTES" or "WITHOFFSET" or "CONVERTOFFSET"
+                    or "UTC" or "REMOVEOFFSET" or "TEXT" => FormulaTemporal.Invoke(name, a, _now),
+                "LEN" or "LEFT" or "RIGHT" or "MID" or "UPPER" or "LOWER" or "PROPER" or "TRIM" or "LTRIM" or "RTRIM"
+                    or "CLEAN" or "EXACT" or "FIND" or "SEARCH" or "SUBSTITUTE" or "REPLACE" or "REPT" or "TEXTBEFORE"
+                    or "TEXTAFTER" or "SPLIT" or "STARTSWITH" or "ENDSWITH" or "CONTAINS" => FormulaText.Invoke(name, a),
+                _ => FormulaMath.Invoke(name, a),
+            };
         }
+    }
 
-        /// <summary>Concatenates two strings within the text length limit.</summary>
-        private static FormulaValue Concatenate(string left, string right) => left.Length > FormulaValue.MaxTextLength - right.Length
-            ? FormulaValue.ValueError
-            : FormulaValue.FromText(left + right);
+    private static FormulaValue Bool(bool value) => FormulaValue.FromBoolean(value);
+    private static bool IsTemporal(FormulaValue v) => v.Kind is FormulaValueKind.Date or FormulaValueKind.DateTime;
+    private static bool IsArithmetic(FormulaTokenKind op) => op is FormulaTokenKind.Plus or FormulaTokenKind.Minus
+        or FormulaTokenKind.Multiply or FormulaTokenKind.Divide or FormulaTokenKind.Power;
 
-        /// <summary>Performs numeric arithmetic with formula errors for zero division and non-finite results.</summary>
-        private static FormulaValue Arithmetic(FormulaTokenKind op, double left, double right) => op switch
+    internal static FormulaValue Logical(FormulaValue v)
+    {
+        if (v.Kind is FormulaValueKind.Error or FormulaValueKind.Boolean) return v;
+        if (v.IsNumeric) return Bool(v.Number != 0);
+        if (v.IsEmpty) return Bool(false);
+        return bool.TryParse(v.ToText().Trim(), out bool b) ? Bool(b) : FormulaValue.ValueError;
+    }
+
+    private static FormulaValue Numeric(FormulaValue v) => v.Kind == FormulaValueKind.Boolean
+        ? FormulaValue.FromInteger(v.Boolean ? 1 : 0) : v.IsEmpty ? FormulaValue.FromInteger(0) : v.ToNumber();
+
+    private static FormulaValue Unary(FormulaTokenKind op, FormulaValue v)
+    {
+        var n = Numeric(v);
+        if (n.Kind == FormulaValueKind.Error || op == FormulaTokenKind.Plus) return n;
+        return op == FormulaTokenKind.Percent
+            ? FormulaMath.Binary(FormulaTokenKind.Divide, n, FormulaValue.FromInteger(100))
+            : FormulaMath.Binary(FormulaTokenKind.Minus, FormulaValue.FromInteger(0), n);
+    }
+
+    private static FormulaValue Binary(FormulaTokenKind op, FormulaValue x, FormulaValue y)
+    {
+        if (y.Kind == FormulaValueKind.Error) return y;
+        if (op == FormulaTokenKind.Concat) return FormulaValue.FromText(x.ToText() + y.ToText());
+        if (!IsArithmetic(op)) return Compare(op, x, y);
+        if (IsTemporal(x) || IsTemporal(y)) return FormulaTemporal.Binary(op, x, y);
+        y = Numeric(y);
+        return y.Kind == FormulaValueKind.Error ? y : FormulaMath.Binary(op, x, y);
+    }
+
+    private static FormulaValue Compare(FormulaTokenKind op, FormulaValue x, FormulaValue y)
+    {
+        int order;
+        if (x.IsNumeric && y.IsNumeric)
         {
-            FormulaTokenKind.Plus => FormulaValue.FromNumber(left + right),
-            FormulaTokenKind.Minus => FormulaValue.FromNumber(left - right),
-            FormulaTokenKind.Multiply => FormulaValue.FromNumber(left * right),
-            FormulaTokenKind.Divide when right == 0 => FormulaValue.DivideByZero,
-            FormulaTokenKind.Divide => FormulaValue.FromNumber(left / right),
-            FormulaTokenKind.Power => FormulaValue.FromNumber(Math.Pow(left, right)),
+            static decimal Exact(FormulaValue v) => v.Kind == FormulaValueKind.Integer ? v.Integer : v.Decimal;
+            order = x.Kind == FormulaValueKind.Number || y.Kind == FormulaValueKind.Number
+                ? x.Number.CompareTo(y.Number) : Exact(x).CompareTo(Exact(y));
+        }
+        else if (IsTemporal(x) && IsTemporal(y))
+        {
+            if (x.Offset.HasValue != y.Offset.HasValue) return FormulaValue.ValueError;
+            order = (x.Temporal.Ticks - x.Offset.GetValueOrDefault().Ticks)
+                .CompareTo(y.Temporal.Ticks - y.Offset.GetValueOrDefault().Ticks);
+        }
+        else if (x.Kind != y.Kind)
+        {
+            return op is FormulaTokenKind.Equal or FormulaTokenKind.NotEqual ? Bool(op == FormulaTokenKind.NotEqual) : FormulaValue.ValueError;
+        }
+        else order = string.Compare(x.ToText(), y.ToText(), StringComparison.OrdinalIgnoreCase);
+        return Bool(op switch
+        {
+            FormulaTokenKind.Equal => order == 0,
+            FormulaTokenKind.NotEqual => order != 0,
+            FormulaTokenKind.Less => order < 0,
+            FormulaTokenKind.LessEqual => order <= 0,
+            FormulaTokenKind.Greater => order > 0,
+            FormulaTokenKind.GreaterEqual => order >= 0,
             _ => throw new ArgumentOutOfRangeException(nameof(op)),
-        };
-
-        /// <summary>Evaluates LEN, LEFT, RIGHT and MID, coercing each argument in order.</summary>
-        private static FormulaValue TextFunction(CallNode call, Step step, FormulaValue operand, Stack<Step> pending)
-        {
-            if (step.Stage == 1)
-            {
-                if (call.Name == "LEN")
-                {
-                    return FormulaValue.FromNumber(operand.ToText().Length);
-                }
-
-                if (call.Arguments.Length == 1)
-                {
-                    return LeftOrRight(call.Name, operand.ToText(), 1);
-                }
-
-                pending.Push(new(call, 2, operand));
-                pending.Push(new(call.Arguments[1]));
-                return FormulaValue.Blank;
-            }
-
-            FormulaValue number = operand.ToNumber();
-            if (number.Kind == FormulaValueKind.Error)
-            {
-                return number;
-            }
-
-            double argument = Math.Truncate(number.Number);
-            if (step.Stage == 3)
-            {
-                string text = step.Saved.ToText();
-                return Slice(text, Math.Min(step.Start - 1, text.Length), argument);
-            }
-
-            if (call.Name != "MID")
-            {
-                return LeftOrRight(call.Name, step.Saved.ToText(), argument);
-            }
-
-            if (argument < 1)
-            {
-                return FormulaValue.ValueError;
-            }
-
-            pending.Push(new(call, 3, step.Saved, argument));
-            pending.Push(new(call.Arguments[2]));
-            return FormulaValue.Blank;
-        }
-
-        /// <summary>Takes the requested number of code units from the indicated end of the text.</summary>
-        private static FormulaValue LeftOrRight(string name, string text, double count) =>
-            Slice(text, name == "RIGHT" ? Math.Max(0, text.Length - count) : 0, count);
-
-        /// <summary>Returns a substring in UTF-16 code units, dropping any half pair left at a cut.</summary>
-        private static FormulaValue Slice(string text, double start, double count)
-        {
-            if (count < 0)
-            {
-                return FormulaValue.ValueError;
-            }
-
-            int first = (int)start;
-            int end = first + (int)Math.Min(count, text.Length - first);
-            if (first < end && SplitsPair(text, first))
-            {
-                first++;
-            }
-
-            if (first < end && SplitsPair(text, end))
-            {
-                end--;
-            }
-
-            return FormulaValue.FromText(text[first..end]);
-        }
-
-        /// <summary>Checks whether the boundary is between the two halves of a surrogate pair.</summary>
-        private static bool SplitsPair(string text, int index) =>
-            index > 0 && index < text.Length && char.IsHighSurrogate(text[index - 1]) && char.IsLowSurrogate(text[index]);
-
-        /// <summary>Adds the arguments from left to right, returning the first error.</summary>
-        private FormulaValue ContinueSum(CallNode call, int index, FormulaValue total, Stack<Step> pending)
-        {
-            for (; index < call.Arguments.Length && total.Kind != FormulaValueKind.Error; index++)
-            {
-                FormulaNode argument = call.Arguments[index];
-                if (argument is not RangeNode range)
-                {
-                    pending.Push(new(call, index + 1, total));
-                    pending.Push(new(argument));
-                    return FormulaValue.Blank;
-                }
-
-                total = SumRange(range, total);
-            }
-
-            return total;
-        }
-
-        /// <summary>
-        /// Adds cells sequentially in row-major view order: the top row first and each row from left to right.
-        /// Skips non-numeric text and propagates the first cell or addition error.
-        /// </summary>
-        private FormulaValue SumRange(RangeNode range, FormulaValue total)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            IReadOnlyList<ColumnId> view = cells.View;
-            int firstColumn = cells.PositionOf(range.First.Column);
-            int lastColumn = cells.PositionOf(range.Last.Column);
-            if (firstColumn < 0 || lastColumn < 0)
-            {
-                return FormulaValue.ReferenceError;
-            }
-
-            long firstRow = range.First.Row?.Resolve(row) ?? 1;
-            long lastRow = range.Last.Row?.Resolve(row) ?? cells.RowCount;
-            int left = Math.Min(firstColumn, lastColumn);
-            int right = Math.Max(firstColumn, lastColumn);
-            long top = Math.Max(1, Math.Min(firstRow, lastRow));
-            long bottom = Math.Min(cells.RowCount, Math.Max(firstRow, lastRow));
-            if (top > bottom) return total;
-
-            if (ranges is not null && IsInvariant(range, left, right))
-            {
-                // A subtotal added afterward can round differently or mask an earlier overflow.
-                long seed = BitConverter.DoubleToInt64Bits(total.Number);
-                if (ranges.TryGetValue(range, out var cached))
-                {
-                    if (cached.Seed == seed) return cached.Result;
-                }
-                else
-                {
-                    FormulaValue result = SumCells(total, view, left, right, top, bottom);
-                    ranges.Add(range, (seed, result));
-                    return result;
-                }
-            }
-
-            return SumCells(total, view, left, right, top, bottom);
-        }
-
-        /// <summary>Checks for a fixed rectangle that excludes the formula's column.</summary>
-        private bool IsInvariant(RangeNode range, int left, int right)
-        {
-            bool fixedRows = (range.First.Row is null && range.Last.Row is null)
-                || (range.First.Row is { Absolute: true } && range.Last.Row is { Absolute: true });
-            if (!fixedRows || ownColumn is not { } owner) return fixedRows;
-
-            int position = cells.PositionOf(owner);
-            return position < left || position > right;
-        }
-
-        /// <summary>Walks a resolved rectangle with the incoming running total.</summary>
-        private FormulaValue SumCells(FormulaValue total, IReadOnlyList<ColumnId> view, int left, int right, long top, long bottom)
-        {
-            for (long target = top; target <= bottom; target++)
-            {
-                for (int column = left; column <= right; column++)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    FormulaValue cell = ReadCell(view[column], (int)target);
-                    FormulaValue number = cell.ToNumber();
-                    if (cell.Kind == FormulaValueKind.Text && number.Kind == FormulaValueKind.Error)
-                    {
-                        continue;
-                    }
-
-                    total = Add(total, number);
-                    if (total.Kind == FormulaValueKind.Error)
-                    {
-                        return total;
-                    }
-                }
-            }
-
-            return total;
-        }
-
-        /// <summary>Adds a converted value to a finite running total, propagating errors.</summary>
-        private static FormulaValue Add(FormulaValue total, FormulaValue value) => value.Kind == FormulaValueKind.Error
-            ? value
-            : FormulaValue.FromNumber(total.Number + value.Number);
+        });
     }
 }

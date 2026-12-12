@@ -471,7 +471,7 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
 
             Attribute normal = GetAttributeForRole(VisualRole.Normal);
             var dim = new Attribute(DimText, normal.Background);
-            var bold = new Attribute(normal.Foreground, normal.Background, TextStyle.Bold);
+            var header = new Attribute(AppLook.ColumnHeader(normal.Background, App?.Driver?.DefaultAttribute), normal.Background, TextStyle.Bold);
             int numberWidth = Math.Max(1, _lines.Count.ToString(CultureInfo.InvariantCulture).Length);
 
             for (int row = 0; row < Viewport.Height; row++)
@@ -492,7 +492,7 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
                     continue;
                 }
 
-                SetAttribute(index < _skip ? dim : _hasHeader && index == _skip ? bold : normal);
+                SetAttribute(index < _skip ? dim : _hasHeader && index == _skip ? header : normal);
                 AddStr(TextWidth.Fit(Describe(index, numberWidth, width), width));
             }
 

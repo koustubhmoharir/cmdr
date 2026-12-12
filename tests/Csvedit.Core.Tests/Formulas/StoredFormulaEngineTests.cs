@@ -9,6 +9,27 @@ namespace Csvedit.Core.Tests.Formulas;
 /// <summary>Exercises stored calculations, history, live dependents, copy and guarded publication.</summary>
 public sealed class StoredFormulaEngineTests
 {
+    [Fact]
+    public void PartialDefinitionsInvalidateDownstreamStoredResults()
+    {
+        using var dir = new TempFolder();
+        var queue = new PostQueue();
+        using CsvDocument document = Open(dir, queue, "1\n2\n3\n");
+        ColumnMap map = FormulaTestDocument.Install(document, 1, 1, "=A1", "=SUM(B:B)");
+        using var engine = new FormulaEngine(document, queue.Post);
+        engine.Update(map);
+        queue.WaitUntil(() => engine.StoredProgress is null);
+        Assert.Equal(6, Read(engine, 1, 0).Number);
+
+        Formula two = FormulaParser.Parse("=2", map.View, ColumnId.Formula(0), 1).Formula!;
+        document.EditFormulas(document.Formulas.SetRange(0, 0, 0, null).SetRange(0, 1, 1, two));
+        engine.Update(map);
+        queue.WaitUntil(() => engine.StoredProgress is null);
+        Assert.Equal(StoredFormulaState.Fresh, engine.StoredState(1));
+        Assert.Equal(5, Read(engine, 1, 0).Number);
+        Assert.Equal(FormulaValue.Blank, Read(engine, 0, 0));
+    }
+
     /// <summary>Checks a running total and a whole-column range over a live column against full mode.</summary>
     [Fact]
     public void EvaluatesOnEntryAndReportsStructuralStaleness()
@@ -167,10 +188,10 @@ public sealed class StoredFormulaEngineTests
         }
     }
 
-    /// <summary>Publishes snapshot values after a cell edit, or as stale if rows changed before publication.</summary>
+    /// <summary>Publishes after a cell edit and rejects a snapshot invalidated by a row insertion.</summary>
     [Theory]
     [InlineData(false, StoredFormulaState.Fresh)]
-    [InlineData(true, StoredFormulaState.Stale)]
+    [InlineData(true, StoredFormulaState.NoValues)]
     public void PublicationSurvivesDocumentEdits(bool structural, StoredFormulaState expected)
     {
         using var dir = new TempFolder();
@@ -186,7 +207,14 @@ public sealed class StoredFormulaEngineTests
         engine.Update(map);
         RunNext(gate);
         Assert.Equal(expected, engine.StoredState(0));
-        Assert.Equal(6, Read(engine, 0, 0).Number);
+        if (structural)
+        {
+            Assert.Equal(FormulaValue.Blank, Read(engine, 0, 0));
+            Assert.True(engine.Recalculate());
+            RunUntil(gate, () => engine.StoredProgress is null);
+            Assert.Equal(6, Read(engine, 0, 1).Number);
+        }
+        else Assert.Equal(6, Read(engine, 0, 0).Number);
     }
 
     /// <summary>Rejects and releases a result if the file base changed before the publish action runs.</summary>

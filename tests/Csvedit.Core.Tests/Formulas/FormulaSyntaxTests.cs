@@ -47,7 +47,7 @@ public sealed class FormulaSyntaxTests
     [InlineData("=SUM(D4:A1)", 5, 5, "=SUM(D4:A1)", 5)]
     [InlineData("=SUM(A1:D4)", 5, 5, "=SUM(A1:D4)", 5)]
     [InlineData("=SUM(C:A)", 5, 5, "=SUM(C:A)", 5)]
-    [InlineData("= + - (1.234567890123456e+1) & \"a\"\" b\" & #ref!", 5, 2, "=+-(1.234567890123456E+1)&\"a\"\" b\"&#REF!", 2)]
+    [InlineData("= + - (1.234567890123456e+1) & \"a\"\" b\" & #ref!", 5, 2, "=+-(1.234567890123456e+1)&\"a\"\" b\"&#REF!", 2)]
     [InlineData("=left(\"a\" ,1)& right (\"b\") & MiD(\"c\",1,1)&len(\"d\")", 5, 5, "=LEFT(\"a\",1)&RIGHT(\"b\")&MID(\"c\",1,1)&LEN(\"d\")", 5)]
     [InlineData("=A02147483647+B$2147483647", 1, 1, "=A2147483647+B$2147483647", 1)]
     [InlineData("=A1+B2147483647", int.MaxValue, 1, "=A1+B2147483647", int.MaxValue)]
@@ -59,6 +59,31 @@ public sealed class FormulaSyntaxTests
         Formula reparsed = Parse(display.Text, View, View[3], display.Row);
         Assert.Equal(display, FormulaFormatter.Format(reparsed, View, displayRow));
     }
+
+    [Theory]
+    [InlineData("=true=false", "=TRUE=FALSE")]
+    [InlineData("=1<>2<=3>=4<5>6", "=1<>2<=3>=4<5>6")]
+    [InlineData("=-1%+2^3%", "=-1%+2^3%")]
+    [InlineData("=1e+2", "=1e+2")]
+    [InlineData("=IF(TRUE,SUM(A1:B2),NA())", "=IF(TRUE,SUM(A1:B2),NA())")]
+    [InlineData("=XLOOKUP(1,A:A,B:B,#REF!)", "=XLOOKUP(1,A:A,B:B,#REF!)")]
+    [InlineData("=COUNTBLANK(#REF!)+ROW()+COLUMN(A1)", "=COUNTBLANK(#REF!)+ROW()+COLUMN(A1)")]
+    public void FormatsExtendedSyntax(string text, string expected)
+    {
+        Formula formula = Parse(text, View, View[3], 5);
+        Assert.Equal(expected, FormulaFormatter.Format(formula, View, 5).Text);
+    }
+
+    [Theory]
+    [InlineData("=IFS(TRUE,1,FALSE)")]
+    [InlineData("=COUNTBLANK(1)")]
+    [InlineData("=MATCH(1,2)")]
+    [InlineData("=XLOOKUP(1,A:A,3)")]
+    [InlineData("=RAW(D1)")]
+    [InlineData("=COLUMNTYPE(A:B)")]
+    [InlineData("=TEXTJOIN(A:A,TRUE,1)")]
+    public void RejectsInvalidExtendedSignatures(string text) =>
+        Assert.Null(FormulaParser.Parse(text, View, View[3], 5).Formula);
 
     /// <summary>Checks the display and entry limits independently for a resolved relative reference.</summary>
     [Theory]
@@ -101,8 +126,8 @@ public sealed class FormulaSyntaxTests
     [InlineData("=SUM(B:B2)", 7, "Mismatched range endpoint")]
     [InlineData("=SUM(B2:)", 8, "Expected a range endpoint")]
     [InlineData("=SUM(B2:#REF!)", 8, "Expected a range endpoint")]
-    [InlineData("=A:B", 2, "Only SUM")]
-    [InlineData("=LEN(A1:B2)", 7, "Only SUM")]
+    [InlineData("=A:B", 2, "A range is not allowed")]
+    [InlineData("=LEN(A1:B2)", 7, "A range is not allowed")]
     [InlineData("=SUM(A1:B2+1)", 10, "A range cannot be used")]
     [InlineData("=B", 1, "Expected a cell or range")]
     [InlineData("=A0", 1, "Invalid row")]

@@ -22,7 +22,7 @@ internal static class FormulaPageJobs
     /// <summary>Evaluates the requested rows and live columns of a page, including all their live dependencies.</summary>
     internal static Page Evaluate(DocumentSnapshot snapshot, ColumnMap map, Dictionary<int, FormulaRules.Rule> rules,
         int firstRow, int lastRow, IReadOnlyCollection<int> columns, DocumentOptions options, CancellationToken cancellation,
-        Action<ColumnId, int>? onRead = null, Func<int, int, FormulaValue>? readStored = null)
+        Action<ColumnId, int>? onRead = null, Func<int, int, FormulaValue>? readStored = null, DateTimeOffset? now = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var needed = new Dictionary<int, RowRanges>();
@@ -45,23 +45,20 @@ internal static class FormulaPageJobs
                 if (!target.IsFormula || !rules.TryGetValue(target.Index, out FormulaRules.Rule? rule) || !rule.Live)
                     continue;
 
-                if (window.Absolute)
+                foreach (RowRange range in ranges.Items)
                 {
-                    AddRows(target.Index, window.First - 1, window.First - 1);
-                }
-                else
-                {
-                    foreach (RowRange range in ranges.Items)
-                    {
-                        AddRows(target.Index, range.First + window.First, range.Last + window.Last);
-                    }
+                    int first = Math.Max(range.First, window.AppliesFirst);
+                    int last = Math.Min(range.Last, window.AppliesLast);
+                    if (first > last) continue;
+                    if (window.Absolute) AddRows(target.Index, window.First - 1, window.Last - 1);
+                    else AddRows(target.Index, first + window.First, last + window.Last);
                 }
             }
         }
 
         using SnapshotReader reader = snapshot.OpenReader();
         var evaluated = new Dictionary<int, FormulaValue[][]>();
-        var cells = new FormulaJobs.SnapshotCells(snapshot, reader, map, options.FormulaWorkLimit, ReadFormula, onRead);
+        var cells = new FormulaJobs.SnapshotCells(snapshot, reader, map, options.FormulaWorkLimit, ReadFormula, onRead, now);
         var workspace = new FormulaEvaluator.Workspace(cacheInvariantRanges: false);
         foreach (ColumnId column in map.View)
         {
@@ -76,7 +73,9 @@ internal static class FormulaPageJobs
                 for (int offset = 0; offset < values.Length; offset++)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    FormulaValue value = workspace.Evaluate(rules[column.Index].Definition.Formula, range.First + offset + 1,
+                    int row = range.First + offset;
+                    Formula? formula = rules[column.Index].Definition.FormulaAt(row);
+                    FormulaValue value = formula is null ? FormulaValue.Blank : workspace.Evaluate(formula, row + 1,
                         cells, cancellation);
                     if (value.Kind == FormulaValueKind.Text) Charge(2L * value.ToText().Length);
                     values[offset] = value;

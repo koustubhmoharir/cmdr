@@ -43,6 +43,7 @@ internal sealed partial class MainWindow
         if (chosen.ViewColumn is { } column)
         {
             _model.Position.Column = column;
+            _model.Selection.ClearOtherArea(column, _model.Layout.AreaBoundary);
         }
 
         _grid.Redraw();

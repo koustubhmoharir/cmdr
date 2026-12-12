@@ -9,7 +9,7 @@ internal static class FormulaStoredJobs
     internal static Dictionary<int, FormulaColumnStore> Evaluate(DocumentSnapshot snapshot, ColumnMap map,
         Dictionary<int, FormulaRules.Rule> rules, HashSet<int> requested, Func<int, int, FormulaValue> readStored,
         long memoryLeft, Func<long, FormulaColumnStore> createStore, long workLimit, Action<long, long> progress,
-        CancellationToken cancellation)
+        CancellationToken cancellation, DateTimeOffset? now = null)
     {
         var needed = new HashSet<int>(requested);
         for (int at = map.Count - 1; at >= 0; at--)
@@ -29,7 +29,7 @@ internal static class FormulaStoredJobs
         {
             using SnapshotReader reader = snapshot.OpenReader();
             var cells = new FormulaJobs.SnapshotCells(snapshot, reader, map, workLimit,
-                (id, row) => evaluated.TryGetValue(id, out FormulaColumnStore? store) ? store.Read(row) : readStored(id, row));
+                (id, row) => evaluated.TryGetValue(id, out FormulaColumnStore? store) ? store.Read(row) : readStored(id, row), now: now);
             var workspace = new FormulaEvaluator.Workspace(cacheInvariantRanges: true);
             long total = (long)snapshot.RowCount * needed.Count;
             long done = 0;
@@ -41,11 +41,12 @@ internal static class FormulaStoredJobs
                 if (!column.IsFormula || !needed.Contains(column.Index)) continue;
                 FormulaColumnStore store = createStore(memoryLeft);
                 evaluated.Add(column.Index, store);
-                Formula formula = rules[column.Index].Definition.Formula;
+                FormulaColumn definition = rules[column.Index].Definition;
                 for (int row = 0; row < snapshot.RowCount; row++)
                 {
                     cancellation.ThrowIfCancellationRequested();
-                    store.Append(workspace.Evaluate(formula, row + 1, cells, cancellation));
+                    Formula? formula = definition.FormulaAt(row);
+                    store.Append(formula is null ? FormulaValue.Blank : workspace.Evaluate(formula, row + 1, cells, cancellation));
                     done++;
                     if (done == total || done % interval == 0) progress(done, total);
                 }

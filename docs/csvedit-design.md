@@ -5,7 +5,7 @@ logvu, cfgedit, mdedit and dbx, uses the repository's Terminal.Gui fork, and fol
 picker, Ctrl+O, the title bar, the hints line and the message line, the command palette, exact saving, the
 external-change check and the unsaved-changes flow.
 
-A file opens as a **grid**: a header row, row numbers, one line per record, columns sized from their content. The
+A file opens as a **grid**: column headers, row numbers, one line per record, columns sized from their content. The
 cursor is a cell. F2 or Enter edits the cell in place, and nothing changes until the edit is committed. Rows can be
 added, duplicated, moved and deleted. Ctrl+S writes the file, copying every byte the user did not change.
 
@@ -193,9 +193,8 @@ From SheetKraft's import settings. A file's **layout** is:
   gets the file's newline so that the data's first record still starts a line. Not offered when the skip count is 0;
   to add lines, raise the count in the Layout dialog first.
 - **Header**: whether the first record after them is a header. **Assumption:** on by default. A header's cells name the
-  columns; they are edited like any cell (renaming a column), and the header row never scrolls away. Without a header
-  the columns are named `A`, `B`, … `AA` (**Assumption:** spreadsheet letters rather than SheetKraft's `Column 1`, so
-  that the names are short in a terminal).
+  columns and can be edited. The grid always shows spreadsheet letters and column types. A fixed second line
+  shows the editable names when the CSV has any.
 
 **When the guess is used without asking** (user, 2026-12-07). A file with a recorded layout (see below) opens with it,
 no questions. Otherwise csvedit guesses the delimiter (skip 0, header on) and opens the file with the guess directly
@@ -229,8 +228,7 @@ in the first version.
 The file is never loaded whole. On open a background scan reads it once with CsvPaging's record reader and keeps a
 sparse index: the byte offset of every 256th record (8 bytes per 256 records; a 10-million-row file needs ~300 KB). The
 grid shows the first page as soon as it is read; the title says `indexing… 1.2M rows` and the scroll position is
-approximate until the scan ends. The scan also samples the first 1,000 records for column widths, numeric columns
-(right-aligned, as dbx) and the quoting style. The scan is cancelled when the file is closed or re-read, and its
+approximate until the scan ends. The grid samples the first 100 data rows for column types. Integer and Number values are right-aligned. The scan is cancelled when the file is closed or re-read, and its
 results carry the document version (engineering rule: background work posts to the UI thread and stale results are
 dropped).
 
@@ -334,7 +332,7 @@ F2 Edit  Ins Row  ^D Dup  ^Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S Save  
   Control Pictures (`␀`); widths through `DisplayWidth`, never splitting a grapheme, long values cut with `…`. Edited
   cells get a tinted background until saved (SheetKraft's yellow, as a theme colour), missing cells a dim `·`.
 - **Columns:** width from the sample, capped at 40 (dbx's `MaxColumnWidth`), at least the header's width up to that cap.
-  Frozen columns as dbx (click on a separator, Alt+F through the cursor's column).
+  Click a header separator or press Alt+Z to freeze through the current file column.
 - **Message line:** the cursor cell's column name and full value (`customer: Brightside & Co`; a long or multi-line value
   is cut, Ctrl+Enter shows it whole), as cfgedit's table editor's detail line. Messages replace it for a few seconds.
 - **Hints line**, per state.
@@ -347,7 +345,7 @@ an edit (see Cell editing).
 | Key | |
 |---|---|
 | Arrows, PgUp/PgDn, Home/End, Ctrl+Home/End | Move the cursor cell; Home/End to the first / last column, Ctrl+Home/End to the first / last row |
-| Shift + the moves | Extend a rectangular selection; Ctrl+A selects all; a click on the gutter selects the row |
+| Shift + the moves | Extend a rectangular selection; Ctrl+A selects the active area; a click on the gutter selects the row |
 | Ctrl+Up/Down | Scroll one row, keeping the cursor (mdedit) |
 | Tab / Shift+Tab | Next / previous cell, wrapping to the next row |
 | Ctrl+G | Go to row (and optionally `:column`, by number or name) |
@@ -359,6 +357,7 @@ an edit (see Cell editing).
 | Ins / Alt+Ins | Insert an empty row below / above the cursor's row |
 | Ctrl+D | Duplicate the selected rows below them (SheetKraft's Duplicate) |
 | Ctrl+Delete | Delete the selected rows |
+| Alt+Delete | Delete the selected columns or the current column |
 | Alt+Up/Down | Move the selected rows (cfgedit's table editor) |
 | Ctrl+C | Copy the selection as tab-separated text (Excel's clipboard format; values with tabs or line breaks quoted); OSC 52 and the application clipboard |
 | Alt+C | Copy the selection as CSV in the file's delimiter and quoting |
@@ -366,7 +365,10 @@ an edit (see Cell editing).
 | Ctrl+V, terminal paste | Paste a block at the cursor: tab-separated when the text has tabs, else the file's delimiter; rows beyond the last row are added; one undo step. A paste that would change truncated or hidden fields is refused |
 | Ctrl+F; F3 / Shift+F3 | Find (SearchBar) in the selected columns or all; the match's cell is selected and scrolled into view. Runs in the background past the loaded pages, Esc cancels |
 | Ctrl+R (Ctrl+H where the terminal tells it from Backspace) | Replace (see Search and replace) |
-| Alt+F | Freeze / unfreeze columns through the cursor's column (dbx) |
+| Alt+F | Switch areas or create the first formula column |
+| Alt+Z | Toggle freezing through the current file column |
+| Alt+Shift+F | Toggle the formula divider independently |
+| Alt+Shift+Left / Right | Move the divider by a column width |
 | Alt+L | Layout dialog |
 | Alt+Left/Right | Narrow / widen the cursor's column by one, remembered for the file (**Assumption**: dbx has no width keys) |
 | Ctrl+Z / Ctrl+Y | Undo / redo |
@@ -380,9 +382,10 @@ Bindings are checked in a real terminal with the pty driver before they are fixe
 
 Every feature works with the mouse, as in the other apps: the wheel scrolls rows and Shift+wheel or the horizontal wheel
 scrolls columns; a click places the cursor, a drag selects a rectangle (scrolling past the edges); a double-click edits;
-a click on the header selects a column, on the gutter a row, on a separator freezes (dbx); a right-click opens a menu:
-Edit, Insert row above / below, Duplicate, Delete rows, Copy, Copy as CSV, Paste, Freeze (not built yet; only the
-header's right-click, with the column commands, exists). The hints line, the search bar,
+a click on the header selects a column, on the gutter a row, on a header separator toggles freezing; a right-click opens a menu
+near the clicked cell or header without moving the cursor or changing the selection. Cells offer cell, column
+and row commands in separate groups. Headers offer column commands. A click runs a command, and the X beside
+the filter or Esc closes the menu. The hints line, the search bar,
 the picker, the dialogs and the Confirm buttons take clicks. Fake-driver tests send a mouse event for each.
 
 ## Cell editing
@@ -404,9 +407,9 @@ which the overlay does not represent yet; see Later.
 
 Chosen over a trailing empty column in the grid, so that a new file can get a second column.
 
-- **Insert column left / right** and **Delete columns**: palette and a right-click on a column name (a list of the three
-  commands; the right-clicked column becomes the selection unless it is in it). No keys for now (user): the palette runs
-  them through unlisted carrier keys, as Edit skipped lines.
+- **Ctrl+I** inserts columns after the selection and **Ctrl+Shift+I** inserts before it.
+  Each insertion creates columns in the selected area. The palette and header menu offer both insertion commands and **Delete columns**.
+  Right-clicking outside the selection targets the clicked column.
 - **Columns:** those of the selection (a rectangle's, else the selected columns), else the cursor's; an insert adds as many
   as there are, left of the lowest or right of the highest.
 - **Rows:** an insert at column c gives every record with at least c fields empty fields at c (the header too, with an

@@ -17,33 +17,122 @@ namespace Csvedit.Tests;
 public sealed class FormulaColumnTests : IDisposable
 {
     private const string Data = "amount,price,units\n2,4,1\n3,6,2\n5,8,3\n";
-    private const string InsertLeft = "Insert formula column left";
-    private const string InsertRight = "Insert formula column right";
+    private const string InsertLeft = "Insert column left";
+    private const string InsertRight = "Insert column right";
     private readonly WindowFixture _fixture = new();
     private readonly PostQueue _queue = new();
 
-    /// <summary>Checks both insertion directions against file and formula anchors in a shared gap.</summary>
     [Fact]
-    public void Insertions_interleave_at_the_requested_edge_and_label_the_view()
+    public void CompletionInsertsFunctionAndReturnsFocusToFormula()
     {
-        WindowFixture.Session session = Run(
-            (app, _) => Press(app, Key.CursorRight),
-            (app, _) => Choose(app, () => Press(app, CommandPalette.OpenKey), InsertLeft),
-            (app, window) => Commit(app, window, "=1"),
-            (app, window) => Insert(app, window, left: true, "=2"),
-            (app, window) => Insert(app, window, left: false, "=3"),
-            (app, window) =>
-            {
-                window.Model.Position.Column = 0;
-                Insert(app, window, left: false, "=4");
-                Assert.Equal(
-                    [ColumnId.File(0), ColumnId.Formula(3), ColumnId.Formula(1), ColumnId.Formula(2), ColumnId.Formula(0), ColumnId.File(1), ColumnId.File(2)],
-                    window.Model.Map.View);
-                Assert.Equal(["A amount", "B ƒ 4", "C ƒ 2", "D ƒ 3", "E ƒ 1", "F price", "G units"], Headers(window));
-            });
+        Run((app, window) =>
+        {
+            Press(app, MainWindow.FormulaAreaKey);
+            Press(app, MainWindow.EditKey);
+            Field(window).SelectAll();
+            Type(app, "=sUm");
+            InDialog<FilterListDialog>(app, Key.Space.WithCtrl, _ => Press(app, Key.Enter));
+            Assert.Equal("=SUM(", Field(window).Text);
+            Type(app, "A1:A3)");
+            Press(app, Key.Enter);
+            WaitForValue(window, 0, 3, "10");
+        });
+    }
 
-        Assert.Contains("B ƒ 4", session.Screens[^1].Text(1), StringComparison.Ordinal);
-        Assert.Contains("D ƒ 3", session.Screens[^1].Text(1), StringComparison.Ordinal);
+    [Fact]
+    public void Column_changes_recalculate_references_without_reinterpreting_formula_results()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=TYPE(A1)&COLUMNTYPE(A1)&RAW(A1)");
+            WaitForValue(window, 0, 3, "IntegerInteger2");
+            window.Model.SetColumnType([0], CsvColumnType.Decimal);
+            WaitForValue(window, 0, 3, "DecimalDecimal2");
+            window.Model.SetColumnType([3], CsvColumnType.Integer);
+            WaitForValue(window, 0, 3, "DecimalDecimal2");
+            Assert.True(window.Model.Data.TypeMismatch(0, 3));
+            window.Model.SetColumnType([0], CsvColumnType.Date, "dd/MM/yyyy");
+            WaitForValue(window, 0, 3, "TextDate2");
+        });
+    }
+
+    [Fact]
+    public void Numeric_looking_text_results_are_classified_as_text()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=TEXT(A1,\"0000\")");
+            WaitForValue(window, 0, 3, "0002");
+            Assert.Equal(CsvColumnType.Text, window.Model.Data.ColumnType(3));
+        });
+    }
+
+    [Fact]
+    public void Formula_cells_fill_down_and_clear_as_individual_undoable_edits()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1*2");
+            var column = Assert.Single(window.Document.Formulas.Columns);
+            Assert.NotNull(column.FormulaAt(0));
+            Assert.Null(column.FormulaAt(1));
+            Press(app, MainWindow.ValueKey);
+            column = Assert.Single(window.Document.Formulas.Columns);
+            Assert.NotNull(column.FormulaAt(2));
+            Press(app, MainWindow.UndoKey);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+            Press(app, MainWindow.RedoKey);
+            Press(app, Key.CursorDown);
+            Press(app, MainWindow.EditKey);
+            Commit(app, window, "=99");
+            column = Assert.Single(window.Document.Formulas.Columns);
+            Assert.NotEqual(column.FormulaAt(0), column.FormulaAt(1));
+            Assert.Equal(column.FormulaAt(0), column.FormulaAt(2));
+            Press(app, Key.CursorUp);
+            Press(app, MainWindow.ClearKey);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+            Press(app, MainWindow.UndoKey);
+            Assert.NotNull(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+            Press(app, MainWindow.EditKey);
+            Field(window).SelectAll();
+            Press(app, Key.Delete);
+            Press(app, Key.Enter);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+        });
+    }
+
+    [Fact]
+    public void Fill_down_respects_a_single_column_rectangle_and_undoes_once()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1");
+            GridPosition position = window.Model.Position;
+            position.AnchorRow = 0;
+            position.AnchorColumn = 3;
+            position.Row = 1;
+            position.Column = 3;
+            Press(app, MainWindow.FillDownKey);
+            var column = Assert.Single(window.Document.Formulas.Columns);
+            Assert.NotNull(column.FormulaAt(1));
+            Assert.Null(column.FormulaAt(2));
+            Press(app, MainWindow.UndoKey);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+        });
+    }
+
+    /// <summary>Formula columns are appended and insertion respects the selected edge.</summary>
+    [Fact]
+    public void Insertions_stay_in_the_formula_area()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=1");
+            Insert(app, window, left: true, "=2");
+            Insert(app, window, left: false, "=3");
+            Assert.Equal([ColumnId.File(0), ColumnId.File(1), ColumnId.File(2), ColumnId.Formula(1), ColumnId.Formula(2), ColumnId.Formula(0)], window.Model.Map.View);
+            Assert.Equal(["A amount", "B price", "C units", "D ƒ", "E ƒ", "F ƒ"], Headers(window));
+        });
     }
 
     /// <summary>Checks pending and published rendering, then recomputation when a file value changes.</summary>
@@ -54,18 +143,21 @@ public sealed class FormulaColumnTests : IDisposable
             (app, window) =>
             {
                 Insert(app, window, left: false, "=A1*2");
-                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 1));
-                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 1));
-                Assert.False(window.Model.Layout.RightAligned[1]);
-                Assert.Equal(10, window.Model.Layout.Widths[1]);
+                Press(app, MainWindow.FillDownKey);
+                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 3));
+                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 3));
+                Assert.False(window.Model.Layout.RightAligned[3]);
+                AssertFormulaHeader(window, "Text", "ƒ");
+                Assert.Equal(12, window.Model.Layout.Widths[3]);
             },
             (_, window) =>
             {
                 ColumnMap map = window.Model.Map;
-                WaitForValue(window, row: 2, column: 1, "10");
-                Assert.True(window.Model.Layout.RightAligned[1]);
-                Assert.Equal(GridCellStyle.Computed, window.Model.Layout.Data.Style(2, 1));
-                Assert.Equal(10, window.Model.Layout.Widths[1]);
+                WaitForValue(window, row: 2, column: 3, "10");
+                Assert.True(window.Model.Layout.RightAligned[3]);
+                AssertFormulaHeader(window, "Integer", "ƒ");
+                Assert.Equal(GridCellStyle.Computed, window.Model.Layout.Data.Style(2, 3));
+                Assert.Equal(12, window.Model.Layout.Widths[3]);
                 window.DocumentChanged();
                 Assert.Same(map, window.Model.Map);
             },
@@ -74,57 +166,49 @@ public sealed class FormulaColumnTests : IDisposable
                 window.Model.Position.Column = 0;
                 Press(app, MainWindow.EditKey);
                 Commit(app, window, "8");
-                WaitForValue(window, row: 0, column: 1, "16");
+                WaitForValue(window, row: 0, column: 3, "16");
             });
 
-        Assert.Contains("…", session.Screens[1].Text(3), StringComparison.Ordinal);
+        Assert.Contains("…", session.Screens[1].Text(4), StringComparison.Ordinal);
         Assert.Equal(new Color(0x88, 0xC0, 0xD0), session.Screens[2].At("10").Foreground);
-        Assert.Contains("        16", session.Screens[^1].Text(2), StringComparison.Ordinal);
+        Assert.Contains("        16", session.Screens[^1].Text(3), StringComparison.Ordinal);
     }
 
-    /// <summary>Checks reference-row formatting, commit, parse refusal with caret, and error styling.</summary>
+    /// <summary>Checks a running total built from distinct first and subsequent row formulas.</summary>
     [Fact]
     public void Running_total_edits_parse_on_the_shown_row_and_invalid_text_stays_open()
     {
-        WindowFixture.Session session = Run(
-            (app, window) =>
-            {
-                Press(app, Key.CursorDown);
-                Insert(app, window, left: false, "=A2+B1");
-                WaitForValue(window, row: 2, column: 1, "10");
-                Assert.Equal(["2", "5", "10"], Texts(window, 1));
-                Press(app, Key.CursorUp);
-                Press(app, MainWindow.EditKey);
-                Assert.Equal("=A2+B1", Field(window).Text);
-            },
-            (app, window) =>
-            {
-                Commit(app, window, "=C2");
-                Assert.True(window.IsEditing);
-                Assert.Equal(1, Field(window).InsertionPoint);
-                Assert.Equal("A2+B1", Assert.Single(window.Document.Formulas.Columns).Name);
-            },
-            (app, window) =>
-            {
-                Commit(app, window, "=A2+B1+1");
-                Assert.False(window.IsEditing);
-                WaitForValue(window, row: 2, column: 1, "13");
-                Assert.Equal(["3", "7", "13"], Texts(window, 1));
-            },
-            (app, window) =>
-            {
-                Press(app, new Key('='));
-                Assert.Equal("=", Field(window).Text);
-                Type(app, "1/0");
-                Press(app, Key.Enter);
-                WaitForValue(window, row: 0, column: 1, "#DIV/0!");
-                Assert.Equal(GridCellStyle.Marked, window.Model.Layout.Data.Style(0, 1));
-                Assert.False(window.Model.Layout.RightAligned[1]);
-            });
-
-        Assert.Equal("Formula as on row 2", session.Screens[1].Text(WindowFixture.MessageRow));
-        Assert.Contains("right of this column", session.Screens[2].Text(WindowFixture.MessageRow), StringComparison.Ordinal);
-        Assert.Contains("#DIV/0!", session.Screens[^1].Text(2), StringComparison.Ordinal);
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1");
+            Press(app, Key.CursorDown);
+            Press(app, MainWindow.EditKey);
+            Commit(app, window, "=A2+D1");
+            Press(app, Key.CursorUp);
+            Press(app, MainWindow.FillDownKey);
+            WaitForValue(window, 2, 3, "10");
+            Assert.Equal(["2", "5", "10"], Texts(window, 3));
+            Press(app, MainWindow.EditKey);
+            Assert.Equal("=A2+D1", Field(window).Text);
+            Commit(app, window, "=E2");
+            Assert.True(window.IsEditing);
+            Assert.Equal(1, Field(window).InsertionPoint);
+            Press(app, Key.Esc);
+            FormulaSet set = window.Document.Formulas;
+            var column = Assert.Single(set.Columns);
+            window.Document.EditFormulas(set.SetRange(column.Id, 0, 0, column.FormulaAt(1)));
+            window.DocumentChanged();
+            Press(app, Key.CursorUp);
+            Press(app, MainWindow.EditKey);
+            Assert.Equal("=A2+D1", Field(window).Text);
+            Assert.Contains("Formula as on row 2", Message(app, window), StringComparison.Ordinal);
+            Press(app, Key.Esc);
+            Press(app, new Key('='));
+            Type(app, "1/0");
+            Press(app, Key.Enter);
+            WaitForValue(window, 0, 3, "#DIV/0!");
+            Assert.Equal(GridCellStyle.Marked, window.Model.Layout.Data.Style(0, 3));
+        });
     }
 
     /// <summary>Checks that Enter and a double-click open the formula and an unchanged commit adds no history.</summary>
@@ -141,37 +225,165 @@ public sealed class FormulaColumnTests : IDisposable
                 Press(app, Key.Enter);
                 Assert.Same(original, window.Document.Formulas);
                 TerminalScreen screen = Screen(app, window);
-                int x = screen.Text(1).IndexOf("B ƒ", StringComparison.Ordinal);
-                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(x, 2) });
+                int x = screen.Text(1).IndexOf("D", StringComparison.Ordinal);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(x, 3) });
                 Assert.Equal("=A1+1", Field(window).Text);
                 Press(app, Key.Esc);
                 Press(app, MainWindow.UndoKey);
-                Assert.Empty(window.Document.Formulas.Columns);
+                Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(0));
             });
     }
 
-    /// <summary>Checks cancellation and parse refusal in the insertion editor without installing a definition.</summary>
+    /// <summary>Entering the formula area creates one blank column as an undoable step.</summary>
     [Fact]
-    public void Esc_leaves_the_map_and_history_untouched_after_an_insert_refusal()
+    public void Formula_area_creates_a_blank_column_without_opening_an_editor()
     {
-        WindowFixture.Session session = Run(
-            (app, window) =>
-            {
-                ColumnMap map = window.Model.Map;
-                Press(app, MainWindow.InsertFormulaLeftKey);
-                Assert.True(window.IsEditing);
-                Commit(app, window, "invalid");
-                Assert.True(window.IsEditing);
-                Assert.Same(map, window.Model.Map);
-                Assert.Empty(window.Document.Formulas.Columns);
-                Assert.Contains("Start a formula with =", Screen(app, window).Text(WindowFixture.MessageRow), StringComparison.Ordinal);
-                Press(app, Key.Esc);
-                Assert.False(window.IsEditing);
-                Assert.Same(map, window.Model.Map);
-                Press(app, MainWindow.UndoKey);
-            });
+        Run((app, window) =>
+        {
+            Press(app, MainWindow.FormulaAreaKey);
+            Assert.False(window.IsEditing);
+            Assert.Single(window.Document.Formulas.Columns);
+            Assert.Null(window.Document.Formulas.Columns[0].FormulaAt(0));
+            Assert.Equal(3, window.Model.Position.Column);
+            Press(app, MainWindow.UndoKey);
+            Assert.Empty(window.Document.Formulas.Columns);
+        });
+    }
 
-        Assert.Equal(MainWindow.NothingToUndo, session.Screens[^1].Text(WindowFixture.MessageRow));
+    /// <summary>F2 switches between caret movement and reference picking for an existing blank formula cell.</summary>
+    [Fact]
+    public void Blank_formula_cell_f2_toggles_caret_and_reference_arrows_and_esc_cancels()
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=1");
+            Press(app, Key.CursorDown);
+            GridPosition position = window.Model.Position;
+            position.AnchorRow = 0;
+            position.AnchorColumn = 3;
+            Press(app, MainWindow.EditKey);
+            Assert.Equal(string.Empty, Field(window).Text);
+            Press(app, Key.CursorLeft);
+            Assert.Equal("=C2", Field(window).Text);
+            Color target = new(0xA3, 0xBE, 0x8C);
+            Press(app, Key.F2);
+            Press(app, Key.CursorLeft);
+            Assert.Equal("=C2", Field(window).Text);
+            Assert.Equal(2, Field(window).InsertionPoint);
+            Press(app, Key.F2);
+            Press(app, Key.CursorDown);
+            Assert.Equal("=C3", Field(window).Text);
+            Assert.Equal((1, 3, 0, 3), (position.Row, position.Column, position.AnchorRow, position.AnchorColumn));
+            Press(app, Key.Esc);
+            Assert.False(window.IsEditing);
+            Assert.NotEqual(target, Screen(app, window).At("5").Background);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(1));
+        });
+    }
+
+    /// <summary>F4 cycles the reference under the caret in both arrow modes.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void F4_cycles_the_touched_reference_in_either_mode(bool textMode)
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1+1");
+            Press(app, MainWindow.EditKey);
+            if (textMode)
+            {
+                Press(app, Key.F2);
+            }
+
+            Field(window).InsertionPoint = 2;
+            foreach (string expected in new[] { "=$A$1+1", "=A$1+1", "=$A1+1", "=A1+1" })
+            {
+                Press(app, Key.F4);
+                Assert.Equal(expected, Field(window).Text);
+            }
+
+            Press(app, Key.Esc);
+        });
+    }
+
+    /// <summary>F4 transforms every selected reference while retaining the selection.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void F4_cycles_all_selected_references_and_preserves_selection(bool textMode)
+    {
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=A1+A2");
+            Press(app, MainWindow.EditKey);
+            if (textMode)
+            {
+                Press(app, Key.F2);
+            }
+
+            Field(window).SelectAll();
+            Press(app, Key.F4);
+            Assert.Equal("=$A$1+$A$2", Field(window).Text);
+            Press(app, Key.F4);
+            Assert.Equal("=A$1+A$2", Field(window).Text);
+            Type(app, "=1");
+            Assert.Equal("=1", Field(window).Text);
+            Press(app, Key.Esc);
+        });
+    }
+
+    /// <summary>Changing locks on a picked reference does not end the pick.</summary>
+    [Fact]
+    public void F4_then_arrow_continues_the_pick_with_its_locks()
+    {
+        Run((app, window) =>
+        {
+            Press(app, MainWindow.FormulaAreaKey);
+            Press(app, MainWindow.EditKey);
+            Press(app, Key.CursorLeft);
+            Press(app, Key.F4);
+            Assert.Equal("=$C$1", Field(window).Text);
+            Press(app, Key.CursorDown);
+            Assert.Equal("=$C$2", Field(window).Text);
+            Press(app, Key.Esc);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(0));
+        });
+    }
+
+    /// <summary>F2 retains its multiline edit action for ordinary file cells.</summary>
+    [Fact]
+    public void File_cell_f2_still_opens_multiline_editor()
+    {
+        Run((app, window) =>
+        {
+            Press(app, MainWindow.EditKey);
+            using var watch = new DialogWatch(app, "the multiline editor", view => view is ValueEditorDialog, view =>
+            {
+                if (view is IRunnable runnable)
+                {
+                    app.RequestStop(runnable);
+                }
+            });
+            Press(app, Key.F2);
+            watch.Finish();
+        });
+    }
+
+    /// <summary>Invalid text leaves the existing blank column intact when editing is cancelled.</summary>
+    [Fact]
+    public void Invalid_formula_can_be_cancelled_after_insertion()
+    {
+        Run((app, window) =>
+        {
+            Press(app, MainWindow.FormulaAreaKey);
+            Press(app, MainWindow.EditKey);
+            Commit(app, window, "invalid");
+            Assert.True(window.IsEditing);
+            Press(app, Key.Esc);
+            Assert.False(window.IsEditing);
+            Assert.Null(Assert.Single(window.Document.Formulas.Columns).FormulaAt(0));
+        });
     }
 
     /// <summary>Checks that formula headers rename in either header mode without editing the file.</summary>
@@ -186,14 +398,19 @@ public sealed class FormulaColumnTests : IDisposable
             {
                 Insert(app, window, left: false, "=42");
                 Press(app, MainWindow.RenameKey);
-                Assert.Equal("42", Field(window).Text);
+                Assert.Equal(string.Empty, Field(window).Text);
                 Commit(app, window, "total");
-                Assert.Equal("B ƒ total", window.Model.Layout.Data.Header(1));
+                Assert.Equal("D total ƒ", window.Model.Layout.Data.Header(3));
+                AssertFormulaHeader(window, "Text", "ƒ");
+                if (hasHeader)
+                {
+                    Assert.Equal("total", window.Model.Layout.HeaderName(3).TrimEnd());
+                }
                 Assert.False(window.Document.IsDirty);
                 Press(app, MainWindow.UndoKey);
-                Assert.Equal("B ƒ 42", window.Model.Layout.Data.Header(1));
+                Assert.Equal("D ƒ", window.Model.Layout.Data.Header(3));
                 Press(app, MainWindow.RedoKey);
-                Assert.Equal("B ƒ total", window.Model.Layout.Data.Header(1));
+                Assert.Equal("D total ƒ", window.Model.Layout.Data.Header(3));
             });
         Assert.Equal(Data, WindowFixture.Read(file.Path));
     }
@@ -215,10 +432,10 @@ public sealed class FormulaColumnTests : IDisposable
                 Insert(app, window, left: false, "=42");
                 Press(app, Key.Enter);
                 Commit(app, window, "=43");
-                WaitForValue(window, row: 0, column: 1, "43");
+                WaitForValue(window, row: 0, column: 3, "43");
                 Press(app, MainWindow.RenameKey);
                 Commit(app, window, "total");
-                Assert.Equal("B ƒ total", window.Model.Layout.Data.Header(1));
+                Assert.Equal("D total ƒ", window.Model.Layout.Data.Header(3));
                 Press(app, MainWindow.DeleteColumnsKey);
                 Assert.Empty(window.Document.Formulas.Columns);
             });
@@ -234,133 +451,57 @@ public sealed class FormulaColumnTests : IDisposable
             (app, window) =>
             {
                 Insert(app, window, left: false, "=1");
-                Insert(app, window, left: false, "=B1+1");
-                window.Model.Position.Column = 1;
+                Insert(app, window, left: false, "=D1+1");
+                foreach (int selected in window.Model.Selection.SelectedColumns.ToArray())
+                    window.Model.Selection.ToggleColumn(selected);
+                window.Model.Position.Column = 3;
                 Press(app, MainWindow.DeleteColumnsKey);
                 Assert.Single(window.Document.Formulas.Columns);
-                Assert.Equal(0, window.Model.Position.Column);
-                WaitForValue(window, row: 0, column: 1, "#REF!");
+                Assert.Equal(2, window.Model.Position.Column);
+                WaitForValue(window, row: 0, column: 3, "#REF!");
                 Assert.False(window.Document.IsDirty);
                 Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
                 Press(app, MainWindow.UndoKey);
-                Assert.Equal(["A amount", "B ƒ 1", "C ƒ B1+1", "D price", "E units"], Headers(window));
-                Assert.Equal(ColumnId.File(0), window.Model.Map[window.Model.Position.Column]);
+                Assert.Equal(["A amount", "B price", "C units", "D ƒ", "E ƒ"], Headers(window));
+                Assert.Equal(ColumnId.File(2), window.Model.Map[window.Model.Position.Column]);
                 Press(app, MainWindow.RedoKey);
-                Assert.Equal(["A amount", "B ƒ B1+1", "C price", "D units"], Headers(window));
-                Assert.Equal(ColumnId.File(0), window.Model.Map[window.Model.Position.Column]);
+                Assert.Equal(["A amount", "B price", "C units", "D ƒ"], Headers(window));
+                Assert.Equal(ColumnId.File(2), window.Model.Map[window.Model.Position.Column]);
             });
     }
 
-    /// <summary>Checks that mixed deletion installs the transformed file and formula set together in one step.</summary>
-    [Fact]
-    public void Delete_mixed_targets_removes_both_kinds_in_one_undo_step()
-    {
-        Run(
-            (app, window) =>
-            {
-                window.Model.Position.Column = 1;
-                Insert(app, window, left: false, "=B1+1");
-                Press(app, MainWindow.SelectColumnKey);
-                Press(app, Key.CursorLeft);
-                Press(app, MainWindow.SelectColumnKey);
-                Press(app, MainWindow.DeleteColumnsKey);
-                WaitForMessage(app, window, "Deleted 2 columns");
-                Assert.Equal(["amount", "units"], Headers(window));
-                Assert.Equal(["2", "1"], window.Document.Rows.Fields(0));
-                Assert.Equal(0, window.Model.Position.Column);
-                Assert.Equal([0], window.Model.Selection.SelectedColumns);
-                Press(app, MainWindow.UndoKey);
-                Assert.Equal(["A amount", "B price", "C ƒ B1+1", "D units"], Headers(window));
-                Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
-                Press(app, MainWindow.RedoKey);
-                Assert.Equal(["amount", "units"], Headers(window));
-                Assert.Equal(["2", "1"], window.Document.Rows.Fields(0));
-            });
-    }
-
-    /// <summary>Checks that both file insertion commands can target several formulas in a gap.</summary>
+    /// <summary>Insertion creates the selected number of empty formula columns.</summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public void Insert_file_columns_with_formula_only_targets_uses_the_gap_and_count(bool left)
+    public void Insert_formula_columns_uses_the_selected_count(bool left)
     {
-        Run(
-            (app, window) =>
-            {
-                Insert(app, window, left: false, "=1");
-                Press(app, MainWindow.SelectColumnKey);
-                Insert(app, window, left: false, "=2");
-                Press(app, MainWindow.SelectColumnKey);
-                Press(app, left ? MainWindow.InsertLeftKey : MainWindow.InsertRightKey);
-                WaitForMessage(app, window, "Inserted 2 columns");
-                Assert.Equal(["2", "", "", "4", "1"], window.Document.Rows.Fields(0));
-                Assert.Equal(["A amount", "B ƒ 1", "C ƒ 2", "D ", "E ", "F price", "G units"], Headers(window));
-                Assert.Equal(3, window.Model.Position.Column);
-                Assert.Equal([3, 4], window.Model.Selection.SelectedColumns.Order());
-            });
+        Run((app, window) =>
+        {
+            Insert(app, window, left: false, "=1");
+            Insert(app, window, left: false, "=2");
+            window.Model.Selection.ToggleAllColumns(3, 3);
+            Press(app, left ? MainWindow.InsertLeftKey : MainWindow.InsertRightKey);
+            Assert.Equal(4, window.Document.Formulas.Columns.Length);
+            Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
+            Press(app, MainWindow.UndoKey);
+            Assert.Equal(2, window.Document.Formulas.Columns.Length);
+        });
     }
 
-    /// <summary>Checks identity remapping of the cursor, frozen prefix, column selection, and exact rectangles.</summary>
+    /// <summary>The palette and header menu expose the area and insertion commands.</summary>
     [Fact]
-    public void Map_changes_remap_view_positions_and_drop_a_rectangle_split_by_insertion()
+    public void Menus_offer_area_and_column_commands()
     {
-        Run(
-            (_, window) =>
-            {
-                GridPosition position = window.Model.Position;
-                position.Column = 2;
-                position.FrozenColumns = 2;
-                position.AnchorRow = 0;
-                position.AnchorColumn = 1;
-                window.Model.Selection.ToggleColumn(1);
-                InsertIntoMap(window, gap: -1);
-                Assert.Equal(3, position.Column);
-                Assert.Equal(2, position.AnchorColumn);
-                Assert.Equal(3, position.FrozenColumns);
-                Assert.Equal([2], window.Model.Selection.SelectedColumns);
-                InsertIntoMap(window, gap: 1);
-                Assert.Equal(4, position.Column);
-                Assert.Null(position.AnchorColumn);
-                Assert.Null(position.AnchorRow);
-                Assert.Equal(3, position.FrozenColumns);
-                Assert.Equal([2], window.Model.Selection.SelectedColumns);
-            },
-            (app, window) =>
-            {
-                Press(app, MainWindow.UndoKey);
-                Press(app, MainWindow.UndoKey);
-                Assert.Equal(2, window.Model.Position.Column);
-                Assert.Equal(2, window.Model.Position.FrozenColumns);
-                Assert.Equal([1], window.Model.Selection.SelectedColumns);
-                Press(app, MainWindow.RedoKey);
-                Assert.Equal(3, window.Model.Position.Column);
-                Assert.Equal(3, window.Model.Position.FrozenColumns);
-                Assert.Equal([2], window.Model.Selection.SelectedColumns);
-            });
-    }
-
-    /// <summary>Checks carrier keys and the rendered right-click menu, then inserts by the clicked header.</summary>
-    [Fact]
-    public void Both_menus_offer_the_formula_commands_and_the_header_menu_targets_its_header()
-    {
-        Assert.Collection(CsveditHints.GridCommands().Where(command => command.Name.Contains("formula column", StringComparison.Ordinal)),
-            command => Assert.Equal(new PaletteCommand(InsertLeft, MainWindow.InsertFormulaLeftKey, string.Empty), command),
-            command => Assert.Equal(new PaletteCommand(InsertRight, MainWindow.InsertFormulaRightKey, string.Empty), command));
-
-        Run(
-            (app, window) =>
-            {
-                int x = Screen(app, window).Text(1).IndexOf("price", StringComparison.Ordinal);
-                Choose(app, () => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, 1) }),
-                    InsertRight, menu =>
-                    {
-                        Assert.True(menu.RowOf(InsertLeft) > menu.RowOf("Delete columns"));
-                        Assert.True(menu.RowOf(InsertRight) > menu.RowOf(InsertLeft));
-                    });
-                Commit(app, window, "=B1");
-                Assert.Equal(["A amount", "B price", "C ƒ B1", "D units"], Headers(window));
-                WaitForValue(window, row: 0, column: 2, "4");
-            });
+        var commands = CsveditHints.GridCommands();
+        Assert.Contains(new PaletteCommand(InsertLeft, MainWindow.InsertLeftKey, "^⇧I"), commands);
+        Assert.Contains(new PaletteCommand(InsertRight, MainWindow.InsertRightKey, "^I"), commands);
+        Run((app, window) =>
+        {
+            Choose(app, () => Press(app, CommandPalette.OpenKey), "Formula area");
+            Assert.Single(window.Document.Formulas.Columns);
+            Assert.False(window.IsEditing);
+        });
     }
 
     /// <summary>Checks drawing, editing, scrolling and copying live columns in basic mode.</summary>
@@ -375,94 +516,87 @@ public sealed class FormulaColumnTests : IDisposable
                 var clipboard = SetClipboard(app, "original");
                 Assert.Equal(FormulaMode.Basic, window.Document.FormulaMode);
                 Insert(app, window, left: false, "=A1*2");
-                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 1));
-                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 1));
-                WaitForValue(window, 0, 1, "2");
-                GoTo(app, "650:2");
-                Assert.Equal(CsvGridData.ComputingFormulas, window.Model.Data.FullText(649, 1));
+                Assert.Equal(13, window.Model.Layout.Widths[3]);
+                Press(app, MainWindow.FillDownKey);
+                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 3));
+                Assert.Equal(GridCellStyle.Dim, window.Model.Layout.Data.Style(0, 3));
+                WaitForValue(window, 0, 3, "2");
+                GoTo(app, "650:4");
+                Assert.Equal(CsvGridData.ComputingFormulas, window.Model.Data.FullText(649, 3));
                 Screen(app, window);
-                _queue.WaitUntil(() => window.Model.Data.FullText(649, 1) == "1300");
-                Press(app, Key.CursorLeft);
+                _queue.WaitUntil(() => window.Model.Data.FullText(649, 3) == "1300");
+                Press(app, MainWindow.FormulaAreaKey);
+                window.Model.Position.Column = 0;
                 Press(app, MainWindow.EditKey);
                 Commit(app, window, "8");
-                WaitForValue(window, 649, 1, "16");
+                WaitForValue(window, 649, 3, "16");
                 // The selection includes rows outside the pages drawn around the cursor.
                 window.Model.Position.AnchorRow = 255;
-                window.Model.Position.AnchorColumn = 0;
+                window.Model.Position.AnchorColumn = 3;
                 window.Model.Position.Row = 649;
-                window.Model.Position.Column = 1;
+                window.Model.Position.Column = 3;
                 Press(app, MainWindow.CopyKey);
                 Assert.Contains("Esc cancels", Message(app, window), StringComparison.Ordinal);
                 _queue.WaitUntil(() => clipboard.Writes == 1);
-                Assert.StartsWith("256\t512\n257\t514\n", clipboard.Text, StringComparison.Ordinal);
-                Assert.EndsWith("\n8\t16", clipboard.Text, StringComparison.Ordinal);
+                Assert.StartsWith("512\n514\n", clipboard.Text, StringComparison.Ordinal);
+                Assert.EndsWith("\n16", clipboard.Text, StringComparison.Ordinal);
                 Assert.Equal(395, clipboard.Text.Split('\n').Length);
             });
     }
 
-    /// <summary>Checks stored entry, stale drawing, mixed copy and recalculation after a row insertion.</summary>
+    /// <summary>Checks stored running totals, stale values and blank inserted rows.</summary>
     [Fact]
     public void Stored_running_total_stays_fixed_until_recalculated()
     {
         RunBasic((app, window) =>
         {
             var clipboard = SetClipboard(app, "original");
+            Insert(app, window, left: false, "=A1");
             Press(app, Key.CursorDown);
-            Insert(app, window, left: false, "=A2+B1");
-            Assert.Equal("Recalculating…", Message(app, window));
-            Assert.Equal("…", window.Model.Data.CellText(0, 1));
-            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
-            WaitForValue(window, 2, 1, "10");
-            Assert.Equal(["2", "5", "10"], Texts(window, 1));
-            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
-            Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(0, 1));
-            Assert.Equal("Stored column (references its own column)", Message(app, window));
-
-            Press(app, Key.CursorLeft);
+            Press(app, MainWindow.EditKey);
+            Commit(app, window, "=A2+D1");
+            Press(app, Key.CursorUp);
+            Press(app, MainWindow.FillDownKey);
+            WaitForValue(window, 2, 3, "10");
+            Assert.Equal(["2", "5", "10"], Texts(window, 3));
+            Press(app, MainWindow.FormulaAreaKey);
+            window.Model.Position.Column = 0;
             Press(app, MainWindow.EditKey);
             Commit(app, window, "4");
-            Assert.Equal("4", window.Document.Rows.Fields(1)[0]);
-            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
-            Assert.Equal(["2", "5", "10"], Texts(window, 1));
-            Press(app, Key.CursorRight);
-            Insert(app, window, left: false, "=B3*2");
-            Assert.Equal("C ƒ B3*2", Headers(window)[2]);
-            WaitForValue(window, 2, 2, "20");
-            SelectRange(window, lastRow: 2, lastColumn: 2);
-            Press(app, MainWindow.CopyKey);
-            _queue.WaitUntil(() => clipboard.Writes == 1);
-            Assert.Equal("2\t2\t4\n4\t5\t10\n5\t10\t20", clipboard.Text);
-
-            Press(app, Key.CursorLeft);
-            Press(app, MainWindow.InsertAboveKey);
-            Assert.Equal("B ƒ! A2+B1", Headers(window)[1]);
-            Assert.Equal("C ƒ! B3*2", Headers(window)[2]);
-            Assert.Contains("B ƒ! A2+B1", Screen(app, window).Text(1), StringComparison.Ordinal);
-            Assert.Equal("10", window.Model.Data.CellText(2, 1));
-            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 1));
-            WaitForValue(window, 2, 2, "20");
-            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 2));
-            Assert.Equal(TextWidth.Truncate("Stored column (references its own column) · stale: F9 recalculates",
-                WindowFixture.Width), Message(app, window));
-            InDialog<ValueDialog>(app, MainWindow.ValueKey, dialog =>
+            Assert.Equal(["2", "5", "10"], Texts(window, 3));
+            Press(app, Key.F9);
+            WaitForValue(window, 2, 3, "11");
+            Assert.Equal(["2", "6", "11"], Texts(window, 3));
+            window.Model.Position.Row = 0;
+            window.Model.Position.Column = 3;
+            Insert(app, window, left: false, "=D1*2");
+            Press(app, MainWindow.FillDownKey);
+            WaitForValue(window, 2, 4, "22");
+            window.Model.Position.Row = 2;
+            window.Model.Position.Column = 0;
+            Press(app, MainWindow.InsertKey);
+            _queue.WaitUntil(() => window.Document.RowCount == 4);
+            Assert.Null(window.Document.Formulas.Columns[0].FormulaAt(3));
+            Assert.Equal("D ƒ!", Headers(window)[3]);
+            AssertFormulaHeader(window, null, "ƒ!");
+            Assert.Contains("ƒ!", Headers(window)[4], StringComparison.Ordinal);
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 3));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 4));
+            window.Model.Position.Row = 2;
+            window.Model.Position.Column = 3;
+            InDialog<ValueDialog>(app, MainWindow.ShowValuePaletteKey, dialog =>
             {
-                Assert.Equal("10", dialog.SubViews.OfType<TextArea>().Single().Text);
+                Assert.Equal("11", dialog.SubViews.OfType<TextArea>().Single().Text);
                 Press(app, MainWindow.CopyKey);
             });
+            Assert.Equal(0, clipboard.Writes);
             Assert.Equal(FormulaEngine.StaleValuesMessage, Message(app, window));
             Press(app, MainWindow.CopyKey);
             WaitForMessage(app, window, FormulaEngine.StaleValuesMessage);
-            Assert.Equal(1, clipboard.Writes);
-
             Press(app, Key.F9);
-            Assert.Equal("Recalculating…", Message(app, window));
-            Assert.Equal("10", window.Model.Data.CellText(2, 1));
-            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(2, 1));
-            WaitForValue(window, 3, 1, "11");
-            Assert.Equal("B ƒ A2+B1", Headers(window)[1]);
-            Assert.Equal("C ƒ B3*2", Headers(window)[2]);
-            Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(2, 1));
-            Assert.Equal("Stored column (references its own column)", Message(app, window));
+            WaitForValue(window, 3, 3, "");
+            WaitForValue(window, 2, 4, "22");
+            _queue.WaitUntil(() => window.Model.Data.Style(2, 3) == GridCellStyle.Computed);
         });
     }
 
@@ -489,7 +623,7 @@ public sealed class FormulaColumnTests : IDisposable
         {
             var clipboard = SetClipboard(app, "original");
             Insert(app, window, left: false, "=SUM(A:A)");
-            WaitForValue(window, 0, 1, "10");
+            WaitForValue(window, 0, 3, "10");
             Action release = _queue.GateNextBackgroundPost();
             try
             {
@@ -498,8 +632,8 @@ public sealed class FormulaColumnTests : IDisposable
                 _queue.ApplyNext();
                 _queue.ApplyNext();
                 Assert.Equal("Recalculating… 0% — Esc cancels", Message(app, window));
-                Assert.Equal("10", window.Model.Data.CellText(0, 1));
-                Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
+                Assert.Equal("10", window.Model.Data.CellText(0, 3));
+                Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 3));
                 Press(app, MainWindow.CopyKey);
                 Press(app, MainWindow.EditKey);
                 Assert.True(window.IsEditing);
@@ -509,7 +643,7 @@ public sealed class FormulaColumnTests : IDisposable
                 Assert.Equal("Copy cancelled", Message(app, window));
                 Press(app, Key.Esc);
                 Assert.Equal("Recalculation cancelled", Message(app, window));
-                Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(0, 1));
+                Assert.Equal(GridCellStyle.Computed, window.Model.Data.Style(0, 3));
             }
             finally
             {
@@ -517,7 +651,7 @@ public sealed class FormulaColumnTests : IDisposable
             }
 
             _queue.ApplyNext();
-            Assert.Equal("10", window.Model.Data.CellText(0, 1));
+            Assert.Equal("10", window.Model.Data.CellText(0, 3));
             Assert.Equal("Recalculation cancelled", Message(app, window));
             Assert.Equal(0, clipboard.Writes);
         });
@@ -533,23 +667,23 @@ public sealed class FormulaColumnTests : IDisposable
             Press(app, Key.Esc);
             Assert.Single(window.Document.Formulas.Columns);
             Assert.Equal("Recalculation cancelled", Message(app, window));
-            Press(app, MainWindow.ValueKey);
+            Press(app, MainWindow.ShowValuePaletteKey);
             Assert.Equal(FormulaEngine.NoStoredValuesMessage, Message(app, window));
             Press(app, Key.F9);
-            WaitForValue(window, 0, 1, "10");
+            WaitForValue(window, 0, 3, "10");
             Press(app, MainWindow.DeleteColumnsKey);
             Assert.Empty(window.Document.Formulas.Columns);
             Press(app, MainWindow.UndoKey);
             Press(app, Key.CursorRight);
-            Assert.Equal("B ƒ! SUM(A:A)", Headers(window)[1]);
-            Assert.Equal("…", window.Model.Data.CellText(0, 1));
-            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 1));
+            Assert.Equal("D ƒ!", Headers(window)[3]);
+            Assert.Equal("…", window.Model.Data.CellText(0, 3));
+            Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 3));
             Assert.Equal(TextWidth.Truncate("Stored column (whole-column range) · no values: F9 recalculates",
                 WindowFixture.Width), Message(app, window));
             Press(app, MainWindow.CopyKey);
             WaitForMessage(app, window, FormulaEngine.NoStoredValuesMessage);
             Press(app, Key.F9);
-            WaitForValue(window, 0, 1, "10");
+            WaitForValue(window, 0, 3, "10");
             Assert.Equal("Stored column (whole-column range)", Message(app, window));
         });
     }
@@ -563,8 +697,8 @@ public sealed class FormulaColumnTests : IDisposable
         {
             Insert(app, window, left: false, "=SUM(A:A)");
             WaitForMessage(app, window, "Formula too costly for this file");
-            Assert.Equal("B ƒ! SUM(A:A)", Headers(window)[1]);
-            Assert.Equal("…", window.Model.Data.CellText(0, 1));
+            Assert.Equal("D ƒ!", Headers(window)[3]);
+            Assert.Equal("…", window.Model.Data.CellText(0, 3));
         });
     }
 
@@ -578,77 +712,65 @@ public sealed class FormulaColumnTests : IDisposable
             {
                 Assert.False(window.Document.Index.Complete);
                 Assert.Equal(0, window.Model.Layout.RowCount);
-                Insert(app, window, left: false, "=A1+1");
-                Assert.Equal("B ƒ A1+1", window.Model.Layout.Data.Header(1));
-                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 1));
+                Press(app, MainWindow.FillDownKey);
+                Assert.Equal("The file is still being read.", Message(app, window));
+                InsertIntoMap(window);
+                Assert.Equal("D one ƒ", window.Model.Layout.Data.Header(3));
+                Assert.Equal("…", window.Model.Layout.Data.CellText(0, 3));
             },
-            (_, window) =>
+            (app, window) =>
             {
-                WaitForValue(window, row: 2, column: 1, "6");
+                _queue.WaitUntil(() => window.Document.Index.Complete);
+                Press(app, MainWindow.FillDownKey);
+                WaitForValue(window, row: 2, column: 3, "1");
                 Assert.True(window.Document.Index.Complete);
-                Assert.Equal(["3", "4", "6"], Texts(window, 1));
+                Assert.Equal(["1", "1", "1"], Texts(window, 3));
             });
-        Assert.Contains("B ƒ A1+1", session.Screens[1].Text(1), StringComparison.Ordinal);
+        Assert.Contains("Text ƒ", session.Screens[1].Text(1), StringComparison.Ordinal);
     }
 
-    /// <summary>Checks whole-selection refusal before Delete or Cut changes anything.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Clearing_a_mixed_range_refuses_the_entire_selection(bool cut)
+    /// <summary>Shift selection remains within the active area.</summary>
+    [Fact]
+    public void Selection_stays_in_the_active_area()
     {
         Run((app, window) =>
         {
-            var clipboard = SetClipboard(app, "original");
             Insert(app, window, left: false, "=1");
-            long version = window.Document.Version;
-            SelectRange(window, lastRow: 1, lastColumn: 2);
-            Press(app, cut ? MainWindow.CutKey : MainWindow.ClearKey);
-            Assert.Equal("Formula cells cannot be cleared", Message(app, window));
-            Assert.Equal(version, window.Document.Version);
-            Assert.Equal("original", clipboard.Text);
-            Assert.Equal(0, clipboard.Writes);
-            Assert.Equal(["2", "4", "1"], window.Document.Rows.Fields(0));
+            Press(app, Key.CursorLeft.WithShift);
+            Assert.True(window.Model.Position.Column >= 3);
+            Assert.True(window.Model.Position.AnchorColumn is null or >= 3);
         });
     }
 
-    /// <summary>Checks that either paste route uses the widest row of a ragged block.</summary>
+    /// <summary>Paste cannot cross from the file area into the formula area.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Paste_refuses_a_footprint_that_crosses_a_formula_column(bool terminal)
+    public void Paste_refuses_a_footprint_that_crosses_the_separator(bool terminal)
     {
         Run((app, window) =>
         {
             const string pasted = "7\n8\t9";
             var clipboard = SetClipboard(app, pasted);
             Insert(app, window, left: false, "=1");
-            window.Model.Position.Column = 0;
+            Press(app, MainWindow.FormulaAreaKey);
+            window.Model.Position.Column = 2;
             window.Model.Position.Row = 2;
             long version = window.Document.Version;
-            if (terminal)
-            {
-                app.RaisePasteEvent(pasted);
-            }
-            else
-            {
-                Press(app, MainWindow.PasteKey);
-            }
-
+            if (terminal) app.RaisePasteEvent(pasted);
+            else Press(app, MainWindow.PasteKey);
             Assert.Equal("Paste would cover a formula column", Message(app, window));
             Assert.Equal(version, window.Document.Version);
-            Assert.Equal(3, window.Document.RowCount);
             Assert.Equal(["5", "8", "3"], window.Document.Rows.Fields(2));
-            Assert.Equal(pasted, clipboard.Text);
             Assert.Equal(0, clipboard.Writes);
         });
     }
 
-    /// <summary>Checks that Find skips the formula and starts with the adjacent file cell on the same row.</summary>
+    /// <summary>Find begins in the file area when invoked from a formula.</summary>
     [Theory]
-    [InlineData(true, 2)]
-    [InlineData(false, 0)]
-    public void Find_from_a_formula_starts_at_its_gap(bool next, int expectedColumn)
+    [InlineData(true, 0)]
+    [InlineData(false, 2)]
+    public void Find_from_a_formula_starts_in_the_file_area(bool next, int expectedColumn)
     {
         Run((app, window) =>
         {
@@ -657,7 +779,7 @@ public sealed class FormulaColumnTests : IDisposable
             window.Search.SetQuery(new SearchQuery(".", false, false, true));
             Press(app, next ? MainWindow.FindNextKey : MainWindow.FindPreviousKey);
             _queue.WaitUntil(() => !window.Search.IsSearching);
-            Assert.Equal((1, expectedColumn), (window.Model.Position.Row, window.Model.Position.Column));
+            Assert.Equal((next ? 2 : 1, expectedColumn), (window.Model.Position.Row, window.Model.Position.Column));
         });
     }
 
@@ -670,9 +792,9 @@ public sealed class FormulaColumnTests : IDisposable
             window.Search.SetQuery(new SearchQuery("6", false, false, false));
             Press(app, MainWindow.FindNextKey);
             Assert.True(window.Search.IsSearching);
-            InsertIntoMap(window, gap: -1);
+            InsertIntoMap(window);
             _queue.WaitUntil(() => !window.Search.IsSearching);
-            Assert.Equal((0, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            Assert.Equal((0, 0), (window.Model.Position.Row, window.Model.Position.Column));
         });
     }
 
@@ -709,15 +831,15 @@ public sealed class FormulaColumnTests : IDisposable
             Press(app, MainWindow.ReplaceKey);
             Assert.False(opened);
             Assert.Equal(refused, Message(app, window));
-            Assert.Equal((0, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            Assert.Equal((0, 3), (window.Model.Position.Row, window.Model.Position.Column));
             Assert.Equal(version, window.Document.Version);
             Assert.Equal(0, clipboard.Writes);
         });
     }
 
-    /// <summary>Checks raw values, including error and blank values, in both clipboard formats.</summary>
+    /// <summary>Copies formula values, errors and blanks in formula-area order.</summary>
     [Fact]
-    public void Mixed_copy_serializes_file_and_formula_values_in_view_order()
+    public void Formula_copy_serializes_values_in_view_order()
     {
         Run((app, window) =>
         {
@@ -725,13 +847,15 @@ public sealed class FormulaColumnTests : IDisposable
             Insert(app, window, left: false, "=A1");
             Insert(app, window, left: false, "=1/0");
             Insert(app, window, left: false, "=A$99");
-            WaitForValue(window, 0, 2, "#DIV/0!");
-            SelectRange(window, lastRow: 1, lastColumn: 4);
+            WaitForValue(window, 0, 4, "#DIV/0!");
+            window.Model.Position.AnchorRow = 0;
+            window.Model.Position.AnchorColumn = 3;
+            window.Model.Position.Row = 1;
+            window.Model.Position.Column = 5;
             Press(app, MainWindow.CopyKey);
-            Assert.Equal("2\t2\t#DIV/0!\t\t4\n3\t3\t#DIV/0!\t\t6", clipboard.Text);
+            Assert.Equal("2\t#DIV/0!\t\n\t\t", clipboard.Text);
             Press(app, MainWindow.CopyCsvKey);
-            Assert.Equal("2,2,#DIV/0!,,4\n3,3,#DIV/0!,,6", clipboard.Text);
-            Assert.Equal(2, clipboard.Writes);
+            Assert.Equal("2,#DIV/0!,\n,,", clipboard.Text);
         });
     }
 
@@ -743,14 +867,14 @@ public sealed class FormulaColumnTests : IDisposable
         {
             var clipboard = SetClipboard(app, "original");
             Insert(app, window, left: false, "=A1*2");
-            SelectRange(window, lastRow: 1, lastColumn: 1);
+            SelectRange(window, lastRow: 1, lastColumn: 3);
             Press(app, MainWindow.CopyKey);
             Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
             Assert.Equal("original", clipboard.Text);
             Press(app, Key.CursorRight);
-            WaitForValue(window, 0, 1, "4");
-            Assert.Equal("2\t4\n3\t6", clipboard.Text);
-            Assert.Equal("Copied 4 cells", Message(app, window));
+            WaitForValue(window, 0, 3, "4");
+            Assert.Equal("4\n", clipboard.Text);
+            Assert.Equal("Copied 2 cells", Message(app, window));
             window.DocumentChanged();
             Assert.Equal(1, clipboard.Writes);
         });
@@ -764,7 +888,11 @@ public sealed class FormulaColumnTests : IDisposable
         _fixture.RunWith(file, file.Guess.Layout!, _queue, null, null, waitForIndex: false, drain: false,
             (app, window) =>
             {
-                _queue.ApplyNext();
+                // Other callbacks can arrive before the index's first batch. Stop before the completion post.
+                while (window.Model.Data.RowCount == 0 && !window.Document.Index.Complete)
+                {
+                    _queue.ApplyNext();
+                }
                 Assert.False(window.Document.Index.Complete);
                 Assert.True(window.Model.Data.RowCount > 0);
                 var clipboard = SetClipboard(app, "original");
@@ -772,7 +900,7 @@ public sealed class FormulaColumnTests : IDisposable
                 Press(app, MainWindow.CopyCsvKey);
                 Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
                 Assert.Equal(0, clipboard.Writes);
-                WaitForValue(window, 0, 1, "4");
+                WaitForValue(window, 0, 3, "4");
                 Assert.True(window.Document.Index.Complete);
                 Assert.Equal("4", clipboard.Text);
                 Assert.Equal(1, clipboard.Writes);
@@ -799,13 +927,13 @@ public sealed class FormulaColumnTests : IDisposable
             }
             else
             {
-                window.Model.Position.Column = reason == "file" ? 0 : 1;
+                window.Model.Position.Column = reason == "file" ? 0 : 3;
                 Press(app, MainWindow.EditKey);
                 Commit(app, window, reason == "file" ? "8" : "=16");
                 value = "16";
             }
 
-            WaitForValue(window, 0, 1, value);
+            WaitForValue(window, 0, 3, value);
             Assert.Equal(expected, Message(app, window));
             Assert.Equal("original", clipboard.Text);
             Assert.Equal(0, clipboard.Writes);
@@ -823,16 +951,18 @@ public sealed class FormulaColumnTests : IDisposable
             {
                 var clipboard = SetClipboard(app, "original");
                 Insert(app, window, left: false, "=SUM(A:A)");
-                Press(app, Key.CursorLeft);
-                WaitForValue(window, 0, 1, "#NUM!");
+                Press(app, MainWindow.FormulaAreaKey);
+                window.Model.Position.Column = 0;
+                WaitForValue(window, 0, 3, "#NUM!");
                 Assert.Equal(limited, Message(app, window));
-                Press(app, Key.CursorRight);
+                Press(app, MainWindow.FormulaAreaKey);
                 Assert.Equal(limited, Message(app, window));
                 Press(app, MainWindow.CopyKey);
                 Assert.Equal(limited, Message(app, window));
                 Assert.Equal("original", clipboard.Text);
                 Assert.Equal(0, clipboard.Writes);
-                Press(app, Key.CursorLeft);
+                Press(app, MainWindow.FormulaAreaKey);
+                window.Model.Position.Column = 0;
                 window.DocumentChanged();
                 Assert.Equal("A amount: 2", Message(app, window));
             });
@@ -845,32 +975,31 @@ public sealed class FormulaColumnTests : IDisposable
         Run((app, window) =>
         {
             Insert(app, window, left: false, "=A1*2");
+            WaitForValue(window, 0, 3, "4");
+            window.DocumentChanged();
+            Assert.Equal("D: 4 · =A1*2", Message(app, window));
+            InDialog<ValueDialog>(app, MainWindow.ShowValuePaletteKey, dialog =>
+                Assert.Equal("4", dialog.SubViews.OfType<TextArea>().Single().Text));
             Press(app, Key.CursorDown);
-            Assert.Equal("A1*2: …", Message(app, window));
-            Assert.Equal("Computing formulas…", window.Model.Data.FullText(1, 1));
-            Press(app, MainWindow.ValueKey);
-            Assert.Equal("Computing formulas…", Message(app, window));
-            WaitForValue(window, 1, 1, "6");
-            Assert.Equal("6", window.Model.Data.FullText(1, 1));
-            Press(app, Key.CursorUp);
-            Press(app, Key.CursorDown);
-            Assert.Equal("A1*2: 6 · =A2*2", Message(app, window));
-            InDialog<ValueDialog>(app, MainWindow.ValueKey, dialog =>
-                Assert.Equal("6", dialog.SubViews.OfType<TextArea>().Single().Text));
+            Press(app, MainWindow.EditKey);
+            Assert.Equal(string.Empty, Field(window).Text);
+            Press(app, Key.Esc);
         });
     }
 
     /// <summary>Checks formula names, raw header names, and view numbers in the go-to dialog.</summary>
     [Fact]
-    public void Go_to_resolves_names_in_the_interleaved_view()
+    public void Go_to_resolves_names_in_the_combined_view()
     {
         Run((app, window) =>
         {
             Insert(app, window, left: false, "=A1*2");
+            Press(app, MainWindow.RenameKey);
+            Commit(app, window, "total");
             GoTo(app, "2:PRICE");
-            Assert.Equal((1, 2), (window.Model.Position.Row, window.Model.Position.Column));
-            GoTo(app, "3:a1*2");
-            Assert.Equal((2, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            Assert.Equal((1, 1), (window.Model.Position.Row, window.Model.Position.Column));
+            GoTo(app, "3:total");
+            Assert.Equal((2, 3), (window.Model.Position.Row, window.Model.Position.Column));
             GoTo(app, "1:4");
             Assert.Equal((0, 3), (window.Model.Position.Row, window.Model.Position.Column));
         });
@@ -884,7 +1013,7 @@ public sealed class FormulaColumnTests : IDisposable
         _fixture.Run(file, _queue, null, null, (app, window) =>
         {
             Insert(app, window, left: false, "=A1*2");
-            WaitForValue(window, 0, 1, "4");
+            WaitForValue(window, 0, 3, "4");
             CsvDocument original = window.Document;
             FormulaSet set = original.Formulas;
             File.WriteAllText(file.Path, Data.Replace("2,4,1", "20,4,1", StringComparison.Ordinal));
@@ -892,7 +1021,7 @@ public sealed class FormulaColumnTests : IDisposable
             Assert.NotSame(original, window.Document);
             Assert.Same(set, window.Document.Formulas);
             Assert.False(window.Document.Rows.CanUndo);
-            WaitForValue(window, 0, 1, "40");
+            WaitForValue(window, 0, 3, "40");
         });
     }
 
@@ -912,7 +1041,7 @@ public sealed class FormulaColumnTests : IDisposable
             Assert.Equal(1, window.Document.Layout.SkipLines);
             Assert.Same(set, window.Document.Formulas);
             Assert.False(window.Document.Rows.CanUndo);
-            WaitForValue(window, 0, 1, "6");
+            WaitForValue(window, 0, 3, "6");
         });
     }
 
@@ -937,7 +1066,8 @@ public sealed class FormulaColumnTests : IDisposable
                 Insert(app, window, left: false, "=A1*2");
                 if (discard)
                 {
-                    Press(app, Key.CursorLeft);
+                    Press(app, MainWindow.FormulaAreaKey);
+                    window.Model.Position.Column = 0;
                     Press(app, MainWindow.EditKey);
                     Commit(app, window, "8");
                 }
@@ -999,7 +1129,7 @@ public sealed class FormulaColumnTests : IDisposable
     {
         GridPosition position = window.Model.Position;
         position.AnchorRow = 0;
-        position.AnchorColumn = 0;
+        position.AnchorColumn = 3;
         position.Row = lastRow;
         position.Column = lastColumn;
     }
@@ -1070,27 +1200,53 @@ public sealed class FormulaColumnTests : IDisposable
         Press(app, Key.Enter);
     }
 
-    /// <summary>Issues the insertion carrier key and commits the formula through the field.</summary>
+    /// <summary>Inserts a blank formula column and commits its first formula through the field.</summary>
     private static void Insert(IApplication app, MainWindow window, bool left, string formula)
     {
-        Press(app, left ? MainWindow.InsertFormulaLeftKey : MainWindow.InsertFormulaRightKey);
+        if (window.Model.Position.Column < window.Model.Map.FileColumnCount)
+        {
+            Press(app, MainWindow.FormulaAreaKey);
+        }
+        else
+        {
+            Press(app, left ? MainWindow.InsertLeftKey : MainWindow.InsertRightKey);
+        }
+        Press(app, MainWindow.EditKey);
         Commit(app, window, formula);
+        Press(app, Key.CursorUp);
     }
 
     /// <summary>Seeds a formula through the document, leaving the window's current cursor and selection for remapping.</summary>
-    private static void InsertIntoMap(MainWindow window, int gap)
+    private static void InsertIntoMap(MainWindow window)
     {
         FormulaSet set = window.Document.Formulas;
         ColumnId id = ColumnId.Formula(set.NextId);
-        var map = new ColumnMap(window.Model.Map.FileColumnCount, set.Placements.Add((id.Index, gap)));
+        var map = new ColumnMap(window.Model.Map.FileColumnCount, set.Placements.Append(id.Index).ToArray());
         Formula formula = FormulaParser.Parse("=1", map.View, id, 1).Formula!;
-        window.Document.EditFormulas(set.Insert(gap, 0, "one", formula));
+        window.Document.EditFormulas(set.Insert(0, "one", formula));
         window.DocumentChanged();
     }
 
     /// <summary>Lists the headers in view order.</summary>
     private static string[] Headers(MainWindow window) =>
         Enumerable.Range(0, window.Model.Map.Count).Select(window.Model.Layout.Data.Header).ToArray();
+
+    /// <summary>Checks the formula label, inferred type, and right-edge state marker.</summary>
+    private static void AssertFormulaHeader(MainWindow window, string? type, string marker)
+    {
+        string header = window.Model.Layout.Header(3);
+        Assert.StartsWith("D ", header, StringComparison.Ordinal);
+        Assert.EndsWith(marker, header, StringComparison.Ordinal);
+        string actualType = header[2..^marker.Length].Trim();
+        if (type is null)
+        {
+            Assert.Contains(actualType, new[] { "Text", "Integer" });
+        }
+        else
+        {
+            Assert.Equal(type, actualType);
+        }
+    }
 
     /// <summary>Lists the displayed values of a column from top to bottom.</summary>
     private static string[] Texts(MainWindow window, int column) =>

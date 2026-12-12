@@ -1,3 +1,4 @@
+using Csvedit.Core.Formulas;
 using System.Text;
 using Csvedit.Tui;
 using Shared.Tui;
@@ -18,7 +19,7 @@ namespace Csvedit.Tests;
 [Collection("Terminal GUI")]
 public sealed partial class MainWindowTests : IDisposable
 {
-    // The window is 60 columns by 10 rows: the title bar on row 0, the header on row 1, the rows below, the message line on row 8 and the hints on row 9.
+    // The window is 60 columns by 10 rows: the title bar on row 0, the headers on rows 1 and 2, the rows below, the message line on row 8 and the hints on row 9.
     private const int Width = 60;
     private const int Height = 10;
     private const int MessageRow = 8;
@@ -37,13 +38,53 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, Width, Height).Screens[0];
 
         Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), screen.Line(0));
-        // The gutter is one digit wide, then a mark column (csvedit has marks, so it is one column wider than dbx's), then a space. "id" is numeric
-        // (so right-aligned, in the minimum width of 3), the other columns are sized to their widest value and name.
-        Assert.Equal(Line("    id │ name │ amount"), screen.Line(1));
-        Assert.Equal(Line("1    1 │ Ann  │   10.5"), screen.Line(2));
-        Assert.Equal(Line("2    2 │ Bob  │      7"), screen.Line(3));
-        Assert.Equal(Line("3    3 │ Cy   │    100"), screen.Line(4));
-        Assert.Equal(Line(string.Empty), screen.Line(5));
+        Assert.Equal(Line("   A Integer │ B Text │ C Decimal"), screen.Line(1));
+        Assert.Equal(Line("   id        │ name   │ amount"), screen.Line(2));
+        var type = screen.At("Integer").Foreground;
+        Assert.NotEqual(screen.At("id").Foreground, type);
+        Assert.NotEqual(screen.At("A ").Foreground, type);
+        Assert.True(Math.Abs(type.R - type.B) < 30);
+        Assert.Equal(Line("1          1 │ Ann    │      10.5"), screen.Line(3));
+        Assert.Equal(Line("2          2 │ Bob    │         7"), screen.Line(4));
+        Assert.Equal(Line("3          3 │ Cy     │       100"), screen.Line(5));
+        Assert.Equal(Line(string.Empty), screen.Line(6));
+    }
+
+    [Fact]
+    public void The_grid_distinguishes_both_Boolean_values_from_each_other_and_from_invalid_values()
+    {
+        OpenedCsv file = Opened("flags.csv", "label,flag\none,yes\ntwo,TRUE\nthree,false\n");
+        Session session = RunQueued(file, Width, Height, null,
+            (_, window, _) =>
+            {
+                window.Model.SetColumnType([1], CsvColumnType.Boolean);
+                window.SubViews.OfType<DataGrid>().Single().Redraw();
+            });
+        TerminalScreen screen = session.Screens[1];
+        var yes = screen.At("yes").Foreground;
+        var on = screen.At("TRUE").Foreground;
+        var off = screen.At("false").Foreground;
+        Assert.True(yes.R > yes.G && yes.R > yes.B);
+        Assert.True(on.G > on.R && on.G > on.B);
+        Assert.NotEqual(on, off);
+        Assert.NotEqual(yes, off);
+        Assert.NotEqual(screen.At("three").Foreground, off);
+    }
+
+    [Fact]
+    public void Outliers_in_a_typed_column_are_red_and_Text_restores_the_normal_foreground()
+    {
+        OpenedCsv file = Opened("data.csv", "id\n1\nbad\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        Session session = RunQueued(file, Width, Height, null,
+            (_, window, _) =>
+            {
+                window.Model.SetColumnType([0], CsvColumnType.Text);
+                window.SubViews.OfType<DataGrid>().Single().Redraw();
+            });
+        Assert.Contains("Integer", session.Screens[0].Line(1));
+        var red = session.Screens[0].At("bad").Foreground;
+        Assert.True(red.R > red.G && red.R > red.B);
+        Assert.NotEqual(red, session.Screens[1].At("bad").Foreground);
     }
 
     [Fact]
@@ -63,9 +104,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, Width, Height).Screens[0];
 
-        // At 60 columns the row keeps the cursor, freeze and open hints, and the palette and quit at the right; the Alt+L hint, the least important
-        // of the left part, is cut where the row ends (an 80-column row shows it whole).
-        Assert.Equal(Line("↑↓←→ Move  Alt+F Freeze  ^O Open  Alt+…^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
+        // The right-hand commands remain visible when the left group is clipped.
+        Assert.Equal(Line("↑↓←→ Move  Alt+F Formulas  Alt+Z Freez…^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
     }
 
     [Fact]
@@ -143,7 +183,7 @@ public sealed partial class MainWindowTests : IDisposable
     }
 
     [Fact]
-    public void Alt_F_freezes_the_columns_through_the_cursor_and_draws_the_frozen_separator()
+    public void Alt_Z_freezes_the_columns_through_the_cursor_and_draws_the_frozen_separator()
     {
         OpenedCsv file = Opened("data.csv", Small);
 
@@ -152,7 +192,7 @@ public sealed partial class MainWindowTests : IDisposable
             Width,
             Height,
             (_, window) => window.NewKeyDownEvent(Key.CursorRight),
-            (_, window) => window.NewKeyDownEvent(Key.F.WithAlt));
+            (_, window) => window.NewKeyDownEvent(Key.Z.WithAlt));
 
         Assert.Equal(2, session.Window.Model.Position.FrozenColumns);
         Assert.Contains("┃", session.Screens[^1].Text(1), StringComparison.Ordinal);

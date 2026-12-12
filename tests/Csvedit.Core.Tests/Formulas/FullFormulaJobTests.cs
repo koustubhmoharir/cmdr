@@ -116,18 +116,18 @@ public sealed class FullFormulaJobTests
         Assert.Equal([1d, 6d, 9d], outcome.Values[1].Select(value => value.Number));
     }
 
-    /// <summary>Reads interleaved view ranges over file and formula columns, including an inserted document row.</summary>
+    /// <summary>Reads view ranges over file and formula columns, including an inserted document row.</summary>
     [Fact]
-    public void RangesFollowInterleavedViewOrderAndInsertedRows()
+    public void RangesFollowAreaOrderAndInsertedRows()
     {
         using var directory = new TempFolder();
         var queue = new PostQueue();
         using CsvDocument document = FormulaTestDocument.Open(directory.File("view.csv"), queue, "1,10\n2,20\n");
         document.Edit(rows => rows.SetCells(2, 0, [["3", "30"]]));
-        var map = new ColumnMap(2, [(0, 0), (1, 1)]);
+        var map = new ColumnMap(2, [0, 1]);
         Formula first = Assert.IsType<Formula>(FormulaParser.Parse("=A1*2", map.View, ColumnId.Formula(0), 1).Formula);
         Formula second = Assert.IsType<Formula>(FormulaParser.Parse("=SUM(B:C)", map.View, ColumnId.Formula(1), 1).Formula);
-        document.EditFormulas(FormulaSet.Empty.Insert(0, 0, "Doubled", first).Insert(1, 0, "Total", second));
+        document.EditFormulas(FormulaSet.Empty.Insert(0, "Doubled", first).Insert(1, "Total", second));
 
         FormulaJobs.Outcome outcome = FormulaJobs.Evaluate(document.Snapshot(), map, new(), default);
 
@@ -152,7 +152,7 @@ public sealed class FullFormulaJobTests
 
         Assert.Equal(FormulaEngineState.Ready, outcome.State);
         Assert.Equal(3, outcome.CellReads);
-        Assert.All(outcome.Values![0], value => Assert.Equal(FormulaValue.FromNumber(6), value));
+        Assert.All(outcome.Values![0], value => Assert.Equal(FormulaValue.FromInteger(6), value));
     }
 
     /// <summary>Checks that a fixed range still adds its values sequentially after a varying argument.</summary>
@@ -238,6 +238,10 @@ public sealed class FullFormulaJobTests
     /// <summary>Recursively interprets the parsed tree over in-memory rows without using the production evaluator.</summary>
     private sealed class RecursiveOracle(string[][] table, ColumnMap map, FormulaSet formulas)
     {
+        private readonly FormulaColumnType[] _types = Enumerable.Range(0, table[0].Length)
+            .Select(column => FormulaColumnType.Infer(table.Take(100)
+                .Select(fields => column < fields.Length ? fields[column] : "").ToArray())).ToArray();
+
         /// <summary>Reads a file cell or recursively evaluates a formula at the requested row.</summary>
         internal FormulaValue Cell(ColumnId column, long row)
         {
@@ -246,11 +250,11 @@ public sealed class FullFormulaJobTests
             if (!column.IsFormula)
             {
                 string[] fields = table[index];
-                return column.Index < fields.Length && fields[column.Index].Length > 0
-                    ? FormulaValue.FromText(fields[column.Index]) : FormulaValue.Blank;
+                return column.Index < fields.Length ? _types[column.Index].Parse(fields[column.Index]) : FormulaValue.Blank;
             }
 
-            return Evaluate(formulas.Columns.Single(formula => formula.Id == column.Index).Formula.Root, column, (int)row);
+            Formula? formula = formulas.Columns.Single(item => item.Id == column.Index).FormulaAt(index);
+            return formula is null ? FormulaValue.Blank : Evaluate(formula.Root, column, (int)row);
         }
 
         /// <summary>Evaluates one expression directly through recursion.</summary>
@@ -262,9 +266,9 @@ public sealed class FullFormulaJobTests
                 case GroupNode group: return Evaluate(group.Inner, owner, row);
                 case ReferenceNode reference: return Read(reference.Endpoint.Column, Target(reference.Endpoint, row), owner, row);
                 case UnaryNode unary:
-                    FormulaValue operand = Evaluate(unary.Operand, owner, row).ToNumber();
+                    FormulaValue operand = Numeric(Evaluate(unary.Operand, owner, row));
                     return operand.Kind == FormulaValueKind.Error || unary.Operator == FormulaTokenKind.Plus
-                        ? operand : FormulaValue.FromNumber(-operand.Number);
+                        ? operand : FormulaMath.Binary(FormulaTokenKind.Minus, FormulaValue.FromInteger(0), operand);
                 case BinaryNode binary: return Binary(binary, owner, row);
                 case CallNode { Name: "SUM" } sum: return Sum(sum, owner, row);
                 case CallNode call: return TextFunction(call, owner, row);
@@ -277,29 +281,20 @@ public sealed class FullFormulaJobTests
         {
             bool concat = node.Operator == FormulaTokenKind.Concat;
             FormulaValue left = Evaluate(node.Left, owner, row);
-            if (!concat) left = left.ToNumber();
+            if (!concat) left = Numeric(left);
             if (left.Kind == FormulaValueKind.Error) return left;
             FormulaValue right = Evaluate(node.Right, owner, row);
-            if (!concat) right = right.ToNumber();
+            if (!concat) right = Numeric(right);
             if (right.Kind == FormulaValueKind.Error) return right;
 
             if (concat) return FormulaValue.FromText(left.ToText() + right.ToText());
-            if (node.Operator == FormulaTokenKind.Divide && right.Number == 0) return FormulaValue.DivideByZero;
-            return FormulaValue.FromNumber(node.Operator switch
-            {
-                FormulaTokenKind.Plus => left.Number + right.Number,
-                FormulaTokenKind.Minus => left.Number - right.Number,
-                FormulaTokenKind.Multiply => left.Number * right.Number,
-                FormulaTokenKind.Divide => left.Number / right.Number,
-                FormulaTokenKind.Power => Math.Pow(left.Number, right.Number),
-                _ => throw new InvalidOperationException("Unknown binary operator."),
-            });
+            return FormulaMath.Binary(node.Operator, left, right);
         }
 
         /// <summary>Folds scalar arguments and range cells into one running total in source order.</summary>
         private FormulaValue Sum(CallNode sum, ColumnId owner, int row)
         {
-            FormulaValue total = FormulaValue.FromNumber(0);
+            FormulaValue total = FormulaValue.FromInteger(0);
             foreach (FormulaNode argument in sum.Arguments)
             {
                 if (argument is RangeNode range)
@@ -313,6 +308,7 @@ public sealed class FullFormulaJobTests
                         for (int c = Math.Min(a, b); c <= Math.Max(a, b); c++)
                         {
                             FormulaValue cell = Read(map[c], r, owner, row);
+                            if (cell.IsEmpty) continue;
                             FormulaValue number = cell.ToNumber();
                             if (cell.Kind == FormulaValueKind.Text && number.Kind == FormulaValueKind.Error) continue;
                             total = Add(total, number);
@@ -322,7 +318,9 @@ public sealed class FullFormulaJobTests
                 }
                 else
                 {
-                    total = Add(total, Evaluate(argument, owner, row).ToNumber());
+                    FormulaValue value = Evaluate(argument, owner, row);
+                    if (value.IsEmpty) continue;
+                    total = Add(total, value.ToNumber());
                     if (total.Kind == FormulaValueKind.Error) return total;
                 }
             }
@@ -337,7 +335,7 @@ public sealed class FullFormulaJobTests
             if (argument.Kind == FormulaValueKind.Error) return argument;
 
             string text = argument.ToText();
-            if (call.Name == "LEN") return FormulaValue.FromNumber(text.Length);
+            if (call.Name == "LEN") return FormulaValue.FromInteger(text.Length);
             int position = call.Arguments.Length > 1 ? (int)((LiteralNode)call.Arguments[1]).Value.Number : 1;
             string slice = call.Name switch
             {
@@ -359,8 +357,11 @@ public sealed class FullFormulaJobTests
         private static long Target(FormulaEndpoint endpoint, int row) =>
             endpoint.Row!.Value.Absolute ? endpoint.Row.Value.Value : row + endpoint.Row.Value.Value;
 
+        private static FormulaValue Numeric(FormulaValue value) => value.IsEmpty
+            ? FormulaValue.FromInteger(0) : value.ToNumber();
+
         /// <summary>Adds two numbers or propagates the current operand error.</summary>
         private static FormulaValue Add(FormulaValue left, FormulaValue right) =>
-            right.Kind == FormulaValueKind.Error ? right : FormulaValue.FromNumber(left.Number + right.Number);
+            right.Kind == FormulaValueKind.Error ? right : FormulaMath.Binary(FormulaTokenKind.Plus, left, right);
     }
 }

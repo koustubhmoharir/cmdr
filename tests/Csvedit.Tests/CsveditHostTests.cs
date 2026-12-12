@@ -150,7 +150,7 @@ public sealed class CsveditHostTests : IDisposable
                 row = window.Model.Position.Row;
                 columns = window.Model.Layout.ColumnCount;
                 delimiter = window.Document.Layout.Delimiter;
-                header = TerminalHarness.Snapshot(app, window, Width, Height).Line(1);
+                header = TerminalHarness.Snapshot(app, window, Width, Height).Line(2);
                 window.NewKeyDownEvent(Key.Q.WithCtrl);
             })));
 

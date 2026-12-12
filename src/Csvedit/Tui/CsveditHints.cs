@@ -19,7 +19,8 @@ internal static class CsveditHints
     /// </summary>
     public static Hint Grid { get; } = KeyHints.Join(
         KeyHints.Plain("↑↓←→ Move"),
-        KeyHints.Bound(MainWindow.FreezeKey, "Alt+F Freeze"),
+        KeyHints.Bound(MainWindow.FormulaAreaKey, "Alt+F Formulas"),
+        KeyHints.Bound(MainWindow.FreezeKey, "Alt+Z Freeze"),
         OpenFile,
         KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"),
         KeyHints.Bound(MainWindow.EditKey, "F2 Edit"),
@@ -58,18 +59,26 @@ internal static class CsveditHints
         KeyHints.Bound(Key.Esc, "Esc Back"),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
-    /// <summary>
-    /// The column commands: Insert column left and right, and Delete columns. They have no key text (the palette lists them without one): each runs
-    /// through its carrier key (see <see cref="MainWindow.InsertLeftKey"/>), and the palette lists them right after the row commands. The
-    /// right-click on a column's header shows these commands alone.
-    /// </summary>
-    public static IReadOnlyList<PaletteCommand> ColumnCommands { get; } =
+    /// <summary>Commands shared by the palette and the column header menu.</summary>
+    public static IReadOnlyList<PaletteCommand> ColumnCommands(bool pinned) =>
     [
-        new("Insert column left", MainWindow.InsertLeftKey, string.Empty),
-        new("Insert column right", MainWindow.InsertRightKey, string.Empty),
-        new("Delete columns", MainWindow.DeleteColumnsKey, string.Empty),
-        new("Insert formula column left", MainWindow.InsertFormulaLeftKey, string.Empty),
-        new("Insert formula column right", MainWindow.InsertFormulaRightKey, string.Empty),
+        new("Insert column left", MainWindow.InsertLeftKey, "^⇧I"),
+        new("Insert column right", MainWindow.InsertRightKey, "^I"),
+        new("Delete columns", MainWindow.DeleteColumnsKey, "Alt+Del"),
+        new("Set column type", MainWindow.SetColumnTypeKey, string.Empty),
+        new("Formula area", MainWindow.FormulaAreaKey, "Alt+F"),
+        new(pinned ? "Unfreeze separator" : "Freeze separator", MainWindow.FreezeSeparatorKey, "Alt+⇧F"),
+        new("Fill down", MainWindow.FillDownKey, "^Enter"),
+    ];
+
+    internal static IReadOnlyList<PaletteCommand> RowCommands { get; } =
+    [
+        new("Insert row below", MainWindow.InsertKey, "Ins"),
+        new("Insert row above", MainWindow.InsertAboveKey, "Alt+Ins"),
+        new("Duplicate rows", MainWindow.DuplicateKey, "^D"),
+        new("Delete rows", MainWindow.DeleteRowsKey, "^Del"),
+        new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
+        new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
     ];
 
     /// <summary>
@@ -77,7 +86,8 @@ internal static class CsveditHints
     /// the quit. Edit skipped lines is listed when <paramref name="skippedLines"/> is set (the layout skips lines); it has no key of its own.
     /// </summary>
     /// <param name="skippedLines">Whether the layout skips lines.</param>
-    public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false)
+    /// <param name="pinned">Whether the formula separator is currently pinned.</param>
+    public static IReadOnlyList<PaletteCommand> GridCommands(bool skippedLines = false, bool pinned = false)
     {
         List<PaletteCommand> commands =
         [
@@ -96,22 +106,19 @@ internal static class CsveditHints
             new("Edit in a multi-line editor", MainWindow.MultilineKey, "⇧F2"),
             new("Rename column", MainWindow.RenameKey, "^F2"),
             new("Clear cells", MainWindow.ClearKey, "Del"),
-            new("Insert row below", MainWindow.InsertKey, "Ins"),
-            new("Insert row above", MainWindow.InsertAboveKey, "Alt+Ins"),
-            new("Duplicate rows", MainWindow.DuplicateKey, "^D"),
-            new("Delete rows", MainWindow.DeleteRowsKey, "^Del"),
-            new("Move rows up", MainWindow.MoveUpKey, "Alt+↑"),
-            new("Move rows down", MainWindow.MoveDownKey, "Alt+↓"),
-            .. ColumnCommands,
+            .. RowCommands,
+            .. ColumnCommands(pinned),
+            new("Move separator left", MainWindow.SeparatorLeftKey, "Alt+⇧←"),
+            new("Move separator right", MainWindow.SeparatorRightKey, "Alt+⇧→"),
             new("Recalculate formulas", MainWindow.RecalculateKey, "F9"),
             new("Cut", MainWindow.CutKey, "^X"),
             new("Paste", MainWindow.PasteKey, "^V"),
             new("Undo", MainWindow.UndoKey, "^Z"),
             new("Redo", MainWindow.RedoKey, "^Y"),
-            new("Show value", MainWindow.ValueKey, "^Enter"),
+            new("Show value", MainWindow.ShowValuePaletteKey, string.Empty),
             new("Scroll up", MainWindow.ScrollUpKey, "^↑"),
             new("Scroll down", MainWindow.ScrollDownKey, "^↓"),
-            new("Freeze columns", MainWindow.FreezeKey, "Alt+F"),
+            new("Freeze columns", MainWindow.FreezeKey, "Alt+Z"),
             new("Select column", MainWindow.SelectColumnKey, "^Space"),
             new("Save", MainWindow.SaveKey, "^S"),
             new("Open file", Key.O.WithCtrl, "^O"),

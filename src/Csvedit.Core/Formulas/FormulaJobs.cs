@@ -5,8 +5,7 @@ namespace Csvedit.Core.Formulas;
 /// <summary>The background calculation of full-mode formula columns.</summary>
 internal static class FormulaJobs
 {
-    // A value contains a kind, a double and a string reference; account for alignment on a 64-bit process.
-    internal const int BytesPerValue = 24;
+    internal static readonly int BytesPerValue = System.Runtime.CompilerServices.Unsafe.SizeOf<FormulaValue>();
 
     /// <summary>The result of a full-mode job, including its cell-read count.</summary>
     /// <param name="State">The final state available for publication.</param>
@@ -51,10 +50,12 @@ internal static class FormulaJobs
                 cancellation.ThrowIfCancellationRequested();
                 var columnValues = new FormulaValue[rowCount];
                 results.Add(column.Index, columnValues);
-                Formula formula = formulas[column.Index].Formula;
+                FormulaColumn definition = formulas[column.Index];
                 for (int row = 0; row < rowCount; row++)
                 {
-                    FormulaValue value = workspace.Evaluate(formula, row + 1, cells, cancellation);
+                    cancellation.ThrowIfCancellationRequested();
+                    Formula? formula = definition.FormulaAt(row);
+                    FormulaValue value = formula is null ? FormulaValue.Blank : workspace.Evaluate(formula, row + 1, cells, cancellation);
                     if (value.Kind == FormulaValueKind.Text)
                     {
                         textBytesLeft -= 2L * value.ToText().Length;
@@ -87,8 +88,33 @@ internal static class FormulaJobs
     /// <summary>Reads the job's snapshot and formula values through the current view.</summary>
     internal sealed class SnapshotCells(
         DocumentSnapshot snapshot, SnapshotReader reader, ColumnMap map,
-        long workLimit, Func<int, int, FormulaValue> formulaCell, Action<ColumnId, int>? onRead = null) : IFormulaCells
+        long workLimit, Func<int, int, FormulaValue> formulaCell, Action<ColumnId, int>? onRead = null, DateTimeOffset? now = null) : IFormulaCells
     {
+        private readonly Dictionary<ColumnId, FormulaColumnType> _types = [];
+        public DateTimeOffset Now { get; } = now ?? DateTimeOffset.Now;
+
+        public CsvColumnType ColumnType(ColumnId column) => Classification(column).Type;
+
+        private FormulaColumnType Classification(ColumnId column)
+        {
+            var assigned = map.TypeOf(column);
+            if (assigned.Type != CsvColumnType.Auto) return assigned;
+            if (_types.TryGetValue(column, out var known)) return known;
+            int count = Math.Min(100, RowCount);
+            if (column.IsFormula)
+                return _types[column] = FormulaColumnType.InferResults(Enumerable.Range(0, count).Select(i => formulaCell(column.Index, i)));
+
+            // Core callers without a grid use the same sample as the UI.
+            string[] sample = new string[count];
+            for (int i = 0; i < count; i++)
+            {
+                ReplaceRow record = snapshot.RowForReplace(i, reader);
+                sample[i] = column.Index < record.Fields.Count && !record.Truncated.Contains(column.Index)
+                    ? record.Fields[column.Index] : "";
+            }
+            return _types[column] = FormulaColumnType.Infer(sample);
+        }
+
         private int _cachedRow;
         private ReplaceRow? _cachedRecord;
 
@@ -105,7 +131,11 @@ internal static class FormulaJobs
         public int PositionOf(ColumnId column) => map.ViewOf(column);
 
         /// <inheritdoc />
-        public FormulaValue Cell(ColumnId column, int row)
+        public FormulaValue Cell(ColumnId column, int row) => Read(column, row, raw: false);
+
+        public FormulaValue Raw(ColumnId column, int row) => Read(column, row, raw: true);
+
+        private FormulaValue Read(ColumnId column, int row, bool raw)
         {
             if (CellReads == workLimit) throw new WorkLimitException();
             CellReads++;
@@ -127,7 +157,7 @@ internal static class FormulaJobs
             if (record.Truncated.Contains(index)) return FormulaValue.ValueError;
 
             return index < record.Fields.Count && record.Fields[index].Length != 0
-                ? FormulaValue.FromText(record.Fields[index])
+                ? raw ? FormulaValue.FromText(record.Fields[index]) : Classification(column).Parse(record.Fields[index])
                 : FormulaValue.Blank;
         }
     }

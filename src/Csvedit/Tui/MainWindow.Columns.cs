@@ -10,8 +10,7 @@ namespace Csvedit.Tui;
 /// The column commands of the window: Insert column left and Insert column right add as many empty columns as there are target columns (left of
 /// the lowest one, or right of the highest), and Delete columns removes the target columns. They run as a job of the document (see
 /// <see cref="CsvDocument.InsertColumnsAsync"/> and <see cref="CsvDocument.DeleteColumnsAsync"/>), with the progress on the message line and Esc to
-/// cancel, as the replace does. They are reached from the palette only: each command runs through a carrier key that is not advertised, and a
-/// right-click on a column's header shows the column commands over the header's column.
+/// cancel. The insertion shortcuts, palette and header menu share the same command handlers.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -30,21 +29,17 @@ namespace Csvedit.Tui;
 /// </remarks>
 internal sealed partial class MainWindow
 {
-    /// <summary>
-    /// The palette's carrier key for Insert column left. It is not advertised and not bound to anything else: the palette raises it, and the palette
-    /// lists the command with no key text.
-    /// </summary>
-    internal static readonly Key InsertLeftKey = Key.F9.WithAlt;
+    /// <summary>Insert empty columns before the selection.</summary>
+    internal static readonly Key InsertLeftKey = Key.I.WithCtrl.WithShift;
 
-    /// <summary>
-    /// The palette's carrier key for Insert column right. It is not advertised and not bound to anything else: the palette raises it.
-    /// </summary>
-    internal static readonly Key InsertRightKey = Key.F10.WithAlt;
+    /// <summary>Insert empty columns after the selection.</summary>
+    internal static readonly Key InsertRightKey = Key.I.WithCtrl;
 
-    /// <summary>
-    /// The palette's carrier key for Delete columns. It is not advertised and not bound to anything else: the palette raises it.
-    /// </summary>
-    internal static readonly Key DeleteColumnsKey = Key.F11.WithAlt;
+    /// <summary>Delete the selected columns or the cursor's column.</summary>
+    internal static readonly Key DeleteColumnsKey = Key.Delete.WithAlt;
+
+    /// <summary>The palette's carrier key for Set column type.</summary>
+    internal static readonly Key SetColumnTypeKey = Key.F3.WithAlt;
 
     /// <summary>The message of an insert or a delete while an insert is running or waiting for the index.</summary>
     internal const string BusyInsertingColumns = "Please wait: inserting columns.";
@@ -58,23 +53,36 @@ internal sealed partial class MainWindow
     // The column command running (its task is the window's job), or null; and its cancellation source.
     private ColumnsRequest? _columnsJob;
     private CancellationTokenSource? _columnsCancel;
-    private int? _columnMenuTarget;
 
     // What a column command does: an insert of Count columns at At, or a delete of the Deleted columns (sorted, distinct; At is the lowest).
     private sealed record ColumnsRequest(bool Insert, int At, int Count, IReadOnlyList<int> Deleted, IReadOnlyList<int> RemovedFormulas);
 
-    /// <summary>The column keys (the palette's carrier keys). Returns false for a key they do not bind.</summary>
+    /// <summary>Handles column shortcuts and palette commands. Returns false for a key they do not bind.</summary>
     private bool HandleColumnKey(Key key)
     {
-        if (key == InsertFormulaLeftKey || key == InsertFormulaRightKey)
+        if (key == SetColumnTypeKey)
         {
-            InsertFormula(left: key == InsertFormulaLeftKey);
+            SetTargetColumnType();
+            return true;
+        }
+
+        if (key == FormulaAreaKey)
+        {
+            SwitchFormulaArea();
+            return true;
+        }
+
+        if (key == FreezeSeparatorKey || key == SeparatorLeftKey || key == SeparatorRightKey)
+        {
+            if (!_model.Map.HasFormulas) ShowMessage("Alt+F creates the formula area", error: false);
+            else if (key == FreezeSeparatorKey) _grid.ToggleSeparator();
+            else _grid.StepSeparator(key == SeparatorLeftKey ? -1 : 1);
             return true;
         }
 
         if (key == InsertLeftKey || key == InsertRightKey)
         {
-            InsertFileColumns(left: key == InsertLeftKey);
+            InsertTargetColumns(left: key == InsertLeftKey);
             return true;
         }
 
@@ -93,6 +101,13 @@ internal sealed partial class MainWindow
     /// </summary>
     private IReadOnlyList<int> TargetViewColumns()
     {
+        IReadOnlyList<int> selected = SelectedViewColumns();
+        return _menuTarget is { } target && (!selected.Contains(target.Column) || OutsideSelectedRange)
+            ? [target.Column] : selected;
+    }
+
+    private IReadOnlyList<int> SelectedViewColumns()
+    {
         GridRange? range = _grid.SelectedRange;
         if (range is { } rectangle && (rectangle.RowCount > 1 || rectangle.ColumnCount > 1))
         {
@@ -107,16 +122,15 @@ internal sealed partial class MainWindow
         return [_model.Position.Column];
     }
 
-    /// <summary>Inserts file columns beside the file targets or into the gap of the outer formula target.</summary>
-    private void InsertFileColumns(bool left)
+    /// <summary>Inserts blank columns in the area containing the selection.</summary>
+    private void InsertTargetColumns(bool left)
     {
-        ColumnMap map = _model.Map;
         IReadOnlyList<int> targets = TargetViewColumns();
-        IReadOnlyList<int> files = map.FileColumns(targets);
-        int at = files.Count > 0
-            ? (left ? files[0] : files[^1] + 1)
-            : map.GapOf(left ? targets[0] : targets[^1]) + 1;
-        RequestColumnCommand(new ColumnsRequest(true, at, files.Count > 0 ? files.Count : targets.Count, [], []));
+        int at = left ? targets[0] : targets[^1] + 1;
+        if (_model.Map[targets[0]].IsFormula)
+            InsertFormulaColumns(at - _model.Map.FileColumnCount, targets.Count);
+        else
+            RequestColumnCommand(new ColumnsRequest(true, at, targets.Count, [], []));
     }
 
     /// <summary>Removes formula definitions directly, or submits one transform for file columns and any selected formulas.</summary>
@@ -371,31 +385,5 @@ internal sealed partial class MainWindow
         }
 
         _grid.Redraw();
-    }
-
-    /// <summary>
-    /// A right-click on a column's header: when the column is not a target column, the selection is replaced by that column (as a left click on the
-    /// header does, and the rectangle is dropped); then the palette shows the column commands, and the chosen one runs over the targets.
-    /// </summary>
-    /// <param name="column">The column, zero-based.</param>
-    private void ShowColumnCommands(int column)
-    {
-        if (!TargetViewColumns().Contains(column))
-        {
-            _model.Position.ClearRange();
-            SetColumnSelection([column]);
-        }
-
-        _columnMenuTarget = column;
-        try
-        {
-            CommandPalette.Show(Ui, CsveditHints.ColumnCommands);
-        }
-        finally
-        {
-            _columnMenuTarget = null;
-        }
-
-        RefreshBars();
     }
 }

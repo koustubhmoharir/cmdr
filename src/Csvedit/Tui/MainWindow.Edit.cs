@@ -237,9 +237,9 @@ internal sealed partial class MainWindow
     private static bool IsMultiline(string value) => value.Contains('\n') || value.Contains('\r');
 
     // Opens the inline field over a cell (row -1 for the header), with its text, and gives it the focus. Does nothing when the cell is not shown.
-    private void OpenField(int row, int column, string text, Rectangle? placement = null)
+    private void OpenField(int row, int column, string text)
     {
-        if ((placement ?? _grid.CellRect(row, column)) is not { } rect)
+        if (_grid.CellRect(row, column) is not { } rect)
         {
             return;
         }
@@ -268,6 +268,7 @@ internal sealed partial class MainWindow
 
         _field = null;
         _formulaField = null;
+        ResetFormulaPick();
         _grid.Remove(field);
         field.Dispose();
         _grid.SetFocus();
@@ -311,9 +312,8 @@ internal sealed partial class MainWindow
         }
 
         bool changedOnDisk = false;
-        ColumnId? inserted = null;
         string? error = _formulaField is { } formula
-            ? WriteFormula(formula, field, out inserted)
+            ? WriteFormula(formula, field)
             : WriteValue(row, column, value, out changedOnDisk);
         if (error is not null)
         {
@@ -331,12 +331,7 @@ internal sealed partial class MainWindow
 
         CloseField();
         DocumentChanged();
-        if (inserted is { } id)
-        {
-            _model.Position.ClearRange();
-            _model.Position.Column = _model.Map.ViewOf(id);
-        }
-        else if (error is null && row >= 0)
+        if (error is null && row >= 0)
         {
             switch (action)
             {
@@ -526,6 +521,16 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
+        if (Enumerable.Range(range.FirstColumn, range.ColumnCount).All(column => _model.Map[column].IsFormula))
+        {
+            FormulaSet next = _document.Formulas;
+            foreach (int column in Enumerable.Range(range.FirstColumn, range.ColumnCount))
+                next = next.SetRange(_model.Map[column].Index, range.FirstRow, range.LastRow, null);
+            string? error = TryEditFormulas(next);
+            if (error is not null) ShowMessage(error, error: true);
+            else DocumentChanged();
+            return;
+        }
         if (FileClearRange(range) is { } fileRange && ClearRange(fileRange))
         {
             DocumentChanged();
@@ -541,7 +546,7 @@ internal sealed partial class MainWindow
         }
 
         GridRange range = _grid.SelectedRange ?? CursorRange();
-        if (FileClearRange(range) is not { } fileRange)
+        if (FileClearRange(range, cut: true) is not { } fileRange)
         {
             return;
         }
@@ -563,12 +568,12 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>Projects the selected rectangle to the file before Delete or Cut does any work.</summary>
-    private GridRange? FileClearRange(GridRange range)
+    private GridRange? FileClearRange(GridRange range, bool cut = false)
     {
         IReadOnlyList<int> columns = _model.Map.FileColumns(Enumerable.Range(range.FirstColumn, range.ColumnCount));
         if (columns.Count != range.ColumnCount)
         {
-            ShowMessage("Formula cells cannot be cleared", error: true);
+            ShowMessage(cut ? "Cannot cut formula cells" : "Clear file and formula cells separately", error: true);
             return null;
         }
 
@@ -771,9 +776,7 @@ internal sealed partial class MainWindow
         }
 
         _editColumn = _model.Map.ViewOf(_editIdentity);
-        Rectangle? placement = _formulaField?.InsertLeft is { } left && _editColumn >= 0
-            ? FormulaFieldRect(_editRow, _editColumn, left)
-            : _grid.CellRect(_editRow, _editColumn);
+        Rectangle? placement = _grid.CellRect(_editRow, _editColumn);
         if (placement is { } rect)
         {
             field.Visible = true;

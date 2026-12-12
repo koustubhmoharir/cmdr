@@ -8,7 +8,7 @@ namespace Csvedit.Tui;
 
 /// <summary>
 /// The copy keys and the value viewer of the window: Ctrl+C copies the selection (or the cursor's cell) as tab-separated text, Alt+C as CSV in the
-/// file's delimiter and quoting, Ctrl+A selects every cell, Ctrl+Enter shows the cursor cell's whole value, and Ctrl+Up and Ctrl+Down scroll one row
+/// file's delimiter and quoting, Ctrl+A selects every cell in the active area, Ctrl+Enter shows the cursor cell's whole value, and Ctrl+Up and Ctrl+Down scroll one row
 /// keeping the cursor.
 /// </summary>
 /// <remarks>
@@ -23,7 +23,7 @@ internal sealed partial class MainWindow
     /// <summary>Alt+C: copies the selection as CSV.</summary>
     internal static readonly Key CopyCsvKey = Key.C.WithAlt;
 
-    /// <summary>Ctrl+A: selects every cell.</summary>
+    /// <summary>Ctrl+A: selects every cell in the active area.</summary>
     internal static readonly Key SelectAllKey = Key.A.WithCtrl;
 
     /// <summary>Ctrl+Enter: shows the cursor cell's whole value.</summary>
@@ -69,7 +69,13 @@ internal sealed partial class MainWindow
             return true;
         }
 
-        if (key == ValueKey)
+        if (key == FillDownKey || (key == ValueKey && _model.Layout.RowCount > 0 && _model.Map[_model.Position.Column].IsFormula))
+        {
+            FillDown();
+            return true;
+        }
+
+        if (key == ValueKey || key == ShowValuePaletteKey)
         {
             ShowValue();
             return true;
@@ -90,14 +96,14 @@ internal sealed partial class MainWindow
     /// </summary>
     /// <param name="asCsv">True for CSV in the file's delimiter and quoting, false for tab-separated text.</param>
     /// <returns>True when the text was copied; false when there is nothing to copy or the selection is too large (a message says so).</returns>
-    private bool CopySelection(bool asCsv)
+    private bool CopySelection(bool asCsv, GridRange? target = null)
     {
         if (_model.Layout.RowCount == 0)
         {
             return false;
         }
 
-        GridRange range = _grid.SelectedRange ?? CursorRange();
+        GridRange range = target ?? _grid.SelectedRange ?? CursorRange();
         CsvGridData data = _model.Data;
         DropFormulaCopy();
         int[] formulaIds = Enumerable.Range(range.FirstColumn, range.ColumnCount).Select(column => _model.Map[column])
@@ -313,8 +319,15 @@ internal sealed partial class MainWindow
     /// <summary>Opens the value viewer for the cursor cell and reports when its displayed value is stale.</summary>
     private void ShowValue()
     {
+        if (_model.Layout.RowCount == 0) return;
+        CursorCell(out int row, out int column);
+        ShowValue(row, column);
+    }
+
+    private void ShowValue(int row, int column)
+    {
         bool stale = false;
-        if (_model.Layout.RowCount > 0 && _model.Map[_model.Position.Column] is { IsFormula: true } formula)
+        if (_model.Map[column] is { IsFormula: true } formula)
         {
             if (_formulaEngine.ColumnKind(formula.Index).Kind == FormulaColumnKind.Stored)
             {
@@ -330,7 +343,7 @@ internal sealed partial class MainWindow
 
             stale |= _formulaEngine.IsStaleDependent(formula.Index);
             bool pending = _document.FormulaMode == FormulaMode.Basic
-                ? !_formulaEngine.TryGetPublishedValue(formula.Index, _model.Position.Row, out _)
+                ? !_formulaEngine.TryGetPublishedValue(formula.Index, row, out _)
                 : _formulaEngine.State is FormulaEngineState.Computing or FormulaEngineState.WaitingForIndex;
             if (pending)
             {
@@ -339,17 +352,12 @@ internal sealed partial class MainWindow
             }
         }
 
-        if (_grid.CurrentValue() is not { } value)
-        {
-            return;
-        }
-
         if (stale)
         {
             ShowMessage(FormulaEngine.StaleValuesMessage, error: false);
         }
 
-        using var dialog = new ValueDialog(Ui, value.Title, value.Text, text =>
+        using var dialog = new ValueDialog(Ui, _model.Data.Header(column), _model.Data.FullText(row, column), text =>
         {
             if (stale) ShowMessage(FormulaEngine.StaleValuesMessage, error: true);
             else CopyText(text, "Copied the value");

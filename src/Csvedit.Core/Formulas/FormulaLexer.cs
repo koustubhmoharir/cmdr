@@ -9,6 +9,10 @@ internal enum FormulaTokenKind
     Invalid,
     /// <summary>The leading equals sign.</summary>
     Equal,
+    /// <summary>A comparison operator.</summary>
+    NotEqual, Less, LessEqual, Greater, GreaterEqual,
+    /// <summary>A postfix percentage operator.</summary>
+    Percent,
     /// <summary>A numeric literal.</summary>
     Number,
     /// <summary>A quoted string.</summary>
@@ -69,6 +73,9 @@ internal sealed class FormulaLexer(string text)
         FormulaTokenKind kind = ch switch
         {
             '=' => FormulaTokenKind.Equal,
+            '<' => ReadComparison(FormulaTokenKind.Less, FormulaTokenKind.LessEqual, FormulaTokenKind.NotEqual),
+            '>' => ReadComparison(FormulaTokenKind.Greater, FormulaTokenKind.GreaterEqual, FormulaTokenKind.Greater),
+            '%' => FormulaTokenKind.Percent,
             ':' => FormulaTokenKind.Colon,
             ',' => FormulaTokenKind.Comma,
             '(' => FormulaTokenKind.Open,
@@ -86,6 +93,13 @@ internal sealed class FormulaLexer(string text)
             _ => FormulaTokenKind.Invalid,
         };
         return new(kind, start, _position - start);
+    }
+
+    private FormulaTokenKind ReadComparison(FormulaTokenKind plain, FormulaTokenKind equal, FormulaTokenKind alternate)
+    {
+        if (_position < text.Length && text[_position] == '=') { _position++; return equal; }
+        if (plain == FormulaTokenKind.Less && _position < text.Length && text[_position] == '>') { _position++; return alternate; }
+        return plain;
     }
 
     /// <summary>Reads a string through its closing quote, passing over doubled quotes.</summary>
