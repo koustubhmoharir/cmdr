@@ -1,6 +1,6 @@
 # termex design
 
-**Proposed for review.** No implementation yet.
+**Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested.
 
 termex opens Markdown, configuration, delimited data and ordinary text side by side in one terminal.
 Each tab holds a live editor. Opening another document, browsing a directory or running a program leaves
@@ -154,7 +154,7 @@ cover the workspace. No editor starts another application or nests a document wi
 | Mdedit.Tui, Cfgedit.Tui, Csvedit.Tui | Document views, editor factories and standalone window adapters |
 | Termex | Entry point, registration, workspace, browser session, generic text editor and foreground program runner |
 
-Move [TabBar](../src/Dbx/Tui/TabBar.cs) and [TabBarLayout](../src/Dbx/Tui/TabBarLayout.cs) and their
+Move [TabBar](../src/Shared.Tui/TabBar.cs) and [TabBarLayout](../src/Shared.Tui/TabBarLayout.cs) and their
 layout tests into shared code. Use the existing modified markers, hit testing, scroll behavior and
 context event in both apps. Keep dbx's connections, QueryTab, execution and close policy in dbx.
 
@@ -201,7 +201,7 @@ registered cmdr/logvu checks. Give each tab its own SchemaSession and diagnostic
 coordination so one tab cannot write stale schema choices over another's. Preserve tree, table and
 text modes, including invalid text under repair.
 
-**mdedit.** Move src/Mdedit/Tui into Mdedit.Tui. [MdeditHost](../src/Mdedit/Tui/MdeditHost.cs) currently
+**mdedit.** The editor code lives in src/Mdedit.Tui. [MdeditHost](../src/Mdedit.Tui/MdeditHost.cs) currently
 runs successive windows for visits. Keep that loop for standalone use. In termex a local document link
 requests an open or activation, then navigation to the fragment in the live document. Same-file links
 stay local. Keep a workspace history of successful Markdown link jumps with tab IDs and return positions.
@@ -209,10 +209,10 @@ Back and Forward restore those positions, skipping closed tabs. Ordinary tab cha
 alone. Preserve existing handling of external URLs. Keep display mode, folds and source/rendered caret
 mapping per tab.
 
-**csvedit.** Move src/Csvedit/Tui into Csvedit.Tui. Split [CsveditHost](../src/Csvedit/Tui/CsveditHost.cs)
+**csvedit.** The editor code lives in src/Csvedit.Tui. Split [CsveditHost](../src/Csvedit.Tui/CsveditHost.cs)
 layout negotiation from running a window. Share LayoutMemory across tabs and keep the existing layout
 store. Give each grid its own CsvDocument, formula state, undo log and background jobs. Adapt the
-continuation-based [save guard](../src/Csvedit/Tui/MainWindow.Save.cs) to the host's completion result.
+continuation-based [save guard](../src/Csvedit.Tui/MainWindow.Save.cs) to the host's completion result.
 Route file deletion and layout changes through the affected session. A cancelled layout change leaves
 the original grid available. Keep disk polling and job callbacks separate so a hidden save can finish.
 

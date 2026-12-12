@@ -20,4 +20,13 @@
     <InternalsVisibleTo Include="Termex.Tests" />
   </ItemGroup>
 
+  <!-- Framework-dependent single executable, with native dependencies extracted on first run. -->
+  <PropertyGroup>
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>false</SelfContained>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <DebugType>embedded</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
 </Project>

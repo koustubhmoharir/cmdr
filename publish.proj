@@ -34,6 +34,7 @@
     <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Mdedit/Mdedit.csproj'))" />
     <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Csvedit/Csvedit.csproj'))" />
     <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Dbx/Dbx.csproj'))" />
+    <PublishApp Include="$([MSBuild]::NormalizePath('$(MSBuildThisFileDirectory)', 'src/Termex/Termex.csproj'))" />
 
     <PublishRid Include="$(_Rids)" />
   </ItemGroup>

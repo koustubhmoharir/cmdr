@@ -8,7 +8,7 @@ stopping a command stops everything it started.
 Runs on Linux and Windows.
 
 This repository also contains **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)),
-and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL (see [docs/dbx.md](docs/dbx.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)).
+and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL (see [docs/dbx.md](docs/dbx.md)), **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)), and **termex**, a tabbed workspace for these editors and plain text (see [docs/termex.md](docs/termex.md)).
 
 ```
 ╭┤cmdr.json├───────────────────╮╭┤servers / web├─────────────────────────────╮
@@ -59,9 +59,9 @@ dotnet publish src/Cmdr -c Release -r linux-x64    # Linux   → Cmdr
 ```
 
 The executable lands in `src/Cmdr/bin/Release/net10.0/<rid>/publish/`; add `-o <dir>` to choose the
-folder. `./publish.ps1` (PowerShell) publishes cmdr, logvu, cfgedit, mdedit, csvedit and dbx for the current platform to `publish/<rid>/` and installs
+folder. `./publish.ps1` (PowerShell) publishes cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex for the current platform to `publish/<rid>/` and installs
 them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/cmdr`, `~/.local/bin/logvu`,
-`~/.local/bin/cfgedit`, `~/.local/bin/mdedit`, `~/.local/bin/csvedit` and `~/.local/bin/dbx` to
+`~/.local/bin/cfgedit`, `~/.local/bin/mdedit`, `~/.local/bin/csvedit`, `~/.local/bin/dbx` and `~/.local/bin/termex` to
 the executables. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install; `-NoRestore` skips the NuGet restore, which is usually unnecessary once a run has restored the same RIDs. It publishes all of
 them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run it unpacks one small native library of a dependency to `%TEMP%\.net\Cmdr\` on
 Windows or `~/.net/Cmdr/` on Linux (override with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
