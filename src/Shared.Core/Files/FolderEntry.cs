@@ -9,4 +9,7 @@ public sealed record FolderEntry(string Name, string FullPath, bool IsFolder, bo
 {
     /// <summary>The extension of the name with its dot, as <see cref="Path.GetExtension(string)"/> gives it. Empty for a folder.</summary>
     public string Extension => IsFolder ? "" : Path.GetExtension(Name);
+
+    /// <summary>The platform details, or null until they are read (see <see cref="FileDetailsReader"/>). Not part of the listing itself.</summary>
+    public FileDetails? Details { get; init; }
 }

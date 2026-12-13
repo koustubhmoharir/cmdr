@@ -22,6 +22,65 @@ public static class FileListColumns
     /// <param name="clock">The clock the modified colours are judged by. Null uses the local time.</param>
     public static IReadOnlyList<FileListColumn> Standard(Func<DateTime>? clock = null) => [Size(), Modified(clock), Type()];
 
+    /// <summary>
+    /// The standard columns, then the details this system has: the permissions and the owner on Linux, the blocked flag on Windows. A column
+    /// the system has no detail for is not in the list, so no platform shows an empty column for it.
+    /// </summary>
+    /// <param name="clock">The clock the modified colours are judged by. Null uses the local time.</param>
+    public static IReadOnlyList<FileListColumn> ForThisSystem(Func<DateTime>? clock = null)
+    {
+        var columns = new List<FileListColumn>(Standard(clock));
+        if (OperatingSystem.IsLinux())
+        {
+            columns.Add(Permissions());
+            columns.Add(Owner());
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            columns.Add(Blocked());
+        }
+
+        return columns;
+    }
+
+    /// <summary>The permissions as ls shows them, ten characters. The column is not sorted by, and is 10 columns wide.</summary>
+    public static FileListColumn Permissions() => new(
+        "Mode",
+        null,
+        entry => entry.Details?.Permissions ?? string.Empty,
+        RightAligned: false,
+        MinWidth: 10,
+        MaxWidth: 10,
+        Foreground: null,
+        NameWidthNeeded: 32);
+
+    /// <summary>The owner and group, as user:group. The column is not sorted by, and is 8 to 17 columns wide.</summary>
+    public static FileListColumn Owner() => new(
+        "Owner",
+        null,
+        entry => entry.Details?.Owner ?? string.Empty,
+        RightAligned: false,
+        MinWidth: 8,
+        MaxWidth: 17,
+        Foreground: null,
+        NameWidthNeeded: 32);
+
+    /// <summary>
+    /// The word "blocked" for a file that was downloaded from the internet and is marked so. Shown only while some entry is blocked, and in the
+    /// colour of a missing item. The column is not sorted by.
+    /// </summary>
+    public static FileListColumn Blocked() => new(
+        "Blocked",
+        null,
+        entry => entry.Details?.IsBlocked == true ? "blocked" : string.Empty,
+        RightAligned: false,
+        MinWidth: 7,
+        MaxWidth: 7,
+        Foreground: (_, _) => PickerColors.Missing,
+        NameWidthNeeded: 20,
+        HideWhenEmpty: true);
+
     /// <summary>The size of a file, right aligned in the user's grouping. Folders and entries without a size show nothing.</summary>
     public static FileListColumn Size() => new(
         "Size",

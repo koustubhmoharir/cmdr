@@ -5,12 +5,13 @@ namespace Shared.Tui.Files;
 /// preceded by one column for a separator, so the columns and the separators fill the width exactly.
 /// </summary>
 /// <remarks>
-/// The name's region includes its two-column gutter. When the name would be narrower than <see cref="MinNameWidth"/>, columns are dropped from
-/// the last to the first until it fits, so the name is the one column that always shows.
+/// The name's region includes its two-column gutter. When the name would be narrower than the last shown column needs (see
+/// <see cref="FileListColumn.NameWidthNeeded"/>), that column is dropped and the next one is checked, so the name keeps the room its columns
+/// need, and the name is the one column that always shows.
 /// </remarks>
 public static class FileListLayout
 {
-    /// <summary>The narrowest the name region may be before columns are dropped to give it room.</summary>
+    /// <summary>The narrowest the name region may be before columns are dropped to give it room. The default for a column's need.</summary>
     public const int MinNameWidth = 20;
 
     /// <summary>
@@ -20,14 +21,20 @@ public static class FileListLayout
     /// <param name="width">The total width, in columns.</param>
     /// <param name="columns">The columns, in order after the name.</param>
     /// <param name="widest">The widest text of each column, in columns, in the same order as <paramref name="columns"/>.</param>
-    /// <exception cref="ArgumentException"><paramref name="widest"/> has a different number of values from <paramref name="columns"/>.</exception>
-    public static Result Compute(int width, IReadOnlyList<FileListColumn> columns, IReadOnlyList<int> widest)
+    /// <param name="present">Whether each column is a candidate at all, in the same order. Null makes every column a candidate.</param>
+    /// <exception cref="ArgumentException"><paramref name="widest"/> or <paramref name="present"/> has a different number of values from <paramref name="columns"/>.</exception>
+    public static Result Compute(int width, IReadOnlyList<FileListColumn> columns, IReadOnlyList<int> widest, IReadOnlyList<bool>? present = null)
     {
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(widest);
         if (columns.Count != widest.Count)
         {
             throw new ArgumentException("There must be one widest width for each column.", nameof(widest));
+        }
+
+        if (present is not null && present.Count != columns.Count)
+        {
+            throw new ArgumentException("There must be one presence flag for each column.", nameof(present));
         }
 
         int total = Math.Max(0, width);
@@ -37,8 +44,8 @@ public static class FileListLayout
             widths[i] = Fit(widest[i], columns[i]);
         }
 
-        var shown = Enumerable.Range(0, columns.Count).ToList();
-        while (shown.Count > 0 && NameWidth(total, shown, widths) < MinNameWidth)
+        var shown = Enumerable.Range(0, columns.Count).Where(i => present is null || present[i]).ToList();
+        while (shown.Count > 0 && NameWidth(total, shown, widths) < columns[shown[^1]].NameWidthNeeded)
         {
             shown.RemoveAt(shown.Count - 1);
         }

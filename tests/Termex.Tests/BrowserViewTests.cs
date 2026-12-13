@@ -1014,7 +1014,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New folder…", "New file…", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New folder…", "New file…", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1027,7 +1027,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1054,7 +1054,7 @@ public sealed class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New folder…", "New file…", "Delete", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New folder…", "New file…", "Delete", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], several);
         }
     }
 

@@ -1,42 +1,38 @@
-using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
 
 /// <summary>
-/// The browser tab of the workspace: the path of the folder, which can be typed, the folder's list, a find row while finding, and the
-/// hints. Files are opened and tabs selected through the host, which owns the documents.
+/// The browser tab of the workspace: one folder pane, or two side by side, and the hints. Each pane has its path, its list and its find row. The
+/// commands, the menus and the file operations act on the active pane, which is the one that last had the focus. Files are opened and tabs
+/// selected through the host, which owns the documents.
 /// </summary>
 /// <remarks>
-/// The list keeps the folder's cursor, marks and search. This view keeps the path and find text, the focus, and the commands, and it
-/// handles a key only when the focused part does not use it. The commands live in the other parts of this class.
+/// A pane handles the keys of its own parts. This view handles the keys the parts leave to it: the split, the switch between the lists, and the
+/// commands. The split lasts for the process, like the folders of the panes.
 /// </remarks>
 internal sealed partial class BrowserView : View
 {
     private readonly IApplication _app;
     private readonly IBrowserHost _host;
-    private readonly FileListView _list;
-    private readonly TextField _path;
-    private readonly Label _status;
-    private readonly View _findRow;
-    private readonly TextField _find;
+    private readonly IReadOnlyList<FileListColumn> _columns = FileListColumns.ForThisSystem();
+    private readonly List<BrowserPane> _panes = [];
+    private readonly View _divider;
     private readonly HintsLine _hints;
-    private readonly FolderNameCache _names = new();
+    private BrowserPane _active;
     private string _startFolder;
     private string? _startFile;
     private string? _reportedFolder;
     private bool _activated;
-    private bool _wasSearching;
     private View? _focusOnActivate;
-    private int _statusWidth = -1;
-    private int _listReserve = -1;
-    private FileTypeFilter? _fileType;
 
     /// <summary>Asks for a name. The title and the text it starts with. Null when cancelled. Replaced by tests.</summary>
     internal Func<string, string, string?> AskName { get; set; }
@@ -71,43 +67,31 @@ internal sealed partial class BrowserView : View
         Width = Dim.Fill();
         Height = Dim.Fill();
 
-        _list = new FileListView(app) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(1) };
-        _list.Changed += OnListChanged;
-        _list.Notice += host.ShowInfo;
-        _list.FileActivated += entry => host.OpenFile(entry.FullPath);
-        _list.ContextRequested += point => ShowContextMenu(point);
-        _listReserve = 1;
+        BrowserPane first = CreatePane();
+        _panes.Add(first);
+        _active = first;
+        first.SetPathText(_startFolder);
 
-        _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1, Text = _startFolder };
-        var completion = new AppendAutocomplete(_path) { SuggestionGenerator = new PathCompletion(() => Folder, _names) };
-        _path.Autocomplete = completion;
-        _path.HasFocusChanged += (_, e) =>
-        {
-            // The path shows the folder again once the user leaves it, whatever was typed.
-            if (!e.NewValue) _path.Text = Folder;
-        };
-
-        _status = new Label { X = 0, Y = 0, Width = 0, Height = 1 };
-
-        _find = new TextField { X = 6, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _find.Autocomplete = null;
-        _find.ValueChanged += (_, e) => _list.Search(e.NewValue ?? string.Empty);
-        // The row can take the focus, because the field in it cannot take it while its container cannot.
-        _findRow = new View { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
-        _findRow.Add(new Label { X = 0, Y = 0, Width = 6, Height = 1, Text = "Find: " }, _find);
-
+        _divider = new BrowserDivider { X = Pos.Right(first), Y = 0, Width = 1, Height = Dim.Fill(1), Visible = false };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         ShowHints();
 
-        Add(_path, _status, _list, _findRow, _hints);
-        UpdateStatus();
+        Add(first, _divider, _hints);
+        LayoutPanes();
+        UpdateDimming();
     }
 
-    /// <summary>The folder shown, or the folder that will be shown before the first activation.</summary>
-    public string Folder => _list.Folder.Length > 0 ? _list.Folder : _startFolder;
+    /// <summary>The folder shown by the active pane, or the folder that will be shown before the first activation.</summary>
+    public string Folder => _active.List.Folder.Length > 0 ? _active.List.Folder : _startFolder;
 
-    /// <summary>The path of the cursor's entry, or null when no row is shown.</summary>
-    public string? CurrentPath => _list.Current?.FullPath;
+    /// <summary>The path of the cursor's entry in the active pane, or null when no row is shown.</summary>
+    public string? CurrentPath => _active.List.Current?.FullPath;
+
+    /// <summary>The pane that has the focus, or had it last. The commands act on it.</summary>
+    internal BrowserPane Active => _active;
+
+    /// <summary>The other pane of a split, or null when the browser shows one pane.</summary>
+    internal BrowserPane? Other => _panes.Count < 2 ? null : _panes.Single(pane => pane != _active);
 
     /// <summary>Shows the folder of a path with the path's entry selected. Before the first activation the path is remembered instead.</summary>
     /// <param name="path">A file or a folder.</param>
@@ -120,7 +104,7 @@ internal sealed partial class BrowserView : View
             return;
         }
 
-        _list.Reveal(path);
+        _active.List.Reveal(path);
     }
 
     /// <summary>Remembers the file to show on the first activation: its folder is shown with it selected.</summary>
@@ -130,18 +114,18 @@ internal sealed partial class BrowserView : View
         ArgumentNullException.ThrowIfNull(file);
         if (_activated)
         {
-            _list.Reveal(file);
+            _active.List.Reveal(file);
             return;
         }
 
         _startFile = Path.GetFullPath(file);
         _startFolder = Path.GetDirectoryName(_startFile) ?? _startFolder;
-        _path.Text = Folder;
+        _active.SetPathText(Folder);
     }
 
     /// <summary>
-    /// Shows the browser. The first time it lists the start folder, or the file revealed before; later it reads the folder again. The focus goes
-    /// back to the part that had it when the browser was left, else to the list.
+    /// Shows the browser. The first time it lists the start folder, or the file revealed before; later it reads the folders of both panes again. The
+    /// focus goes back to the part that had it when the browser was left, else to the active list.
     /// </summary>
     public void Activate()
     {
@@ -151,62 +135,63 @@ internal sealed partial class BrowserView : View
             if (_startFile is { } file)
             {
                 _startFile = null;
-                _list.Reveal(file);
+                _active.List.Reveal(file);
             }
             else
             {
-                _list.Open(_startFolder);
+                _active.List.Open(_startFolder);
             }
         }
         else
         {
-            _list.Refresh();
+            RefreshAll();
         }
 
-        (_focusOnActivate ?? _list).SetFocus();
+        (_focusOnActivate ?? _active.List).SetFocus();
         _focusOnActivate = null;
-        ShowFolderInPath();
-        UpdateStatus();
+        foreach (BrowserPane pane in _panes) pane.ShowFolderInPath();
+        ReportFolder();
     }
 
     /// <summary>Remembers the part with the focus, for <see cref="Activate"/>.</summary>
     public void Deactivate()
     {
-        _focusOnActivate = _path.HasFocus ? _path : _find.HasFocus && _findRow.Visible ? _find : _list;
+        _focusOnActivate = FocusedPart;
     }
 
-    /// <summary>Gives the focus to the list, as when the browser is shown again.</summary>
-    public void FocusList() => _list.SetFocus();
+    /// <summary>Gives the focus to the active list, as when the browser is shown again.</summary>
+    public void FocusList() => _active.List.SetFocus();
 
-    /// <summary>Reads the folder again, keeping the selection. Does nothing before the first activation.</summary>
+    /// <summary>Reads the folders of both panes again, keeping the selections. Does nothing before the first activation.</summary>
     public void Refresh()
     {
-        if (_activated) _list.Refresh();
+        if (_activated) RefreshAll();
     }
 
-    // The parts, for the tests.
-    internal TextField PathBox => _path;
-    internal TextField FindField => _find;
-    internal View FindRow => _findRow;
-    internal FileListView List => _list;
-    internal Label StatusLabel => _status;
+    // The parts of the active pane, for the tests.
+    internal TextField PathBox => _active.PathBox;
+    internal TextField FindField => _active.FindField;
+    internal View FindRow => _active.FindRow;
+    internal FileListView List => _active.List;
+    internal Label StatusLabel => _active.StatusLabel;
     internal HintsLine Hints => _hints;
+    internal View Divider => _divider;
 
-    /// <summary>The focused part, of the path, the list and the find field.</summary>
-    private View FocusedPart => _path.HasFocus ? _path : _find.HasFocus ? _find : _list;
+    // The part of the active pane that has the focus: its path, its find field, or else its list.
+    private View FocusedPart => _active.PathBox.HasFocus ? _active.PathBox : _active.FindField.HasFocus ? _active.FindField : _active.List;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
         if (key == Key.L.WithCtrl)
         {
-            FocusPath();
+            _active.FocusPath();
             return true;
         }
 
         if (key == Key.F.WithCtrl)
         {
-            ShowFind();
+            _active.ShowFind();
             return true;
         }
 
@@ -222,24 +207,37 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        if (key == Key.F6)
+        {
+            ToggleSplit();
+            return true;
+        }
+
         if (key == Key.Esc)
         {
             return Escape();
         }
 
         // In the find field, Tab takes the focus to the list, which shows the results; Shift+Tab cycles as elsewhere.
-        if (key == Key.Tab && _find.HasFocus)
+        if (key == Key.Tab && _active.FindField.HasFocus)
         {
-            _list.SetFocus();
+            _active.List.SetFocus();
             return true;
         }
 
+        // In a list of a split, Tab and Shift+Tab take the focus to the other pane's list.
         if (key == Key.Tab || key == Key.Tab.WithShift)
         {
+            if (_active.List.HasFocus && Other is { } other)
+            {
+                other.List.SetFocus();
+                return true;
+            }
+
             return CycleFocus(key == Key.Tab.WithShift ? -1 : 1);
         }
 
-        if (_path.HasFocus)
+        if (_active.PathBox.HasFocus)
         {
             if (key == Key.Enter)
             {
@@ -250,12 +248,12 @@ internal sealed partial class BrowserView : View
             return false;
         }
 
-        if (_find.HasFocus)
+        if (_active.FindField.HasFocus)
         {
             // Enter and Down take the focus to the list too.
             if (key == Key.Enter || key == Key.CursorDown)
             {
-                _list.SetFocus();
+                _active.List.SetFocus();
                 return true;
             }
 
@@ -265,13 +263,13 @@ internal sealed partial class BrowserView : View
         return ListKey(key);
     }
 
-    // The keys that act on the list's cursor, marks and folder. The list has the focus for these.
+    // The keys that act on the active list's cursor, marks and folder. The list has the focus for these.
     private bool ListKey(Key key)
     {
         if (key == Key.N.WithCtrl) return Run(NewFolder);
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
         if (key == Key.Delete) return Run(Delete);
-        if (key == Key.F5) return Run(_list.Refresh);
+        if (key == Key.F5) return Run(_active.List.Refresh);
         return false;
     }
 
@@ -281,62 +279,142 @@ internal sealed partial class BrowserView : View
         return true;
     }
 
-    // Esc, one step per press: a load or a running search is cancelled; otherwise a search is ended and its find row closed; otherwise the
-    // marks are cleared; otherwise the browser is left.
+    // Esc, one step per press in the active pane; then the browser is left.
     private bool Escape()
     {
-        if (_path.HasFocus)
-        {
-            _path.Text = Folder;
-            _list.SetFocus();
-            return true;
-        }
-
-        if (_find.HasFocus)
-        {
-            CloseFindRow(focusList: true);
-            return true;
-        }
-
-        if (_list.Cancel()) return true;
-        if (_list.IsSearching || _findRow.Visible)
-        {
-            CloseFindRow(focusList: true);
-            return true;
-        }
-
-        if (_list.MarkedCount > 0)
-        {
-            _list.ClearMarks();
-            return true;
-        }
-
-        _host.LeaveBrowser();
+        if (!_active.EscapeStep()) _host.LeaveBrowser();
         return true;
     }
 
-    // Tab and Shift+Tab move the focus through the path, the list and the find field (while it is shown).
+    // Tab and Shift+Tab move the focus through the path, the list and the find field (while it is shown) of the active pane.
     private bool CycleFocus(int step)
     {
-        View[] order = _findRow.Visible ? [_path, _list, _find] : [_path, _list];
+        View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField] : [_active.PathBox, _active.List];
         int index = Array.IndexOf(order, FocusedPart);
         View next = order[(index + step + order.Length) % order.Length];
         next.SetFocus();
         return true;
     }
 
-    private void OnListChanged()
+    // The panes are one or two, side by side. Two panes share the width, with the divider's column between them; a pane that is not active has
+    // its path dimmed and read-only.
+    // The first pane is always the one on the left, so after a split is closed the pane that stays is placed from its own position.
+    private void LayoutPanes()
     {
-        bool searchEnded = _wasSearching && !_list.IsSearching;
-        _wasSearching = _list.IsSearching;
+        bool split = _panes.Count > 1;
+        BrowserPane left = _panes[0];
+        left.X = 0;
+        left.Width = split ? Dim.Percent(50) : Dim.Fill();
+        _divider.X = Pos.Right(left);
+        _divider.Visible = split;
+        if (split)
+        {
+            _panes[1].X = Pos.Right(_divider);
+            _panes[1].Width = Dim.Fill();
+        }
+    }
 
-        // The list ended the search by itself (a result was opened, the folder changed). A search that the user emptied is not closed here.
-        if (searchEnded && _findRow.Visible && _find.Text.Length > 0) CloseFindRow(focusList: false);
-        ShowFolderInPath();
-        UpdateStatus();
+    private void UpdateDimming()
+    {
+        foreach (BrowserPane pane in _panes) pane.SetActive(pane == _active);
+    }
+
+    // A new pane: it is wired to the host, and reports its changes to the browser, and it becomes the active pane when it takes the focus.
+    private BrowserPane CreatePane()
+    {
+        var pane = new BrowserPane(_app, _columns, FileDetailsReader.Read)
+        {
+            X = 0,
+            Y = 0,
+            Width = Dim.Fill(),
+            Height = Dim.Fill(1),
+        };
+        pane.Changed += ReportFolder;
+        pane.List.Notice += _host.ShowInfo;
+        pane.List.FileActivated += entry => _host.OpenFile(entry.FullPath);
+        pane.List.ContextRequested += point => ShowContextMenu(point);
+        pane.HasFocusChanged += (_, e) =>
+        {
+            if (e.NewValue) MakeActive(pane);
+        };
+        return pane;
+    }
+
+    private void MakeActive(BrowserPane pane)
+    {
+        if (pane == _active) return;
+        _active = pane;
+        UpdateDimming();
+        ReportFolder();
+    }
+
+    // Tells the host when the folder of the active pane changed, so that the tab label follows it.
+    private void ReportFolder()
+    {
         if (Folder == _reportedFolder) return;
         _reportedFolder = Folder;
         _host.BrowserChanged();
+    }
+
+    /// <summary>F6: opens the split, or closes it, keeping the active pane.</summary>
+    internal void ToggleSplit()
+    {
+        if (_panes.Count > 1) CloseSplit();
+        else OpenSplit();
+    }
+
+    // The other pane opens the active pane's folder, with the same sort and file type. The cursor goes to the same entry when it is in the folder.
+    private void OpenSplit()
+    {
+        if (!_activated) return;
+        BrowserPane source = _active;
+        BrowserPane pane = CreatePane();
+        _panes.Add(pane);
+        Add(pane);
+        LayoutPanes();
+        pane.SetFileType(source.FileType);
+        pane.List.Sort(source.List.SortColumn, source.List.SortAscending);
+        pane.List.Open(source.Folder, CursorNameIn(source));
+        MakeActive(pane);
+        UpdateDimming();
+        pane.List.SetFocus();
+    }
+
+    // The pane that stays is the active one, whichever side it is on. The other pane is disposed, which cancels its work.
+    private void CloseSplit()
+    {
+        BrowserPane keep = _active;
+        BrowserPane drop = _panes.Single(pane => pane != keep);
+        bool hadFocus = drop.HasFocus;
+        _panes.Remove(drop);
+        Remove(drop);
+        drop.Dispose();
+        LayoutPanes();
+        UpdateDimming();
+        if (hadFocus) keep.List.SetFocus();
+        ReportFolder();
+    }
+
+    // The name of the cursor's entry when it is directly in the folder shown, so that another pane can put its cursor on the same entry.
+    private static string? CursorNameIn(BrowserPane pane)
+    {
+        if (pane.List.Current is not { } entry) return null;
+        string? parent = Path.GetDirectoryName(entry.FullPath);
+        return parent is not null && PathComparison.Comparer.Equals(Path.TrimEndingDirectorySeparator(parent), Path.TrimEndingDirectorySeparator(pane.Folder))
+            ? entry.Name
+            : null;
+    }
+
+    // Reads the folders of both panes again, each keeping its selection. The active pane's folder is what the tab label shows.
+    private void RefreshAll()
+    {
+        foreach (BrowserPane pane in _panes) pane.List.Refresh();
+    }
+
+    // The other pane's list, read again after a file operation. The active pane is read by the operation itself.
+    private void RefreshOther()
+    {
+        Other?.List.Refresh();
     }
 
     // All of them fit in 80 columns. The other keys are in the menu.
@@ -353,61 +431,24 @@ internal sealed partial class BrowserView : View
         _hints.Show(left, right);
     }
 
-    // The path row's text follows the folder, except while the user types in it.
-    private void ShowFolderInPath()
+    // The line between the two panes of a split: a dim bar in each row above the hints.
+    private sealed class BrowserDivider : View
     {
-        if (_path.HasFocus) return;
-        if (_path.Text != Folder)
+        // The colour of the bar, the same as the separators of the lists.
+        private static readonly Color BarColor = new(0x80, 0x80, 0x80);
+
+        protected override bool OnDrawingContent(DrawContext? context)
         {
-            _path.Text = Folder;
-            _path.Autocomplete?.ClearSuggestions();
+            Attribute normal = GetAttributeForRole(VisualRole.Normal);
+            var bar = new Attribute(BarColor, normal.Background);
+            for (int y = 0; y < Viewport.Height; y++)
+            {
+                Move(0, y);
+                SetAttribute(bar);
+                AddStr("│");
+            }
+
+            return true;
         }
-    }
-
-    // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the
-    // width that is left.
-    private void UpdateStatus()
-    {
-        string text = StatusText();
-        int width = TextWidth.Columns(text);
-        if (width != _statusWidth)
-        {
-            _statusWidth = width;
-            _status.Width = width;
-            _status.X = Pos.AnchorEnd(width);
-            _path.Width = Dim.Fill(width == 0 ? 1 : width + 1);
-        }
-
-        if (_status.Text != text) _status.Text = text;
-    }
-
-    private string StatusText()
-    {
-        if (_list.IsLoading) return "Reading…";
-        var parts = new List<string>();
-        string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
-        if (_list.IsSearching)
-        {
-            parts.Add($"{count} found");
-            if (_list.IsSearchRunning) parts.Add("searching…");
-            if (_list.IsSearchTruncated) parts.Add($"first {FolderSearch.DefaultMaxResults.ToString("N0", CultureInfo.InvariantCulture)}");
-        }
-        else
-        {
-            parts.Add(_list.Entries.Count == 1 ? "1 item" : $"{count} items");
-        }
-
-        if (_list.MarkedCount > 0) parts.Add($"{_list.MarkedCount.ToString("N0", CultureInfo.InvariantCulture)} marked");
-        if (_fileType is { } type) parts.Add(type.Name);
-        return string.Join(", ", parts);
-    }
-
-    // The list's height leaves the hints row, and the find row when it is shown.
-    private void UpdateListHeight()
-    {
-        int reserve = _findRow.Visible ? 2 : 1;
-        if (reserve == _listReserve) return;
-        _listReserve = reserve;
-        _list.Height = Dim.Fill(reserve);
     }
 }

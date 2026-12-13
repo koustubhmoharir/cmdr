@@ -189,8 +189,9 @@ internal static class Make
         TimeSpan? grace = null,
         TestClock? clock = null,
         TimeSpan? publishInterval = null,
-        IReadOnlyList<FileListColumn>? columns = null) =>
-        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now);
+        IReadOnlyList<FileListColumn>? columns = null,
+        Func<FolderEntry, FileDetails>? details = null) =>
+        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now, details);
 }
 
 /// <summary>Waits for a read the list has handed to the thread pool, and applies it, when the list is loading. Does nothing otherwise.</summary>

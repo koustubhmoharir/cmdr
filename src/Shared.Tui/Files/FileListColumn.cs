@@ -16,6 +16,11 @@ namespace Shared.Tui.Files;
 /// The text colour of an entry in this column, given the list's normal foreground (already resolved to a real colour). Returning null uses the
 /// normal foreground. The whole function may be null, which gives every entry the normal foreground.
 /// </param>
+/// <param name="NameWidthNeeded">
+/// The narrowest the name may be while this column is shown. Layout drops the columns from the last one while the name would be narrower
+/// than the last shown column needs.
+/// </param>
+/// <param name="HideWhenEmpty">Whether the column is left out while the text of every entry is empty, as a column of rare marks is.</param>
 public sealed record FileListColumn(
     string Title,
     FolderSortColumn? Sort,
@@ -23,4 +28,6 @@ public sealed record FileListColumn(
     bool RightAligned,
     int MinWidth,
     int MaxWidth,
-    Func<FolderEntry, Color, Color?>? Foreground);
+    Func<FolderEntry, Color, Color?>? Foreground,
+    int NameWidthNeeded = FileListLayout.MinNameWidth,
+    bool HideWhenEmpty = false);

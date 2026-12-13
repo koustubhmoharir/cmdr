@@ -382,6 +382,7 @@ public sealed partial class FileListView
             return false;
         }
 
+        SetFocus();
         FileListLayout.Result layout = LayoutFor(_rows.Viewport.Width);
         FolderSortColumn? column = null;
         if (x < layout.NameWidth)

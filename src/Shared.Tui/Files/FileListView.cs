@@ -64,6 +64,7 @@ public sealed partial class FileListView : View
     private IReadOnlyList<FolderEntry> _raw = [];
     private FolderEntry[] _entries = [];
     private int[] _widest = [];
+    private bool[] _present = [];
     private int _cursor;
     private FolderSortColumn _sortColumn = FolderSortColumn.Name;
     private bool _sortAscending = true;
@@ -86,8 +87,12 @@ public sealed partial class FileListView : View
     /// <summary>Creates a list of the standard columns, which reads folders with <see cref="FolderListing"/> and searches with <see cref="FolderSearch"/>.</summary>
     /// <param name="app">The application the list runs in. Its driver supplies the terminal's default colours and its UI thread the results.</param>
     /// <param name="columns">The columns after the name. Null shows the standard columns (size, modified time, type).</param>
-    public FileListView(IApplication app, IReadOnlyList<FileListColumn>? columns = null)
-        : this(app, columns, null, null, null, null, null, null)
+    /// <param name="readDetails">
+    /// Reads the details of an entry (see <see cref="FileDetailsReader"/>). The details of the entries shown are read after they are shown, on the
+    /// thread pool. Null shows no details.
+    /// </param>
+    public FileListView(IApplication app, IReadOnlyList<FileListColumn>? columns = null, Func<FolderEntry, FileDetails>? readDetails = null)
+        : this(app, columns, null, null, null, null, null, null, readDetails)
     {
     }
 
@@ -100,6 +105,7 @@ public sealed partial class FileListView : View
     /// <param name="grace">How long the UI waits for a read before it returns. Null uses 50 ms.</param>
     /// <param name="publishInterval">How often search results are published. Null uses 250 ms.</param>
     /// <param name="clock">The clock for the ages of entries, and the key timing. Null uses the local time.</param>
+    /// <param name="readDetails">The reader of the details of an entry. Null shows no details.</param>
     internal FileListView(
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
@@ -108,13 +114,15 @@ public sealed partial class FileListView : View
         Action<Action>? post,
         TimeSpan? grace,
         TimeSpan? publishInterval,
-        Func<DateTime>? clock)
+        Func<DateTime>? clock,
+        Func<FolderEntry, FileDetails>? readDetails = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         _app = app;
         _clock = clock ?? (() => DateTime.Now);
         _columns = columns ?? FileListColumns.Standard(_clock);
-        _widest = WidestTexts();
+        _readDetails = readDetails;
+        Measure();
         _read = read ?? FolderListing.Read;
         _searchFunction = search ?? ((folder, terms, filter, cancellation) =>
             FolderSearch.Find(folder, terms, filter, FolderSearch.DefaultMaxResults, cancellation));
@@ -485,6 +493,7 @@ public sealed partial class FileListView : View
             _loadSeq++;
             _loadCts?.Cancel();
             CancelSearchWorker();
+            StopDetails();
             Unsubscribe();
         }
 
@@ -614,7 +623,11 @@ public sealed partial class FileListView : View
         }
         else
         {
-            Replace(contents.Entries, Current?.FullPath, _cursor);
+            // The details known are shown until they have been read again, so that their columns do not go blank at each refresh.
+            FolderEntry[] entries = [.. contents.Entries];
+            CarryDetails(entries);
+            Replace(entries, Current?.FullPath, _cursor);
+            QueueDetails(again: true);
         }
 
         Notify();
@@ -672,9 +685,10 @@ public sealed partial class FileListView : View
 
         int index = keepPath is null ? -1 : IndexOfPath(keepPath);
         _cursor = index >= 0 ? index : Math.Clamp(fallbackRow, 0, Math.Max(0, _entries.Length - 1));
-        _widest = WidestTexts();
+        Measure();
         _rows.SetContentHeight(_entries.Length);
         EnsureCursorVisible();
+        QueueDetails();
     }
 
     // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished.
@@ -705,11 +719,13 @@ public sealed partial class FileListView : View
     }
 
     // Stops the search: its results are no longer published.
+    // A listing or a search that replaces the shown entries also ends the reads of their details: the entries they were for are going.
     private void CancelSearchWorker()
     {
         _searchSeq++;
         _searchCts?.Cancel();
         _searchRunning = false;
+        StopDetails();
     }
 
     // With publishPartial the results are shown as they are found; without it only when the search has finished.
@@ -791,6 +807,7 @@ public sealed partial class FileListView : View
             Error = error;
         }
 
+        CarryDetails(results);
         Replace(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
         Notify();
     }
@@ -868,34 +885,42 @@ public sealed partial class FileListView : View
     private string NameText(FolderEntry entry) =>
         IsSearching ? Path.GetRelativePath(Folder, entry.FullPath) : entry.Name;
 
-    private int[] WidestTexts()
+    // The widest text of each column over its header and the entries shown, and whether each column is a candidate for the layout: a column that
+    // hides when empty is one while some entry has text in it.
+    private void Measure()
     {
         var widest = new int[_columns.Count];
+        var hasText = new bool[_columns.Count];
         for (int i = 0; i < _columns.Count; i++)
         {
             string title = _columns[i].Sort is null ? _columns[i].Title : _columns[i].Title + " ▲";
             widest[i] = TextWidth.Columns(FileListText.Printable(title));
         }
 
-        // Formatting every cell is the slow part of showing a large folder, so it stops where a column is already as wide as it can be.
+        // Formatting every cell is the slow part of showing a large folder, so it stops where a column is already as wide as it can be, and for a
+        // column that hides when empty, once an entry has text in it.
         for (int i = 0; i < _columns.Count; i++)
         {
-            int enough = _columns[i].MaxWidth <= _columns[i].MinWidth ? 0 : _columns[i].MaxWidth;
+            FileListColumn column = _columns[i];
+            int enough = column.MaxWidth <= column.MinWidth ? 0 : column.MaxWidth;
             foreach (FolderEntry entry in _entries)
             {
-                if (widest[i] >= enough)
+                if (widest[i] >= enough && (!column.HideWhenEmpty || hasText[i]))
                 {
                     break;
                 }
 
-                widest[i] = Math.Max(widest[i], TextWidth.Columns(FileListText.Printable(_columns[i].Text(entry))));
+                string text = FileListText.Printable(column.Text(entry));
+                hasText[i] |= text.Length > 0;
+                widest[i] = Math.Max(widest[i], TextWidth.Columns(text));
             }
         }
 
-        return widest;
+        _widest = widest;
+        _present = _columns.Select((column, i) => !column.HideWhenEmpty || hasText[i]).ToArray();
     }
 
-    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest);
+    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest, _present);
 
     private void Subscribe()
     {

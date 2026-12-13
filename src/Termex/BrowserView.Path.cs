@@ -1,34 +1,25 @@
-using Terminal.Gui.Input;
-using Terminal.Gui.Views;
-
 namespace Termex;
 
-/// <summary>The path row: typing a path to open a folder or file, and the completion of names.</summary>
+/// <summary>The typed path of the active pane: opening what it names, and resolving it.</summary>
 internal sealed partial class BrowserView
 {
-    // Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder.
-    private void FocusPath()
-    {
-        _path.SetFocus();
-        _path.SelectAll();
-    }
-
     // Enter in the path: an existing folder is shown in the list, an existing file is opened, and anything else is reported and left as typed.
     private void OpenTypedPath()
     {
-        string typed = _path.Text.Trim();
+        BrowserPane pane = _active;
+        string typed = pane.PathBox.Text.Trim();
         string? resolved = ResolvePath(typed, Folder);
         if (resolved is not null && Directory.Exists(resolved))
         {
-            _list.Open(resolved);
-            _list.SetFocus();
+            pane.List.Open(resolved);
+            pane.List.SetFocus();
             return;
         }
 
         if (resolved is not null && File.Exists(resolved))
         {
             // The list has the focus when the user comes back from the document.
-            _list.SetFocus();
+            pane.List.SetFocus();
             _host.OpenFile(resolved);
             return;
         }
@@ -64,11 +55,4 @@ internal sealed partial class BrowserView
     }
 
     private static bool IsSeparator(char c) => c == Path.DirectorySeparatorChar || c == Path.AltDirectorySeparatorChar;
-
-    // The path's field. Its completion would take the first Esc to drop a suggestion, which the user may not even have seen, so Esc goes past it to
-    // the browser.
-    private sealed class PathField : TextField
-    {
-        protected override bool OnKeyDown(Key key) => key != Key.Esc && base.OnKeyDown(key);
-    }
 }

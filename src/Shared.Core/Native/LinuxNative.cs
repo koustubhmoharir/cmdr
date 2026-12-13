@@ -57,4 +57,41 @@ internal static partial class LinuxNative
         [FieldOffset(140)]
         public uint DevMinor;
     }
+
+    /// <summary>Looks up a user by id. Returns 0 with a null result when there is no such user, and ERANGE when the buffer is too small.</summary>
+    /// <returns>0 on success, otherwise the error number itself (not -1 with errno).</returns>
+    [LibraryImport("libc", EntryPoint = "getpwuid_r")]
+    internal static partial int GetPasswordEntryById(uint uid, out PasswordEntry entry, nint buffer, nuint length, out nint result);
+
+    /// <summary>Looks up a group by id. Returns 0 with a null result when there is no such group, and ERANGE when the buffer is too small.</summary>
+    /// <returns>0 on success, otherwise the error number itself (not -1 with errno).</returns>
+    [LibraryImport("libc", EntryPoint = "getgrgid_r")]
+    internal static partial int GetGroupEntryById(uint gid, out GroupEntry entry, nint buffer, nuint length, out nint result);
+
+    /// <summary>The fields of <c>struct passwd</c> that are read, at their C layout. The strings are in the caller's buffer.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PasswordEntry
+    {
+        /// <summary>The user name, a C string.</summary>
+        public nint Name;
+
+        public nint Password;
+        public uint Uid;
+        public uint Gid;
+        public nint Gecos;
+        public nint Directory;
+        public nint Shell;
+    }
+
+    /// <summary>The fields of <c>struct group</c> that are read, at their C layout. The strings are in the caller's buffer.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GroupEntry
+    {
+        /// <summary>The group name, a C string.</summary>
+        public nint Name;
+
+        public nint Password;
+        public uint Gid;
+        public nint Members;
+    }
 }

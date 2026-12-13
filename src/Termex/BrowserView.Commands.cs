@@ -5,15 +5,13 @@ using Terminal.Gui.Views;
 
 namespace Termex;
 
-/// <summary>The commands of the list: opening, the file operations, the file types, the terminal actions, and the menus that show them.</summary>
+/// <summary>
+/// The commands of the active pane's list: opening, the file operations, the file types, the terminal actions, the split, and the menus that show
+/// them.
+/// </summary>
 internal sealed partial class BrowserView
 {
-    // The file types the list can show. Folders are always shown. Null shows every entry.
-    private sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Shows);
-
-    private static FileTypeFilter OfExtensions(string name, params string[] extensions) =>
-        new(name, entry => entry.IsFolder || extensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase));
-
+    // The file types the list can show, in the order of the menu. The first shows every entry.
     private static readonly FileTypeFilter[] FileTypes =
     [
         new("All files", null),
@@ -21,6 +19,9 @@ internal sealed partial class BrowserView
         OfExtensions("Delimited files", ".csv", ".tsv", ".tab"),
         OfExtensions("Text files", ".txt"),
     ];
+
+    private static FileTypeFilter OfExtensions(string name, params string[] extensions) =>
+        new(name, entry => entry.IsFolder || extensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>The message that asks before entries are deleted. Pure.</summary>
     internal static string DeleteQuestion(IReadOnlyList<FolderEntry> entries)
@@ -39,10 +40,11 @@ internal sealed partial class BrowserView
         return $"Delete {entries.Count} items: {names}{more}?{folders}";
     }
 
-    // The menus: the groups of the context menu, which the palette lists as one. A group with no command is left out.
+    // The menus: the groups of the context menu, which the palette lists as one. A group with no command is left out. They are for the active pane.
     private IReadOnlyList<PaletteCommand>[] CommandGroups()
     {
-        IReadOnlyList<FolderEntry> targets = _list.Selected;
+        FileListView list = _active.List;
+        IReadOnlyList<FolderEntry> targets = list.Selected;
         bool any = targets.Count > 0;
         bool single = targets.Count == 1;
         var open = new List<PaletteCommand>();
@@ -58,12 +60,14 @@ internal sealed partial class BrowserView
         {
             new("Find", ShowFind, "^F"),
             new("File types…", ChooseFileType),
-            new("Refresh", _list.Refresh, "F5"),
+            new("Refresh", list.Refresh, "F5"),
+            _panes.Count > 1 ? new PaletteCommand("Close split", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
         };
+        if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
         var terminal = new List<PaletteCommand>
         {
-            new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, _list.Folder)),
-            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, _list.Folder)),
+            new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, list.Folder)),
+            new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, list.Folder)),
         };
         IReadOnlyList<PaletteCommand>[] groups = [open, change, copy, view, terminal];
         return groups.Where(group => group.Count > 0).ToArray();
@@ -77,20 +81,22 @@ internal sealed partial class BrowserView
     // Shift+F1: the copy items of the cursor's entry, beside its row.
     private void ShowCopyItemsOfCursor()
     {
-        if (_list.Current is not { } entry) return;
-        System.Drawing.Rectangle anchor = _list.CursorBounds
-            ?? new System.Drawing.Rectangle(_list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
+        FileListView list = _active.List;
+        if (list.Current is not { } entry) return;
+        System.Drawing.Rectangle anchor = list.CursorBounds
+            ?? new System.Drawing.Rectangle(list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
         ShowMenu(anchor, [_host.CopyPathItems(entry.FullPath)]);
     }
 
     // Open: a folder is entered; a file is opened. With several marked entries each file opens in order and the folders are skipped.
     private void OpenSelected()
     {
-        IReadOnlyList<FolderEntry> targets = _list.Selected;
+        FileListView list = _active.List;
+        IReadOnlyList<FolderEntry> targets = list.Selected;
         if (targets.Count == 1)
         {
             FolderEntry entry = targets[0];
-            if (entry.IsFolder) _list.Open(entry.FullPath);
+            if (entry.IsFolder) list.Open(entry.FullPath);
             else _host.OpenFile(entry.FullPath);
             return;
         }
@@ -100,25 +106,19 @@ internal sealed partial class BrowserView
 
     private void OpenWithSelected()
     {
-        if (_list.Selected is { Count: 1 } targets && !targets[0].IsFolder) _host.OpenWith(targets[0].FullPath);
+        if (_active.List.Selected is { Count: 1 } targets && !targets[0].IsFolder) _host.OpenWith(targets[0].FullPath);
     }
 
     // A menu of the types, with a dot at the current one, under the status that names it.
     private void ChooseFileType()
     {
+        FileTypeFilter? current = _active.FileType;
         PaletteCommand[] choices =
         [
             .. FileTypes.Select(type => new PaletteCommand(
-                $"{((_fileType ?? FileTypes[0]) == type ? "●" : " ")} {type.Name}", () => ShowFileType(type))),
+                $"{((current ?? FileTypes[0]) == type ? "●" : " ")} {type.Name}", () => _active.SetFileType(type))),
         ];
-        ShowMenu(_status.FrameToScreen(), [choices]);
-    }
-
-    private void ShowFileType(FileTypeFilter type)
-    {
-        _fileType = type.Shows is null ? null : type;
-        _list.Filter = type.Shows;
-        UpdateStatus();
+        ShowMenu(_active.StatusLabel.FrameToScreen(), [choices]);
     }
 
     // Asks for a name until the attempt succeeds or the user cancels. The attempt returns the message for a refused name, which is shown before the
@@ -135,9 +135,11 @@ internal sealed partial class BrowserView
         }
     }
 
+    // The new folder is selected in the active pane, and the other pane is read again, since it may show the parent folder.
     private void NewFolder()
     {
-        string parent = _list.Folder;
+        BrowserPane pane = _active;
+        string parent = pane.List.Folder;
         string? created = null;
         AskUntilDone("New folder", string.Empty, name =>
         {
@@ -154,14 +156,15 @@ internal sealed partial class BrowserView
             }
         });
         if (created is null) return;
-        if (_list.IsSearching) _list.Refresh();
-        else _list.Reveal(created);
+        if (pane.List.IsSearching) pane.List.Refresh();
+        else pane.List.Reveal(created);
+        RefreshOther();
     }
 
     // A new file is opened in its editor, which creates it when it is saved. A name that is taken is refused: the editor would open that file.
     private void NewFile()
     {
-        string parent = _list.Folder;
+        string parent = _active.List.Folder;
         AskUntilDone("New file", string.Empty, name =>
         {
             string? problem = FileOperations.CheckName(name);
@@ -175,7 +178,8 @@ internal sealed partial class BrowserView
 
     private void Rename()
     {
-        if (_list.Selected is not { Count: 1 } targets) return;
+        BrowserPane pane = _active;
+        if (pane.List.Selected is not { Count: 1 } targets) return;
         FolderEntry entry = targets[0];
         string? refusal = _host.GuardFileOperation("rename", entry.FullPath);
         if (refusal is not null)
@@ -206,8 +210,9 @@ internal sealed partial class BrowserView
             }
         });
         if (renamed is null) return;
-        if (_list.IsSearching) _list.Refresh();
-        else _list.Reveal(renamed);
+        if (pane.List.IsSearching) pane.List.Refresh();
+        else pane.List.Reveal(renamed);
+        RefreshOther();
     }
 
     /// <summary>The entries without those inside another of the entries, which go with it. Search results can have both. Pure.</summary>
@@ -229,10 +234,10 @@ internal sealed partial class BrowserView
     }
 
     // Every entry is guarded first: one refusal refuses all. The confirmation's default is Delete, which the user started. The entries are deleted in
-    // order, and the first failure stops them. The list is read again in any case.
+    // order, and the first failure stops them. Both panes are read again in any case, since either may show a deleted folder.
     private void Delete()
     {
-        IReadOnlyList<FolderEntry> targets = Outermost(_list.Selected);
+        IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
         if (targets.Count == 0) return;
         foreach (FolderEntry entry in targets)
         {
@@ -255,7 +260,7 @@ internal sealed partial class BrowserView
         }
         finally
         {
-            _list.Refresh();
+            RefreshAll();
         }
     }
 }
