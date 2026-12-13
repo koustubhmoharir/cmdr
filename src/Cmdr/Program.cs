@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using Cmdr;
 using Cmdr.Core.Config;
@@ -16,21 +15,9 @@ static int Run(string[] args)
     // the widths it gives. Shared.Tui's module initializer would otherwise run only when something from that assembly is used.
     RuntimeHelpers.RunModuleConstructor(typeof(DisplayWidthSetup).Module.ModuleHandle);
 
-    if (args is ["--send-ctrl-c", ..])
+    if (CtrlCHelperArguments.TryRun(args, "cmdr") is { } helperExitCode)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.Error.WriteLine("cmdr: --send-ctrl-c is only supported on Windows.");
-            return 1;
-        }
-
-        if (args.Length != 2 || !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out int pid))
-        {
-            Console.Error.WriteLine("usage: cmdr --send-ctrl-c <pid>");
-            return 1;
-        }
-
-        return CtrlCHelper.Run(pid);
+        return helperExitCode;
     }
 
     CommandLineRequest request = CommandLine.Parse(args);

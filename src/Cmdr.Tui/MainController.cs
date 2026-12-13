@@ -101,6 +101,19 @@ internal sealed class MainController : IDisposable, IListSearchHost
     // Ctrl+O (see OpenConfig): the picker, or null when the window has none.
     private readonly Func<(PickOutcome Outcome, Session? Session)>? _pickConfig;
 
+    // The host of a controller that is one of its tabs (see the internal constructor), or null when the controller is a window of its own.
+    private readonly IEditorHost? _host;
+
+    // The end of the controller: a standalone window stops the application; a hosted one tells its session (see TuiHost.ShowMain and CommandEditorSession).
+    private readonly Action _done;
+
+    // False while a hosted controller is hidden (see Deactivate): the ticks then draw and expire nothing.
+    private bool _active;
+
+    // The close a host asked about (see AskToClose): its quit flow, and the answer about the running commands. Null when no close is in progress.
+    private QuitFlow? _closeFlow;
+    private QuitFlow.RunningChoice? _closeChoice;
+
     /// <summary>
     /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the hosted editor for a file (F4); null
     /// uses <see cref="HostedEditor.Edit"/>. Tests pass their own.
@@ -120,12 +133,22 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <param name="dialogs">The dialogs the edit flow shows, or null for the shared ones. Tests pass their own, so that they need no modal dialog.</param>
     /// <param name="pickConfig">The picker for Ctrl+O (see the public constructor), or null for none. Tests pass their own.</param>
+    /// <param name="host">
+    /// The host of a controller that is a tab of an editor host. Ctrl+Q and Ctrl+O go to the host (Quit, Browse), and the window never stops the
+    /// application. Null for a window of its own. The controller is active from the start only when it has no host (see <see cref="Activate"/>).
+    /// </param>
+    /// <param name="done">
+    /// Called when the controller is done: after a quit, after Ctrl+O's picker, or after an F4 save that loaded a successor (see <see cref="Successor"/>).
+    /// Null stops the application's run of the window.
+    /// </param>
     internal MainController(
         IApplication app,
         Session session,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile,
         EditDialogs? dialogs,
-        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null)
+        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null,
+        IEditorHost? host = null,
+        Action? done = null)
     {
         _app = app;
         _session = session;
@@ -141,6 +164,9 @@ internal sealed class MainController : IDisposable, IListSearchHost
             (title, message, choices) => Confirm.Choose(app, title, message, choices),
             (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
         _pickConfig = pickConfig;
+        _host = host;
+        _done = done ?? (() => _app.RequestStop());
+        _active = host is null;
     }
 
     /// <summary>The dialogs of the edit flow: a choice (the index of the button, or null when cancelled) and an error message.</summary>
@@ -263,6 +289,28 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _app.AddTimeout(TimeSpan.FromSeconds(1), OnSlowTick);
         _list.SetFocus();
     }
+
+    /// <summary>
+    /// Makes a hosted controller the shown one. Its refreshes are done at once, as the ticks would have done them. A message still shown gets its full
+    /// time from now, so that the time spent hidden does not use it up. The completions of input listings that arrived meanwhile run now (see <see cref="CompletePreparation"/>).
+    /// </summary>
+    public void Activate()
+    {
+        _active = true;
+        if (_message is not null)
+        {
+            _messageUntil = DateTimeOffset.UtcNow + MessageDuration;
+        }
+
+        RefreshFastState();
+        RunDeferredCompletions();
+    }
+
+    /// <summary>
+    /// Makes a hosted controller hidden. The ticks keep running, but draw nothing, expire no message and show no load error until <see cref="Activate"/>.
+    /// The model is kept up to date meanwhile.
+    /// </summary>
+    public void Deactivate() => _active = false;
 
     /// <summary>
     /// Cancels the environment script preparations in progress, unsubscribes from the session and stops marshalling to the UI. Call before the
@@ -514,7 +562,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         Successor = reloaded;
         SuccessorSelection = RowPath.Of(FocusedRow);
-        _app.RequestStop();
+        _done();
     }
 
     /// <summary>True in edit mode: groups and commands can be changed, and nothing can be started (see <see cref="SwitchMode"/>).</summary>
@@ -1030,11 +1078,18 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
+    // The ticks keep being scheduled while the controller is hidden (see Deactivate): they return at once, and the first one after Activate
+    // shows the load errors.
     private bool OnFastTick()
     {
         if (_closed)
         {
             return false;
+        }
+
+        if (!_active)
+        {
+            return true;
         }
 
         if (!_loadErrorsShown)
@@ -1049,6 +1104,16 @@ internal sealed class MainController : IDisposable, IListSearchHost
             }
         }
 
+        RefreshFastState();
+        return true;
+    }
+
+    /// <summary>
+    /// What the fast tick refreshes: the focused views when the focus moved, the output and the titles, the search, the hints, and the expiry of
+    /// a message. <see cref="Activate"/> runs it at once, so that a hidden controller shows the right state when it is shown.
+    /// </summary>
+    private void RefreshFastState()
+    {
         object? key = KeyOf(FocusedRow);
         if (!ReferenceEquals(key, _shownKey))
         {
@@ -1071,8 +1136,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
             _message = null;
             ShowHints();
         }
-
-        return true;
     }
 
     private bool OnSlowTick()
@@ -1080,6 +1143,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
         if (_closed)
         {
             return false;
+        }
+
+        if (!_active)
+        {
+            return true;
         }
 
         // Only a running, starting or stopping command shows a duration that grows with the clock. Every other change arrives as
@@ -1955,7 +2023,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// nothing starts. A failed script: its message, and nothing starts; the session has written the failure into the commands' output. Success:
     /// <paramref name="onReady"/>. A preparation cancelled after its scripts finished is treated as cancelled, so that nothing starts after
     /// the user asked for it. While the quit dialogs are open the outcome is held and handled once they close (see <see cref="RequestQuit"/>),
-    /// so that nothing starts behind them. Ignored once the controller is closed.
+    /// so that nothing starts behind them. An input listing that ends while a hosted controller is hidden is held too, since its dialog would
+    /// show over another tab; <see cref="Activate"/> handles it. Ignored once the controller is closed.
     /// </summary>
     private void CompletePreparation<T>(ActivePreparation preparation, T? result, Exception? failure, Action<T> onReady)
         where T : class
@@ -1965,7 +2034,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        if (_quitting)
+        if (_quitting || (!_active && preparation.Kind == PreparationKind.Listing))
         {
             _deferredCompletions.Add(() => CompletePreparation(preparation, result, failure, onReady));
             return;
@@ -2454,20 +2523,33 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// </summary>
     private void RequestQuit()
     {
+        if (_host is not null)
+        {
+            _host.Quit();
+            return;
+        }
+
         if (RunCloseFlow("Quit"))
         {
             // The quit steps have closed their dialogs, so the current session is the main window.
-            _app.RequestStop();
+            _done();
         }
     }
 
     /// <summary>
     /// Ctrl+O: the close steps of Ctrl+Q, with the dialogs titled "Open", and then the recent-configs picker. Cancelling or failing a step
     /// shows nothing more. Chosen stops this window with the picked session as <see cref="Successor"/>; Quit in the picker stops it with no
-    /// successor; Back leaves the window as it is. With no picker, Ctrl+O does nothing.
+    /// successor; Back leaves the window as it is. With no picker, Ctrl+O does nothing. Hosted, Ctrl+O is the host's browser: it does not
+    /// stop the controller.
     /// </summary>
     private void OpenConfig()
     {
+        if (_host is not null)
+        {
+            _host.Browse();
+            return;
+        }
+
         if (_pickConfig is null || !RunCloseFlow("Open"))
         {
             return;
@@ -2479,10 +2561,10 @@ internal sealed class MainController : IDisposable, IListSearchHost
             case PickOutcome.Chosen when session is not null:
                 Successor = session;
                 SuccessorSelection = null;
-                _app.RequestStop();
+                _done();
                 break;
             case PickOutcome.Quit:
-                _app.RequestStop();
+                _done();
                 break;
         }
     }
@@ -2499,20 +2581,72 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _quitting = true;
         try
         {
-            close = new QuitFlow(_app, _session, title, Save, CancelAllPreparations, _dialogs.Choose).Run();
+            close = NewQuitFlow(title).Run();
         }
         finally
         {
-            _quitting = false;
-            RunDeferredCompletions();
+            ReleaseHold();
         }
 
         return close;
     }
 
+    /// <summary>The quit flow of a close with the dialogs titled <paramref name="title"/>. A hosted one names its file in the question about running commands.</summary>
+    private QuitFlow NewQuitFlow(string title) =>
+        new(_app, _session, title, Save, CancelAllPreparations, _dialogs.Choose, _host is null ? null : Path.GetFileName(_session.ConfigPath));
+
+    /// <summary>
+    /// The first step of a close that a host runs (see <see cref="CommandEditorSession"/>): asks about the running commands, with a dialog titled
+    /// <paramref name="title"/>. Holds the completions from here until <see cref="FinishClose"/> or <see cref="CancelClose"/>, as <see cref="RunCloseFlow"/>
+    /// does. Returns false when the user chose to keep the controller open; then the hold is released already.
+    /// </summary>
+    public bool AskToClose(string title)
+    {
+        _quitting = true;
+        _closeFlow = NewQuitFlow(title);
+        _closeChoice = _closeFlow.AskAboutRunning();
+        if (_closeChoice == QuitFlow.RunningChoice.Cancel)
+        {
+            ReleaseHold();
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The second step of a close that a host runs: carries out the answer to <see cref="AskToClose"/>. Returns false when the user stopped waiting.</summary>
+    public bool FinishClose()
+    {
+        QuitFlow flow = _closeFlow ?? throw new InvalidOperationException("The close was not asked about; AskToClose comes first.");
+        try
+        {
+            return flow.FinishRunning(_closeChoice);
+        }
+        finally
+        {
+            ReleaseHold();
+        }
+    }
+
+    /// <summary>Abandons a close that a host runs after <see cref="AskToClose"/> returned true, because another session kept the host open. Nothing is stopped.</summary>
+    public void CancelClose() => ReleaseHold();
+
+    /// <summary>
+    /// Ends the hold of the quit dialogs or of a host's close, and handles the completions it held (see <see cref="RunDeferredCompletions"/>).
+    /// The close state is forgotten with it.
+    /// </summary>
+    private void ReleaseHold()
+    {
+        _closeFlow = null;
+        _closeChoice = null;
+        _quitting = false;
+        RunDeferredCompletions();
+    }
+
     /// <summary>
     /// Handles the completions held while the quit dialogs were open, in the order they arrived. The list is emptied before the first one
-    /// runs, so each one runs once, and none runs while the dialogs are open again.
+    /// runs, so each one runs once, and none runs while the dialogs are open again. A completion that is still held when it runs (for
+    /// example, a listing while the controller is hidden) takes its place in the list again.
     /// </summary>
     private void RunDeferredCompletions()
     {
@@ -2524,8 +2658,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
-    /// <summary>Saves the configuration. Errors are shown in a message box. Returns true when saved.</summary>
-    private bool Save()
+    /// <summary>
+    /// Saves the configuration. Errors are shown in a message box. Returns true when saved. Used by the main window's Ctrl+S, the close steps and a
+    /// hosted save.
+    /// </summary>
+    internal bool Save()
     {
         string file = Path.GetFileName(_session.ConfigPath);
         try
@@ -2923,7 +3060,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
             EnvScripts: EnvScriptsApplyTo(pane == CopyPane.List ? focused : ShownRow),
             CopyLabel: CopyHint.Describe(pane, hasSelection: SelectionToCopy(), hasCommand: ShownRow is not null, hasLine: _output.HasLines),
             Dirty: _session.IsDirty,
-            EditsFile: focused is FileRow { Source.IsBase: false });
+            EditsFile: focused is FileRow { Source.IsBase: false },
+            Hosted: _host is not null);
     }
 
     private static RowKind RowKindOf(ListRow? row) => row switch

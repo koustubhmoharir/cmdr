@@ -4,10 +4,10 @@ using System.Reflection;
 namespace Shared.Processes;
 
 /// <summary>
-/// The command line that starts the Ctrl+C helper (<c>--send-ctrl-c &lt;pid&gt;</c>) in the cmdr executable.
+/// The command line that starts the Ctrl+C helper (<c>--send-ctrl-c &lt;pid&gt;</c>) in the executable of the running program (see <see cref="CtrlCHelperArguments"/>).
 /// </summary>
-/// <param name="FileName">Executable to start: the cmdr apphost, or the <c>dotnet</c> host.</param>
-/// <param name="PrefixArgs">Arguments placed before the helper arguments (the cmdr assembly when run through <c>dotnet</c>).</param>
+/// <param name="FileName">Executable to start: the program's apphost, or the <c>dotnet</c> host.</param>
+/// <param name="PrefixArgs">Arguments placed before the helper arguments (the program's assembly when run through <c>dotnet</c>).</param>
 internal sealed record CtrlCHelperCommand(string FileName, IReadOnlyList<string> PrefixArgs)
 {
     internal const string HelperFlag = "--send-ctrl-c";
@@ -19,7 +19,7 @@ internal sealed record CtrlCHelperCommand(string FileName, IReadOnlyList<string>
 
     /// <summary>
     /// Chooses the helper command for a process started from <paramref name="processPath"/>. When the process is the
-    /// <c>dotnet</c> host, the entry assembly must be passed to it; for an apphost the executable is cmdr itself.
+    /// <c>dotnet</c> host, the entry assembly must be passed to it; for an apphost the executable is the program itself.
     /// </summary>
     /// <remarks>Accepts both Windows and Unix separators so the decision can be tested on any OS.</remarks>
     /// <exception cref="InvalidOperationException">Running under <c>dotnet</c> without an entry assembly path.</exception>

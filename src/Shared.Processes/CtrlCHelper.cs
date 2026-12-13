@@ -5,9 +5,9 @@ using System.Runtime.Versioning;
 namespace Shared.Processes;
 
 /// <summary>
-/// Sends Ctrl+C to a console process on Windows. Runs inside a separate helper process started as
-/// <c>cmdr --send-ctrl-c &lt;pid&gt;</c>, because cmdr itself must stay attached to the user's console for the TUI:
-/// attaching to the target's console would detach cmdr from its own. The helper's console is discarded when it exits.
+/// Sends Ctrl+C to a console process on Windows. Runs inside a separate helper process, started as the program's own executable
+/// with <c>--send-ctrl-c &lt;pid&gt;</c> (see <see cref="CtrlCHelperArguments"/>), because the program itself must stay attached to the
+/// user's console for the TUI: attaching to the target's console would detach it from its own. The helper's console is discarded when it exits.
 /// </summary>
 /// <remarks>
 /// Exit codes: 0 success, 1 unexpected exception, 2 <c>AttachConsole</c> failed, 3 <c>GenerateConsoleCtrlEvent</c> failed,

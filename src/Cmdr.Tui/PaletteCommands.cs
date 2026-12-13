@@ -31,6 +31,7 @@ internal enum RowKind
 /// <param name="CopyLabel">What c copies, as <see cref="CopyHint"/> describes it, such as <c>c Copy command</c>; null when c copies nothing.</param>
 /// <param name="Dirty">The session has unsaved changes.</param>
 /// <param name="EditsFile">The focused row is a row of the opened file, whose settings Enter edits in edit mode.</param>
+/// <param name="Hosted">The window is a tab of an editor host, so Ctrl+O opens the host's browser rather than the config picker.</param>
 internal sealed record ActionState(
     bool EditMode,
     CopyPane Pane,
@@ -39,7 +40,8 @@ internal sealed record ActionState(
     bool EnvScripts,
     string? CopyLabel,
     bool Dirty,
-    bool EditsFile)
+    bool EditsFile,
+    bool Hosted = false)
 {
     /// <summary>The list has the focus.</summary>
     public bool OnList => Pane == CopyPane.List;
@@ -99,15 +101,18 @@ internal static class PaletteCommands
     private static readonly PaletteCommand NextPaneCommand = new("Next pane", Key.Tab, "Tab");
     private static readonly PaletteCommand PreviousPaneCommand = new("Previous pane", Key.Tab.WithShift, "⇧Tab");
     private static readonly PaletteCommand OpenConfigCommand = new("Open config", Key.O.WithCtrl, "^O");
+    private static readonly PaletteCommand BrowseCommand = new("Browse files", Key.O.WithCtrl, "^O");
     private static readonly PaletteCommand QuitCommand = new("Quit", Key.Q.WithCtrl, "^Q");
-    private static readonly IReadOnlyList<PaletteCommand> Tail =
+
+    // The commands with no hint, in the palette's order. Ctrl+O is the host's browser when the window is hosted (see ActionState.Hosted).
+    private static IReadOnlyList<PaletteCommand> TailOf(ActionState state) =>
     [
         FindCommand,
         FindNextCommand,
         FindPreviousCommand,
         NextPaneCommand,
         PreviousPaneCommand,
-        OpenConfigCommand,
+        state.Hosted ? BrowseCommand : OpenConfigCommand,
         QuitCommand,
     ];
 
@@ -127,7 +132,7 @@ internal static class PaletteCommands
             commands.AddRange(part.Commands);
         }
 
-        commands.AddRange(Tail);
+        commands.AddRange(TailOf(state));
         return commands;
     }
 

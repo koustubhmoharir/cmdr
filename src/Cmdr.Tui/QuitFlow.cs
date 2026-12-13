@@ -22,6 +22,7 @@ internal sealed class QuitFlow
     private readonly Func<bool> _save;
     private readonly Action _onStopping;
     private readonly Func<string, string, string[], int?> _choose;
+    private readonly string? _namedFile;
 
     /// <param name="app">The application, for the waiting dialog and the timer.</param>
     /// <param name="session">The session being quit.</param>
@@ -31,7 +32,17 @@ internal sealed class QuitFlow
     /// Called just before the quit stops the commands: cancels anything that would start more. Not called when the user backs out.
     /// </param>
     /// <param name="choose">Shows a question (title, message, buttons) and returns the index of the button, or null when cancelled.</param>
-    public QuitFlow(IApplication app, Session session, string title, Func<bool> save, Action onStopping, Func<string, string, string[], int?> choose)
+    /// <param name="namedFile">
+    /// The file name the question about running commands names first, for a session that a host shows among others; null for none.
+    /// </param>
+    public QuitFlow(
+        IApplication app,
+        Session session,
+        string title,
+        Func<bool> save,
+        Action onStopping,
+        Func<string, string, string[], int?> choose,
+        string? namedFile = null)
     {
         _app = app;
         _session = session;
@@ -39,6 +50,20 @@ internal sealed class QuitFlow
         _save = save;
         _onStopping = onStopping;
         _choose = choose;
+        _namedFile = namedFile;
+    }
+
+    /// <summary>What the user chose about the running commands (see <see cref="AskAboutRunning"/>).</summary>
+    internal enum RunningChoice
+    {
+        /// <summary>Stop the commands and wait for them to exit.</summary>
+        Stop,
+
+        /// <summary>Kill the commands and wait for them to exit.</summary>
+        Kill,
+
+        /// <summary>Keep the commands running and do not quit.</summary>
+        Cancel,
     }
 
     /// <summary>
@@ -52,29 +77,57 @@ internal sealed class QuitFlow
             return false;
         }
 
+        return FinishRunning(AskAboutRunning());
+    }
+
+    /// <summary>
+    /// Asks about the running commands, with the choices "Stop and wait", "Force kill" and "Cancel" (Esc too). Shows nothing and returns null when
+    /// no command is active. Nothing is stopped here: <see cref="FinishRunning"/> carries the choice out.
+    /// </summary>
+    public RunningChoice? AskAboutRunning()
+    {
         int active = _session.ActiveEntries.Count;
         if (active == 0)
         {
-            // Nothing is running, but a pending restart or a sequence between steps could still start something.
-            _onStopping();
-            _session.StopAll();
-            return true;
+            return null;
         }
 
-        string text = $"{active} command(s) are running or have leftover processes.";
-        int? choice = _choose(_title, text, ["_Stop and wait", "_Force kill", "_Cancel"]);
+        string subject = _namedFile is null ? string.Empty : _namedFile + ": ";
+        int? choice = _choose(_title, $"{subject}{active} command(s) are running or have leftover processes.", ["_Stop and wait", "_Force kill", "_Cancel"]);
+        return choice switch
+        {
+            0 => RunningChoice.Stop,
+            1 => RunningChoice.Kill,
+            _ => RunningChoice.Cancel,
+        };
+    }
+
+    /// <summary>
+    /// Carries out the answer of <see cref="AskAboutRunning"/>: <see cref="RunningChoice.Stop"/> stops the commands and waits, <see cref="RunningChoice.Kill"/>
+    /// kills them and waits, and <see cref="RunningChoice.Cancel"/> stops nothing and returns false. <c>onStopping</c> runs before a stop or kill.
+    /// Null means nothing was active when asked. A command that started since is asked about now, so that it is not stopped unseen; with
+    /// nothing active, the pending starts are cancelled and the quit goes on.
+    /// </summary>
+    public bool FinishRunning(RunningChoice? choice)
+    {
+        choice ??= AskAboutRunning();
         switch (choice)
         {
-            case 0:
+            case RunningChoice.Stop:
                 _onStopping();
                 _session.StopAll();
                 return WaitForProcesses();
-            case 1:
+            case RunningChoice.Kill:
                 _onStopping();
                 _session.ForceKillAll();
                 return WaitForProcesses();
-            default:
+            case RunningChoice.Cancel:
                 return false;
+            default:
+                // Nothing is running, but a pending restart or a sequence between steps could still start something.
+                _onStopping();
+                _session.StopAll();
+                return true;
         }
     }
 

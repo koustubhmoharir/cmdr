@@ -10,7 +10,7 @@ namespace Shared.Processes;
 
 /// <summary>
 /// Windows implementation: each command runs in its own hidden console (<c>CreateNoWindow</c>), created with CreateProcessW
-/// inside a new kill-on-close job object. Ctrl+C is delivered by the cmdr helper mode (see <see cref="CtrlCHelper"/>).
+/// inside a new kill-on-close job object. Ctrl+C is delivered by the the helper mode of the program (see <see cref="CtrlCHelper"/>).
 /// </summary>
 /// <remarks>
 /// The child is created already in its job (PROC_THREAD_ATTRIBUTE_JOB_LIST): there is no suspended start and no

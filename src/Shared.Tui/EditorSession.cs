@@ -24,6 +24,23 @@ public interface IEditorSession : IDisposable
     void Save(Action<bool> completed);
 }
 
+/// <summary>
+/// Optional: a session that has running work which must end before it is closed. Unsaved changes are not part of it: the host
+/// asks about them through <see cref="IEditorSession.IsDirty"/> and <see cref="IEditorSession.Save"/>.
+/// </summary>
+/// <remarks>The host asks all sessions first, then finishes all of them, or cancels all of them when one keeps its session open.</remarks>
+public interface IEditorRunningWork
+{
+    /// <summary>Asks the user about the running work, with a dialog titled <paramref name="title"/>. Nothing is stopped yet. Returns false when the user keeps the session open; after true the host calls exactly one of <see cref="FinishClose"/> and <see cref="CancelClose"/>.</summary>
+    bool AskToClose(string title);
+
+    /// <summary>Ends the running work, as the user chose. Returns false when the user stopped waiting; the session then stays open.</summary>
+    bool FinishClose();
+
+    /// <summary>Abandons the close, because another session kept the host open. Nothing was stopped.</summary>
+    void CancelClose();
+}
+
 /// <summary>Workspace actions available to embedded editors.</summary>
 public interface IEditorHost
 {
