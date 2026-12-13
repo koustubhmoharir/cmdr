@@ -100,7 +100,8 @@ repository the file is in is blue. Files that no longer exist are marked `(not f
 create it, as above; F2 opens it in edit mode with an empty list. With no recent files, `cmdr` shows the empty picker,
 which says that Ctrl+O opens a config.
 Commands and groups can be added and edited in the UI (in edit mode) or in the file.
-Changes made in the UI are saved only on Ctrl+S; unsaved changes are marked with `*` in the title.
+Changes made in the UI are saved only on Ctrl+S; unsaved changes are marked with `*` in the title. Without changes
+Ctrl+S leaves the file as it is, so its comments and layout are kept.
 In the edit dialogs, arguments are one per line and environment variables `KEY=VALUE` lines; when an
 argument or a value contains a line break, that field is read-only (edit it in the file) and is kept as it is.
 

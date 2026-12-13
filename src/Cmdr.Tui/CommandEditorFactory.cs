@@ -107,19 +107,9 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
     public void Activate() => _controller.Activate();
     public void Deactivate() => _controller.Deactivate();
 
-    /// <summary>
-    /// Saves the configuration when it has changes. Without any the file is left as it is: a save writes it anew, which loses the comments and
-    /// the layout of a file written by hand, and Ctrl+S is a habit in a host whose other tabs are editors.
-    /// </summary>
     public void Save(Action<bool> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
-        if (!IsDirty && File.Exists(Path))
-        {
-            completed(true);
-            return;
-        }
-
         bool saved = false;
         try
         {

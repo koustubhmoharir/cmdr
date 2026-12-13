@@ -148,6 +148,40 @@ public sealed class MainModeTests
         Assert.Equal("Saved " + Path.GetFileName(temp.Session.ConfigPath), Message(controller));
     }
 
+    [Theory]
+    [InlineData(SessionMode.Run)]
+    [InlineData(SessionMode.Edit)]
+    public void Ctrl_S_without_changes_leaves_the_file_and_its_comments_as_they_are(SessionMode mode)
+    {
+        using TempSession temp = TempSession.Sample(mode);
+        string path = temp.Session.ConfigPath;
+        File.WriteAllText(path, "// by hand\n" + File.ReadAllText(path));
+        string text = File.ReadAllText(path);
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var controller = Build(app, temp);
+
+        Assert.True(controller.OnGlobalKey(Key.S.WithCtrl));
+
+        Assert.Equal(text, File.ReadAllText(path));
+        Assert.Equal("No changes to save", Message(controller));
+    }
+
+    [Fact]
+    public void Ctrl_S_without_changes_creates_a_file_that_does_not_exist()
+    {
+        using TempSession temp = TempSession.Sample(SessionMode.Edit);
+        string path = temp.Session.ConfigPath;
+        File.Delete(path);
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var controller = Build(app, temp);
+
+        Assert.True(controller.OnGlobalKey(Key.S.WithCtrl));
+
+        Assert.True(File.Exists(path));
+    }
+
     [Fact]
     public void Save_is_in_the_run_bar_only_while_there_are_unsaved_changes()
     {

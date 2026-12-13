@@ -2659,12 +2659,28 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// Saves the configuration. Errors are shown in a message box. Returns true when saved. Used by the main window's Ctrl+S, the close steps and a
-    /// hosted save.
+    /// Saves the configuration when it has changes. Errors are shown in a message box. Returns false on an error, and true otherwise. Used by the
+    /// main window's Ctrl+S, the close steps and a hosted save.
     /// </summary>
+    /// <remarks>
+    /// A file without changes is left as it is: a save writes it anew, which loses the comments and the layout of a file written by hand. The errors
+    /// found when it was loaded are shown again, since they still hold. A file that does not exist yet is created.
+    /// </remarks>
     internal bool Save()
     {
         string file = Path.GetFileName(_session.ConfigPath);
+        if (!_session.IsDirty && File.Exists(_session.ConfigPath))
+        {
+            if (_session.LoadErrors.Count > 0)
+            {
+                _dialogs.ShowError("Save", "Nothing was saved. Fix these first:\n" + string.Join(Environment.NewLine, _session.LoadErrors));
+                return false;
+            }
+
+            ShowMessage("No changes to save");
+            return true;
+        }
+
         try
         {
             _session.Save();
