@@ -22,7 +22,7 @@ Markdown renderer, config diagnostics and CSV paging engine can stay in their ex
 | `termex` | Select the browser tab, showing the launch directory. |
 | `termex folder/` | Browse that directory. |
 | `termex file …` | Open in argument order, select the first successful tab and seed the browser at that file. |
-| `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `cfg` and `csv`. |
+| `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `cfg`, `csv`, `cmdr` and `logvu`. |
 
 Accept a directory only as the sole operand. Resolve relative command-line paths against the launch
 directory. Browsing never changes the process working directory. Report individual open failures and
@@ -32,24 +32,33 @@ document and write only on explicit save. If the target appears meanwhile, check
 
 ### Choosing an editor
 
-Register built-in editors at startup. Give each a stable ID, display name, filename matcher and open/create
-factory. The browser's **Open with** and the command line use the same registry. Match filenames without
-regard to case. Apply explicit choices first, then these defaults.
+Register built-in editors at startup, in this order: Markdown, cmdr, logvu, the configuration editor (cfgedit),
+csvedit and Text. Give each a stable ID, display name, filename matcher and open/create factory. The browser's
+**Open with** and the command line use the same registry. Match filenames without regard to case. Apply explicit
+choices first, then these defaults.
 
-**Open with** is a menu of every editor. The editor Enter would use comes first, then the others in registration
-order. The browser opens it beside the cursor's row, from Ctrl+Enter or the context menu. A command-line open that
-several editors match, and the question after a failed open, open it centred.
+The default editor of a path is the first factory, in registration order, whose matcher accepts the path, or Text
+when none does. Each matcher is asked in turn and the asking stops at the first that accepts, so a file is read only
+as far as that takes. A file that is opened with no explicit choice opens in its default editor, without a question.
+Only **Open with** asks for an editor.
+
+**Open with** is a menu of every editor. The default editor comes first, then the others in registration
+order. The browser opens it beside the cursor's row, from Ctrl+Enter or the context menu, and centred after a
+failed open of the file.
 
 | Match | Editor |
 | --- | --- |
 | `.md`, `.markdown`, `.mdown`, `.mkd` | mdedit |
+| A JSON file whose `$schema` names cmdr's schema, in its first 4 KB | cmdr (Commands) |
+| A JSON file whose `$schema` names logvu's schema, in its first 4 KB | logvu (Logs) |
 | A match from `Cfgedit.Core.Model.Formats.ForPath`, including `.env.local` and XML project files | cfgedit |
 | `.csv`, `.tsv`, `.tab` | csvedit |
 | Remaining supported text, including `.txt`, source code and extensionless files | Text |
 
-Use the existing format rules inside a selected editor. A CSV dialog's inclusion of `.txt` is useful for
-manual opening, but too broad for automatic selection. A file starting with a brace need not be config.
-If future matchers overlap, ask the user to choose. Preserve cfgedit's repair mode for malformed config.
+A cmdr or logvu config is also a cfgedit match, so it is the cmdr or logvu editor by default, and cfgedit only through
+Open with. Use the existing format rules inside a selected editor. A CSV dialog's inclusion of `.txt` is useful for
+manual opening, but too broad for automatic selection. A file starting with a brace need not be config. Overlapping
+matchers are settled by registration order, not by a question. Preserve cfgedit's repair mode for malformed config.
 On a failed open, keep the previous view and offer the error and Open with. A cancelled CSV layout
 dialog creates no tab. Never silently reinterpret a failed load and save through another editor.
 
@@ -101,7 +110,14 @@ the user cancel the close. Never block the UI thread waiting for a CSV save.
 2. Keep every tab alive until all agree. A discard is provisional. If a later decision cancels, the
    earlier discarded buffers are still intact. Successful saves remain on disk. Return to the tab
    needing attention.
-3. Prevent competing commands during this operation. Recheck that each approved document still has
+3. Ask each session with running work (`IEditorRunningWork.AskToClose`, titled Quit or Close) before
+   anything is stopped. A session that refuses releases the sessions that said yes, and its tab is
+   selected. On quit, a running file job is then asked about, and its cancel releases every session
+   that said yes. Finish the sessions in turn (`FinishClose`) once the job has ended. A session that
+   keeps its tab releases the sessions not finished yet and is selected. A session finished before
+   that stays open with its commands stopped. Every path that abandons the close releases each asked
+   session exactly once, including Esc while the job stops.
+4. Prevent competing commands during this operation. Recheck that each approved document still has
    the approved revision. Then detach and dispose the targets once.
 
 CSV formulas are [session-only](csvedit-formulas.md). Keep them across switches and terminal runs.
@@ -206,7 +222,7 @@ modal dialogs may cover the workspace. No editor starts another application or n
 | --- | --- |
 | Shared.Core | Existing text, file identity, atomic write and recent file support, plus folder listing and file operations |
 | Shared.Tui | Shared tab row, file list, picker and small editor contracts, plus existing text and search controls |
-| Mdedit.Tui, Cfgedit.Tui, Csvedit.Tui | Document views, editor factories and standalone window adapters |
+| Mdedit.Tui, Cfgedit.Tui, Csvedit.Tui, Cmdr.Tui, Logvu.Tui | Document views, editor factories and standalone window adapters. cmdr and logvu are hosted as tabs too. |
 | Termex | Entry point, registration, workspace, browser tab, generic text editor and foreground program runner |
 
 Move [TabBar](../src/Shared.Tui/TabBar.cs) and [TabBarLayout](../src/Shared.Tui/TabBarLayout.cs) and their
@@ -224,6 +240,10 @@ The following are proposed responsibilities. Keep the public API small until two
 - **Lifecycle** includes activate, prepare to leave, deactivate, check disk, save and dispose. Save
   completes with saved, cancelled or failed only when the underlying operation has finished. Allow
   the host to await preparation and save while the UI continues pumping events.
+- **Running work** (`IEditorRunningWork`, optional) is work that goes on while the tab is hidden, such as cmdr's
+  commands. The host asks the session about it when the tab is closed or termex quits, and finishes or cancels it
+  (see Closing safely). A session that has none is never asked. Hidden sessions are never busy: a program can run in
+  the terminal while they keep their work.
 - **Host services** provide UI dispatch, requests to open or navigate, close requests and status
   reporting. The host owns tab selection and prompts spanning documents. The editor owns validation,
   format dialogs, actual writes, reloads and disk conflict choices. No common mutable text buffer is

@@ -628,27 +628,17 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void A_file_that_several_editors_match_asks_which_one_opens_it_and_cancelling_opens_nothing()
+    public void A_file_that_several_editors_match_opens_in_the_first_of_them_without_a_question()
     {
         var markdown = new Editor("markdown", "Markdown", path => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
         var plain = new Editor("plain", "Plain", _ => true);
         var other = new Editor("other", "Other", _ => true);
-        IReadOnlyList<IEditorFactory>? offered = null;
         Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
         {
-            c.Workspace.EditorPrompt = (editors, area) =>
-            {
-                offered = editors;
-                Assert.Null(area);
-                return null;
-            };
-            Assert.False(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
-            Assert.Equal(["Plain", "Other"], offered!.Select(editor => editor.Name));
-            Assert.Empty(c.Workspace.Sessions);
-
-            c.Workspace.EditorPrompt = (editors, _) => editors[1];
+            c.Workspace.EditorPrompt = (_, _) => throw new InvalidOperationException("The default editor is asked for without a question.");
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
-            Assert.Single(other.Opened);
+            Assert.Single(plain.Opened);
+            Assert.Empty(other.Opened);
             Assert.Empty(markdown.Opened);
         }, editors: [markdown, plain, other]);
     }

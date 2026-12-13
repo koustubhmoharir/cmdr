@@ -3,7 +3,8 @@
 termex is a terminal workspace for Markdown, configuration, delimited data and plain text. Documents
 stay open in tabs, including unsaved changes and undo history, while you browse or work in another tab.
 The editors are also available as standalone commands. See [mdedit](mdedit.md), [cfgedit](cfgedit.md)
-and [csvedit](csvedit.md).
+and [csvedit](csvedit.md). cmdr and logvu configurations open in tabs too, see
+[Commands and logs configs](#commands-and-logs-configs).
 
 ## Start
 
@@ -16,13 +17,14 @@ termex --as text file.json
 
 With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
-resolved against the launch directory. `--as` takes `text`, `md`, `cfg` or `csv` and exactly one file.
-A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
+resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr` or `logvu` and exactly
+one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
-By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, recognized configuration file
-names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. Other files open as text. Use
-Open with in the browser to choose an editor. A file already open is focused instead of opened again.
-Close it first to use a different editor.
+By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, a cmdr or logvu configuration opens in its
+tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit.
+Other files open as text. A file that more than one editor matches opens in the first of them, without a question.
+Open with in the browser offers every editor, the default first; for a cmdr or logvu configuration that includes
+cfgedit. A file already open is focused instead of opened again. Close it first to use a different editor.
 
 ## Workspace
 
@@ -43,6 +45,23 @@ The menu lists the browser and the open documents, then Reveal active file and r
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
+
+## Commands and logs configs
+
+A `.json` or `.jsonc` file whose `$schema` names the schema of cmdr or of logvu opens in a tab that shows the same
+window as the standalone command. termex reads the first 4 KB of a file to find the `$schema`. A file that does not
+load shows its error, and then the question of Open with.
+
+- Commands in a cmdr tab keep running while the tab is hidden. Programs can still be run from termex meanwhile.
+- A logvu tab stops reading its logs while it is hidden, and carries on when it is shown again.
+- Closing a cmdr tab with running commands asks what to do with them: Stop and wait, Force kill, or Cancel. Quitting
+  asks the same for each such tab before any of them is stopped. Cancel keeps every tab and its commands as they are.
+  A file job that quitting would stop is asked about after these questions.
+- Ctrl+S saves a cmdr config that was changed in its edit mode, and leaves the file alone otherwise. F4 edits the config in cfgedit; when the edit is saved, the tab loads the
+  new config.
+- A logvu config with an `envScript` asks before the script runs, unless its folder is trusted. Trust and run runs the
+  script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
+  described in the [trust section of logvu](logvu.md#trust).
 
 ## Browser
 

@@ -36,6 +36,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private readonly Stack<(IEditorSession Session, Action Position)> _back = new();
     private readonly Stack<(IEditorSession Session, Action Position)> _forward = new();
     private Action? _cancelClose;
+    // The sessions with running work that said yes to the close in progress, and are not finished or released yet (see CloseSet).
+    private readonly List<(Tab Tab, IEditorRunningWork Work)> _asked = [];
     // The document shown. It is null while the browser is shown, and _last is the document that was shown before the last change.
     private Tab? _active;
     private Tab? _last;
@@ -176,16 +178,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                     Error($"{existing.Session.Path} is already open in {existing.Factory.Name}. Close it before choosing another editor.");
                 return !select || Select(existing);
             }
-            var matches = editor == null ? _factories.Where(f => f.Matches(full)).ToArray() : _factories.Where(f => string.Equals(f.Id, editor, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (matches.Length == 0 && editor == null) matches = _factories.Where(f => f.Id == "text").ToArray();
-            if (matches.Length == 0) { Error($"No editor is available for {full}."); return false; }
-            IEditorFactory factory = matches[0];
-            if (matches.Length > 1)
-            {
-                IEditorFactory? chosen = EditorPrompt(matches, null);
-                if (chosen is null) return false;
-                factory = chosen;
-            }
+            IEditorFactory? factory = editor == null ? DefaultEditor(full) : _factories.FirstOrDefault(f => string.Equals(f.Id, editor, StringComparison.OrdinalIgnoreCase));
+            if (factory == null) { Error($"No editor is available for {full}."); return false; }
             bool create = !File.Exists(full);
             if (create && !Directory.Exists(Path.GetDirectoryName(full))) { Error($"Directory does not exist: {Path.GetDirectoryName(full)}"); return false; }
             if (select && _active != null && !_active.Session.PrepareToLeave()) return false;
@@ -215,7 +209,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        { Error($"{path}: {ex.Message}"); return false; }
+        { Error(ex.Message.Contains(path, StringComparison.Ordinal) ? ex.Message : $"{path}: {ex.Message}"); return false; }
     }
     private static StringComparer PathComparer => PathComparison.Comparer;
     private void Error(string message) { _openError = true; ShowError(message); }
@@ -317,6 +311,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), false);
     public void Quit() => CloseSet(_tabs.ToArray(), true);
+
+    // Closes some tabs, or quits. The unsaved changes of each target are settled first. Then the running work of the sessions that have it is asked
+    // about, the running job is stopped on quit, and the sessions finish their running work in turn. A step that refuses abandons the close with the
+    // tab of the refusal selected, and the sessions asked about are released (see ReleaseAsked).
     private void CloseSet(Tab[] targets, bool quit)
     {
         if (_closing) return;
@@ -337,6 +335,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             ShowCloseProgress(null);
             previousFocus?.SetFocus();
             Refresh();
+
+            // Last: a released session goes on with the starts it held, which may open a dialog.
+            ReleaseAsked();
         }
         void Abort(Tab? tab)
         {
@@ -345,6 +346,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         }
         int generation = 0;
         bool stopping = false;
+        bool asked = false;
         _cancelClose = () => { generation++; Abort(null); };
         foreach (Tab t in targets)
         {
@@ -353,56 +355,81 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _area.Enabled = false;
         _bar.Enabled = false;
         _menu.Enabled = false;
-        void Next(int index)
+
+        // The steps after the unsaved changes of every target are settled. They run again when a running job has ended, and then only the checks and the
+        // finishing run: the questions are asked once.
+        void CloseTargets()
         {
-            if (index == targets.Length)
+            Tab? changed = targets.FirstOrDefault(t => t.Session.IsBusy || t.Session.Revision != revisions[t]);
+            if (changed != null) { Abort(changed); return; }
+
+            // The running work is asked about first, before anything is stopped, so that a refusal of any session stops nothing.
+            if (!asked)
             {
-                Tab? changed = targets.FirstOrDefault(t => t.Session.IsBusy || t.Session.Revision != revisions[t]);
-                if (changed != null) { Abort(changed); return; }
-
-                // A running job is stopped on quit, and the quit waits until it has ended, so that its temporary files are removed.
-                if (quit && _jobs.IsRunning)
-                {
-                    if (!stopping)
-                    {
-                        if (StopPrompt("Quit", StillRunning(), ["_Stop and quit", "_Cancel"]) != 0) { Abort(null); return; }
-                        stopping = true;
-                        _jobs.Cancel();
-                    }
-
-                    // The job may have ended while the question was open, and then nothing is left to wait for.
-                    if (_jobs.IsRunning)
-                    {
-                        ShowCloseProgress("Cancelling…");
-                        _whenJobDone = () => Next(targets.Length);
-                        return;
-                    }
-                }
-                int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
-                bool activeClosed = _active != null && targets.Contains(_active);
-                if (activeClosed) { _active!.Session.Deactivate(); _active = null; previousFocus = null; }
+                asked = true;
                 foreach (Tab t in targets)
                 {
-                    t.Session.Changed -= Refresh;
-                    _area.Remove(t.Session.View);
-                    _tabs.Remove(t);
-                    t.Session.Dispose();
+                    if (t.Session is not IEditorRunningWork work) continue;
+                    if (!work.AskToClose(quit ? "Quit" : "Close")) { Abort(t); return; }
+                    _asked.Add((t, work));
                 }
-                RestoreInput();
-                PruneHistory();
-                if (_last != null && !_tabs.Contains(_last)) _last = null;
-
-                // The neighbour of the closed document is shown while documents remain; when none remain, the browser is.
-                if (activeClosed && _tabs.Count > 0) Select(_tabs[Math.Min(oldIndex, _tabs.Count - 1)]);
-                Refresh();
-                if (quit)
-                {
-                    _quitting = true;
-                    App.RequestStop(this);
-                }
-                else if (_active == null && !_browserShown) Browse();
-                return;
             }
+
+            // A running job is stopped on quit, and the quit waits until it has ended, so that its temporary files are removed.
+            if (quit && _jobs.IsRunning)
+            {
+                if (!stopping)
+                {
+                    if (StopPrompt("Quit", StillRunning(), ["_Stop and quit", "_Cancel"]) != 0) { Abort(null); return; }
+                    stopping = true;
+                    _jobs.Cancel();
+                }
+
+                // The job may have ended while the question was open, and then nothing is left to wait for.
+                if (_jobs.IsRunning)
+                {
+                    ShowCloseProgress("Cancelling…");
+                    _whenJobDone = CloseTargets;
+                    return;
+                }
+            }
+
+            // Each session finishes its running work in turn. One that keeps its tab stops the close, and the sessions not finished yet are released.
+            while (_asked.Count > 0)
+            {
+                (Tab tab, IEditorRunningWork work) = _asked[0];
+                _asked.RemoveAt(0);
+                if (!work.FinishClose()) { Abort(tab); return; }
+            }
+
+            int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
+            bool activeClosed = _active != null && targets.Contains(_active);
+            if (activeClosed) { _active!.Session.Deactivate(); _active = null; previousFocus = null; }
+            foreach (Tab t in targets)
+            {
+                t.Session.Changed -= Refresh;
+                _area.Remove(t.Session.View);
+                _tabs.Remove(t);
+                t.Session.Dispose();
+            }
+            RestoreInput();
+            PruneHistory();
+            if (_last != null && !_tabs.Contains(_last)) _last = null;
+
+            // The neighbour of the closed document is shown while documents remain; when none remain, the browser is.
+            if (activeClosed && _tabs.Count > 0) Select(_tabs[Math.Min(oldIndex, _tabs.Count - 1)]);
+            Refresh();
+            if (quit)
+            {
+                _quitting = true;
+                App.RequestStop(this);
+            }
+            else if (_active == null && !_browserShown) Browse();
+        }
+
+        void Next(int index)
+        {
+            if (index == targets.Length) { CloseTargets(); return; }
             Tab tab = targets.FirstOrDefault(t => t.Session.IsBusy) ?? targets[index];
             if (tab.Session.IsBusy)
             {
@@ -451,6 +478,15 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         Next(0);
     }
 
+    // Releases the sessions that were asked about their running work and are not finished: each gets CancelClose once. A session leaves the list before
+    // it is finished, so that its FinishClose is its only release.
+    private void ReleaseAsked()
+    {
+        var pending = _asked.ToArray();
+        _asked.Clear();
+        foreach ((_, IEditorRunningWork work) in pending) work.CancelClose();
+    }
+
     /// <summary>Shows the browser tab, going to its folder. When it is already shown, its list takes the focus.</summary>
     public void Browse()
     {
@@ -489,11 +525,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         return false;
     }
 
-    // Open with: the editor Enter would use comes first, then the others in registration order.
+    // The default editor of a path: the first factory that matches it, in registration order, else the text editor. Each factory is asked in turn,
+    // and asking stops at the first that matches, so a file is read only as far as that takes. Null when there is none.
+    private IEditorFactory? DefaultEditor(string path) =>
+        _factories.FirstOrDefault(f => f.Matches(path)) ?? _factories.FirstOrDefault(f => f.Id == "text");
+
+    // Open with: the default editor comes first, then the others in registration order.
     private bool OpenWith(string path, System.Drawing.Rectangle? anchor)
     {
         if (Directory.Exists(path) || _factories.Count == 0) return false;
-        IEditorFactory? enter = _factories.FirstOrDefault(f => f.Matches(path)) ?? _factories.FirstOrDefault(f => f.Id == "text");
+        IEditorFactory? enter = DefaultEditor(path);
         IReadOnlyList<IEditorFactory> editors = enter is null ? _factories : [enter, .. _factories.Where(f => f != enter)];
         IEditorFactory? chosen = EditorPrompt(editors, anchor);
         return chosen is not null && Open(path, chosen.Id);
@@ -879,6 +920,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
             _jobs.Dispose();
+
+            // A session of an unfinished close is not released but disposed below: a release would go on with the starts it held.
+            _asked.Clear();
             App.Keyboard.KeyDown -= GlobalKey;
             App.Mouse.MouseEvent -= OnMouse;
             foreach (Tab tab in _tabs.ToArray())

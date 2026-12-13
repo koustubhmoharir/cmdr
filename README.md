@@ -8,7 +8,7 @@ stopping a command stops everything it started.
 Runs on Linux and Windows.
 
 This repository also contains **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)),
-and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL (see [docs/dbx.md](docs/dbx.md)), **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)), and **termex**, a tabbed workspace for these editors and plain text (see [docs/termex.md](docs/termex.md)).
+and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL (see [docs/dbx.md](docs/dbx.md)), **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)), and **termex**, a tabbed workspace for these editors, for cmdr and logvu configurations and for plain text (see [docs/termex.md](docs/termex.md)).
 
 ```
 ╭┤cmdr.json├───────────────────╮╭┤servers / web├─────────────────────────────╮

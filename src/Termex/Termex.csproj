@@ -12,12 +12,23 @@
     <ProjectReference Include="../Cfgedit.Tui/Cfgedit.Tui.csproj" />
     <ProjectReference Include="../Mdedit.Tui/Mdedit.Tui.csproj" />
     <ProjectReference Include="../Csvedit.Tui/Csvedit.Tui.csproj" />
-    <ProjectReference Include="../Cmdr.Core/Cmdr.Core.csproj" />
-    <ProjectReference Include="../Logvu.Core/Logvu.Core.csproj" />
+    <ProjectReference Include="../Cmdr.Tui/Cmdr.Tui.csproj" />
+    <ProjectReference Include="../Logvu.Tui/Logvu.Tui.csproj" />
+    <ProjectReference Include="../Shared.Core/Shared.Core.csproj" />
+    <ProjectReference Include="../Shared.Processes/Shared.Processes.csproj" />
     <ProjectReference Include="../Shared.Tui/Shared.Tui.csproj" />
     <ProjectReference Include="../../Terminal.Gui/Terminal.Gui/Terminal.Gui.csproj"
                       AdditionalProperties="$(TerminalGuiBuildProperties)" />
     <InternalsVisibleTo Include="Termex.Tests" />
+  </ItemGroup>
+
+  <!--
+    Thread-pool workers go to sleep as soon as they run out of work instead of spinning first. Every chunk a command
+    writes wakes a worker (the pipe reads are async), and the spin after each wake-up cost several percent of a core
+    while a command streams output, against about a third of that without it.
+  -->
+  <ItemGroup>
+    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
   <!-- Framework-dependent single executable, with native dependencies extracted on first run. -->

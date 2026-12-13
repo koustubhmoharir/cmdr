@@ -1,0 +1,329 @@
+using System.Reflection;
+using Cfgedit.Tui;
+using Cmdr.Core.Config;
+using Cmdr.Tui;
+using Csvedit.Tui;
+using Logvu.Core.Config;
+using Logvu.Tui;
+using Mdedit.Tui;
+using Shared.Core;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using Termex;
+using CmdrSession = Cmdr.Core.Session.Session;
+
+namespace Termex.Tests;
+
+/// <summary>
+/// cmdr and logvu configurations in the workspace, with their real factories over temp files: which editor opens a file, the question after a
+/// failed open, the tab that stays alive while hidden, and the close of a tab with commands running. The configuration editor is a stand-in,
+/// because the real one reads the user's settings; the logvu factory is built with a trust store of the test's own, because the public one
+/// reads the user's trusted folders.
+/// </summary>
+public sealed class WorkspaceHostedTests
+{
+    // Stands for the configuration editor. Which files it matches is the real factory's rule; the tab is a plain view.
+    private sealed class ConfigStandIn : IEditorFactory
+    {
+        public string Id => "cfg";
+        public string Name => "Configuration";
+        public bool Matches(string path) => new ConfigEditorFactory([]).Matches(path);
+        public List<string> Opened { get; } = [];
+
+        public IEditorSession Open(IEditorHost host, string path, bool create)
+        {
+            Opened.Add(path);
+            return new PlainSession(path);
+        }
+    }
+
+    private sealed class PlainSession(string path) : IEditorSession
+    {
+        public View View { get; } = new TextField();
+        public string Path => path;
+        public bool IsDirty => false;
+        public bool IsBusy => false;
+        public long Revision => 0;
+        public string? LossWarning => null;
+        public event Action? Changed { add { } remove { } }
+        public bool PrepareToLeave() => true;
+        public void Activate() { }
+        public void Deactivate() { }
+        public void Save(Action<bool> completed) => completed(true);
+        public void Dispose() => View.Dispose();
+    }
+
+    // A temporary folder of the test, deleted with the test.
+    private sealed class TempFolder : IDisposable
+    {
+        public string Root { get; } = Directory.CreateTempSubdirectory("termex-hosted-").FullName;
+
+        public string Write(string name, string text)
+        {
+            string file = System.IO.Path.Combine(Root, name);
+            File.WriteAllText(file, text);
+            return file;
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                Directory.Delete(Root, recursive: true);
+            }
+            catch (IOException)
+            {
+                // Best effort: the folder is left behind when it cannot be removed.
+            }
+        }
+    }
+
+    private sealed class Context
+    {
+        public required IApplication App { get; init; }
+        public required Workspace Workspace { get; init; }
+        public required ConfigStandIn Config { get; init; }
+        public List<string> Errors { get; } = [];
+    }
+
+    private static string CmdrText => "{ \"$schema\": \"" + CmdrConfig.SchemaUri + "\", \"groups\": [] }";
+
+    private static string LogvuText(string envScript = "") =>
+        "{ \"$schema\": \"" + LogvuConfig.SchemaUri + "\"" + envScript + ", \"logsDirectory\": \".\", \"filePrefix\": \"app\", \"fileNamePattern\": \"^app[.]log$\" }";
+
+    // The factory of logvu with the trust store and the answer of the test: a declined question, as a user who says no gives.
+    private static LogEditorFactory DecliningLogvu(TrustedFolders folders)
+    {
+        Func<IApplication, TrustQuestion, bool> declined = (_, _) => false;
+        object?[] arguments = [folders, declined, null];
+        return (LogEditorFactory)Activator.CreateInstance(
+            typeof(LogEditorFactory), BindingFlags.Instance | BindingFlags.NonPublic, null, arguments, null)!;
+    }
+
+    // Runs the steps on the UI loop of a workspace over the real factories, with the given logvu factory and recent list.
+    private static void Run(string folder, Func<Context, IEnumerable<bool>> steps, LogEditorFactory? logvu = null, RecentFiles? recent = null)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 30);
+        var config = new ConfigStandIn();
+        using var workspace = new Workspace(
+            app,
+            [new MarkdownEditorFactory(), new CommandEditorFactory(), logvu ?? new LogEditorFactory(), config, new CsvEditorFactory(), new TextEditorFactory()],
+            folder,
+            recent);
+
+        // An editor question is a failure of the default rule, so it must not be asked.
+        workspace.EditorPrompt = (_, _) => throw new InvalidOperationException("A question about the editor was asked.");
+        var context = new Context { App = app, Workspace = workspace, Config = config };
+        workspace.ReportError = context.Errors.Add;
+        UiScenario.Run(app, workspace, () => steps(context));
+    }
+
+    // Presses the button of the first dialog that is shown, once it is shown. The returned flag says whether a dialog was answered.
+    private static Func<bool> AnswerDialog(IApplication app, string label)
+    {
+        bool answered = false;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (answered) return false;
+            if (app.TopRunnableView is not Dialog dialog) return true;
+            answered = true;
+            dialog.Buttons.Single(button => button.Text.Replace("_", string.Empty) == label).InvokeCommand(Command.Accept);
+            return false;
+        });
+        return () => answered;
+    }
+
+    // The session of cmdr's model behind a commands tab: the workspace shows the window, and the model runs the commands. Reached as the tests of
+    // the factory reach it, since the tab's class is internal to cmdr.
+    private static CmdrSession ModelOf(IEditorSession tab)
+    {
+        object? model = tab.GetType().GetField("_session", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(tab);
+        return (CmdrSession)model!;
+    }
+
+    [Fact]
+    public void Each_schema_opens_in_its_own_editor_without_a_question_and_another_json_goes_to_the_configuration_editor()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        string logs = folder.Write("logs.json", LogvuText());
+        string other = folder.Write("other.json", "{ \"hello\": true }");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            Assert.Contains("Commands (cmdr)", c.Workspace.Title, StringComparison.Ordinal);
+            Assert.True(c.Workspace.Open(logs));
+            Assert.Contains("Logs (logvu)", c.Workspace.Title, StringComparison.Ordinal);
+            Assert.True(c.Workspace.Open(other));
+            Assert.Contains("Configuration", c.Workspace.Title, StringComparison.Ordinal);
+            Assert.Equal([other], c.Config.Opened);
+            Assert.Empty(c.Errors);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Open_with_offers_the_default_editor_of_a_commands_config_first_then_the_others_in_registration_order()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            IReadOnlyList<IEditorFactory>? offered = null;
+            c.Workspace.EditorPrompt = (editors, _) =>
+            {
+                offered = editors;
+                return null;
+            };
+            Assert.False(((IBrowserHost)c.Workspace).OpenWith(commands, null));
+            Assert.Equal(["cmdr", "md", "logvu", "cfg", "csv", "text"], offered!.Select(editor => editor.Id));
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_commands_config_that_does_not_load_gives_a_message_and_the_question_that_leads_to_open_with()
+    {
+        using var folder = new TempFolder();
+        string broken = folder.Write("broken.json", "{ \"$schema\": \"" + CmdrConfig.SchemaUri + "\", \"groups\": [");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            IReadOnlyList<IEditorFactory>? offered = null;
+            c.Workspace.EditorPrompt = (editors, _) =>
+            {
+                offered = editors;
+                return null;
+            };
+            Func<bool> answered = AnswerDialog(c.App, "Open with");
+
+            Assert.False(((IBrowserHost)c.Workspace).OpenFile(broken));
+
+            Assert.True(answered());
+            Assert.Single(c.Errors);
+            Assert.Contains("Malformed JSON", c.Errors[0], StringComparison.Ordinal);
+            Assert.Equal("cmdr", offered![0].Id);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_logvu_config_cancelled_at_the_trust_question_is_silent_and_asks_nothing_more()
+    {
+        using var folder = new TempFolder();
+        string script = folder.Write("logs.json", LogvuText(", \"envScript\": { \"program\": \"sh\", \"args\": [\"-c\", \"true\"] }"));
+        var logvu = DecliningLogvu(new TrustedFolders(System.IO.Path.Combine(folder.Root, "trusted.json")));
+        Run(folder.Root, Steps, logvu);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            bool shown = false;
+            bool done = false;
+            c.App.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (done) return false;
+                if (c.App.TopRunnableView is Dialog dialog)
+                {
+                    shown = true;
+                    c.App.RequestStop(dialog);
+                }
+
+                return true;
+            });
+
+            Assert.False(((IBrowserHost)c.Workspace).OpenFile(script));
+            done = true;
+
+            Assert.False(shown);
+            Assert.Empty(c.Errors);
+            Assert.Empty(c.Workspace.Sessions);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void A_commands_tab_that_is_hidden_keeps_its_commands_running_and_closing_it_stops_them()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var folder = new TempFolder();
+        string commands = System.IO.Path.Combine(folder.Root, "commands.json");
+        ConfigStore.Save(new CmdrConfig
+        {
+            Schema = CmdrConfig.SchemaUri,
+            Groups = [new GroupSpec { Name = "g", Items = [new CommandSpec { Name = "a", Program = "sleep", Args = new List<string> { "30" } }] }],
+        }, commands);
+        string other = folder.Write("other.json", "{ \"hello\": true }");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            CmdrSession model = ModelOf(c.Workspace.Active!);
+            Assert.Null(model.Activate(model.AllEntries));
+
+            // The tab is hidden by the other tab, and its command keeps running.
+            Assert.True(c.Workspace.Open(other));
+            Assert.Single(model.ActiveEntries);
+
+            // Closing it asks about the running command: Stop and wait stops it, and the close ends when it has.
+            Func<bool> answered = AnswerDialog(c.App, "Stop and wait");
+            c.Workspace.Close(c.Workspace.Sessions[0]);
+            Assert.True(answered());
+            Assert.Empty(model.ActiveEntries);
+            Assert.Single(c.Workspace.Sessions);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Esc_in_a_commands_tab_keeps_the_tab_and_Ctrl_F4_closes_an_idle_one_without_a_question()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            IEditorSession tab = c.Workspace.Active!;
+
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.Same(tab, c.Workspace.Active);
+            Assert.Single(c.Workspace.Sessions);
+
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F4.WithCtrl);
+            Assert.Empty(c.Workspace.Sessions);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Opening_a_commands_and_a_logvu_config_records_both_in_the_recent_files()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        string logs = folder.Write("logs.json", LogvuText());
+        RecentFiles recent = RecentFiles.Load(System.IO.Path.Combine(folder.Root, "recent.json"));
+        Run(folder.Root, Steps, recent: recent);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            Assert.True(c.Workspace.Open(logs));
+            Assert.Contains(commands, recent.Files);
+            Assert.Contains(logs, recent.Files);
+            yield break;
+        }
+    }
+}
