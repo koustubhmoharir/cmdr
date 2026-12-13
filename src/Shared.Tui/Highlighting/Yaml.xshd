@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of YAML for the viewers of the applications (SyntaxHighlighting.cs). The grammar is flat: the engine has no
+  indentation state, so it recognises a token by the text around it.
+
+  Where a value or a key can start (VS below): at the line start after the indentation and any "- " or "? ", after a ":" with white
+  space, and after "[", "{" or ",". Keys and quoted scalars begin only there, so the apostrophe in don't starts nothing. A value
+  that is a number or a constant, or a quoted value, may follow an anchor or a tag (&a, !!str) at that place.
+  Quoted scalars are spans, so that a "#" or a colon inside them is not a comment or a key separator. A key is followed by a colon and
+  white space or the line end.
+
+  Known limitation: a block scalar (after | or >) has no state for its body, so the body is coloured as ordinary YAML: a line in it
+  that looks like a key, a comment or a number is coloured as one.
+
+  The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+  The regular expressions are compiled with IgnorePatternWhitespace in the rules that are element text, so whitespace is written as \s.
+-->
+<SyntaxDefinition name="Yaml" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="Key" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Constant" foreground="#569cd6" category="CodeConstant" />
+  <Color name="Punctuation" foreground="#d4d4d4" category="CodePunctuation" />
+  <Color name="Variable" foreground="#9cdcfe" category="CodeAttribute" />
+  <Color name="Section" foreground="#4ec9b0" category="CodeType" />
+  <Color name="Directive" foreground="#c586c0" category="CodePreprocessor" />
+
+  <RuleSet name="DoubleEscape">
+    <Span color="String" begin="\\" end="." />
+  </RuleSet>
+  <RuleSet name="SingleQuoted">
+    <Span color="String" begin="'(?=')" end="'" />
+  </RuleSet>
+  <RuleSet name="KeyEscape">
+    <Span color="Key" begin="\\" end="." />
+  </RuleSet>
+
+  <RuleSet>
+    <!-- A comment starts at a # at the line start or after white space. A # inside a plain value after a non-space is text. -->
+    <Span color="Comment" begin="(?&lt;!\S)\#" end="$" />
+
+    <!--
+      Quoted keys: the look-ahead finds the closing quote followed by a colon and white space or the line end. The key spans come before the
+      value spans in this rule set, so a quote that begins a key takes the key colour.
+    -->
+    <Span color="Key" begin="(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)&quot;(?=(?&gt;(?:[^&quot;\\]|\\.)*)&quot;\s*:(?:\s|$))" end="&quot;" ruleSet="KeyEscape" />
+    <Span color="Key" begin="(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)'(?=(?&gt;(?:[^']|'')*)'\s*:(?:\s|$))" end="'(?!')" ruleSet="SingleQuoted" />
+
+    <!-- Quoted values. A single-quoted scalar holds '' for an apostrophe; a double-quoted one has backslash escapes. -->
+    <Span color="String" begin="(?&lt;=(?:^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)(?:[&amp;!][^\s,\[\]{}]*\s+)*)&quot;" end="&quot;" ruleSet="DoubleEscape" />
+    <Span color="String" begin="(?&lt;=(?:^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)(?:[&amp;!][^\s,\[\]{}]*\s+)*)'" end="'(?!')" ruleSet="SingleQuoted" />
+
+    <!-- Document markers and directives, whole lines. -->
+    <Rule color="Directive">^(?:---|\.\.\.)(?=\s|$)</Rule>
+    <Rule color="Directive">^%.*</Rule>
+
+    <!-- A plain key: text up to a colon that is followed by white space or the line end. -->
+    <Rule color="Key">(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)[^\s\#'"\[\]{},&amp;*!|&gt;%@\x60:?-][^\#:,\[\]{}]*?(?=\s*:(?:\s|$))</Rule>
+
+    <!-- Anchors and aliases. Tags are types. -->
+    <Rule color="Variable">(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)[&amp;*][^\s,\[\]{}]+</Rule>
+    <Rule color="Section">(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)![^\s,\[\]{}]*</Rule>
+
+    <!-- Block scalar headers: | or > with optional indentation and chomping indicators, then nothing but a comment. -->
+    <Rule color="Punctuation">(?&lt;=^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)[|&gt;][1-9+-]*(?=\s*$|\s+\#)</Rule>
+
+    <!--
+      The constants and numbers are whole plain values: the value starts where a value can start and is followed by the line end, a comment
+      (after white space) or a flow indicator.
+    -->
+    <Rule color="Constant">(?&lt;=(?:^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)(?:[&amp;!][^\s,\[\]{}]*\s+)*)(?:true|True|TRUE|false|False|FALSE|null|Null|NULL|~)(?=\s*(?:$|[,\]}])|\s+\#)</Rule>
+    <Rule color="Number">(?&lt;=(?:^\s*(?:[-?]\s+)*|:\s+|[\[{,]\s*)(?:[&amp;!][^\s,\[\]{}]*\s+)*)(?&gt;[-+]?(?:0x[0-9a-fA-F]+|0o[0-7]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)|[-+]?\.(?:inf|Inf|INF|nan|NaN|NAN))(?=\s*(?:$|[,\]}])|\s+\#)</Rule>
+
+    <Rule color="Punctuation">[\[\]{},]</Rule>
+  </RuleSet>
+</SyntaxDefinition>

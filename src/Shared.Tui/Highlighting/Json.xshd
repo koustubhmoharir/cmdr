@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of JSON, JSON with comments (JSONC) and JSON5 for the viewers of the applications (SyntaxHighlighting.cs). The three
+  dialects share one grammar: // and block comments are always coloured, and single-quoted strings and unquoted keys are taken too.
+
+  Strings are spans, not rules: a rule cannot run across the start of a span, so a string holding "//" or "/*" would be cut at that text.
+  A key is a string followed by a colon: the begin of the key span looks ahead for the colon. An unquoted key is a rule, as is every
+  other token. Comment spans have no rule set, so the text inside them (braces, quotes, apostrophes) does not change what follows.
+
+  The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+-->
+<SyntaxDefinition name="Json" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="Key" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Constant" foreground="#569cd6" category="CodeConstant" />
+  <Color name="Punctuation" foreground="#d4d4d4" category="CodePunctuation" />
+
+  <!-- A backslash escapes the next character. The escape is a nested span, so that an escaped quote does not end the string. -->
+  <RuleSet name="StringEscape">
+    <Span color="String" begin="\\" end="." />
+  </RuleSet>
+  <RuleSet name="KeyEscape">
+    <Span color="Key" begin="\\" end="." />
+  </RuleSet>
+
+  <RuleSet>
+    <Span color="Comment" begin="//" end="$" />
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" />
+
+    <!-- A key: a double-quoted string that the look-ahead finds followed by a colon. -->
+    <Span color="Key" begin="&quot;(?=(?&gt;(?:[^&quot;\\]|\\.)*)&quot;\s*:)" end="&quot;" ruleSet="KeyEscape" />
+    <Span color="Key" begin="'(?=(?&gt;(?:[^'\\]|\\.)*)'\s*:)" end="'" ruleSet="KeyEscape" />
+
+    <!-- A string that is not a key. An unclosed string ends at the line end. -->
+    <Span color="String" begin="&quot;" end="&quot;" ruleSet="StringEscape" />
+    <Span color="String" begin="'" end="'" ruleSet="StringEscape" />
+
+    <!-- An unquoted key (JSON5) is an identifier followed by a colon. It is listed before the constants, so that true: is a key. -->
+    <Rule color="Key">(?&lt;![\w$])[A-Za-z_$][\w$]*(?=\s*:)</Rule>
+    <Rule color="Constant">(?&lt;![\w$])(?:true|false|null|[+-]?Infinity|NaN)(?![\w$])</Rule>
+    <!-- Hexadecimal, a sign, a leading or trailing dot, and an exponent. The group is atomic, so that a long digit run does not backtrack. -->
+    <Rule color="Number">(?&lt;![\w.])(?&gt;[+-]?(?:0[xX][0-9a-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?))(?![\w.])</Rule>
+    <Rule color="Punctuation">[{}\[\]:,]</Rule>
+  </RuleSet>
+</SyntaxDefinition>

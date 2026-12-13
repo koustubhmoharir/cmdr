@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of POSIX sh, bash and zsh for the viewers of the applications (SyntaxHighlighting.cs). The grammar is flat, with
+  the rule sets that recurse: a command substitution $(...) holds the code rule set, and a double-quoted string holds the substitutions,
+  so a quote inside $(...) does not end the string around it.
+
+  Rules that cut at a span start (the engine matches the rules only up to the next span) are kept off the span openers: a comment is a
+  # at a word start only, and a keyword or a number is a whole word. A backslash and the character after it are a span of their own in
+  every rule set that has escapes, so that an escaped quote, $ or # begins nothing, and an escaped backslash escapes nothing.
+
+  Known limitations: a plain word inside $(...) in double quotes keeps the colour of the string around it, unless a rule colours it.
+  A here-document is one String span, from its <<TAG to the line that holds the TAG alone; nothing inside it is highlighted. The engine
+  cannot repeat the tag of a begin in its end, so only the common tags are exact; another tag in capitals ends at the first line that
+  holds one word in capitals alone, and a tag in lower case is not taken (it would look like a shift).
+
+  The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+-->
+<SyntaxDefinition name="Shell" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="Key" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Keyword" foreground="#569cd6" category="CodeKeyword" />
+  <Color name="Function" foreground="#dcdcaa" category="CodeFunctionName" />
+  <Color name="Variable" foreground="#9cdcfe" category="CodeAttribute" />
+  <Color name="Punctuation" foreground="#d4d4d4" category="CodePunctuation" />
+
+  <!--
+    The variables: $name, $1, $?, $#, $@, $*, $$, $!, $- and ${...}. The braces are a span, not a rule, so
+    that a quoted word inside them is a string of its own: "${x:-"q"}" is one double-quoted string.
+  -->
+  <RuleSet name="Values">
+    <Span color="Variable" begin="\$\{" end="\}" ruleSet="Parameter" />
+    <Import ruleSet="Variables" />
+  </RuleSet>
+  <!-- The same inside double quotes, where an apostrophe in ${...} is text: "${1:?can't read}". -->
+  <RuleSet name="QuotedValues">
+    <Span color="Variable" begin="\$\{" end="\}" ruleSet="QuotedParameter" />
+    <Import ruleSet="Variables" />
+  </RuleSet>
+  <RuleSet name="Variables">
+    <Rule color="Variable">\$(?:[A-Za-z_]\w*|\d|[?\#@*!$_-])</Rule>
+  </RuleSet>
+  <!-- The inside of ${...}: a quoted word (a double-quoted one takes the substitutions), a literal one, and the variables. -->
+  <RuleSet name="Parameter">
+    <Span color="String" multiline="true" begin="'" end="'" />
+    <Import ruleSet="QuotedParameter" />
+  </RuleSet>
+  <RuleSet name="QuotedParameter">
+    <Span color="Variable" begin="\\" end="." />
+    <Span color="String" multiline="true" begin="&quot;" end="&quot;" ruleSet="Double" />
+    <Import ruleSet="Variables" />
+  </RuleSet>
+
+  <!-- The inside of $((...)): the variables and the numbers. -->
+  <RuleSet name="Arithmetic">
+    <Import ruleSet="Values" />
+    <Rule color="Number">(?&lt;![\w$.-])(?&gt;\d+)(?![\w.])</Rule>
+  </RuleSet>
+
+  <!-- The escape of a double-quoted string, or of a $'...' string: a backslash and the next character. -->
+  <RuleSet name="Escape">
+    <Span color="String" begin="\\" end="." />
+  </RuleSet>
+
+  <!--
+    The substitutions, in both the code and the double-quoted strings. $((...)) is listed before $(...), so that it is not taken for a
+    command substitution. The brackets are punctuation; the text inside is code (or arithmetic).
+  -->
+  <RuleSet name="Commands">
+    <Span ruleSet="Arithmetic">
+      <Begin color="Punctuation">\$\(\(</Begin>
+      <End color="Punctuation">\)\)</End>
+    </Span>
+    <Span ruleSet="Code">
+      <Begin color="Punctuation">\$\(</Begin>
+      <End color="Punctuation">\)</End>
+    </Span>
+  </RuleSet>
+
+  <!-- The inside of a double-quoted string: its escapes (a backslash and the next character), and the substitutions. -->
+  <RuleSet name="Double">
+    <Span color="String" begin="\\" end="." />
+    <Import ruleSet="Commands" />
+    <Import ruleSet="QuotedValues" />
+  </RuleSet>
+
+  <!--
+    The code: a comment, the strings, the here-documents, and the words. The here-document tags are exact spans, one per tag, each ending
+    at its own tag alone on a line (leading tabs allowed); <<< is not one.
+  -->
+  <RuleSet name="Code">
+    <!-- An escaped character, which begins nothing. -->
+    <Span begin="\\" end="." />
+
+    <!-- A comment starts at a # that begins a word: not after a word character, a $, a { or a backslash. -->
+    <Span color="Comment" begin="(?&lt;![^\s;&amp;|()&lt;&gt;`])\#" end="$" />
+
+    <!-- Here-documents. -->
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?EOF|'EOF'|&quot;EOF&quot;)(?!\w)" end="^\t*EOF$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?EOT|'EOT'|&quot;EOT&quot;)(?!\w)" end="^\t*EOT$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?END|'END'|&quot;END&quot;)(?!\w)" end="^\t*END$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?EOL|'EOL'|&quot;EOL&quot;)(?!\w)" end="^\t*EOL$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?HEREDOC|'HEREDOC'|&quot;HEREDOC&quot;)(?!\w)" end="^\t*HEREDOC$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?SQL|'SQL'|&quot;SQL&quot;)(?!\w)" end="^\t*SQL$" />
+    <Span color="String" multiline="true" begin="(?&lt;!&lt;)&lt;&lt;-?\s*(?:\\?[A-Z_][A-Z0-9_]*|'[A-Z_][A-Z0-9_]*'|&quot;[A-Z_][A-Z0-9_]*&quot;)(?!\w)" end="^\t*[A-Z_][A-Z0-9_]*$" />
+
+    <!-- $'...': a string with backslash escapes, over lines. -->
+    <Span color="String" multiline="true" begin="\$'" end="'" ruleSet="Escape" />
+
+    <!-- '...' has no escapes and runs over lines. "..." has backslash escapes and the substitutions, and runs over lines. -->
+    <Span color="String" multiline="true" begin="'" end="'" />
+    <Span color="String" multiline="true" begin="&quot;" end="&quot;" ruleSet="Double" />
+
+    <!-- A function: the keyword, then the name (the name is the end of the span, so that it is coloured as a function). -->
+    <Span color="Function">
+      <Begin color="Keyword">(?&lt;![\w$=./-])function\s+(?=[A-Za-z_])</Begin>
+      <End color="Function">[A-Za-z_][\w.:-]*</End>
+    </Span>
+
+    <Import ruleSet="Commands" />
+    <Import ruleSet="Values" />
+
+    <Rule color="Keyword">(?&lt;![\w$=./-])(?:if|then|elif|else|fi|for|while|until|do|done|case|esac|in|select|function|time|return|break|continue|exit|export|local|readonly|declare|typeset|unset|shift|trap|set|source|eval|exec)(?![\w=./-])</Rule>
+    <Rule color="Function">(?&lt;![\w$=./-])(?:echo|printf|read|cd|test|pwd|alias|command|type|umask|wait|kill)(?![\w=./-])</Rule>
+    <!-- A function definition: a name followed by (). -->
+    <Rule color="Function">(?&lt;![\w$=./-])[A-Za-z_][\w.:-]*(?=\s*\(\s*\))</Rule>
+    <!-- An assignment: a name followed by =, +=, or an index and =. The name is the key. -->
+    <Rule color="Key">(?&lt;![\w$=./-])[A-Za-z_]\w*(?=(?:\[[^\]\s]*\])?\+?=(?!=))</Rule>
+    <Rule color="Number">(?&lt;![\w$.-])(?&gt;\d+)(?![\w.])</Rule>
+  </RuleSet>
+
+  <RuleSet>
+    <Import ruleSet="Code" />
+  </RuleSet>
+</SyntaxDefinition>

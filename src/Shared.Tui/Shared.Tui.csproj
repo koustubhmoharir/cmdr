@@ -29,6 +29,15 @@
     <Error Text="The Terminal.Gui submodule is missing. Run: git submodule update --init" />
   </Target>
 
+  <!-- The syntax highlighting grammars (see Highlighting/SyntaxHighlighting.cs). Each has the LogicalName that the code reads. -->
+  <ItemGroup>
+    <EmbeddedResource Include="Highlighting\Json.xshd" LogicalName="Shared.Tui.Highlighting.Json.xshd" />
+    <EmbeddedResource Include="Highlighting\Yaml.xshd" LogicalName="Shared.Tui.Highlighting.Yaml.xshd" />
+    <EmbeddedResource Include="Highlighting\Toml.xshd" LogicalName="Shared.Tui.Highlighting.Toml.xshd" />
+    <EmbeddedResource Include="Highlighting\Env.xshd" LogicalName="Shared.Tui.Highlighting.Env.xshd" />
+    <EmbeddedResource Include="Highlighting\Shell.xshd" LogicalName="Shared.Tui.Highlighting.Shell.xshd" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="Shared.Tui.Tests" />
     <InternalsVisibleTo Include="Cmdr.Tests" />

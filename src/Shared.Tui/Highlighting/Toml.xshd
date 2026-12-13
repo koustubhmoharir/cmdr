@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The lexical rules of TOML for the viewers of the applications (SyntaxHighlighting.cs).
+
+  A table header ([table] or [[array]]) is a span, not a rule, so that a quoted key holding a "]" is not taken for the end of the header.
+  The header begins only where the look-ahead finds dotted bare or quoted keys and then nothing but a comment or the line end: so [1, 2],
+  inside a multi-line array is not a header. A quoted key is a span whose look-ahead finds the "=" (or the dot of a dotted key).
+
+  Strings are spans, so that a "#" or a "=" inside them is text. Single-line strings end at the line end when unclosed; the multi-line
+  forms """ and ''' run over lines.
+
+  The colours name their Terminal.Gui roles with category=; the foreground is the fallback for a theme without them.
+-->
+<SyntaxDefinition name="Toml" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="Key" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Constant" foreground="#569cd6" category="CodeConstant" />
+  <Color name="Punctuation" foreground="#d4d4d4" category="CodePunctuation" />
+  <Color name="Section" foreground="#4ec9b0" category="CodeType" />
+
+  <RuleSet name="Escape">
+    <Span color="String" begin="\\" end="." />
+  </RuleSet>
+  <RuleSet name="KeyEscape">
+    <Span color="Key" begin="\\" end="." />
+  </RuleSet>
+  <!-- The parts of a header: a quoted part is a span, so that a bracket inside it does not end the header. -->
+  <RuleSet name="HeaderKey">
+    <Span color="Section" begin="&quot;" end="&quot;" ruleSet="HeaderEscape" />
+    <Span color="Section" begin="'" end="'" />
+  </RuleSet>
+  <RuleSet name="HeaderEscape">
+    <Span color="Section" begin="\\" end="." />
+  </RuleSet>
+  <!-- The inside of a multi-line basic string: its backslash escapes. -->
+  <RuleSet name="MultiEscape">
+    <Span color="String" begin="\\" end="." />
+  </RuleSet>
+
+  <RuleSet>
+    <Span color="Comment" begin="\#" end="$" />
+
+    <!--
+      A table header: keys, then the closing bracket followed by a comment or the line end. The begin is after the indentation only. The
+      array form is listed first, so that [[ is not a table begin.
+    -->
+    <Span color="Section" begin="(?&lt;=^\s*)\[\[(?=\s*(?:[A-Za-z0-9_-]+|&quot;(?&gt;(?:[^&quot;\\]|\\.)*)&quot;|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_-]+|&quot;(?&gt;(?:[^&quot;\\]|\\.)*)&quot;|'[^']*'))*\s*\]\]\s*(?:\#|$))" end="\]\](?=\s*(?:\#|$))" ruleSet="HeaderKey" />
+    <Span color="Section" begin="(?&lt;=^\s*)\[(?=\s*(?:[A-Za-z0-9_-]+|&quot;(?&gt;(?:[^&quot;\\]|\\.)*)&quot;|'[^']*')(?:\s*\.\s*(?:[A-Za-z0-9_-]+|&quot;(?&gt;(?:[^&quot;\\]|\\.)*)&quot;|'[^']*'))*\s*\](?!\])\s*(?:\#|$))" end="\](?=\s*(?:\#|$))" ruleSet="HeaderKey" />
+
+    <!-- Quoted keys: the look-ahead finds the "=" or the dot after the closing quote. The key spans are listed before the value spans. -->
+    <Span color="Key" begin="(?&lt;=(?:^|[{,]|\.)\s*)&quot;(?=(?&gt;(?:[^&quot;\\]|\\.)*)&quot;\s*[.=])" end="&quot;" ruleSet="KeyEscape" />
+    <Span color="Key" begin="(?&lt;=(?:^|[{,]|\.)\s*)'(?=[^']*'\s*[.=])" end="'" />
+
+    <!-- Strings. The three-quote forms are listed before the single quote, which they would otherwise match first. -->
+    <Span color="String" multiline="true" begin="&quot;&quot;&quot;" end="&quot;&quot;&quot;" ruleSet="MultiEscape" />
+    <Span color="String" multiline="true" begin="'''" end="'''" />
+    <Span color="String" begin="&quot;" end="&quot;" ruleSet="Escape" />
+    <Span color="String" begin="'" end="'" />
+
+    <!-- Bare keys: the look-ahead finds the rest of the dotted key and then the "=", so the 2 of [1.5, 2.5] is not a key. -->
+    <Rule color="Key">(?&lt;=^\s*|[{,]\s*|\.\s*)[A-Za-z0-9_-]+(?=(?:\s*\.\s*(?:[A-Za-z0-9_-]+|"[^"]*"|'[^']*'))*\s*=)</Rule>
+
+    <!-- Dates, times and numbers, as whole values. The atomic group keeps the longest form, a date before a number. -->
+    <Rule color="Number">(?&lt;![\w.:+-])(?&gt;\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?|[+-]?(?:0x[0-9A-Fa-f](?:_?[0-9A-Fa-f])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|\d(?:_?\d)*(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?|inf|nan))(?![\w.:])</Rule>
+    <Rule color="Constant">(?&lt;![\w.:+-])(?:true|false)(?![\w.:-])</Rule>
+
+    <Rule color="Punctuation">[=,.\[\]{}]</Rule>
+  </RuleSet>
+</SyntaxDefinition>
