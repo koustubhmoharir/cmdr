@@ -409,6 +409,53 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
+    public void Ctrl_Z_right_after_entering_text_mode_leaves_the_text_intact()
+    {
+        OpenedFile file = Open("settings.json", JsonText);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.Z.WithCtrl));
+
+        Assert.Equal(JsonText, ViewText(session));
+        Assert.Equal(JsonText, ControllerText(session));
+        Assert.Equal(JsonText, OnDisk(file));
+    }
+
+    [Fact]
+    public void An_edit_in_text_mode_is_still_undoable_after_Ctrl_S_in_text_mode()
+    {
+        // Text that does not parse stays in text mode after a save. Text that parses would switch to the tree, and its undo is not the text's.
+        const string broken = "{\"a\" 1}";
+        OpenedFile file = Open("settings.json", broken);
+
+        Session session = Run(
+            file,
+            80,
+            24,
+            null,
+            null,
+            (_, w) => Keys(w, Key.End),
+            (_, w) => Type(w, " "),
+            (app, w) =>
+            {
+                using var prompt = new DialogWatch(app, "the save prompt", IsDialogTitled("Save"), null, "Save");
+                Keys(w, Key.S.WithCtrl);
+                prompt.Finish();
+            },
+            (_, w) => Assert.Equal(broken + " ", OnDisk(file)),
+            (_, w) => Keys(w, Key.Z.WithCtrl));
+
+        Assert.Equal(broken, ViewText(session));
+        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Mixed_line_endings_are_editable_and_saving_keeps_every_line_break_as_it_was()
     {
         string text = "{\r\n  \"a\": 1,\n  \"b\": 2\r\n}";

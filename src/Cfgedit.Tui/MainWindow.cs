@@ -1118,7 +1118,7 @@ internal sealed class MainWindow : Window, ISearchHost
         try
         {
             _textView.LineBreak = _controller.Newline;
-            _textView.Text = text.Text;
+            _textView.LoadText(text.Text);
             MoveTextCursor(offset);
         }
         finally

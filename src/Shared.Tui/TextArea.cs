@@ -242,6 +242,33 @@ public class TextArea : Terminal.Gui.Editor.Editor
     }
 
     /// <summary>
+    /// Loads the text as the text of a newly opened file. When the text differs from the text in the box, the text is set and
+    /// the undo history is cleared, so that an undo cannot bring back the text the box had before the load. When it is the same, the text and
+    /// the undo history are left as they are, and no change is raised. In both cases the caret goes to the start of the text, with no
+    /// selection and no extra carets, and the view is scrolled to the top left.
+    /// </summary>
+    /// <param name="text">The text to load.</param>
+    /// <exception cref="ArgumentNullException">The text is null.</exception>
+    public void LoadText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        TextDocument document = Document ?? throw new InvalidOperationException("The text area has no document.");
+        if (text != Text)
+        {
+            Text = text;
+            document.UndoStack.ClearAll();
+        }
+
+        ClearAdditionalCarets();
+        ClearSelection();
+        CaretOffset = 0;
+        if (Viewport.X != 0 || Viewport.Y != 0)
+        {
+            Viewport = Viewport with { X = 0, Y = 0 };
+        }
+    }
+
+    /// <summary>
     /// Binds Tab to inserting a tab character and Shift+Tab to unindenting when <see cref="TabInserts"/> is set. Otherwise both keys are
     /// unbound, so that they reach the focus navigation of the application.
     /// </summary>

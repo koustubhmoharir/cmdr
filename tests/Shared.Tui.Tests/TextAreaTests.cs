@@ -857,6 +857,109 @@ public sealed class TextAreaTests
             });
     }
 
+    [Fact]
+    public void LoadText_puts_the_caret_at_the_start_with_no_selection()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.Text = "old text";
+                f.Area.CaretOffset = 0;
+                SelectForward(f, 3);
+                Assert.True(f.Area.HasSelection);
+            },
+            () =>
+            {
+                f.Area.LoadText("first\nsecond");
+                Assert.Equal("first\nsecond", f.Area.Text);
+                Assert.Equal(0, f.Area.CaretOffset);
+                Assert.False(f.Area.HasSelection);
+            });
+    }
+
+    [Fact]
+    public void Undo_after_LoadText_changes_nothing()
+    {
+        using var f = new Fixture();
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.LoadText("loaded");
+            },
+            () =>
+            {
+                f.Press(Key.Z.WithCtrl);
+                Assert.Equal("loaded", f.Area.Text);
+            });
+    }
+
+    [Fact]
+    public void LoadText_with_the_same_text_keeps_an_earlier_edit_undoable_and_raises_no_change()
+    {
+        using var f = new Fixture();
+        int changes = 0;
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.LoadText("abc");
+                f.Area.CaretOffset = 3;
+            },
+            () =>
+            {
+                f.Press(Key.Enter);
+                Assert.Equal("abc\n", f.Area.Text);
+                f.Area.Document!.TextChanged += (_, _) => changes++;
+            },
+            () =>
+            {
+                f.Area.LoadText("abc\n");
+                Assert.Equal("abc\n", f.Area.Text);
+                Assert.Equal(0, changes);
+                Assert.Equal(0, f.Area.CaretOffset);
+                f.Press(Key.Z.WithCtrl);
+                Assert.Equal("abc", f.Area.Text);
+            });
+    }
+
+    [Fact]
+    public void LoadText_scrolls_the_view_to_the_top_left()
+    {
+        using var f = new Fixture();
+        string tall = string.Join("\n", Enumerable.Range(1, 20).Select(line => $"line {line} " + new string('x', 100)));
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.LoadText(tall);
+                f.Area.CaretOffset = tall.Length;
+                Assert.True(f.Area.Viewport.Y > 0);
+                Assert.True(f.Area.Viewport.X > 0);
+            },
+            () =>
+            {
+                f.Area.LoadText(tall.Replace("line 1 ", "line 1, "));
+                Assert.Equal(0, f.Area.CaretOffset);
+                Assert.Equal(0, f.Area.Viewport.Y);
+                Assert.Equal(0, f.Area.Viewport.X);
+            });
+    }
+
+    [Fact]
+    public void LoadText_rejects_null()
+    {
+        var area = new TextArea();
+
+        Assert.Throws<ArgumentNullException>(() => area.LoadText(null!));
+    }
+
     /// <summary>Extends the selection forward by a number of characters, with the editor's own Shift+Right.</summary>
     private static void SelectForward(Fixture f, int characters)
     {

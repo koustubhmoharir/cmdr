@@ -1,6 +1,7 @@
 using System.Text;
 using Shared.Core;
 using Shared.Tui;
+using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
@@ -72,7 +73,7 @@ internal sealed class TextEditorSession : IEditorSession
             {
                 _file.Reload(); _format = _file.Text; _baseline = _format.Text;
                 _loading = true;
-                try { _view.SetText(_format); } finally { _loading = false; }
+                try { _view.Reload(_format); } finally { _loading = false; }
                 _dirty = false; _revision++; Changed?.Invoke();
                 return false;
             }
@@ -130,7 +131,7 @@ internal sealed class TextEditorView : View
         _search.PassThroughKeys.Add(Key.G.WithCtrl);
         Area.KeyBindings.Remove(Key.G.WithCtrl);
         Area.KeyBindings.Remove(Key.H.WithCtrl);
-        SetText(text);
+        Load(text);
         _search.Closed += () => { _search.Visible = false; _hints.Visible = true; Area.SetFocus(); };
         _search.FocusPaneRequested += () => Area.SetFocus();
         _search.FindRequested += Find;
@@ -138,14 +139,43 @@ internal sealed class TextEditorView : View
         Area.Document!.TextChanged += (_, _) => UpdateStatus();
         Area.CaretChanged += (_, _) => UpdateStatus();
     }
-    internal void SetText(SourceText text)
+
+    /// <summary>Loads the text of a file that was opened. The caret goes to the start, and the undo history is cleared.</summary>
+    /// <param name="text">The text of the file.</param>
+    internal void Load(SourceText text)
     {
+        Area.LoadText(text.Text);
+        ShowFormat(text);
+    }
+
+    /// <summary>
+    /// Shows the text of a file that was reloaded from disk. The undo history is kept, so that an undo brings back the edits that the reload
+    /// discarded. The caret keeps its line and column, clamped to the new text.
+    /// </summary>
+    /// <param name="text">The text of the file on disk.</param>
+    internal void Reload(SourceText text)
+    {
+        TextDocument document = Area.Document!;
+        TextLocation caret = document.GetLocation(Area.CaretOffset);
         Area.Text = text.Text;
+
+        int lineNumber = Math.Min(caret.Line, document.LineCount);
+        DocumentLine line = document.GetLineByNumber(lineNumber);
+        int column = Math.Min(caret.Column - 1, line.Length);
+        Area.CaretOffset = line.Offset + column;
+        ShowFormat(text);
+    }
+
+    /// <summary>Shows the line break, the encoding and the newline of the file, and the caret's position, in the status line.</summary>
+    /// <param name="text">The text of the file, with its format.</param>
+    private void ShowFormat(SourceText text)
+    {
         Area.LineBreak = text.Newline;
         _encoding = text.Encoding.EncodingName + (text.HasBom ? " BOM" : "");
         _newline = text.Newline switch { "\r\n" => "CRLF", "\r" => "CR", _ => "LF" };
         UpdateStatus();
     }
+
     private string _encoding = "";
     private string _newline = "";
     private void UpdateStatus()
