@@ -243,6 +243,7 @@ press F5 to see the tree. Ctrl+E switches between the tree and the text at any t
 Ctrl+S on text that does not parse asks before saving it anyway.
 
 Text mode shows the file's text exactly as it is, line endings included, and saving writes back only what you changed.
+The text is coloured for the file's format, except in files over 2 MB or with a line over 20,000 characters.
 Enter and paste insert the file's own line ending (CRLF in a CRLF file). A file that mixes line endings is editable
 too: its other lines keep theirs, and new line breaks use the one the file uses most. Tab inserts a tab character, drawn
 four columns wide.

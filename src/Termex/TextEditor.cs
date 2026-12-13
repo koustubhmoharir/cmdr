@@ -50,7 +50,7 @@ internal sealed class TextEditorSession : IEditorSession
     internal TextEditorSession(IEditorHost host, TextFile file)
     {
         _host = host; _file = file; _format = file.Text; _baseline = file.Text.Text;
-        _view = new TextEditorView(host, file.Text);
+        _view = new TextEditorView(host, file.Path, file.Text);
         _view.Area.Document!.TextChanged += (_, _) => { if (!_loading) { _revision++; _dirty = _view.Area.Text != _baseline; Changed?.Invoke(); } };
     }
     public View View => _view;
@@ -115,12 +115,14 @@ internal sealed class TextEditorView : View
 {
     private readonly SearchBar _search;
     private readonly IEditorHost _host;
+    private readonly string _path;
     private readonly Label _status;
     private readonly Label _hints;
     internal TextArea Area { get; }
-    internal TextEditorView(IEditorHost host, SourceText text)
+    internal TextEditorView(IEditorHost host, string path, SourceText text)
     {
         _host = host;
+        _path = path;
         CanFocus = true;
         Area = new TextArea { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), TabInserts = true, WordWrap = false };
         _search = new SearchBar { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1, Visible = false };
@@ -166,11 +168,15 @@ internal sealed class TextEditorView : View
         ShowFormat(text);
     }
 
-    /// <summary>Shows the line break, the encoding and the newline of the file, and the caret's position, in the status line.</summary>
+    /// <summary>
+    /// Takes the line break and the encoding of the file for the edits and the status line, and the syntax highlighting for its name and
+    /// text. The highlighting is chosen here only, when the text comes from the disk, and not again as the text is edited.
+    /// </summary>
     /// <param name="text">The text of the file, with its format.</param>
     private void ShowFormat(SourceText text)
     {
         Area.LineBreak = text.Newline;
+        Area.HighlightingDefinition = SyntaxHighlighting.ForFile(_path, text.Text);
         _encoding = text.Encoding.EncodingName + (text.HasBom ? " BOM" : "");
         _newline = text.Newline switch { "\r\n" => "CRLF", "\r" => "CR", _ => "LF" };
         UpdateStatus();

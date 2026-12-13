@@ -1108,7 +1108,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// Shows the text in the text view, with the caret at an offset. The view's line break is the file's, so Enter and a paste write
-    /// the same line breaks as the file has.
+    /// the same line breaks as the file has. The syntax highlighting is the one of the file's format.
     /// </summary>
     private void ShowText(int offset)
     {
@@ -1119,6 +1119,7 @@ internal sealed class MainWindow : Window, ISearchHost
         {
             _textView.LineBreak = _controller.Newline;
             _textView.LoadText(text.Text);
+            _textView.HighlightingDefinition = SyntaxHighlighting.ForLanguage(_controller.File.Format.Name, text.Text);
             MoveTextCursor(offset);
         }
         finally

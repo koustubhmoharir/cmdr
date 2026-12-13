@@ -157,6 +157,11 @@ as UTF-8 or BOM-marked UTF-8 / UTF-16 without NUL characters. New files use UTF-
 Existing encoding, BOM and line endings are retained. Disk changes are checked on activation and save,
 with choices to reload or keep your work.
 
+Text is coloured by language: C#, C and C++, Go, Java, JavaScript, Python, PowerShell, VB, SQL, HTML, CSS, XML, JSON (with
+comments, and JSON5), YAML, TOML, `.env`, shell scripts and Markdown. The language comes from the file name, or from the `#!` line
+of a script without a known extension. Files over 2 MB (2,097,152 characters), or with a line over 20,000 characters, are
+shown without colours.
+
 For editor-specific controls and format limits, see the linked standalone editor guides above.
 
 ## Run a program

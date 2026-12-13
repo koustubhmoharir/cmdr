@@ -296,7 +296,7 @@ the original grid available. Keep disk polling and job callbacks separate so a h
 Build the first termex-owned editor with Shared.Tui.TextArea, SearchBar, Shared.Core.TextFile and
 SourceText. Support selection, clipboard, undo/redo, literal tabs, find/next/previous, replace, go to
 line, save and external-change handling. Display line, column, encoding and newline convention.
-No syntax engine is required initially.
+Highlight the syntax with Shared.Tui.SyntaxHighlighting, chosen by file name or `#!` line.
 
 Decode strict UTF-8 or supported BOM-marked UTF-8/UTF-16. Reject invalid sequences and decoded NULs
 with a clear error. Check size before reading a whole file and enforce the bound during reading too.

@@ -118,6 +118,19 @@ public sealed class TextEditorTests
         });
     }
 
+    [Theory]
+    [InlineData(".cs", "class A { }", "C#")]
+    [InlineData(".yaml", "a: 1", "Yaml")]
+    [InlineData("", "#!/usr/bin/env bash\necho", "Shell")]
+    [InlineData(".txt", "plain", null)]
+    public void The_text_is_highlighted_by_the_file_name_or_the_shebang(string extension, string text, string? expected)
+    {
+        OpenInWorkspace(
+            text,
+            (_, session) => Assert.Equal(expected, Assert.IsType<TextEditorView>(session.View).Area.HighlightingDefinition?.Name),
+            extension);
+    }
+
     [Fact]
     public void Rejects_invalid_binary_and_oversized_files()
     {
@@ -141,9 +154,10 @@ public sealed class TextEditorTests
     /// <summary>Opens a temporary text file in a workspace, and runs the steps on the application's loop with its session.</summary>
     /// <param name="text">The text of the file.</param>
     /// <param name="steps">The steps, which receive the application and the opened session.</param>
-    private static void OpenInWorkspace(string text, Action<IApplication, TextEditorSession> steps)
+    /// <param name="extension">The extension of the file, with its dot.</param>
+    private static void OpenInWorkspace(string text, Action<IApplication, TextEditorSession> steps, string extension = ".txt")
     {
-        string path = Path.GetTempFileName();
+        string path = Path.Combine(Path.GetTempPath(), $"termex-text-{Guid.NewGuid():N}{extension}");
         try
         {
             File.WriteAllText(path, text);

@@ -408,6 +408,19 @@ public sealed partial class EditingWindowTests
         Assert.Equal(text, OnDisk(file));
     }
 
+    [Theory]
+    [InlineData("a.json", "{ \"a\": 1 }", "Json")]
+    [InlineData("a.yaml", "a: 1\n", "Yaml")]
+    [InlineData("a.toml", "a = 1\n", "Toml")]
+    [InlineData(".env", "A=1\n", "Env")]
+    [InlineData("a.xml", "<a />", "XML")]
+    public void Text_mode_highlights_the_format_of_the_file(string name, string text, string expected)
+    {
+        Session session = Run(Open(name, text), 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
+
+        Assert.Equal(expected, session.Window.TextView.HighlightingDefinition?.Name);
+    }
+
     [Fact]
     public void Ctrl_Z_right_after_entering_text_mode_leaves_the_text_intact()
     {
