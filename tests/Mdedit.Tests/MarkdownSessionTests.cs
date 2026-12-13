@@ -33,10 +33,10 @@ public sealed class MarkdownSessionTests
             b.View.Visible = false;
             var editor = (MainWindow)a.View;
             TerminalHarness.RunWindow(app, window, 80, 20,
-                () => { a.Activate(); editor.Editor.Buffer.Insert(0, "Intro\n\n"); Assert.True(a.IsDirty); },
+                () => { a.Activate(); Assert.True(editor.InReadMode); editor.NewKeyDownEvent(Key.X); Assert.False(a.IsDirty); editor.Editor.Buffer.Insert(0, "Intro\n\n"); Assert.True(a.IsDirty); },
                 () => { a.Deactivate(); a.View.Visible = false; b.View.Visible = true; b.Activate(); },
                 () => { b.Deactivate(); b.View.Visible = false; a.View.Visible = true; a.Activate(); Assert.True(a.IsDirty); },
-                () => { editor.View.PlaceCaret("# First\n\n[second](second.md#part)\n".IndexOf("second", StringComparison.Ordinal), null); editor.NewKeyDownEvent(Key.Enter.WithCtrl); Assert.Equal((second, "part"), host.Target); },
+                () => { editor.View.PlaceCaret("# First\n\n[second](second.md#part)\n".IndexOf("second", StringComparison.Ordinal), null); editor.NewKeyDownEvent(Key.Enter); Assert.Equal((second, "part"), host.Target); },
                 () => { editor.NewKeyDownEvent(Key.CursorLeft.WithAlt); Assert.False(host.Forward); },
                 () => { bool saved = false; a.Save(ok => saved = ok); Assert.True(saved); Assert.False(a.IsDirty); Assert.StartsWith("Intro", File.ReadAllText(first)); });
             window.Remove(a.View);

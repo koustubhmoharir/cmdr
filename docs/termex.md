@@ -21,7 +21,8 @@ resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, 
 one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
 By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, a cmdr or logvu configuration opens in its
-tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit.
+tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. A Markdown
+document opens in read mode, as in mdedit: `e` makes the view editable.
 Other files open as text. A file that more than one editor matches opens in the first of them, without a question.
 Open with in the browser offers every editor, the default first; for a cmdr or logvu configuration that includes
 cfgedit. A file already open is focused instead of opened again. Close it first to use a different editor.

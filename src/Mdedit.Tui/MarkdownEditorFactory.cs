@@ -41,7 +41,7 @@ internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
     public MarkdownEditorSession(IEditorHost host, OpenedFile file)
     {
         Path = file.Path;
-        _window = new MainWindow(file, () => (PickOutcome.Back, null), display: MdeditHost.StartDisplay(StartMode.View));
+        _window = new MainWindow(file, () => (PickOutcome.Back, null), display: MdeditHost.StartDisplay(StartMode.Read));
         _window.Mount(host, this);
         _window.SessionChanged += OnChanged;
     }
