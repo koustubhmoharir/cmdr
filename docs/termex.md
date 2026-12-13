@@ -63,6 +63,9 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Ctrl+N | New folder |
 | Ctrl+R or F2 | Rename |
 | Delete | Delete the marked entries, or the one under the cursor |
+| Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
+| F6 | Split the browser in two, or close the side you are not in |
+| Tab, in a split's list | Go to the other side |
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
 | Right-click, Shift+F10 or Ctrl+F1 | Menu of the browser's commands |
@@ -72,8 +75,24 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
 start a search. The menu also has Open with, New file, File types and the terminal actions. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
-and folders that contain one, cannot be renamed or deleted. On a narrow terminal the columns at the right are
+and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. The browser's state lasts for the current process. Recent files are stored separately for termex.
+
+On Linux the list shows the mode and the owner of each entry. On Windows a Blocked column appears when a file
+in the folder is marked as downloaded from the internet.
+
+### Copy, move and delete
+
+These run in the background, one at a time, so you can go on editing. The right end of the tab row shows the
+progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks first, and then stops the work.
+
+When a name is already taken, termex asks whether to skip the item, overwrite it or keep both, for that item or
+for all the rest. Two folders with the same name are merged. A folder is never overwritten. Questions and problems
+appear only on the browser tab; on other tabs the tab row says that something waits. Esc leaves a question for later.
+
+A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
+modified time and, on Linux, the permissions, but not the owner or extended attributes. A cancelled or failed
+move never loses a file: each is complete in the old place, the new place or both.
 
 ## Text editor
 

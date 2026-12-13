@@ -269,6 +269,8 @@ internal sealed partial class BrowserView : View
         if (key == Key.N.WithCtrl) return Run(NewFolder);
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
         if (key == Key.Delete) return Run(Delete);
+        if (key == Key.C.WithAlt) return Run(() => CopyOrMove(FileJobKind.Copy));
+        if (key == Key.M.WithAlt) return Run(() => CopyOrMove(FileJobKind.Move));
         if (key == Key.F5) return Run(_active.List.Refresh);
         return false;
     }
@@ -378,6 +380,7 @@ internal sealed partial class BrowserView : View
         MakeActive(pane);
         UpdateDimming();
         pane.List.SetFocus();
+        ShowHints();
     }
 
     // The pane that stays is the active one, whichever side it is on. The other pane is disposed, which cancels its work.
@@ -391,6 +394,7 @@ internal sealed partial class BrowserView : View
         drop.Dispose();
         LayoutPanes();
         UpdateDimming();
+        ShowHints();
         if (hadFocus) keep.List.SetFocus();
         ReportFolder();
     }
@@ -417,14 +421,16 @@ internal sealed partial class BrowserView : View
         Other?.List.Refresh();
     }
 
-    // All of them fit in 80 columns. The other keys are in the menu.
+    // All of them fit in 80 columns. The other keys are in the menu. A split has the copy and move keys in place of the find and mark keys.
     private void ShowHints()
     {
+        Hint middle = _panes.Count > 1
+            ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
+            : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.Space, "Space Mark"));
         Hint left = KeyHints.Join(
             KeyHints.Bound(Key.Enter, "Enter Open"),
             KeyHints.Bound(Key.CursorLeft, "← Up"),
-            KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
-            KeyHints.Bound(Key.Space, "Space Mark"),
+            middle,
             KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
             KeyHints.Bound(Key.Delete, "Del Delete"));
         Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));

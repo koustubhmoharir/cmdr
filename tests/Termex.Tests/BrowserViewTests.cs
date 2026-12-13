@@ -33,6 +33,18 @@ public sealed class BrowserViewTests
         public void LeaveBrowser() => LeaveCount++;
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {System.IO.Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() => ChangedCount++;
+        public List<FileJobRequest> Jobs { get; } = [];
+        public Action? AfterJob { get; set; }
+
+        // A job runs at once here, and its problems are the errors the browser shows.
+        public bool StartFileJob(FileJobRequest request)
+        {
+            Jobs.Add(request);
+            FileJobResult result = SynchronousJob.Run(request, Guard);
+            Errors.AddRange(result.Errors.Select(error => error.Message));
+            AfterJob?.Invoke();
+            return true;
+        }
     }
 
     private sealed record Harness(IApplication App, Window Window, BrowserView Browser, FakeHost Host, string Root)
@@ -64,6 +76,7 @@ public sealed class BrowserViewTests
             var host = new FakeHost();
             var window = new Window { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), BorderStyle = LineStyle.None };
             var browser = new BrowserView(app, host, root);
+            host.AfterJob = browser.Refresh;
             window.Add(browser);
             var harness = new Harness(app, window, browser, host, root);
             prepare?.Invoke(harness);
@@ -969,7 +982,7 @@ public sealed class BrowserViewTests
     }
 
     [Fact]
-    public void A_delete_that_fails_stops_at_once_and_names_what_failed()
+    public void A_delete_that_fails_is_reported_and_the_other_entries_are_still_deleted()
     {
         Scenario(root =>
         {
@@ -985,9 +998,12 @@ public sealed class BrowserViewTests
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
             Press(h, Key.Delete);
-            foreach (bool tick in WaitFor(() => h.Host.Errors.Count == 1, "The message")) yield return tick;
+            yield return true;
+
+            // The job reports the item it could not delete, and goes on with the rest.
+            Assert.Single(h.Host.Errors);
             Assert.Contains("a.txt", h.Host.Errors[0]);
-            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
         }
     }
 
@@ -1027,7 +1043,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1054,7 +1070,128 @@ public sealed class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New folder…", "New file…", "Delete", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], several);
+        }
+    }
+
+    [Fact]
+    public void Copy_asks_for_a_folder_that_starts_at_the_pane_folder_and_copies_the_entry_there()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string sub = System.IO.Path.Combine(h.Root, "sub");
+            var asked = new List<(string Title, string Initial)>();
+            h.Browser.AskName = (title, initial) => { asked.Add((title, initial)); return "sub"; };
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.Equal("a.txt", h.List.Current?.Name);
+
+            Press(h, Key.C.WithAlt);
+            yield return true;
+            Assert.Equal(new[] { ("Copy to", h.Root) }, asked);
+            Assert.Single(h.Host.Jobs);
+            Assert.Equal(FileJobKind.Copy, h.Host.Jobs[0].Kind);
+            Assert.Equal(sub, h.Host.Jobs[0].Destination);
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void Copy_refuses_a_destination_that_is_not_an_existing_folder_and_asks_again()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var asked = new List<string>();
+            h.Browser.AskName = (_, initial) =>
+            {
+                asked.Add(initial);
+                return asked.Count == 1 ? "missing" : "sub";
+            };
+            Press(h, Key.CursorDown);
+            yield return true;
+            Press(h, Key.C.WithAlt);
+            yield return true;
+            Assert.Equal(new[] { h.Root, "missing" }, asked);
+            Assert.Equal(["'missing' is not an existing folder."], h.Host.Errors);
+            Assert.Single(h.Host.Jobs);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.Host.Jobs[0].Destination);
+        }
+    }
+
+    [Fact]
+    public void Move_guards_every_entry_before_the_question_and_refuses_all()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Host.Guard = (operation, path) => operation == "move" && path.EndsWith("b.txt") ? "Cannot move: b.txt is open." : null;
+            bool asked = false;
+            h.Browser.AskName = (_, _) => { asked = true; return h.Root; };
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.M.WithAlt);
+            yield return true;
+            Assert.False(asked);
+            Assert.Equal(["Cannot move: b.txt is open."], h.Host.Errors);
+            Assert.Empty(h.Host.Jobs);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+        }
+    }
+
+    [Fact]
+    public void Move_runs_a_move_job_on_the_marked_entries_and_clears_the_marks()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Touch(System.IO.Path.Combine(root, "c.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string sub = System.IO.Path.Combine(h.Root, "sub");
+            string? title = null;
+            h.Browser.AskName = (asked, _) => { title = asked; return sub; };
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            yield return true;
+            Assert.Equal(2, h.List.MarkedCount);
+
+            Press(h, Key.M.WithAlt);
+            yield return true;
+            Assert.Equal("Move to", title);
+            Assert.Single(h.Host.Jobs);
+            Assert.Equal(FileJobKind.Move, h.Host.Jobs[0].Kind);
+            Assert.Equal([System.IO.Path.Combine(h.Root, "a.txt"), System.IO.Path.Combine(h.Root, "b.txt")], h.Host.Jobs[0].Sources);
+            Assert.Equal(0, h.List.MarkedCount);
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "b.txt")));
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "c.txt")));
         }
     }
 

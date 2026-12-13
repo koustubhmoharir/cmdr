@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -44,6 +45,19 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
     private bool _openError;
+    // The file job of the browser's copies, moves and deletes, and its status at the right end of the tab row.
+    private readonly FileJobRunner _jobs;
+    private readonly JobStatusView _jobStatus = new() { X = 0, Y = 0, Height = 1, Width = 0, Visible = false };
+    private int _jobStatusWidth;
+    // The conflict the user left unanswered with Esc: it is not asked again until the browser is shown again or the status is clicked.
+    private FileConflict? _deferredQuestion;
+    // What runs once the running job has ended, when the workspace is quitting and waits for the job to stop.
+    private Action? _whenJobDone;
+    // The timer that checks again for a question or a report that a dialog kept off the browser tab.
+    private static readonly TimeSpan RecheckInterval = TimeSpan.FromMilliseconds(250);
+    private object? _recheck;
+    private bool _quitting;
+    private bool _disposed;
     /// <summary>Receives terminal actions and their working directory.</summary>
     internal Action<TerminalAction, string>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
@@ -51,6 +65,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     internal IEditorSession? Active => _active?.Session;
     internal Func<IEditorSession, int?>? ClosePrompt { get; set; }
     internal Action<string>? ReportError { get; set; }
+    internal FileJobRunner Jobs => _jobs;
+
+    /// <summary>Asks about a conflict that the job waits for. Returns the answer, or null when the question is left unanswered. Replaced by tests.</summary>
+    internal Func<FileConflict, ConflictAnswer?> ConflictPrompt { get; set; }
+
+    /// <summary>Shows the problems of a job that ended with errors. Replaced by tests.</summary>
+    internal Action<string, IReadOnlyList<FileJobError>> ProblemsPrompt { get; set; }
+
+    /// <summary>Asks whether to stop a running job on quit. Replaced by tests.</summary>
+    internal Func<string, string, string[], int?> StopPrompt { get; set; }
 
     public Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory)
         : this(app, factories, directory, LoadRecent()) { }
@@ -61,13 +85,25 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         return path == null ? null : RecentFiles.Load(path);
     }
 
-    internal Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory, RecentFiles? recent)
+    /// <param name="job">Runs a file job. Null runs <see cref="FileJob.Run"/>; a test replaces it.</param>
+    internal Workspace(
+        IApplication app,
+        IEnumerable<IEditorFactory> factories,
+        string directory,
+        RecentFiles? recent,
+        Func<FileJobRequest, IFileJobHost, FileJobProgress, CancellationToken, FileJobResult>? job = null)
     {
         App = app;
         WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
         _factories = factories.ToArray();
         _launchDirectory = Path.GetFullPath(directory);
         _recent = recent;
+        _jobs = new FileJobRunner(app, GuardFileOperation, job);
+        _jobs.Changed += JobChanged;
+        _jobStatus.Clicked += JobStatusClicked;
+        ConflictPrompt = conflict => ConflictDialog.Ask(app, conflict);
+        ProblemsPrompt = (title, errors) => ProblemsDialog.Show(app, title, errors);
+        StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         X = 0;
         Y = 0;
         Width = Dim.Fill();
@@ -87,7 +123,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _area.Add(_browser);
 
         // The overlay is added after the area, so it covers the active editor's last row while it is shown.
-        Add(_area, _overlay, _rule, _bar, _menu);
+        Add(_area, _overlay, _rule, _bar, _jobStatus, _menu);
         App.Keyboard.KeyDown += GlobalKey;
         App.Mouse.MouseEvent += OnMouse;
     }
@@ -283,6 +319,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             stopWaiting?.Invoke();
             stopWaiting = null;
             _cancelClose = null;
+            _whenJobDone = null;
             _closing = false;
             _area.Enabled = true;
             _bar.Enabled = true;
@@ -297,6 +334,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             if (tab != null) Select(tab);
         }
         int generation = 0;
+        bool stopping = false;
         _cancelClose = () => { generation++; Abort(null); };
         foreach (Tab t in targets)
         {
@@ -311,6 +349,25 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             {
                 Tab? changed = targets.FirstOrDefault(t => t.Session.IsBusy || t.Session.Revision != revisions[t]);
                 if (changed != null) { Abort(changed); return; }
+
+                // A running job is stopped on quit, and the quit waits until it has ended, so that its temporary files are removed.
+                if (quit && _jobs.IsRunning)
+                {
+                    if (!stopping)
+                    {
+                        if (StopPrompt("Quit", StillRunning(), ["_Stop and quit", "_Cancel"]) != 0) { Abort(null); return; }
+                        stopping = true;
+                        _jobs.Cancel();
+                    }
+
+                    // The job may have ended while the question was open, and then nothing is left to wait for.
+                    if (_jobs.IsRunning)
+                    {
+                        ShowCloseProgress("Cancelling…");
+                        _whenJobDone = () => Next(targets.Length);
+                        return;
+                    }
+                }
                 int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
                 bool activeClosed = _active != null && targets.Contains(_active);
                 if (activeClosed) { _active!.Session.Deactivate(); _active = null; previousFocus = null; }
@@ -328,7 +385,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                 // The neighbour of the closed document is shown while documents remain; when none remain, the browser is.
                 if (activeClosed && _tabs.Count > 0) Select(_tabs[Math.Min(oldIndex, _tabs.Count - 1)]);
                 Refresh();
-                if (quit) App.RequestStop(this);
+                if (quit)
+                {
+                    _quitting = true;
+                    App.RequestStop(this);
+                }
                 else if (_active == null && !_browserShown) Browse();
                 return;
             }
@@ -396,6 +457,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _browser.Visible = true;
         _browser.Activate();
         Refresh();
+
+        // Coming back to the browser asks again about a question that was left unanswered.
+        _deferredQuestion = null;
+        ShowPending();
     }
 
     /// <summary>Leaves the browser for the document that was shown last, else the last tab. Does nothing when there is none.</summary>
@@ -524,6 +589,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         var files = new List<PaletteCommand>();
         if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
         files.Add(new PaletteCommand("Recent files", () => ShowRecent()));
+        if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>
         {
             new("Previous tab", () => Shift(-1), "^PgUp"),
@@ -631,6 +697,129 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         return key == Key.Esc || base.OnKeyDown(key);
     }
 
+    // The status of the file job at the right end of the tab row. The tab row gives up the width the status takes.
+    private void JobChanged()
+    {
+        if (_disposed) return;
+        ShowJobStatus();
+        ShowPending();
+    }
+
+    private void ShowJobStatus()
+    {
+        string? text = _jobs.Status;
+        int width = text is null ? 0 : TextWidth.Columns(text) + 2;
+        if (width != _jobStatusWidth)
+        {
+            _jobStatusWidth = width;
+            _jobStatus.Width = width;
+            _jobStatus.X = Pos.AnchorEnd(width);
+            _bar.Width = Dim.Fill(width);
+            _jobStatus.Visible = width > 0;
+        }
+
+        _jobStatus.Show(text ?? string.Empty, _jobs.NeedsAnswer || _jobs.Unseen is not null);
+    }
+
+    // A click on the status: a question or the problems take the browser tab, which then shows them. Otherwise a menu offers the file and the cancel.
+    private void JobStatusClicked()
+    {
+        if (_closing || _disposed) return;
+        if (_jobs.NeedsAnswer || _jobs.Unseen is not null)
+        {
+            _deferredQuestion = null;
+            Browse();
+            ShowPending();
+            return;
+        }
+
+        if (_jobs.Kind is not { } kind) return;
+        var rows = new List<PaletteCommand>();
+        if (_jobs.CurrentPath is { } path) rows.Add(new PaletteCommand(path, Browse) { Cut = FilePaths.CutMiddle });
+        rows.Add(new PaletteCommand(CancelJobText(kind), _jobs.Cancel));
+        CommandPalette.ShowContext(App, new System.Drawing.Rectangle(_jobStatus.ViewportToScreen(new System.Drawing.Point(0, 0)), new System.Drawing.Size(_jobStatusWidth, 1)), rows);
+    }
+
+    private string StillRunning() => $"A {FileJobRunner.Verb(_jobs.Kind ?? FileJobKind.Copy).ToLowerInvariant()} is still running.";
+
+    private static string CancelJobText(FileJobKind kind) => $"Cancel {FileJobRunner.Verb(kind).ToLowerInvariant()}";
+
+    // A question and the problems of a job are shown only on the browser tab, with no dialog over it. That keeps them from opening over a document
+    // the user types in. A question that was left unanswered with Esc is not asked again here.
+    private void ShowPending()
+    {
+        if (_disposed || _quitting || !_browserShown) return;
+        if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true })
+        {
+            // A dialog is on top, or a close is being decided, so the question or the report waits for it to end. The status does not change then, so the check is
+            // made again from a timer, and only while something waits.
+            if (_recheck is null && HasPending()) _recheck = App.AddTimeout(RecheckInterval, Recheck);
+            return;
+        }
+
+        if (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
+        {
+            ConflictAnswer? answer = ConflictPrompt(question);
+            if (answer is null) _deferredQuestion = question;
+            else _jobs.Answer(answer);
+            return;
+        }
+
+        if (_jobs.Unseen is { } unseen)
+        {
+            ProblemsPrompt($"{FileJobRunner.Verb(unseen.Kind)} problems", unseen.Result.Errors);
+            _jobs.MarkSeen();
+        }
+    }
+
+    // Whether a question is waiting to be asked, or a report to be shown.
+    private bool HasPending() =>
+        (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion)) || _jobs.Unseen is not null;
+
+    private bool Recheck()
+    {
+        _recheck = null;
+        ShowPending();
+        return false;
+    }
+
+    // A job that ended: its summary is shown, the panes are read again when the browser is shown (else its activation reads them), and a quit that
+    // waits for the job goes on.
+    private void FinishJob(FileJobRequest request, FileJobResult result)
+    {
+        if (_disposed) return;
+        ShowInfo(JobSummary(request, result));
+        if (_browserShown) _browser.Refresh();
+        Action? resume = _whenJobDone;
+        _whenJobDone = null;
+        resume?.Invoke();
+    }
+
+    /// <summary>The line that says what a finished job did: the count, the destination, the skipped items, and whether it was cancelled. Pure.</summary>
+    internal static string JobSummary(FileJobRequest request, FileJobResult result)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(result);
+        string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
+        (string Capital, string Lower) past = request.Kind switch
+        {
+            FileJobKind.Copy => ("Copied", "copied"),
+            FileJobKind.Move => ("Moved", "moved"),
+            _ => ("Deleted", "deleted"),
+        };
+        if (!result.Cancelled)
+        {
+            return request.Kind == FileJobKind.Delete
+                ? $"Deleted {Items(result.Done)}{skipped}"
+                : $"{past.Capital} {Items(result.Done)} to {request.Destination}{skipped}";
+        }
+
+        string done = result.Done == 0 ? $"Nothing was {past.Lower}" : $"{Items(result.Done)} {(result.Done == 1 ? "was" : "were")} {past.Lower}";
+        return $"{FileJobRunner.Verb(request.Kind)} cancelled. {done}{skipped}.";
+    }
+
+    private static string Items(int count) => count == 1 ? "1 item" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} items";
+
     // The members the browser uses, as the workspace offers them to it.
     bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
     bool IBrowserHost.OpenWith(string path) => OpenWith(path);
@@ -643,10 +832,21 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     string? IBrowserHost.GuardFileOperation(string operation, string path) => GuardFileOperation(operation, path);
     void IBrowserHost.BrowserChanged() => Refresh();
 
+    bool IBrowserHost.StartFileJob(FileJobRequest request)
+    {
+        if (_closing) return false;
+        if (_jobs.Start(request, result => FinishJob(request, result))) return true;
+        ShowInfo(StillRunning());
+        return false;
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
         {
+            // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
+            _disposed = true;
+            _jobs.Dispose();
             App.Keyboard.KeyDown -= GlobalKey;
             App.Mouse.MouseEvent -= OnMouse;
             foreach (Tab tab in _tabs.ToArray())

@@ -367,11 +367,14 @@ public sealed class WorkspaceBrowserTests
     [Fact]
     public void A_new_folder_and_a_delete_run_on_the_real_folder_and_refresh_the_browser()
     {
-        Run(root =>
+        RunSteps(root =>
         {
             Touch(System.IO.Path.Combine(root, "c.txt"));
             Touch(System.IO.Path.Combine(root, "d.txt"));
-        }, c =>
+        }, c => Steps(c));
+
+        // The delete is a job: the file is gone once it has ended, and the listing is read again then.
+        IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
             c.Browser.AskName = (_, _) => "made";
@@ -384,9 +387,10 @@ public sealed class WorkspaceBrowserTests
             c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
             Assert.Equal("d.txt", c.Browser.List.Current?.Name);
             c.App.Keyboard.RaiseKeyDownEvent(Key.Delete);
-            Assert.False(File.Exists(System.IO.Path.Combine(c.Root, "d.txt")));
+            foreach (bool tick in UiScenario.Until(() => !File.Exists(System.IO.Path.Combine(c.Root, "d.txt")), "The deletion")) yield return tick;
+            foreach (bool tick in UiScenario.Until(() => !c.Browser.List.Entries.Any(entry => entry.Name == "d.txt"), "The listing")) yield return tick;
             Assert.DoesNotContain("d.txt", c.Browser.List.Entries.Select(entry => entry.Name));
-        });
+        }
     }
 
     [Fact]
@@ -483,6 +487,26 @@ public sealed class WorkspaceBrowserTests
             ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
             Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
         });
+    }
+
+    // Runs the steps on the UI loop of a workspace over a new folder, which setup fills, and rethrows what a step threw. Jobs run for real.
+    private static void RunSteps(Action<string> setup, Func<Context, IEnumerable<bool>> steps, int width = 80, int height = 20)
+    {
+        string root = NewFolder(out string parent);
+        try
+        {
+            setup(root);
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(width, height);
+            var factory = new Factory();
+            using var workspace = new Workspace(app, [factory], root, null);
+            var context = new Context { App = app, Workspace = workspace, Factory = factory, Root = root };
+            workspace.ReportError = context.Errors.Add;
+            workspace.WriteRaw = context.Written.Add;
+            UiScenario.Run(app, workspace, () => steps(context));
+        }
+        finally { Directory.Delete(parent, true); }
     }
 
     // Types a filter into the palette that opens while open runs, and chooses the command the filter leaves first.

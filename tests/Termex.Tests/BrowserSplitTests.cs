@@ -27,6 +27,18 @@ public sealed class BrowserSplitTests
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [];
         public void BrowserChanged() { }
+        public List<FileJobRequest> Jobs { get; } = [];
+        public Action? AfterJob { get; set; }
+
+        // A job runs at once here, and its problems are the errors the browser shows.
+        public bool StartFileJob(FileJobRequest request)
+        {
+            Jobs.Add(request);
+            FileJobResult result = SynchronousJob.Run(request, (_, _) => null);
+            Errors.AddRange(result.Errors.Select(error => error.Message));
+            AfterJob?.Invoke();
+            return true;
+        }
     }
 
     private sealed record Harness(IApplication App, Window Window, BrowserView Browser, FakeHost Host, string Root)
@@ -62,6 +74,7 @@ public sealed class BrowserSplitTests
                 ShowMenu = (_, _) => { },
                 ShowPalette = _ => { },
             };
+            host.AfterJob = browser.Refresh;
             window.Add(browser);
             var harness = new Harness(app, window, browser, host, root);
             UiScenario.Run(app, window, () => Start(harness, body));
@@ -338,6 +351,107 @@ public sealed class BrowserSplitTests
     }
 
     [Fact]
+    public void Split_copy_confirms_with_the_other_pane_folder_and_copies_the_entry_there()
+    {
+        Scenario(
+            root =>
+            {
+                Touch(System.IO.Path.Combine(root, "a.txt"));
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            },
+            Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string sub = System.IO.Path.Combine(h.Root, "sub");
+            foreach (bool tick in Split(h)) yield return tick;
+            foreach (bool tick in OpenIn(h.Other, sub)) yield return tick;
+            CursorTo(h, "a.txt");
+
+            var asked = new List<(string Title, string Message, string[] Choices)>();
+            h.Browser.Choose = (title, message, choices) => { asked.Add((title, message, choices)); return 0; };
+            Press(h, Key.C.WithAlt);
+            yield return true;
+            Assert.Equal(new[] { ("Copy", $"Copy a.txt to {sub}?", new[] { "Copy", "_Cancel" }) }, asked);
+            Assert.Equal(sub, h.Host.Jobs[0].Destination);
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void Split_move_confirms_with_the_other_pane_folder_and_moves_the_entry_there()
+    {
+        Scenario(
+            root =>
+            {
+                Touch(System.IO.Path.Combine(root, "a.txt"));
+                Touch(System.IO.Path.Combine(root, "b.txt"));
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            },
+            Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string sub = System.IO.Path.Combine(h.Root, "sub");
+            foreach (bool tick in Split(h)) yield return tick;
+            foreach (bool tick in OpenIn(h.Other, sub)) yield return tick;
+            CursorTo(h, "a.txt");
+            Press(h, Key.Space);
+            CursorTo(h, "b.txt");
+            Press(h, Key.Space);
+
+            var asked = new List<(string Title, string Message, string[] Choices)>();
+            h.Browser.Choose = (title, message, choices) => { asked.Add((title, message, choices)); return 0; };
+            Press(h, Key.M.WithAlt);
+            yield return true;
+            Assert.Equal(new[] { ("Move", $"Move 2 items to {sub}?", new[] { "Move", "_Cancel" }) }, asked);
+            Assert.Equal(FileJobKind.Move, h.Host.Jobs[0].Kind);
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(sub, "b.txt")));
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.Equal(0, h.Active.List.MarkedCount);
+            foreach (bool tick in UiScenario.Until(() => h.Other.List.Entries.Any(entry => entry.Name == "a.txt"), "The other pane")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void The_split_palette_offers_copy_and_move_to_the_other_side_and_the_hints_show_their_keys()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 80, height: 12);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            Assert.Contains("^F Find", Row(h, 11));
+            Assert.Contains("Copy…", PaletteNames(h));
+
+            foreach (bool tick in Split(h)) yield return tick;
+            string hints = Row(h, 11);
+            Assert.Contains("Alt+C Copy  Alt+M Move", hints);
+            Assert.DoesNotContain("^F Find", hints);
+            Assert.Contains("F10 Menu  ^Q Quit", hints);
+            Assert.Equal(80, hints.Length);
+
+            List<string> names = PaletteNames(h);
+            Assert.Contains("Copy to other side", names);
+            Assert.Contains("Move to other side", names);
+            Assert.DoesNotContain("Copy…", names);
+
+            Press(h, Key.F6);
+            yield return true;
+            Assert.Contains("^F Find", Row(h, 11));
+        }
+    }
+
+    // Opens a folder in a pane, and waits until the pane lists it.
+    private static IEnumerable<bool> OpenIn(BrowserPane pane, string folder)
+    {
+        pane.List.Open(folder);
+        foreach (bool tick in WaitForLoad(pane.List, folder)) yield return tick;
+    }
+
+    [Fact]
     public void Delete_in_the_active_pane_removes_the_file_and_refreshes_the_other_pane()
     {
         Scenario(
@@ -447,7 +561,9 @@ public sealed class BrowserSplitTests
                 Assert.Equal("│", CellAt(h, row, divider).Grapheme);
             }
 
-            Assert.NotEqual(" ", CellAt(h, 11, divider).Grapheme);
+            // The divider stops above the hints, which are drawn across it.
+            Assert.NotEqual("│", CellAt(h, 11, divider).Grapheme);
+            Assert.Contains("Alt+C Copy", Row(h, 11));
             Assert.NotEqual(CellAt(h, 0, 2).Attribute, CellAt(h, 0, divider + 2).Attribute);
         }
     }

@@ -53,7 +53,14 @@ internal sealed partial class BrowserView
 
         var change = new List<PaletteCommand> { new("New folder…", NewFolder, "^N"), new("New file…", NewFile) };
         if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
-        if (any) change.Add(new PaletteCommand("Delete", Delete, "Del"));
+        if (any)
+        {
+            string copyText = Other is null ? "Copy…" : "Copy to other side";
+            string moveText = Other is null ? "Move…" : "Move to other side";
+            change.Add(new PaletteCommand(copyText, () => CopyOrMove(FileJobKind.Copy), "Alt+C"));
+            change.Add(new PaletteCommand(moveText, () => CopyOrMove(FileJobKind.Move), "Alt+M"));
+            change.Add(new PaletteCommand("Delete", Delete, "Del"));
+        }
 
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
         var view = new List<PaletteCommand>
@@ -233,34 +240,77 @@ internal sealed partial class BrowserView
         return entries.Where(entry => !IsInside(entry)).ToArray();
     }
 
-    // Every entry is guarded first: one refusal refuses all. The confirmation's default is Delete, which the user started. The entries are deleted in
-    // order, and the first failure stops them. Both panes are read again in any case, since either may show a deleted folder.
+    // Every entry is guarded first: one refusal refuses all. The confirmation's default is Delete, which the user started. The deletion runs as a job,
+    // and the panes are read again when it ends.
     private void Delete()
     {
         IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
         if (targets.Count == 0) return;
+        if (!Guarded("delete", targets)) return;
+        if (Choose("Delete", DeleteQuestion(targets), ["_Delete", "_Cancel"]) != 0) return;
+        StartJob(FileJobKind.Delete, targets, null);
+    }
+
+    // Copies or moves the marked entries, or the cursor's, to the other pane's folder when split, else to a folder the user types. A move guards the
+    // entries first, as a delete does. The job starts only once the destination is settled.
+    private void CopyOrMove(FileJobKind kind)
+    {
+        IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
+        if (targets.Count == 0) return;
+        if (kind == FileJobKind.Move && !Guarded("move", targets)) return;
+        string verb = FileJobRunner.Verb(kind);
+        string? destination;
+        if (Other is { } other)
+        {
+            destination = other.Folder;
+            string subject = targets.Count == 1 ? targets[0].Name : $"{targets.Count} items";
+
+            // The button has no hot key: it would be Alt+C or Alt+M, so holding the key that asks the question would also answer it.
+            if (Choose(verb, $"{verb} {subject} to {destination}?", [verb, "_Cancel"]) != 0) return;
+        }
+        else
+        {
+            destination = AskDestination($"{verb} to", _active.List.Folder);
+            if (destination is null) return;
+        }
+
+        StartJob(kind, targets, destination);
+    }
+
+    // The folder the user types, resolved as the path field resolves it. A name that is not an existing folder is refused and asked again.
+    private string? AskDestination(string title, string folder)
+    {
+        string? destination = null;
+        AskUntilDone(title, folder, typed =>
+        {
+            string? resolved = ResolvePath(typed, folder);
+            if (resolved is null || !Directory.Exists(resolved)) return $"'{typed}' is not an existing folder.";
+            destination = resolved;
+            return null;
+        });
+        return destination;
+    }
+
+    // The first refusal is shown, and no entry is changed. True when every entry may go ahead.
+    private bool Guarded(string operation, IReadOnlyList<FolderEntry> targets)
+    {
         foreach (FolderEntry entry in targets)
         {
-            string? refusal = _host.GuardFileOperation("delete", entry.FullPath);
+            string? refusal = _host.GuardFileOperation(operation, entry.FullPath);
             if (refusal is not null)
             {
                 _host.ShowError(refusal);
-                return;
+                return false;
             }
         }
 
-        if (Choose("Delete", DeleteQuestion(targets), ["_Delete", "_Cancel"]) != 0) return;
-        try
-        {
-            foreach (FolderEntry entry in targets) FileOperations.Delete(entry.FullPath);
-        }
-        catch (FileOperationException ex)
-        {
-            _host.ShowError(ex.Message);
-        }
-        finally
-        {
-            RefreshAll();
-        }
+        return true;
+    }
+
+    // The job takes the entries; the marks of the list are cleared when it starts, since the job now works on them.
+    private void StartJob(FileJobKind kind, IReadOnlyList<FolderEntry> targets, string? destination)
+    {
+        var paths = targets.Select(entry => entry.FullPath).ToArray();
+        if (_host.StartFileJob(new FileJobRequest(kind, paths, destination))) _active.List.ClearMarks();
     }
 }

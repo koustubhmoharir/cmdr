@@ -1,3 +1,4 @@
+using Shared.Core;
 using Shared.Tui;
 
 namespace Termex;
@@ -34,4 +35,10 @@ internal interface IBrowserHost
 
     /// <summary>Called when the folder shown changed, so that the tab label can follow.</summary>
     void BrowserChanged();
+
+    /// <summary>
+    /// Starts a copy, move or delete in the background. Returns false, after telling the user, when another job is running, and then nothing is
+    /// started. The guards of the paths are the caller's.
+    /// </summary>
+    bool StartFileJob(FileJobRequest request);
 }

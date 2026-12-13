@@ -107,7 +107,7 @@ to preserve formulas.
 
 ## Directory browser tab
 
-Status: the single-list tab is implemented. Columns for platform details, the split, and copy and move are not.
+Status: implemented. Its Windows behaviour is not verified yet.
 
 The browser is a tab of the workspace, built as our own view. The file pickers of the standalone apps stay
 on the fork's FileDialog. The two have different jobs: a picker returns one path, the browser manages files
@@ -171,7 +171,7 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 
 - **Details:** permissions and owner on Linux, blocked status on Windows. Show only columns the platform has.
 - **Split:** two file lists side by side in the one tab, each with its own folder, history and search.
-- **Copy and move:** from one list to the other. Delete runs the same way then; until then it blocks the UI. The workspace owns the running operation, so it continues
+- **Copy, move and delete:** copy and move go from one list to the other, or to a typed folder. The workspace owns the running operation, so it continues
   while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.
   Quit asks when an operation is running. Apply the open-document check to the source of a move and to every
   overwritten target. A cancelled or failed move must never lose the source.

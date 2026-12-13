@@ -1,0 +1,137 @@
+using System.Globalization;
+using Shared.Core;
+using Shared.Tui;
+using Shared.Tui.Files;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Termex;
+
+/// <summary>
+/// The question of a conflict: the target that is taken, the size and the date of both, and the choices as a list of buttons, one to a row. The first
+/// choice is selected. Enter or a click picks one; Esc leaves the question unanswered. The buttons have no letter keys, so a letter typed by accident
+/// picks nothing.
+/// </summary>
+internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
+{
+    /// <summary>The width of the dialog's content, inside its frame.</summary>
+    internal const int ContentWidth = 38;
+
+    private readonly IApplication _app;
+    private readonly List<Button> _buttons = [];
+
+    private ConflictDialog(IApplication app, FileConflict conflict)
+    {
+        _app = app;
+        Title = "Already exists";
+        Width = ContentWidth + 2;
+        Height = 12;
+
+        int row = 0;
+        foreach (string line in InfoLines(conflict, CultureInfo.CurrentCulture))
+        {
+            Add(new Label { X = 0, Y = row, Width = Dim.Fill(), Height = 1, Text = line });
+            row++;
+        }
+
+        foreach ((string label, ConflictAnswer answer) in Choices(conflict))
+        {
+            var button = new Button { X = 0, Y = row, Width = Dim.Fill(), Text = label };
+            button.Accepting += (_, e) =>
+            {
+                e.Handled = true;
+                Result = answer;
+                _app.RequestStop(this);
+            };
+            _buttons.Add(button);
+            Add(button);
+            row++;
+        }
+
+        Initialized += (_, _) => _buttons[0].SetFocus();
+    }
+
+    /// <summary>Shows the question and returns the answer, or null when it is left unanswered.</summary>
+    /// <param name="app">The application the dialog runs in.</param>
+    /// <param name="conflict">The conflict.</param>
+    internal static ConflictAnswer? Ask(IApplication app, FileConflict conflict)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(conflict);
+        using var dialog = new ConflictDialog(app, conflict);
+        app.Run(dialog);
+        return dialog.Result;
+    }
+
+    /// <summary>
+    /// The choices of a conflict, in the order shown, with the answer each one gives. The overwrite choices are left out where the target cannot be
+    /// overwritten. Pure.
+    /// </summary>
+    internal static IReadOnlyList<(string Label, ConflictAnswer Answer)> Choices(FileConflict conflict)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        var choices = new List<(string, ConflictAnswer)>
+        {
+            ("Skip", new ConflictAnswer(ConflictChoice.Skip, false)),
+        };
+        if (conflict.CanOverwrite) choices.Add(("Overwrite", new ConflictAnswer(ConflictChoice.Overwrite, false)));
+        choices.Add(("Keep both", new ConflictAnswer(ConflictChoice.KeepBoth, false)));
+        choices.Add(("Skip all", new ConflictAnswer(ConflictChoice.Skip, true)));
+        if (conflict.CanOverwrite) choices.Add(("Overwrite all", new ConflictAnswer(ConflictChoice.Overwrite, true)));
+        choices.Add(("Keep both all", new ConflictAnswer(ConflictChoice.KeepBoth, true)));
+        choices.Add(("Cancel", new ConflictAnswer(ConflictChoice.Cancel, false)));
+        return choices;
+    }
+
+    /// <summary>
+    /// The lines above the choices: the target path cut to fit, the new and the existing item's size and date when they are known, and why the target
+    /// cannot be overwritten. Each line fits the content width. Pure apart from the culture.
+    /// </summary>
+    internal static IReadOnlyList<string> InfoLines(FileConflict conflict, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(conflict);
+        ArgumentNullException.ThrowIfNull(culture);
+        var lines = new List<string> { FilePaths.CutMiddle(conflict.Target, ContentWidth) };
+        if (Describe(conflict.SourceSize, conflict.SourceModified, culture) is { } source) lines.Add(Fit($"New: {source}"));
+        if (Describe(conflict.TargetSize, conflict.TargetModified, culture) is { } target) lines.Add(Fit($"Existing: {target}"));
+        if (!conflict.CanOverwrite)
+        {
+            lines.Add(Fit(conflict.IsFolderInvolved ? "A folder cannot be overwritten." : "The target is the source, so it cannot be overwritten."));
+        }
+
+        return lines;
+    }
+
+    // The size and the date of an item, each when it is known: a folder and a link have no size, and an unreadable path has no date.
+    private static string? Describe(long? size, DateTime? modified, CultureInfo culture)
+    {
+        var parts = new List<string>();
+        if (size is { } bytes) parts.Add(ByteSize.Format(bytes, culture));
+        if (modified is { } date) parts.Add(date.ToString("g", culture));
+        return parts.Count == 0 ? null : string.Join(", ", parts);
+    }
+
+    private static string Fit(string text) => TextWidth.Truncate(text, ContentWidth);
+
+    /// <inheritdoc/>
+    protected override bool OnKeyDown(Key key)
+    {
+        if (key == Key.Esc)
+        {
+            _app.RequestStop(this);
+            return true;
+        }
+
+        if (key == Key.CursorDown || key == Key.CursorUp)
+        {
+            int index = _buttons.FindIndex(button => button.HasFocus);
+            int next = Math.Clamp(index + (key == Key.CursorDown ? 1 : -1), 0, _buttons.Count - 1);
+            _buttons[next].SetFocus();
+            return true;
+        }
+
+        return base.OnKeyDown(key);
+    }
+}
