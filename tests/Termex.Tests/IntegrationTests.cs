@@ -49,6 +49,8 @@ public class IntegrationTests
                     app.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
                     Assert.Same(sessions[0], workspace.Active);
                     app.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
+                    Assert.Null(workspace.Active);
+                    app.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
                     Assert.Same(sessions[3], workspace.Active);
 
                     // The rule is on screen row 1, and the active editor starts on row 2, whichever editor it is.

@@ -31,7 +31,7 @@ public class ForegroundTests
             ReportError = message => error = message,
             ReleaseTerminal = () => throw new NotSupportedException("unsupported test driver")
         };
-        actions.Request(FileBrowserAction.OpenShell, Path.GetTempPath());
+        actions.Request(TerminalAction.OpenShell, Path.GetTempPath());
         Assert.Contains("Could not run program", error);
     }
 
@@ -39,7 +39,7 @@ public class ForegroundTests
     public void CommandPreservesTextAsOneArgumentAndUsesRequestedDirectory()
     {
         const string command = "printf '%s' 'hello world'";
-        var start = ForegroundActions.CreateStartInfo(FileBrowserAction.RunCommand, Path.GetTempPath(), command);
+        var start = ForegroundActions.CreateStartInfo(TerminalAction.RunCommand, Path.GetTempPath(), command);
         Assert.Equal(Path.GetTempPath(), start.WorkingDirectory);
         Assert.Equal(OperatingSystem.IsWindows() ? "/c" : "-c", start.ArgumentList[0]);
         Assert.Equal(command, start.ArgumentList[1]);
@@ -52,7 +52,7 @@ public class ForegroundTests
     [Fact]
     public void ShellHasNoImplicitArguments()
     {
-        var start = ForegroundActions.CreateStartInfo(FileBrowserAction.OpenShell, Path.GetTempPath(), null);
+        var start = ForegroundActions.CreateStartInfo(TerminalAction.OpenShell, Path.GetTempPath(), null);
         Assert.Empty(start.ArgumentList);
     }
 
@@ -63,7 +63,7 @@ public class ForegroundTests
         Directory.CreateDirectory(dir);
         try
         {
-            var start = ForegroundActions.CreateStartInfo(FileBrowserAction.RunCommand, dir,
+            var start = ForegroundActions.CreateStartInfo(TerminalAction.RunCommand, dir,
                 OperatingSystem.IsWindows() ? "echo ok>result.txt" : "printf ok > result.txt");
             using var process = Process.Start(start)!;
             Assert.True(process.WaitForExit(10000));

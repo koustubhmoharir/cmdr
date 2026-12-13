@@ -14,7 +14,7 @@ termex README.md data.csv config.json
 termex --as text file.json
 ```
 
-With no arguments termex opens the browser in the current directory. A directory must be the only
+With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
 resolved against the launch directory. `--as` takes `text`, `md`, `cfg` or `csv` and exactly one file.
 A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
@@ -28,9 +28,10 @@ Close it first to use a different editor.
 
 | Key or gesture | Action |
 |---|---|
-| Ctrl+O | Open the browser |
+| Ctrl+O | Select the browser tab |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
+| Esc in the browser | Back to the last document |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab |
@@ -38,17 +39,41 @@ Close it first to use a different editor.
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the open tabs, then the browser, recent files and Reveal active file, the tab commands (including Copy file path), the terminal actions and Quit. The copy items show `Copy` and a path, such as `Copy docs/readme.md`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Reveal active file and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items show `Copy` and a path, such as `Copy docs/readme.md`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
 
-The full-screen browser starts with all files. Enter opens a file or enters a directory, Left goes up,
-and Alt+Left / Alt+Right move through directory history. Esc returns to the editor, or exits when no
-documents are open. Its menu includes Open with, New file, Refresh, recent files, Reveal active file
-and terminal actions. The browser also supports search, sorting, filters, new folders, rename and delete.
-It protects open documents and their parent directories from rename and delete. Browser state lasts for
-the current process. Recent files are stored separately for termex.
+## Browser
+
+The first tab is the browser. It is labelled with its folder, such as `docs/`, and it cannot be closed. It keeps
+its folder, cursor, marks and history while you work in documents. Closing the last document selects it.
+
+| Key or gesture | Action |
+|---|---|
+| Enter or double-click | Open the file, or enter the folder |
+| Right / Left or Alt+Up | Enter the folder / go up |
+| Alt+Left or Backspace, Alt+Right | Back, forward |
+| Letters | Jump to the name that starts with them |
+| Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
+| Ctrl+F | Find by name in the folder and below. Enter moves to the results, Esc closes the search |
+| Space, Insert, Ctrl+click | Mark or unmark an entry |
+| Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
+| Ctrl+A | Mark all |
+| Ctrl+N | New folder |
+| Ctrl+R or F2 | Rename |
+| Delete | Delete the marked entries, or the one under the cursor |
+| F5 | Refresh |
+| Click a column header | Sort by it, and again to reverse |
+| Right-click, Shift+F10 or Ctrl+F1 | Menu of the browser's commands |
+| Shift+F1 | Copy a path of the entry under the cursor |
+| Esc | Stop or close a search, then clear the marks, then return to the last document |
+
+When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
+start a search. The menu also has Open with, New file, File types and the terminal actions. A typed path may be
+relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
+and folders that contain one, cannot be renamed or deleted. On a narrow terminal the columns at the right are
+left out. The browser's state lasts for the current process. Recent files are stored separately for termex.
 
 ## Text editor
 
@@ -64,7 +89,7 @@ For editor-specific controls and format limits, see the linked standalone editor
 ## Run a program
 
 Choose Open shell here or Run command from the workspace or browser menu. The working directory is
-the active document's parent, or the displayed browser directory. termex shows the directory before
+the active document's parent, or the browser's folder when the browser is shown. termex shows the directory before
 starting and warns when documents have unsaved changes. Programs see the files on disk. Save first if
 they need the current edits.
 

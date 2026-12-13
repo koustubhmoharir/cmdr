@@ -1,6 +1,6 @@
 # termex design
 
-**Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested. The [directory browser tab](#directory-browser-tab) is designed but not implemented.
+**Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested.
 
 termex opens Markdown, configuration, delimited data and ordinary text side by side in one terminal.
 Each tab holds a live editor. Opening another document, browsing a directory or running a program leaves
@@ -107,8 +107,7 @@ to preserve formulas.
 
 ## Directory browser tab
 
-Status: agreed on 2026-12-13, not implemented. The shipped browser is still the modal one: the fork's
-OpenDialog without a frame, run by [FileBrowser](../src/Shared.Tui/FileBrowser.cs).
+Status: the single-list tab is implemented. Columns for platform details, the split, and copy and move are not.
 
 The browser is a tab of the workspace, built as our own view. The file pickers of the standalone apps stay
 on the fork's FileDialog. The two have different jobs: a picker returns one path, the browser manages files
@@ -138,7 +137,7 @@ file means the last active document when the browser is selected. It selects the
 document's folder and selects the file. Open shell here and Run command use the browser's folder when the
 browser is selected, otherwise the document's parent.
 
-There are no OK or Cancel buttons. The tab has a path row, the list, and a hints row. Retain path entry with
+There are no OK or Cancel buttons. The tab has a path row, the list, a find row while finding, and a hints row. Retain path entry with
 completion, search, sorting, file types, icons, modified times, and Left, Right, Alt+Left and Alt+Right.
 
 With file operands the browser tab is present but not selected, and it lists its folder only when first
@@ -156,9 +155,9 @@ nearest readable ancestor, then the launch directory, and say so.
 | Shared.Tui | `FileListView`: one folder as rows it draws itself, with configurable columns, marks, selection memory, history, search, and our colours and icons. Knows nothing about tabs, documents or dialogs. |
 | Termex | `BrowserView`: the path row, one or two file lists, hints and commands. |
 
-The browser is not an IEditorSession, because it has no document to save. Give the workspace a smaller tab
-contract with a view, a label, and activate, deactivate and prepare to leave. IEditorSession extends it.
-Saving, dirty checks, closing, one tab per path, and link history apply to documents only.
+The browser is not an IEditorSession, because it has no document to save. There is only ever one, so the
+workspace holds it next to its list of documents rather than behind a common tab contract. No document is
+active while the browser is shown, so saving, closing and link history never touch a hidden one.
 
 List folders away from the UI thread and discard results for a folder that is no longer shown. Fill in slow
 details after the rows appear. Both lists of a split, and any later picker, must work as independent instances.
@@ -172,7 +171,7 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 
 - **Details:** permissions and owner on Linux, blocked status on Windows. Show only columns the platform has.
 - **Split:** two file lists side by side in the one tab, each with its own folder, history and search.
-- **Copy and move:** from one list to the other. The workspace owns the running operation, so it continues
+- **Copy and move:** from one list to the other. Delete runs the same way then; until then it blocks the UI. The workspace owns the running operation, so it continues
   while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.
   Quit asks when an operation is running. Apply the open-document check to the source of a move and to every
   overwritten target. A cancelled or failed move must never lose the source.
@@ -181,9 +180,8 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 
 The browser draws its own list, as the grids of the other apps do, and adds nothing to the fork. Terminal.Gui's
 TableView was rejected: its type-to-jump base class is internal, its multi-selection always includes the cursor's
-row, and a long name pushes the other columns off the screen. Once the browser replaces
-the modal browser, remove from the fork what only that browser used: FileDialog.Browser.cs,
-FileDialogBrowserState, and the history and folder memory capture. Keep the changes the pickers use.
+row, and a long name pushes the other columns off the screen. The fork's FileDialog keeps only the changes
+the pickers use.
 
 Later, the pickers can be rebuilt on FileListView, which would let the fork drop its remaining FileDialog
 changes. Keep FileListView fit for that, but add nothing to it for a picker until then.
@@ -340,8 +338,8 @@ Each step should be reviewable and leave the existing commands usable.
 The browser tab then replaces the modal browser in these steps:
 
 1. Folder listing and file operations in Shared.Core, then FileListView in Shared.Tui, with the ported tests.
-2. The tab contract and the single-list browser tab. Remove FileBrowser and its modal loop, then the
-   browser-only code in the fork. Update [termex.md](termex.md).
+2. The single-list browser tab. Remove the modal browser, then the browser-only code in the fork.
+   Update [termex.md](termex.md).
 3. Platform details as columns.
 4. The split.
 5. Copy and move between the lists.

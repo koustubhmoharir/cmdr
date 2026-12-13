@@ -1,0 +1,1167 @@
+using System.Diagnostics;
+using Shared.Core;
+using Shared.Tui;
+using Shared.Tui.Files;
+using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using Termex;
+
+namespace Termex.Tests;
+
+/// <summary>The browser tab alone, with a fake host: its layout, path, find, keys, commands and menus.</summary>
+public sealed class BrowserViewTests
+{
+    private sealed class FakeHost : IBrowserHost
+    {
+        public List<string> Opened { get; } = [];
+        public List<string> OpenedWith { get; } = [];
+        public List<string> Info { get; } = [];
+        public List<string> Errors { get; } = [];
+        public List<(TerminalAction Action, string Directory)> Terminal { get; } = [];
+        public int LeaveCount { get; set; }
+        public int ChangedCount { get; set; }
+        public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
+        public bool OpenFile(string path) { Opened.Add(path); return true; }
+        public bool OpenWith(string path) { OpenedWith.Add(path); return true; }
+        public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
+        public void RunTerminalAction(TerminalAction action, string directory) => Terminal.Add((action, directory));
+        public void ShowInfo(string text) => Info.Add(text);
+        public void ShowError(string message) => Errors.Add(message);
+        public void LeaveBrowser() => LeaveCount++;
+        public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {System.IO.Path.GetFileName(path)}", () => { })];
+        public void BrowserChanged() => ChangedCount++;
+    }
+
+    private sealed record Harness(IApplication App, Window Window, BrowserView Browser, FakeHost Host, string Root)
+    {
+        public TextField Path => Browser.PathBox;
+        public TextField Find => Browser.FindField;
+        public FileListView List => Browser.List;
+    }
+
+    private static string NewFolder()
+    {
+        string root = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-browser-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static void Touch(string path) => File.WriteAllText(path, "text\n");
+
+    // Runs the body in a browser over a new folder, which setup fills. The browser is activated before the body starts; prepare runs first.
+    private static void Scenario(Action<string> setup, Func<Harness, IEnumerable<bool>> body, int width = 80, int height = 20, Action<Harness>? prepare = null)
+    {
+        string root = NewFolder();
+        try
+        {
+            setup(root);
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(width, height);
+            var host = new FakeHost();
+            var window = new Window { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), BorderStyle = LineStyle.None };
+            var browser = new BrowserView(app, host, root);
+            window.Add(browser);
+            var harness = new Harness(app, window, browser, host, root);
+            prepare?.Invoke(harness);
+            UiScenario.Run(app, window, () => Start(harness, body));
+        }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static IEnumerable<bool> Start(Harness h, Func<Harness, IEnumerable<bool>> body)
+    {
+        h.Browser.Activate();
+        yield return true;
+        foreach (bool tick in UiScenario.Until(() => !h.List.IsLoading && h.List.Folder.Length > 0, "The folder")) yield return tick;
+        foreach (bool tick in body(h)) yield return tick;
+    }
+
+    private static IEnumerable<bool> WaitFor(Func<bool> condition, string what)
+    {
+        foreach (bool tick in UiScenario.Until(condition, what)) yield return tick;
+    }
+
+    private static void Press(Harness h, Key key) => h.App.Keyboard.RaiseKeyDownEvent(key);
+
+    private static void Type(Harness h, string text)
+    {
+        foreach (char c in text) h.App.Keyboard.RaiseKeyDownEvent((Key)c);
+    }
+
+    private static string Row(Harness h, int row) => UiScenario.Row(h.App, row);
+
+    private static string[] Names(FileListView list) => list.Entries.Select(entry => entry.Name).ToArray();
+
+    // Moves the cursor to the named entry, with the keys of the list.
+    private static void CursorTo(Harness h, string name)
+    {
+        Assert.Contains(name, Names(h.List));
+        int guard = 0;
+        while (h.List.Current?.Name != name)
+        {
+            Press(h, Key.CursorDown);
+            Assert.True(++guard < 100, $"The cursor reaches {name}");
+        }
+    }
+
+    // Runs a command of the palette by its name, as the user does from Ctrl+F1 (the palette is replaced, so nothing opens).
+    private static void RunCommand(Harness h, string name)
+    {
+        IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
+        commands.Single(command => command.Name == name).Execute!();
+    }
+
+    private static IReadOnlyList<PaletteCommand> PaletteOf(Harness h)
+    {
+        IReadOnlyList<PaletteCommand>? shown = null;
+        h.Browser.ShowPalette = commands => shown = commands;
+        Press(h, CommandPalette.OpenKey);
+        return shown ?? throw new InvalidOperationException("The palette was not shown.");
+    }
+
+    // The names of the context menu's commands, in order, for the menus the browser showed.
+    private static List<string> MenuNames(Harness h)
+    {
+        var shown = new List<string>();
+        h.Browser.ShowMenu = (_, groups) => shown.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
+        Press(h, Key.F10.WithShift);
+        return shown;
+    }
+
+    [Fact]
+    public void Layout_has_path_row_list_find_row_and_hints_rows()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Layout);
+
+        IEnumerable<bool> Layout(Harness h)
+        {
+            int last = h.App.Screen.Height - 1;
+            Assert.Equal(0, h.Path.FrameToScreen().Y);
+            Assert.Equal(1, h.List.FrameToScreen().Y);
+            Assert.Equal(last, h.List.FrameToScreen().Bottom);
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.Contains(h.Root, Row(h, 0));
+            Assert.Contains("a.txt", Row(h, 2));
+            Assert.Contains("Enter Open", Row(h, last));
+            Assert.Contains("← Up", Row(h, last));
+            Assert.Contains("^F Find", Row(h, last));
+            Assert.Contains("^R Rename", Row(h, last));
+            Assert.Contains("^R Rename", Row(h, last));
+            Assert.Contains("F10 Menu", Row(h, last));
+            Assert.Contains("^Q Quit", Row(h, last));
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Hints_show_every_key_on_a_wide_row_and_the_right_part_first_on_a_narrow_one()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Wide, width: 110);
+
+        IEnumerable<bool> Wide(Harness h)
+        {
+            int last = h.App.Screen.Height - 1;
+            Assert.Contains("Enter Open  ← Up  ^F Find  Space Mark  ^R Rename  Del Delete", Row(h, last));
+            Assert.EndsWith("F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Path_row_shows_the_folder_and_status_counts_items_and_marks()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.md"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Assert.Equal(h.Root, h.Path.Text);
+            Assert.Contains("3 items", Row(h, 0));
+            Press(h, Key.Space);
+            yield return true;
+            Assert.Contains("3 items, 1 marked", Row(h, 0));
+            Assert.Equal("3 items, 1 marked", h.Browser.StatusLabel.Text);
+        }
+    }
+
+    [Fact]
+    public void File_types_filter_the_list_and_the_status_names_the_type()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.md"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            PickFileType(h, "  Markdown files");
+            yield return true;
+            Assert.Equal(new[] { "sub", "a.md" }, Names(h.List));
+            Assert.Equal("2 items, Markdown files", h.Browser.StatusLabel.Text);
+
+            // Every file type, and the folders are always shown.
+            PickFileType(h, "  All files");
+            yield return true;
+            Assert.Equal(new[] { "sub", "a.md", "b.txt" }, Names(h.List));
+            Assert.Equal("3 items", h.Browser.StatusLabel.Text);
+        }
+    }
+
+    // Runs File types… and picks the type from the menu it shows.
+    private static void PickFileType(Harness h, string name)
+    {
+        IReadOnlyList<PaletteCommand>? types = null;
+        h.Browser.ShowMenu = (_, groups) => types = groups.Single();
+        RunCommand(h, "File types…");
+        Assert.Single(types!, command => command.Name.StartsWith('●'));
+        types!.Single(command => command.Name == name).Execute!();
+    }
+
+    [Fact]
+    public void Entries_inside_a_marked_folder_are_left_to_the_folder_but_those_below_a_marked_link_are_not()
+    {
+        string root = System.IO.Path.GetTempPath();
+        FolderEntry Entry(string path, bool folder, bool link = false) =>
+            new(System.IO.Path.GetFileName(path), System.IO.Path.Combine(root, path), folder, link, null, null);
+        FolderEntry[] entries =
+        [
+            Entry("docs", true), Entry(System.IO.Path.Combine("docs", "a.md"), false), Entry("docs2", true),
+            Entry("link", true, link: true), Entry(System.IO.Path.Combine("link", "b.md"), false),
+        ];
+
+        Assert.Equal(["docs", "docs2", "link", "b.md"], BrowserView.Outermost(entries).Select(entry => entry.Name));
+    }
+
+    [Fact]
+    public void The_hints_fit_in_80_columns()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            Assert.Matches(@"Del Delete\s+F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Narrow_terminal_draws_without_throwing()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 40, height: 10);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Row(h, 0);
+            Row(h, 8);
+            Row(h, 9);
+            Assert.Contains("Find: ", Row(h, 8));
+        }
+    }
+
+    [Fact]
+    public void Ctrl_L_focuses_the_path_with_all_its_text_selected()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.L.WithCtrl);
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.Path.SelectedText);
+        }
+    }
+
+    [Fact]
+    public void Typing_in_the_path_does_not_navigate()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            Type(h, System.IO.Path.DirectorySeparatorChar + "sub");
+            yield return true;
+            Assert.Equal(h.Root, h.List.Folder);
+            Assert.True(h.Path.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_a_typed_folder_shows_it_and_focuses_the_list()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "sub";
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.List.Folder);
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.Path.Text);
+            Assert.Empty(h.Host.Opened);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_a_typed_file_opens_it_in_the_host()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "note.md")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = System.IO.Path.Combine(h.Root, "note.md");
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.Opened);
+            Assert.Equal(h.Root, h.List.Folder);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_a_missing_path_reports_it_and_keeps_the_text()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "nope";
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.Equal(new[] { "nope does not exist." }, h.Host.Info);
+            Assert.Equal("nope", h.Path.Text);
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.List.Folder);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_an_invalid_path_does_not_throw()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "bad\0name";
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.Single(h.Host.Info);
+            Assert.Equal(h.Root, h.List.Folder);
+        }
+    }
+
+    [Fact]
+    public void Escape_in_the_path_restores_the_folder_and_focuses_the_list()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "typed";
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(h.Root, h.Path.Text);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void One_escape_leaves_the_path_also_when_a_completion_is_suggested()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "subfolder")), Body);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.L.WithCtrl);
+            foreach (char c in "subf") h.App.Keyboard.RaiseKeyDownEvent((Key)c);
+            yield return true;
+            Assert.NotEmpty(h.Path.Autocomplete!.Suggestions);
+            Press(h, Key.Esc);
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(h.Root, h.Path.Text);
+        }
+    }
+
+    [Fact]
+    public void Leaving_the_path_restores_the_folder_text()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = "typed";
+            Press(h, Key.Tab);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(h.Root, h.Path.Text);
+        }
+    }
+
+    [Fact]
+    public void Typed_paths_resolve_against_the_folder_and_home_for_tilde()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "termex-resolve");
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        Assert.Equal(System.IO.Path.Combine(folder, "sub"), BrowserView.ResolvePath("sub", folder));
+        Assert.Equal(System.IO.Path.GetFullPath(folder), BrowserView.ResolvePath("", folder));
+        Assert.Equal(System.IO.Path.GetFullPath(home), BrowserView.ResolvePath("~", folder));
+        Assert.Equal(System.IO.Path.Combine(home, "x"), BrowserView.ResolvePath("~/x", folder));
+        Assert.Null(BrowserView.ResolvePath("bad\0name", folder));
+    }
+
+    [Fact]
+    public void Completion_suggests_prefix_matches_shortest_first_with_a_separator_for_folders()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "docs"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "data"));
+            Touch(System.IO.Path.Combine(root, "dog.txt"));
+            Touch(System.IO.Path.Combine(root, "data.csv"));
+            Touch(System.IO.Path.Combine(root, "zebra"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var generator = new PathCompletion(() => h.Root, new FolderNameCache());
+            string[] suggestions = Suggest(generator, "d").Select(s => s.Replacement).ToArray();
+            Assert.Equal(["data/", "docs/", "dog.txt", "data.csv"], suggestions);
+            Assert.All(Suggest(generator, "d"), s => Assert.Equal(1, s.Remove));
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Completion_suggests_nothing_for_an_empty_last_part_or_a_file_typed_in_full()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "docs"));
+            Touch(System.IO.Path.Combine(root, "dog.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var generator = new PathCompletion(() => h.Root, new FolderNameCache());
+            Assert.Empty(Suggest(generator, ""));
+            Assert.Empty(Suggest(generator, System.IO.Path.Combine(h.Root, "docs") + System.IO.Path.DirectorySeparatorChar));
+            Assert.Empty(Suggest(generator, "dog.txt"));
+            Assert.Equal(["docs/"], Suggest(generator, "docs").Select(s => s.Replacement));
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Completion_matches_case_only_where_the_file_system_ignores_it()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "docs")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var generator = new PathCompletion(() => h.Root, new FolderNameCache());
+            bool insensitive = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+            Assert.Equal(insensitive ? 1 : 0, Suggest(generator, "DO").Count());
+            yield return true;
+        }
+    }
+
+    private static IEnumerable<Suggestion> Suggest(ISuggestionGenerator generator, string typed) =>
+        generator.GenerateSuggestions(new AutocompleteContext(Cell.ToCellList(typed), typed.Length)).ToArray();
+
+    [Fact]
+    public void A_folder_read_slower_than_50_ms_gives_no_suggestion_and_does_not_block_the_ui()
+    {
+        using var gate = new ManualResetEventSlim(false);
+        var cache = new FolderNameCache(_ =>
+        {
+            gate.Wait(TimeSpan.FromSeconds(10));
+            return [new FolderName("slow", true)];
+        });
+        var watch = Stopwatch.StartNew();
+        Assert.Null(cache.Names("/slow-folder"));
+        Assert.True(watch.Elapsed < TimeSpan.FromMilliseconds(400), $"The wait took {watch.Elapsed}");
+
+        gate.Set();
+        IReadOnlyList<FolderName>? names = null;
+        for (int i = 0; i < 100 && names is null; i++) names = cache.Names("/slow-folder");
+        Assert.Equal([new FolderName("slow", true)], names);
+    }
+
+    [Fact]
+    public void Tab_accepts_a_completion_in_the_path()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Path.Text = string.Empty;
+            Type(h, h.Root + System.IO.Path.DirectorySeparatorChar + "su");
+            yield return true;
+            Press(h, Key.Tab);
+            yield return true;
+            Assert.Equal(h.Root + System.IO.Path.DirectorySeparatorChar + "sub" + System.IO.Path.DirectorySeparatorChar, h.Path.Text);
+            Assert.True(h.Path.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_F_shows_the_find_row_and_the_search_filters_the_list()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "alpha.txt"));
+            Touch(System.IO.Path.Combine(root, "beta.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.True(h.Find.HasFocus);
+            int last = h.App.Screen.Height - 1;
+            Assert.Contains("Find: ", Row(h, last - 1));
+            Type(h, "alp");
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            Assert.Equal(["alpha.txt"], Names(h.List));
+            Assert.Contains("1 found", Row(h, 0));
+        }
+    }
+
+    [Theory]
+    [InlineData(nameof(Key.Enter))]
+    [InlineData(nameof(Key.CursorDown))]
+    [InlineData(nameof(Key.Tab))]
+    public void Enter_down_and_tab_in_the_find_field_move_the_focus_to_the_list(string keyName)
+    {
+        Key key = keyName switch { nameof(Key.CursorDown) => Key.CursorDown, nameof(Key.Tab) => Key.Tab, _ => Key.Enter };
+        Scenario(root => Touch(System.IO.Path.Combine(root, "alpha.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "a");
+            yield return true;
+            Press(h, key);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Assert.True(h.Browser.FindRow.Visible);
+        }
+    }
+
+    [Fact]
+    public void Escape_in_the_find_field_clears_closes_the_row_and_focuses_the_list()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "alpha.txt"));
+            Touch(System.IO.Path.Combine(root, "beta.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "alp");
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+            Assert.False(h.List.IsSearching);
+            Assert.Equal(2, h.List.Entries.Count);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Escape_in_the_list_closes_a_finished_search_and_its_row()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "alpha.txt"));
+            Touch(System.IO.Path.Combine(root, "beta.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "alp");
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.False(h.List.IsSearching);
+            Assert.Equal(0, h.Host.LeaveCount);
+        }
+    }
+
+    [Fact]
+    public void The_find_row_hides_when_the_list_opens_a_folder_result_by_itself()
+    {
+        Scenario(root => { Directory.CreateDirectory(System.IO.Path.Combine(root, "inner")); Touch(System.IO.Path.Combine(root, "inner", "x.txt")); }
+            , Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "inn");
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Press(h, Key.Enter);
+            foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(h.Root, "inner") && !h.List.IsLoading, "The folder")) yield return tick;
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "inner"), h.Path.Text);
+        }
+    }
+
+    [Fact]
+    public void Emptying_the_find_text_keeps_the_row_open()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "alpha.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "a");
+            foreach (bool tick in WaitFor(() => h.List.IsSearching, "The search")) yield return tick;
+            Press(h, Key.Backspace);
+            foreach (bool tick in WaitFor(() => !h.List.IsSearching, "The end of the search")) yield return tick;
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+            Assert.True(h.Find.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Tab_and_shift_tab_cycle_the_path_and_the_list_and_the_find_field_when_shown()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            Press(h, Key.Tab);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Press(h, Key.Tab.WithShift);
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Press(h, Key.Tab.WithShift);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Press(h, Key.F.WithCtrl);
+            Press(h, Key.Tab.WithShift);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Escape_clears_marks_and_then_leaves_the_browser_one_step_per_press()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.Space);
+            yield return true;
+            Assert.Equal(1, h.List.MarkedCount);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(0, h.List.MarkedCount);
+            Assert.Equal(0, h.Host.LeaveCount);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.Equal(1, h.Host.LeaveCount);
+        }
+    }
+
+    [Fact]
+    public void F5_reads_the_folder_again_and_keeps_the_cursor()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Touch(System.IO.Path.Combine(h.Root, "a.txt"));
+            Touch(System.IO.Path.Combine(h.Root, "c.txt"));
+            Press(h, Key.F5);
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 3, "The new listing")) yield return tick;
+            Assert.Equal(["a.txt", "b.txt", "c.txt"], Names(h.List));
+            CursorTo(h, "b.txt");
+            Touch(System.IO.Path.Combine(h.Root, "d.txt"));
+            h.Browser.Activate();
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 4, "The activation")) yield return tick;
+            Assert.Equal("b.txt", h.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void Deactivate_remembers_the_focus_and_activate_gives_it_back()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Path.SetFocus();
+            h.Browser.Deactivate();
+            h.Path.Text = "elsewhere";
+            h.List.SetFocus();
+            h.Browser.Activate();
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Start_at_a_file_before_the_first_activation_lists_its_folder_with_the_file_selected()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body, prepare: h => h.Browser.StartAt(System.IO.Path.Combine(h.Root, "b.txt")));
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Assert.Equal("b.txt", h.List.Current?.Name);
+            Assert.Equal(h.Root, h.List.Folder);
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Reveal_selects_the_file_in_its_folder()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.Reveal(System.IO.Path.Combine(h.Root, "b.txt"));
+            yield return true;
+            Assert.Equal("b.txt", h.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void Folder_changes_are_reported_to_the_host_and_the_path_follows_them()
+    {
+        Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            int before = h.Host.ChangedCount;
+            Press(h, Key.Enter);
+            yield return true;
+            h.List.Open(System.IO.Path.Combine(h.Root, "sub"));
+            yield return true;
+            Assert.True(h.Host.ChangedCount > before);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.Browser.Folder);
+            Assert.Equal(System.IO.Path.Combine(h.Root, "sub"), h.Path.Text);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_N_asks_for_a_folder_name_creates_it_and_selects_it()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var asked = new List<string>();
+            h.Browser.AskName = (_, initial) => { asked.Add(initial); return "newdir"; };
+            Press(h, Key.N.WithCtrl);
+            yield return true;
+            Assert.Equal(new[] { string.Empty }, asked);
+            Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
+            Assert.Equal("newdir", h.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void A_refused_folder_name_is_reported_and_asked_again_with_the_text_typed()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var answers = new Queue<string?>(["a/b", "ok"]);
+            var asked = new List<string>();
+            h.Browser.AskName = (_, initial) => { asked.Add(initial); return answers.Dequeue(); };
+            Press(h, Key.N.WithCtrl);
+            yield return true;
+            Assert.Equal(2, asked.Count);
+            Assert.Equal("a/b", asked[1]);
+            Assert.Single(h.Host.Errors);
+            Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "ok")));
+        }
+    }
+
+    [Fact]
+    public void New_file_takes_a_checked_name_and_opens_it_in_the_host_without_creating_it()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var answers = new Queue<string?>(["a.txt", "note.md"]);
+            h.Browser.AskName = (_, _) => answers.Dequeue();
+            RunCommand(h, "New file…");
+            yield return true;
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.Opened);
+            Assert.Single(h.Host.Errors);
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+        }
+    }
+
+    [Fact]
+    public void Rename_asks_with_the_old_name_and_selects_the_new_one()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            CursorTo(h, "b.txt");
+            string? asked = null;
+            h.Browser.AskName = (_, initial) => { asked = initial; return "renamed.txt"; };
+            Press(h, Key.F2);
+            yield return true;
+            Assert.Equal("b.txt", asked);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "renamed.txt")));
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+            Assert.Equal("renamed.txt", h.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void A_refused_rename_by_the_guard_shows_its_message_without_asking()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Host.Guard = (_, path) => $"Cannot rename: {path} is open.";
+            bool asked = false;
+            h.Browser.AskName = (_, _) => { asked = true; return "x.txt"; };
+            Press(h, Key.R.WithCtrl);
+            yield return true;
+            Assert.False(asked);
+            Assert.Single(h.Host.Errors);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void A_cancelled_rename_leaves_the_file()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.AskName = (_, _) => null;
+            Press(h, Key.F2);
+            yield return true;
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.Empty(h.Host.Errors);
+        }
+    }
+
+    [Fact]
+    public void Delete_declined_in_the_confirmation_leaves_the_files()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt"))
+            , Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.Choose = (_, _, choices) => { Assert.Equal(["_Delete", "_Cancel"], choices); return 1; };
+            Press(h, Key.Delete);
+            yield return true;
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void Delete_removes_the_marked_entries_and_not_the_unmarked_cursor_row()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Touch(System.IO.Path.Combine(root, "c.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.Choose = (_, _, _) => 0;
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.Equal("c.txt", h.List.Current?.Name);
+            Press(h, Key.Delete);
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The listing")) yield return tick;
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "c.txt")));
+        }
+    }
+
+    [Fact]
+    public void A_guard_refusal_of_one_entry_refuses_the_whole_delete()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Host.Guard = (_, path) => path.EndsWith("b.txt") ? "Cannot delete: b.txt is open." : null;
+            bool asked = false;
+            h.Browser.Choose = (_, _, _) => { asked = true; return 0; };
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.Delete);
+            yield return true;
+            Assert.False(asked);
+            Assert.Single(h.Host.Errors);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+        }
+    }
+
+    [Fact]
+    public void A_delete_that_fails_stops_at_once_and_names_what_failed()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            // The file goes away after the confirmation, so its deletion fails and the next entry is not touched.
+            h.Browser.Choose = (_, _, _) => { File.Delete(System.IO.Path.Combine(h.Root, "a.txt")); return 0; };
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.Delete);
+            foreach (bool tick in WaitFor(() => h.Host.Errors.Count == 1, "The message")) yield return tick;
+            Assert.Contains("a.txt", h.Host.Errors[0]);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "b.txt")));
+        }
+    }
+
+    [Fact]
+    public void The_delete_question_names_a_file_a_folder_a_link_and_several_entries()
+    {
+        string folder = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "termex-question");
+        var file = new FolderEntry("a.txt", System.IO.Path.Combine(folder, "a.txt"), false, false, 1, null);
+        var directory = new FolderEntry("docs", System.IO.Path.Combine(folder, "docs"), true, false, null, null);
+        var link = new FolderEntry("link", System.IO.Path.Combine(folder, "link"), false, true, null, null);
+        Assert.Equal("Delete a.txt?", BrowserView.DeleteQuestion([file]));
+        Assert.Equal("Delete the folder docs? Everything in it is deleted too.", BrowserView.DeleteQuestion([directory]));
+        Assert.Equal("Delete the link link? Only the link is deleted, not what it points to.", BrowserView.DeleteQuestion([link]));
+        string several = BrowserView.DeleteQuestion([file, directory, link, file]);
+        Assert.Equal("Delete 4 items: a.txt, docs, link and 1 more? Folders are deleted with everything in them.", several);
+    }
+
+    [Fact]
+    public void The_context_menu_offers_nothing_on_an_empty_folder()
+    {
+        Scenario(_ => { }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<string> names = MenuNames(h);
+            yield return true;
+            Assert.Equal(["New folder…", "New file…", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], names);
+        }
+    }
+
+    [Fact]
+    public void The_context_menu_of_one_file_offers_open_rename_delete_and_its_copy_items()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<string> names = MenuNames(h);
+            yield return true;
+            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], names);
+        }
+    }
+
+    [Fact]
+    public void The_context_menu_of_one_folder_has_no_open_with_and_several_marks_have_no_rename_or_copy()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<string> folder = MenuNames(h);
+            yield return true;
+            Assert.Equal("Open", folder[0]);
+            Assert.DoesNotContain("Open with…", folder);
+            Assert.Contains("Copy sub", folder);
+
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            yield return true;
+            List<string> several = MenuNames(h);
+            yield return true;
+            Assert.Equal(["Open", "New folder…", "New file…", "Delete", "Find", "File types…", "Refresh", "Open shell here", "Run command…"], several);
+        }
+    }
+
+    [Fact]
+    public void A_right_click_on_a_row_opens_the_context_menu_beside_the_click()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            int shown = 0;
+            System.Drawing.Rectangle anchor = default;
+            h.Browser.ShowMenu = (rectangle, _) => { shown++; anchor = rectangle; };
+            var click = new System.Drawing.Point(6, h.List.FrameToScreen().Y + 1);
+            var row = new System.Drawing.Point(h.List.FrameToScreen().X + 2, h.List.FrameToScreen().Y + 1);
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = click });
+            yield return true;
+            Assert.Equal(1, shown);
+            Assert.Equal(new System.Drawing.Size(1, 1), anchor.Size);
+            Assert.Equal(row, anchor.Location);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_F1_lists_the_same_commands_as_the_context_menu()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<string> menu = MenuNames(h);
+            List<string> palette = PaletteOf(h).Select(command => command.Name).ToList();
+            yield return true;
+            Assert.Equal(menu, palette);
+        }
+    }
+
+    [Fact]
+    public void Shift_F1_shows_the_copy_items_of_the_cursor_entry()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "b.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var copied = new List<string>();
+            h.Browser.ShowMenu = (_, groups) => copied.AddRange(groups.SelectMany(group => group).Select(command => command.Name));
+            Press(h, Key.F1.WithShift);
+            yield return true;
+            Assert.Equal(["Copy b.txt"], copied);
+        }
+    }
+
+    [Fact]
+    public void Open_of_several_marked_entries_opens_each_file_in_order_and_skips_folders()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            yield return true;
+            RunCommand(h, "Open");
+            yield return true;
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "a.txt"), System.IO.Path.Combine(h.Root, "b.txt") }, h.Host.Opened);
+        }
+    }
+
+    [Fact]
+    public void Open_shell_and_run_command_start_in_the_folder_shown()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            RunCommand(h, "Open shell here");
+            RunCommand(h, "Run command…");
+            yield return true;
+            Assert.Equal(
+                new[] { (TerminalAction.OpenShell, h.Root), (TerminalAction.RunCommand, h.Root) },
+                h.Host.Terminal);
+        }
+    }
+
+    [Fact]
+    public void Clicking_a_hint_performs_its_key()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            int last = h.App.Screen.Height - 1;
+            string text = Row(h, last);
+            int column = text.IndexOf("^R Rename", StringComparison.Ordinal) + 2;
+            var asked = new List<string>();
+            h.Browser.AskName = (_, initial) => { asked.Add(initial); return null; };
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = new System.Drawing.Point(column, last) });
+            yield return true;
+            Assert.Equal(["a.txt"], asked);
+        }
+    }
+}

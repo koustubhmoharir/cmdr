@@ -1,0 +1,532 @@
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using Termex;
+
+namespace Termex.Tests;
+
+/// <summary>The browser tab in the real workspace: tabs, switching, closing, the menus, and the commands the browser runs on real folders.</summary>
+public sealed class WorkspaceBrowserTests
+{
+    private sealed class Factory : IEditorFactory
+    {
+        public string Id => "test";
+        public string Name => "Test";
+        public bool Matches(string path) => true;
+        public List<Session> Opened { get; } = [];
+        public IEditorSession Open(IEditorHost host, string path, bool create)
+        {
+            var session = new Session(path);
+            Opened.Add(session);
+            return session;
+        }
+    }
+
+    private sealed class Session(string path) : IEditorSession, IEditorNavigation
+    {
+        public View View { get; } = new TextField();
+        public string Path => path;
+        public bool IsDirty { get; set; }
+        public bool IsBusy { get; set; }
+        public long Revision { get; set; }
+        public string? LossWarning => null;
+        public event Action? Changed;
+        public Action<bool>? PendingSave;
+        public bool Disposed;
+        public string Position = "initial";
+        public bool PrepareToLeave() => true;
+        public void Activate() { }
+        public void Deactivate() { }
+        public void Save(Action<bool> completed) => PendingSave = completed;
+        public void Dispose() { Disposed = true; View.Dispose(); }
+        public Action CapturePosition() { string value = Position; return () => Position = value; }
+        public void GoToFragment(string fragment) => Position = fragment;
+        public void Notify() => Changed?.Invoke();
+    }
+
+    private sealed class Context
+    {
+        public required IApplication App { get; init; }
+        public required Workspace Workspace { get; init; }
+        public required Factory Factory { get; init; }
+        public required string Root { get; init; }
+        public List<string> Errors { get; } = [];
+        public List<string> Written { get; } = [];
+        public BrowserView Browser => Descendants(Workspace).OfType<BrowserView>().Single();
+        public TabBar Bar => Descendants(Workspace).OfType<TabBar>().Single();
+
+        private static IEnumerable<View> Descendants(View view) =>
+            view.SubViews.SelectMany(child => new[] { child }.Concat(Descendants(child)));
+    }
+
+    // The folder is called docs, so the tab label is short enough to show whole on an 80 column screen.
+    private static string NewFolder(out string parent)
+    {
+        parent = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-wb-{Guid.NewGuid():N}");
+        string root = System.IO.Path.Combine(parent, "docs");
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static void Touch(string path) => File.WriteAllText(path, "text\n");
+
+    private static string Row(IApplication app, int row) => UiScenario.Row(app, row);
+
+    // Runs the body once on the UI loop, after the workspace started, and rethrows what it threw. The body may open modal menus, which the test
+    // answers from its own timers (see CapturePalette).
+    private static void Run(Action<string> setup, Action<Context> body, int width = 80, int height = 20)
+    {
+        string root = NewFolder(out string parent);
+        try
+        {
+            setup(root);
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(width, height);
+            var factory = new Factory();
+            using var workspace = new Workspace(app, [factory], root, null);
+            var context = new Context { App = app, Workspace = workspace, Factory = factory, Root = root };
+            workspace.ReportError = context.Errors.Add;
+            workspace.WriteRaw = context.Written.Add;
+            Exception? error = null;
+            app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+            {
+                try { body(context); }
+                catch (Exception ex) { error = ex; }
+                finally { app.RequestStop(workspace); }
+                return false;
+            });
+            app.Run(workspace);
+            if (error is not null) throw error;
+        }
+        finally { Directory.Delete(parent, true); }
+    }
+
+    // Answers the palette that opens while the body runs: reads its rows, then cancels it. The rows are returned after the body has run the key.
+    private static List<string> CapturePalette(IApplication app, Action open)
+    {
+        var rows = new List<string>();
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (app.TopRunnableView is not CommandPaletteDialog) return true;
+            rows.AddRange(Enumerable.Range(0, app.Screen.Height).Select(r => Row(app, r)));
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            return false;
+        });
+        open();
+        return rows;
+    }
+
+    [Fact]
+    public void The_browser_is_the_first_tab_and_it_is_always_there_labelled_with_its_folder()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            Assert.Null(c.Workspace.Active);
+            c.Workspace.Browse();
+            Assert.True(c.Browser.Visible);
+            const string label = "docs/";
+            Assert.Contains(label, Row(c.App, 0));
+            Assert.Equal(c.Root, c.Browser.Folder);
+
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            c.App.LayoutAndDraw();
+            string bar = Row(c.App, 0);
+            Assert.True(bar.IndexOf(label, StringComparison.Ordinal) < bar.IndexOf("a.txt", StringComparison.Ordinal));
+            Assert.False(c.Browser.Visible);
+            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
+        });
+    }
+
+    [Fact]
+    public void The_tab_label_is_the_folder_name_with_a_separator_and_a_root_is_shown_as_itself()
+    {
+        string sep = System.IO.Path.DirectorySeparatorChar.ToString();
+        Assert.Equal("docs" + sep, Workspace.BrowserLabel(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "docs")));
+        Assert.Equal(System.IO.Path.GetPathRoot(System.IO.Path.GetTempPath()), Workspace.BrowserLabel(System.IO.Path.GetPathRoot(System.IO.Path.GetTempPath())!));
+    }
+
+    [Fact]
+    public void Ctrl_O_and_Esc_keep_the_browser_state_and_give_the_document_its_focus_back()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+            Touch(System.IO.Path.Combine(root, "c.txt"));
+        }, c =>
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+            Assert.Null(c.Workspace.Active);
+            Assert.True(c.Browser.List.HasFocus);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Space);
+            Assert.Equal("b.txt", c.Browser.List.Current?.Name);
+
+            // Selecting the document keeps the browser as it was left.
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageDown.WithCtrl);
+            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
+            Assert.Equal("b.txt", c.Browser.List.Current?.Name);
+            Assert.Equal(1, c.Browser.List.MarkedCount);
+            Assert.Equal(c.Root, c.Browser.Folder);
+
+            // Esc clears the marks first; the next Esc leaves the browser and the document has its focus again.
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.Equal(0, c.Browser.List.MarkedCount);
+            Assert.Null(c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
+            Assert.True(c.Factory.Opened[0].View.HasFocus);
+            Assert.False(c.Browser.Visible);
+        });
+    }
+
+    [Fact]
+    public void Escape_with_no_document_keeps_termex_running()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.Same(c.Workspace, c.App.TopRunnableView);
+            Assert.True(c.Browser.Visible);
+        });
+    }
+
+    [Fact]
+    public void Cycling_wraps_through_the_browser_and_the_documents()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "b.txt"));
+            var docs = c.Factory.Opened;
+            Assert.Same(docs[1], c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageDown.WithCtrl);
+            Assert.True(c.Browser.Visible);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageDown.WithCtrl);
+            Assert.Same(docs[0], c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageDown.WithCtrl);
+            Assert.Same(docs[1], c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
+            Assert.Same(docs[0], c.Workspace.Active);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
+            Assert.True(c.Browser.Visible);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.PageUp.WithCtrl);
+            Assert.Same(docs[1], c.Workspace.Active);
+        });
+    }
+
+    [Fact]
+    public void Closing_the_active_document_selects_a_neighbour_and_closing_the_last_selects_the_browser()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "b.txt"));
+            c.Workspace.Close(c.Factory.Opened[1]);
+            Assert.Same(c.Factory.Opened[0], c.Workspace.Active);
+            c.Workspace.Close(c.Factory.Opened[0]);
+            Assert.Null(c.Workspace.Active);
+            Assert.True(c.Browser.Visible);
+            Assert.Empty(c.Workspace.Sessions);
+        });
+    }
+
+    [Fact]
+    public void Closing_while_the_browser_is_shown_leaves_it_shown()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "b.txt"));
+            c.Workspace.Browse();
+            c.Workspace.Close(c.Factory.Opened[0]);
+            Assert.Null(c.Workspace.Active);
+            Assert.True(c.Browser.Visible);
+            Assert.Single(c.Workspace.Sessions);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_Q_quits_with_the_browser_shown_and_disposes_the_documents()
+    {
+        Context? seen = null;
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            seen = c;
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl);
+            Assert.True(c.Factory.Opened.TrueForAll(s => s.Disposed));
+        });
+        Assert.NotNull(seen);
+    }
+
+    [Fact]
+    public void Ctrl_S_and_Ctrl_F4_do_nothing_on_the_browser()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Factory.Opened[0].IsDirty = true;
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.S.WithCtrl);
+            Assert.Null(c.Factory.Opened[0].PendingSave);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F4.WithCtrl);
+            Assert.Single(c.Workspace.Sessions);
+            Assert.False(c.Factory.Opened[0].Disposed);
+            Assert.True(c.Browser.Visible);
+        });
+    }
+
+    [Fact]
+    public void A_hidden_dirty_document_is_not_saved_or_closed_while_the_browser_shows_and_a_close_keeps_it()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Factory.Opened[0].IsDirty = true;
+            c.Factory.Opened[0].Revision = 3;
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.S.WithCtrl);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F4.WithCtrl);
+            Assert.Null(c.Factory.Opened[0].PendingSave);
+            Assert.True(c.Factory.Opened[0].IsDirty);
+            Assert.Equal(3, c.Factory.Opened[0].Revision);
+        });
+    }
+
+    [Fact]
+    public void The_first_document_opened_is_revealed_in_the_browser_on_its_first_visit()
+    {
+        Run(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
+            Touch(System.IO.Path.Combine(root, "sub", "y.txt"));
+        }, c =>
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", "y.txt")));
+            c.Workspace.Browse();
+            c.App.LayoutAndDraw();
+            Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
+            Assert.Equal("y.txt", c.Browser.List.Current?.Name);
+        });
+    }
+
+    [Fact]
+    public void Open_without_select_shows_nothing_and_keeps_the_browser_hidden()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"), select: false));
+            Assert.Null(c.Workspace.Active);
+            Assert.False(c.Browser.Visible);
+            Assert.False(c.Factory.Opened[0].View.Visible);
+            Assert.Single(c.Workspace.Sessions);
+        });
+    }
+
+    [Fact]
+    public void Reveal_active_file_selects_the_browser_at_the_document_folder_with_the_file_selected()
+    {
+        Run(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
+            Touch(System.IO.Path.Combine(root, "other.txt"));
+        }, c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", "x.txt"));
+            c.Workspace.RevealActive();
+            Assert.True(c.Browser.Visible);
+            Assert.Null(c.Workspace.Active);
+            Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
+            Assert.Equal("x.txt", c.Browser.List.Current?.Name);
+        });
+    }
+
+    [Fact]
+    public void A_new_folder_and_a_delete_run_on_the_real_folder_and_refresh_the_browser()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "c.txt"));
+            Touch(System.IO.Path.Combine(root, "d.txt"));
+        }, c =>
+        {
+            c.Workspace.Browse();
+            c.Browser.AskName = (_, _) => "made";
+            c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl);
+            Assert.True(Directory.Exists(System.IO.Path.Combine(c.Root, "made")));
+            Assert.Equal("made", c.Browser.List.Current?.Name);
+
+            c.Browser.Choose = (_, _, _) => 0;
+            c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            Assert.Equal("d.txt", c.Browser.List.Current?.Name);
+            c.App.Keyboard.RaiseKeyDownEvent(Key.Delete);
+            Assert.False(File.Exists(System.IO.Path.Combine(c.Root, "d.txt")));
+            Assert.DoesNotContain("d.txt", c.Browser.List.Entries.Select(entry => entry.Name));
+        });
+    }
+
+    [Fact]
+    public void Renaming_an_open_document_is_refused_with_its_message()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Browse();
+            bool asked = false;
+            c.Browser.AskName = (_, _) => { asked = true; return "b.txt"; };
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F2);
+            Assert.False(asked);
+            Assert.Single(c.Errors);
+            Assert.Contains("is open", c.Errors[0]);
+            Assert.True(File.Exists(System.IO.Path.Combine(c.Root, "a.txt")));
+        });
+    }
+
+    [Fact]
+    public void The_tab_menu_of_the_browser_offers_copy_refresh_and_close_all_when_documents_are_open()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Browse();
+            var bar = c.Bar;
+            var click = bar.ViewportToScreen(new System.Drawing.Point(2, 0));
+            List<string> rows = CapturePalette(c.App, () =>
+                c.App.Mouse.RaiseMouseEvent(new Terminal.Gui.Input.Mouse { Flags = Terminal.Gui.Input.MouseFlags.RightButtonClicked, ScreenPosition = click }));
+            string text = string.Join("\n", rows);
+            Assert.Contains("Copy ", text);
+            Assert.Contains("Refresh", text);
+            Assert.Contains("Close all", text);
+            Assert.DoesNotContain("Close others", text);
+            Assert.Null(c.Workspace.Active);
+            Assert.True(c.Browser.Visible);
+        });
+    }
+
+    [Fact]
+    public void The_menu_lists_the_browser_first_and_leaves_out_the_document_items_while_it_is_shown()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            string text = string.Join("\n", rows);
+            Assert.Contains("● ", text);
+            Assert.Contains("docs", text);
+            Assert.Contains("^O", text);
+            Assert.DoesNotContain("Save", text);
+            Assert.DoesNotContain("Copy file path", text);
+            Assert.DoesNotContain("Reveal active file", text);
+            Assert.DoesNotContain("Browse", text);
+            Assert.DoesNotContain("Close all", text);
+        });
+    }
+
+    [Fact]
+    public void The_menu_of_a_document_has_the_document_items_and_the_browser_first()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            string text = string.Join("\n", rows);
+            Assert.Contains("docs", text);
+            Assert.Contains("Save", text);
+            Assert.Contains("Copy file path", text);
+            Assert.Contains("Reveal active file", text);
+            Assert.Contains("Close others", text);
+            Assert.Contains("Close all", text);
+        });
+    }
+
+    [Fact]
+    public void Terminal_actions_start_in_the_browser_folder_when_it_is_shown()
+    {
+        var started = new List<(TerminalAction Action, string Directory)>();
+        Run(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
+        }, c =>
+        {
+            c.Workspace.TerminalActionRequested = (action, directory) => started.Add((action, directory));
+            c.Workspace.Browse();
+            c.Browser.List.Open(System.IO.Path.Combine(c.Root, "sub"));
+            c.App.LayoutAndDraw();
+
+            // The workspace menu, with the browser shown: the shell starts in the browser's folder, not the document's.
+            ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
+        });
+    }
+
+    // Types a filter into the palette that opens while open runs, and chooses the command the filter leaves first.
+    private static void ChooseInPalette(IApplication app, string filter, Action open)
+    {
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (app.TopRunnableView is not CommandPaletteDialog) return true;
+            foreach (char c in filter) app.Keyboard.RaiseKeyDownEvent((Key)c);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            return false;
+        });
+        open();
+    }
+
+    [Fact]
+    public void A_narrow_terminal_of_40_by_10_draws_the_browser_without_throwing()
+    {
+        Run(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, c =>
+        {
+            c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+            for (int row = 0; row < 10; row++) Row(c.App, row);
+            Assert.Contains("Find: ", Row(c.App, 8));
+        }, width: 40, height: 10);
+    }
+
+    [Fact]
+    public void The_path_row_and_the_hints_row_are_drawn_where_they_belong_at_80_by_15()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.App.LayoutAndDraw();
+            Assert.Contains("docs/", Row(c.App, 0));
+            Assert.Contains("1 item", Row(c.App, 2));
+            Assert.Contains("a.txt", Row(c.App, 4));
+            Assert.Contains("Enter Open", Row(c.App, 14));
+            Assert.Contains("^Q Quit", Row(c.App, 14));
+        }, width: 80, height: 15);
+    }
+}

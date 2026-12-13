@@ -8,11 +8,10 @@
 ## Tasks
 
 - Verify Windows terminal handoff with live undo, resize, console modes and interrupts.
-- Verify on Windows: rename (also case only) and delete of files, folders and links to folders through Shared.Core FileOperations.
-- Replace the modal browser with the browser tab (see Directory browser tab in termex-design.md):
-  - Tab contract and single-list browser tab in Termex; remove FileBrowser and the modal loop; update termex.md. Measure idle CPU with the list showing, and check the mouse and Nerd Font icons in a real terminal.
+- Verify on Windows: the browser tab (typed paths, drive roots, Nerd Font icons), and rename (also case only) and delete of files, folders and links to folders through Shared.Core FileOperations.
+- Finish the browser tab (see Directory browser tab in termex-design.md):
   - Remove the browser-only FileDialog code from the Terminal.Gui fork.
   - Columns for permissions and owner (Linux) and blocked status (Windows).
   - Split into two lists.
-  - Copy and move in Shared.Core and between the lists, running while the user edits.
+  - Copy and move in Shared.Core and between the lists, running while the user edits. Move Delete onto the same background operation.
 - Later: rebuild the file pickers on FileListView and drop the fork's remaining FileDialog changes.

@@ -8,8 +8,8 @@ using Terminal.Gui.Views;
 
 namespace Termex;
 
-/// <summary>Owns document sessions and routes workspace actions on the UI thread.</summary>
-public sealed class Workspace : Window, IEditorHost
+/// <summary>Owns the browser tab and the document sessions, and routes workspace actions on the UI thread.</summary>
+public sealed class Workspace : Window, IEditorHost, IBrowserHost
 {
     /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
     private const string AppTitle = "termex";
@@ -34,19 +34,18 @@ public sealed class Workspace : Window, IEditorHost
     private readonly Stack<(IEditorSession Session, Action Position)> _back = new();
     private readonly Stack<(IEditorSession Session, Action Position)> _forward = new();
     private Action? _cancelClose;
+    // The document shown. It is null while the browser is shown, and _last is the document that was shown before the last change.
     private Tab? _active;
+    private Tab? _last;
     private bool _closing;
-    private readonly FileBrowser _browser;
+    private readonly BrowserView _browser;
+    private bool _browserShown;
+    private bool _browserEverShown;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
-    private bool _browserSeeded;
-    private bool _browserOpen;
-    private IEditorSession? _terminalResume;
-    private bool _browserExit;
-    private bool _browserQuit;
     private bool _openError;
     /// <summary>Receives terminal actions and their working directory.</summary>
-    public Action<FileBrowserAction, string>? TerminalActionRequested { get; set; }
+    internal Action<TerminalAction, string>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
     internal IEditorSession? Active => _active?.Session;
@@ -68,9 +67,6 @@ public sealed class Workspace : Window, IEditorHost
         WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
         _factories = factories.ToArray();
         _launchDirectory = Path.GetFullPath(directory);
-        _browser = new FileBrowser(_launchDirectory, AppTitle);
-        _browser.FileOperationGuard = GuardFileOperation;
-        _browser.ActionRequested = BrowserAction;
         _recent = recent;
         X = 0;
         Y = 0;
@@ -83,8 +79,12 @@ public sealed class Workspace : Window, IEditorHost
         _menu.Show("termex", false);
         _menu.Clicked += Menu;
         _bar.X = Pos.Right(_menu);
-        _bar.TabSelected += i => Select(_tabs[i]);
-        _bar.TabContextRequested += r => Context(_tabs[r.Tab], r);
+        _bar.TabSelected += BarSelected;
+        _bar.TabContextRequested += range => { if (range.Tab == 0) BrowserContext(range); else Context(_tabs[range.Tab - 1], range); };
+
+        // The browser is the first tab. It is hidden until it is selected, and it is never closed.
+        _browser = new BrowserView(app, this, _launchDirectory) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
+        _area.Add(_browser);
 
         // The overlay is added after the area, so it covers the active editor's last row while it is shown.
         Add(_area, _overlay, _rule, _bar, _menu);
@@ -154,7 +154,7 @@ public sealed class Workspace : Window, IEditorHost
             session.View.Height = Dim.Fill();
             session.View.Visible = false;
             _area.Add(session.View);
-            if ((_active == null || select) && !Select(tab))
+            if (select && !Select(tab))
             {
                 session.Changed -= Refresh;
                 _area.Remove(session.View);
@@ -162,7 +162,8 @@ public sealed class Workspace : Window, IEditorHost
                 session.Dispose();
                 return false;
             }
-            if (!_browserSeeded) { _browser.RevealOnNextShow(full); _browserSeeded = true; }
+            // The browser lists the folder of the first document, with that file selected, when it is first shown.
+            if (!_browserEverShown && _tabs.Count == 1) _browser.StartAt(full);
             if (!create) RecordRecent(full);
             Refresh();
             return true;
@@ -171,7 +172,10 @@ public sealed class Workspace : Window, IEditorHost
         { Error($"{path}: {ex.Message}"); return false; }
     }
     private static StringComparer PathComparer => PathComparison.Comparer;
-    private void Error(string message) { _openError = true; if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
+    private void Error(string message) { _openError = true; ShowError(message); }
+    private void ShowError(string message) { if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
+
+    // Shows a document: the browser is hidden first, and the document's focus is restored. A document that is shown is left first.
     private bool Select(Tab tab)
     {
         if (_closing) return false;
@@ -181,12 +185,8 @@ public sealed class Workspace : Window, IEditorHost
             return true;
         }
         if (_active != null && !_active.Session.PrepareToLeave()) return false;
-        if (_active != null)
-        {
-            _active.Focus = _active.Session.View.MostFocused;
-            _active.Session.Deactivate();
-            _active.Session.View.Visible = false;
-        }
+        HideBrowser();
+        HideActiveDocument();
         _active = tab;
         tab.Session.View.Visible = true;
         tab.Session.Activate();
@@ -194,11 +194,44 @@ public sealed class Workspace : Window, IEditorHost
         Refresh();
         return true;
     }
+
+    // Hides the shown document, keeping its focus for when it is shown again. It becomes the document that LeaveBrowser returns to.
+    private void HideActiveDocument()
+    {
+        if (_active == null) return;
+        _active.Focus = _active.Session.View.MostFocused;
+        _active.Session.Deactivate();
+        _active.Session.View.Visible = false;
+        _last = _active;
+        _active = null;
+    }
+
+    private void HideBrowser()
+    {
+        if (!_browserShown) return;
+        _browser.Deactivate();
+        _browser.Visible = false;
+        _browserShown = false;
+    }
+
+    // Ctrl+PgUp and Ctrl+PgDn cycle through the browser and the documents, wrapping.
     private void Shift(int delta)
     {
-        if (_active == null || _tabs.Count == 0) return;
-        Select(_tabs[(_tabs.IndexOf(_active) + delta + _tabs.Count) % _tabs.Count]);
+        if (_closing) return;
+        int count = _tabs.Count + 1;
+        int current = _browserShown ? 0 : _active == null ? -1 : _tabs.IndexOf(_active) + 1;
+        if (current < 0) { Browse(); return; }
+        int next = (current + delta + count) % count;
+        if (next == 0) Browse();
+        else Select(_tabs[next - 1]);
     }
+
+    private void BarSelected(int index)
+    {
+        if (index == 0) Browse();
+        else Select(_tabs[index - 1]);
+    }
+
     private void Refresh()
     {
         var labels = _tabs.Select(t => Path.GetFileName(t.Session.Path)).ToArray();
@@ -212,10 +245,20 @@ public sealed class Workspace : Window, IEditorHost
                 if (_tabs.Where((_, j) => j != i).All(t => !PathComparer.Equals(string.Join(Path.DirectorySeparatorChar, t.Session.Path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).TakeLast(n)), suffix))) { labels[i] = suffix; break; }
             }
         }
-        _barItems = _tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)).ToArray();
-        _bar.Show(_barItems, _active == null ? -1 : _tabs.IndexOf(_active));
+        var items = new List<TabBarItem> { new(BrowserLabel(_browser.Folder), false) };
+        items.AddRange(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)));
+        _barItems = items;
+        _bar.Show(_barItems, _browserShown ? 0 : _active == null ? -1 : _tabs.IndexOf(_active) + 1);
         Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory.Name}";
     }
+
+    // The browser's tab shows its folder's name with a separator, such as docs/; a root shows as itself.
+    internal static string BrowserLabel(string folder)
+    {
+        if (Path.GetPathRoot(folder) == folder) return folder;
+        return Path.GetFileName(Path.TrimEndingDirectorySeparator(folder)) + Path.DirectorySeparatorChar;
+    }
+
     private void Save(Tab tab)
     {
         if (tab.Session.IsBusy) return;
@@ -280,9 +323,13 @@ public sealed class Workspace : Window, IEditorHost
                 }
                 RestoreInput();
                 PruneHistory();
+                if (_last != null && !_tabs.Contains(_last)) _last = null;
+
+                // The neighbour of the closed document is shown while documents remain; when none remain, the browser is.
                 if (activeClosed && _tabs.Count > 0) Select(_tabs[Math.Min(oldIndex, _tabs.Count - 1)]);
                 Refresh();
-                if (quit) App.RequestStop(this); else if (_tabs.Count == 0) Browse();
+                if (quit) App.RequestStop(this);
+                else if (_active == null && !_browserShown) Browse();
                 return;
             }
             Tab tab = targets.FirstOrDefault(t => t.Session.IsBusy) ?? targets[index];
@@ -332,34 +379,31 @@ public sealed class Workspace : Window, IEditorHost
         }
         Next(0);
     }
+
+    /// <summary>Shows the browser tab, going to its folder. When it is already shown, its list takes the focus.</summary>
     public void Browse()
     {
-        if (_closing || _browserOpen || (_active != null && !_active.Session.PrepareToLeave())) return;
-        _browserOpen = true;
-        _browserSeeded = true;
-        _browserQuit = false;
-        _browserExit = false;
-        try
+        if (_closing) return;
+        if (_browserShown)
         {
-            while (!_browserExit)
-            {
-                string? path = _browser.Show(App, [new AllowedTypeAny(), new AllowedType("Markdown files", [".md", ".markdown", ".mdown", ".mkd"]), new AllowedType("Delimited files", [".csv", ".tsv", ".tab"]), new AllowedType("Text files", ".txt")]);
-                if (_browserExit) break;
-                if (path == null)
-                {
-                    if (_tabs.Count == 0) App.RequestStop(this);
-                    break;
-                }
-                if (OpenFromBrowser(path)) break;
-            }
+            _browser.FocusList();
+            return;
         }
-        finally
-        {
-            _browserOpen = false;
-            if (_terminalResume == _active?.Session) _terminalResume?.Activate();
-            _terminalResume = null;
-        }
-        if (_browserQuit) Quit();
+        if (_active != null && !_active.Session.PrepareToLeave()) return;
+        HideActiveDocument();
+        _browserShown = true;
+        _browserEverShown = true;
+        _browser.Visible = true;
+        _browser.Activate();
+        Refresh();
+    }
+
+    /// <summary>Leaves the browser for the document that was shown last, else the last tab. Does nothing when there is none.</summary>
+    private void LeaveBrowser()
+    {
+        if (_closing || !_browserShown) return;
+        Tab? target = _last ?? _tabs.LastOrDefault();
+        if (target != null) Select(target);
     }
 
     private bool OpenFromBrowser(string path, string? editor = null)
@@ -377,37 +421,6 @@ public sealed class Workspace : Window, IEditorHost
         return choice is int i && Open(path, _factories[i].Id);
     }
 
-    private void BrowserAction(FileBrowserAction action, OpenDialog dialog)
-    {
-        switch (action)
-        {
-            case FileBrowserAction.OpenWith:
-                if (dialog.BrowserSelectedPath is { } selected && OpenWith(selected)) { _browserExit = true; App.RequestStop(dialog); }
-                break;
-            case FileBrowserAction.NewFile:
-                string? name = AskFileName();
-                if (!string.IsNullOrWhiteSpace(name) && dialog.BrowserDirectory is { } directory)
-                {
-                    if (Path.GetFileName(name) != name || name is "." or "..") Error("Enter a file name in the current directory.");
-                    else if (OpenFromBrowser(Path.Combine(directory, name))) { _browserExit = true; App.RequestStop(dialog); }
-                }
-                break;
-            case FileBrowserAction.RevealActiveFile:
-                if (_active != null) dialog.RevealBrowserFile(_active.Session.Path);
-                break;
-            case FileBrowserAction.Recent:
-                if (ShowRecent() || _browserQuit) { _browserExit = true; App.RequestStop(dialog); }
-                break;
-            case FileBrowserAction.OpenShell:
-            case FileBrowserAction.RunCommand:
-                if (dialog.BrowserDirectory is { } cwd) { RunTerminalAction(action, cwd); dialog.RefreshBrowser(); }
-                break;
-            case FileBrowserAction.Quit:
-                _browserQuit = true; _browserExit = true; App.RequestStop(dialog);
-                break;
-        }
-    }
-
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
     private bool ShowRecent()
     {
@@ -415,25 +428,31 @@ public sealed class Workspace : Window, IEditorHost
             path => !File.Exists(path) ? (null, $"File no longer exists: {path}") : OpenFromBrowser(path) ? (path, null) : (null, null),
             "Recent files", KeyHints.Plain("Enter Open  Del Remove  Esc Back  ^Q Quit"), false, itemsName: "files", errorTitle: "Open file");
         App.Run(picker);
-        if (picker.QuitRequested) { if (_browserOpen) { _browserQuit = true; _browserExit = true; } else Quit(); }
+        if (picker.QuitRequested) Quit();
         return picker.Opened != null;
     }
-    private void RunTerminalAction(FileBrowserAction action, string directory)
+    private void RunTerminalAction(TerminalAction action, string directory)
     {
         if (TerminalActionRequested != null) TerminalActionRequested(action, directory);
         else Error("Terminal actions are unavailable in this session.");
     }
-    internal void ResumeAfterTerminal(IEditorSession session)
+
+    /// <summary>After a program in the terminal ends: the shown document is activated again, or the shown browser reads its folder again.</summary>
+    internal void ResumeAfterTerminal()
     {
-        if (_browserOpen) _terminalResume = session;
-        else if (_active?.Session == session) session.Activate();
+        if (_browserShown) _browser.Refresh();
+        else _active?.Session.Activate();
     }
-    private void RevealActive()
+
+    // Reveal the active file: the browser is selected at the folder of the last document shown, with the file selected.
+    internal void RevealActive()
     {
-        if (_active == null) return;
-        _browser.RevealOnNextShow(_active.Session.Path);
+        string? path = (_active ?? _last)?.Session.Path;
+        if (path is null) return;
         Browse();
+        if (_browserShown) _browser.Reveal(path);
     }
+
     internal string? GuardFileOperation(string operation, string path)
     {
         try
@@ -452,18 +471,6 @@ public sealed class Workspace : Window, IEditorHost
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         { return $"Cannot {operation}: {ex.Message}"; }
         return null;
-    }
-    private string? AskFileName()
-    {
-        using var dialog = new Dialog<bool> { Title = "New file", Width = 50, Height = 6 };
-        var field = new TextField { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
-        var cancel = new Button { Text = "_Cancel" };
-        var ok = new Button { Text = "_Create", IsDefault = true };
-        cancel.Accepting += (_, e) => { e.Handled = true; App.RequestStop(dialog); };
-        ok.Accepting += (_, e) => { e.Handled = true; dialog.Result = true; App.RequestStop(dialog); };
-        dialog.Add(field); dialog.AddButton(cancel); dialog.AddButton(ok); field.SetFocus();
-        App.Run(dialog);
-        return dialog.Result == true ? field.Text : null;
     }
     public void Navigate(string path, string? fragment)
     {
@@ -502,39 +509,42 @@ public sealed class Workspace : Window, IEditorHost
         Prune(_back);
         Prune(_forward);
     }
-    // The dropdown under the title, as dbx's connection menu (ShowConnectionMenu): the open tabs first (the active one marked with a dot), then the
-    // file and browse commands, the tab commands, the terminal actions and Quit. Focus goes to the editor first, so a cancel leaves it there.
+
+    // The dropdown under the title: the browser and the open documents first (the one shown marked with a dot), then the file commands, the tab
+    // commands, the terminal actions and Quit. Focus goes to the document first, so a cancel leaves it there. The terminal actions start in the
+    // browser's folder when the browser is shown, else in the document's folder.
     private void Menu()
     {
         if (_closing) return;
         _active?.Session.View.SetFocus();
-        string HereDirectory() => Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
-        PaletteCommand[] tabs = [.. _tabs.Select(t => new PaletteCommand($"{(t == _active ? "●" : " ")} {t.Session.Path}", () => Select(t)))];
-        PaletteCommand[] files =
-        [
-            new("Browse", Browse, "^O"),
-            new("Reveal active file", RevealActive),
-            new("Recent files", () => ShowRecent()),
-        ];
-        PaletteCommand[] tabCommands =
-        [
+        string HereDirectory() => _browserShown ? _browser.Folder : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
+        Tab? active = _active;
+        var tabs = new List<PaletteCommand> { new($"{(_browserShown ? "●" : " ")} {_browser.Folder}", Browse, "^O") };
+        tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))));
+        var files = new List<PaletteCommand>();
+        if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
+        files.Add(new PaletteCommand("Recent files", () => ShowRecent()));
+        var tabCommands = new List<PaletteCommand>
+        {
             new("Previous tab", () => Shift(-1), "^PgUp"),
             new("Next tab", () => Shift(1), "^PgDn"),
-            new("Save", () => { if (_active != null) Save(_active); }, "^S"),
-            new("Close", () => { if (_active != null) Close(_active.Session); }, "^F4"),
-            new("Close others", () => CloseSet(_tabs.Where(t => t != _active).ToArray(), false)),
-            new("Close all", () => CloseSet(_tabs.ToArray(), false)),
-            new("Copy file path…", ShowFilePathMenu, FilePathKeyText),
-        ];
-        PaletteCommand[] terminal =
-        [
-            new("Open shell here", () => RunTerminalAction(FileBrowserAction.OpenShell, HereDirectory())),
-            new("Run command…", () => RunTerminalAction(FileBrowserAction.RunCommand, HereDirectory())),
-        ];
-        PaletteCommand[] quit = [new("Quit", Quit, "^Q")];
+        };
+        if (active != null)
+        {
+            tabCommands.Add(new PaletteCommand("Save", () => Save(active), "^S"));
+            tabCommands.Add(new PaletteCommand("Close", () => Close(active.Session), "^F4"));
+            tabCommands.Add(new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != active).ToArray(), false)));
+        }
+        if (_tabs.Count > 0) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)));
+        if (active != null) tabCommands.Add(new PaletteCommand("Copy file path…", ShowFilePathMenu, FilePathKeyText));
+        var terminal = new List<PaletteCommand>
+        {
+            new("Open shell here", () => RunTerminalAction(TerminalAction.OpenShell, HereDirectory())),
+            new("Run command…", () => RunTerminalAction(TerminalAction.RunCommand, HereDirectory())),
+        };
+        var quit = new List<PaletteCommand> { new("Quit", Quit, "^Q") };
         var anchor = _menu.ViewportToScreen(new System.Drawing.Point(0, _menu.Viewport.Height - 1));
-        CommandPalette.ShowContext(App, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)),
-            tabs.Length == 0 ? [files, tabCommands, terminal, quit] : [tabs, files, tabCommands, terminal, quit]);
+        CommandPalette.ShowContext(App, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), tabs, files, tabCommands, terminal, quit);
     }
 
     // The right-click menu of a tab header: the file path items (copy a path of the tab's file, whether or not the tab is selected), then the close
@@ -549,6 +559,16 @@ public sealed class Workspace : Window, IEditorHost
                 new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != tab).ToArray(), false)),
                 new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)),
             ]);
+    }
+
+    // The right-click menu of the browser's tab: the copy items of its folder, then Refresh, and Close all when a document is open.
+    private void BrowserContext(TabBarRange range)
+    {
+        if (_closing) return;
+        var refresh = new List<PaletteCommand> { new("Refresh", _browser.Refresh) };
+        var closing = new List<PaletteCommand>();
+        if (_tabs.Count > 0) closing.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)));
+        CommandPalette.ShowContext(App, TabAnchor(range), ((IBrowserHost)this).CopyPathItems(_browser.Folder), refresh, closing);
     }
 
     // The screen area of a tab's header, which a menu for the tab opens under.
@@ -570,7 +590,7 @@ public sealed class Workspace : Window, IEditorHost
     private void ShowFilePathMenu()
     {
         if (_closing || _active == null) return;
-        int index = _tabs.IndexOf(_active);
+        int index = _tabs.IndexOf(_active) + 1;
         TabBarRange range = TabBarLayout.Layout(_barItems, _bar.Viewport.Width, index).Ranges.FirstOrDefault(r => r.Tab == index);
         CommandPalette.ShowContext(App, TabAnchor(range), CopyPathItems(_active));
     }
@@ -607,9 +627,22 @@ public sealed class Workspace : Window, IEditorHost
     {
         // Shift+F1 reaches the workspace only when the editor did not handle it; the active tab's file path is shown.
         if (key == FilePathKey && _active != null) { ShowFilePathMenu(); return true; }
-        // Esc belongs to the editor; an unhandled Esc must not trigger the framework quit binding.
+        // Esc belongs to the editor or the browser; an unhandled Esc must not trigger the framework quit binding.
         return key == Key.Esc || base.OnKeyDown(key);
     }
+
+    // The members the browser uses, as the workspace offers them to it.
+    bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
+    bool IBrowserHost.OpenWith(string path) => OpenWith(path);
+    void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
+    void IBrowserHost.ShowInfo(string text) => ShowInfo(text);
+    void IBrowserHost.ShowError(string message) => ShowError(message);
+    void IBrowserHost.LeaveBrowser() => LeaveBrowser();
+    IReadOnlyList<PaletteCommand> IBrowserHost.CopyPathItems(string path) =>
+        FilePathMenu.Commands(App, path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
+    string? IBrowserHost.GuardFileOperation(string operation, string path) => GuardFileOperation(operation, path);
+    void IBrowserHost.BrowserChanged() => Refresh();
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -623,6 +656,8 @@ public sealed class Workspace : Window, IEditorHost
                 tab.Session.Dispose();
             }
             _tabs.Clear();
+            _area.Remove(_browser);
+            _browser.Dispose();
         }
         base.Dispose(disposing);
     }

@@ -218,7 +218,7 @@ public sealed class WorkspaceTests
             Assert.Same(factory.Opened[1], workspace.Active);
             var bar = workspace.SubViews.OfType<TabBar>().Single();
             stage = 1;
-            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = bar.ViewportToScreen(new System.Drawing.Point(2, 0)) });
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new System.Drawing.Point(Row(app, 0).IndexOf("first.test", StringComparison.Ordinal) + 1, 0) });
             Assert.Equal(2, stage);
 
             // The Copy items are the first group, directly above the close commands.

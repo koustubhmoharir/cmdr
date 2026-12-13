@@ -338,4 +338,23 @@ public sealed class FileListViewLoadTests
 
         Assert.True(changes > 0);
     }
+
+    [Fact]
+    public void A_folder_opened_with_a_separator_at_its_end_is_shown_without_it_and_a_root_keeps_it()
+    {
+        using var temp = new TempFolder();
+        string root = Path.GetPathRoot(temp.Root)!;
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root + Path.DirectorySeparatorChar),
+            () => Assert.Equal(temp.Root, view.Folder),
+            () => view.Open(root),
+            () => Assert.Equal(root, view.Folder));
+    }
 }

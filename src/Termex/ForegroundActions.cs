@@ -15,7 +15,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
     internal Action<string>? ReportError { get; set; }
     internal Func<IDisposable>? ReleaseTerminal { get; set; }
 
-    internal void Request(FileBrowserAction action, string directory)
+    internal void Request(TerminalAction action, string directory)
     {
         if (_running) return;
         if (!Directory.Exists(directory)) { Error($"Directory does not exist: {directory}"); return; }
@@ -25,12 +25,12 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
         bool dirty = workspace.Sessions.Any(s => s.IsDirty);
         string detail = $"Working directory: {directory}" + (dirty ? "\nUnsaved changes remain in termex; programs see the files on disk." : "");
         string? command = null;
-        if (action == FileBrowserAction.RunCommand)
+        if (action == TerminalAction.RunCommand)
         {
             command = AskCommand(detail);
             if (string.IsNullOrWhiteSpace(command)) return;
         }
-        else if (action == FileBrowserAction.OpenShell)
+        else if (action == TerminalAction.OpenShell)
         {
             if (!(ConfirmShell?.Invoke(detail) ?? (Confirm.Choose(app, "Open shell", detail, "_Open", "_Cancel") == 0))) return;
         }
@@ -38,12 +38,10 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
         var start = CreateStartInfo(action, directory, command);
         View? focus = app.TopRunnableView?.MostFocused;
         _running = true;
-        bool deactivated = false;
         ConsoleCancelEventHandler cancel = (_, e) => e.Cancel = true;
         try
         {
             active?.Deactivate();
-            deactivated = active != null;
             Console.CancelKeyPress += cancel;
             try
             {
@@ -51,7 +49,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
                 {
                     using var process = Process.Start(start) ?? throw new InvalidOperationException("The process did not start.");
                     process.WaitForExit();
-                    if (action == FileBrowserAction.RunCommand)
+                    if (action == TerminalAction.RunCommand)
                     {
                         Console.WriteLine($"\nExit status: {process.ExitCode}. Press Enter to return to termex.");
                         if (OperatingSystem.IsWindows()) Console.ReadLine();
@@ -70,7 +68,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
         { Error($"Could not run program: {ex.Message}"); }
         finally
         {
-            if (deactivated) workspace.ResumeAfterTerminal(active!);
+            workspace.ResumeAfterTerminal();
             focus?.SetFocus();
             _running = false;
         }
@@ -83,15 +81,15 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
         while (input.Read(buffer, 0, 1) != 0 && buffer[0] != (byte)'\n') { }
     }
 
-    internal static ProcessStartInfo CreateStartInfo(FileBrowserAction action, string directory, string? command)
+    internal static ProcessStartInfo CreateStartInfo(TerminalAction action, string directory, string? command)
     {
         bool windows = OperatingSystem.IsWindows();
         string interpreter = windows ? Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe" : "/bin/sh";
-        string executable = action == FileBrowserAction.OpenShell
+        string executable = action == TerminalAction.OpenShell
             ? (windows ? interpreter : Environment.GetEnvironmentVariable("SHELL") is { Length: > 0 } shell ? shell : interpreter)
             : interpreter;
         var start = new ProcessStartInfo(executable) { WorkingDirectory = directory, UseShellExecute = false };
-        if (action == FileBrowserAction.RunCommand)
+        if (action == TerminalAction.RunCommand)
         {
             start.ArgumentList.Add(windows ? "/c" : "-c");
             start.ArgumentList.Add(command ?? throw new ArgumentNullException(nameof(command)));

@@ -193,6 +193,24 @@ public sealed partial class FileListView : View
     /// <summary>True from the start of a search until a folder is listed again. It stays true when the search has finished.</summary>
     public bool IsSearching { get; private set; }
 
+    /// <summary>True while the search shown is still looking for results.</summary>
+    public bool IsSearchRunning => IsSearching && _searchRunning;
+
+    /// <summary>The screen area of the cursor's row, to open a menu beside it, or null when the row is not on the screen.</summary>
+    public System.Drawing.Rectangle? CursorBounds
+    {
+        get
+        {
+            int y = _cursor - _rows.Viewport.Y;
+            if (Current is null || y < 0 || y >= _rows.Viewport.Height)
+            {
+                return null;
+            }
+
+            return new System.Drawing.Rectangle(_rows.ViewportToScreen(new Point(0, y)), new System.Drawing.Size(_rows.Viewport.Width, 1));
+        }
+    }
+
     /// <summary>True when the search stopped at <see cref="FolderSearch.DefaultMaxResults"/> results.</summary>
     public bool IsSearchTruncated { get; private set; }
 
@@ -546,6 +564,9 @@ public sealed partial class FileListView : View
 
         IsLoading = false;
         FolderContents contents = loaded.Contents;
+
+        // A folder typed with a separator at its end is the same folder; a root keeps its separator.
+        string folder = Path.TrimEndingDirectorySeparator(contents.Folder);
         string old = Folder;
         bool changed = old.Length == 0 || !SameFolder(old, contents.Folder);
         bool wasSearching = IsSearching;
@@ -585,7 +606,7 @@ public sealed partial class FileListView : View
         IsSearching = false;
         SearchTerms = string.Empty;
         IsSearchTruncated = false;
-        Folder = contents.Folder;
+        Folder = folder;
         Error = contents.Error;
         if (changed || wasSearching || pending.Nav == Nav.Restore || pending.Select is not null)
         {
