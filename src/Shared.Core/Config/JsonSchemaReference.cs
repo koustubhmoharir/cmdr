@@ -98,6 +98,15 @@ public static class JsonSchemaReference
         return reference is not null && expected.Length > 0 && LastSegment(reference) == expected;
     }
 
+    /// <summary>
+    /// True when <paramref name="path"/> is an existing file with a <c>.json</c> or <c>.jsonc</c> extension whose <c>$schema</c> names
+    /// <paramref name="schemaUri"/> (see <see cref="Names"/>). This is how an editor factory recognizes its configuration files.
+    /// </summary>
+    public static bool IsConfigFile(string path, string schemaUri) =>
+        File.Exists(path)
+        && new[] { ".json", ".jsonc" }.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)
+        && Names(path, schemaUri);
+
     private static string LastSegment(string reference)
     {
         int end = reference.IndexOfAny(['?', '#']);

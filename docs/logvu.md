@@ -105,6 +105,27 @@ $path = dotnet msbuild <project> -getProperty:ArtifactsPath
 @{ SK_ARTIFACTS = $path } | ConvertTo-Json -Compress
 ```
 
+### Trust
+
+A script runs only in a folder the user has trusted. When a config with an `envScript` is opened from a folder that is not
+trusted, logvu asks first, and shows the config's file name, the script's command line and the folder it would trust. The
+question comes on every path that runs the script: the command line, the pickers, a reload after F4, and a tab in termex.
+In the window, "Trust and run" runs the script and trusts the folder; Cancel runs nothing, and the config does not open.
+
+On the command line the question is typed: `y` or `yes`, in any case, trusts, and any other answer cancels with
+`logvu: cancelled` and exit status 1. When the input or the error output is redirected, logvu does not ask. It exits with
+status 1 and names the folder, and a person has to open the config in a terminal once.
+
+A trust covers the config's folder and the folders below it. When the folder is inside a git repository, the trust goes to
+the closest folder that holds a `.git` entry, so trusting a repository covers its subfolders. A symbolic link is followed
+first: the trust goes to the folder the config really is in.
+
+The trusted folders are kept in `trusted.json` beside the recent list: `%LOCALAPPDATA%\logvu\trusted.json` on Windows, and
+`$XDG_DATA_HOME/logvu/trusted.json` (or `~/.local/share/logvu/trusted.json`) on Linux. The file holds
+`{ "folders": [ ... ] }` with full paths. To take a trust back, remove its folder from the list; the next open of a config
+there with a script asks again. logvu reads the file for each question, so a change takes effect at once. If an answer
+cannot be saved, the script still runs for that time, logvu says so, and the next open asks again.
+
 ## Screen and keys
 
 The timeline shows one row per event — **Time, Level**, the configured `columns` (for example the logger), **Message** (its

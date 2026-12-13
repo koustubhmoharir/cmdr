@@ -23,6 +23,9 @@ public sealed class LogvuHostEditTests : IDisposable
     private readonly string _dir = Directory.CreateTempSubdirectory("logvu-host-edit-").FullName;
     private bool _disposed;
 
+    /// <summary>The trust these configs are loaded with: the store is in the test's folder, and no script is trusted or asked about.</summary>
+    private EnvScriptTrust Trust => new(new TrustedFolders(Path.Combine(_dir, "trusted.json")), _ => false);
+
     [Fact]
     public void The_picker_F4_gives_an_existing_file_to_the_editor_with_logvu_options_and_a_missing_one_an_error()
     {
@@ -45,6 +48,7 @@ public sealed class LogvuHostEditTests : IDisposable
             RecentFiles.Load(store),
             "Recent configs",
             LogvuHost.PickerHints,
+            Trust,
             editFile: (_, path, editorOptions) =>
             {
                 paths.Add(path);
@@ -88,6 +92,7 @@ public sealed class LogvuHostEditTests : IDisposable
             RecentFiles.Load(store),
             "Open log set",
             LogvuHost.SetPickerHints,
+            Trust,
             editFile: (_, _, _) => throw new CfgeditException("the file is locked"),
             showError: (title, message) => errors.Add(title + ": " + message));
 
@@ -103,7 +108,7 @@ public sealed class LogvuHostEditTests : IDisposable
         string store = Path.Combine(_dir, "recent.json");
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using RecentPicker<LogvuConfig> picker = LogvuHost.CreatePicker(app, RecentFiles.Load(store), "Recent configs", LogvuHost.PickerHints);
+        using RecentPicker<LogvuConfig> picker = LogvuHost.CreatePicker(app, RecentFiles.Load(store), "Recent configs", LogvuHost.PickerHints, Trust);
 
         string bar = TerminalHarness.RunWindow(app, picker, 80, 24)[^1].Text(23);
 
@@ -117,7 +122,7 @@ public sealed class LogvuHostEditTests : IDisposable
         string store = Path.Combine(_dir, "recent.json");
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using RecentPicker<LogvuConfig> picker = LogvuHost.CreatePicker(app, RecentFiles.Load(store), "Open log set", LogvuHost.SetPickerHints);
+        using RecentPicker<LogvuConfig> picker = LogvuHost.CreatePicker(app, RecentFiles.Load(store), "Open log set", LogvuHost.SetPickerHints, Trust);
 
         string bar = TerminalHarness.RunWindow(app, picker, 80, 24)[^1].Text(23);
 
@@ -133,7 +138,7 @@ public sealed class LogvuHostEditTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, path);
+        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, path, Trust);
 
         Assert.Null(value);
         Assert.StartsWith("Malformed JSON in '", error, StringComparison.Ordinal);
@@ -146,8 +151,8 @@ public sealed class LogvuHostEditTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        (LogvuConfig? missingValue, string? missingError) = LogvuHost.LoadConfig(app, Path.Combine(_dir, "nothing.json"));
-        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, _first.Config.ConfigPath);
+        (LogvuConfig? missingValue, string? missingError) = LogvuHost.LoadConfig(app, Path.Combine(_dir, "nothing.json"), Trust);
+        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, _first.Config.ConfigPath, Trust);
 
         Assert.Null(missingValue);
         Assert.NotNull(missingError);

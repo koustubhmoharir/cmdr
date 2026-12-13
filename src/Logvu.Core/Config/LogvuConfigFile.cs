@@ -43,6 +43,15 @@ public sealed class LogvuConfigFile
     public bool HasEnvScript => _envScript is not null;
 
     /// <summary>
+    /// The program and arguments of the <c>envScript</c> as one line of text, for a person to read before the script runs. An argument with
+    /// white space or a quote is shown in quotes. Null when the file has no script.
+    /// </summary>
+    public string? EnvScriptCommand =>
+        _envScript is { } script
+            ? string.Join(' ', new[] { script.Program }.Concat(script.Args).Select(Quoted))
+            : null;
+
+    /// <summary>
     /// Reads, parses and validates the configuration file at <paramref name="configPath"/>, as <see cref="LogvuConfig.Load"/> does, but
     /// runs nothing. Finish it with <see cref="ResolveAsync"/>.
     /// </summary>
@@ -173,6 +182,9 @@ public sealed class LogvuConfigFile
 
     private LogvuConfigException Error(string jsonPath, string problem) =>
         new($"Configuration file '{ConfigPath}': {jsonPath}: {problem}");
+
+    private static string Quoted(string arg) =>
+        arg.Length > 0 && arg.All(ch => !char.IsWhiteSpace(ch) && ch != '"') ? arg : "\"" + arg.Replace("\"", "\\\"") + "\"";
 }
 
 /// <summary>The validated <c>envScript</c> setting of a configuration file.</summary>

@@ -1,3 +1,5 @@
+using Shared.Core;
+
 namespace Shared.Tui;
 
 /// <summary>
@@ -37,20 +39,7 @@ public static class RepoRoot
         return outermost;
     }
 
-    /// <summary>
-    /// Whether a folder holds a <c>.git</c> entry: a folder (a clone) or a file (a worktree or a submodule). An IO or permission
-    /// failure means no entry.
-    /// </summary>
+    /// <summary>Whether a folder holds a <c>.git</c> entry (see <see cref="GitEntry.Exists"/>).</summary>
     /// <param name="folder">The folder to look in.</param>
-    public static bool HasGitEntry(string folder)
-    {
-        try
-        {
-            return Directory.Exists(Path.Combine(folder, ".git")) || File.Exists(Path.Combine(folder, ".git"));
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-        {
-            return false;
-        }
-    }
+    public static bool HasGitEntry(string folder) => GitEntry.Exists(folder);
 }

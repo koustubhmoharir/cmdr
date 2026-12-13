@@ -33,10 +33,7 @@ public sealed class CommandEditorFactory : IEditorFactory
     public string Id => "cmdr";
     public string Name => "Commands (cmdr)";
 
-    public bool Matches(string path) =>
-        File.Exists(path)
-        && new[] { ".json", ".jsonc" }.Contains(System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase)
-        && JsonSchemaReference.Names(path, CmdrConfig.SchemaUri);
+    public bool Matches(string path) => JsonSchemaReference.IsConfigFile(path, CmdrConfig.SchemaUri);
 
     /// <summary>
     /// Opens the file in run mode. With <paramref name="create"/> and no file, asks whether to create it, and then opens it in edit mode; No

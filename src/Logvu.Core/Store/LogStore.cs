@@ -33,6 +33,11 @@ namespace Logvu.Core.Store;
 /// failure (an overflow or an error) requests a rescan and makes the next rescan replace the watcher.
 /// </para>
 /// <para>
+/// <b>Pause.</b> <see cref="Pause"/> stops the worker between runs: it finishes the run it is in, then waits for its signal, and nothing is
+/// read or published until <see cref="Resume"/>. Resume's run rescans the directory at once. Content that is rotated away or deleted while
+/// paused is not read, so it shows as a retention gap, as any other loss does.
+/// </para>
+/// <para>
 /// <b>Failures.</b> A run that throws is recorded in <see cref="StoreStatus.RecentFailures"/> and the worker goes on at the next tick. The
 /// failed run may have advanced the reconciler without its rows reaching subscribers, so a failure raises an update with
 /// <see cref="StoreUpdate.Resync"/>, and the next run that succeeds raises one too. The reconciler is not rebuilt: its generations must
@@ -87,6 +92,11 @@ public sealed class LogStore : IAsyncDisposable
     private int _watcherFailed;
     private int _rescanCount;
     private Action? _beforeRun;
+
+    // The pause state, changed under _pauseGate by Pause and Resume. A resume leaves _resumePending for the worker, which rescans on it.
+    private readonly object _pauseGate = new();
+    private bool _paused;
+    private bool _resumePending;
 
     private volatile bool _stopping;
     private int _started;
@@ -143,6 +153,42 @@ public sealed class LogStore : IAsyncDisposable
         }
 
         _thread.Start();
+    }
+
+    /// <summary>
+    /// Stops the worker from running. It finishes the run it is in and then waits: there are no tail reads, rescans or updates while the
+    /// store is paused, and watcher events are only recorded. Thread-safe and idempotent. Before <see cref="Start"/> the first run waits too,
+    /// and after dispose this has no effect.
+    /// </summary>
+    public void Pause()
+    {
+        lock (_pauseGate)
+        {
+            if (Volatile.Read(ref _disposed) == 0)
+            {
+                _paused = true;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lets the worker run again. Its next run is at once and rescans the directory, so what was appended while paused is read and
+    /// published. Thread-safe and idempotent; it has no effect when the store is not paused or has been disposed.
+    /// </summary>
+    public void Resume()
+    {
+        lock (_pauseGate)
+        {
+            if (!_paused || Volatile.Read(ref _disposed) != 0)
+            {
+                return;
+            }
+
+            _paused = false;
+            _resumePending = true;
+        }
+
+        Signal();
     }
 
     /// <summary>Whether the worker holds a directory watcher. Read after the worker has ended, it shows that the watcher was disposed.</summary>
@@ -314,9 +360,29 @@ public sealed class LogStore : IAsyncDisposable
         {
             while (!_stopping)
             {
+                // A paused worker waits for its signal, which a resume, a watcher event or a dispose sends. Its next run after a
+                // resume rescans, so the pending flag is taken only when the worker runs.
+                bool paused;
+                bool resumed;
+                lock (_pauseGate)
+                {
+                    paused = _paused;
+                    resumed = !paused && _resumePending;
+                    if (!paused)
+                    {
+                        _resumePending = false;
+                    }
+                }
+
+                if (paused)
+                {
+                    _wake.Wait();
+                    continue;
+                }
+
                 long now = Stopwatch.GetTimestamp();
                 long requested = Volatile.Read(ref _requestedAt);
-                bool rescanRequested = _rescanNow || (requested != 0 && now - requested >= Ticks(CoalesceDelay));
+                bool rescanRequested = resumed || _rescanNow || (requested != 0 && now - requested >= Ticks(CoalesceDelay));
                 _rescanNow = false;
                 bool rescanDue = now - _lastRescan >= Ticks(RescanInterval);
                 bool tailDue = now - _lastTail >= Ticks(TailInterval);

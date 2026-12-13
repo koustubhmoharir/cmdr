@@ -128,7 +128,7 @@ public sealed class LogvuHintsTests
     [Fact]
     public void Every_key_of_the_timeline_hints_and_its_search_keys_is_a_command_of_the_timeline_palette()
     {
-        List<Key> keys = LogvuHints.TimelineCommands(selection: false, canPickSet: true).Select(command => command.Key).ToList();
+        List<Key> keys = LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false).Select(command => command.Key).ToList();
 
         AssertTargetsAre(keys, LogvuHints.Timeline, SearchMessages.TimelineKeys);
     }
@@ -136,7 +136,7 @@ public sealed class LogvuHintsTests
     [Fact]
     public void Every_key_of_the_timeline_selection_hints_is_a_command_of_the_timeline_palette()
     {
-        List<Key> keys = LogvuHints.TimelineCommands(selection: true, canPickSet: true).Select(command => command.Key).ToList();
+        List<Key> keys = LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false).Select(command => command.Key).ToList();
 
         AssertTargetsAre(keys, LogvuHints.TimelineSelection, SearchMessages.TimelineKeys);
     }
@@ -162,9 +162,9 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_selection_variants_name_the_copy_Copy_selection()
     {
-        Assert.Contains(LogvuHints.TimelineCommands(selection: true, canPickSet: true), command => command.Name == "Copy selection" && command.Key == (Key)'c');
-        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: true, canPickSet: true), command => command.Name == "Copy event");
-        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true), command => command.Name == "Copy event");
+        Assert.Contains(LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false), command => command.Name == "Copy selection" && command.Key == (Key)'c');
+        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false), command => command.Name == "Copy event");
+        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false), command => command.Name == "Copy event");
         Assert.Contains(LogvuHints.DetailCommands(selection: true), command => command.Name == "Copy selection" && command.Key == (Key)'c');
         Assert.Contains(LogvuHints.DetailCommands(selection: false), command => command.Name == "Copy line" && command.Key == (Key)'c');
     }
@@ -172,14 +172,25 @@ public sealed class LogvuHintsTests
     [Fact]
     public void Open_with_Ctrl_O_is_a_timeline_command_only_when_the_window_can_pick_a_set()
     {
-        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true), command => command.Key == Key.O.WithCtrl);
-        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: false, canPickSet: false), command => command.Key == Key.O.WithCtrl);
+        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false), command => command.Key == Key.O.WithCtrl);
+        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: false, canPickSet: false, hosted: false), command => command.Key == Key.O.WithCtrl);
+    }
+
+    [Fact]
+    public void Hosted_Ctrl_O_is_Browse_files_in_the_palette_and_Browse_in_the_hint()
+    {
+        PaletteCommand open = Assert.Single(LogvuHints.TimelineCommands(selection: false, canPickSet: false, hosted: true), command => command.Key == Key.O.WithCtrl);
+
+        Assert.Equal("Browse files", open.Name);
+        string hint = LogvuHints.TimelineFor(selection: false, hosted: true).Text;
+        Assert.EndsWith("^O Browse", hint, StringComparison.Ordinal);
+        Assert.DoesNotContain("Open", hint, StringComparison.Ordinal);
     }
 
     [Fact]
     public void The_commands_carry_the_keys_and_key_texts_the_hints_show()
     {
-        PaletteCommand[] timeline = [.. LogvuHints.TimelineCommands(selection: false, canPickSet: true)];
+        PaletteCommand[] timeline = [.. LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false)];
 
         Assert.Contains(timeline, command => command.Name == "Raise minimum level" && command.Key == (Key)'+' && command.KeyText == "+");
         Assert.Contains(timeline, command => command.Name == "Clear filter" && command.Key == (Key)'F' && command.KeyText == "F");

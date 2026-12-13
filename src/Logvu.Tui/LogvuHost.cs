@@ -55,8 +55,9 @@ internal static class LogvuHost
     /// </summary>
     /// <param name="config">The configuration of the set to show first.</param>
     /// <param name="recent">The recent list that Ctrl+O picks from, or null when there is no store location.</param>
+    /// <param name="trusted">The trusted folders that the scripts of the configs are checked against, or null when there is no store location.</param>
     /// <exception cref="ArgumentNullException"><paramref name="config"/> is <c>null</c>.</exception>
-    public static void Run(LogvuConfig config, RecentFiles? recent)
+    public static void Run(LogvuConfig config, RecentFiles? recent, TrustedFolders? trusted)
     {
         ArgumentNullException.ThrowIfNull(config);
 
@@ -65,7 +66,8 @@ internal static class LogvuHost
         {
             app.Init();
             AppLook.Apply();
-            RunSets(config, (next, filter) => RunSet(app, next, filter, recent));
+            EnvScriptTrust trust = TrustFor(app, trusted);
+            RunSets(config, (next, filter) => RunSet(app, next, filter, recent, trust));
         }
         finally
         {
@@ -78,7 +80,8 @@ internal static class LogvuHost
     /// window when the user quits the picker. The terminal is restored before this returns.
     /// </summary>
     /// <param name="recent">The recent list, or null when there is no store location.</param>
-    public static void RunPicker(RecentFiles? recent)
+    /// <param name="trusted">The trusted folders, or null when there is no store location.</param>
+    public static void RunPicker(RecentFiles? recent, TrustedFolders? trusted)
     {
         IApplication app = Application.Create();
         try
@@ -86,8 +89,9 @@ internal static class LogvuHost
             app.Init();
             AppLook.Apply();
 
+            EnvScriptTrust trust = TrustFor(app, trusted);
             LogvuConfig? config;
-            using (var picker = CreatePicker(app, recent, "Recent configs", PickerHints))
+            using (var picker = CreatePicker(app, recent, "Recent configs", PickerHints, trust))
             {
                 app.Run(picker);
                 config = picker.Opened;
@@ -95,7 +99,7 @@ internal static class LogvuHost
 
             if (config is not null)
             {
-                RunSets(config, (next, filter) => RunSet(app, next, filter, recent));
+                RunSets(config, (next, filter) => RunSet(app, next, filter, recent, trust));
             }
         }
         finally
@@ -138,8 +142,16 @@ internal static class LogvuHost
     /// </summary>
     /// <param name="app">The running application, which the wait dialog runs on.</param>
     /// <param name="path">The config file to load.</param>
+    /// <param name="trust">Decides whether the config's script may run, asking the user when its folder is not trusted.</param>
     /// <param name="onShown">Called with the wait dialog before it runs, when there is one. A test seam.</param>
-    internal static (LogvuConfig? Value, string? Error) TryLoad(IApplication app, string path, Action<EnvScriptWaitDialog>? onShown = null)
+    /// <param name="notify">Shows (title, message) when a trust could not be saved. An error box by default. A test seam.</param>
+    /// <remarks>A script that the user does not trust is not run and gives no value and no message, as a cancelled script does.</remarks>
+    internal static (LogvuConfig? Value, string? Error) TryLoad(
+        IApplication app,
+        string path,
+        EnvScriptTrust trust,
+        Action<EnvScriptWaitDialog>? onShown = null,
+        Action<string, string>? notify = null)
     {
         LogvuConfigFile file;
         try
@@ -157,8 +169,32 @@ internal static class LogvuHost
             return ResolveNow(file);
         }
 
+        TrustDecision decision;
+        try
+        {
+            decision = trust.Permit(file);
+        }
+        catch (IOException ex)
+        {
+            return (null, ex.Message);
+        }
+
+        if (decision == TrustDecision.Declined)
+        {
+            return (null, null);
+        }
+
+        if (decision == TrustDecision.RunUnsaved)
+        {
+            (notify ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK")))("Trust folder", UnsavedTrustMessage);
+        }
+
         return ResolveWithWait(app, file, onShown);
     }
+
+    /// <summary>What the user is told when a trust cannot be saved: the script runs this time, and the folder is asked about again.</summary>
+    internal const string UnsavedTrustMessage =
+        "The trust could not be saved, so the script runs this time only. logvu will ask again the next time this folder is opened.";
 
     // Resolves a config without a script, which completes at once: the config, or the message of the error.
     private static (LogvuConfig? Value, string? Error) ResolveNow(LogvuConfigFile file)
@@ -208,14 +244,28 @@ internal static class LogvuHost
     }
 
     /// <summary>
-    /// The config for a file as the pickers and the editor's reload load it: <see cref="TryLoad(IApplication, string, Action{EnvScriptWaitDialog}?)"/>,
+    /// The config for a file as the pickers, the editor's reload and a hosted session load it: <see cref="TryLoad(IApplication, string, EnvScriptTrust, Action{EnvScriptWaitDialog}?)"/>,
     /// and when the file exists and does not load, its message says that F4 edits it.
     /// </summary>
-    internal static (LogvuConfig? Value, string? Error) LoadConfig(IApplication app, string path)
+    internal static (LogvuConfig? Value, string? Error) LoadConfig(IApplication app, string path, EnvScriptTrust trust)
     {
-        (LogvuConfig? value, string? error) = TryLoad(app, path);
+        (LogvuConfig? value, string? error) = TryLoad(app, path, trust);
         return error is not null && File.Exists(path) ? (null, error + EditConfigHint) : (value, error);
     }
+
+    /// <summary>
+    /// The trust of the scripts over the trusted folders (null: nothing is trusted, and every script asks). The question is asked with
+    /// <paramref name="ask"/> in <paramref name="app"/>, by <see cref="TrustDialog.Ask"/> by default.
+    /// </summary>
+    internal static EnvScriptTrust TrustFor(IApplication app, TrustedFolders? folders, Func<IApplication, TrustQuestion, bool>? ask = null)
+    {
+        Func<IApplication, TrustQuestion, bool> question = ask ?? TrustDialog.Ask;
+        return new EnvScriptTrust(folders, q => question(app, q));
+    }
+
+    /// <summary>The trusted folders of logvu in the user's profile, or null when there is no store location.</summary>
+    internal static TrustedFolders? DefaultTrustedFolders() =>
+        TrustedFolders.DefaultStorePathFor("logvu") is { } store ? new TrustedFolders(store) : null;
 
     /// <summary>
     /// The options logvu gives the hosted editor: the name "logvu", its schema, and the given check. The pickers and the timeline use the same
@@ -231,6 +281,7 @@ internal static class LogvuHost
     /// <param name="recent">The recent list, or null when there is no store location.</param>
     /// <param name="title">The picker's title.</param>
     /// <param name="hints">The picker's key hints.</param>
+    /// <param name="trust">Decides whether the scripts of the picked configs run.</param>
     /// <param name="editFile">The hosted editor, or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
     /// <param name="showError">Shows an error (title, message), or null for an error dialog. Tests pass their own.</param>
     internal static RecentPicker<LogvuConfig> CreatePicker(
@@ -238,6 +289,7 @@ internal static class LogvuHost
         RecentFiles? recent,
         string title,
         Hint hints,
+        EnvScriptTrust trust,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
         Action<string, string>? showError = null)
     {
@@ -250,7 +302,7 @@ internal static class LogvuHost
         return new RecentPicker<LogvuConfig>(
             app,
             recent,
-            path => LoadConfig(app, path),
+            path => LoadConfig(app, path, trust),
             title,
             hints,
             openFile: true,
@@ -283,12 +335,12 @@ internal static class LogvuHost
 
     // The store and the main window of a set, on an initialized application. The store is disposed before this returns. Returns the
     // switch chosen while the set ran (Ctrl+O, or F4 with the filter it carries), or null.
-    private static SetSwitch? RunSet(IApplication app, LogvuConfig config, TimelineController.CarriedFilter? filter, RecentFiles? recent)
+    private static SetSwitch? RunSet(IApplication app, LogvuConfig config, TimelineController.CarriedFilter? filter, RecentFiles? recent, EnvScriptTrust trust)
     {
         var store = new LogStore(config);
         try
         {
-            return RunMain(app, store, config, filter, recent);
+            return RunMain(app, store, config, filter, recent, trust);
         }
         finally
         {
@@ -297,23 +349,26 @@ internal static class LogvuHost
     }
 
     // The controller unsubscribes before it returns, so the store can be disposed after the application has stopped.
-    private static SetSwitch? RunMain(IApplication app, LogStore store, LogvuConfig config, TimelineController.CarriedFilter? filter, RecentFiles? recent)
+    private static SetSwitch? RunMain(IApplication app, LogStore store, LogvuConfig config, TimelineController.CarriedFilter? filter, RecentFiles? recent, EnvScriptTrust trust)
     {
         using var controller = new TimelineController(
             app,
             store,
+            new LogStoreDetailSource(store),
             config,
-            pickSet: () => ShowSetPicker(app, recent),
-            initialFilter: filter);
+            post: null,
+            pickSet: () => ShowSetPicker(app, recent, trust),
+            initialFilter: filter,
+            reload: path => LoadConfig(app, path, trust));
         controller.Start();
         app.Run(controller.Window);
         return controller.SwitchTo is { } next ? new SetSwitch(next, controller.SwitchFilter) : null;
     }
 
     // The picker shown over a running set, on the same application. Esc returns without a choice; Ctrl+Q asks to quit.
-    private static (TimelineController.PickOutcome Outcome, LogvuConfig? Config) ShowSetPicker(IApplication app, RecentFiles? recent)
+    private static (TimelineController.PickOutcome Outcome, LogvuConfig? Config) ShowSetPicker(IApplication app, RecentFiles? recent, EnvScriptTrust trust)
     {
-        using var picker = CreatePicker(app, recent, "Open log set", SetPickerHints);
+        using var picker = CreatePicker(app, recent, "Open log set", SetPickerHints, trust);
         app.Run(picker);
 
         if (picker.Opened is { } config)

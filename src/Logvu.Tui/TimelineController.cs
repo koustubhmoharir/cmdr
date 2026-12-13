@@ -101,6 +101,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private readonly Func<EventFilter?, FilterEdit?> _editFilter;
     private readonly Func<(PickOutcome Outcome, LogvuConfig? Config)>? _pickSet;
 
+    // The host of a controller that is a tab of an editor host, and the callback that ends the controller there. Both are null for a
+    // window of its own, which stops the application instead.
+    private readonly IEditorHost? _host;
+    private readonly Action? _done;
+
     // F4 (see EditConfig): the editor, the reload of the config after a save, the error dialog, and the options the editor gets. The check
     // is kept by the controller, so that it lives as long as the window.
     private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
@@ -168,7 +173,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// picker's load of a config by default (<see cref="LogvuHost.LoadConfig"/>).
     /// </param>
     /// <param name="showError">Shows an error (title, message) for the editor or the reload. An error dialog by default.</param>
-    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="pickSet"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/> and <paramref name="showError"/> is <c>null</c>.</exception>
+    /// <param name="host">
+    /// The host of a controller that is a tab of an editor host. Ctrl+Q quits the host and Ctrl+O browses its files, and the window never
+    /// stops the application. The store starts paused, so the controller reads nothing until <see cref="Activate"/>.
+    /// </param>
+    /// <param name="done">
+    /// Called when a hosted controller is done: after a config is reloaded by F4 (see <see cref="SwitchTo"/>). Not used without a host.
+    /// </param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="pickSet"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/>, <paramref name="showError"/>, <paramref name="host"/> and <paramref name="done"/> is <c>null</c>.</exception>
     internal TimelineController(
         IApplication app,
         LogStore store,
@@ -182,7 +194,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         CarriedFilter? initialFilter = null,
         Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
         Func<string, (LogvuConfig? Value, string? Error)>? reload = null,
-        Action<string, string>? showError = null)
+        Action<string, string>? showError = null,
+        IEditorHost? host = null,
+        Action? done = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
@@ -196,8 +210,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _post = post ?? (action => app.Invoke(action));
         _editFilter = editFilter ?? (current => FilterDialog.Ask(app, current, config.TimeZone));
         _pickSet = pickSet;
+        _host = host;
+        _done = done;
         _editFile = editFile ?? HostedEditor.Edit;
-        _reload = reload ?? (path => LogvuHost.LoadConfig(app, path));
+        _reload = reload ?? (path => LogvuHost.LoadConfig(app, path, LogvuHost.TrustFor(app, folders: null)));
         _showError = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
         _editOptions = LogvuHost.EditOptions(_check);
         ITimelineSource timeline = source ?? new LogStoreTimelineSource(store);
@@ -210,7 +226,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _hintsLine = new HintsLine();
         _search = new SearchController(this, _view, _model, timeline, config.TimeZone, Post);
         WriteRaw = sequence => _app.Driver?.WriteRaw(sequence);
-        Window = new MainWindow(() => _app.RequestStop(Window), _view, _statusLine, _hintsLine, _search.Bar, HandleShortcut, _search.CancelScan);
+        Window = new MainWindow(Quit, _view, _statusLine, _hintsLine, _search.Bar, HandleShortcut, _search.CancelScan);
     }
 
     /// <summary>
@@ -246,17 +262,32 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     internal EventFilter? Filter => _filter;
 
     /// <summary>
-    /// The config chosen in the set picker, or <c>null</c>. Set when the window stopped for a switch; the host runs that set next.
+    /// The config the window switches to, or <c>null</c>: the config chosen in the set picker, or the config F4 reloaded. Set when the window
+    /// ends for a switch; the host runs that set next.
     /// </summary>
     internal LogvuConfig? SwitchTo { get; private set; }
 
     /// <summary>
-    /// The active filter at the moment F4 switched to a reloaded config, or <c>null</c> when the window stopped for a switch from the set
-    /// picker. The host carries it to the next set's controller as its <c>initialFilter</c>.
+    /// The active filter at the moment F4 switched to a reloaded config, or <c>null</c> when the switch came from the set picker. The host
+    /// carries it to the next set's controller as its <c>initialFilter</c>.
     /// </summary>
     internal CarriedFilter? SwitchFilter { get; private set; }
 
-    /// <summary>Subscribes to the store and to the model, focuses the timeline and starts the store.</summary>
+    /// <summary>
+    /// Makes a hosted controller the shown one: its store resumes, rescans the files and shows what was appended meanwhile.
+    /// </summary>
+    public void Activate() => _store.Resume();
+
+    /// <summary>
+    /// Makes a hosted controller hidden: its store pauses, so that a hidden tab reads nothing. The updates that arrived before the pause are
+    /// still applied.
+    /// </summary>
+    public void Deactivate() => _store.Pause();
+
+    /// <summary>
+    /// Subscribes to the store and to the model, focuses the timeline and starts the store. A hosted store starts paused, until
+    /// <see cref="Activate"/>.
+    /// </summary>
     /// <exception cref="InvalidOperationException">The store is already started.</exception>
     public void Start()
     {
@@ -268,6 +299,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _view.CopyEventRequested += CopyEvent;
         _view.SelectionChanged += RefreshStatus;
         _view.SetFocus();
+        if (_host is not null)
+        {
+            _store.Pause();
+        }
+
         _store.Start();
         RefreshStatus();
     }
@@ -503,9 +539,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return true;
         }
 
-        if (key == Key.O.WithCtrl && _pickSet is not null)
+        if (key == Key.O.WithCtrl && (_host is not null || _pickSet is not null))
         {
-            OpenSetPicker();
+            OpenOrBrowse();
             return true;
         }
 
@@ -545,6 +581,32 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         return _search.HandleShortcut(key);
     }
 
+    /// <summary>Ctrl+Q: quits the host when hosted, and otherwise stops the window.</summary>
+    private void Quit()
+    {
+        if (_host is not null)
+        {
+            _host.Quit();
+        }
+        else
+        {
+            _app.RequestStop(Window);
+        }
+    }
+
+    /// <summary>Ctrl+O: browses the files of the host when hosted, and otherwise opens the set picker.</summary>
+    private void OpenOrBrowse()
+    {
+        if (_host is not null)
+        {
+            _host.Browse();
+        }
+        else
+        {
+            OpenSetPicker();
+        }
+    }
+
     /// <summary>
     /// Shows the set picker over the window. A chosen config becomes <see cref="SwitchTo"/> and the window stops; Ctrl+Q stops it with no
     /// switch; Esc leaves the window as it was.
@@ -556,18 +618,34 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         {
             case PickOutcome.Chosen when config is not null:
                 SwitchTo = config;
-                _app.RequestStop(Window);
+                EndWindow();
                 break;
             case PickOutcome.Quit:
-                _app.RequestStop(Window);
+                EndWindow();
                 break;
+        }
+    }
+
+    /// <summary>
+    /// Ends the window after a switch or a quit of the set picker: a window of its own stops the application, and a hosted one calls its
+    /// done callback, which replaces the controller. The application is never stopped when hosted.
+    /// </summary>
+    private void EndWindow()
+    {
+        if (_host is null)
+        {
+            _app.RequestStop(Window);
+        }
+        else
+        {
+            _done?.Invoke();
         }
     }
 
     /// <summary>
     /// F4: edits the config in cfgedit, inside logvu. A config file that no longer exists is a notice on the status line, and nothing else
     /// happens. When the editor reports a save, the config is loaded again: a load that fails shows its error (a cancelled load shows
-    /// nothing) and the window keeps running. One that loads switches to it and stops the window, carrying the active filter.
+    /// nothing) and the window keeps running. One that loads switches to it and ends the window, carrying the active filter.
     /// </summary>
     private void EditConfig()
     {
@@ -613,7 +691,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
         SwitchFilter = new CarriedFilter(_filter);
         SwitchTo = config;
-        _app.RequestStop(Window);
+        EndWindow();
     }
 
     /// <summary>
@@ -828,7 +906,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
     private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
 
-    /// <summary>Runs a continuation on the UI thread. Work posted after the application stopped is dropped.</summary>
+    /// <summary>
+    /// Runs a continuation on the UI thread. Work posted after the application stopped is dropped, and so is work that runs after this
+    /// controller was disposed: a hosted controller is disposed while its store may still be posting updates.
+    /// </summary>
     private void Post(Action action)
     {
         if (_disposed)
@@ -838,7 +919,13 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
         try
         {
-            _post(action);
+            _post(() =>
+            {
+                if (!_disposed)
+                {
+                    action();
+                }
+            });
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
@@ -853,11 +940,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private void RefreshStatus()
     {
         bool inDetail = _detail is not null;
+        bool hosted = _host is not null;
         _view.Placeholder = BodyText();
         _statusLeft = _detail is { } session ? DetailLeft(session, _notice, _search.Status) : LeftText();
         Hint keys = _detail is { } open
             ? (open.View.HasSelection ? LogvuHints.DetailSelection : LogvuHints.Detail)
-            : (_view.HasSelection ? LogvuHints.TimelineSelection : LogvuHints.Timeline);
+            : LogvuHints.TimelineFor(_view.HasSelection, hosted);
         Hint hints = _search.KeyHint(inDetail) is { } search ? KeyHints.Join(search, keys) : keys;
         _statusHints = hints.Text;
         _statusLine.Show(_statusLeft, message: false);
@@ -874,7 +962,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands() => _detail is { } session
         ? LogvuHints.DetailCommands(session.View.HasSelection)
-        : LogvuHints.TimelineCommands(_view.HasSelection, canPickSet: _pickSet is not null);
+        : LogvuHints.TimelineCommands(_view.HasSelection, canPickSet: _pickSet is not null, hosted: _host is not null);
 
     DetailView? ISearchHost.Detail => _detail?.View;
 

@@ -22,6 +22,19 @@ Example for the numbered rotation described in this design:
 - `activeFile` is optional and identifies a fixed current filename. If supplied, validate that it belongs to the set. Date-named writers can create a new current member without a fixed active name.
 - `format` defaults to content detection per file. Allow an explicit built-in or custom scheme. Additional settings cover the timezone for offset-free text (default local), recent index capacity and highlight rules. Validate expressions when loading the config and bound their execution time.
 
+## Trust and pause
+
+A config's `envScript` runs only after its folder is trusted (see logvu.md). One class, `EnvScriptTrust`, makes that decision for
+every path that runs a script: the command line, the pickers, the reload after F4 and a hosted session. The trusted folders are
+`TrustedFolders` in Shared.Core, kept in `trusted.json` beside the recent list. They are read again for each question, so two
+applications running at once see each other's answers. A trust goes to the closest folder with a `.git` entry, or else to the
+config's own folder, after links are resolved.
+
+A store can be paused. `LogStore.Pause` ends the worker's runs: it finishes the run it is in and then waits, with no tail reads,
+rescans or updates, and watcher events are only recorded. `Resume` rescans at once. A hosted timeline's store starts paused and
+follows its tab's activation, so a hidden tab reads nothing and catches up when it is shown. Content that is rotated away or
+deleted while paused is not read, so it shows as a retention gap, as any other loss does.
+
 ## Timeline and keyboard
 
 The viewport contains one row per matching event, oldest at the top. Show **Time, Level, Source, Message**. Source is the logger name (log4net logger, Serilog `SourceContext`, or a slog `logger` attribute), falling back to the member filename when the event has none. Give the remaining width to the first-line message preview. Include the date where a page crosses days. Use text labels as well as severity colors. The status line shows Follow or Paused, active filters, search progress and relevant read errors.

@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Logvu.Core.Config;
 using Logvu.Tui;
+using Shared.Core;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -22,14 +23,24 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "logvu-tryload-" + Guid.NewGuid().ToString("N"));
+    private readonly string _trustStore;
     private readonly IApplication _app;
     private EnvScriptWaitDialog? _dialog;
     private int _shown;
+    private int _asked;
     private bool _watchdogFired;
+
+    /// <summary>The trust of the configs of these tests: every config's folder is trusted when it is written, and a question declines.</summary>
+    private EnvScriptTrust Trust => new(new TrustedFolders(_trustStore), _ =>
+    {
+        _asked++;
+        return false;
+    });
 
     public TryLoadEnvScriptTests()
     {
         Directory.CreateDirectory(_dir);
+        _trustStore = Path.Combine(_dir, "trusted.json");
         _app = Application.Create();
         _app.Init("ansi");
         _app.Driver!.SetScreenSize(80, 24);
@@ -211,7 +222,7 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     {
         string path = Write(Config(envScript: null, "Logs"));
 
-        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, _ => _shown++);
+        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, Trust, _ => _shown++);
 
         Assert.NotNull(value);
         Assert.Null(error);
@@ -224,7 +235,7 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     {
         string path = Write("{ not json");
 
-        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, _ => _shown++);
+        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, Trust, _ => _shown++);
 
         Assert.Null(value);
         Assert.StartsWith("Malformed JSON in '", error);
@@ -271,7 +282,7 @@ public sealed class TryLoadEnvScriptTests : IDisposable
 
     /// <summary>Runs the picker's load in the application. The dialog is seen through the callback before it runs.</summary>
     private (LogvuConfig? Value, string? Error) TryLoad(string path) =>
-        LogvuHost.TryLoad(_app, path, dialog =>
+        LogvuHost.TryLoad(_app, path, Trust, dialog =>
         {
             _dialog = dialog;
             _shown++;
@@ -303,6 +314,9 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     {
         string path = Path.Combine(_dir, "logvu.json");
         File.WriteAllText(path, text);
+
+        // The folder is trusted, so that the scripts run without the question; the question has its own tests.
+        new TrustedFolders(_trustStore).TryTrust(TrustedFolders.FolderFor(path));
         return path;
     }
 
