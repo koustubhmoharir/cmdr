@@ -2,11 +2,13 @@
   <Folder Name="/src/">
     <Project Path="src/Termex/Termex.csproj" />
     <Project Path="src/Cmdr.Core/Cmdr.Core.csproj" />
+    <Project Path="src/Cmdr.Tui/Cmdr.Tui.csproj" />
     <Project Path="src/Cmdr/Cmdr.csproj" />
     <Project Path="src/Shared.Core/Shared.Core.csproj" />
     <Project Path="src/Shared.Processes/Shared.Processes.csproj" />
     <Project Path="src/Shared.Tui/Shared.Tui.csproj" />
     <Project Path="src/Logvu.Core/Logvu.Core.csproj" />
+    <Project Path="src/Logvu.Tui/Logvu.Tui.csproj" />
     <Project Path="src/Logvu/Logvu.csproj" />
     <Project Path="src/Cfgedit.Core/Cfgedit.Core.csproj" />
     <Project Path="src/Cfgedit.Tui/Cfgedit.Tui.csproj" />

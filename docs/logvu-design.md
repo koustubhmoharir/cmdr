@@ -93,7 +93,7 @@ Apply ordered field-scoped highlight patterns with named styles. On overlapping 
 
 ## Implementation and acceptance
 
-Place parsing, framing, file discovery, rotation handling and queries in `src/Logvu.Core`. Put the CLI, picker, timeline, detail and input routing in `src/Logvu`. Reference the Terminal.Gui submodule with the same build properties as cmdr. Reuse the picker, search editor and display-width behavior where practical. Keep viewport and selection transitions testable without a terminal.
+Place parsing, framing, file discovery, rotation handling and queries in `src/Logvu.Core`. Put the picker, timeline, detail and input routing in `src/Logvu.Tui`, and the CLI in `src/Logvu`. Reference the Terminal.Gui submodule with the same build properties as cmdr. Reuse the picker, search editor and display-width behavior where practical. Keep viewport and selection transitions testable without a terminal.
 
 Verify the following before shipping:
 

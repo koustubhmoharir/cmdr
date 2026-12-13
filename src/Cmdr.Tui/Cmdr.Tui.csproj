@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <ProjectReference Include="..\Cmdr.Core\Cmdr.Core.csproj" />
+    <ProjectReference Include="..\Cfgedit.Tui\Cfgedit.Tui.csproj" />
+    <ProjectReference Include="..\Shared.Core\Shared.Core.csproj" />
+    <ProjectReference Include="..\Shared.Tui\Shared.Tui.csproj" />
+  </ItemGroup>
+
+  <!--
+    Terminal.Gui is built from the fork in the Terminal.Gui submodule, not from the NuGet package: the fork carries
+    performance fixes that are not upstream yet. The build properties are TerminalGuiBuildProperties in
+    Directory.Build.props.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\Terminal.Gui\Terminal.Gui\Terminal.Gui.csproj"
+                      AdditionalProperties="$(TerminalGuiBuildProperties)" />
+  </ItemGroup>
+
+  <!-- A clone without the submodule would otherwise fail with hundreds of missing-type errors. -->
+  <Target Name="CheckTerminalGuiSubmodule" BeforeTargets="CollectPackageReferences;ResolveProjectReferences"
+          Condition="!Exists('$(MSBuildThisFileDirectory)..\..\Terminal.Gui\Terminal.Gui\Terminal.Gui.csproj')">
+    <Error Text="The Terminal.Gui submodule is missing. Run: git submodule update --init" />
+  </Target>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Cmdr.Tests" />
+    <InternalsVisibleTo Include="Cmdr" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <AssemblyName>Cmdr.Tui</AssemblyName>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <DebugType>embedded</DebugType>
+  </PropertyGroup>
+
+</Project>

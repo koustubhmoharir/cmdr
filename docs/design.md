@@ -12,7 +12,8 @@ A cross-platform (Linux, Windows) TUI for managing a set of non-interactive proc
 Cmdr.slnx
 Directory.Build.props   version (maintained by hand)
 src/Cmdr.Core/          config, process supervision, output buffering/parsing, logging (no UI)
-src/Cmdr/               Terminal.Gui app
+src/Cmdr.Tui/           the windows, dialogs and controllers (Terminal.Gui), a library that termex hosts too
+src/Cmdr/               the executable: the command line and the start of the app
 tests/Cmdr.Core.Tests/  xUnit tests for Cmdr.Core
 tests/Cmdr.Tests/       xUnit tests for the app's pure UI logic
 ```
@@ -26,7 +27,7 @@ UI logic that can be tested without a terminal lives in pure static classes (`Ro
 `Cmdr.csproj` publishes one framework-dependent single file (`PublishSingleFile`,
 `SelfContained=false`). Native libraries of dependencies (only `libonigwrap`, pulled in by
 Terminal.Gui) are bundled with `IncludeNativeLibrariesForSelfExtract` and extracted by the host on
-first run. Both projects embed their symbols (`DebugType=embedded`) so nothing else lands next to the
+first run. The projects embed their symbols (`DebugType=embedded`) so nothing else lands next to the
 executable, and `SatelliteResourceLanguages=en` drops Terminal.Gui's other resource languages. The
 Ctrl+C helper relaunches the executable via `Environment.ProcessPath`, which works for the single-file
 build (`Assembly.Location` would be empty there); see `CtrlCHelperCommand`.
