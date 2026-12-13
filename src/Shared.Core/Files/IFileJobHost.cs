@@ -1,0 +1,19 @@
+namespace Shared.Core;
+
+/// <summary>
+/// The questions a <see cref="FileJob"/> asks while it runs. Both methods are called on the job's worker thread, and may block until the
+/// user answers.
+/// </summary>
+public interface IFileJobHost
+{
+    /// <summary>Asks what to do when a source's target name is already taken.</summary>
+    /// <returns>The answer. An answer with <see cref="ConflictAnswer.ForAll"/> applies to the later conflicts of the job.</returns>
+    ConflictAnswer Resolve(FileConflict conflict);
+
+    /// <summary>
+    /// Asks whether a path may be touched. <paramref name="operation"/> is "move", "delete" or "overwrite". A top-level source is asked
+    /// about before it is moved or deleted; a target is asked about before it is overwritten.
+    /// </summary>
+    /// <returns>Null to allow it, or the reason to refuse. A refused item is recorded as an error and left alone.</returns>
+    string? Guard(string operation, string path);
+}

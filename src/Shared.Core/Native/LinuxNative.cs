@@ -23,6 +23,39 @@ internal static partial class LinuxNative
     [LibraryImport("libc", EntryPoint = "geteuid")]
     internal static partial uint GetEffectiveUserId();
 
+    /// <summary>
+    /// Renames an entry, replacing nothing when <paramref name="flags"/> has RENAME_NOREPLACE (1). A rename across file systems fails with EXDEV
+    /// and is never copied here.
+    /// </summary>
+    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
+    [LibraryImport("libc", EntryPoint = "renameat2", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int Renameat2(int oldDirectoryFd, string oldPath, int newDirectoryFd, string newPath, uint flags);
+
+    /// <summary>Renames an entry, replacing the new name when it exists. Used where renameat2 is unsupported.</summary>
+    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
+    [LibraryImport("libc", EntryPoint = "rename", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int Rename(string oldPath, string newPath);
+
+    /// <summary>Changes the owner and group of a link itself, not its target.</summary>
+    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
+    [LibraryImport("libc", EntryPoint = "lchown", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int LChown(string path, uint uid, uint gid);
+
+    /// <summary>Sets the access and modification times of an entry. With AT_SYMLINK_NOFOLLOW (0x100) a link's own times are set.</summary>
+    /// <returns>0 on success, -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>).</returns>
+    [LibraryImport("libc", EntryPoint = "utimensat", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int UtimensAt(int directoryFd, string path, in TimesPair times, int flags);
+
+    /// <summary>The two <c>struct timespec</c> values that <see cref="UtimensAt"/> takes: the access time, then the modification time.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct TimesPair
+    {
+        public long AccessSeconds;
+        public long AccessNanoseconds;
+        public long ModifySeconds;
+        public long ModifyNanoseconds;
+    }
+
     /// <summary>The leading fields of <c>struct statx</c> (256 bytes, the same layout on every architecture), at their fixed offsets.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 256)]
     internal struct StatxBuffer
