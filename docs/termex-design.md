@@ -36,6 +36,10 @@ Register built-in editors at startup. Give each a stable ID, display name, filen
 factory. The browser's **Open with** and the command line use the same registry. Match filenames without
 regard to case. Apply explicit choices first, then these defaults.
 
+**Open with** is a menu of every editor. The editor Enter would use comes first, then the others in registration
+order. The browser opens it beside the cursor's row, from Ctrl+Enter or the context menu. A command-line open that
+several editors match, and the question after a failed open, open it centred.
+
 | Match | Editor |
 | --- | --- |
 | `.md`, `.markdown`, `.mdown`, `.mkd` | mdedit |
@@ -170,6 +174,12 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 ### Features on top
 
 - **Details:** permissions and owner on Linux, blocked status on Windows. Show only columns the platform has.
+- **Formats:** Size, Modified and Mode each have a format (`FileListFormats`, Shared.Tui), chosen from the column's header
+  menu or the view menu. The choices are saved in `settings.json` beside the recent-files store (`TermexSettings`). A
+  missing or unknown member is the default, and a save changes only the members whose format changed, keeping the rest
+  of the file. A file that is not a settings object is never overwritten, and a choice that cannot be saved still applies.
+- **Column fit:** the name column is as wide as the widest name on screen plus a margin, so scrolling does not move the
+  other columns for a name a little longer than those seen.
 - **Split:** two file lists side by side in the one tab, each with its own folder, history and search.
 - **Copy, move and delete:** copy and move go from one list to the other, or to a typed folder. The workspace owns the running operation, so it continues
   while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.

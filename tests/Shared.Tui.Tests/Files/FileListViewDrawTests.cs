@@ -13,6 +13,10 @@ public sealed class FileListViewDrawTests
 {
     private static readonly DateTime Modified = new(2026, 12, 12, 10, 30, 0);
 
+    // The colour of a name on the screen's normal background, as the list draws it.
+    private static Color NameColour(IApplication app, TerminalScreen screen) =>
+        PickerColors.Name(screen.Normal.Background, app.Driver!.DefaultAttribute);
+
     [Fact]
     public void At_80_columns_the_header_and_the_rows_have_the_name_size_modified_and_type_columns()
     {
@@ -31,8 +35,8 @@ public sealed class FileListViewDrawTests
         Assert.True(screen.Text(0).Contains("│  Size│Modified        │Type"), screen.Text(0));
         Assert.True(screen.Text(1).Contains("/docs"), screen.Text(1));
         Assert.True(screen.Text(2).Contains("   notes.txt"), screen.Text(2));
-        Assert.True(screen.Text(2).Contains("│2.0 KB│12/12/2026 10:30│.txt"), screen.Text(2));
-        Assert.True(screen.Text(3).Contains("│  12 B│12/12/2026 10:30│.bin"), screen.Text(3));
+        Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30│.txt"), screen.Text(2));
+        Assert.True(screen.Text(3).Contains("│  12 B│2026-12-12 10:30│.bin"), screen.Text(3));
     }
 
     [Fact]
@@ -77,7 +81,7 @@ public sealed class FileListViewDrawTests
             () => view.SetFocus(),
             () => Host.Key(view, Key.CursorDown));
 
-        Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false), screens[^1].At("b.txt"));
+        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screens[^1]), TextStyle.Bold, dimmed: false), screens[^1].At("b.txt"));
     }
 
     [Fact]
@@ -105,8 +109,8 @@ public sealed class FileListViewDrawTests
             () => other.SetFocus());
 
         Terminal.Gui.Drawing.Attribute name = screens[^1].At("b.txt");
-        Assert.Equal(PickerColors.Repo, name.Foreground);
-        Assert.NotEqual(SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false), name);
+        Assert.Equal(NameColour(app, screens[^1]), name.Foreground);
+        Assert.NotEqual(SelectionColors.OnOwnColor(NameColour(app, screens[^1]), TextStyle.Bold, dimmed: false), name);
     }
 
     [Fact]
@@ -128,8 +132,8 @@ public sealed class FileListViewDrawTests
             () => Host.Key(view, Key.Space),
             () => Host.Key(view, Key.CursorDown));
 
-        Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: true), screens[^1].At("a.txt"));
-        Assert.Equal(PickerColors.Repo, screens[^1].At("c.txt").Foreground);
+        Assert.Equal(SelectionColors.OnOwnColor(NameColour(app, screens[^1]), TextStyle.Bold, dimmed: true), screens[^1].At("a.txt"));
+        Assert.Equal(NameColour(app, screens[^1]), screens[^1].At("c.txt").Foreground);
     }
 
     [Fact]
@@ -223,7 +227,7 @@ public sealed class FileListViewDrawTests
         var screens = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root));
 
         string row = screens[^1].Text(1);
-        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-go…│2.0 KB│12/12/2026 10:30│.txt"), row);
+        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-go…│2.0 KB│2026-12-12 10:30│.txt"), row);
     }
 
     [Fact]
@@ -333,5 +337,50 @@ public sealed class FileListViewDrawTests
         var screens = Host.Run(app, 80, 1, [view], () => view.Open(temp.Root));
 
         Assert.StartsWith("  Name", screens[^1].Text(0));
+    }
+
+    [Fact]
+    public void The_date_of_a_modified_time_takes_its_age_colour_and_the_time_of_day_its_own_colour()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("a.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        var clock = new TestClock(new DateTime(2026, 12, 12, 12, 0, 0));
+        FileListView view = Make.View(app, clock: clock);
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
+
+        Assert.Equal(AppLook.RecentlyModified, screen.At("2026-12-12").Foreground);
+        Assert.Equal(new Color(0x6F, 0xB3, 0xB8), screen.At("10:30").Foreground);
+    }
+
+    [Fact]
+    public void Each_permissions_group_is_drawn_in_its_combination_colour_and_a_special_bit_apart()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("a.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        var queue = new UiQueue();
+        FileListView view = Make.View(
+            app,
+            post: queue.Post,
+            columns: [FileListColumns.Permissions()],
+            details: _ => new FileDetails("-rwsr-x---", "alice:staff", null));
+
+        TerminalScreen screen = Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => queue.DrainUntil(() => view.Entries.All(entry => entry.Details is not null)))[^1];
+
+        int row = screen.RowOf("a.txt");
+        int at = screen.Text(row).IndexOf("- rws r-x ---", StringComparison.Ordinal);
+        Assert.True(at >= 0, screen.Text(row));
+        Assert.Equal(ModeColors.ForGroup(true, true, true), screen.Cells[row][at + 2].Attribute.Foreground);
+        Assert.Equal(ModeColors.Special, screen.Cells[row][at + 4].Attribute.Foreground);
+        Assert.Equal(ModeColors.ForGroup(true, false, true), screen.Cells[row][at + 6].Attribute.Foreground);
+        Assert.Equal(ModeColors.ForGroup(false, false, false), screen.Cells[row][at + 10].Attribute.Foreground);
     }
 }

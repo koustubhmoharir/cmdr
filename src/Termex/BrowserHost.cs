@@ -1,5 +1,6 @@
 using Shared.Core;
 using Shared.Tui;
+using Shared.Tui.Files;
 
 namespace Termex;
 
@@ -12,8 +13,17 @@ internal interface IBrowserHost
     /// <summary>Opens a file in its editor and selects its tab. Returns false when it could not be opened.</summary>
     bool OpenFile(string path);
 
-    /// <summary>Opens a file in an editor the user chooses. Returns false when nothing was opened.</summary>
-    bool OpenWith(string path);
+    /// <summary>
+    /// Opens a file in an editor the user chooses, from a menu beside the anchor, or from a centred one when there is no anchor. Returns false when
+    /// nothing was opened.
+    /// </summary>
+    bool OpenWith(string path, System.Drawing.Rectangle? anchor);
+
+    /// <summary>The formats of the browser's columns, as the settings give them.</summary>
+    FileListFormats Formats { get; }
+
+    /// <summary>Keeps the formats the user chose, in the settings. Tells the user when they could not be saved.</summary>
+    void SetFormats(FileListFormats formats);
 
     /// <summary>Returns the reason an operation on the path is refused (an open document or its parent), or null to allow it.</summary>
     string? GuardFileOperation(string operation, string path);

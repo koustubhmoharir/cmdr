@@ -49,13 +49,21 @@ public sealed class FileListViewDetailColumnsTests
         return screens[^1];
     }
 
+    // The columns of a row, from the Size column's separator in the header on, with the blank right of the columns left out. The name's region is only
+    // as wide as its names need, so the columns are found by their place in the header, not by a fixed x.
+    private static string ColumnsOf(TerminalScreen screen, int row)
+    {
+        int at = screen.Text(0).IndexOf("│  Size", StringComparison.Ordinal);
+        return screen.Text(row).Substring(at).TrimEnd();
+    }
+
     [Fact]
-    public void At_120_columns_every_details_column_is_shown_after_a_name_of_56()
+    public void At_120_columns_every_details_column_is_shown_after_the_name()
     {
         TerminalScreen screen = Draw(120, downloadBlocked: true);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode      │Owner      │Blocked", screen.Text(0).Substring(56));
-        Assert.Equal("│2.0 KB│12/12/2026 10:30│.zip    │-rw-r--r--│alice:staff│blocked", screen.Text(DownloadRow).Substring(56));
+        Assert.Equal("│  Size│Modified        │Type    │Mode         │Owner      │Blocked", ColumnsOf(screen, 0));
+        Assert.Equal("│2.0 KB│2026-12-12 10:30│.zip    │- rw- r-- r--│alice:staff│blocked", ColumnsOf(screen, DownloadRow));
     }
 
     [Fact]
@@ -63,17 +71,17 @@ public sealed class FileListViewDetailColumnsTests
     {
         TerminalScreen screen = Draw(80, downloadBlocked: true);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode", screen.Text(0).Substring(36));
-        Assert.Equal("│2.0 KB│12/12/2026 10:30│.zip    │-rw-r--r--", screen.Text(DownloadRow).Substring(36));
+        Assert.Equal("│  Size│Modified        │Type    │Mode", ColumnsOf(screen, 0));
+        Assert.Equal("│2.0 KB│2026-12-12 10:30│.zip    │- rw- r-- r--", ColumnsOf(screen, DownloadRow));
     }
 
     [Fact]
-    public void At_40_columns_only_the_size_column_is_kept_after_a_name_of_33()
+    public void At_40_columns_only_the_size_column_is_kept_after_the_name()
     {
         TerminalScreen screen = Draw(40, downloadBlocked: true);
 
-        Assert.Equal("│  Size", screen.Text(0).Substring(33));
-        Assert.Equal("│2.0 KB", screen.Text(DownloadRow).Substring(33));
+        Assert.Equal("│  Size", ColumnsOf(screen, 0));
+        Assert.Equal("│2.0 KB", ColumnsOf(screen, DownloadRow));
     }
 
     [Fact]
@@ -90,7 +98,7 @@ public sealed class FileListViewDetailColumnsTests
     {
         TerminalScreen screen = Draw(120, downloadBlocked: false);
 
-        Assert.Equal("│  Size│Modified        │Type    │Mode      │Owner", screen.Text(0).Substring(64));
+        Assert.Equal("│  Size│Modified        │Type    │Mode         │Owner", ColumnsOf(screen, 0));
         Assert.DoesNotContain("Blocked", screen.Text(0));
     }
 }

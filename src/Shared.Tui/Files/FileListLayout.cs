@@ -1,8 +1,9 @@
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// Where the columns of a file list go across a width. The name comes first and takes the width the other columns leave. Each shown column is
-/// preceded by one column for a separator, so the columns and the separators fill the width exactly.
+/// Where the columns of a file list go across a width. The name comes first and takes the width the other columns leave, up to the width wanted for
+/// it. Each shown column is preceded by one column for a separator, so the columns and the separators fill the width exactly, and any width left
+/// over is blank at the right.
 /// </summary>
 /// <remarks>
 /// The name's region includes its two-column gutter. When the name would be narrower than the last shown column needs (see
@@ -22,8 +23,18 @@ public static class FileListLayout
     /// <param name="columns">The columns, in order after the name.</param>
     /// <param name="widest">The widest text of each column, in columns, in the same order as <paramref name="columns"/>.</param>
     /// <param name="present">Whether each column is a candidate at all, in the same order. Null makes every column a candidate.</param>
+    /// <param name="wantedName">
+    /// The width the name region is wanted at, gutter included. The region is this wide when the width leaves room, never narrower than
+    /// <see cref="MinNameWidth"/>, and the columns follow it with the spare width blank at the right. Null gives the name all the width the columns
+    /// leave. Columns are still dropped by the width available, not by this one.
+    /// </param>
     /// <exception cref="ArgumentException"><paramref name="widest"/> or <paramref name="present"/> has a different number of values from <paramref name="columns"/>.</exception>
-    public static Result Compute(int width, IReadOnlyList<FileListColumn> columns, IReadOnlyList<int> widest, IReadOnlyList<bool>? present = null)
+    public static Result Compute(
+        int width,
+        IReadOnlyList<FileListColumn> columns,
+        IReadOnlyList<int> widest,
+        IReadOnlyList<bool>? present = null,
+        int? wantedName = null)
     {
         ArgumentNullException.ThrowIfNull(columns);
         ArgumentNullException.ThrowIfNull(widest);
@@ -50,7 +61,12 @@ public static class FileListLayout
             shown.RemoveAt(shown.Count - 1);
         }
 
-        int nameWidth = Math.Max(0, NameWidth(total, shown, widths));
+        // The name takes the room the columns leave, up to the width wanted, and at least the minimum. With no column shown it takes all the width.
+        int available = NameWidth(total, shown, widths);
+        int nameWidth = wantedName is { } wanted && shown.Count > 0
+            ? Math.Min(available, Math.Max(wanted, MinNameWidth))
+            : available;
+        nameWidth = Math.Max(0, nameWidth);
         var placed = new List<Shown>(shown.Count);
         int x = nameWidth;
         foreach (int index in shown)

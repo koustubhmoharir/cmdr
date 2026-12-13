@@ -130,14 +130,15 @@ public sealed class OpenFileDialogTests : IDisposable
     }
 
     [Fact]
-    public void Setup_colours_the_type_column_only_and_every_name_in_the_repository_blue_with_a_block_on_the_selected_one()
+    public void Setup_colours_the_type_column_only_and_every_name_in_the_name_colour_with_a_block_on_the_selected_one()
     {
         using var dialog = new OpenDialog();
+        Color name = PickerColors.Name(AppLook.DialogScheme.Normal.Background);
 
         OpenFileDialog.Setup(dialog);
 
         Assert.True(dialog.Style.ColorTypeOnly);
-        Assert.Equal(PickerColors.Repo, dialog.Style.FilenameForeground);
-        Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false), dialog.Style.SelectedFilenameAttribute);
+        Assert.Equal(name, dialog.Style.FilenameForeground);
+        Assert.Equal(SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: false), dialog.Style.SelectedFilenameAttribute);
     }
 }

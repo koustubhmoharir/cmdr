@@ -19,7 +19,9 @@ public sealed class BrowserSplitTests
         public List<string> Info { get; } = [];
         public List<string> Errors { get; } = [];
         public bool OpenFile(string path) { Opened.Add(path); return true; }
-        public bool OpenWith(string path) => true;
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;
+        public FileListFormats Formats { get; private set; } = FileListFormats.Default;
+        public void SetFormats(FileListFormats formats) => Formats = formats;
         public string? GuardFileOperation(string operation, string path) => null;
         public void RunTerminalAction(TerminalAction action, string directory) { }
         public void ShowInfo(string text) => Info.Add(text);
@@ -625,6 +627,40 @@ public sealed class BrowserSplitTests
 
         Assert.Contains("Modified", header);
         Assert.DoesNotContain("Owner", header);
+    }
+
+    // Chooses a unit of the size menu, which the palette opens, and returns nothing: the menu is answered at once.
+    private static void ChooseSize(Harness h, string name)
+    {
+        List<PaletteCommand>? menu = null;
+        h.Browser.ShowPalette = commands => commands.Single(command => command.Name == "Size format…").Execute!();
+        h.Browser.ShowMenu = (_, groups) => menu = groups.Single().ToList();
+        Press(h, CommandPalette.OpenKey);
+        menu!.Single(command => command.Name == name).Execute!();
+    }
+
+    [Fact]
+    public void A_format_choice_changes_both_panes_and_a_pane_opened_later_shows_the_format_in_use()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 120);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            ChooseSize(h, "  KB");
+            yield return true;
+            Assert.Equal(1, Row(h, 1).Split("Size KB").Length - 1);
+
+            foreach (bool tick in Split(h)) yield return tick;
+            yield return true;
+            Assert.Equal(2, Row(h, 1).Split("Size KB").Length - 1);
+
+            ChooseSize(h, "  MB");
+            yield return true;
+            Assert.Equal(SizeFormat.Megabytes, h.Host.Formats.Size);
+            Assert.Equal(2, Row(h, 1).Split("Size MB").Length - 1);
+            Assert.DoesNotContain("Size KB", Row(h, 1));
+        }
     }
 
     [Fact]

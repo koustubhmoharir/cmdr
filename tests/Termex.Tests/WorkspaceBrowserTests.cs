@@ -1,4 +1,7 @@
+using System.Text.Json.Nodes;
+using Shared.Core;
 using Shared.Tui;
+using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -46,6 +49,21 @@ public sealed class WorkspaceBrowserTests
         public void Notify() => Changed?.Invoke();
     }
 
+    // An editor with an identity and a rule for the files it matches, which records the sessions it opened.
+    private sealed class Editor(string id, string name, Func<string, bool> matches) : IEditorFactory
+    {
+        public string Id => id;
+        public string Name => name;
+        public bool Matches(string path) => matches(path);
+        public List<Session> Opened { get; } = [];
+        public IEditorSession Open(IEditorHost host, string path, bool create)
+        {
+            var session = new Session(path);
+            Opened.Add(session);
+            return session;
+        }
+    }
+
     private sealed class Context
     {
         public required IApplication App { get; init; }
@@ -76,7 +94,13 @@ public sealed class WorkspaceBrowserTests
 
     // Runs the body once on the UI loop, after the workspace started, and rethrows what it threw. The body may open modal menus, which the test
     // answers from its own timers (see CapturePalette).
-    private static void Run(Action<string> setup, Action<Context> body, int width = 80, int height = 20)
+    private static void Run(
+        Action<string> setup,
+        Action<Context> body,
+        int width = 80,
+        int height = 20,
+        IEditorFactory[]? editors = null,
+        RecentFiles? recent = null)
     {
         string root = NewFolder(out string parent);
         try
@@ -86,7 +110,8 @@ public sealed class WorkspaceBrowserTests
             app.Init("ansi");
             app.Driver!.SetScreenSize(width, height);
             var factory = new Factory();
-            using var workspace = new Workspace(app, [factory], root, null);
+            IEditorFactory[] factories = editors ?? [factory];
+            using var workspace = new Workspace(app, factories, root, recent);
             var context = new Context { App = app, Workspace = workspace, Factory = factory, Root = root };
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = context.Written.Add;
@@ -552,5 +577,134 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("Enter Open", Row(c.App, 14));
             Assert.Contains("^Q Quit", Row(c.App, 14));
         }, width: 80, height: 15);
+    }
+
+    [Fact]
+    public void Open_with_offers_the_editor_enter_would_use_first_then_the_others_in_order_and_opens_the_chosen_one()
+    {
+        var markdown = new Editor("markdown", "Markdown", path => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+        var plain = new Editor("plain", "Plain", _ => true);
+        var other = new Editor("other", "Other", _ => true);
+        var anchor = new System.Drawing.Rectangle(3, 4, 5, 1);
+        var offered = new List<IReadOnlyList<IEditorFactory>>();
+        System.Drawing.Rectangle? shownAt = null;
+        Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
+        {
+            c.Workspace.EditorPrompt = (editors, area) =>
+            {
+                offered.Add(editors);
+                shownAt = area;
+                return other;
+            };
+            Assert.True(((IBrowserHost)c.Workspace).OpenWith(System.IO.Path.Combine(c.Root, "notes.bin"), anchor));
+            Assert.Equal(["Plain", "Markdown", "Other"], offered[0].Select(editor => editor.Name));
+            Assert.Equal(anchor, shownAt);
+            Assert.Single(other.Opened);
+            Assert.Empty(plain.Opened);
+
+            c.Workspace.EditorPrompt = (editors, _) =>
+            {
+                offered.Add(editors);
+                return null;
+            };
+            Assert.False(((IBrowserHost)c.Workspace).OpenWith(System.IO.Path.Combine(c.Root, "notes.md"), null));
+            Assert.Equal(["Markdown", "Plain", "Other"], offered[1].Select(editor => editor.Name));
+        }, editors: [markdown, plain, other]);
+    }
+
+    [Fact]
+    public void Cancelling_open_with_opens_nothing()
+    {
+        var plain = new Editor("plain", "Plain", _ => true);
+        var other = new Editor("other", "Other", _ => true);
+        Run(root => Touch(System.IO.Path.Combine(root, "notes.txt")), c =>
+        {
+            c.Workspace.EditorPrompt = (_, _) => null;
+            Assert.False(((IBrowserHost)c.Workspace).OpenWith(System.IO.Path.Combine(c.Root, "notes.txt"), null));
+            Assert.Empty(c.Workspace.Sessions);
+            Assert.Empty(plain.Opened);
+            Assert.Empty(other.Opened);
+        }, editors: [plain, other]);
+    }
+
+    [Fact]
+    public void A_file_that_several_editors_match_asks_which_one_opens_it_and_cancelling_opens_nothing()
+    {
+        var markdown = new Editor("markdown", "Markdown", path => path.EndsWith(".md", StringComparison.OrdinalIgnoreCase));
+        var plain = new Editor("plain", "Plain", _ => true);
+        var other = new Editor("other", "Other", _ => true);
+        IReadOnlyList<IEditorFactory>? offered = null;
+        Run(root => Touch(System.IO.Path.Combine(root, "notes.bin")), c =>
+        {
+            c.Workspace.EditorPrompt = (editors, area) =>
+            {
+                offered = editors;
+                Assert.Null(area);
+                return null;
+            };
+            Assert.False(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
+            Assert.Equal(["Plain", "Other"], offered!.Select(editor => editor.Name));
+            Assert.Empty(c.Workspace.Sessions);
+
+            c.Workspace.EditorPrompt = (editors, _) => editors[1];
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "notes.bin")));
+            Assert.Single(other.Opened);
+            Assert.Empty(markdown.Opened);
+        }, editors: [markdown, plain, other]);
+    }
+
+    [Fact]
+    public void The_formats_are_read_when_the_workspace_starts_and_a_choice_is_saved_beside_the_recent_files()
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-settings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(store);
+        try
+        {
+            string settings = System.IO.Path.Combine(store, "settings.json");
+            File.WriteAllText(settings, "{ \"browser\": { \"size\": \"kb\" } }");
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            using var workspace = new Workspace(app, [new Editor("text", "Text", _ => true)], store, RecentFiles.Load(System.IO.Path.Combine(store, "recent.json")));
+            var host = (IBrowserHost)workspace;
+            Assert.Equal(SizeFormat.Kilobytes, host.Formats.Size);
+
+            host.SetFormats(host.Formats with { Mode = ModeFormat.Numeric });
+            JsonNode browser = JsonNode.Parse(File.ReadAllText(settings))!["browser"]!;
+            Assert.Equal("kb", browser["size"]!.GetValue<string>());
+            Assert.Equal("numeric", browser["mode"]!.GetValue<string>());
+        }
+        finally { Directory.Delete(store, true); }
+    }
+
+    [Fact]
+    public void Without_a_recent_files_store_a_choice_lasts_only_for_the_workspace()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var workspace = new Workspace(app, [new Editor("text", "Text", _ => true)], Directory.GetCurrentDirectory(), null);
+        var host = (IBrowserHost)workspace;
+        host.SetFormats(host.Formats with { Size = SizeFormat.Megabytes, Modified = "dd.MM.yyyy" });
+        Assert.Equal(new FileListFormats(SizeFormat.Megabytes, "dd.MM.yyyy", ModeFormat.Text), host.Formats);
+    }
+
+    [Fact]
+    public void A_choice_that_cannot_be_saved_still_applies_and_the_user_is_told()
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-settings-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(store);
+        try
+        {
+            string settings = System.IO.Path.Combine(store, "settings.json");
+            File.WriteAllText(settings, "[1]");
+            Run(_ => { }, c =>
+            {
+                var host = (IBrowserHost)c.Workspace;
+                host.SetFormats(host.Formats with { Size = SizeFormat.Megabytes });
+                Assert.Equal(SizeFormat.Megabytes, host.Formats.Size);
+                Assert.Equal("[1]", File.ReadAllText(settings));
+                Assert.Contains("Could not save the format", Row(c.App, c.App.Screen.Height - 1));
+            }, recent: RecentFiles.Load(System.IO.Path.Combine(store, "recent.json")));
+        }
+        finally { Directory.Delete(store, true); }
     }
 }

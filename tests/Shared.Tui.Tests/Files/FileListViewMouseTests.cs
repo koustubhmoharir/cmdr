@@ -10,8 +10,8 @@ namespace Shared.Tui.Tests.Files;
 [Collection("Terminal GUI")]
 public sealed class FileListViewMouseTests
 {
-    // Rows start on screen row 1, under the header on row 0. In the 80-column layout the Size column is at x 50 to 55.
-    private const int SizeX = 52;
+    // An x inside the Size column's header cell on the screen. The name's region is only as wide as its names need, so the column moves with them.
+    private static int SizeHeaderX(FileListView view) => view.HeaderBounds(FileListColumnMenu.Size)!.Value.X + 1;
 
     [Fact]
     public void A_click_on_a_row_moves_the_cursor_to_that_row()
@@ -274,10 +274,10 @@ public sealed class FileListViewMouseTests
             12,
             [view],
             () => view.Open(temp.Root),
-            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, SizeX, 0),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, SizeHeaderX(view), 0),
             () => Assert.Equal(FolderSortColumn.Size, view.SortColumn),
             () => Assert.Equal(["b.txt", "a.txt"], view.Entries.Select(e => e.Name)),
-            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, SizeX, 0),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, SizeHeaderX(view), 0),
             () => Assert.Equal(["a.txt", "b.txt"], view.Entries.Select(e => e.Name)));
     }
 

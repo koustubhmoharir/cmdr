@@ -1,7 +1,7 @@
 using System.Globalization;
+using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
-using Terminal.Gui.Text;
 using Terminal.Gui.Views;
 
 namespace Shared.Tui;
@@ -20,9 +20,6 @@ public static class OpenFileDialog
 
     // The Modified column is the third column of the files table (see FileDialog's column styles).
     private const int ModifiedColumn = 2;
-
-    // The times of day measured for the Modified column: midnight and noon (the AM and PM texts, with the hours written as 12), and 23:59 (a two-digit hour).
-    private static readonly TimeSpan[] SampleTimes = [new(0, 0, 0), new(12, 0, 0), new(23, 59, 0)];
 
     /// <summary>
     /// Shows the dialog and returns the file chosen, or null when it was cancelled.
@@ -75,37 +72,14 @@ public static class OpenFileDialog
             Normal = new Terminal.Gui.Drawing.Attribute(AppLook.ColumnHeader(AppLook.HeaderBackground), AppLook.HeaderBackground),
         };
         dialog.Style.ColorTypeOnly = true;
-        dialog.Style.FilenameForeground = PickerColors.Repo;
-        dialog.Style.SelectedFilenameAttribute = SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false);
+        Color name = PickerColors.Name(AppLook.DialogScheme.Normal.Background);
+        dialog.Style.FilenameForeground = name;
+        dialog.Style.SelectedFilenameAttribute = SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: false);
         dialog.Style.RecentlyModifiedForeground = AppLook.RecentlyModified;
         dialog.Style.SelectionGutter = true;
-        dialog.Style.DateFormat = "g";
+        dialog.Style.DateFormat = ModifiedText.Pattern(null, CultureInfo.CurrentCulture);
         dialog.Style.IconProvider.UseNerdIcons = NerdFontDetector.Detect();
-        dialog.Style.TableStyle!.GetOrCreateColumnStyle(ModifiedColumn).MinWidth = ModifiedColumnWidth(CultureInfo.CurrentCulture);
+        dialog.Style.TableStyle!.GetOrCreateColumnStyle(ModifiedColumn).MinWidth = ModifiedText.Width(null, CultureInfo.CurrentCulture);
         dialog.Style.KeyHints = KeyHints;
-    }
-
-    /// <summary>
-    /// The width of the widest date and time the Modified column can show in <paramref name="culture"/>, in the short date and time format
-    /// ("g"). The sample dates cover every month (so month names and two-digit months are included), and the times cover midnight, noon and
-    /// the last minute of the day (so AM and PM are included).
-    /// </summary>
-    /// <param name="culture">The culture the dates are formatted in.</param>
-    /// <returns>The width in terminal columns.</returns>
-    internal static int ModifiedColumnWidth(CultureInfo culture)
-    {
-        ArgumentNullException.ThrowIfNull(culture);
-
-        int width = 0;
-        for (int month = 1; month <= 12; month++)
-        {
-            foreach (TimeSpan time in SampleTimes)
-            {
-                string text = (new DateTime(2026, month, 28) + time).ToString("g", culture);
-                width = Math.Max(width, text.GetColumns());
-            }
-        }
-
-        return width;
     }
 }

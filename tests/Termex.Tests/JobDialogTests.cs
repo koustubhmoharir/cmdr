@@ -40,7 +40,7 @@ public sealed class JobDialogTests
             app.Keyboard.RaiseKeyDownEvent(script.Count > 0 ? script.Dequeue() : Key.Esc);
             return true;
         });
-        return ConflictDialog.Ask(app, conflict);
+        return ConflictDialog.Ask(app, conflict, null);
     }
 
     [Fact]
@@ -74,14 +74,27 @@ public sealed class JobDialogTests
     [Fact]
     public void The_lines_name_the_target_and_give_the_size_and_date_of_both_when_known()
     {
-        CultureInfo culture = CultureInfo.InvariantCulture;
-        var lines = ConflictDialog.InfoLines(Overwritable, culture);
+        var lines = ConflictDialog.InfoLines(Overwritable, CultureInfo.InvariantCulture, null);
         Assert.Equal(
             new[]
             {
                 "/dest/report.txt",
-                "New: 1.5 KB, " + new DateTime(2026, 12, 13, 10, 5, 0).ToString("g", culture),
-                "Existing: 2.0 KB, " + new DateTime(2026, 11, 2, 8, 30, 0).ToString("g", culture),
+                "New: 1.5 KB, 2026-12-13 10:05",
+                "Existing: 2.0 KB, 2026-11-02 08:30",
+            },
+            lines);
+    }
+
+    [Fact]
+    public void The_dates_are_in_the_chosen_date_format()
+    {
+        var lines = ConflictDialog.InfoLines(Overwritable, CultureInfo.InvariantCulture, "dd/MM/yyyy h:mm tt");
+        Assert.Equal(
+            new[]
+            {
+                "/dest/report.txt",
+                "New: 1.5 KB, 13/12/2026 10:05 AM",
+                "Existing: 2.0 KB, 02/11/2026 8:30 AM",
             },
             lines);
     }
@@ -89,7 +102,7 @@ public sealed class JobDialogTests
     [Fact]
     public void A_folder_conflict_says_why_it_cannot_be_overwritten_and_gives_no_size()
     {
-        var lines = ConflictDialog.InfoLines(NotOverwritable, CultureInfo.InvariantCulture);
+        var lines = ConflictDialog.InfoLines(NotOverwritable, CultureInfo.InvariantCulture, null);
         Assert.Equal(new[] { "/dest/docs", "A folder cannot be overwritten." }, lines);
     }
 
@@ -98,7 +111,7 @@ public sealed class JobDialogTests
     {
         string target = "/" + new string('a', 60) + "/report-final-version.txt";
         var conflict = new FileConflict("/src/x", target, false, true, null, null, null, null);
-        string first = ConflictDialog.InfoLines(conflict, CultureInfo.InvariantCulture)[0];
+        string first = ConflictDialog.InfoLines(conflict, CultureInfo.InvariantCulture, null)[0];
         Assert.True(Shared.Tui.TextWidth.Columns(first) <= 38);
         Assert.StartsWith("/aaa", first);
         Assert.EndsWith("final-version.txt", first);
@@ -163,7 +176,7 @@ public sealed class JobDialogTests
             });
             return false;
         });
-        Assert.Equal(new ConflictAnswer(ConflictChoice.KeepBoth, false), ConflictDialog.Ask(app, Overwritable));
+        Assert.Equal(new ConflictAnswer(ConflictChoice.KeepBoth, false), ConflictDialog.Ask(app, Overwritable, null));
     }
 
     [Fact]

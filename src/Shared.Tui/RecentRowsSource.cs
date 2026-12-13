@@ -85,6 +85,7 @@ internal sealed class RecentRowsSource : IListDataSource
     private static void RenderRow(ListView listView, bool selected, RecentRow record, int col, int row, int width)
     {
         Attribute normal = listView.GetAttributeForRole(VisualRole.Normal);
+        Color name = PickerColors.Name(normal.Background, listView.App?.Driver?.DefaultAttribute);
         listView.Move(col, row);
 
         int left = width;
@@ -101,7 +102,7 @@ internal sealed class RecentRowsSource : IListDataSource
                 break;
             }
 
-            listView.SetAttribute(AttributeOf(segment.Kind, normal, selected));
+            listView.SetAttribute(AttributeOf(segment.Kind, normal, selected, name));
             listView.AddStr(text);
             left -= TextWidth.Columns(text);
         }
@@ -163,17 +164,17 @@ internal sealed class RecentRowsSource : IListDataSource
         }
     }
 
-    private static Attribute AttributeOf(Part part, Attribute normal, bool selected)
+    private static Attribute AttributeOf(Part part, Attribute normal, bool selected, Color name)
     {
         // The selected name is a block of its own colour with contrasting text, as the focused row of a list draws its name.
         if (part == Part.Name && selected)
         {
-            return SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false);
+            return SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: false);
         }
 
         Color foreground = part switch
         {
-            Part.Name => PickerColors.Repo,
+            Part.Name => name,
             Part.Directory => PickerColors.Directory,
             Part.Repo => PickerColors.Repo,
             Part.Missing => PickerColors.Missing,

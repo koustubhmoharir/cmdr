@@ -1,22 +1,26 @@
 using Terminal.Gui.Drawing;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui;
 
 /// <summary>
-/// The fixed colours of the picker screens (<see cref="RecentRowsSource"/> and the file dialog). The number is faint on the normal foreground,
-/// and the rest of the row uses the normal foreground; these are the coloured parts. They are fixed RGB values rather than the theme's roles,
-/// so the rows read the same on a dark terminal and on a light one.
+/// The fixed colours of the picker screens (<see cref="RecentRowsSource"/> and the file dialog) and of the file lists. The number is faint on the
+/// normal foreground, and the rest of the row uses the normal foreground; these are the coloured parts. They are fixed RGB values rather than the
+/// theme's roles, so the rows read the same on a dark terminal and on a light one.
 /// </summary>
 public static class PickerColors
 {
+    private static readonly Color NameBright = new(0xF0, 0xE6, 0xA8);
+    private static readonly Color NameDark = new(0x6B, 0x5E, 0x12);
+
     /// <summary>
     /// The directory. A muted grey (between the two backgrounds' extremes) that stays behind the file name on both kinds of terminal.
     /// </summary>
     public static readonly Color Directory = new(0x8A, 0x8F, 0x98);
 
     /// <summary>
-    /// The blue accent: the name of the outermost repository folder in the directory, and every file name in the recent files screen and the
-    /// file dialog (on the selected one it is the block's own colour). It is clearly apart from the grey directory.
+    /// The blue accent: the name of the outermost repository folder in the directory of a recent file (see <see cref="RecentRowsSource"/>). It is
+    /// clearly apart from the grey directory, and from the names (see <see cref="Name"/>).
     /// </summary>
     public static readonly Color Repo = new(0x61, 0xAF, 0xEF);
 
@@ -24,4 +28,13 @@ public static class PickerColors
     /// The <c>(not found)</c> column: the same muted red as logvu's and cfgedit's errors (xterm 167).
     /// </summary>
     public static readonly Color Missing = new(0xD7, 0x5F, 0x5F);
+
+    /// <summary>
+    /// The colour of a file or folder name in the file lists and the recent files: pale yellow, or a dark yellow when the background is light (see
+    /// <see cref="ColorContrast.Pick"/>). A transparent background is the terminal's, so the terminal's defaults decide it when they are given.
+    /// </summary>
+    /// <param name="background">The background the name is drawn on.</param>
+    /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
+    public static Color Name(Color background, Attribute? terminalDefaults = null) =>
+        ColorContrast.Pick(NameBright, NameDark, background.A != 0 ? background : terminalDefaults?.Background ?? background);
 }

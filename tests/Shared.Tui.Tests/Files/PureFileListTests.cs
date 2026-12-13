@@ -205,6 +205,28 @@ public sealed class FileListLayoutTests
     {
         Assert.Throws<ArgumentException>(() => FileListLayout.Compute(80, Standard, [6]));
     }
+
+    [Fact]
+    public void A_wanted_name_width_leaves_the_spare_width_blank_at_the_right()
+    {
+        FileListLayout.Result layout = FileListLayout.Compute(80, Standard, StandardWidths, wantedName: 30);
+
+        Assert.Equal(30, layout.NameWidth);
+        Assert.Equal([(0, 31, 6), (1, 38, 16), (2, 55, 6)], layout.Columns.Select(c => (c.Index, c.X, c.Width)));
+    }
+
+    [Fact]
+    public void A_wanted_name_width_is_held_between_the_minimum_and_the_room_the_columns_leave()
+    {
+        Assert.Equal(FileListLayout.MinNameWidth, FileListLayout.Compute(80, Standard, StandardWidths, wantedName: 5).NameWidth);
+        Assert.Equal(49, FileListLayout.Compute(80, Standard, StandardWidths, wantedName: 100).NameWidth);
+    }
+
+    [Fact]
+    public void With_no_column_shown_the_name_takes_the_whole_width_whatever_is_wanted()
+    {
+        Assert.Equal(8, FileListLayout.Compute(8, Standard, StandardWidths, wantedName: 30).NameWidth);
+    }
 }
 
 public sealed class NameTypeAheadTests
@@ -352,10 +374,11 @@ public sealed class FileListColumnsTests
         FileListColumn modified = FileListColumns.Modified(() => Now);
         var when = new DateTime(2026, 12, 1, 14, 30, 0);
 
-        Assert.Equal(when.ToString("g", CultureInfo.CurrentCulture), modified.Text(Entries.File("/x", "a", 0, when)));
+        IReadOnlyList<ModifiedRun> automatic = ModifiedText.Split(ModifiedText.Pattern(null, CultureInfo.CurrentCulture));
+        Assert.Equal(ModifiedText.Format(when, automatic, CultureInfo.CurrentCulture), modified.Text(Entries.File("/x", "a", 0, when)));
         Assert.Equal(string.Empty, modified.Text(Entries.File("/x", "a", 0, null)));
         Assert.Equal(modified.MinWidth, modified.MaxWidth);
-        Assert.Equal(Shared.Tui.OpenFileDialog.ModifiedColumnWidth(CultureInfo.CurrentCulture), modified.MinWidth);
+        Assert.Equal(ModifiedText.Width(null, CultureInfo.CurrentCulture), modified.MinWidth);
     }
 
     [Fact]

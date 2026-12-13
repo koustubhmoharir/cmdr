@@ -11,9 +11,10 @@ namespace Shared.Tui.Files;
 /// </summary>
 /// <remarks>
 /// A row's gutter is two columns: ">" on the cursor's row and "*" on a marked row. Odd rows take <see cref="RowStripe"/>, and the cursor's row
-/// is bold. A name is in <see cref="PickerColors.Repo"/> with its icon in front. On the cursor's row, when the list
-/// has the focus, and on a marked row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>); the marked row's block
-/// is dimmed unless it is the focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column between them.
+/// is bold. A name is in <see cref="PickerColors.Name"/> with its icon in front. On the cursor's row, when the list has the focus, and on a marked
+/// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>); the marked row's block is dimmed unless it is the
+/// focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column between them. The name region is fitted
+/// before a frame is drawn (see <c>FitName</c>), never while drawing.
 /// </remarks>
 public sealed partial class FileListView
 {
@@ -22,6 +23,9 @@ public sealed partial class FileListView
 
     // The bar drawn in the blank column between two columns.
     private const string Bar = "│";
+
+    // The columns the gutter takes before the name: the cursor's mark and the marked row's mark.
+    private const int NameGutter = 2;
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
@@ -40,9 +44,8 @@ public sealed partial class FileListView
 
         // The columns are laid out across the rows' width, which is one column less when the scroll bar shows.
         FileListLayout.Result layout = LayoutFor(_rows.Viewport.Width);
-        string nameTitle = "  Name" + SortMark(FolderSortColumn.Name);
         Move(0, 0);
-        AddStr(TextWidth.Fit(FileListText.Printable(nameTitle), layout.NameWidth));
+        AddStr(TextWidth.Fit(FileListText.Printable(NameTitle), layout.NameWidth));
         foreach (FileListLayout.Shown shown in layout.Columns)
         {
             FileListColumn column = _columns[shown.Index];
@@ -103,17 +106,20 @@ public sealed partial class FileListView
             CanFocus = false;
         }
 
-        /// <summary>Keeps the cursor's row on the screen when the list gets another height, also the first one, which comes after a folder may have been shown.</summary>
+        /// <summary>
+        /// Keeps the cursor's row on the screen when the list gets another height, also the first one, which comes after a folder may have been shown.
+        /// Then fits the name region to the rows now visible, before the next frame is drawn.
+        /// </summary>
         protected override void OnViewportChanged(DrawEventArgs e)
         {
             base.OnViewportChanged(e);
-            if (Viewport.Height == _height)
+            if (Viewport.Height != _height)
             {
-                return;
+                _height = Viewport.Height;
+                _owner.EnsureCursorVisible();
             }
 
-            _height = Viewport.Height;
-            _owner.EnsureCursorVisible();
+            _owner.FitName();
         }
 
         /// <inheritdoc/>
@@ -157,6 +163,12 @@ public sealed partial class FileListView
 
             FileListLayout.Result layout = list.LayoutFor(width);
             int top = Viewport.Y;
+            var colors = new RowColors(
+                normal.Foreground,
+                foreground,
+                background,
+                stripe,
+                PickerColors.Name(background, defaults));
             for (int y = 0; y < height; y++)
             {
                 int row = top + y;
@@ -168,7 +180,7 @@ public sealed partial class FileListView
                     continue;
                 }
 
-                DrawRow(list, row, y, width, layout, new RowColors(normal.Foreground, foreground, background, stripe));
+                DrawRow(list, row, y, width, layout, colors);
             }
 
             return true;
@@ -194,15 +206,12 @@ public sealed partial class FileListView
             Move(1, y);
             AddStr(marked ? "*" : " ");
 
-            int nameWidth = Math.Max(0, layout.NameWidth - 2);
+            int nameWidth = Math.Max(0, layout.NameWidth - NameGutter);
             if (nameWidth > 0)
             {
-                string icon = list._icons.GetIconWithOptionalSpace(entry.IsFolder
-                    ? Files.DirectoryInfo.New(entry.FullPath)
-                    : Files.FileInfo.New(entry.FullPath));
-                string label = TextWidth.Truncate(FileListText.Printable(icon + list.NameText(entry)), nameWidth);
-                Move(2, y);
-                SetAttribute(NameAttribute(isCursor, marked, focused, band, rowStyle));
+                string label = TextWidth.Truncate(list.NameCell(entry), nameWidth);
+                Move(NameGutter, y);
+                SetAttribute(NameAttribute(isCursor, marked, focused, band, rowStyle, colors.Name));
                 AddStr(label);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - TextWidth.Columns(label))));
@@ -216,29 +225,102 @@ public sealed partial class FileListView
                 SetAttribute(separator);
                 AddStr(Bar);
 
-                Color? colour = column.Foreground?.Invoke(entry, colors.Resolved);
-                string text = FileListText.Printable(column.Text(entry));
-                string cell = column.RightAligned ? TextWidth.FitRight(text, shown.Width) : TextWidth.Fit(text, shown.Width);
                 Move(shown.X, y);
-                SetAttribute(new Attribute(colour ?? colors.Foreground, band, rowStyle));
-                AddStr(cell);
+                foreach ((string text, Color colour) in CellPieces(column.PartsOf(entry, colors.Resolved), colors.Foreground, shown.Width, column.RightAligned))
+                {
+                    SetAttribute(new Attribute(colour, band, rowStyle));
+                    AddStr(text);
+                }
             }
         }
 
-        // The look of a name: a block of the repository colour for the focused cursor's row and for a marked row (dimmed unless it is the focused
+        // The pieces of a cell, from left to right: its parts with their colours, cut to the width and padded. A cell that is wider than the width is cut
+        // the way TextWidth.Truncate cuts text: the longest prefix that fits in one column less, then an ellipsis. The padding is on the right of a
+        // left-aligned cell, and on the left of a right-aligned one. Pieces of the same colour are joined.
+        private static List<(string Text, Color Colour)> CellPieces(IReadOnlyList<FileListPart> parts, Color normal, int width, bool rightAligned)
+        {
+            var pieces = new List<(string Text, Color Colour)>();
+            if (width <= 0)
+            {
+                return pieces;
+            }
+
+            var graphemes = new List<(string Text, int Columns, Color Colour)>();
+            foreach (FileListPart part in parts)
+            {
+                string text = FileListText.Printable(part.Text);
+                Color colour = part.Foreground ?? normal;
+                foreach ((int offset, int length, int columns) in TextWidth.Graphemes(text))
+                {
+                    graphemes.Add((text.Substring(offset, length), columns, colour));
+                }
+            }
+
+            bool cut = graphemes.Sum(grapheme => grapheme.Columns) > width;
+            int limit = cut ? width - 1 : width;
+            int used = 0;
+            int kept = 0;
+            while (kept < graphemes.Count && used + graphemes[kept].Columns <= limit)
+            {
+                used += graphemes[kept].Columns;
+                kept++;
+            }
+
+            Color last = kept > 0 ? graphemes[kept - 1].Colour : normal;
+            int padding = width - used - (cut ? 1 : 0);
+            if (rightAligned)
+            {
+                AddPiece(pieces, new string(' ', padding), normal);
+            }
+
+            foreach ((string text, _, Color colour) in graphemes.Take(kept))
+            {
+                AddPiece(pieces, text, colour);
+            }
+
+            if (cut)
+            {
+                AddPiece(pieces, "…", last);
+            }
+
+            if (!rightAligned)
+            {
+                AddPiece(pieces, new string(' ', padding), normal);
+            }
+
+            return pieces;
+        }
+
+        private static void AddPiece(List<(string Text, Color Colour)> pieces, string text, Color colour)
+        {
+            if (text.Length == 0)
+            {
+                return;
+            }
+
+            if (pieces.Count > 0 && pieces[^1].Colour == colour)
+            {
+                pieces[^1] = (pieces[^1].Text + text, colour);
+                return;
+            }
+
+            pieces.Add((text, colour));
+        }
+
+        // The look of a name: a block of the name colour for the focused cursor's row and for a marked row (dimmed unless it is the focused
         // cursor's), and the plain colour on the row's band otherwise.
-        private static Attribute NameAttribute(bool isCursor, bool marked, bool focused, Color band, TextStyle rowStyle)
+        private static Attribute NameAttribute(bool isCursor, bool marked, bool focused, Color band, TextStyle rowStyle, Color name)
         {
             bool focusedCursor = isCursor && focused;
             if (focusedCursor || marked)
             {
-                return SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: !focusedCursor);
+                return SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: !focusedCursor);
             }
 
-            return new Attribute(PickerColors.Repo, band, rowStyle);
+            return new Attribute(name, band, rowStyle);
         }
 
         // Foreground is the list's own, which may be the terminal's default; Resolved is the real colour it stands for, to mix other colours from.
-        private readonly record struct RowColors(Color Foreground, Color Resolved, Color Background, Color Stripe);
+        private readonly record struct RowColors(Color Foreground, Color Resolved, Color Background, Color Stripe, Color Name);
     }
 }

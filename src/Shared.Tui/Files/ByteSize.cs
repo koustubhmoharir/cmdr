@@ -37,4 +37,41 @@ public static class ByteSize
 
         return Math.Round(value, 1, MidpointRounding.AwayFromZero).ToString("0.0", culture) + " " + Units[unit];
     }
+
+    /// <summary>
+    /// The size as a number in a fixed unit, with no unit after it, for a column whose header names the unit. The digits are grouped in the
+    /// culture's way, and bytes have no decimals, kilobytes one and megabytes or gigabytes two. A size that is not zero but would round to zero
+    /// shows as "&lt;0.1" or "&lt;0.01", so that a small file does not read as empty. Zero shows "0".
+    /// </summary>
+    /// <param name="bytes">The size in bytes. Not negative.</param>
+    /// <param name="unit">The unit. <see cref="SizeFormat.Automatic"/> has no fixed unit and is rejected (use <see cref="Format"/>).</param>
+    /// <param name="culture">The culture of the digit grouping and the decimal separator.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bytes"/> is negative, or <paramref name="unit"/> is Automatic.</exception>
+    public static string Number(long bytes, SizeFormat unit, CultureInfo culture)
+    {
+        ArgumentNullException.ThrowIfNull(culture);
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+
+        (double divisor, int decimals) = unit switch
+        {
+            SizeFormat.Bytes => (1.0, 0),
+            SizeFormat.Kilobytes => (1024.0, 1),
+            SizeFormat.Megabytes => (1024.0 * 1024, 2),
+            SizeFormat.Gigabytes => (1024.0 * 1024 * 1024, 2),
+            _ => throw new ArgumentOutOfRangeException(nameof(unit), unit, "Automatic has no fixed unit; use Format."),
+        };
+
+        if (bytes == 0)
+        {
+            return "0";
+        }
+
+        double value = bytes / divisor;
+        if (Math.Round(value, decimals, MidpointRounding.AwayFromZero) == 0)
+        {
+            return "<" + (1.0 / Math.Pow(10, decimals)).ToString("N" + decimals, culture);
+        }
+
+        return value.ToString("N" + decimals, culture);
+    }
 }

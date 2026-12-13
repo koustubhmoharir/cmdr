@@ -22,7 +22,7 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
     private readonly IApplication _app;
     private readonly List<Button> _buttons = [];
 
-    private ConflictDialog(IApplication app, FileConflict conflict)
+    private ConflictDialog(IApplication app, FileConflict conflict, string? dateFormat)
     {
         _app = app;
         Title = "Already exists";
@@ -30,7 +30,7 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
         Height = 12;
 
         int row = 0;
-        foreach (string line in InfoLines(conflict, CultureInfo.CurrentCulture))
+        foreach (string line in InfoLines(conflict, CultureInfo.CurrentCulture, dateFormat))
         {
             Add(new Label { X = 0, Y = row, Width = Dim.Fill(), Height = 1, Text = line });
             row++;
@@ -56,11 +56,12 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
     /// <summary>Shows the question and returns the answer, or null when it is left unanswered.</summary>
     /// <param name="app">The application the dialog runs in.</param>
     /// <param name="conflict">The conflict.</param>
-    internal static ConflictAnswer? Ask(IApplication app, FileConflict conflict)
+    /// <param name="dateFormat">The date format of the modified times (see <see cref="ModifiedText"/>), or null for Automatic.</param>
+    internal static ConflictAnswer? Ask(IApplication app, FileConflict conflict, string? dateFormat)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(conflict);
-        using var dialog = new ConflictDialog(app, conflict);
+        using var dialog = new ConflictDialog(app, conflict, dateFormat);
         app.Run(dialog);
         return dialog.Result;
     }
@@ -87,15 +88,18 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
 
     /// <summary>
     /// The lines above the choices: the target path cut to fit, the new and the existing item's size and date when they are known, and why the target
-    /// cannot be overwritten. Each line fits the content width. Pure apart from the culture.
+    /// cannot be overwritten. The dates are in the date format (see <see cref="ModifiedText.Pattern"/>). Each line fits the content width. Pure apart from
+    /// the culture.
     /// </summary>
-    internal static IReadOnlyList<string> InfoLines(FileConflict conflict, CultureInfo culture)
+    /// <param name="dateFormat">The date format, which must be usable (see <see cref="ModifiedText.Problem"/>), or null for Automatic.</param>
+    internal static IReadOnlyList<string> InfoLines(FileConflict conflict, CultureInfo culture, string? dateFormat)
     {
         ArgumentNullException.ThrowIfNull(conflict);
         ArgumentNullException.ThrowIfNull(culture);
+        IReadOnlyList<ModifiedRun> runs = ModifiedText.Split(ModifiedText.Pattern(dateFormat, culture));
         var lines = new List<string> { FilePaths.CutMiddle(conflict.Target, ContentWidth) };
-        if (Describe(conflict.SourceSize, conflict.SourceModified, culture) is { } source) lines.Add(Fit($"New: {source}"));
-        if (Describe(conflict.TargetSize, conflict.TargetModified, culture) is { } target) lines.Add(Fit($"Existing: {target}"));
+        if (Describe(conflict.SourceSize, conflict.SourceModified, runs, culture) is { } source) lines.Add(Fit($"New: {source}"));
+        if (Describe(conflict.TargetSize, conflict.TargetModified, runs, culture) is { } target) lines.Add(Fit($"Existing: {target}"));
         if (!conflict.CanOverwrite)
         {
             lines.Add(Fit(conflict.IsFolderInvolved ? "A folder cannot be overwritten." : "The target is the source, so it cannot be overwritten."));
@@ -105,11 +109,11 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
     }
 
     // The size and the date of an item, each when it is known: a folder and a link have no size, and an unreadable path has no date.
-    private static string? Describe(long? size, DateTime? modified, CultureInfo culture)
+    private static string? Describe(long? size, DateTime? modified, IReadOnlyList<ModifiedRun> runs, CultureInfo culture)
     {
         var parts = new List<string>();
         if (size is { } bytes) parts.Add(ByteSize.Format(bytes, culture));
-        if (modified is { } date) parts.Add(date.ToString("g", culture));
+        if (modified is { } date) parts.Add(ModifiedText.Format(date, runs, culture));
         return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 

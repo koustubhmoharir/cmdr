@@ -374,30 +374,37 @@ public sealed partial class FileListView
         return true;
     }
 
-    // A click on the header sorts by the column under it; the gutter belongs to the name's header. A column without a sort does nothing.
+    // A click on the header sorts by the column under it; the gutter belongs to the name's header, and the blank right of the last column does nothing.
+    // A column without a sort does nothing. A right click on a column with a menu asks for the menu, and any other right click does nothing.
     private bool HeaderClicked(Mouse mouse, int x)
     {
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
+        bool left = mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked);
+        bool right = mouse.Flags.HasFlag(MouseFlags.RightButtonClicked);
+        if (!left && !right)
         {
             return false;
         }
 
         SetFocus();
         FileListLayout.Result layout = LayoutFor(_rows.Viewport.Width);
+        if (right)
+        {
+            if (ShownAt(layout, x) is { } menuColumn && _columns[menuColumn.Index].Menu is { } menu)
+            {
+                HeaderContextRequested?.Invoke(menu, HeaderCell(menuColumn));
+            }
+
+            return true;
+        }
+
         FolderSortColumn? column = null;
         if (x < layout.NameWidth)
         {
             column = FolderSortColumn.Name;
         }
-        else
+        else if (ShownAt(layout, x) is { } sortColumn)
         {
-            foreach (FileListLayout.Shown shown in layout.Columns)
-            {
-                if (x >= shown.X && x < shown.X + shown.Width)
-                {
-                    column = _columns[shown.Index].Sort;
-                }
-            }
+            column = _columns[sortColumn.Index].Sort;
         }
 
         if (column is { } sortBy)

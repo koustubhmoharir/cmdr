@@ -99,17 +99,19 @@ public sealed class RecentPickerLookTests : IDisposable
             Assert.StartsWith("Recent configs", first.Text(0));
             Assert.Equal(1, first.RowOf("> 1  a.json"));
 
-            // Each part has its colour: every name is blue, the directory grey, the repository name blue, and the missing column red.
-            // The selected name is a block of that blue with contrasting text, and only its own text is in the block (not its padding,
+            // Each part has its colour: every name is pale yellow, the directory grey, the repository name blue, and the missing column red.
+            // The selected name is a block of that yellow with contrasting text, and only its own text is in the block (not its padding,
             // nor the gutter and the number).
-            Attribute selectedName = SelectionColors.OnOwnColor(PickerColors.Repo, TextStyle.Bold, dimmed: false);
+            Color name = PickerColors.Name(first.Normal.Background);
+            Attribute selectedName = SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: false);
             Assert.Equal(selectedName, first.At("a.json"));
             int nameColumn = first.Text(1).IndexOf("a.json", StringComparison.Ordinal);
             Assert.Equal(selectedName, first.Cells[1][nameColumn + "a.json".Length - 1].Attribute);
             Assert.NotEqual(selectedName.Background, first.Cells[1][nameColumn + "a.json".Length].Attribute.Background);
             Assert.NotEqual(selectedName.Background, first.Cells[1][nameColumn - 1].Attribute.Background);
             Assert.NotEqual(selectedName.Background, first.At("1  a.json").Background);
-            Assert.Equal(PickerColors.Repo, first.At("b.json").Foreground);
+            Assert.Equal(name, first.At("b.json").Foreground);
+            Assert.NotEqual(PickerColors.Repo, name);
             Assert.Equal(first.Normal.Background, first.At("b.json").Background);
             Assert.Equal(PickerColors.Directory, first.At(_root).Foreground);
             Assert.Equal(PickerColors.Repo, first.At("cmdr" + Path.DirectorySeparatorChar + "docs").Foreground);

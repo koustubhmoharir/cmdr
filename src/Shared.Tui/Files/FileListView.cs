@@ -41,8 +41,11 @@ public sealed partial class FileListView : View
     private static readonly TimeSpan DefaultGrace = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan DefaultPublishInterval = TimeSpan.FromMilliseconds(250);
 
+    // The room added to the widest name on the screen, in columns, so that a name a little longer than those seen does not move the columns.
+    private const int NameMargin = 8;
+
     private readonly IApplication _app;
-    private readonly IReadOnlyList<FileListColumn> _columns;
+    private IReadOnlyList<FileListColumn> _columns;
     private readonly Func<string, CancellationToken, FolderContents> _read;
     private readonly Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>> _searchFunction;
     private readonly Action<Action> _post;
@@ -65,6 +68,12 @@ public sealed partial class FileListView : View
     private FolderEntry[] _entries = [];
     private int[] _widest = [];
     private bool[] _present = [];
+
+    // The width the name region is kept at, gutter included, with its margin: zero until the rows have been fitted. See FitName.
+    private int _nameWanted;
+
+    // Set while the rows are put in place, so that the scroll they go through does not fit the names of a position the list does not keep.
+    private bool _holdFit;
     private int _cursor;
     private FolderSortColumn _sortColumn = FolderSortColumn.Name;
     private bool _sortAscending = true;
@@ -158,6 +167,12 @@ public sealed partial class FileListView : View
     /// </summary>
     public event Action<Point>? ContextRequested;
 
+    /// <summary>
+    /// Raised on a right click on the header of a column that has a <see cref="FileListColumn.Menu"/>. The rectangle is the header cell's on the
+    /// screen (see <see cref="HeaderBounds"/>), so the owner can open the menu beside it. A right click elsewhere on the header does nothing.
+    /// </summary>
+    public event Action<FileListColumnMenu, System.Drawing.Rectangle>? HeaderContextRequested;
+
     /// <summary>Raised with a message for the user, such as that a folder is unavailable and another one is shown.</summary>
     public event Action<string>? Notice;
 
@@ -246,8 +261,45 @@ public sealed partial class FileListView : View
             }
 
             _icons.UseNerdIcons = value;
+            FitName();
             Redraw();
         }
+    }
+
+    /// <summary>
+    /// The screen rectangle of the header cell of the column with the menu, or null when that column is not shown. Its width is the column's
+    /// width, and it is one row high.
+    /// </summary>
+    /// <param name="menu">The menu of the column.</param>
+    public System.Drawing.Rectangle? HeaderBounds(FileListColumnMenu menu)
+    {
+        foreach (FileListLayout.Shown shown in LayoutFor(_rows.Viewport.Width).Columns)
+        {
+            if (_columns[shown.Index].Menu == menu)
+            {
+                return HeaderCell(shown);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// Replaces the columns after the name. The cursor, the marks, the scroll, the sort and the width the name is kept at stay; the columns are
+    /// measured again and the list is redrawn.
+    /// </summary>
+    /// <param name="columns">The columns, in order after the name.</param>
+    public void SetColumns(IReadOnlyList<FileListColumn> columns)
+    {
+        ArgumentNullException.ThrowIfNull(columns);
+        if (_disposed)
+        {
+            return;
+        }
+
+        _columns = columns;
+        Measure();
+        Notify();
     }
 
     /// <summary>
@@ -438,6 +490,7 @@ public sealed partial class FileListView : View
         IsSearchTruncated = false;
         Error = null;
         _searchKeepsCursor = false;
+        ResetNameWidth();
         Replace([], null, 0);
         StartSearchWorker(publishPartial: true);
         Notify();
@@ -619,6 +672,12 @@ public sealed partial class FileListView : View
         Error = contents.Error;
         if (changed || wasSearching || pending.Nav == Nav.Restore || pending.Select is not null)
         {
+            // A folder shown anew, or a search that has ended, has its name width fitted afresh.
+            if (changed || wasSearching)
+            {
+                ResetNameWidth();
+            }
+
             ShowListing(contents.Entries, changed ? old : null, pending.Select);
         }
         else
@@ -667,9 +726,13 @@ public sealed partial class FileListView : View
             path = FindName(raw, child);
         }
 
+        // The name width is fitted once the rows are at their final scroll position, not at the one the list passes through on the way.
+        _holdFit = true;
         Replace(raw, path, fallback);
         SetOffset(fromMemory ? offset : 0);
         EnsureCursorVisible();
+        _holdFit = false;
+        FitName();
     }
 
     // Puts a new list of entries in place: applies the filter and the sort, keeps the marks that are still shown, and puts the cursor on the entry
@@ -688,6 +751,7 @@ public sealed partial class FileListView : View
         Measure();
         _rows.SetContentHeight(_entries.Length);
         EnsureCursorVisible();
+        FitName();
         QueueDetails();
     }
 
@@ -885,6 +949,18 @@ public sealed partial class FileListView : View
     private string NameText(FolderEntry entry) =>
         IsSearching ? Path.GetRelativePath(Folder, entry.FullPath) : entry.Name;
 
+    // The name as drawn after the gutter: its icon, then its text, printable.
+    private string NameCell(FolderEntry entry)
+    {
+        string icon = _icons.GetIconWithOptionalSpace(entry.IsFolder
+            ? Files.DirectoryInfo.New(entry.FullPath)
+            : Files.FileInfo.New(entry.FullPath));
+        return FileListText.Printable(icon + NameText(entry));
+    }
+
+    // The header of the name column, with the arrow when the list is sorted by it.
+    private string NameTitle => "  Name" + SortMark(FolderSortColumn.Name);
+
     // The widest text of each column over its header and the entries shown, and whether each column is a candidate for the layout: a column that
     // hides when empty is one while some entry has text in it.
     private void Measure()
@@ -920,7 +996,57 @@ public sealed partial class FileListView : View
         _present = _columns.Select((column, i) => !column.HideWhenEmpty || hasText[i]).ToArray();
     }
 
-    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest, _present);
+    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest, _present, _nameWanted);
+
+    // Keeps the name region as wide as the widest name on the screen, with the margin. The rows now visible are measured, and when one needs more
+    // than the width kept, the width kept becomes what it needs plus the margin. A narrower need keeps the width, so scrolling within the margin
+    // does not move the columns. Nothing is fitted while the view has no height, or while the rows are being put in place. Only the UI thread
+    // calls it, and it never changes the layout while drawing: the views call it before they draw.
+    private void FitName()
+    {
+        if (_disposed || _holdFit || _rows.Viewport.Height <= 0)
+        {
+            return;
+        }
+
+        int need = TextWidth.Columns(FileListText.Printable(NameTitle));
+        int top = Math.Max(0, _rows.Viewport.Y);
+        int end = Math.Min(_entries.Length, top + _rows.Viewport.Height);
+        for (int row = top; row < end; row++)
+        {
+            need = Math.Max(need, NameGutter + TextWidth.Columns(NameCell(_entries[row])));
+        }
+
+        if (need <= _nameWanted)
+        {
+            return;
+        }
+
+        _nameWanted = need + NameMargin;
+        Redraw();
+    }
+
+    // Forgets the name width, so that the next fit measures the rows shown afresh. See FitName.
+    private void ResetNameWidth() => _nameWanted = 0;
+
+    // The screen rectangle of a shown header cell: its text's columns, one row high.
+    private System.Drawing.Rectangle HeaderCell(FileListLayout.Shown shown) => new(
+        ViewportToScreen(new Point(shown.X, 0)),
+        new System.Drawing.Size(shown.Width, 1));
+
+    // The shown column at an x position of the header, or null where there is none: the name's area, a separator, or the blank right of the last column.
+    private static FileListLayout.Shown? ShownAt(FileListLayout.Result layout, int x)
+    {
+        foreach (FileListLayout.Shown shown in layout.Columns)
+        {
+            if (x >= shown.X && x < shown.X + shown.Width)
+            {
+                return shown;
+            }
+        }
+
+        return null;
+    }
 
     private void Subscribe()
     {

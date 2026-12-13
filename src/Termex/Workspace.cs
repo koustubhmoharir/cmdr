@@ -1,6 +1,7 @@
 using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
+using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -44,6 +45,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private bool _browserEverShown;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
+    // The settings the browser's formats are saved in, and the formats the browser's columns show.
+    private readonly TermexSettings _settings;
+    private FileListFormats _formats;
     private bool _openError;
     // The file job of the browser's copies, moves and deletes, and its status at the right end of the tab row.
     private readonly FileJobRunner _jobs;
@@ -73,6 +77,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     /// <summary>Shows the problems of a job that ended with errors. Replaced by tests.</summary>
     internal Action<string, IReadOnlyList<FileJobError>> ProblemsPrompt { get; set; }
 
+    /// <summary>Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled. Replaced by tests.</summary>
+    internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, IEditorFactory?> EditorPrompt { get; set; }
+
     /// <summary>Asks whether to stop a running job on quit. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
 
@@ -98,12 +105,15 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _factories = factories.ToArray();
         _launchDirectory = Path.GetFullPath(directory);
         _recent = recent;
+        _settings = TermexSettings.Load(TermexSettings.PathFor(recent));
+        _formats = _settings.Formats;
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
-        ConflictPrompt = conflict => ConflictDialog.Ask(app, conflict);
+        ConflictPrompt = conflict => ConflictDialog.Ask(app, conflict, _formats.Modified);
         ProblemsPrompt = (title, errors) => ProblemsDialog.Show(app, title, errors);
         StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
+        EditorPrompt = ChooseEditor;
         X = 0;
         Y = 0;
         Width = Dim.Fill();
@@ -172,9 +182,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             IEditorFactory factory = matches[0];
             if (matches.Length > 1)
             {
-                int? choice = Confirm.Choose(App, "Open with", full, matches.Select(f => f.Name).ToArray());
-                if (choice is null) return false;
-                factory = matches[choice.Value];
+                IEditorFactory? chosen = EditorPrompt(matches, null);
+                if (chosen is null) return false;
+                factory = chosen;
             }
             bool create = !File.Exists(full);
             if (create && !Directory.Exists(Path.GetDirectoryName(full))) { Error($"Directory does not exist: {Path.GetDirectoryName(full)}"); return false; }
@@ -475,15 +485,28 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     {
         if (Open(path, editor)) return true;
         if (_openError && editor == null && File.Exists(path) && Confirm.Choose(App, "Open file", $"Could not open {path}. Choose another editor?", "Open _with", "_Cancel") == 0)
-            return OpenWith(path);
+            return OpenWith(path, null);
         return false;
     }
 
-    private bool OpenWith(string path)
+    // Open with: the editor Enter would use comes first, then the others in registration order.
+    private bool OpenWith(string path, System.Drawing.Rectangle? anchor)
     {
         if (Directory.Exists(path) || _factories.Count == 0) return false;
-        int? choice = Confirm.Choose(App, "Open with", path, _factories.Select(f => f.Name).ToArray());
-        return choice is int i && Open(path, _factories[i].Id);
+        IEditorFactory? enter = _factories.FirstOrDefault(f => f.Matches(path)) ?? _factories.FirstOrDefault(f => f.Id == "text");
+        IReadOnlyList<IEditorFactory> editors = enter is null ? _factories : [enter, .. _factories.Where(f => f != enter)];
+        IEditorFactory? chosen = EditorPrompt(editors, anchor);
+        return chosen is not null && Open(path, chosen.Id);
+    }
+
+    // The menu of the editors: beside the anchor when there is one, else centred. Cancelling chooses nothing.
+    private IEditorFactory? ChooseEditor(IReadOnlyList<IEditorFactory> editors, System.Drawing.Rectangle? anchor)
+    {
+        IEditorFactory? chosen = null;
+        var items = editors.Select(editor => new PaletteCommand(editor.Name, () => chosen = editor)).ToArray();
+        if (anchor is { } area) CommandPalette.ShowContext(App, area, items);
+        else CommandPalette.Show(App, items, singleClickAccepts: true);
+        return chosen;
     }
 
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
@@ -822,7 +845,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     // The members the browser uses, as the workspace offers them to it.
     bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
-    bool IBrowserHost.OpenWith(string path) => OpenWith(path);
+    bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
+    FileListFormats IBrowserHost.Formats => _formats;
+
+    void IBrowserHost.SetFormats(FileListFormats formats)
+    {
+        // The choice applies even when the file cannot be written, which the user is told about.
+        _formats = formats;
+        if (!_settings.Save(formats)) ShowInfo("Could not save the format to the settings file. It applies until termex closes.");
+    }
+
     void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
     void IBrowserHost.ShowInfo(string text) => ShowInfo(text);
     void IBrowserHost.ShowError(string message) => ShowError(message);

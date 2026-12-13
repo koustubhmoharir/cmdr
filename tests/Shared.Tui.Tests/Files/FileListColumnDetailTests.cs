@@ -79,7 +79,7 @@ public sealed class FileListColumnDetailTests
         FileListColumn permissions = FileListColumns.Permissions();
         FileListColumn owner = FileListColumns.Owner();
 
-        Assert.Equal((10, 10, 32, false), (permissions.MinWidth, permissions.MaxWidth, permissions.NameWidthNeeded, permissions.HideWhenEmpty));
+        Assert.Equal((13, 13, 32, false), (permissions.MinWidth, permissions.MaxWidth, permissions.NameWidthNeeded, permissions.HideWhenEmpty));
         Assert.Equal((8, 17, 32, false), (owner.MinWidth, owner.MaxWidth, owner.NameWidthNeeded, owner.HideWhenEmpty));
         Assert.Null(permissions.Sort);
         Assert.Null(owner.Sort);
@@ -91,7 +91,7 @@ public sealed class FileListColumnDetailTests
         FolderEntry detailed = File("a.txt", new FileDetails("-rwxr-x---", "alice:staff", null));
         FolderEntry bare = File("b.txt");
 
-        Assert.Equal("-rwxr-x---", FileListColumns.Permissions().Text(detailed));
+        Assert.Equal("- rwx r-x ---", FileListColumns.Permissions().Text(detailed));
         Assert.Equal("alice:staff", FileListColumns.Owner().Text(detailed));
         Assert.Equal(string.Empty, FileListColumns.Permissions().Text(bare));
         Assert.Equal(string.Empty, FileListColumns.Owner().Text(bare));

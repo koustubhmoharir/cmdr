@@ -52,6 +52,7 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Key or gesture | Action |
 |---|---|
 | Enter or double-click | Open the file, or enter the folder |
+| Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
 | Right / Left or Alt+Up | Enter the folder / go up |
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
@@ -68,18 +69,43 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Tab, in a split's list | Go to the other side |
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
+| Right-click a Size, Modified or Mode header | The format of that column |
 | Right-click, Shift+F10 or Ctrl+F1 | Menu of the browser's commands |
 | Shift+F1 | Copy a path of the entry under the cursor |
 | Esc | Stop or close a search, then clear the marks, then return to the last document |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
-start a search. The menu also has Open with, New file, File types and the terminal actions. A typed path may be
+start a search. The menu also has Open with, New file, File types, the format items and the terminal actions. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. The browser's state lasts for the current process. Recent files are stored separately for termex.
 
 On Linux the list shows the mode and the owner of each entry. On Windows a Blocked column appears when a file
-in the folder is marked as downloaded from the internet.
+in the folder is marked as downloaded from the internet. The name column is as wide as the longest name on screen,
+plus a margin, so the other columns stay where they are while the list scrolls.
+
+Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
+
+### Columns and formats
+
+The Size, Modified and Mode columns each have a format. Right-click the column's header, or choose Size format…,
+Date format… or Mode format… from the menu (Ctrl+F1 lists them too). The current choice has a dot.
+
+- Size: Automatic, which picks the unit that keeps the number under 1,024, or a fixed unit: B, KB, MB or GB.
+- Modified: Automatic, one of the presets, or Custom…, which takes a .NET date format such as `dd.MM.yyyy HH:mm`.
+  Each preset shows how 31 December of this year is written in it. A format that .NET does not know, or that has no
+  date or time in it, is refused and asked again.
+- Mode: text, as `- rw- r-- r--`, or numeric, as `644`.
+
+With no locale (`LANG` and `LC_ALL` unset), Automatic dates are `yyyy-MM-dd HH:mm`. Otherwise they follow the
+culture's short date and time. The Mode column colours each group of three letters by its read, write and execute
+bits: none grey, read only blue, read and write yellow, read and execute light green, all three deep green, and the
+groups without read in reds. The special bits (setuid, setgid and sticky) are magenta.
+
+The choices are remembered in `settings.json`, beside `recent.json`: `%LOCALAPPDATA%\termex` on Windows, and
+`$XDG_DATA_HOME/termex` or `~/.local/share/termex` on Linux. Settings that termex does not know are kept when it
+saves, and a file that is not a settings object is left as it is. If the choice cannot be saved, it still applies
+until termex closes, and the last row says so.
 
 ### Copy, move and delete
 

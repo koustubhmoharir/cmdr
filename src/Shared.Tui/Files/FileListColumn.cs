@@ -14,13 +14,18 @@ namespace Shared.Tui.Files;
 /// <param name="MaxWidth">The widest the column is, in columns. Longer text is cut with an ellipsis.</param>
 /// <param name="Foreground">
 /// The text colour of an entry in this column, given the list's normal foreground (already resolved to a real colour). Returning null uses the
-/// normal foreground. The whole function may be null, which gives every entry the normal foreground.
+/// normal foreground. The whole function may be null, which gives every entry the normal foreground. Not used when <paramref name="Parts"/> is given.
 /// </param>
 /// <param name="NameWidthNeeded">
 /// The narrowest the name may be while this column is shown. Layout drops the columns from the last one while the name would be narrower
 /// than the last shown column needs.
 /// </param>
 /// <param name="HideWhenEmpty">Whether the column is left out while the text of every entry is empty, as a column of rare marks is.</param>
+/// <param name="Menu">The menu the owner offers for a right click on the header, or null when the column has none.</param>
+/// <param name="Parts">
+/// The text of an entry in parts, each with its colour, given the list's normal foreground. The texts of the parts together are the <paramref name="Text"/>
+/// of the entry, which is still the text measured. Null draws the text in one part, coloured by <paramref name="Foreground"/>.
+/// </param>
 public sealed record FileListColumn(
     string Title,
     FolderSortColumn? Sort,
@@ -30,4 +35,29 @@ public sealed record FileListColumn(
     int MaxWidth,
     Func<FolderEntry, Color, Color?>? Foreground,
     int NameWidthNeeded = FileListLayout.MinNameWidth,
-    bool HideWhenEmpty = false);
+    bool HideWhenEmpty = false,
+    FileListColumnMenu? Menu = null,
+    Func<FolderEntry, Color, IReadOnlyList<FileListPart>>? Parts = null)
+{
+    // The parts an entry is drawn in: the given parts, or the text in one part with the column's colour.
+    internal IReadOnlyList<FileListPart> PartsOf(FolderEntry entry, Color normal) =>
+        Parts is { } parts ? parts(entry, normal) : [new FileListPart(Text(entry), Foreground?.Invoke(entry, normal))];
+}
+
+/// <summary>A piece of the text of a column, with its colour. A null colour is the normal foreground.</summary>
+/// <param name="Text">The text of the piece.</param>
+/// <param name="Foreground">The colour of the piece, or null for the normal foreground.</param>
+public readonly record struct FileListPart(string Text, Color? Foreground);
+
+/// <summary>The columns whose owner offers a menu for a right click on the header, and the format the menu changes.</summary>
+public enum FileListColumnMenu
+{
+    /// <summary>The Size column: its unit.</summary>
+    Size,
+
+    /// <summary>The Modified column: its format.</summary>
+    Modified,
+
+    /// <summary>The Mode column: its format.</summary>
+    Mode,
+}

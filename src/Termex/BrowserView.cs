@@ -23,7 +23,8 @@ internal sealed partial class BrowserView : View
 {
     private readonly IApplication _app;
     private readonly IBrowserHost _host;
-    private readonly IReadOnlyList<FileListColumn> _columns = FileListColumns.ForThisSystem();
+    // The columns after the name, in the formats the host keeps. A choice of a format replaces them in every pane.
+    private IReadOnlyList<FileListColumn> _columns;
     private readonly List<BrowserPane> _panes = [];
     private readonly View _divider;
     private readonly HintsLine _hints;
@@ -56,6 +57,7 @@ internal sealed partial class BrowserView : View
         ArgumentNullException.ThrowIfNull(host);
         _app = app;
         _host = host;
+        _columns = FileListColumns.ForThisSystem(formats: host.Formats);
         _startFolder = Path.GetFullPath(startFolder);
         AskName = (title, initial) => TextInputDialog.Ask(app, title, initial);
         Choose = (title, message, choices) => Confirm.Choose(app, title, message, choices);
@@ -272,6 +274,7 @@ internal sealed partial class BrowserView : View
         if (key == Key.C.WithAlt) return Run(() => CopyOrMove(FileJobKind.Copy));
         if (key == Key.M.WithAlt) return Run(() => CopyOrMove(FileJobKind.Move));
         if (key == Key.F5) return Run(_active.List.Refresh);
+        if (key == Key.Enter.WithCtrl) return Run(OpenWithSelected);
         return false;
     }
 
@@ -335,6 +338,7 @@ internal sealed partial class BrowserView : View
         pane.List.Notice += _host.ShowInfo;
         pane.List.FileActivated += entry => _host.OpenFile(entry.FullPath);
         pane.List.ContextRequested += point => ShowContextMenu(point);
+        pane.List.HeaderContextRequested += ShowFormatMenu;
         pane.HasFocusChanged += (_, e) =>
         {
             if (e.NewValue) MakeActive(pane);

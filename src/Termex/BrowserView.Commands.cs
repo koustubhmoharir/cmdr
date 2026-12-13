@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
@@ -49,7 +50,7 @@ internal sealed partial class BrowserView
         bool single = targets.Count == 1;
         var open = new List<PaletteCommand>();
         if (any) open.Add(new PaletteCommand("Open", OpenSelected, "Enter"));
-        if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected));
+        if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
 
         var change = new List<PaletteCommand> { new("New folder…", NewFolder, "^N"), new("New file…", NewFile) };
         if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
@@ -63,13 +64,14 @@ internal sealed partial class BrowserView
         }
 
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
-        var view = new List<PaletteCommand>
-        {
+        List<PaletteCommand> view =
+        [
             new("Find", ShowFind, "^F"),
             new("File types…", ChooseFileType),
+            .. FormatCommands(),
             new("Refresh", list.Refresh, "F5"),
             _panes.Count > 1 ? new PaletteCommand("Close split", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
-        };
+        ];
         if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
         var terminal = new List<PaletteCommand>
         {
@@ -90,10 +92,12 @@ internal sealed partial class BrowserView
     {
         FileListView list = _active.List;
         if (list.Current is not { } entry) return;
-        System.Drawing.Rectangle anchor = list.CursorBounds
-            ?? new System.Drawing.Rectangle(list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
-        ShowMenu(anchor, [_host.CopyPathItems(entry.FullPath)]);
+        ShowMenu(CursorAnchor(list), [_host.CopyPathItems(entry.FullPath)]);
     }
+
+    // The screen area where a menu for the cursor's entry opens: the cursor's row, or else a cell at the list's top when the row is not shown.
+    private static System.Drawing.Rectangle CursorAnchor(FileListView list) =>
+        list.CursorBounds ?? new System.Drawing.Rectangle(list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
 
     // Open: a folder is entered; a file is opened. With several marked entries each file opens in order and the folders are skipped.
     private void OpenSelected()
@@ -111,9 +115,11 @@ internal sealed partial class BrowserView
         foreach (FolderEntry entry in targets.Where(entry => !entry.IsFolder)) _host.OpenFile(entry.FullPath);
     }
 
+    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share.
     private void OpenWithSelected()
     {
-        if (_active.List.Selected is { Count: 1 } targets && !targets[0].IsFolder) _host.OpenWith(targets[0].FullPath);
+        FileListView list = _active.List;
+        if (list.Selected is { Count: 1 } targets && !targets[0].IsFolder) _host.OpenWith(targets[0].FullPath, CursorAnchor(list));
     }
 
     // A menu of the types, with a dot at the current one, under the status that names it.
@@ -122,10 +128,125 @@ internal sealed partial class BrowserView
         FileTypeFilter? current = _active.FileType;
         PaletteCommand[] choices =
         [
-            .. FileTypes.Select(type => new PaletteCommand(
-                $"{((current ?? FileTypes[0]) == type ? "●" : " ")} {type.Name}", () => _active.SetFileType(type))),
+            .. FileTypes.Select(type => Choice(type.Name, string.Empty, (current ?? FileTypes[0]) == type, () => _active.SetFileType(type))),
         ];
         ShowMenu(_active.StatusLabel.FrameToScreen(), [choices]);
+    }
+
+    // One item of a menu of choices: its name with a dot when it is the current choice, its key text, and what choosing it does. The file types and
+    // the formats are made of these.
+    private static PaletteCommand Choice(string name, string keyText, bool current, Action choose) =>
+        new(Marked(name, current), choose, keyText);
+
+    // The name of a choice, with the dot of the current one, or a blank in its place, so that the names line up.
+    private static string Marked(string name, bool current) => $"{(current ? "●" : " ")} {name}";
+
+    // The items of the format menus of the view group: Size and Date, and Mode where the Mode column is shown. They open the menu of the column.
+    private IReadOnlyList<PaletteCommand> FormatCommands()
+    {
+        var commands = new List<PaletteCommand>
+        {
+            new("Size format…", () => ChooseFormat(FileListColumnMenu.Size)),
+            new("Date format…", () => ChooseFormat(FileListColumnMenu.Modified)),
+        };
+        if (_columns.Any(column => column.Menu == FileListColumnMenu.Mode))
+        {
+            commands.Add(new PaletteCommand("Mode format…", () => ChooseFormat(FileListColumnMenu.Mode)));
+        }
+
+        return commands;
+    }
+
+    // A format menu from the view group: under the column's header when it is shown, else under the status, as the file types are.
+    private void ChooseFormat(FileListColumnMenu menu) =>
+        ShowFormatMenu(menu, _active.List.HeaderBounds(menu) ?? _active.StatusLabel.FrameToScreen());
+
+    // The menu of a column's format, beside the anchor (the column's header, when it is right-clicked).
+    private void ShowFormatMenu(FileListColumnMenu menu, System.Drawing.Rectangle anchor)
+    {
+        IReadOnlyList<PaletteCommand> items = menu switch
+        {
+            FileListColumnMenu.Size => SizeItems(),
+            FileListColumnMenu.Modified => DateItems(),
+            FileListColumnMenu.Mode => ModeItems(),
+            _ => throw new ArgumentOutOfRangeException(nameof(menu)),
+        };
+        ShowMenu(anchor, [items]);
+    }
+
+    private static readonly (SizeFormat Format, string Name)[] SizeChoices =
+    [
+        (SizeFormat.Automatic, "Automatic"),
+        (SizeFormat.Bytes, "B"),
+        (SizeFormat.Kilobytes, "KB"),
+        (SizeFormat.Megabytes, "MB"),
+        (SizeFormat.Gigabytes, "GB"),
+    ];
+
+    private IReadOnlyList<PaletteCommand> SizeItems()
+    {
+        SizeFormat current = _host.Formats.Size;
+        return SizeChoices
+            .Select(choice => Choice(choice.Name, string.Empty, choice.Format == current, () => ApplyFormats(_host.Formats with { Size = choice.Format })))
+            .ToArray();
+    }
+
+    // The two modes. Each shows its key text as an example of the column's text.
+    private IReadOnlyList<PaletteCommand> ModeItems()
+    {
+        ModeFormat current = _host.Formats.Mode;
+        return
+        [
+            Choice("Text", "- rw- r-- r--", current == ModeFormat.Text, () => ApplyFormats(_host.Formats with { Mode = ModeFormat.Text })),
+            Choice("Numeric", "644", current == ModeFormat.Numeric, () => ApplyFormats(_host.Formats with { Mode = ModeFormat.Numeric })),
+        ];
+    }
+
+    // The date formats. Each is named by its format and shows, as its key text, how 31 December of this year is written in it. Automatic comes first,
+    // then the presets, then the current format when it is a custom one, then Custom… .
+    private IReadOnlyList<PaletteCommand> DateItems()
+    {
+        string? current = _host.Formats.Modified;
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        int year = DateTime.Now.Year;
+        string Sample(string? format) => ModifiedText.Sample(format, year, culture);
+        var items = new List<PaletteCommand>
+        {
+            Choice($"Automatic ({ModifiedText.Pattern(null, culture)})", Sample(null), current is null, () => ApplyDate(null)),
+        };
+        items.AddRange(ModifiedText.Presets.Select(preset => Choice(preset, Sample(preset), preset == current, () => ApplyDate(preset))));
+        if (current is not null && !ModifiedText.Presets.Contains(current))
+        {
+            items.Add(Choice(current, Sample(current), current: true, () => ApplyDate(current)));
+        }
+
+        items.Add(new PaletteCommand(Marked("Custom…", false), AskDate));
+        return items;
+    }
+
+    // Custom…: asks for a date format, from the one in use, until one is usable. The text is trimmed, and a refused one is shown with the reason.
+    // Esc keeps the format in use.
+    private void AskDate()
+    {
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        AskUntilDone("Date format", ModifiedText.Pattern(_host.Formats.Modified, culture), typed =>
+        {
+            string format = typed.Trim();
+            string? problem = ModifiedText.Problem(format, culture);
+            if (problem is not null) return problem;
+            ApplyDate(format);
+            return null;
+        });
+    }
+
+    private void ApplyDate(string? format) => ApplyFormats(_host.Formats with { Modified = format });
+
+    // A choice of the formats: the host keeps it, and every pane shows its columns in it. A pane opened later gets the same columns.
+    private void ApplyFormats(FileListFormats formats)
+    {
+        _host.SetFormats(formats);
+        _columns = FileListColumns.ForThisSystem(formats: formats);
+        foreach (BrowserPane pane in _panes) pane.List.SetColumns(_columns);
     }
 
     // Asks for a name until the attempt succeeds or the user cancels. The attempt returns the message for a refused name, which is shown before the

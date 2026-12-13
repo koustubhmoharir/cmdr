@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
@@ -17,7 +18,9 @@ public sealed class BrowserViewTests
     private sealed class FakeHost : IBrowserHost
     {
         public List<string> Opened { get; } = [];
-        public List<string> OpenedWith { get; } = [];
+        public List<(string Path, System.Drawing.Rectangle? Anchor)> OpenedWith { get; } = [];
+        public List<FileListFormats> Chosen { get; } = [];
+        public FileListFormats Formats { get; set; } = FileListFormats.Default;
         public List<string> Info { get; } = [];
         public List<string> Errors { get; } = [];
         public List<(TerminalAction Action, string Directory)> Terminal { get; } = [];
@@ -25,7 +28,8 @@ public sealed class BrowserViewTests
         public int ChangedCount { get; set; }
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
-        public bool OpenWith(string path) { OpenedWith.Add(path); return true; }
+        public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
+        public void SetFormats(FileListFormats formats) { Chosen.Add(formats); Formats = formats; }
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
         public void RunTerminalAction(TerminalAction action, string directory) => Terminal.Add((action, directory));
         public void ShowInfo(string text) => Info.Add(text);
@@ -1030,7 +1034,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New folder…", "New file…", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New folder…", "New file…", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1043,7 +1047,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Copy b.txt", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1070,7 +1074,7 @@ public sealed class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Find", "File types…", "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
         }
     }
 
@@ -1299,6 +1303,221 @@ public sealed class BrowserViewTests
             h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = new System.Drawing.Point(column, last) });
             yield return true;
             Assert.Equal(["a.txt"], asked);
+        }
+    }
+
+    // The format items of the view group, in order. Mode is shown only where the Mode column is (Linux).
+    private static string[] FormatItemNames() =>
+        OperatingSystem.IsLinux() ? ["Size format…", "Date format…", "Mode format…"] : ["Size format…", "Date format…"];
+
+    // Runs a command of the palette that opens a menu, and returns the items of the menu it shows.
+    private static List<PaletteCommand> MenuOf(Harness h, string command)
+    {
+        List<PaletteCommand>? items = null;
+        h.Browser.ShowMenu = (_, groups) => items = groups.Single().ToList();
+        RunCommand(h, command);
+        return items!;
+    }
+
+    [Fact]
+    public void The_size_menu_marks_the_current_unit_and_a_choice_changes_the_formats_and_the_header()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<PaletteCommand> menu = MenuOf(h, "Size format…");
+            yield return true;
+            Assert.Equal(["● Automatic", "  B", "  KB", "  MB", "  GB"], menu.Select(command => command.Name));
+            menu.Single(command => command.Name == "  KB").Execute!();
+            yield return true;
+            Assert.Equal(SizeFormat.Kilobytes, h.Host.Formats.Size);
+            Assert.Contains("Size KB", Row(h, 1));
+        }
+    }
+
+    [Fact]
+    public void The_date_menu_names_each_format_and_shows_its_sample_of_31_december()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<PaletteCommand> menu = MenuOf(h, "Date format…");
+            yield return true;
+            CultureInfo culture = CultureInfo.CurrentCulture;
+            int year = DateTime.Now.Year;
+            Assert.Equal($"● Automatic ({ModifiedText.Pattern(null, culture)})", menu[0].Name);
+            Assert.Equal(ModifiedText.Sample(null, year, culture), menu[0].KeyText);
+            for (int i = 0; i < ModifiedText.Presets.Count; i++)
+            {
+                Assert.Equal("  " + ModifiedText.Presets[i], menu[i + 1].Name);
+                Assert.Equal(ModifiedText.Sample(ModifiedText.Presets[i], year, culture), menu[i + 1].KeyText);
+            }
+
+            Assert.Equal($"{year}-12-31 16:05", menu[1].KeyText);
+            Assert.Equal("  Custom…", menu[^1].Name);
+            Assert.Equal(ModifiedText.Presets.Count + 2, menu.Count);
+        }
+    }
+
+    [Fact]
+    public void A_date_format_in_use_that_is_not_a_preset_is_listed_before_custom_with_its_mark()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Host.SetFormats(h.Host.Formats with { Modified = "dd.MM.yyyy" });
+            List<PaletteCommand> menu = MenuOf(h, "Date format…");
+            yield return true;
+            Assert.Equal("● dd.MM.yyyy", menu[^2].Name);
+            Assert.Equal(ModifiedText.Sample("dd.MM.yyyy", DateTime.Now.Year, CultureInfo.CurrentCulture), menu[^2].KeyText);
+            Assert.Equal("  Custom…", menu[^1].Name);
+            Assert.DoesNotContain(menu, command => command.Name.Contains("Automatic (dd.MM"));
+        }
+    }
+
+    [Fact]
+    public void A_custom_date_format_is_trimmed_and_a_refused_one_is_shown_and_asked_again()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var asked = new List<(string Title, string Initial)>();
+            var answers = new Queue<string?>(["  abc  ", "  dd.MM.yyyy  "]);
+            h.Browser.AskName = (title, initial) => { asked.Add((title, initial)); return answers.Dequeue(); };
+            List<PaletteCommand> menu = MenuOf(h, "Date format…");
+            yield return true;
+            menu[^1].Execute!();
+            yield return true;
+            Assert.Equal(("Date format", ModifiedText.Pattern(null, CultureInfo.CurrentCulture)), asked[0]);
+            Assert.Equal(["The format has no date or time."], h.Host.Errors);
+            Assert.Equal(("Date format", "  abc  "), asked[1]);
+            Assert.Equal("dd.MM.yyyy", h.Host.Formats.Modified);
+        }
+    }
+
+    [Fact]
+    public void Esc_in_the_custom_date_format_keeps_the_format_in_use()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.AskName = (_, _) => null;
+            List<PaletteCommand> menu = MenuOf(h, "Date format…");
+            yield return true;
+            menu[^1].Execute!();
+            yield return true;
+            Assert.Empty(h.Host.Chosen);
+            Assert.Empty(h.Host.Errors);
+            Assert.Null(h.Host.Formats.Modified);
+        }
+    }
+
+    [Fact]
+    public void A_right_click_on_the_modified_header_opens_the_date_menu_under_the_header()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            System.Drawing.Rectangle? header = h.List.HeaderBounds(FileListColumnMenu.Modified);
+            Assert.NotNull(header);
+            List<PaletteCommand>? items = null;
+            System.Drawing.Rectangle anchor = default;
+            h.Browser.ShowMenu = (rectangle, groups) => { anchor = rectangle; items = groups.Single().ToList(); };
+            var click = new System.Drawing.Point(header!.Value.X + 1, header.Value.Y);
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = click });
+            yield return true;
+            Assert.Equal(header, anchor);
+            Assert.StartsWith("● Automatic", items![0].Name);
+        }
+    }
+
+    [Fact]
+    public void The_mode_menu_offers_text_and_numeric_with_their_examples_where_the_mode_column_is_shown()
+    {
+        // The Mode column is shown on Linux only.
+        if (!OperatingSystem.IsLinux()) return;
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            List<PaletteCommand> menu = MenuOf(h, "Mode format…");
+            yield return true;
+            Assert.Equal(["● Text", "  Numeric"], menu.Select(command => command.Name));
+            Assert.Equal(["- rw- r-- r--", "644"], menu.Select(command => command.KeyText));
+            menu.Single(command => command.Name == "  Numeric").Execute!();
+            yield return true;
+            Assert.Equal(ModeFormat.Numeric, h.Host.Formats.Mode);
+        }
+    }
+
+    [Fact]
+    public void Open_with_is_listed_with_the_key_text_of_ctrl_enter()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            Assert.Equal("^Enter", PaletteOf(h).Single(command => command.Name == "Open with…").KeyText);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Enter_opens_the_file_under_the_cursor_with_the_menu_of_open_with()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            Press(h, Key.Enter.WithCtrl);
+            yield return true;
+            Assert.Equal(System.IO.Path.Combine(h.Root, "a.txt"), h.Host.OpenedWith.Single().Path);
+            Assert.NotNull(h.Host.OpenedWith.Single().Anchor);
+            Assert.Empty(h.Host.Opened);
+
+            RunCommand(h, "Open with…");
+            yield return true;
+            Assert.Equal(2, h.Host.OpenedWith.Count);
+            Assert.Equal(h.Host.OpenedWith[0].Path, h.Host.OpenedWith[1].Path);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Enter_on_a_folder_or_on_several_marks_does_nothing()
+    {
+        Scenario(root =>
+        {
+            Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string before = h.List.Folder;
+            yield return true;
+            Press(h, Key.Enter.WithCtrl);
+            yield return true;
+            Assert.Equal(before, h.List.Folder);
+            Assert.Empty(h.Host.OpenedWith);
+            Assert.Empty(h.Host.Opened);
+
+            CursorTo(h, "a.txt");
+            Press(h, Key.Space);
+            CursorTo(h, "b.txt");
+            Press(h, Key.Space);
+            Press(h, Key.Enter.WithCtrl);
+            yield return true;
+            Assert.Empty(h.Host.OpenedWith);
+            Assert.Empty(h.Host.Opened);
         }
     }
 }

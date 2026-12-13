@@ -1,10 +1,11 @@
 using System.Globalization;
+using Shared.Tui.Files;
 
 namespace Shared.Tui.Tests;
 
 /// <summary>
 /// The width of the Modified column of the Open file dialog: the widest short date and time (the "g" format) of the culture, measured over every
-/// month and the times of day that the format's longest texts come from.
+/// month and the times of day that the format's longest texts come from. The width is <see cref="ModifiedText.Width"/> for Automatic.
 /// </summary>
 public sealed class ModifiedColumnWidthTests
 {
@@ -12,20 +13,20 @@ public sealed class ModifiedColumnWidthTests
     public void The_width_is_the_length_of_the_longest_sample_in_en_US()
     {
         // "12/28/2026 11:59 PM": two-digit month, AM/PM and a two-digit hour.
-        Assert.Equal(19, OpenFileDialog.ModifiedColumnWidth(new CultureInfo("en-US")));
+        Assert.Equal(19, ModifiedText.Width(null, new CultureInfo("en-US")));
     }
 
     [Fact]
     public void The_width_is_the_length_of_the_longest_sample_in_de_DE()
     {
         // "28.12.2026 23:59": the German short time has no AM/PM.
-        Assert.Equal(16, OpenFileDialog.ModifiedColumnWidth(new CultureInfo("de-DE")));
+        Assert.Equal(16, ModifiedText.Width(null, new CultureInfo("de-DE")));
     }
 
     [Fact]
     public void The_width_is_the_length_of_the_longest_sample_in_the_invariant_culture()
     {
-        Assert.Equal(16, OpenFileDialog.ModifiedColumnWidth(CultureInfo.InvariantCulture));
+        Assert.Equal(16, ModifiedText.Width(null, CultureInfo.InvariantCulture));
     }
 
     [Theory]
@@ -46,12 +47,12 @@ public sealed class ModifiedColumnWidthTests
             }
         }
 
-        Assert.Equal(longest, OpenFileDialog.ModifiedColumnWidth(culture));
+        Assert.Equal(longest, ModifiedText.Width(null, culture));
     }
 
     [Fact]
     public void A_null_culture_is_rejected()
     {
-        Assert.Throws<ArgumentNullException>(() => OpenFileDialog.ModifiedColumnWidth(null!));
+        Assert.Throws<ArgumentNullException>(() => ModifiedText.Width(null, null!));
     }
 }
