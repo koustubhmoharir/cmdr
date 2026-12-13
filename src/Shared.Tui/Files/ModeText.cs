@@ -23,7 +23,9 @@ public static class ModeText
     /// </summary>
     /// <param name="permissions">The permissions, as ls shows them. Empty when unknown.</param>
     /// <param name="format">The format.</param>
-    public static IReadOnlyList<FileListPart> Parts(string permissions, ModeFormat format)
+    /// <param name="isFolder">Whether the entry is a folder, whose usual group is rwx. A file's is rw-.</param>
+    /// <param name="usual">The colour of a usual group: the entry's name's, so that a group that stands out is an unusual one. Null colours it as any other.</param>
+    public static IReadOnlyList<FileListPart> Parts(string permissions, ModeFormat format, bool isFolder = false, Color? usual = null)
     {
         ArgumentNullException.ThrowIfNull(permissions);
         if (permissions.Length == 0)
@@ -36,18 +38,24 @@ public static class ModeText
             return [new FileListPart(permissions, null)];
         }
 
-        return format == ModeFormat.Numeric ? NumericParts(permissions) : SpacedParts(permissions);
+        Color ColourAt(int start)
+        {
+            (bool read, bool write, bool execute) = Bits(permissions, start);
+            return usual is { } colour && read && write && execute == isFolder ? colour : ModeColors.ForGroup(read, write, execute);
+        }
+
+        return format == ModeFormat.Numeric ? NumericParts(permissions, ColourAt) : SpacedParts(permissions, ColourAt);
     }
 
     // "- rw- r-- r--": the type letter, then each group after a blank, one part per character.
-    private static List<FileListPart> SpacedParts(string permissions)
+    private static List<FileListPart> SpacedParts(string permissions, Func<int, Color> colourAt)
     {
         var parts = new List<FileListPart> { new(permissions[..1], null) };
         for (int group = 0; group < 3; group++)
         {
             int start = 1 + (group * 3);
             parts.Add(new FileListPart(" ", null));
-            Color groupColour = GroupColour(permissions, start);
+            Color groupColour = colourAt(start);
             for (int i = start; i < start + 3; i++)
             {
                 parts.Add(new FileListPart(permissions[i].ToString(), IsSpecial(permissions[i]) ? ModeColors.Special : groupColour));
@@ -58,7 +66,7 @@ public static class ModeText
     }
 
     // "4755": the special bits as a leading digit when any is set, then the digit of each group, in the group's colour.
-    private static List<FileListPart> NumericParts(string permissions)
+    private static List<FileListPart> NumericParts(string permissions, Func<int, Color> colourAt)
     {
         var parts = new List<FileListPart>(4);
         int special = SpecialDigit(permissions);
@@ -70,7 +78,7 @@ public static class ModeText
         for (int group = 0; group < 3; group++)
         {
             int start = 1 + (group * 3);
-            parts.Add(new FileListPart(Digit(permissions, start).ToString(), GroupColour(permissions, start)));
+            parts.Add(new FileListPart(Digit(permissions, start).ToString(), colourAt(start)));
         }
 
         return parts;
@@ -85,12 +93,6 @@ public static class ModeText
     {
         (bool read, bool write, bool execute) = Bits(permissions, start);
         return (read ? 4 : 0) + (write ? 2 : 0) + (execute ? 1 : 0);
-    }
-
-    private static Color GroupColour(string permissions, int start)
-    {
-        (bool read, bool write, bool execute) = Bits(permissions, start);
-        return ModeColors.ForGroup(read, write, execute);
     }
 
     private static (bool Read, bool Write, bool Execute) Bits(string permissions, int start) =>

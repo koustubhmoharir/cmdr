@@ -23,7 +23,8 @@ public static class ModeColors
     /// <summary>The colour of a group with the given read, write and execute bits.</summary>
     /// <remarks>
     /// Read alone is the blue of the repository names, and read and write alone is yellow. Read and execute, and all three, are two greens. The rare
-    /// groups without read are three shades of red.
+    /// groups without read are three shades of red. The usual group of a file or a folder takes the colour of its name instead (see
+    /// <see cref="ModeText.Parts"/>).
     /// </remarks>
     public static Color ForGroup(bool read, bool write, bool execute) => (read, write, execute) switch
     {

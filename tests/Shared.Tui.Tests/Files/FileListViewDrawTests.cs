@@ -33,8 +33,8 @@ public sealed class FileListViewDrawTests
         Assert.StartsWith("  Name ▲", screen.Text(0));
         // The size column is as wide as its widest text, here "2.0 KB", so it is 6 columns.
         Assert.True(screen.Text(0).Contains("│  Size│Modified        │Type"), screen.Text(0));
-        Assert.True(screen.Text(1).Contains("/docs"), screen.Text(1));
-        Assert.True(screen.Text(2).Contains("   notes.txt"), screen.Text(2));
+        Assert.True(screen.Text(1).StartsWith("> docs "), screen.Text(1));
+        Assert.True(screen.Text(2).StartsWith("  notes.txt "), screen.Text(2));
         Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30│.txt"), screen.Text(2));
         Assert.True(screen.Text(3).Contains("│  12 B│2026-12-12 10:30│.bin"), screen.Text(3));
     }
@@ -59,8 +59,8 @@ public sealed class FileListViewDrawTests
 
         TerminalScreen screen = screens[^1];
         Assert.StartsWith("  Name", screen.Text(0));
-        Assert.True(screen.Text(1).Contains("* a.txt"), screen.Text(1));
-        Assert.StartsWith(">  b.txt", screen.Text(2));
+        Assert.True(screen.Text(1).StartsWith(" *a.txt "), screen.Text(1));
+        Assert.StartsWith("> b.txt", screen.Text(2));
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class FileListViewDrawTests
         TerminalScreen screen = Host.Run(app, 80, 12, [view])[0];
 
         // The list is full: the last entry is on the last row.
-        Assert.StartsWith(">  f38.txt", screen.Text(10));
+        Assert.StartsWith("> f38.txt", screen.Text(10));
         Assert.Contains("f39.txt", screen.Text(11));
     }
 
@@ -227,14 +227,14 @@ public sealed class FileListViewDrawTests
         var screens = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root));
 
         string row = screens[^1].Text(1);
-        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-go…│2.0 KB│2026-12-12 10:30│.txt"), row);
+        Assert.True(row.Contains("a-very-long-file-name-that-keeps-going-and-goi…│2.0 KB│2026-12-12 10:30│.txt"), row);
     }
 
     [Fact]
     public void A_wide_glyph_at_the_cut_is_not_split_and_the_row_stays_in_its_columns()
     {
         using var temp = new TempFolder();
-        temp.AddFile("漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字.txt", 2048, Modified);
+        temp.AddFile("a漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字.txt", 2048, Modified);
         using IApplication app = Host.Start(40, 12);
         FileListView view = Make.View(app);
 
@@ -337,6 +337,26 @@ public sealed class FileListViewDrawTests
         var screens = Host.Run(app, 80, 1, [view], () => view.Open(temp.Root));
 
         Assert.StartsWith("  Name", screens[^1].Text(0));
+    }
+
+    [Fact]
+    public void Without_icons_a_folder_is_its_bare_name_in_the_folder_colour_and_a_file_lines_up_with_it()
+    {
+        using var temp = new TempFolder();
+        temp.AddFolder("docs");
+        temp.AddFolder("other");
+        temp.AddFile("a.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(app);
+        view.UseNerdIcons = false;
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
+
+        Assert.StartsWith("> docs ", screen.Text(1));
+        Assert.StartsWith("  other ", screen.Text(2));
+        Assert.StartsWith("  a.txt ", screen.Text(3));
+        Assert.Equal(PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("other").Foreground);
+        Assert.Equal(NameColour(app, screen), screen.At("a.txt").Foreground);
     }
 
     [Fact]

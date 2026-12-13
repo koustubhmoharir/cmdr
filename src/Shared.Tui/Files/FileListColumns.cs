@@ -72,7 +72,7 @@ public static class FileListColumns
             Foreground: null,
             NameWidthNeeded: 32,
             Menu: FileListColumnMenu.Mode,
-            Parts: (entry, _) => ModeText.Parts(entry.Details?.Permissions ?? string.Empty, format));
+            Parts: (entry, colors) => ModeText.Parts(entry.Details?.Permissions ?? string.Empty, format, entry.IsFolder, colors.NameOf(entry)));
     }
 
     /// <summary>The owner and group, as user:group. The column is not sorted by, and is 8 to 17 columns wide.</summary>
@@ -150,7 +150,7 @@ public static class FileListColumns
             MaxWidth: width,
             Foreground: null,
             Menu: FileListColumnMenu.Modified,
-            Parts: (entry, normal) => ModifiedParts(entry, normal, now(), runs, culture));
+            Parts: (entry, colors) => ModifiedParts(entry, colors.Normal, now(), runs, culture));
     }
 
     /// <summary>The extension of a file, with its dot, or "&lt;Folder&gt;" for a folder. Coloured as the system colours its file type.</summary>

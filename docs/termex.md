@@ -100,7 +100,9 @@ Date format… or Mode format… from the menu (Ctrl+F1 lists them too). The cur
 With no locale (`LANG` and `LC_ALL` unset), Automatic dates are `yyyy-MM-dd HH:mm`. Otherwise they follow the
 culture's short date and time. The Mode column colours each group of three letters by its read, write and execute
 bits: none grey, read only blue, read and write yellow, read and execute light green, all three deep green, and the
-groups without read in reds. The special bits (setuid, setgid and sticky) are magenta.
+groups without read in reds. The usual group has the colour of the name instead, so that the others stand out: `rwx` for a
+folder, whose name is pale green, and `rw-` for a file, whose name is pale yellow. The special bits (setuid, setgid and
+sticky) are magenta.
 
 The choices are remembered in `settings.json`, beside `recent.json`: `%LOCALAPPDATA%\termex` on Windows, and
 `$XDG_DATA_HOME/termex` or `~/.local/share/termex` on Linux. Settings that termex does not know are kept when it

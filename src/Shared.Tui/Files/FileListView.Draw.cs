@@ -11,7 +11,7 @@ namespace Shared.Tui.Files;
 /// </summary>
 /// <remarks>
 /// A row's gutter is two columns: ">" on the cursor's row and "*" on a marked row. Odd rows take <see cref="RowStripe"/>, and the cursor's row
-/// is bold. A name is in <see cref="PickerColors.Name"/> with its icon in front. On the cursor's row, when the list has the focus, and on a marked
+/// is bold. A name is in <see cref="PickerColors.Name"/>, or a folder's in <see cref="PickerColors.FolderName"/>, with its icon in front when there are icons. On the cursor's row, when the list has the focus, and on a marked
 /// row, the name is a block of its own colour (see <see cref="SelectionColors.OnOwnColor"/>); the marked row's block is dimmed unless it is the
 /// focused cursor's. The columns are separated by a dim bar, which takes the place of the blank column between them. The name region is fitted
 /// before a frame is drawn (see <c>FitName</c>), never while drawing.
@@ -165,10 +165,9 @@ public sealed partial class FileListView
             int top = Viewport.Y;
             var colors = new RowColors(
                 normal.Foreground,
-                foreground,
                 background,
                 stripe,
-                PickerColors.Name(background, defaults));
+                new FileListColors(foreground, PickerColors.Name(background, defaults), PickerColors.FolderName(background, defaults)));
             for (int y = 0; y < height; y++)
             {
                 int row = top + y;
@@ -211,7 +210,7 @@ public sealed partial class FileListView
             {
                 string label = TextWidth.Truncate(list.NameCell(entry), nameWidth);
                 Move(NameGutter, y);
-                SetAttribute(NameAttribute(isCursor, marked, focused, band, rowStyle, colors.Name));
+                SetAttribute(NameAttribute(isCursor, marked, focused, band, rowStyle, colors.Cells.NameOf(entry)));
                 AddStr(label);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - TextWidth.Columns(label))));
@@ -226,7 +225,7 @@ public sealed partial class FileListView
                 AddStr(Bar);
 
                 Move(shown.X, y);
-                foreach ((string text, Color colour) in CellPieces(column.PartsOf(entry, colors.Resolved), colors.Foreground, shown.Width, column.RightAligned))
+                foreach ((string text, Color colour) in CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned))
                 {
                     SetAttribute(new Attribute(colour, band, rowStyle));
                     AddStr(text);
@@ -320,7 +319,8 @@ public sealed partial class FileListView
             return new Attribute(name, band, rowStyle);
         }
 
-        // Foreground is the list's own, which may be the terminal's default; Resolved is the real colour it stands for, to mix other colours from.
-        private readonly record struct RowColors(Color Foreground, Color Resolved, Color Background, Color Stripe, Color Name);
+        // Foreground is the list's own, which may be the terminal's default; the normal colour of Cells is the real colour it stands for, to mix other
+        // colours from.
+        private readonly record struct RowColors(Color Foreground, Color Background, Color Stripe, FileListColors Cells);
     }
 }

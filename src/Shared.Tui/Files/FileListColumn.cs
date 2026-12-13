@@ -23,7 +23,7 @@ namespace Shared.Tui.Files;
 /// <param name="HideWhenEmpty">Whether the column is left out while the text of every entry is empty, as a column of rare marks is.</param>
 /// <param name="Menu">The menu the owner offers for a right click on the header, or null when the column has none.</param>
 /// <param name="Parts">
-/// The text of an entry in parts, each with its colour, given the list's normal foreground. The texts of the parts together are the <paramref name="Text"/>
+/// The text of an entry in parts, each with its colour, given the colours the list draws with. The texts of the parts together are the <paramref name="Text"/>
 /// of the entry, which is still the text measured. Null draws the text in one part, coloured by <paramref name="Foreground"/>.
 /// </param>
 public sealed record FileListColumn(
@@ -37,11 +37,21 @@ public sealed record FileListColumn(
     int NameWidthNeeded = FileListLayout.MinNameWidth,
     bool HideWhenEmpty = false,
     FileListColumnMenu? Menu = null,
-    Func<FolderEntry, Color, IReadOnlyList<FileListPart>>? Parts = null)
+    Func<FolderEntry, FileListColors, IReadOnlyList<FileListPart>>? Parts = null)
 {
     // The parts an entry is drawn in: the given parts, or the text in one part with the column's colour.
-    internal IReadOnlyList<FileListPart> PartsOf(FolderEntry entry, Color normal) =>
-        Parts is { } parts ? parts(entry, normal) : [new FileListPart(Text(entry), Foreground?.Invoke(entry, normal))];
+    internal IReadOnlyList<FileListPart> PartsOf(FolderEntry entry, FileListColors colors) =>
+        Parts is { } parts ? parts(entry, colors) : [new FileListPart(Text(entry), Foreground?.Invoke(entry, colors.Normal))];
+}
+
+/// <summary>The colours a list draws with, for the columns that colour their text to match. They suit the terminal's background.</summary>
+/// <param name="Normal">The normal foreground, resolved to a real colour.</param>
+/// <param name="FileName">The colour of file names.</param>
+/// <param name="FolderName">The colour of folder names.</param>
+public readonly record struct FileListColors(Color Normal, Color FileName, Color FolderName)
+{
+    /// <summary>The colour of the entry's name.</summary>
+    public Color NameOf(FolderEntry entry) => entry.IsFolder ? FolderName : FileName;
 }
 
 /// <summary>A piece of the text of a column, with its colour. A null colour is the normal foreground.</summary>

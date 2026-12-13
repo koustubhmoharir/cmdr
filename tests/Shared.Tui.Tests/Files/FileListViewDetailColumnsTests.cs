@@ -90,7 +90,7 @@ public sealed class FileListViewDetailColumnsTests
         TerminalScreen screen = Draw(20, downloadBlocked: true);
 
         Assert.Equal("  Name ▲", screen.Text(0));
-        Assert.Equal("   download.zip", screen.Text(DownloadRow));
+        Assert.Equal("  download.zip", screen.Text(DownloadRow));
     }
 
     [Fact]

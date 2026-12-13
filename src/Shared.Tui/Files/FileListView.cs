@@ -949,10 +949,11 @@ public sealed partial class FileListView : View
     private string NameText(FolderEntry entry) =>
         IsSearching ? Path.GetRelativePath(Folder, entry.FullPath) : entry.Name;
 
-    // The name as drawn after the gutter: its icon, then its text, printable.
+    // The name as drawn after the gutter: its Nerd Font icon when there are icons, then its text, printable. Without icons the colour of the name tells
+    // a folder from a file.
     private string NameCell(FolderEntry entry)
     {
-        string icon = _icons.GetIconWithOptionalSpace(entry.IsFolder
+        string icon = !UseNerdIcons ? string.Empty : _icons.GetIconWithOptionalSpace(entry.IsFolder
             ? Files.DirectoryInfo.New(entry.FullPath)
             : Files.FileInfo.New(entry.FullPath));
         return FileListText.Printable(icon + NameText(entry));

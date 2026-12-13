@@ -112,7 +112,26 @@ public sealed class FileListFormatTests
 
         IReadOnlyList<FileListPart> parts = ModeText.Parts(permissions, format);
 
-        Assert.All(parts.Where(part => part.Text == "r"), part => Assert.Equal(read, part.Foreground));
+        Assert.Equal(3, parts.Count(part => part.Text is "r" or "4" && part.Foreground == read));
+    }
+
+    [Theory]
+    [InlineData("-rw-rwxr--", false, ModeFormat.Numeric)]
+    [InlineData("-rw-rwxr--", false, ModeFormat.Text)]
+    [InlineData("drwxrw-r--", true, ModeFormat.Numeric)]
+    [InlineData("drwxrw-r--", true, ModeFormat.Text)]
+    public void Only_the_usual_group_of_a_file_or_a_folder_has_the_colour_of_its_name(string permissions, bool isFolder, ModeFormat format)
+    {
+        var name = new Color(1, 2, 3);
+
+        IReadOnlyList<FileListPart> parts = ModeText.Parts(permissions, format, isFolder, name);
+
+        // The digits or letters of each group, without the type letter and the blanks.
+        Color?[] colours = parts.Where(part => part.Foreground is not null).Select(part => part.Foreground).ToArray();
+        int size = colours.Length / 3;
+        Assert.All(colours[..size], colour => Assert.Equal(name, colour));
+        Assert.All(colours[size..(2 * size)], colour => Assert.Equal(ModeColors.ForGroup(true, true, !isFolder), colour));
+        Assert.All(colours[(2 * size)..], colour => Assert.Equal(ModeColors.ForGroup(true, false, false), colour));
     }
 
     [Fact]
@@ -143,11 +162,12 @@ public sealed class FileListFormatTests
         var now = new DateTime(2026, 12, 13, 12, 0, 0);
         IReadOnlyList<FileListColumn> columns =
             [.. FileListColumns.Standard(() => now), FileListColumns.Permissions(format), FileListColumns.Owner(), FileListColumns.Blocked()];
-        var normal = new Color(0xFF, 0xFF, 0xFF);
+        var white = new Color(0xFF, 0xFF, 0xFF);
+        var colors = new FileListColors(white, white, white);
 
         foreach (FileListColumn column in columns)
         {
-            Assert.Equal(column.Text(entry), string.Concat(column.PartsOf(entry, normal).Select(part => part.Text)));
+            Assert.Equal(column.Text(entry), string.Concat(column.PartsOf(entry, colors).Select(part => part.Text)));
         }
     }
 }

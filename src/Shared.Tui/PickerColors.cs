@@ -10,8 +10,10 @@ namespace Shared.Tui;
 /// </summary>
 public static class PickerColors
 {
-    private static readonly Color NameBright = new(0xF0, 0xE6, 0xA8);
+    private static readonly Color NameBright = new(0xD6, 0xCC, 0x94);
     private static readonly Color NameDark = new(0x6B, 0x5E, 0x12);
+    private static readonly Color FolderNameBright = new(0xA6, 0xCF, 0xA4);
+    private static readonly Color FolderNameDark = new(0x2B, 0x66, 0x33);
 
     /// <summary>
     /// The directory. A muted grey (between the two backgrounds' extremes) that stays behind the file name on both kinds of terminal.
@@ -30,11 +32,20 @@ public static class PickerColors
     public static readonly Color Missing = new(0xD7, 0x5F, 0x5F);
 
     /// <summary>
-    /// The colour of a file or folder name in the file lists and the recent files: pale yellow, or a dark yellow when the background is light (see
+    /// The colour of a file name in the file lists and the recent files: pale yellow, or a dark yellow when the background is light (see
     /// <see cref="ColorContrast.Pick"/>). A transparent background is the terminal's, so the terminal's defaults decide it when they are given.
     /// </summary>
     /// <param name="background">The background the name is drawn on.</param>
     /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
     public static Color Name(Color background, Attribute? terminalDefaults = null) =>
-        ColorContrast.Pick(NameBright, NameDark, background.A != 0 ? background : terminalDefaults?.Background ?? background);
+        ColorContrast.Pick(NameBright, NameDark, Resolve(background, terminalDefaults));
+
+    /// <summary>The colour of a folder name in the file lists: pale green, or a dark green when the background is light, as <see cref="Name"/>.</summary>
+    /// <param name="background">The background the name is drawn on.</param>
+    /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
+    public static Color FolderName(Color background, Attribute? terminalDefaults = null) =>
+        ColorContrast.Pick(FolderNameBright, FolderNameDark, Resolve(background, terminalDefaults));
+
+    private static Color Resolve(Color background, Attribute? terminalDefaults) =>
+        background.A != 0 ? background : terminalDefaults?.Background ?? background;
 }
