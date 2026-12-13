@@ -1,6 +1,6 @@
 # termex design
 
-**Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested.
+**Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested. The [directory browser tab](#directory-browser-tab) is designed but not implemented.
 
 termex opens Markdown, configuration, delimited data and ordinary text side by side in one terminal.
 Each tab holds a live editor. Opening another document, browsing a directory or running a program leaves
@@ -19,14 +19,14 @@ Markdown renderer, config diagnostics and CSV paging engine can stay in their ex
 
 | Invocation | Result |
 | --- | --- |
-| `termex` | Show the full-screen browser in the launch directory. |
+| `termex` | Select the browser tab, showing the launch directory. |
 | `termex folder/` | Browse that directory. |
 | `termex file …` | Open in argument order, select the first successful tab and seed the browser at that file. |
 | `termex --as text file` | Explicitly select an editor for one file. Also accept `md`, `cfg` and `csv`. |
 
 Accept a directory only as the sole operand. Resolve relative command-line paths against the launch
 directory. Browsing never changes the process working directory. Report individual open failures and
-keep successful tabs. With no successful opens, show the browser. A missing file in an existing folder
+keep successful tabs. With no successful opens, select the browser tab. A missing file in an existing folder
 offers Create or Cancel. New file in the browser takes a name and uses the same flow. Create an in-memory
 document and write only on explicit save. If the target appears meanwhile, check for conflicts first.
 
@@ -65,7 +65,7 @@ Keep the selected tab visible on resize. A searchable tab list shows full paths 
 
 | Action | Proposed binding or gesture |
 | --- | --- |
-| Show browser | Ctrl+O |
+| Select the browser tab | Ctrl+O |
 | Previous / next tab, wrapping | Ctrl+PgUp / Ctrl+PgDn |
 | Activate tab | Left-click its header or choose it in the tab list |
 | Close tab | Ctrl+F4 |
@@ -84,7 +84,7 @@ active editor handles its own keys. Esc stays local. Each editor can finish or r
 before leaving. Invalid input keeps focus and shows the reason. Switching tabs never asks to save the file.
 Remember the focused child, selection, scroll, mode and local search state for each tab. On close select
 the tab to its right, or the one to its left if last. Closing an inactive tab preserves the active tab.
-Closing the final tab shows the browser. Esc there exits if there are no documents.
+Closing the final document selects the browser tab.
 
 ### Closing safely
 
@@ -98,62 +98,105 @@ the user cancel the close. Never block the UI thread waiting for a CSV save.
    earlier discarded buffers are still intact. Successful saves remain on disk. Return to the tab
    needing attention.
 3. Prevent competing commands during this operation. Recheck that each approved document still has
-   the approved revision. Then detach and dispose the targets once. Quit also closes the browser.
+   the approved revision. Then detach and dispose the targets once.
 
 CSV formulas are [session-only](csvedit-formulas.md). Keep them across switches and terminal runs.
 They do not set the file's dirty flag. Warn before a close or reload would drop populated formula
 columns, even after Save. Include this warning in the close decision so that Save never promises
 to preserve formulas.
 
-## Full-screen directory browser
+## Directory browser tab
 
-Extend the picker in [OpenFileDialog](../src/Shared.Tui/OpenFileDialog.cs). The existing editors start
-with RecentPicker and can invoke that dialog. termex goes directly to the directory listing. Recent files
-is a separate command using RecentPicker and a termex-specific RecentFiles store. Record successful
-opens and first saves. Choosing a recent file leaves the browser where the user left it.
+Status: agreed on 2026-12-13, not implemented. The shipped browser is still the modal one: the fork's
+OpenDialog without a frame, run by [FileBrowser](../src/Shared.Tui/FileBrowser.cs).
 
-The browser covers the whole terminal, including tabs and hints. It is one workspace screen with its own
-focus. Enter on a directory descends, Left goes up, Alt+Left and Alt+Right navigate history. Enter on a file
-opens or activates its tab. Esc returns to the same editor. Ctrl+Q takes the regular quit path. Show all
-files initially. Retain the picker's path entry, search, sorting, file types, icons, modified times and
-keyboard navigation. Include Open with, New file, Refresh and terminal actions in the browser menu.
-Preserve new-folder, rename and delete with existing confirmations. Block rename or delete of open
-documents and their parent directories through the browser, with a message identifying the affected tab.
+The browser is a tab of the workspace, built as our own view. The file pickers of the standalone apps stay
+on the fork's FileDialog. The two have different jobs: a picker returns one path, the browser manages files
+and will keep gaining features. Share components between them, never one class with browser and picker modes.
 
-**Persistence means the lifetime of this termex process.** Save state on both accept and cancel. Switching
-tabs, opening a link or picking a recent file must not reset it. Provide an explicit Reveal active file
-command to navigate to the document's folder and select it. No saved workspace, directory history or
-unsaved buffers on disk in the first version.
+### The tab
 
-The current wrapper creates and disposes an OpenDialog per call. The Terminal.Gui fork already remembers
-selection and viewport per folder in FileDialog.SelectionMemory and keeps back/forward stacks in
-FileDialogHistory. Both belong to the dialog. Merely passing the last directory to Ask loses this state.
+There is one browser tab. It is always present, always first, and cannot be closed. Its label is the name of
+the displayed folder with a trailing separator, such as `docs/`, so that it does not look like a document.
 
-- Factor the shared styling into a reusable setup method. Keep existing Ask callers and their one-shot
-  behavior. Add an opt-in full-screen mode with workspace actions and a session-owned browser state.
-- Add a narrow capture/restore API to the fork for the private navigation state. Store folder paths,
-  history entries, selected names with fallback row and scroll offsets, sort direction and column,
-  file filter, search text and focus. Capture the current folder too. Store plain data only. Cancel
-  outstanding searches when hidden and ignore results from a previous visit.
-- Re-enumerate on show and after external commands. Reapply sort and filters before restoring selection
-  by name, then fall back to the closest row. Clamp the viewport to the new dimensions. If the directory
-  vanished, try the nearest accessible ancestor and then the launch directory. Explain the fallback and
-  allow path entry even if neither works. Keep open failures in the browser with its state intact.
-- Keep the browser independent of document-specific dialogs such as schema selection. Those dialogs
-  must never change the workspace's directory or history.
+| Action | Result |
+| --- | --- |
+| Ctrl+O, or click the tab | Select the browser as it was left. |
+| Ctrl+PgUp / Ctrl+PgDn | Cycle through all tabs, including the browser. |
+| Enter on a file | Open its tab, or select it when already open. |
+| Esc | Cancel the innermost state first (inline input, then search). Otherwise select the last active document. Do nothing when there is none. |
+| Ctrl+F4, Close others, Close all | Never close the browser. Closing the last document selects it. |
+| Ctrl+Q | The regular quit path. Esc no longer exits termex. |
+| F10 | The workspace menu, as on every tab. |
+| Right-click or the context menu key | Commands for the selected entries: Open with, rename, delete and so on. |
+| Right-click on the browser tab | Copy the folder's path, Refresh, Close all documents. |
+| Shift+F1 | Copy a path of the selected entry. |
+
+After closing a document, select a neighbouring document while any remain, not the browser. Reveal active
+file means the last active document when the browser is selected. It selects the browser tab, goes to the
+document's folder and selects the file. Open shell here and Run command use the browser's folder when the
+browser is selected, otherwise the document's parent.
+
+There are no OK or Cancel buttons. The tab has a path row, the list, and a hints row. Retain path entry with
+completion, search, sorting, file types, icons, modified times, and Left, Right, Alt+Left and Alt+Right.
+
+With file operands the browser tab is present but not selected, and it lists its folder only when first
+selected. It then shows the first opened file's folder with that file selected.
+
+State lasts for the process and simply lives in the view. Re-read the folder when the tab is selected and
+after external commands, keeping the selection by name, then by nearest row. If the folder is gone, use the
+nearest readable ancestor, then the launch directory, and say so.
+
+### Code
+
+| Project | Part |
+| --- | --- |
+| Shared.Core | Folder listing, sort order, per-platform details, and copy, move, rename, delete and new folder. No UI. |
+| Shared.Tui | `FileListView`: one folder in a Terminal.Gui TableView, with configurable columns, selection memory, history, search, and our colours and icons. Knows nothing about tabs, documents or dialogs. |
+| Termex | `BrowserView`: the path row, one or two file lists, hints and commands. |
+
+The browser is not an IEditorSession, because it has no document to save. Give the workspace a smaller tab
+contract with a view, a label, and activate, deactivate and prepare to leave. IEditorSession extends it.
+Saving, dirty checks, closing, one tab per path, and link history apply to documents only.
+
+List folders away from the UI thread and discard results for a folder that is no longer shown. Fill in slow
+details after the rows appear. Both lists of a split, and any later picker, must work as independent instances.
+
+Carry over every hardened behaviour of the current browser, with its tests, before deleting it: selection
+and scroll memory per folder, fallback for vanished folders, search cancellation and its result limit, not
+following links in a recursive search, one unreadable entry not hiding the rest, hidden files listed, name
+checks on rename and new folder, and refusal to rename or delete open documents or their parents.
+
+### Features on top
+
+- **Details:** permissions and owner on Linux, blocked status on Windows. Show only columns the platform has.
+- **Split:** two file lists side by side in the one tab, each with its own folder, history and search.
+- **Copy and move:** from one list to the other. The workspace owns the running operation, so it continues
+  while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.
+  Quit asks when an operation is running. Apply the open-document check to the source of a move and to every
+  overwritten target. A cancelled or failed move must never lose the source.
+
+### The fork
+
+The browser uses TableView, which the fork does not modify, and adds nothing to FileDialog. Once it replaces
+the modal browser, remove from the fork what only that browser used: FileDialog.Browser.cs,
+FileDialogBrowserState, and the history and folder memory capture. Keep the changes the pickers use.
+
+Later, the pickers can be rebuilt on FileListView, which would let the fork drop its remaining FileDialog
+changes. Keep FileListView fit for that, but add nothing to it for a picker until then.
 
 ## Hosting architecture
 
 One Terminal.Gui application runs one workspace window. A tab contains an ordinary child View. Only the
-active view participates in layout, focus and key dispatch. The browser and genuine modal dialogs may
-cover the workspace. No editor starts another application or nests a document window inside a tab.
+active view participates in layout, focus and key dispatch. The browser is one of these tabs. Only genuine
+modal dialogs may cover the workspace. No editor starts another application or nests a document window inside a tab.
 
 | Component | Responsibility |
 | --- | --- |
-| Shared.Core | Existing text, file identity, atomic write and recent file support |
-| Shared.Tui | Shared tab row, picker and small editor contracts, plus existing text and search controls |
+| Shared.Core | Existing text, file identity, atomic write and recent file support, plus folder listing and file operations |
+| Shared.Tui | Shared tab row, file list, picker and small editor contracts, plus existing text and search controls |
 | Mdedit.Tui, Cfgedit.Tui, Csvedit.Tui | Document views, editor factories and standalone window adapters |
-| Termex | Entry point, registration, workspace, browser session, generic text editor and foreground program runner |
+| Termex | Entry point, registration, workspace, browser tab, generic text editor and foreground program runner |
 
 Move [TabBar](../src/Shared.Tui/TabBar.cs) and [TabBarLayout](../src/Shared.Tui/TabBarLayout.cs) and their
 layout tests into shared code. Use the existing modified markers, hit testing, scroll behavior and
@@ -284,12 +327,18 @@ Each step should be reviewable and leave the existing commands usable.
 4. **Extract mdedit and csvedit separately.** Run each standalone suite. Test Markdown links into dirty
    tabs, two config schemas, a CSV save completing off-screen, cancelled layout selection and formula
    survival. Close a busy tab and verify no late callback reaches another tab.
-5. **Wire in the browser.** Test accept and Esc across repeated visits, back/forward, sorting, search,
+5. **Wire in the browser.** Test repeated visits, back/forward, sorting, search,
    resize, disappearing directories and guarded file operations. Verify existing one-shot pickers.
 6. **Integrate terminal actions and ship.** Run a foreground program that modifies one clean and one
    dirty document. Check conflict prompts, scroll, focus, undo and restored mouse and keyboard input.
    Exercise repeated handoffs and normal exit in Linux and Windows terminals. Add termex to Cmdr.slnx
    when its project is created, then include it in publishing, smoke tests and user documentation.
 
-The main decisions to review before implementation are session-only browser persistence, the proposed
-workspace keys, the generic text size limit and the extra warning for losing CSV formulas.
+The browser tab then replaces the modal browser in these steps:
+
+1. Folder listing and file operations in Shared.Core, then FileListView in Shared.Tui, with the ported tests.
+2. The tab contract and the single-list browser tab. Remove FileBrowser and its modal loop, then the
+   browser-only code in the fork. Update [termex.md](termex.md).
+3. Platform details as columns.
+4. The split.
+5. Copy and move between the lists.
