@@ -1156,9 +1156,9 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.Equal(select + 1, screen.RowOf("Insert"));
         Assert.Equal(select + 2, screen.RowOf("Update"));
         Assert.Equal(select + 3, screen.RowOf("Delete"));
-        // The entries start one column after the name's column.
+        // The entries start two columns after the name's column: the border and the padding of the menu.
         int name = screen.Text(cursorRow).IndexOf("sales.customers", StringComparison.Ordinal);
-        Assert.Equal(name + 1, screen.Text(select).IndexOf("Select", StringComparison.Ordinal));
+        Assert.Equal(name + 2, screen.Text(select).IndexOf("Select", StringComparison.Ordinal));
         Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
     }
 
