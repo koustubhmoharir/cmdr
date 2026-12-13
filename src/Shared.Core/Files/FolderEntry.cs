@@ -1,0 +1,12 @@
+namespace Shared.Core;
+
+/// <summary>
+/// One entry of a folder as a file browser shows it. <see cref="Size"/> is null for a folder, and <see cref="Size"/> and
+/// <see cref="Modified"/> are null when they cannot be read. A link to a folder is a folder, and <see cref="IsReparsePoint"/> is
+/// true for every link, so that a walk does not follow a link into a loop.
+/// </summary>
+public sealed record FolderEntry(string Name, string FullPath, bool IsFolder, bool IsReparsePoint, long? Size, DateTime? Modified)
+{
+    /// <summary>The extension of the name with its dot, as <see cref="Path.GetExtension(string)"/> gives it. Empty for a folder.</summary>
+    public string Extension => IsFolder ? "" : Path.GetExtension(Name);
+}
