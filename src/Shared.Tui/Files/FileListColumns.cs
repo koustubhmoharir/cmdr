@@ -14,9 +14,18 @@ public static class FileListColumns
     private const int Day = 1;
     private const int Week = 7;
     private const int Month = 30;
+    private const int Year = 365;
 
-    // The colour of the time of day in the Modified column, apart from the date's age colour and the normal foreground.
+    // The colour of the time of day in the Modified column, apart from the date's age colour.
     private static readonly Color TimeColor = new(0x6F, 0xB3, 0xB8);
+
+    // The colour of the date by its age: from orange for the last day, through yellow, to grey for the older ones. Each step is clearly apart from the
+    // next on a dark background, and the pale yellow is apart from the name colour (see PickerColors.Name).
+    private static readonly Color AgeDay = new(0xFF, 0x9A, 0x3C);
+    private static readonly Color AgeWeek = new(0xFF, 0xC9, 0x4D);
+    private static readonly Color AgeMonth = new(0xF2, 0xE2, 0x7A);
+    private static readonly Color AgeYear = new(0xB5, 0xAE, 0x8A);
+    private static readonly Color AgeOlder = new(0x7D, 0x80, 0x87);
 
     private static readonly FileSystemColorProvider ColorProvider = new();
     private static readonly System.IO.Abstractions.FileSystem FileSystem = new();
@@ -75,7 +84,10 @@ public static class FileListColumns
             Parts: (entry, colors) => ModeText.Parts(entry.Details?.Permissions ?? string.Empty, format, entry.IsFolder, colors.NameOf(entry)));
     }
 
-    /// <summary>The owner and group, as user:group. The column is not sorted by, and is 8 to 17 columns wide.</summary>
+    /// <summary>
+    /// The owner and group, as user:group, the user and the group coloured by their standing (see <see cref="OwnerColors"/>). The column is not
+    /// sorted by, and is 8 to 17 columns wide.
+    /// </summary>
     public static FileListColumn Owner() => new(
         "Owner",
         null,
@@ -84,7 +96,8 @@ public static class FileListColumns
         MinWidth: 8,
         MaxWidth: 17,
         Foreground: null,
-        NameWidthNeeded: 32);
+        NameWidthNeeded: 32,
+        Parts: (entry, _) => OwnerParts(entry.Details));
 
     /// <summary>
     /// The word "blocked" for a file that was downloaded from the internet and is marked so. Shown only while some entry is blocked, and in the
@@ -102,9 +115,9 @@ public static class FileListColumns
         HideWhenEmpty: true);
 
     /// <summary>
-    /// The size of a file, right aligned. Automatic shows the unit after the number and is as wide as its widest text up to 10 columns. A fixed
-    /// unit is named in the header ("Size KB") and shows the number alone (see <see cref="ByteSize.Number"/>), as wide as the largest size can be.
-    /// Folders and entries without a size show nothing.
+    /// The size of a file, right aligned, coloured by its magnitude (see <see cref="SizeColors"/>). Automatic shows the unit after the number and is
+    /// as wide as its widest text up to 10 columns. A fixed unit is named in the header ("Size KB") and shows the number alone (see
+    /// <see cref="ByteSize.Number"/>), as wide as the largest size can be. Folders and entries without a size show nothing.
     /// </summary>
     /// <param name="format">The unit of the sizes.</param>
     public static FileListColumn Size(SizeFormat format = SizeFormat.Automatic)
@@ -116,11 +129,11 @@ public static class FileListColumns
             FolderSortColumn.Size,
             entry => entry.IsFolder || entry.Size is not { } size
                 ? string.Empty
-                : automatic ? ByteSize.Format(size, culture) : ByteSize.Number(size, format, culture),
+                : automatic ? AutomaticSize(size, culture) : ByteSize.Number(size, format, culture),
             RightAligned: true,
             MinWidth: 6,
             MaxWidth: automatic ? 10 : ByteSize.Number(long.MaxValue, format, culture).Length,
-            Foreground: null,
+            Foreground: (entry, _) => entry.IsFolder || entry.Size is not { } size ? null : SizeColors.Of(size),
             Menu: FileListColumnMenu.Size);
     }
 
@@ -150,7 +163,7 @@ public static class FileListColumns
             MaxWidth: width,
             Foreground: null,
             Menu: FileListColumnMenu.Modified,
-            Parts: (entry, colors) => ModifiedParts(entry, colors.Normal, now(), runs, culture));
+            Parts: (entry, _) => ModifiedParts(entry, now(), runs, culture));
     }
 
     /// <summary>The extension of a file, with its dot, or "&lt;Folder&gt;" for a folder. Coloured as the system colours its file type.</summary>
@@ -163,8 +176,11 @@ public static class FileListColumns
         MaxWidth: 12,
         Foreground: (entry, _) => entry.IsFolder ? null : ColorProvider.GetColor(FileSystem.FileInfo.New(entry.FullPath)));
 
-    /// <summary>The colour of a modified time given its age, or null (the normal foreground) when the entry is older than a month.</summary>
-    internal static Color? AgeColor(DateTime? modified, Color normal, DateTime now)
+    /// <summary>
+    /// The colour of a modified time by its age: the last 24 hours, the last 7 days, the last 30 days, the last 365 days, and older. A time in the
+    /// future counts as the last 24 hours. Null when there is no time.
+    /// </summary>
+    internal static Color? AgeColor(DateTime? modified, DateTime now)
     {
         if (modified is not { } time)
         {
@@ -174,26 +190,26 @@ public static class FileListColumns
         TimeSpan age = now - time;
         if (age <= TimeSpan.FromDays(Day))
         {
-            return AppLook.RecentlyModified;
+            return AgeDay;
         }
 
         if (age <= TimeSpan.FromDays(Week))
         {
-            return Mix(normal, AppLook.RecentlyModified, 2, 3);
+            return AgeWeek;
         }
 
         if (age <= TimeSpan.FromDays(Month))
         {
-            return Mix(normal, AppLook.RecentlyModified, 1, 3);
+            return AgeMonth;
         }
 
-        return null;
+        return age <= TimeSpan.FromDays(Year) ? AgeYear : AgeOlder;
     }
 
-    // The date runs in their age colour, the time runs in their own colour, and the literal text in the normal one. An entry without a time has no parts.
+    // The date runs in their age colour, and they keep their weight on the cursor's row, where a bold colour would look brighter. The time runs
+    // are in their own colour, and the literal text in the normal one. An entry without a time has no parts.
     private static IReadOnlyList<FileListPart> ModifiedParts(
         FolderEntry entry,
-        Color normal,
         DateTime now,
         IReadOnlyList<ModifiedRun> runs,
         CultureInfo culture)
@@ -205,14 +221,42 @@ public static class FileListColumns
 
         return
         [
-            .. ModifiedText.Parts(modified, runs, culture).Select(part => new FileListPart(part.Text, part.Kind switch
+            .. ModifiedText.Parts(modified, runs, culture).Select(part => part.Kind switch
             {
-                ModifiedRunKind.Date => AgeColor(modified, normal, now),
-                ModifiedRunKind.Time => TimeColor,
-                _ => null,
-            })),
+                ModifiedRunKind.Date => new FileListPart(part.Text, AgeColor(modified, now), KeepsWeight: true),
+                ModifiedRunKind.Time => new FileListPart(part.Text, TimeColor),
+                _ => new FileListPart(part.Text, null),
+            }),
         ];
     }
+
+    // The user and the group are coloured by their standing, and the colon between them is the normal foreground. The user's name cannot hold a
+    // colon, so the first colon divides them, and the parts join to the text. An owner with no colon is a single part, coloured as the user.
+    private static IReadOnlyList<FileListPart> OwnerParts(FileDetails? details)
+    {
+        if (details?.Owner is not { Length: > 0 } owner)
+        {
+            return [];
+        }
+
+        int colon = owner.IndexOf(':');
+        if (colon < 0)
+        {
+            return [new FileListPart(owner, OwnerColors.Of(details.UserStanding))];
+        }
+
+        return
+        [
+            new FileListPart(owner[..colon], OwnerColors.Of(details.UserStanding)),
+            new FileListPart(":", null),
+            new FileListPart(owner[(colon + 1)..], OwnerColors.Of(details.GroupStanding)),
+        ];
+    }
+
+    // A whole number of bytes has a blank after its unit, so that its digits end where the digits of the other units end: "2 B " lines up with
+    // "3.2 GB" and "1.5 KB".
+    private static string AutomaticSize(long size, CultureInfo culture) =>
+        ByteSize.Magnitude(size) == SizeFormat.Bytes ? ByteSize.Format(size, culture) + " " : ByteSize.Format(size, culture);
 
     private static string SizeTitle(SizeFormat format) => format switch
     {
@@ -223,12 +267,4 @@ public static class FileListColumns
         _ => "Size",
     };
 
-    // The colour the given fraction of the way from one colour to another.
-    private static Color Mix(Color from, Color to, int numerator, int denominator) => new(
-        Channel(from.R, to.R, numerator, denominator),
-        Channel(from.G, to.G, numerator, denominator),
-        Channel(from.B, to.B, numerator, denominator));
-
-    private static int Channel(int from, int to, int numerator, int denominator) =>
-        (int)Math.Round(from + (to - from) * (double)numerator / denominator, MidpointRounding.AwayFromZero);
 }

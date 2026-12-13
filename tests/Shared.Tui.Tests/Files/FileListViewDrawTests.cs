@@ -36,7 +36,8 @@ public sealed class FileListViewDrawTests
         Assert.True(screen.Text(1).StartsWith("> docs "), screen.Text(1));
         Assert.True(screen.Text(2).StartsWith("  notes.txt "), screen.Text(2));
         Assert.True(screen.Text(2).Contains("│2.0 KB│2026-12-12 10:30│.txt"), screen.Text(2));
-        Assert.True(screen.Text(3).Contains("│  12 B│2026-12-12 10:30│.bin"), screen.Text(3));
+        // "12 B" is followed by a blank, so its digits end in the column of the "2.0 KB" digits.
+        Assert.True(screen.Text(3).Contains("│ 12 B │2026-12-12 10:30│.bin"), screen.Text(3));
     }
 
     [Fact]
@@ -370,8 +371,34 @@ public sealed class FileListViewDrawTests
 
         TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
 
-        Assert.Equal(AppLook.RecentlyModified, screen.At("2026-12-12").Foreground);
+        Assert.Equal(new Color(0xFF, 0x9A, 0x3C), screen.At("2026-12-12").Foreground);
         Assert.Equal(new Color(0x6F, 0xB3, 0xB8), screen.At("10:30").Foreground);
+    }
+
+    [Fact]
+    public void On_the_cursor_row_the_date_is_not_bold_and_the_time_and_the_rest_of_the_row_are()
+    {
+        using var temp = new TempFolder();
+        temp.AddFile("a.txt", 1, Modified);
+        temp.AddFile("b.txt", 1, Modified);
+        using IApplication app = Host.Start(80, 12);
+        var clock = new TestClock(new DateTime(2026, 12, 12, 12, 0, 0));
+        FileListView view = Make.View(app, clock: clock);
+
+        TerminalScreen screen = Host.Run(app, 80, 12, [view], () => view.Open(temp.Root))[^1];
+
+        int cursor = screen.RowOf("a.txt");
+        int other = screen.RowOf("b.txt");
+        int date = screen.Text(cursor).IndexOf("2026-12-12", StringComparison.Ordinal);
+        int time = screen.Text(cursor).IndexOf("10:30", StringComparison.Ordinal);
+        Assert.True(date >= 0 && time >= 0, screen.Text(cursor));
+        Assert.Equal(TextStyle.None, screen.Cells[cursor][date].Attribute.Style & TextStyle.Bold);
+        Assert.Equal(TextStyle.Bold, screen.Cells[cursor][time].Attribute.Style & TextStyle.Bold);
+        Assert.Equal(TextStyle.Bold, screen.Cells[cursor][screen.Text(cursor).IndexOf("a.txt", StringComparison.Ordinal)].Attribute.Style & TextStyle.Bold);
+
+        // The date keeps the colour of the same age on another row, which is not bold.
+        int otherDate = screen.Text(other).IndexOf("2026-12-12", StringComparison.Ordinal);
+        Assert.Equal(screen.Cells[other][otherDate].Attribute.Foreground, screen.Cells[cursor][date].Attribute.Foreground);
     }
 
     [Fact]

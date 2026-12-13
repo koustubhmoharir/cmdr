@@ -12,7 +12,8 @@ namespace Shared.Core;
 /// <remarks>
 /// On Linux one statx call gives the mode and the ids. A link is read through to its target, because its size and time are the target's
 /// too; a broken link has no target, so its own bits are read. The names of users and groups are looked up once per id and kept for the life
-/// of the process, and an id with no name, or whose lookup failed, is shown as its number.
+/// of the process, and an id with no name, or whose lookup failed, is shown as its number. The standing of the owner and the group is decided by
+/// their ids against the ids of the process, which are read once.
 /// </remarks>
 public static class FileDetailsReader
 {
@@ -23,10 +24,18 @@ public static class FileDetailsReader
     private const int InitialNameBuffer = 1024;
     private const int MaxNameBuffer = 1 << 20;
     private const int MaxZoneIdentifierChars = 4096; // the zone is on the first lines; a longer stream is read to here only
+    private const int EInval = 22; // the list given to getgroups is too small
+    private const int InitialGroupBuffer = 16;
+    private const int MaxGroupBuffer = 1 << 16;
+    private const uint RootId = 0;
 
     // The name of each id, or null when the id has no name. Filled on the threads that read details.
     private static readonly ConcurrentDictionary<uint, string?> UserNames = new();
     private static readonly ConcurrentDictionary<uint, string?> GroupNames = new();
+
+    // The ids of the process, read on first use so that other platforms never call the C library for them.
+    [UnsupportedOSPlatform("windows")]
+    private static readonly Lazy<CurrentIds> Current = new(ReadCurrentIds);
 
     /// <summary>Reads the details of an entry. Each field is null where the platform does not give it or it cannot be read.</summary>
     /// <param name="entry">The entry, as a listing gave it.</param>
@@ -106,7 +115,59 @@ public static class FileDetailsReader
             return new FileDetails(null, null, null);
         }
 
-        return new FileDetails(PermissionText(mode, isLink), $"{UserText(uid)}:{GroupText(gid)}", null);
+        CurrentIds me = Current.Value;
+        return new FileDetails(
+            PermissionText(mode, isLink),
+            $"{UserText(uid)}:{GroupText(gid)}",
+            null,
+            UserStandingOf(uid, me.EffectiveUser),
+            GroupStandingOf(gid, me.EffectiveGroup, me.Groups));
+    }
+
+    /// <summary>The standing of an owner by its uid: root first, then the current user, then another user. Pure.</summary>
+    /// <param name="uid">The uid of the owner.</param>
+    /// <param name="effectiveUid">The effective uid of the process.</param>
+    internal static OwnerStanding UserStandingOf(uint uid, uint effectiveUid) =>
+        uid == RootId ? OwnerStanding.Root : uid == effectiveUid ? OwnerStanding.Own : OwnerStanding.Other;
+
+    /// <summary>
+    /// The standing of a group by its gid: root first, then a group the process is in (its effective group or one of its supplementary groups),
+    /// then another group. With no supplementary groups, only the effective group counts. Pure.
+    /// </summary>
+    /// <param name="gid">The gid of the group.</param>
+    /// <param name="effectiveGid">The effective gid of the process.</param>
+    /// <param name="groups">The supplementary groups of the process.</param>
+    internal static OwnerStanding GroupStandingOf(uint gid, uint effectiveGid, IReadOnlyCollection<uint> groups) =>
+        gid == RootId ? OwnerStanding.Root : gid == effectiveGid || groups.Contains(gid) ? OwnerStanding.Own : OwnerStanding.Other;
+
+    // The ids of the process. Read by ReadCurrentIds once per process.
+    private sealed record CurrentIds(uint EffectiveUser, uint EffectiveGroup, uint[] Groups);
+
+    [UnsupportedOSPlatform("windows")]
+    private static CurrentIds ReadCurrentIds() =>
+        new(LinuxNative.GetEffectiveUserId(), LinuxNative.GetEffectiveGroupId(), SupplementaryGroups());
+
+    // The supplementary groups, in a list grown until the system's list fits. A failure gives none, so only the effective group counts.
+    [UnsupportedOSPlatform("windows")]
+    private static uint[] SupplementaryGroups()
+    {
+        int size = InitialGroupBuffer;
+        while (true)
+        {
+            var groups = new uint[size];
+            int count = LinuxNative.GetGroups(size, groups);
+            if (count >= 0)
+            {
+                return groups[..count];
+            }
+
+            if (Marshal.GetLastPInvokeError() != EInval || size >= MaxGroupBuffer)
+            {
+                return [];
+            }
+
+            size *= 2;
+        }
     }
 
     // The mode and the ids of the entry. A link is read through to its target; a link whose target cannot be read is read as a link.

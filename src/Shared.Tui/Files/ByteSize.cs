@@ -10,6 +10,9 @@ public static class ByteSize
 {
     private static readonly string[] Units = ["KB", "MB", "GB", "TB", "PB", "EB"];
 
+    // The size of one unit in bytes, and so the least size that is not in bytes.
+    private const long Kilobyte = 1024;
+
     /// <summary>
     /// The size as text, such as "0 B", "1,023 B", "1.5 KB" or "1.0 MB". A value that would round to 1,024.0 in its unit moves to the next
     /// unit, so the text never reads "1024.0 KB".
@@ -22,12 +25,43 @@ public static class ByteSize
         ArgumentNullException.ThrowIfNull(culture);
         ArgumentOutOfRangeException.ThrowIfNegative(bytes);
 
-        if (bytes < 1024)
+        if (bytes < Kilobyte)
         {
             return bytes.ToString("N0", culture) + " B";
         }
 
-        double value = bytes / 1024.0;
+        int unit = UnitOf(bytes, out double value);
+        return Math.Round(value, 1, MidpointRounding.AwayFromZero).ToString("0.0", culture) + " " + Units[unit];
+    }
+
+    /// <summary>
+    /// The unit that <see cref="Format"/> shows a size in, as a fixed unit: bytes below 1 KB, then KB, MB and GB. A size of a terabyte or more is GB,
+    /// so that the largest files have one colour. The unit is the same one that rounding gives, so 1,023.95 KB is MB.
+    /// </summary>
+    /// <param name="bytes">The size in bytes. Not negative.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="bytes"/> is negative.</exception>
+    public static SizeFormat Magnitude(long bytes)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
+
+        if (bytes < Kilobyte)
+        {
+            return SizeFormat.Bytes;
+        }
+
+        return UnitOf(bytes, out _) switch
+        {
+            0 => SizeFormat.Kilobytes,
+            1 => SizeFormat.Megabytes,
+            _ => SizeFormat.Gigabytes,
+        };
+    }
+
+    // The index in Units of the unit a size of at least 1 KB is shown in, and its number in that unit. A number that would round to 1,024 moves
+    // to the next unit, so it is never shown as 1,024.0 of a unit.
+    private static int UnitOf(long bytes, out double value)
+    {
+        value = bytes / (double)Kilobyte;
         int unit = 0;
         while (unit < Units.Length - 1 && Math.Round(value, 1, MidpointRounding.AwayFromZero) >= 1024)
         {
@@ -35,7 +69,7 @@ public static class ByteSize
             unit++;
         }
 
-        return Math.Round(value, 1, MidpointRounding.AwayFromZero).ToString("0.0", culture) + " " + Units[unit];
+        return unit;
     }
 
     /// <summary>

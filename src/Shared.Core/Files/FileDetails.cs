@@ -10,4 +10,29 @@ namespace Shared.Core;
 /// True when the file was downloaded from the internet and is marked so, that is, its Zone.Identifier stream has zone 3 or 4. Windows only,
 /// and null for a folder.
 /// </param>
-public sealed record FileDetails(string? Permissions, string? Owner, bool? IsBlocked);
+/// <param name="UserStanding">Whether the owner is the current user, another user, or root. Linux only, and null when unknown.</param>
+/// <param name="GroupStanding">
+/// Whether the group is one the current process is in, another group, or root. Linux only, and null when unknown.
+/// </param>
+public sealed record FileDetails(
+    string? Permissions,
+    string? Owner,
+    bool? IsBlocked,
+    OwnerStanding? UserStanding = null,
+    OwnerStanding? GroupStanding = null);
+
+/// <summary>
+/// How an owner or a group stands with the current process, by its id: the process's own, another one, or root (id 0). Root is decided first, so
+/// root is root also when the current process is root or in group 0.
+/// </summary>
+public enum OwnerStanding
+{
+    /// <summary>The current user, or a group the current process is in.</summary>
+    Own,
+
+    /// <summary>Any other user or group.</summary>
+    Other,
+
+    /// <summary>Id 0: root, or the group of root.</summary>
+    Root,
+}

@@ -57,7 +57,11 @@ public readonly record struct FileListColors(Color Normal, Color FileName, Color
 /// <summary>A piece of the text of a column, with its colour. A null colour is the normal foreground.</summary>
 /// <param name="Text">The text of the piece.</param>
 /// <param name="Foreground">The colour of the piece, or null for the normal foreground.</param>
-public readonly record struct FileListPart(string Text, Color? Foreground);
+/// <param name="KeepsWeight">
+/// Whether the piece is drawn in regular weight even on the cursor's row, whose text is bold. A bold colour looks brighter, so a colour that must
+/// stay as it is (such as a date's) keeps its weight.
+/// </param>
+public readonly record struct FileListPart(string Text, Color? Foreground, bool KeepsWeight = false);
 
 /// <summary>The columns whose owner offers a menu for a right click on the header, and the format the menu changes.</summary>
 public enum FileListColumnMenu

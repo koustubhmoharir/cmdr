@@ -99,8 +99,9 @@ relative to the folder shown, or start with `~`. Deleting a link deletes only th
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. The browser's state lasts for the current process. Recent files are stored separately for termex.
 
-On Linux the list shows the mode and the owner of each entry. On Windows a Blocked column appears when a file
-in the folder is marked as downloaded from the internet. The name column is as wide as the longest name on screen,
+On Linux the list shows the mode and the owner of each entry. In the owner, the user and the group are coloured apart:
+your own user and the groups you are in are in the normal colour, another user or group is orange, and root is red.
+On Windows a Blocked column appears when a file in the folder is marked as downloaded from the internet. The name column is as wide as the longest name on screen,
 plus a margin, so the other columns stay where they are while the list scrolls.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
@@ -122,6 +123,11 @@ bits: none grey, read only blue, read and write yellow, read and execute light g
 groups without read in reds. The usual group has the colour of the name instead, so that the others stand out: `rwx` for a
 folder, whose name is pale green, and `rw-` for a file, whose name is pale yellow. The special bits (setuid, setgid and
 sticky) are magenta.
+
+The Size column colours a size by its unit, whatever the format: bytes grey, KB cyan, MB violet, and GB or more pink.
+The Modified column colours the date by its age: orange in the last 24 hours, yellow in the last 7 days, pale yellow in
+the last 30 days, khaki in the last year, and grey when older. The time of day is teal. On the cursor's row the date is
+not bold, so that it keeps its colour.
 
 The choices are remembered in `settings.json`, beside `recent.json`: `%LOCALAPPDATA%\termex` on Windows, and
 `$XDG_DATA_HOME/termex` or `~/.local/share/termex` on Linux. Settings that termex does not know are kept when it

@@ -225,33 +225,38 @@ public sealed partial class FileListView
                 AddStr(Bar);
 
                 Move(shown.X, y);
-                foreach ((string text, Color colour) in CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned))
+                var pieces = CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned);
+                foreach ((string text, Color colour, bool keepsWeight) in pieces)
                 {
-                    SetAttribute(new Attribute(colour, band, rowStyle));
+                    SetAttribute(new Attribute(colour, band, keepsWeight ? TextStyle.None : rowStyle));
                     AddStr(text);
                 }
             }
         }
 
-        // The pieces of a cell, from left to right: its parts with their colours, cut to the width and padded. A cell that is wider than the width is cut
-        // the way TextWidth.Truncate cuts text: the longest prefix that fits in one column less, then an ellipsis. The padding is on the right of a
-        // left-aligned cell, and on the left of a right-aligned one. Pieces of the same colour are joined.
-        private static List<(string Text, Color Colour)> CellPieces(IReadOnlyList<FileListPart> parts, Color normal, int width, bool rightAligned)
+        // The pieces of a cell, from left to right: its parts with their colours and weights, cut to the width and padded. A cell that is wider than the
+        // width is cut the way TextWidth.Truncate cuts text: the longest prefix that fits in one column less, then an ellipsis. The padding is on the
+        // right of a left-aligned cell, and on the left of a right-aligned one. Pieces with the same colour and weight are joined.
+        private static List<(string Text, Color Colour, bool KeepsWeight)> CellPieces(
+            IReadOnlyList<FileListPart> parts,
+            Color normal,
+            int width,
+            bool rightAligned)
         {
-            var pieces = new List<(string Text, Color Colour)>();
+            var pieces = new List<(string Text, Color Colour, bool KeepsWeight)>();
             if (width <= 0)
             {
                 return pieces;
             }
 
-            var graphemes = new List<(string Text, int Columns, Color Colour)>();
+            var graphemes = new List<(string Text, int Columns, Color Colour, bool KeepsWeight)>();
             foreach (FileListPart part in parts)
             {
                 string text = FileListText.Printable(part.Text);
                 Color colour = part.Foreground ?? normal;
                 foreach ((int offset, int length, int columns) in TextWidth.Graphemes(text))
                 {
-                    graphemes.Add((text.Substring(offset, length), columns, colour));
+                    graphemes.Add((text.Substring(offset, length), columns, colour, part.KeepsWeight));
                 }
             }
 
@@ -265,45 +270,45 @@ public sealed partial class FileListView
                 kept++;
             }
 
-            Color last = kept > 0 ? graphemes[kept - 1].Colour : normal;
+            (Color last, bool lastKeepsWeight) = kept > 0 ? (graphemes[kept - 1].Colour, graphemes[kept - 1].KeepsWeight) : (normal, false);
             int padding = width - used - (cut ? 1 : 0);
             if (rightAligned)
             {
-                AddPiece(pieces, new string(' ', padding), normal);
+                AddPiece(pieces, new string(' ', padding), normal, false);
             }
 
-            foreach ((string text, _, Color colour) in graphemes.Take(kept))
+            foreach ((string text, _, Color colour, bool keepsWeight) in graphemes.Take(kept))
             {
-                AddPiece(pieces, text, colour);
+                AddPiece(pieces, text, colour, keepsWeight);
             }
 
             if (cut)
             {
-                AddPiece(pieces, "…", last);
+                AddPiece(pieces, "…", last, lastKeepsWeight);
             }
 
             if (!rightAligned)
             {
-                AddPiece(pieces, new string(' ', padding), normal);
+                AddPiece(pieces, new string(' ', padding), normal, false);
             }
 
             return pieces;
         }
 
-        private static void AddPiece(List<(string Text, Color Colour)> pieces, string text, Color colour)
+        private static void AddPiece(List<(string Text, Color Colour, bool KeepsWeight)> pieces, string text, Color colour, bool keepsWeight)
         {
             if (text.Length == 0)
             {
                 return;
             }
 
-            if (pieces.Count > 0 && pieces[^1].Colour == colour)
+            if (pieces.Count > 0 && pieces[^1].Colour == colour && pieces[^1].KeepsWeight == keepsWeight)
             {
-                pieces[^1] = (pieces[^1].Text + text, colour);
+                pieces[^1] = (pieces[^1].Text + text, colour, keepsWeight);
                 return;
             }
 
-            pieces.Add((text, colour));
+            pieces.Add((text, colour, keepsWeight));
         }
 
         // The look of a name: a block of the name colour for the focused cursor's row and for a marked row (dimmed unless it is the focused

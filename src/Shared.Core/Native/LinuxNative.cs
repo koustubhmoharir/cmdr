@@ -23,6 +23,16 @@ internal static partial class LinuxNative
     [LibraryImport("libc", EntryPoint = "geteuid")]
     internal static partial uint GetEffectiveUserId();
 
+    [LibraryImport("libc", EntryPoint = "getegid")]
+    internal static partial uint GetEffectiveGroupId();
+
+    /// <summary>
+    /// Lists the supplementary groups of the process into <paramref name="list"/>, which must hold <paramref name="size"/> ids.
+    /// </summary>
+    /// <returns>The number of groups, or -1 on failure (the error is available from <see cref="Marshal.GetLastPInvokeError"/>, and EINVAL means the list is too small).</returns>
+    [LibraryImport("libc", EntryPoint = "getgroups", SetLastError = true)]
+    internal static partial int GetGroups(int size, uint[] list);
+
     /// <summary>
     /// Renames an entry, replacing nothing when <paramref name="flags"/> has RENAME_NOREPLACE (1). A rename across file systems fails with EXDEV
     /// and is never copied here.

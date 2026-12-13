@@ -50,6 +50,28 @@ public sealed class ByteSizeTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => ByteSize.Format(-1, CultureInfo.InvariantCulture));
     }
+
+    [Theory]
+    [InlineData(0L, SizeFormat.Bytes)]
+    [InlineData(1023L, SizeFormat.Bytes)]
+    [InlineData(1024L, SizeFormat.Kilobytes)]
+    [InlineData(1048524L, SizeFormat.Kilobytes)] // 1,023.949 KB, shown as 1023.9 KB
+    [InlineData(1048525L, SizeFormat.Megabytes)] // 1,023.950 KB rounds to 1,024.0, so it is 1.0 MB
+    [InlineData(1048576L, SizeFormat.Megabytes)]
+    [InlineData(1073741823L, SizeFormat.Gigabytes)] // 1,023.999 MB rounds to 1,024.0, so it is 1.0 GB
+    [InlineData(1073741824L, SizeFormat.Gigabytes)]
+    [InlineData(1099511627776L, SizeFormat.Gigabytes)] // a terabyte is shown as GB
+    [InlineData(long.MaxValue, SizeFormat.Gigabytes)]
+    public void Magnitude_is_the_unit_that_the_text_is_in_with_a_terabyte_or_more_as_gigabytes(long bytes, SizeFormat expected)
+    {
+        Assert.Equal(expected, ByteSize.Magnitude(bytes));
+    }
+
+    [Fact]
+    public void Magnitude_of_a_negative_size_is_rejected()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ByteSize.Magnitude(-1));
+    }
 }
 
 public sealed class FolderHistoryTests
@@ -382,29 +404,137 @@ public sealed class FileListColumnsTests
     }
 
     [Fact]
-    public void A_modified_time_within_a_day_uses_the_recently_modified_colour()
+    public void The_age_steps_change_at_their_borders_and_a_time_in_the_future_is_the_newest_step()
     {
-        Assert.Equal((Color?)AppLook.RecentlyModified, FileListColumns.AgeColor(Now.AddHours(-12), Normal, Now));
+        Assert.Equal(AgeAt(TimeSpan.FromDays(1)), AgeAt(TimeSpan.FromHours(12)));
+        Assert.Equal(AgeAt(TimeSpan.FromDays(7)), AgeAt(TimeSpan.FromDays(1.5)));
+        Assert.Equal(AgeAt(TimeSpan.FromDays(30)), AgeAt(TimeSpan.FromDays(7.5)));
+        Assert.Equal(AgeAt(TimeSpan.FromDays(365)), AgeAt(TimeSpan.FromDays(30.5)));
+        Assert.Equal(AgeAt(TimeSpan.FromDays(366)), AgeAt(TimeSpan.FromDays(400)));
+        Assert.NotEqual(AgeAt(TimeSpan.FromDays(1)), AgeAt(TimeSpan.FromDays(1.01)));
+        Assert.Equal(AgeAt(TimeSpan.FromHours(-1)), AgeAt(TimeSpan.FromHours(12)));
     }
 
     [Fact]
-    public void A_time_in_the_future_counts_as_recent()
+    public void The_five_age_steps_are_five_distinct_colours()
     {
-        Assert.Equal((Color?)AppLook.RecentlyModified, FileListColumns.AgeColor(Now.AddHours(1), Normal, Now));
+        Color?[] steps = [AgeAt(TimeSpan.FromHours(1)), AgeAt(TimeSpan.FromDays(2)), AgeAt(TimeSpan.FromDays(10)), AgeAt(TimeSpan.FromDays(100)), AgeAt(TimeSpan.FromDays(400))];
+
+        Assert.Equal(5, steps.Distinct().Count());
+        Assert.Null(FileListColumns.AgeColor(null, Now));
     }
 
     [Fact]
-    public void A_time_of_a_few_days_is_two_thirds_of_the_way_to_the_recent_colour()
+    public void The_age_colours_are_fixed_and_the_newest_is_orange()
     {
-        Assert.Equal((Color?)Mix(Normal, AppLook.RecentlyModified, 2, 3), FileListColumns.AgeColor(Now.AddDays(-3), Normal, Now));
+        Assert.Equal((Color?)new Color(0xFF, 0x9A, 0x3C), AgeAt(TimeSpan.FromHours(3)));
+        Assert.Equal((Color?)new Color(0x7D, 0x80, 0x87), AgeAt(TimeSpan.FromDays(400)));
     }
 
     [Fact]
-    public void A_time_of_a_few_weeks_is_a_third_of_the_way_and_an_older_one_is_normal()
+    public void The_modified_date_runs_keep_their_weight_and_the_time_runs_do_not()
     {
-        Assert.Equal((Color?)Mix(Normal, AppLook.RecentlyModified, 1, 3), FileListColumns.AgeColor(Now.AddDays(-20), Normal, Now));
-        Assert.Null(FileListColumns.AgeColor(Now.AddDays(-60), Normal, Now));
-        Assert.Null(FileListColumns.AgeColor(null, Normal, Now));
+        FileListColumn modified = FileListColumns.Modified(() => Now, "yyyy-MM-dd HH:mm");
+        var colors = new FileListColors(Normal, Normal, Normal);
+
+        IReadOnlyList<FileListPart> parts = modified.PartsOf(Entries.File("/x", "a", 0, new DateTime(2026, 12, 12, 10, 30, 0)), colors);
+
+        Assert.Equal(2, parts.Count);
+        Assert.Equal(new FileListPart("2026-12-12 ", AgeAt(TimeSpan.FromDays(2)), KeepsWeight: true), parts[0]);
+        Assert.Equal(new FileListPart("10:30", new Color(0x6F, 0xB3, 0xB8)), parts[1]);
+    }
+
+    [Fact]
+    public void The_size_is_coloured_by_its_magnitude_in_every_format()
+    {
+        FolderEntry threeGigabytes = Entries.File("/x", "big.iso", 3L * 1024 * 1024 * 1024);
+        Color gigabytes = SizeColors.Of(1024L * 1024 * 1024);
+
+        foreach (SizeFormat format in Enum.GetValues<SizeFormat>())
+        {
+            Assert.Equal(gigabytes, FileListColumns.Size(format).Foreground!(threeGigabytes, Normal));
+        }
+    }
+
+    [Fact]
+    public void A_whole_number_of_bytes_has_a_blank_after_its_unit_so_that_its_digits_line_up()
+    {
+        FileListColumn size = FileListColumns.Size();
+
+        Assert.Equal("2 B ", size.Text(Entries.File("/x", "a", 2)));
+        Assert.Equal("1,023 B ", size.Text(Entries.File("/x", "a", 1023)));
+        Assert.Equal("1.5 KB", size.Text(Entries.File("/x", "a", 1536)));
+        Assert.Equal("3.0 GB", size.Text(Entries.File("/x", "a", 3L * 1024 * 1024 * 1024)));
+        Assert.Equal(8, size.Text(Entries.File("/x", "a", 1023)).Length);
+        Assert.Equal(10, size.MaxWidth);
+    }
+
+    [Fact]
+    public void Bytes_kilobytes_megabytes_and_gigabytes_have_four_colours_and_a_terabyte_is_gigabytes()
+    {
+        Color[] colours = [SizeColors.Of(1023), SizeColors.Of(1024), SizeColors.Of(1024 * 1024), SizeColors.Of(1024L * 1024 * 1024)];
+
+        Assert.Equal(4, colours.Distinct().Count());
+        Assert.Equal(SizeColors.Of(0), SizeColors.Of(1023));
+        Assert.Equal(SizeColors.Of(1024L * 1024 * 1024), SizeColors.Of(1024L * 1024 * 1024 * 1024));
+        Assert.Equal(SizeColors.Of(1024L * 1024 * 1024), SizeColors.Of(long.MaxValue));
+    }
+
+    [Fact]
+    public void The_owner_parts_colour_the_user_and_the_group_by_their_standing_and_the_colon_is_the_normal_foreground()
+    {
+        FolderEntry entry = Entries.File("/x", "a", 1) with
+        {
+            Details = new FileDetails("-rw-r--r--", "alice:staff", null, OwnerStanding.Other, OwnerStanding.Root),
+        };
+
+        IReadOnlyList<FileListPart> parts = FileListColumns.Owner().PartsOf(entry, new FileListColors(Normal, Normal, Normal));
+
+        Assert.Equal(
+            [
+                new FileListPart("alice", OwnerColors.Of(OwnerStanding.Other)),
+                new FileListPart(":", null),
+                new FileListPart("staff", OwnerColors.Of(OwnerStanding.Root)),
+            ],
+            parts);
+    }
+
+    [Fact]
+    public void An_own_or_unknown_owner_has_the_normal_foreground_and_the_parts_join_to_the_text()
+    {
+        FileListColumn owner = FileListColumns.Owner();
+        var colors = new FileListColors(Normal, Normal, Normal);
+        FolderEntry own = Entries.File("/x", "a", 1) with
+        {
+            Details = new FileDetails("-rw-r--r--", "alice:staff", null, OwnerStanding.Own, OwnerStanding.Own),
+        };
+        FolderEntry unknown = Entries.File("/x", "b", 1) with { Details = new FileDetails(null, "alice:staff", null) };
+
+        Assert.All(owner.PartsOf(own, colors), part => Assert.Null(part.Foreground));
+        Assert.All(owner.PartsOf(unknown, colors), part => Assert.Null(part.Foreground));
+        Assert.Equal("alice:staff", string.Concat(owner.PartsOf(own, colors).Select(part => part.Text)));
+    }
+
+    [Fact]
+    public void The_owner_is_split_at_its_first_colon_and_an_owner_without_one_is_one_part()
+    {
+        FileListColumn owner = FileListColumns.Owner();
+        var colors = new FileListColors(Normal, Normal, Normal);
+        FolderEntry colonInGroup = Entries.File("/x", "a", 1) with
+        {
+            Details = new FileDetails(null, "alice:team:dev", null, OwnerStanding.Own, OwnerStanding.Other),
+        };
+        FolderEntry noColon = Entries.File("/x", "b", 1) with
+        {
+            Details = new FileDetails(null, "owner-b", null, OwnerStanding.Other),
+        };
+
+        IReadOnlyList<FileListPart> parts = owner.PartsOf(colonInGroup, colors);
+
+        Assert.Equal("team:dev", parts[2].Text);
+        Assert.Equal("alice:team:dev", string.Concat(parts.Select(part => part.Text)));
+        Assert.Equal([new FileListPart("owner-b", OwnerColors.Of(OwnerStanding.Other))], owner.PartsOf(noColon, colors));
+        Assert.Empty(owner.PartsOf(Entries.File("/x", "c", 1), colors));
     }
 
     [Fact]
@@ -413,8 +543,6 @@ public sealed class FileListColumnsTests
         Assert.Equal(["Size", "Modified", "Type"], FileListColumns.Standard().Select(c => c.Title));
     }
 
-    private static Color Mix(Color from, Color to, int numerator, int denominator) => new(
-        (int)Math.Round(from.R + (to.R - from.R) * (double)numerator / denominator, MidpointRounding.AwayFromZero),
-        (int)Math.Round(from.G + (to.G - from.G) * (double)numerator / denominator, MidpointRounding.AwayFromZero),
-        (int)Math.Round(from.B + (to.B - from.B) * (double)numerator / denominator, MidpointRounding.AwayFromZero));
+    // The colour of a date that is this old, judged at Now.
+    private static Color? AgeAt(TimeSpan ago) => FileListColumns.AgeColor(Now - ago, Now);
 }

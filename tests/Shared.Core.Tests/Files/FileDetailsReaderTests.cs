@@ -213,6 +213,50 @@ public class FileDetailsReaderTests
         Assert.Equal(OperatingSystem.IsLinux() ? Stat(dir.File("owned.txt"), "%U:%G") : null, FileDetailsReader.Read(EntryOf(dir.Path, "owned.txt")).Owner);
     }
 
+    [Theory]
+    [InlineData(0u, 0u, OwnerStanding.Root)]
+    [InlineData(0u, 1000u, OwnerStanding.Root)]
+    [InlineData(1000u, 1000u, OwnerStanding.Own)]
+    [InlineData(1001u, 1000u, OwnerStanding.Other)]
+    public void A_user_is_root_by_its_id_first_then_the_current_user_or_another(uint uid, uint effectiveUid, OwnerStanding expected)
+    {
+        Assert.Equal(expected, FileDetailsReader.UserStandingOf(uid, effectiveUid));
+    }
+
+    [Theory]
+    [InlineData(0u, 0u, OwnerStanding.Root)]
+    [InlineData(0u, 1000u, OwnerStanding.Root)]
+    [InlineData(1000u, 1000u, OwnerStanding.Own)]
+    [InlineData(27u, 1000u, OwnerStanding.Other)]
+    public void With_no_supplementary_groups_only_the_effective_group_is_the_process_s_own(uint gid, uint effectiveGid, OwnerStanding expected)
+    {
+        Assert.Equal(expected, FileDetailsReader.GroupStandingOf(gid, effectiveGid, []));
+    }
+
+    [Fact]
+    public void A_supplementary_group_of_the_process_is_its_own_and_root_stays_root_even_in_its_groups()
+    {
+        uint[] groups = [27, 100];
+
+        Assert.Equal(OwnerStanding.Own, FileDetailsReader.GroupStandingOf(27, 1000, groups));
+        Assert.Equal(OwnerStanding.Other, FileDetailsReader.GroupStandingOf(28, 1000, groups));
+        Assert.Equal(OwnerStanding.Root, FileDetailsReader.GroupStandingOf(0, 1000, [0]));
+        Assert.Equal(OwnerStanding.Root, FileDetailsReader.GroupStandingOf(0, 0, []));
+    }
+
+    [Fact]
+    public void A_file_the_test_creates_is_owned_by_the_current_user_and_group_unless_the_test_runs_as_root()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("mine.txt"), "text");
+
+        FileDetails details = FileDetailsReader.Read(EntryOf(dir.Path, "mine.txt"));
+
+        OwnerStanding expected = OperatingSystem.IsLinux() && UnixOwnership.IsRoot ? OwnerStanding.Root : OwnerStanding.Own;
+        Assert.Equal(OperatingSystem.IsLinux() ? (OwnerStanding?)expected : null, details.UserStanding);
+        Assert.Equal(OperatingSystem.IsLinux() ? (OwnerStanding?)expected : null, details.GroupStanding);
+    }
+
     [Fact]
     public void Every_entry_of_a_folder_has_details_on_linux_and_none_elsewhere()
     {
