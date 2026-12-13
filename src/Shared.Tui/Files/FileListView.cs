@@ -1,0 +1,920 @@
+using Shared.Core;
+using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Drivers;
+using Terminal.Gui.FileServices;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
+using Point = System.Drawing.Point;
+
+namespace Shared.Tui.Files;
+
+/// <summary>
+/// One folder as a list with columns: the name, then the columns given (by default size, modified time and type). It keeps a history of the
+/// folders it has shown, the marks of the entries, and a search below the folder. It knows nothing about tabs, documents, dialogs or file
+/// operations: the owner reacts through its events and calls its methods.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <b>Loading.</b> A folder is read on the thread pool. The view waits for the read up to a short grace period and applies it at once when it
+/// is done, so an ordinary folder appears straight away. A slower read is applied later, on the UI thread, with <see cref="IsLoading"/> true
+/// meanwhile. Until a result is applied the folder, its entries and the cursor stay as they were, and Enter, Right and the marks do nothing;
+/// moving the cursor, Back, Up and Cancel still work. A newer load supersedes an older one, and a superseded, cancelled or late result after
+/// <see cref="Dispose(bool)"/> is never applied.
+/// </para>
+/// <para>
+/// <b>Selection memory.</b> For the life of the view each folder remembers its cursor entry, its row and its scroll offset, when the view leaves
+/// it or starts a search in it. Showing a folder again selects the explicitly named entry, else the remembered one (or the remembered row when
+/// the entry is gone), else the child the view came up from, else the first row.
+/// </para>
+/// <para>
+/// <b>Search.</b> The search runs below the folder on the thread pool and its results are published on the UI thread at most every publish
+/// interval, and at the end. While the cursor has not moved it stays on the first row; once the user moves it, it follows its entry.
+/// </para>
+/// </remarks>
+public sealed partial class FileListView : View
+{
+    private static readonly System.IO.Abstractions.FileSystem Files = new();
+    private static readonly Color LightGray = new(0xD0, 0xD0, 0xD0);
+    private static readonly TimeSpan DefaultGrace = TimeSpan.FromMilliseconds(50);
+    private static readonly TimeSpan DefaultPublishInterval = TimeSpan.FromMilliseconds(250);
+
+    private readonly IApplication _app;
+    private readonly IReadOnlyList<FileListColumn> _columns;
+    private readonly Func<string, CancellationToken, FolderContents> _read;
+    private readonly Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>> _searchFunction;
+    private readonly Action<Action> _post;
+    private readonly TimeSpan _grace;
+    private readonly TimeSpan _publishInterval;
+    private readonly Func<DateTime> _clock;
+    private readonly FileSystemIconProvider _icons = new() { UseNerdIcons = NerdFontDetector.Detect() };
+    private readonly FolderHistory _history = new();
+    private readonly Dictionary<string, Memo> _memos = new(PathComparison.Comparer);
+    private readonly HashSet<string> _marks = new(PathComparison.Comparer);
+    private readonly NameTypeAhead _typeAhead = new();
+    private readonly RowsView _rows;
+
+    private IDriver? _subscribedDriver;
+    private bool _disposed;
+    private Func<FolderEntry, bool>? _filter;
+
+    // The folder as it was read (or as the search found it), before the filter and the sort; and what is shown of it.
+    private IReadOnlyList<FolderEntry> _raw = [];
+    private FolderEntry[] _entries = [];
+    private int[] _widest = [];
+    private int _cursor;
+    private FolderSortColumn _sortColumn = FolderSortColumn.Name;
+    private bool _sortAscending = true;
+    private string? _launchFolder;
+
+    // The load in progress: its sequence number (a result is applied only when it is still the latest), and its cancellation.
+    private int _loadSeq;
+    private CancellationTokenSource? _loadCts;
+
+    // The search: its sequence number, its cancellation, whether it still runs, and whether the cursor stays on its entry as results arrive (the
+    // user moved it, or the search is a repeat) or on the first row.
+    private int _searchSeq;
+    private CancellationTokenSource? _searchCts;
+    private bool _searchRunning;
+    private bool _searchKeepsCursor;
+
+    // The run of a Shift selection: the row it started on, and the marks it started with.
+    private (int Anchor, HashSet<string> Base)? _run;
+
+    /// <summary>Creates a list of the standard columns, which reads folders with <see cref="FolderListing"/> and searches with <see cref="FolderSearch"/>.</summary>
+    /// <param name="app">The application the list runs in. Its driver supplies the terminal's default colours and its UI thread the results.</param>
+    /// <param name="columns">The columns after the name. Null shows the standard columns (size, modified time, type).</param>
+    public FileListView(IApplication app, IReadOnlyList<FileListColumn>? columns = null)
+        : this(app, columns, null, null, null, null, null, null)
+    {
+    }
+
+    /// <summary>The constructor the tests use to replace the file system, the posting to the UI thread, and the timing.</summary>
+    /// <param name="app">The application the list runs in.</param>
+    /// <param name="columns">The columns after the name, or null for the standard ones.</param>
+    /// <param name="read">Reads a folder. Null reads the disk with <see cref="FolderListing.Read"/>.</param>
+    /// <param name="search">Searches below a folder. Null searches with <see cref="FolderSearch.Find"/>.</param>
+    /// <param name="post">Runs an action on the UI thread. Null invokes it on the application's UI thread.</param>
+    /// <param name="grace">How long the UI waits for a read before it returns. Null uses 50 ms.</param>
+    /// <param name="publishInterval">How often search results are published. Null uses 250 ms.</param>
+    /// <param name="clock">The clock for the ages of entries, and the key timing. Null uses the local time.</param>
+    internal FileListView(
+        IApplication app,
+        IReadOnlyList<FileListColumn>? columns,
+        Func<string, CancellationToken, FolderContents>? read,
+        Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>>? search,
+        Action<Action>? post,
+        TimeSpan? grace,
+        TimeSpan? publishInterval,
+        Func<DateTime>? clock)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        _app = app;
+        _clock = clock ?? (() => DateTime.Now);
+        _columns = columns ?? FileListColumns.Standard(_clock);
+        _widest = WidestTexts();
+        _read = read ?? FolderListing.Read;
+        _searchFunction = search ?? ((folder, terms, filter, cancellation) =>
+            FolderSearch.Find(folder, terms, filter, FolderSearch.DefaultMaxResults, cancellation));
+        _post = post ?? (action => _app.Invoke(action));
+        _grace = grace ?? DefaultGrace;
+        _publishInterval = publishInterval ?? DefaultPublishInterval;
+
+        CanFocus = true;
+        _rows = new RowsView(this)
+        {
+            X = 0,
+            Y = 1,
+            Width = Dim.Fill(),
+            Height = Dim.Fill(),
+            ViewportSettings = ViewportSettingsFlags.HasVerticalScrollBar,
+        };
+        Add(_rows);
+        _rows.SetContentHeight(0);
+
+        // The driver, and so the terminal's default colours, is known once the view is initialized in the application.
+        Initialized += (_, _) => Subscribe();
+    }
+
+    /// <summary>Raised when any of the state of the list changed. Raised on the UI thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised when Enter, a double click, or Right is used on a file. The list does not open files itself.</summary>
+    public event Action<FolderEntry>? FileActivated;
+
+    /// <summary>
+    /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/> or Shift+F10) is pressed, and on a right click. The point is on the screen:
+    /// the cursor row's name for a key, the clicked row, or the click itself on blank space.
+    /// </summary>
+    public event Action<Point>? ContextRequested;
+
+    /// <summary>Raised with a message for the user, such as that a folder is unavailable and another one is shown.</summary>
+    public event Action<string>? Notice;
+
+    /// <summary>The folder shown, as a full path. Empty until a folder is opened.</summary>
+    public string Folder { get; private set; } = string.Empty;
+
+    /// <summary>The entries shown, after the filter and the sort (the search results while searching).</summary>
+    public IReadOnlyList<FolderEntry> Entries => _entries;
+
+    /// <summary>The entry under the cursor, or null when no row is shown.</summary>
+    public FolderEntry? Current => _cursor >= 0 && _cursor < _entries.Length ? _entries[_cursor] : null;
+
+    /// <summary>
+    /// The entries to act on: the marked ones in the order shown. When nothing is marked, the cursor's entry alone, or none when no row is shown.
+    /// </summary>
+    public IReadOnlyList<FolderEntry> Selected
+    {
+        get
+        {
+            if (_marks.Count == 0)
+            {
+                return Current is { } current ? [current] : [];
+            }
+
+            return _entries.Where(entry => _marks.Contains(entry.FullPath)).ToArray();
+        }
+    }
+
+    /// <summary>The number of marked entries.</summary>
+    public int MarkedCount => _marks.Count;
+
+    /// <summary>The message for a folder that could not be read, or null. It is shown in the list when there are no rows.</summary>
+    public string? Error { get; private set; }
+
+    /// <summary>True while a folder is being read and its result is not applied yet.</summary>
+    public bool IsLoading { get; private set; }
+
+    /// <summary>The words of the search shown, running or finished, or empty when the folder is listed.</summary>
+    public string SearchTerms { get; private set; } = string.Empty;
+
+    /// <summary>True from the start of a search until a folder is listed again. It stays true when the search has finished.</summary>
+    public bool IsSearching { get; private set; }
+
+    /// <summary>True when the search stopped at <see cref="FolderSearch.DefaultMaxResults"/> results.</summary>
+    public bool IsSearchTruncated { get; private set; }
+
+    /// <summary>The column the entries are sorted by.</summary>
+    public FolderSortColumn SortColumn => _sortColumn;
+
+    /// <summary>Whether the sort is ascending. Folders always come first.</summary>
+    public bool SortAscending => _sortAscending;
+
+    /// <summary>True when there is a folder to go back to. Back with no history goes up instead.</summary>
+    public bool CanGoBack => _history.PeekBack is not null;
+
+    /// <summary>True when there is a folder to go forward to.</summary>
+    public bool CanGoForward => _history.PeekForward is not null;
+
+    /// <summary>Whether the icons are Nerd Font glyphs. Defaults to <see cref="NerdFontDetector.Detect"/>.</summary>
+    public bool UseNerdIcons
+    {
+        get => _icons.UseNerdIcons;
+        set
+        {
+            if (_icons.UseNerdIcons == value)
+            {
+                return;
+            }
+
+            _icons.UseNerdIcons = value;
+            Redraw();
+        }
+    }
+
+    /// <summary>
+    /// Decides which entries are listed. The cursor stays on its entry when it is still listed, else goes to the first row. While searching, the
+    /// search runs again with the filter.
+    /// </summary>
+    public Func<FolderEntry, bool>? Filter
+    {
+        get => _filter;
+        set
+        {
+            if (ReferenceEquals(_filter, value))
+            {
+                return;
+            }
+
+            _filter = value;
+            if (_disposed)
+            {
+                return;
+            }
+
+            Replace(_raw, Current?.FullPath, 0);
+            if (IsSearching)
+            {
+                RepeatSearch();
+            }
+
+            Notify();
+        }
+    }
+
+    /// <summary>
+    /// Shows a folder. It is recorded in the history when it differs from the folder shown. A folder that does not exist shows the nearest
+    /// folder that can be read, and <see cref="Notice"/> says so. A folder that cannot be read is shown empty, with <see cref="Error"/>.
+    /// </summary>
+    /// <param name="folder">The folder to show.</param>
+    /// <param name="select">The name of the entry to put the cursor on, or null to use the selection memory.</param>
+    public void Open(string folder, string? select = null)
+    {
+        ArgumentNullException.ThrowIfNull(folder);
+        if (_disposed)
+        {
+            return;
+        }
+
+        StartLoad(folder, Nav.Visit, select);
+    }
+
+    /// <summary>Shows the folder of a path, with the path's entry selected.</summary>
+    /// <param name="path">A file or a folder. Its parent folder is shown, with the entry selected; a root has no parent and is shown as it is.</param>
+    public void Reveal(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        if (_disposed)
+        {
+            return;
+        }
+
+        string trimmed = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string? parent = Path.GetDirectoryName(trimmed);
+        if (parent is null)
+        {
+            Open(trimmed);
+        }
+        else
+        {
+            Open(parent, Path.GetFileName(trimmed));
+        }
+    }
+
+    /// <summary>Shows the folder above the one shown. Does nothing at a root.</summary>
+    public void Up()
+    {
+        if (_disposed || Folder.Length == 0)
+        {
+            return;
+        }
+
+        string? parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Folder));
+        if (parent is not null)
+        {
+            StartLoad(parent, Nav.Visit, null);
+        }
+    }
+
+    /// <summary>Goes back to the folder shown before this one. With no history, goes up.</summary>
+    public void Back()
+    {
+        if (_disposed || Folder.Length == 0)
+        {
+            return;
+        }
+
+        if (_history.PeekBack is { } target)
+        {
+            StartLoad(target, Nav.Back, null);
+            return;
+        }
+
+        Up();
+    }
+
+    /// <summary>Goes forward again after a <see cref="Back"/>.</summary>
+    public void Forward()
+    {
+        if (_disposed || Folder.Length == 0)
+        {
+            return;
+        }
+
+        if (_history.PeekForward is { } target)
+        {
+            StartLoad(target, Nav.Forward, null);
+        }
+    }
+
+    /// <summary>
+    /// Reads the folder again. The cursor stays on its entry when it is still listed; else it goes to the row it was on, clamped. While searching,
+    /// the search runs again and keeps the cursor's entry when it is found again.
+    /// </summary>
+    public void Refresh()
+    {
+        if (_disposed || Folder.Length == 0)
+        {
+            return;
+        }
+
+        if (IsSearching)
+        {
+            RepeatSearch();
+            Notify();
+            return;
+        }
+
+        StartLoad(Folder, Nav.Refresh, null);
+    }
+
+    /// <summary>Sorts the entries. The cursor stays on its entry, else goes to the first row. Folders always come first.</summary>
+    /// <param name="column">The column to sort by.</param>
+    /// <param name="ascending">False to reverse the order.</param>
+    public void Sort(FolderSortColumn column, bool ascending)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _sortColumn = column;
+        _sortAscending = ascending;
+        Replace(_raw, Current?.FullPath, 0);
+        Notify();
+    }
+
+    /// <summary>
+    /// Searches below the folder for the words (see <see cref="FolderSearch.Find"/>). Blank words end the search and show the folder again, with
+    /// the selection it had when the search started. A new search replaces the old one.
+    /// </summary>
+    /// <param name="terms">The words to search for.</param>
+    public void Search(string terms)
+    {
+        ArgumentNullException.ThrowIfNull(terms);
+        if (_disposed)
+        {
+            return;
+        }
+
+        string trimmed = terms.Trim();
+        if (trimmed.Length == 0)
+        {
+            EndSearch();
+            return;
+        }
+
+        if (Folder.Length == 0)
+        {
+            return;
+        }
+
+        CancelLoad();
+        if (!IsSearching)
+        {
+            _memos[Folder] = CaptureMemo();
+        }
+
+        IsSearching = true;
+        SearchTerms = trimmed;
+        IsSearchTruncated = false;
+        Error = null;
+        _searchKeepsCursor = false;
+        Replace([], null, 0);
+        StartSearchWorker(publishPartial: true);
+        Notify();
+    }
+
+    /// <summary>Unmarks every entry.</summary>
+    public void ClearMarks()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _marks.Clear();
+        _run = null;
+        Notify();
+    }
+
+    /// <summary>
+    /// Stops the load in progress or the search that is running. Its result is not shown. A search that has finished is not cancelled (use an
+    /// empty <see cref="Search"/> to end it).
+    /// </summary>
+    /// <returns>True when a load or a running search was cancelled.</returns>
+    public bool Cancel()
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        if (IsLoading)
+        {
+            CancelLoad();
+            Notify();
+            return true;
+        }
+
+        if (IsSearching && _searchRunning)
+        {
+            EndSearch();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !_disposed)
+        {
+            _disposed = true;
+            _loadSeq++;
+            _loadCts?.Cancel();
+            CancelSearchWorker();
+            Unsubscribe();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <inheritdoc/>
+    protected override void OnHasFocusChanged(bool newHasFocus, View? previousFocusedView, View? focusedView)
+    {
+        base.OnHasFocusChanged(newHasFocus, previousFocusedView, focusedView);
+        Redraw();
+    }
+
+    // Starts a read of a folder. It is applied at once when it finishes within the grace period, and later otherwise.
+    private void StartLoad(string requested, Nav nav, string? select)
+    {
+        _launchFolder ??= requested;
+        string? launch = _launchFolder;
+        _loadSeq++;
+        _loadCts?.Cancel();
+        var cancellation = new CancellationTokenSource();
+        _loadCts = cancellation;
+        var pending = new PendingLoad(_loadSeq, nav, select);
+        Task<Loaded> task = Task.Run(() => ResolveFolder(requested, launch, cancellation.Token), cancellation.Token);
+
+        if (task.Wait(_grace))
+        {
+            ApplyLoad(pending, task.Result);
+            return;
+        }
+
+        IsLoading = true;
+        Notify();
+        task.ContinueWith(
+            finished =>
+            {
+                if (finished.Status == TaskStatus.RanToCompletion)
+                {
+                    Loaded loaded = finished.Result;
+                    _post(() => ApplyLoad(pending, loaded));
+                }
+            },
+            TaskScheduler.Default);
+    }
+
+    // Reads the folder on the thread pool. A folder that does not exist is replaced by the nearest one that can be read.
+    private Loaded ResolveFolder(string requested, string? launch, CancellationToken cancellation)
+    {
+        try
+        {
+            if (Directory.Exists(requested))
+            {
+                return new Loaded(_read(requested, cancellation), null);
+            }
+
+            string? nearest = launch is null ? null : FolderListing.NearestReadable(requested, launch);
+            if (nearest is null)
+            {
+                return new Loaded(_read(requested, cancellation), null);
+            }
+
+            return new Loaded(_read(nearest, cancellation), requested);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return new Loaded(new FolderContents(requested, [], ex.Message), null);
+        }
+    }
+
+    // Shows a read folder on the UI thread, if it is still the one awaited.
+    private void ApplyLoad(PendingLoad pending, Loaded loaded)
+    {
+        if (_disposed || pending.Id != _loadSeq)
+        {
+            return;
+        }
+
+        IsLoading = false;
+        FolderContents contents = loaded.Contents;
+        string old = Folder;
+        bool changed = old.Length == 0 || !SameFolder(old, contents.Folder);
+        bool wasSearching = IsSearching;
+        CancelSearchWorker();
+
+        // A search already keeps the memory of the folder it searched, so the search's cursor is not remembered in its place.
+        if (changed && old.Length > 0)
+        {
+            if (!wasSearching)
+            {
+                _memos[old] = CaptureMemo();
+            }
+
+            switch (pending.Nav)
+            {
+                case Nav.Visit:
+                    _history.Visit(old);
+                    break;
+                case Nav.Back:
+                    _history.MoveBack(old);
+                    break;
+                case Nav.Forward:
+                    _history.MoveForward(old);
+                    break;
+            }
+        }
+        else if (pending.Nav == Nav.Back)
+        {
+            // The folder to go back to is gone and this folder is shown in its place. Without this, Back would stay on it for good.
+            _history.DropBack();
+        }
+        else if (pending.Nav == Nav.Forward)
+        {
+            _history.DropForward();
+        }
+
+        IsSearching = false;
+        SearchTerms = string.Empty;
+        IsSearchTruncated = false;
+        Folder = contents.Folder;
+        Error = contents.Error;
+        if (changed || wasSearching || pending.Nav == Nav.Restore || pending.Select is not null)
+        {
+            ShowListing(contents.Entries, changed ? old : null, pending.Select);
+        }
+        else
+        {
+            Replace(contents.Entries, Current?.FullPath, _cursor);
+        }
+
+        Notify();
+        if (loaded.Missing is { } requested)
+        {
+            Notice?.Invoke($"{requested} is unavailable; showing {contents.Folder}.");
+        }
+    }
+
+    // Shows a listing of a folder just opened, with the selection memory: the named entry, else the remembered one, else the child the view came
+    // up from, else the first row.
+    private void ShowListing(IReadOnlyList<FolderEntry> raw, string? previous, string? select)
+    {
+        _marks.Clear();
+        string? path = null;
+        int fallback = 0;
+        bool fromMemory = false;
+        int offset = 0;
+        if (select is not null)
+        {
+            path = FindName(raw, select);
+        }
+
+        if (path is null && _memos.TryGetValue(Folder, out Memo? memo))
+        {
+            fromMemory = true;
+            offset = memo.Offset;
+            fallback = memo.Row;
+            if (memo.Name is not null)
+            {
+                path = FindName(raw, memo.Name);
+            }
+        }
+
+        if (path is null && !fromMemory && previous is not null && ChildName(Folder, previous) is { } child)
+        {
+            path = FindName(raw, child);
+        }
+
+        Replace(raw, path, fallback);
+        SetOffset(fromMemory ? offset : 0);
+        EnsureCursorVisible();
+    }
+
+    // Puts a new list of entries in place: applies the filter and the sort, keeps the marks that are still shown, and puts the cursor on the entry
+    // with the path, else on the fallback row (clamped), else on the first row when there is no fallback row.
+    private void Replace(IReadOnlyList<FolderEntry> raw, string? keepPath, int fallbackRow)
+    {
+        _raw = raw;
+        Func<FolderEntry, bool>? filter = _filter;
+        _entries = FolderSort.Sort(filter is null ? raw : raw.Where(filter), _sortColumn, _sortAscending);
+        var shown = new HashSet<string>(_entries.Select(entry => entry.FullPath), PathComparison.Comparer);
+        _marks.RemoveWhere(path => !shown.Contains(path));
+        _run = null;
+
+        int index = keepPath is null ? -1 : IndexOfPath(keepPath);
+        _cursor = index >= 0 ? index : Math.Clamp(fallbackRow, 0, Math.Max(0, _entries.Length - 1));
+        _widest = WidestTexts();
+        _rows.SetContentHeight(_entries.Length);
+        EnsureCursorVisible();
+    }
+
+    // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished.
+    private void RepeatSearch()
+    {
+        _searchKeepsCursor = true;
+        StartSearchWorker(publishPartial: false);
+    }
+
+    // Reads the folder again in place of the results. The list stays in the search until the folder is shown, so that a read that is cancelled
+    // or superseded leaves the results as they are.
+    private void EndSearch()
+    {
+        if (!IsSearching)
+        {
+            return;
+        }
+
+        CancelSearchWorker();
+        StartLoad(Folder, Nav.Restore, null);
+    }
+
+    private void CancelLoad()
+    {
+        _loadSeq++;
+        _loadCts?.Cancel();
+        IsLoading = false;
+    }
+
+    // Stops the search: its results are no longer published.
+    private void CancelSearchWorker()
+    {
+        _searchSeq++;
+        _searchCts?.Cancel();
+        _searchRunning = false;
+    }
+
+    // With publishPartial the results are shown as they are found; without it only when the search has finished.
+    private void StartSearchWorker(bool publishPartial)
+    {
+        CancelSearchWorker();
+        _searchRunning = true;
+        int id = _searchSeq;
+        var cancellation = new CancellationTokenSource();
+        _searchCts = cancellation;
+        string folder = Folder;
+        string terms = SearchTerms;
+        Func<FolderEntry, bool>? filter = _filter;
+        Task.Run(() => RunSearch(id, folder, terms, filter, publishPartial, cancellation.Token), cancellation.Token);
+    }
+
+    // The search on the thread pool. A timer publishes the results found since the last time, so that a match is shown also when the search goes on
+    // for long without finding another. The posts are made under the lock, so none can follow the final one.
+    private void RunSearch(int id, string folder, string terms, Func<FolderEntry, bool>? filter, bool publishPartial, CancellationToken cancellation)
+    {
+        var gate = new Lock();
+        var found = new List<FolderEntry>();
+        int published = 0;
+        bool finished = false;
+        string? error = null;
+
+        void Publish(bool final)
+        {
+            lock (gate)
+            {
+                if (finished || (!final && found.Count == published))
+                {
+                    return;
+                }
+
+                finished = final;
+                published = found.Count;
+                FolderEntry[] results = [.. found];
+                _post(() => ApplySearch(id, results, final, error));
+            }
+        }
+
+        using Timer? timer = publishPartial ? new Timer(_ => Publish(final: false), null, _publishInterval, _publishInterval) : null;
+        try
+        {
+            foreach (FolderEntry entry in _searchFunction(folder, terms, filter, cancellation))
+            {
+                cancellation.ThrowIfCancellationRequested();
+                lock (gate)
+                {
+                    found.Add(entry);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return; // superseded or ended: ApplySearch ignores what the timer may still post
+        }
+        catch (Exception ex)
+        {
+            error = ex.Message;
+        }
+
+        Publish(final: true);
+    }
+
+    // Shows the results published so far, on the UI thread.
+    private void ApplySearch(int id, FolderEntry[] results, bool final, string? error)
+    {
+        if (_disposed || id != _searchSeq || !IsSearching)
+        {
+            return;
+        }
+
+        if (final)
+        {
+            _searchRunning = false;
+            IsSearchTruncated = results.Length >= FolderSearch.DefaultMaxResults;
+            Error = error;
+        }
+
+        Replace(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
+        Notify();
+    }
+
+    private void SetOffset(int y)
+    {
+        int visible = Math.Max(1, _rows.Viewport.Height);
+        int max = Math.Max(0, _entries.Length - visible);
+        int clamped = Math.Clamp(y, 0, max);
+        if (clamped != _rows.Viewport.Y)
+        {
+            _rows.Viewport = _rows.Viewport with { Y = clamped };
+        }
+    }
+
+    // Scrolls the smallest amount that brings the cursor's row on the screen.
+    private void EnsureCursorVisible()
+    {
+        int visible = Math.Max(1, _rows.Viewport.Height);
+        int y = _rows.Viewport.Y;
+        if (_cursor < y)
+        {
+            y = _cursor;
+        }
+        else if (_cursor >= y + visible)
+        {
+            y = _cursor - visible + 1;
+        }
+
+        SetOffset(y);
+    }
+
+    // Moves the cursor to a row, clamped to the rows shown, and keeps it on the screen.
+    private void MoveCursorTo(int row)
+    {
+        _cursor = Math.Clamp(row, 0, Math.Max(0, _entries.Length - 1));
+        _searchKeepsCursor = true;
+
+        EnsureCursorVisible();
+        Notify();
+    }
+
+    private void Notify()
+    {
+        Redraw();
+        Changed?.Invoke();
+    }
+
+    private void Redraw()
+    {
+        SetNeedsDraw();
+        _rows.SetNeedsDraw();
+    }
+
+    private Memo CaptureMemo() => new(Current?.Name, _cursor, _rows.Viewport.Y);
+
+    private int IndexOfPath(string path) =>
+        Array.FindIndex(_entries, entry => PathComparison.Comparer.Equals(entry.FullPath, path));
+
+    private static string? FindName(IReadOnlyList<FolderEntry> entries, string name) =>
+        entries.FirstOrDefault(entry => PathComparison.Comparer.Equals(entry.Name, name))?.FullPath;
+
+    // The name of the child of a parent folder that a folder is, or null when it is not a direct child.
+    private static string? ChildName(string parent, string child)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(child);
+        string? folder = Path.GetDirectoryName(trimmed);
+        return folder is not null && SameFolder(folder, parent) ? Path.GetFileName(trimmed) : null;
+    }
+
+    private static bool SameFolder(string a, string b) =>
+        PathComparison.Comparer.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b));
+
+    // The name column's text for an entry: its name, or its path below the folder while searching.
+    private string NameText(FolderEntry entry) =>
+        IsSearching ? Path.GetRelativePath(Folder, entry.FullPath) : entry.Name;
+
+    private int[] WidestTexts()
+    {
+        var widest = new int[_columns.Count];
+        for (int i = 0; i < _columns.Count; i++)
+        {
+            string title = _columns[i].Sort is null ? _columns[i].Title : _columns[i].Title + " ▲";
+            widest[i] = TextWidth.Columns(FileListText.Printable(title));
+        }
+
+        // Formatting every cell is the slow part of showing a large folder, so it stops where a column is already as wide as it can be.
+        for (int i = 0; i < _columns.Count; i++)
+        {
+            int enough = _columns[i].MaxWidth <= _columns[i].MinWidth ? 0 : _columns[i].MaxWidth;
+            foreach (FolderEntry entry in _entries)
+            {
+                if (widest[i] >= enough)
+                {
+                    break;
+                }
+
+                widest[i] = Math.Max(widest[i], TextWidth.Columns(FileListText.Printable(_columns[i].Text(entry))));
+            }
+        }
+
+        return widest;
+    }
+
+    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest);
+
+    private void Subscribe()
+    {
+        IDriver? driver = App?.Driver;
+        if (driver is null || ReferenceEquals(driver, _subscribedDriver))
+        {
+            return;
+        }
+
+        Unsubscribe();
+        driver.DefaultAttributeChanged += OnDefaultAttributeChanged;
+        _subscribedDriver = driver;
+    }
+
+    private void Unsubscribe()
+    {
+        if (_subscribedDriver is { } driver)
+        {
+            driver.DefaultAttributeChanged -= OnDefaultAttributeChanged;
+            _subscribedDriver = null;
+        }
+    }
+
+    private void OnDefaultAttributeChanged(object? sender, ValueChangedEventArgs<Attribute?> e) => Redraw();
+
+    // The state of a folder when it was left: the cursor's entry, its row and its scroll offset.
+    private sealed record Memo(string? Name, int Row, int Offset);
+
+    // A load requested and not yet applied: its sequence number, what to do with the history, and the entry to select.
+    private sealed record PendingLoad(int Id, Nav Nav, string? Select);
+
+    // The result of a read: the folder read, and the folder that was asked for when a different one was read in its place.
+    private sealed record Loaded(FolderContents Contents, string? Missing);
+
+    private enum Nav
+    {
+        Refresh,
+        Visit,
+        Back,
+        Forward,
+        Restore,
+    }
+}

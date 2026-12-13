@@ -129,6 +129,7 @@ the displayed folder with a trailing separator, such as `docs/`, so that it does
 | Ctrl+Q | The regular quit path. Esc no longer exits termex. |
 | F10 | The workspace menu, as on every tab. |
 | Right-click or the context menu key | Commands for the selected entries: Open with, rename, delete and so on. |
+| Space, Insert, Shift+movement, Ctrl+A, Ctrl+click, Shift+click | Mark entries. Commands act on the marked entries, or on the cursor's entry when none is marked. Marks survive sort and refresh, and end with the folder. |
 | Right-click on the browser tab | Copy the folder's path, Refresh, Close all documents. |
 | Shift+F1 | Copy a path of the selected entry. |
 
@@ -152,7 +153,7 @@ nearest readable ancestor, then the launch directory, and say so.
 | Project | Part |
 | --- | --- |
 | Shared.Core | Folder listing, sort order, per-platform details, and copy, move, rename, delete and new folder. No UI. |
-| Shared.Tui | `FileListView`: one folder in a Terminal.Gui TableView, with configurable columns, selection memory, history, search, and our colours and icons. Knows nothing about tabs, documents or dialogs. |
+| Shared.Tui | `FileListView`: one folder as rows it draws itself, with configurable columns, marks, selection memory, history, search, and our colours and icons. Knows nothing about tabs, documents or dialogs. |
 | Termex | `BrowserView`: the path row, one or two file lists, hints and commands. |
 
 The browser is not an IEditorSession, because it has no document to save. Give the workspace a smaller tab
@@ -178,7 +179,9 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 
 ### The fork
 
-The browser uses TableView, which the fork does not modify, and adds nothing to FileDialog. Once it replaces
+The browser draws its own list, as the grids of the other apps do, and adds nothing to the fork. Terminal.Gui's
+TableView was rejected: its type-to-jump base class is internal, its multi-selection always includes the cursor's
+row, and a long name pushes the other columns off the screen. Once the browser replaces
 the modal browser, remove from the fork what only that browser used: FileDialog.Browser.cs,
 FileDialogBrowserState, and the history and folder memory capture. Keep the changes the pickers use.
 

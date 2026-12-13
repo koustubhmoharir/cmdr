@@ -1,0 +1,412 @@
+using System.Text;
+using Shared.Core;
+using Terminal.Gui.Input;
+using Terminal.Gui.Views;
+using Point = System.Drawing.Point;
+
+namespace Shared.Tui.Files;
+
+/// <summary>
+/// The keys and the mouse of <see cref="FileListView"/>, and the marks. A key the list does not use is left unhandled, so that the owner sees
+/// it (Delete, Ctrl+R, Esc, the function keys, Tab and so on).
+/// </summary>
+public sealed partial class FileListView
+{
+    // The rows moved by one turn of the wheel.
+    private const int WheelRows = 3;
+
+    /// <inheritdoc/>
+    protected override bool OnKeyDown(Key key)
+    {
+        if (_disposed)
+        {
+            return false;
+        }
+
+        if (key == PopoverMenu.DefaultKey || key == Key.F10.WithShift)
+        {
+            return RaiseContextAtCursor();
+        }
+
+        if (key == Key.CursorUp.WithAlt)
+        {
+            Up();
+            return true;
+        }
+
+        if (key == Key.CursorLeft.WithAlt)
+        {
+            Back();
+            return true;
+        }
+
+        if (key == Key.CursorRight.WithAlt)
+        {
+            Forward();
+            return true;
+        }
+
+        if (MoveTarget(key) is { } row)
+        {
+            if (key.IsShift && !IsLoading)
+            {
+                ExtendRun(row);
+            }
+            else
+            {
+                _run = null;
+                MoveCursorTo(row);
+            }
+
+            return true;
+        }
+
+        if (key == Key.CursorLeft)
+        {
+            Up();
+            return true;
+        }
+
+        if (key == Key.Backspace)
+        {
+            Back();
+            return true;
+        }
+
+        if (key == Key.Backspace.WithShift)
+        {
+            Forward();
+            return true;
+        }
+
+        if (key == Key.Enter)
+        {
+            Activate();
+            return true;
+        }
+
+        if (key == Key.CursorRight)
+        {
+            if (!IsLoading && Current is { IsFolder: true } folder)
+            {
+                Open(folder.FullPath);
+            }
+
+            return true;
+        }
+
+        if (key == Key.Space)
+        {
+            _run = null;
+            ToggleMarkAt(_cursor);
+            return true;
+        }
+
+        if (key == Key.InsertChar)
+        {
+            _run = null;
+            ToggleMarkAt(_cursor);
+            if (_cursor + 1 < _entries.Length)
+            {
+                MoveCursorTo(_cursor + 1);
+            }
+
+            return true;
+        }
+
+        if (key == Key.A.WithCtrl)
+        {
+            MarkAll();
+            return true;
+        }
+
+        Rune rune = key.AsRune;
+        if (rune != default && !Rune.IsControl(rune) && rune != new Rune(' '))
+        {
+            int? target = _typeAhead.Type(_entries, _cursor, rune.ToString(), _clock());
+            if (target is { } found)
+            {
+                _run = null;
+                MoveCursorTo(found);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <inheritdoc/>
+    protected override bool OnMouseEvent(Mouse mouse)
+    {
+        if (_disposed || mouse.Position is not { } point)
+        {
+            return base.OnMouseEvent(mouse);
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.WheeledDown))
+        {
+            SetOffset(_rows.Viewport.Y + WheelRows);
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.WheeledUp))
+        {
+            SetOffset(_rows.Viewport.Y - WheelRows);
+            return true;
+        }
+
+        if (point.Y == 0)
+        {
+            return HeaderClicked(mouse, point.X);
+        }
+
+        int row = point.Y - 1 + _rows.Viewport.Y;
+        bool onRow = row >= 0 && row < _entries.Length;
+
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked))
+        {
+            if (!onRow)
+            {
+                return false;
+            }
+
+            _run = null;
+            MoveCursorTo(row);
+            Activate();
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
+        {
+            SetFocus();
+            if (!onRow)
+            {
+                return true;
+            }
+
+            _run = null;
+            if (mouse.Flags.HasFlag(MouseFlags.Ctrl))
+            {
+                MoveCursorTo(row);
+                ToggleMarkAt(row);
+            }
+            else if (mouse.Flags.HasFlag(MouseFlags.Shift))
+            {
+                if (!IsLoading)
+                {
+                    MarkBetween(_cursor, row);
+                }
+
+                MoveCursorTo(row);
+            }
+            else
+            {
+                MoveCursorTo(row);
+            }
+
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
+        {
+            SetFocus();
+            if (onRow)
+            {
+                _run = null;
+                MoveCursorTo(row);
+                if (!_marks.Contains(_entries[row].FullPath))
+                {
+                    _marks.Clear();
+                    Notify();
+                }
+
+                ContextRequested?.Invoke(ScreenPointOfRow(row));
+            }
+            else if (point.Y >= 1)
+            {
+                ContextRequested?.Invoke(mouse.ScreenPosition);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. Nothing happens while a folder is loading.
+    private void Activate()
+    {
+        if (IsLoading || Current is not { } entry)
+        {
+            return;
+        }
+
+        if (entry.IsFolder)
+        {
+            Open(entry.FullPath);
+        }
+        else
+        {
+            FileActivated?.Invoke(entry);
+        }
+    }
+
+    // The row a movement key goes to, or null for a key that is not a movement. Shift is ignored here, so that the caller sees the same row
+    // with and without it. Alt is not a movement (Alt+Up, Alt+Left and Alt+Right are handled before).
+    private int? MoveTarget(Key key)
+    {
+        if (key.IsAlt)
+        {
+            return null;
+        }
+
+        Key bare = key.NoShift;
+        int page = Math.Max(1, _rows.Viewport.Height);
+        if (!key.IsCtrl)
+        {
+            if (bare == Key.CursorUp)
+            {
+                return _cursor - 1;
+            }
+
+            if (bare == Key.CursorDown)
+            {
+                return _cursor + 1;
+            }
+
+            if (bare == Key.PageUp)
+            {
+                return _cursor - page;
+            }
+
+            if (bare == Key.PageDown)
+            {
+                return _cursor + page;
+            }
+        }
+
+        Key unmodified = bare.NoCtrl;
+        if (unmodified == Key.Home)
+        {
+            return 0;
+        }
+
+        if (unmodified == Key.End)
+        {
+            return _entries.Length - 1;
+        }
+
+        return null;
+    }
+
+    // A Shift movement: the run starts on the cursor's row, the first time, and the marks are the marks it started with plus the rows from the
+    // run's start to the new cursor. The run's own marks are replaced as it grows or shrinks.
+    private void ExtendRun(int row)
+    {
+        _run ??= (_cursor, new HashSet<string>(_marks, PathComparison.Comparer));
+        (int anchor, HashSet<string> marksBefore) = _run.Value;
+        MoveCursorTo(row);
+        _marks.Clear();
+        _marks.UnionWith(marksBefore);
+        int from = Math.Min(anchor, _cursor);
+        int to = Math.Max(anchor, _cursor);
+        for (int i = from; i <= to && i < _entries.Length; i++)
+        {
+            _marks.Add(_entries[i].FullPath);
+        }
+
+        Notify();
+    }
+
+    // Marks the rows from one row to another, both included, without unmarking any.
+    private void MarkBetween(int first, int last)
+    {
+        int from = Math.Min(first, last);
+        int to = Math.Max(first, last);
+        for (int i = Math.Max(0, from); i <= to && i < _entries.Length; i++)
+        {
+            _marks.Add(_entries[i].FullPath);
+        }
+
+        Notify();
+    }
+
+    private void ToggleMarkAt(int row)
+    {
+        if (IsLoading || row < 0 || row >= _entries.Length)
+        {
+            return;
+        }
+
+        string path = _entries[row].FullPath;
+        if (!_marks.Remove(path))
+        {
+            _marks.Add(path);
+        }
+
+        Notify();
+    }
+
+    private void MarkAll()
+    {
+        if (IsLoading)
+        {
+            return;
+        }
+
+        _run = null;
+        _marks.Clear();
+        foreach (FolderEntry entry in _entries)
+        {
+            _marks.Add(entry.FullPath);
+        }
+
+        Notify();
+    }
+
+    // Asks for the context menu at the cursor's row, scrolled into view; on the first row of an empty list, whose owner may still have commands
+    // for the folder.
+    private bool RaiseContextAtCursor()
+    {
+        EnsureCursorVisible();
+        ContextRequested?.Invoke(ScreenPointOfRow(_cursor));
+        return true;
+    }
+
+    // A click on the header sorts by the column under it; the gutter belongs to the name's header. A column without a sort does nothing.
+    private bool HeaderClicked(Mouse mouse, int x)
+    {
+        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
+        {
+            return false;
+        }
+
+        FileListLayout.Result layout = LayoutFor(_rows.Viewport.Width);
+        FolderSortColumn? column = null;
+        if (x < layout.NameWidth)
+        {
+            column = FolderSortColumn.Name;
+        }
+        else
+        {
+            foreach (FileListLayout.Shown shown in layout.Columns)
+            {
+                if (x >= shown.X && x < shown.X + shown.Width)
+                {
+                    column = _columns[shown.Index].Sort;
+                }
+            }
+        }
+
+        if (column is { } sortBy)
+        {
+            Sort(sortBy, sortBy == _sortColumn ? !_sortAscending : true);
+        }
+
+        return true;
+    }
+
+    // The screen point of a row's name, for the context menu.
+    private Point ScreenPointOfRow(int row) => _rows.ViewportToScreen(new Point(2, row - _rows.Viewport.Y));
+}
