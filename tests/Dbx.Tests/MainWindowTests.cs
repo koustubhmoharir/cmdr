@@ -810,7 +810,7 @@ public sealed class MainWindowTests : IDisposable
 
         // Beta is selected, with one query tab: its Tab 1 is listed, and no other numbered tab.
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false, TabCount: 1)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
@@ -1457,6 +1457,169 @@ public sealed class MainWindowTests : IDisposable
     }
 
     /// <summary>Runs the window in the application's loop at the test size, with the steps after the first draw.</summary>
+    [Fact]
+    public void Ctrl_F_in_the_query_editor_searches_its_text_and_F3_moves_between_the_matches_on_the_row_above_the_hints()
+    {
+        int selected = -1;
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one two one",
+            () =>
+            {
+                _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.CaretOffset = 0;
+                Press(Key.F.WithCtrl);
+            },
+            () => TypeText("one"),
+            () => Press(Key.F3),
+            () => selected = _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.SelectionStart);
+
+        Assert.Contains("^F Find", screens[3].Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("Find: one", screens[5].Text(HintsRow - 1), StringComparison.Ordinal);
+        Assert.Contains("1 of 2", screens[5].Text(HintsRow - 1), StringComparison.Ordinal);
+        Assert.Contains("2 of 2", screens[6].Text(HintsRow - 1), StringComparison.Ordinal);
+        Assert.Equal(8, selected);
+        Assert.False(_window.Search.IsOpen);
+    }
+
+    [Fact]
+    public void Esc_in_the_query_editor_closes_its_text_search_after_the_focus_is_back_in_the_editor()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one two",
+            () => Press(Key.F.WithCtrl),
+            () => Press(Key.Enter),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus),
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.False(_window.TextSearch.IsOpen);
+                Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus);
+            });
+    }
+
+    [Fact]
+    public void Ctrl_F_in_the_query_editor_closes_the_completion_popup_and_Esc_closes_the_popup_before_the_bar()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => TypeText("se"),
+            () => Press(Key.F.WithCtrl),
+            () => Assert.False(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Completion.IsOpen),
+            () => Press(Key.Enter),
+            () => Press(Key.Space.WithCtrl),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Completion.IsOpen),
+            () => Press(Key.Esc),
+            () =>
+            {
+                Assert.False(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Completion.IsOpen);
+                Assert.True(_window.TextSearch.IsOpen);
+            },
+            () => Press(Key.Esc),
+            () => Assert.False(_window.TextSearch.IsOpen));
+    }
+
+    [Fact]
+    public void Selecting_another_query_tab_closes_the_text_search()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one",
+            () => Press(Key.N.WithCtrl),
+            () => Press(Key.F.WithCtrl),
+            () => Press(Key.Enter),
+            () => Assert.True(_window.TextSearch.IsOpen),
+            () => Press(Key.PageUp.WithCtrl),
+            () =>
+            {
+                Assert.False(_window.TextSearch.IsOpen);
+            });
+    }
+
+    [Fact]
+    public void Only_one_search_bar_is_open_and_each_keeps_its_own_last_query()
+    {
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one two",
+            () => Press(Key.F.WithCtrl),
+            () => TypeText("one"),
+            () => _window.Search.Open(focusBar: false),
+            () =>
+            {
+                Assert.False(_window.TextSearch.IsOpen);
+                Assert.True(_window.Search.IsOpen);
+                Assert.Equal(string.Empty, _window.Search.Bar.Query.Text);
+                _window.TextSearch.Open(focusBar: false);
+                Assert.False(_window.Search.IsOpen);
+                Assert.True(_window.TextSearch.IsOpen);
+                Assert.Equal("one", _window.TextSearch.Bar.Query.Text);
+            });
+    }
+
+    [Fact]
+    public void The_palette_lists_the_find_commands_with_the_query_editor_focused()
+    {
+        string drawn = string.Empty;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () =>
+            {
+                using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
+                Press(CommandPalette.OpenKey);
+                watch.Finish();
+            });
+
+        Assert.Contains("Find next", drawn, StringComparison.Ordinal);
+        Assert.Contains("Find previous", drawn, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_palette_command_from_the_text_search_field_runs_on_the_query_editor()
+    {
+        int selected = -1;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one two one",
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.CaretOffset = 0,
+            () => Press(Key.F.WithCtrl),
+            () => TypeText("one"),
+            () => ChooseInPalette("find next"),
+            () => selected = _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.SelectionStart);
+
+        Assert.Equal(8, selected);
+    }
+
+    [Fact]
+    public void Ctrl_F_on_a_built_in_tab_does_not_open_the_text_search()
+    {
+        _offersTestTab = true;
+        Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.F.WithCtrl),
+            () =>
+            {
+                Assert.NotNull(_window.Workspace.SelectedBuiltInTab);
+                Assert.False(_window.TextSearch.IsOpen);
+            });
+    }
+
+    // Types the text into the focused view, one character at a time.
+    private void TypeText(string text)
+    {
+        foreach (char c in text)
+        {
+            Press(new Key(c));
+        }
+    }
+
     private List<TerminalScreen> Run(params Action[] steps) => TerminalHarness.RunWindow(_app, _window, Width, Height, steps);
 
     // Makes the view of a built-in tab for the tests, and keeps it for the assertions.

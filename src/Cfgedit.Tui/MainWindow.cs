@@ -92,6 +92,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly DetailLine _detail;
     private readonly HintsLine _hints;
     private readonly TreeSearch _search;
+    private readonly TextAreaSearch _textSearch;
 
     /// <summary>
     /// The workspace that hosts the window in one of its tabs, or null when the window is nested (see <see cref="HostedEditor"/>). Set by the
@@ -264,18 +265,25 @@ internal sealed class MainWindow : Window, ISearchHost
         _detail = new DetailLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _search = new TreeSearch(this, _tree, _controller);
+        _textSearch = new TextAreaSearch(() => _textView, ShowTextSearchBar);
 
         // The views ask for the problems at each layout and draw, so they are never those of an earlier document.
         _tree.SetProblemSource(CheckCurrent);
         _tableView.SetProblemSource(CheckCurrent);
 
-        // The search bar sits above the detail line. It is shown with the document area one row shorter (see ShowSearchBar).
+        // The search bars sit above the detail line, on the same row: the tree's and the text's, of which one is open at a time. The document
+        // area is one row shorter while a bar is open (see ShowSearchBar and ShowTextSearchBar).
         _search.Bar.X = 0;
         _search.Bar.Y = Pos.AnchorEnd(3);
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
-        Add(_titleBar, _content, _search.Bar, _detail, _hints);
+        _textSearch.Bar.X = 0;
+        _textSearch.Bar.Y = Pos.AnchorEnd(3);
+        _textSearch.Bar.Width = Dim.Fill();
+        _textSearch.Bar.Height = 1;
+        _textSearch.Bar.Visible = false;
+        Add(_titleBar, _content, _search.Bar, _textSearch.Bar, _detail, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         // T Table in the hints depends on the cursor's node, so the hints follow the cursor.
@@ -629,13 +637,31 @@ internal sealed class MainWindow : Window, ISearchHost
         SetNeedsLayout();
     }
 
+    /// <summary>
+    /// Shows or hides the text's search bar, on the row the tree's bar takes: the document area is one row shorter while it is open. The tree's
+    /// search closes first, as the two bars are never open together.
+    /// </summary>
+    /// <param name="open">True to show the bar.</param>
+    private void ShowTextSearchBar(bool open)
+    {
+        if (open)
+        {
+            _search.Close();
+        }
+
+        _content.Height = Dim.Fill(open ? 3 : 2);
+        _textSearch.Bar.Visible = open;
+        SetNeedsLayout();
+    }
+
     void ISearchHost.FocusTree() => _tree.SetFocus();
 
     void ISearchHost.ShowMessage(string text, bool error) => ShowMessage(text, error);
 
     /// <summary>
     /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
-    /// <see cref="Quit"/>), Ctrl+O shows the host's file browser, and Esc does nothing. Every other key is the text view's: typing, its own undo and redo.
+    /// <see cref="Quit"/>), Ctrl+O shows the host's file browser, and Ctrl+F, F3 and Shift+F3 open and move the text's search. Esc closes an open
+    /// search and does nothing else. Every other key is the text view's: typing, its own undo and redo.
     /// </summary>
     private bool HandleTextKey(Key key)
     {
@@ -664,8 +690,21 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == Key.F.WithCtrl)
+        {
+            _textSearch.Open(focusBar: true);
+            return true;
+        }
+
+        if (key == Key.F3 || key == Key.F3.WithShift)
+        {
+            _textSearch.Find(next: key == Key.F3);
+            return true;
+        }
+
         if (key == Key.Esc)
         {
+            _textSearch.HandleEscape();
             return true;
         }
 
@@ -1160,6 +1199,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>Shows the tree, with the focus on a node (or the document when null), and the document as it is.</summary>
     private void ShowTree(NodePath? focus)
     {
+        _textSearch.Close();
         _textView.Visible = false;
         _tree.Visible = true;
         _tree.SetDocument(_controller.Document, focus);
@@ -4872,10 +4912,19 @@ internal sealed class MainWindow : Window, ISearchHost
 
     /// <summary>
     /// Ctrl+F1: shows the command palette over the window, and runs the command chosen. While the search field has the focus, the focus first
-    /// goes to the tree (the search runs only in the tree), so the commands are the tree's and the chosen key does not type into the field;
-    /// cancelling gives the focus back to the field.
+    /// goes to the content of its search (the tree, or the text in text mode), so the commands are that content's and the chosen key does not type
+    /// into the field; cancelling gives the focus back to the field.
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(Ui, _search.Bar, ((ISearchHost)this).FocusTree, PaletteCommands);
+    private void ShowPalette()
+    {
+        if (_controller.Mode == EditMode.Text)
+        {
+            CommandPalette.Show(Ui, _textSearch.Bar, () => _textView.SetFocus(), PaletteCommands);
+            return;
+        }
+
+        CommandPalette.Show(Ui, _search.Bar, ((ISearchHost)this).FocusTree, PaletteCommands);
+    }
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)
     {

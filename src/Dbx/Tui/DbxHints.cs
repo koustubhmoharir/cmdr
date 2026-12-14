@@ -174,9 +174,9 @@ internal static class DbxHints
         new(DbxAction.Cancel, "Cancel", Key.F5.WithShift, "Shift+F5", "⇧F5 Cancel", state => state.Query && state.Running),
         new(DbxAction.Value, "Value", Key.Enter, "Enter", "Enter Value", state => state.Results, ResultsOnly: true),
         new(DbxAction.Copy, "Copy", Key.C.WithCtrl, "^C", "^C Copy", state => state.Results, ResultsOnly: true),
-        new(DbxAction.Find, "Find", Key.F.WithCtrl, "^F", "^F Find", state => state.Grid, ResultsOnly: true),
-        new(DbxAction.FindNext, "Find next", Key.F3, "F3", null, state => state.Grid, ResultsOnly: true),
-        new(DbxAction.FindPrevious, "Find previous", Key.F3.WithShift, "Shift+F3", null, state => state.Grid, ResultsOnly: true),
+        new(DbxAction.Find, "Find", Key.F.WithCtrl, "^F", "^F Find", Searchable),
+        new(DbxAction.FindNext, "Find next", Key.F3, "F3", null, Searchable),
+        new(DbxAction.FindPrevious, "Find previous", Key.F3.WithShift, "Shift+F3", null, Searchable),
         // Ctrl+Space is also Select column, of the results pane. The two are never available together: Complete is available when the results pane
         // has no focus, and Select column only with it focused. Complete comes first, so the window, which finds a key's command with Find, gets it.
         new(DbxAction.Complete, "Complete", Key.Space.WithCtrl, "^Space", null, state => state.Query && !state.Results),
@@ -201,18 +201,22 @@ internal static class DbxHints
         null,
         state => state.TabCount > index));
 
+    // The search commands are available in the results pane with a result set shown (its grid's search), and in the query editor with a query tab
+    // selected (the search of its text). The results pane takes its own keys (see ResultsPane), so the window takes them only in the editor.
+    private static bool Searchable(CommandState state) => state.Grid || (state.Query && !state.Results);
+
     /// <summary>The right part of the hints row, which stays at the right edge: the palette's key, then the quit key.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     /// <summary>
     /// The left part of the hints row in a state: the hints of the available commands, in order. When the results pane has the focus, its
-    /// commands come first, so that they stay on the row when the row is too narrow for all of them.
+    /// commands, Find among them, come first, so that they stay on the row when the row is too narrow for all of them.
     /// </summary>
     /// <param name="state">The state.</param>
     public static Hint Left(CommandState state) => KeyHints.Join(
         Commands
             .Where(command => command.Hint is not null && command.Available(state))
-            .OrderBy(command => command.ResultsOnly ? 0 : 1)
+            .OrderBy(command => command.ResultsOnly || (state.Results && command.Action == DbxAction.Find) ? 0 : 1)
             .Select(command => KeyHints.Bound(command.Key, command.Hint!))
             .ToArray());
 

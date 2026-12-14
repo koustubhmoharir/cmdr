@@ -26,7 +26,7 @@ public sealed class DbxHintsTests
     {
         string left = DbxHints.Left(WithQuery).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Open  F5 Run", left);
+        Assert.Equal("^O Connections  ^N New  ^P Open  F5 Run  ^F Find", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
@@ -43,7 +43,7 @@ public sealed class DbxHintsTests
 
         string left = DbxHints.Left(modified).Text;
 
-        Assert.Equal("^O Connections  ^N New  ^P Open  ^S Save  F5 Run", left);
+        Assert.Equal("^O Connections  ^N New  ^P Open  ^S Save  F5 Run  ^F Find", left);
         Assert.True(left.Length + 2 + DbxHints.Right.Text.Length <= 80);
     }
 
@@ -88,7 +88,7 @@ public sealed class DbxHintsTests
         Hint left = DbxHints.Left(WithQuery);
 
         // The separators are plain text, so the targets are the keys in order.
-        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.P.WithCtrl, Key.F5], left.Targets.Select(target => target.Key));
+        Assert.Equal([Key.O.WithCtrl, Key.N.WithCtrl, Key.P.WithCtrl, Key.F5, Key.F.WithCtrl], left.Targets.Select(target => target.Key));
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed class DbxHintsTests
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -149,7 +149,7 @@ public sealed class DbxHintsTests
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(commands));
         Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[5]);
         Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
@@ -195,7 +195,7 @@ public sealed class DbxHintsTests
         Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
+        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
     }
 
     [Fact]
@@ -406,7 +406,8 @@ public sealed class DbxHintsTests
             or DbxAction.FindPrevious or DbxAction.SelectColumn or DbxAction.SelectAllColumns or DbxAction.FreezeColumns).ToList();
 
         Assert.Equal(6, grid.Count);
-        Assert.All(grid, command => Assert.True(command.ResultsOnly));
+        // The find commands are also in the query editor, so only the column commands are results-only.
+        Assert.All(grid.Where(command => command.Action is not (DbxAction.Find or DbxAction.FindNext or DbxAction.FindPrevious)), command => Assert.True(command.ResultsOnly));
         Assert.Equal(["^F Find"], grid.Where(command => command.Hint is not null).Select(command => command.Hint!));
         Assert.Equal(6, grid.Select(command => command.Key).Distinct().Count());
         // Select column shares Ctrl+Space with Complete, the one command of another key that is listed with it.

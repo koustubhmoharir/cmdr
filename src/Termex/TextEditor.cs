@@ -156,7 +156,7 @@ internal sealed class TextEditorView : View
     /// <summary>The rows below the text when the search bar is closed: the message line and the key hints.</summary>
     private const int ClosedRows = 2;
 
-    private readonly SearchBar _search;
+    private readonly TextAreaSearch _find;
     private readonly IEditorHost _host;
     private readonly string _path;
     private readonly MessageLine _message;
@@ -173,28 +173,25 @@ internal sealed class TextEditorView : View
         _path = path;
         CanFocus = true;
         Area = new TextArea { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(ClosedRows), TabInserts = true, WordWrap = false };
-        _search = new SearchBar { X = 0, Y = Pos.AnchorEnd(ClosedRows + 1), Width = Dim.Fill(), Height = 1, Visible = false };
+        _find = new TextAreaSearch(() => Area, SetSearchOpen);
+        _find.Bar.X = 0;
+        _find.Bar.Y = Pos.AnchorEnd(ClosedRows + 1);
+        _find.Bar.Width = Dim.Fill();
+        _find.Bar.Height = 1;
+        _find.Bar.Visible = false;
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = Dim.Fill(), Height = 1 };
         var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
-        Add(Area, _search, _message, hints);
+        Add(Area, _find.Bar, _message, hints);
 
         // The search bar passes these keys to this view, and the text area does not bind them, so the keys reach the view.
-        _search.PassThroughKeys.Add(ReplaceAliasKey);
-        _search.PassThroughKeys.Add(ReplaceKey);
-        _search.PassThroughKeys.Add(GoToLineKey);
+        _find.Bar.PassThroughKeys.Add(ReplaceAliasKey);
+        _find.Bar.PassThroughKeys.Add(ReplaceKey);
+        _find.Bar.PassThroughKeys.Add(GoToLineKey);
         Area.KeyBindings.Remove(GoToLineKey);
         Area.KeyBindings.Remove(ReplaceAliasKey);
         Area.KeyBindings.Remove(ReplaceKey);
         Load(text);
-        _search.Closed += () =>
-        {
-            SetSearchOpen(false);
-            Area.SetFocus();
-        };
-        _search.FocusPaneRequested += () => Area.SetFocus();
-        _search.FindRequested += Find;
-        _search.QueryChanged += _ => Find(false);
         Area.Document!.TextChanged += (_, _) => UpdatePosition();
         Area.CaretChanged += (_, _) => UpdatePosition();
     }
@@ -266,7 +263,7 @@ internal sealed class TextEditorView : View
     /// <param name="open">Whether the bar is open.</param>
     private void SetSearchOpen(bool open)
     {
-        _search.Visible = open;
+        _find.Bar.Visible = open;
         Area.Height = open ? Dim.Fill(ClosedRows + 1) : Dim.Fill(ClosedRows);
     }
 
@@ -294,20 +291,24 @@ internal sealed class TextEditorView : View
 
         if (key == FindKey)
         {
-            SetSearchOpen(true);
-            _search.FocusField(true);
+            _find.Open(focusBar: true);
             return true;
         }
 
         if (key == FindNextKey || key == FindPreviousKey)
         {
-            Find(key == FindPreviousKey);
+            _find.Find(next: key == FindNextKey);
             return true;
         }
 
         if (key == CommandPalette.OpenKey)
         {
             ShowPalette();
+            return true;
+        }
+
+        if (key == Key.Esc && _find.HandleEscape())
+        {
             return true;
         }
 
@@ -319,7 +320,7 @@ internal sealed class TextEditorView : View
     /// Ctrl+F1: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
     /// chosen key does not type into the field, and cancelling gives the focus back to the field (see <see cref="CommandPalette"/>).
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(_host.App, _search, () => Area.SetFocus(), () => TextEditorHints.Commands);
+    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => TextEditorHints.Commands);
 
     /// <summary>
     /// Replaces the matches of the search: the next one, or all of them, after the search, the choice and the replacement text are given. The
@@ -327,19 +328,19 @@ internal sealed class TextEditorView : View
     /// </summary>
     private void Replace()
     {
-        SetSearchOpen(true);
-        SearchPattern? pattern = SearchPattern.Create(_search.Query, out string? error);
+        _find.Reveal();
+        SearchPattern? pattern = _find.Pattern;
         if (pattern is null)
         {
-            _search.SetStatus(error ?? "Enter a search term first");
-            _search.FocusField(true);
+            _find.Bar.SetStatus(_find.Error ?? "Enter a search term first");
+            _find.Bar.FocusField(true);
             return;
         }
 
-        var matches = pattern.Matches(Area.Text);
+        IReadOnlyList<SearchMatch> matches = _find.Matches;
         if (pattern.TimedOut || matches.Count == 0)
         {
-            _search.SetStatus(pattern.TimedOut ? "Search timed out" : "No matches");
+            _find.Bar.SetStatus(pattern.TimedOut ? TextAreaSearch.TimedOut : TextAreaSearch.NoMatches);
             return;
         }
 
@@ -380,31 +381,5 @@ internal sealed class TextEditorView : View
         }
 
         Area.SetFocus();
-    }
-
-    /// <summary>Selects the next match of the search after the caret, or the previous one before the selection, and says how many there are.</summary>
-    /// <param name="backward">Whether to find the previous match.</param>
-    private void Find(bool backward)
-    {
-        SearchPattern? pattern = SearchPattern.Create(_search.Query, out string? error);
-        if (pattern is null)
-        {
-            _search.SetStatus(error ?? string.Empty);
-            return;
-        }
-
-        var matches = pattern.Matches(Area.Text);
-        if (matches.Count == 0)
-        {
-            _search.SetStatus(pattern.TimedOut ? "Search timed out" : "No matches");
-            return;
-        }
-
-        int origin = backward ? Area.SelectionStart : Area.HasSelection ? Area.SelectionEnd : Area.CaretOffset;
-        SearchMatch match = backward
-            ? matches.LastOrDefault(m => m.Start < origin, matches[^1])
-            : matches.FirstOrDefault(m => m.Start >= origin, matches[0]);
-        Area.SelectRange(match.Start, match.Length);
-        _search.SetStatus(matches.Count == 1 ? "1 match" : $"{matches.Count} matches");
     }
 }

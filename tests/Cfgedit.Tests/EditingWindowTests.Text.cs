@@ -15,7 +15,7 @@ namespace Cfgedit.Tests;
 /// </summary>
 public sealed partial class EditingWindowTests
 {
-    private const string TextHints = "F5 Parse  ^E Tree  ^S Save";
+    private const string TextHints = "F5 Parse  ^E Tree  ^S Save  ^F Find";
 
     // A broken file with its error at line 2, column 10: the second string, where a colon is expected.
     private const string BrokenText = "{\n  \"name\" \"web\"\n}";

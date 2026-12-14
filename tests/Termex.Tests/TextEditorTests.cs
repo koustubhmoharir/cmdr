@@ -196,6 +196,25 @@ public sealed class TextEditorTests
     }
 
     [Fact]
+    public void Esc_in_the_text_closes_the_search_bar_and_gives_the_focus_to_the_text()
+    {
+        OpenInWorkspace("one two", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindKey);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            Assert.True(view.Area.HasFocus);
+            Assert.True(search.Visible);
+
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+
+            Assert.False(search.Visible);
+            Assert.True(view.Area.HasFocus);
+        });
+    }
+
+    [Fact]
     public void Ctrl_R_opens_the_search_bar_and_reaches_replace()
     {
         OpenInWorkspace("one", (app, session) =>

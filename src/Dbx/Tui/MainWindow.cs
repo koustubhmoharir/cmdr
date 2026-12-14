@@ -58,6 +58,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     private readonly ResultsDivider _divider = new();
     private readonly ResultsPane _results;
     private readonly GridSearchController _search;
+    private readonly TextAreaSearch _textSearch;
     private readonly CenteredText _noConnection = new("No connection open. Ctrl+O opens one.");
     private readonly CenteredText _noQuery = new("No query open. Ctrl+N opens one.");
     private readonly HintsLine _hints = new();
@@ -117,6 +118,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         WriteRaw = writeRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
         _results = new ResultsPane(app);
         _search = new GridSearchController(this);
+        _textSearch = new TextAreaSearch(() => _shown, ShowTextSearchBar);
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -191,14 +193,20 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _noConnection.Height = Dim.Fill(1);
         Add(_noConnection);
 
-        // The search bar sits on the row above the hints. It is hidden until a search opens, and the panes give it their last row while it is open
-        // (see ShowSearchBar).
+        // The search bars sit on the row above the hints: the grid's and the query editor's, of which one is open at a time. Each is hidden until a
+        // search opens, and the panes give the row to the open one (see ShowSearchBar and ShowTextSearchBar).
         _search.Bar.X = 0;
         _search.Bar.Y = Pos.AnchorEnd(2);
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
         Add(_search.Bar);
+        _textSearch.Bar.X = 0;
+        _textSearch.Bar.Y = Pos.AnchorEnd(2);
+        _textSearch.Bar.Width = Dim.Fill();
+        _textSearch.Bar.Height = 1;
+        _textSearch.Bar.Visible = false;
+        Add(_textSearch.Bar);
 
         _hints.X = 0;
         _hints.Y = Pos.AnchorEnd(1);
@@ -249,6 +257,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
 
     /// <summary>The search of the shown result set: its bar and its state.</summary>
     internal GridSearchController Search => _search;
+
+    /// <summary>The search of the shown query editor's text: its bar and its state.</summary>
+    internal TextAreaSearch TextSearch => _textSearch;
 
     /// <summary>
     /// Opens a connection as a new connection tab and selects it. Its one tab is the Tables and views tab when the provider offers it, else the
@@ -303,7 +314,29 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     /// <param name="open">True to show the bar.</param>
     void IGridSearchHost.ShowSearchBar(bool open)
     {
+        if (open)
+        {
+            _textSearch.Close();
+        }
+
         _search.Bar.Visible = open;
+        _panes.Height = Dim.Fill(open ? 2 : 1);
+        SetNeedsLayout();
+    }
+
+    /// <summary>
+    /// Shows or hides the query editor's search bar, on the row the grid's bar takes: the panes give it their last row while it is open. The grid's
+    /// search closes first, as the two bars are never open together.
+    /// </summary>
+    /// <param name="open">True to show the bar.</param>
+    private void ShowTextSearchBar(bool open)
+    {
+        if (open)
+        {
+            _search.Close();
+        }
+
+        _textSearch.Bar.Visible = open;
         _panes.Height = Dim.Fill(open ? 2 : 1);
         SetNeedsLayout();
     }
@@ -344,6 +377,13 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return true;
         }
 
+        // Esc in the query editor closes an open text search. The editor has taken Esc first when its completion popup is open, so the popup closes
+        // before the bar.
+        if (key == Key.Esc && _shown is { HasFocus: true } && _textSearch.HandleEscape())
+        {
+            return true;
+        }
+
         // Esc keeps Terminal.Gui's default Quit binding so that dialogs can be cancelled with it. In the main window an Esc that no view
         // took does nothing; it is taken here, as otherwise it would quit dbx without the quit flow's prompt.
         if (key == Key.Esc)
@@ -353,10 +393,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
 
         if (key == CommandPalette.OpenKey)
         {
-            // From the search bar the palette's commands are the results pane's, and the chosen key goes to the pane (the field would type it).
+            // From a search bar the palette's commands are those of the content it searches, and the chosen key goes to that content (the field would
+            // type it): the results pane for the grid's bar, the query editor for the text's.
             if (_search.Bar.HasFieldFocus)
             {
                 CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands);
+            }
+            else if (_textSearch.Bar.HasFieldFocus)
+            {
+                CommandPalette.Show(_app, _textSearch.Bar, () => _shown?.SetFocus(), WindowPaletteCommands);
             }
             else
             {
@@ -382,8 +427,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return base.OnKeyDown(key);
         }
 
-        // A key whose command is not available does nothing; it is still taken, so that it does not reach the editor. F5 while a query runs says why.
+        // The search keys belong to the query editor when it has the focus (the results pane takes its own, see ResultsPane). Elsewhere, and with no
+        // search available, they are not taken, so that a built-in tab keeps its own Ctrl+F.
         CommandState state = State();
+        if (IsSearchAction(command.Action) && !(_shown is { HasFocus: true } && command.Available(state)))
+        {
+            return base.OnKeyDown(key);
+        }
+
+        // A key whose command is not available does nothing; it is still taken, so that it does not reach the editor. F5 while a query runs says why.
         if (command.Available(state))
         {
             Run(command.Action);
@@ -423,6 +475,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
                 break;
             case DbxAction.Complete:
                 CompleteInEditor();
+                break;
+            case DbxAction.Find:
+                OpenEditorSearch();
+                break;
+            case DbxAction.FindNext:
+                FindInEditor(next: true);
+                break;
+            case DbxAction.FindPrevious:
+                FindInEditor(next: false);
                 break;
             case DbxAction.ToggleComment:
                 ToggleCommentInEditor();
@@ -671,6 +732,24 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         editor.OpenCompletion();
     }
 
+    // Whether a command is one of the search commands, which the editor or the results pane takes by its focus.
+    private static bool IsSearchAction(DbxAction action) => action is DbxAction.Find or DbxAction.FindNext or DbxAction.FindPrevious;
+
+    // Ctrl+F in the query editor: the search of its text opens with its field focused. The completion popup closes first, and the grid's search closes
+    // as the bars are never open together (see ShowTextSearchBar).
+    private void OpenEditorSearch()
+    {
+        _shown?.CloseCompletion();
+        _textSearch.Open(focusBar: true);
+    }
+
+    // F3 and Shift+F3 in the query editor: the next or previous match of its text's search. A closed bar with a last query reopens without the focus.
+    private void FindInEditor(bool next)
+    {
+        _shown?.CloseCompletion();
+        _textSearch.Find(next);
+    }
+
     // Ctrl+K from the palette, or with the editor not focused: the shown editor takes the focus and toggles its lines. With the editor focused the
     // editor takes the key itself (QueryEditor.OnKeyDown), so this runs only for the other way in.
     private void ToggleCommentInEditor()
@@ -863,6 +942,12 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     // the selected one shown, the tab rows, the empty states and the hints. A newly shown editor or view takes the focus.
     private void Refresh()
     {
+        // The text search belongs to the shown editor: another query tab, connection or built-in tab closes it, before the editors are disposed.
+        if (!ReferenceEquals(_shown, Workspace.SelectedQueryTab is { } selectedQuery ? _editors.GetValueOrDefault(selectedQuery) : null))
+        {
+            _textSearch.Close();
+        }
+
         List<QueryTab> queries = Workspace.ConnectionTabs.SelectMany(connection => connection.QueryTabs).ToList();
         foreach (QueryTab gone in _editors.Keys.Where(query => !queries.Contains(query)).ToList())
         {

@@ -235,6 +235,10 @@ Enter and paste insert the file's own line ending (CRLF in a CRLF file). A file 
 too: its other lines keep theirs, and new line breaks use the one the file uses most. Tab inserts a tab character, drawn
 four columns wide.
 
+Ctrl+F opens a search of the text in the row where the tree's search bar opens. F3 goes to the next match and Shift+F3
+to the previous one, and Esc closes the bar, giving the row back to the text. Switching between the text and the tree
+closes the text search. Ctrl+F1 from the search field lists the text commands, Find among them.
+
 ## `.env` files
 
 Each line is `NAME=value`, with the usual comments, `export` and quotes. A name is split on `__`, as ASP.NET Core splits

@@ -131,6 +131,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | F12 | Show the definition of the table or view at the cursor |
 | Shift+F5 | Cancel the running query |
 | Ctrl+K | Comment or uncomment the selected lines (the caret's line without a selection) with `--` |
+| Ctrl+F, F3, Shift+F3 | Find in the query text, then the next and previous match. The bar is above the hints row; Esc closes the completion list, then the bar |
 | Ctrl+S | Save the query (a new or built-in one asks for a name) |
 | Alt+S | Save as… |
 | Ctrl+F4 | Close the tab |

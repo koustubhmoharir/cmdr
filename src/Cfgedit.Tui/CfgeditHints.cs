@@ -122,7 +122,8 @@ internal static class CfgeditHints
     public static Hint TextMode { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F5, "F5 Parse"),
         KeyHints.Bound(Key.E.WithCtrl, "^E Tree"),
-        KeyHints.Bound(Key.S.WithCtrl, "^S Save"));
+        KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
+        KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
 
     /// <summary>The key hints of the table editor, with no editor open. The quit key stays on the right, as in the tree.</summary>
     public static Hint Table { get; } = KeyHints.Join(
@@ -313,6 +314,9 @@ internal static class CfgeditHints
             new("Parse", Key.F5, "F5"),
             new("Tree", Key.E.WithCtrl, "^E"),
             new("Save", Key.S.WithCtrl, "^S"),
+            new("Find", Key.F.WithCtrl, "^F"),
+            new("Find next", Key.F3, "F3"),
+            new("Find previous", Key.F3.WithShift, "⇧F3"),
         };
         if (host is null)
         {
