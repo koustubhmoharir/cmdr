@@ -6,8 +6,8 @@ using Terminal.Gui.Views;
 namespace Logvu.Tui;
 
 /// <summary>
-/// The modal window shown while a config's <c>envScript</c> runs for the picker. Esc or Cancel cancels the script and the text says
-/// so; the window stays until the script has ended, so that it is dead before the picker goes on. Its owner closes it with
+/// The modal window shown while a config's <c>envScript</c> runs while a config loads. Esc or Cancel cancels the script and the text says
+/// so; the window stays until the script has ended, so that it is dead before the load goes on. Its owner closes it with
 /// <see cref="Finish"/>, on the UI thread, when the script's task has completed.
 /// </summary>
 internal sealed class EnvScriptWaitDialog : Dialog<bool>

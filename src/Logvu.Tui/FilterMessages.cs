@@ -21,7 +21,7 @@ internal static class FilterMessages
     public const string NewEvents = "new events";
 
     /// <summary>
-    /// The notice after <c>-</c> leaves no minimum level. While there is a minimum, the active filter's description on the status line
+    /// The notice after <c>-</c> leaves no minimum level. While there is a minimum, the active filter's description in the status
     /// shows it, so a step to a level needs no notice.
     /// </summary>
     public const string AnyLevel = "Min level: any";
@@ -29,7 +29,7 @@ internal static class FilterMessages
     /// <summary>The notice after <c>f</c> in the detail on a line that is not a field.</summary>
     public const string NotAField = "f Filters on a field line";
 
-    /// <summary>The most characters of a filter's description on the status line; longer ones end in an ellipsis.</summary>
+    /// <summary>The most characters of a filter's description in the status; longer ones end in an ellipsis.</summary>
     public const int MaxDescriptionLength = 48;
 
     private const double BytesPerMegabyte = 1024.0 * 1024.0;

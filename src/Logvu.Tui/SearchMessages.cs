@@ -50,7 +50,7 @@ internal static class SearchMessages
     /// <param name="older">Whether the search went toward older events.</param>
     public static string Boundary(bool older) => older ? "No more matches above" : "No more matches below";
 
-    /// <summary>A member that could not be read during a search, as the status line shows a read error.</summary>
+    /// <summary>A member that could not be read during a search, as the status shows a read error.</summary>
     /// <param name="error">The error.</param>
     public static string Problem(MemberReadError error) => $"{Path.GetFileName(error.Path)}: {error.Message}";
 

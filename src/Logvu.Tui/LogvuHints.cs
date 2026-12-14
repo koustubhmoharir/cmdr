@@ -4,26 +4,24 @@ using Terminal.Gui.Input;
 namespace Logvu.Tui;
 
 /// <summary>
-/// The key hints of the timeline and the detail, as data: the text each shows, and the keys its labels perform when clicked. The texts are
-/// the ones the status line has always shown; a hint's text is built from its parts (see <see cref="KeyHints"/>), so the data and the text
+/// The key hints of the timeline and the detail, as data: the text each shows, and the keys its labels perform when clicked. A hint's text is built from its parts (see <see cref="KeyHints"/>), so the data and the text
 /// cannot differ. Pure.
 /// </summary>
 internal static class LogvuHints
 {
-    /// <summary>The key hints of the timeline of a window of its own, with no selection.</summary>
-    public static Hint Timeline { get; } = TimelineFor(selection: false, hosted: false);
+    /// <summary>The key hints of the timeline with no selection.</summary>
+    public static Hint Timeline { get; } = TimelineFor(selection: false);
 
-    /// <summary>The key hints of the timeline of a window of its own, while its selected row has a selection, which <c>c</c> copies.</summary>
-    public static Hint TimelineSelection { get; } = TimelineFor(selection: true, hosted: false);
+    /// <summary>The key hints of the timeline while its selected row has a selection, which <c>c</c> copies.</summary>
+    public static Hint TimelineSelection { get; } = TimelineFor(selection: true);
 
     /// <summary>
-    /// The key hints of the timeline: the copy names the event or, with <paramref name="selection"/>, the selection. Hosted, Ctrl+O is
-    /// <c>Browse</c>, the host's file browser, instead of <c>Open</c>.
+    /// The key hints of the timeline: the copy names the event or, with <paramref name="selection"/>, the selection. Ctrl+O is <c>Browse</c>, the
+    /// host's file browser.
     /// </summary>
     /// <param name="selection">The selected row has a selection, which <c>c</c> copies.</param>
-    /// <param name="hosted">The timeline is a tab of an editor host.</param>
-    public static Hint TimelineFor(bool selection, bool hosted) =>
-        TimelineWith(selection ? "c Copy selection" : "c Copy event", hosted);
+    public static Hint TimelineFor(bool selection) =>
+        TimelineWith(selection ? "c Copy selection" : "c Copy event");
 
     /// <summary>The key hints of the detail with no selection.</summary>
     public static Hint Detail { get; } = DetailWith("c Copy line");
@@ -39,13 +37,10 @@ internal static class LogvuHints
 
     /// <summary>
     /// The commands of the timeline, for the command palette, in the order they are shown. <c>selection</c> names the copy as
-    /// <c>Copy selection</c> (and <c>c</c> copies the selection). <c>canPickSet</c> adds Open (Ctrl+O), which opens the set picker. Hosted,
-    /// Ctrl+O is <c>Browse files</c> instead.
+    /// <c>Copy selection</c> (and <c>c</c> copies the selection).
     /// </summary>
     /// <param name="selection">The selected row has a selection, which <c>c</c> copies.</param>
-    /// <param name="canPickSet">The window can open another set (Ctrl+O).</param>
-    /// <param name="hosted">The timeline is a tab of an editor host.</param>
-    public static IReadOnlyList<PaletteCommand> TimelineCommands(bool selection, bool canPickSet, bool hosted)
+    public static IReadOnlyList<PaletteCommand> TimelineCommands(bool selection)
     {
         var commands = new List<PaletteCommand>
         {
@@ -63,15 +58,7 @@ internal static class LogvuHints
             new("Edit config", Key.F4, "F4"),
         };
 
-        if (hosted)
-        {
-            commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
-        }
-        else if (canPickSet)
-        {
-            commands.Add(new PaletteCommand("Open", Key.O.WithCtrl, "^O"));
-        }
-
+        commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }
@@ -98,14 +85,14 @@ internal static class LogvuHints
         new("Quit", Key.Q.WithCtrl, "^Q"),
     ];
 
-    private static Hint TimelineWith(string copy, bool hosted) => KeyHints.Join(
+    private static Hint TimelineWith(string copy) => KeyHints.Join(
         KeyHints.Bound('f', "f Filter"),
         KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" Level")),
         KeyHints.Bound(Key.Space, "Space Pause/follow"),
         KeyHints.Bound('c', copy),
         KeyHints.Bound(Key.End, "End Newest"),
         KeyHints.Bound(Key.F4, "F4 Edit config"),
-        KeyHints.Bound(Key.O.WithCtrl, hosted ? "^O Browse" : "^O Open"));
+        KeyHints.Bound(Key.O.WithCtrl, "^O Browse"));
 
     private static Hint DetailWith(string copy) => KeyHints.Join(
         KeyHints.Bound('f', "f Filter on value"),

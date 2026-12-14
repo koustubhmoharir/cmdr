@@ -35,7 +35,7 @@ internal sealed record TimelineLine(string Time, string LevelLabel, string Messa
 
 /// <summary>
 /// A composed page: its columns, one line per row in the order given, and the page date. The page date is set when every row
-/// shows only its time, so the status line can show the day; it is <c>null</c> when the rows cross a day or have no time.
+/// shows only its time, so the message line can show the day; it is <c>null</c> when the rows cross a day or have no time.
 /// </summary>
 /// <param name="Columns">The columns the lines were fitted to.</param>
 /// <param name="Lines">One line per row, top first.</param>

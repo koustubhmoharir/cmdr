@@ -20,11 +20,10 @@ public sealed class TimelineControllerHostedTests : IDisposable
 
     private readonly LogSet _set = new(5);
     private readonly IApplication _app;
-    private readonly FakeHost _host;
+    private readonly FakeEditorHost _host;
     private readonly PostQueue _posted = new();
     private readonly LogStore _store;
     private readonly TimelineController _controller;
-    private int _pickers;
     private int _done;
     private int _reloads;
     private bool _saved;
@@ -34,18 +33,17 @@ public sealed class TimelineControllerHostedTests : IDisposable
     {
         _app = Application.Create();
         _app.Init("ansi");
-        _host = new FakeHost(_app);
+        _host = new FakeEditorHost(_app);
         _store = new LogStore(_set.Config);
         _controller = new TimelineController(
             _app,
             _store,
             new LogStoreDetailSource(_store),
             _set.Config,
+            _host,
             _posted.Post,
-            pickSet: PickSet,
             editFile: EditFile,
             reload: Reload,
-            host: _host,
             done: () => _done++);
     }
 
@@ -102,7 +100,7 @@ public sealed class TimelineControllerHostedTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_Q_quits_the_host_and_Ctrl_O_browses_and_neither_opens_a_picker()
+    public void Ctrl_Q_quits_the_host_and_Ctrl_O_browses()
     {
         _controller.Start();
 
@@ -111,11 +109,10 @@ public sealed class TimelineControllerHostedTests : IDisposable
 
         Assert.Equal(1, _host.Quits);
         Assert.Equal(1, _host.Browses);
-        Assert.Equal(0, _pickers);
     }
 
     [Fact]
-    public void The_hint_and_the_palette_say_browse_files_when_hosted()
+    public void The_hint_says_browse_files()
     {
         _controller.Start();
 
@@ -152,12 +149,6 @@ public sealed class TimelineControllerHostedTests : IDisposable
     }
 
     private async Task<IReadOnlyList<EventRow>> Newest() => (await _store.ReadNewestAsync(100, null, null, CancellationToken.None)).Rows;
-
-    private (TimelineController.PickOutcome Outcome, LogvuConfig? Config) PickSet()
-    {
-        _pickers++;
-        return (TimelineController.PickOutcome.Back, null);
-    }
 
     private void EditFile(string path, TabConfigEditorOptions options, Action<bool> closed) => closed(_saved);
 

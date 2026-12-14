@@ -88,6 +88,7 @@ public sealed class TimelineControllerMinLevelTests
     {
         var session = new Session(minLevel);
         session.Controller.Start();
+        session.Controller.Activate();
         session.Posted.PumpUntil(() => session.Controller.Model.VisibleRows.Count > 0, "the first rows");
         session.Controller.Model.Resize(3);
         session.Posted.PumpUntil(() => session.Controller.Model.VisibleRows.Count == 3, "three visible rows");
@@ -135,6 +136,7 @@ public sealed class TimelineControllerMinLevelTests
                 _store,
                 new LogStoreDetailSource(_store),
                 _set.Config,
+                new FakeEditorHost(_app),
                 Posted.Post,
                 Source,
                 FakeTimelineSource.CompareKeys);

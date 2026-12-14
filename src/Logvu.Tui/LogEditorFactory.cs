@@ -39,7 +39,7 @@ public sealed class LogEditorFactory : IEditorFactory
     public bool Matches(string path) => JsonSchemaReference.IsConfigFile(path, LogvuConfig.SchemaUri);
 
     /// <summary>
-    /// Opens the config as a tab. It loads as the pickers load it, so the question about its script comes first, and a cancel returns null.
+    /// Opens the config as a tab. It loads as the timeline's reload does, so the question about its script comes first, and a cancel returns null.
     /// A config that does not load throws <see cref="IOException"/> with its message. logvu cannot create a config, so with <paramref name="create"/>
     /// and no file, this throws too.
     /// </summary>

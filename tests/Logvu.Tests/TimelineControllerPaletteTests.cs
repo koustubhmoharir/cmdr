@@ -41,8 +41,9 @@ public sealed class TimelineControllerPaletteTests : IDisposable
         _app.Driver!.SetScreenSize(Width, Height);
         _store = new LogStore(_set.Config);
         _details = new HeldDetailSource(new LogStoreDetailSource(_store));
-        _controller = new TimelineController(_app, _store, _details, _set.Config, _posted.Post);
+        _controller = new TimelineController(_app, _store, _details, _set.Config, new FakeEditorHost(_app), _posted.Post);
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");

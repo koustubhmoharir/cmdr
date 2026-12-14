@@ -21,7 +21,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(30);
 
     private readonly IApplication _app;
-    private readonly FakeHost _host;
+    private readonly FakeEditorHost _host;
     private readonly List<TrustQuestion> _asked = [];
     private readonly List<LogSet> _sets = [];
     private bool _answer;
@@ -30,7 +30,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     {
         _app = Application.Create();
         _app.Init("ansi");
-        _host = new FakeHost(_app);
+        _host = new FakeEditorHost(_app);
     }
 
     public void Dispose()

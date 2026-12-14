@@ -36,11 +36,13 @@ public sealed class TimelineControllerHoldTests : IDisposable
             _store,
             new LogStoreDetailSource(_store),
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post,
             _source,
             FakeTimelineSource.CompareKeys,
             _ => null);
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");

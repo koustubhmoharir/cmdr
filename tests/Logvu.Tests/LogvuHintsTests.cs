@@ -13,8 +13,8 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_texts_are_the_hints_the_status_line_has_always_shown()
     {
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open", LogvuHints.Timeline.Text);
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open", LogvuHints.TimelineSelection.Text);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Browse", LogvuHints.Timeline.Text);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Browse", LogvuHints.TimelineSelection.Text);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy line  F4 Edit config  ←/Esc Back", LogvuHints.Detail.Text);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy selection  F4 Edit config  ←/Esc Back", LogvuHints.DetailSelection.Text);
         Assert.Equal("n Older  N Newer", SearchMessages.TimelineKeys.Text);
@@ -46,7 +46,7 @@ public sealed class LogvuHintsTests
     [InlineData("Space Pause", "Space")]
     [InlineData("c Copy event", "c")]
     [InlineData("End Newest", "End")]
-    [InlineData("^O Open", "^O")]
+    [InlineData("^O Browse", "^O")]
     public void Each_label_performs_its_key(string label, string key)
     {
         Key expected = key switch
@@ -128,7 +128,7 @@ public sealed class LogvuHintsTests
     [Fact]
     public void Every_key_of_the_timeline_hints_and_its_search_keys_is_a_command_of_the_timeline_palette()
     {
-        List<Key> keys = LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false).Select(command => command.Key).ToList();
+        List<Key> keys = LogvuHints.TimelineCommands(selection: false).Select(command => command.Key).ToList();
 
         AssertTargetsAre(keys, LogvuHints.Timeline, SearchMessages.TimelineKeys);
     }
@@ -136,7 +136,7 @@ public sealed class LogvuHintsTests
     [Fact]
     public void Every_key_of_the_timeline_selection_hints_is_a_command_of_the_timeline_palette()
     {
-        List<Key> keys = LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false).Select(command => command.Key).ToList();
+        List<Key> keys = LogvuHints.TimelineCommands(selection: true).Select(command => command.Key).ToList();
 
         AssertTargetsAre(keys, LogvuHints.TimelineSelection, SearchMessages.TimelineKeys);
     }
@@ -162,27 +162,20 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_selection_variants_name_the_copy_Copy_selection()
     {
-        Assert.Contains(LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false), command => command.Name == "Copy selection" && command.Key == (Key)'c');
-        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: true, canPickSet: true, hosted: false), command => command.Name == "Copy event");
-        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false), command => command.Name == "Copy event");
+        Assert.Contains(LogvuHints.TimelineCommands(selection: true), command => command.Name == "Copy selection" && command.Key == (Key)'c');
+        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: true), command => command.Name == "Copy event");
+        Assert.Contains(LogvuHints.TimelineCommands(selection: false), command => command.Name == "Copy event");
         Assert.Contains(LogvuHints.DetailCommands(selection: true), command => command.Name == "Copy selection" && command.Key == (Key)'c');
         Assert.Contains(LogvuHints.DetailCommands(selection: false), command => command.Name == "Copy line" && command.Key == (Key)'c');
     }
 
     [Fact]
-    public void Open_with_Ctrl_O_is_a_timeline_command_only_when_the_window_can_pick_a_set()
+    public void Ctrl_O_is_Browse_files_in_the_palette_and_Browse_in_the_hint()
     {
-        Assert.Contains(LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false), command => command.Key == Key.O.WithCtrl);
-        Assert.DoesNotContain(LogvuHints.TimelineCommands(selection: false, canPickSet: false, hosted: false), command => command.Key == Key.O.WithCtrl);
-    }
-
-    [Fact]
-    public void Hosted_Ctrl_O_is_Browse_files_in_the_palette_and_Browse_in_the_hint()
-    {
-        PaletteCommand open = Assert.Single(LogvuHints.TimelineCommands(selection: false, canPickSet: false, hosted: true), command => command.Key == Key.O.WithCtrl);
+        PaletteCommand open = Assert.Single(LogvuHints.TimelineCommands(selection: false), command => command.Key == Key.O.WithCtrl);
 
         Assert.Equal("Browse files", open.Name);
-        string hint = LogvuHints.TimelineFor(selection: false, hosted: true).Text;
+        string hint = LogvuHints.TimelineFor(selection: false).Text;
         Assert.EndsWith("^O Browse", hint, StringComparison.Ordinal);
         Assert.DoesNotContain("Open", hint, StringComparison.Ordinal);
     }
@@ -190,7 +183,7 @@ public sealed class LogvuHintsTests
     [Fact]
     public void The_commands_carry_the_keys_and_key_texts_the_hints_show()
     {
-        PaletteCommand[] timeline = [.. LogvuHints.TimelineCommands(selection: false, canPickSet: true, hosted: false)];
+        PaletteCommand[] timeline = [.. LogvuHints.TimelineCommands(selection: false)];
 
         Assert.Contains(timeline, command => command.Name == "Raise minimum level" && command.Key == (Key)'+' && command.KeyText == "+");
         Assert.Contains(timeline, command => command.Name == "Clear filter" && command.Key == (Key)'F' && command.KeyText == "F");

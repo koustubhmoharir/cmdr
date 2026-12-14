@@ -42,11 +42,14 @@ public sealed class TimelineControllerEditTests : IDisposable
             _store,
             _details,
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post,
             editFile: _editor.Edit,
             reload: Reload,
-            showError: (title, message) => _errors.Add((title, message)));
+            showError: (title, message) => _errors.Add((title, message)),
+            done: () => _app.RequestStop(_controller.Window));
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");
@@ -168,7 +171,7 @@ public sealed class TimelineControllerEditTests : IDisposable
         Assert.Contains("F4 Edit config", TimelineController.SelectionHints, StringComparison.Ordinal);
         Assert.Contains("F4 Edit config", TimelineController.DetailHints, StringComparison.Ordinal);
         Assert.Contains("F4 Edit config", TimelineController.DetailSelectionHints, StringComparison.Ordinal);
-        Assert.True(TimelineController.Hints.IndexOf("F4 Edit config", StringComparison.Ordinal) < TimelineController.Hints.IndexOf("^O Open", StringComparison.Ordinal));
+        Assert.True(TimelineController.Hints.IndexOf("F4 Edit config", StringComparison.Ordinal) < TimelineController.Hints.IndexOf("^O Browse", StringComparison.Ordinal));
         Assert.True(TimelineController.DetailHints.IndexOf("F4 Edit config", StringComparison.Ordinal) < TimelineController.DetailHints.IndexOf("←/Esc Back", StringComparison.Ordinal));
     }
 
@@ -208,6 +211,7 @@ public sealed class TimelineControllerEditTests : IDisposable
                 store,
                 new LogStoreDetailSource(store),
                 set.Config,
+                new FakeEditorHost(_app),
                 _posted.Post,
                 initialFilter: initialFilter);
             return controller.Filter;

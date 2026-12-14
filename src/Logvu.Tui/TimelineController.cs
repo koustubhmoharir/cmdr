@@ -17,7 +17,7 @@ namespace Logvu.Tui;
 
 /// <summary>
 /// Connects the store to the timeline and the event detail. It owns the store subscription and the <see cref="TimelineModel"/>, applies
-/// the store's updates on the UI thread, opens and closes the detail, and keeps the status line current.
+/// the store's updates on the UI thread, opens and closes the detail, and keeps the message line and the hints current.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -34,30 +34,13 @@ namespace Logvu.Tui;
 /// Store updates go on reaching the model while the detail is open. A read that completes after the detail was closed is ignored.
 /// </para>
 /// <para>
-/// <b>Switch.</b> Ctrl+O shows the set picker over the window. A chosen config is kept in <see cref="SwitchTo"/> and the window stops, so
-/// the host can run that set next. Ctrl+Q in the picker stops the window with no switch, as Ctrl+Q does in the window.
-/// </para>
-/// <para>
-/// <b>Edit.</b> F4 edits the config in cfgedit, inside the window. When the editor reports a save, the config is loaded again: a load that
-/// fails shows its error and keeps the window; one that loads switches to it as Ctrl+O does, and the active filter is carried over
-/// (<see cref="SwitchFilter"/>).
+/// <b>Edit.</b> F4 edits the config in cfgedit, in the tab in place of the timeline. When the editor reports a save, the config is loaded
+/// again: a load that fails shows its error and keeps the timeline; one that loads is kept in <see cref="SwitchTo"/> with the active filter
+/// (<see cref="SwitchFilter"/>), and the controller is done, so the host shows the set again with that config.
 /// </para>
 /// </remarks>
 internal sealed class TimelineController : IDisposable, ISearchHost
 {
-    /// <summary>How the set picker ended: Back to the current set, Chosen to switch to its config, or Quit the application.</summary>
-    internal enum PickOutcome
-    {
-        /// <summary>Esc: the current set stays as it was.</summary>
-        Back,
-
-        /// <summary>A config was opened: the window stops with it as <see cref="SwitchTo"/>.</summary>
-        Chosen,
-
-        /// <summary>Ctrl+Q: the window stops with no switch.</summary>
-        Quit,
-    }
-
     /// <summary>
     /// The active filter carried from one set to the next, as F4 switches to a reloaded config with it. A null <see cref="Filter"/> carries
     /// "every event", which differs from no carried filter: a set started without one takes the filter its config's minimum level gives.
@@ -76,10 +59,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>The text of the key hints while the detail is open and has a selection, which <c>c</c> copies.</summary>
     internal static string DetailSelectionHints => LogvuHints.DetailSelection.Text;
 
-    /// <summary>How long a new retention gap stays on the status line. The gap stays in the store's status.</summary>
+    /// <summary>How long a new retention gap stays in the status. The gap stays in the store's status.</summary>
     internal static readonly TimeSpan GapShownFor = TimeSpan.FromSeconds(10);
 
-    /// <summary>How long a notice of a filter key stays on the status line.</summary>
+    /// <summary>How long a notice of a filter key or a copy stays on the message line.</summary>
     internal static readonly TimeSpan NoticeShownFor = TimeSpan.FromSeconds(3);
 
     /// <summary>
@@ -95,15 +78,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private readonly Action<Action> _post;
     private readonly TimelineModel _model;
     private readonly TimelineView _view;
-    private readonly StatusBar _statusLine;
+    private readonly MessageLine _message;
     private readonly HintsLine _hintsLine;
     private readonly SearchController _search;
     private readonly Func<EventFilter?, FilterEdit?> _editFilter;
-    private readonly Func<(PickOutcome Outcome, LogvuConfig? Config)>? _pickSet;
 
-    // The host of a controller that is a tab of an editor host, and the callback that ends the controller there. Both are null for a
-    // window of its own, which stops the application instead.
-    private readonly IEditorHost? _host;
+    // The host of the tab that shows the controller: Ctrl+Q quits it, and Ctrl+O browses its files. The done callback is called after a reload
+    // by F4, and may be null.
+    private readonly IEditorHost _host;
     private readonly Action? _done;
 
     // F4 (see EditConfig): the editor, or null when the controller has none (only tests make such a controller), the reload of the config after a
@@ -119,35 +101,27 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private bool _started;
     private DetailSession? _detail;
     private EventFilter? _filter;
-    private string? _notice;
+    private Notice? _notice;
     private int _noticeEpoch;
     private int _armedHold;
-    private string _statusLeft = "Loading…";
+    private string _statusText = "Loading…";
     private string _statusHints = string.Empty;
+
+    // What the message line shows as last set, so that a row is only changed, and drawn, when its text changes.
+    private string? _shownLeft;
+    private string? _shownRight;
+    private Notice? _shownNotice;
     private volatile bool _disposed;
 
     /// <summary>Creates the controller and the window. Call <see cref="Start"/> to subscribe to the store and start it.</summary>
     /// <param name="app">The initialized application.</param>
     /// <param name="store">The store to show. It must not be started yet.</param>
-    /// <param name="config">The configuration of the set: the time zone, and the highlights and styles of the detail.</param>
-    /// <param name="pickSet">Shows the set picker for Ctrl+O, as the internal constructor describes. Ctrl+O does nothing when it is <c>null</c>.</param>
-    /// <param name="initialFilter">The filter carried from the previous set (F4), or null for the filter the config's minimum level gives.</param>
-    /// <exception cref="ArgumentNullException">An argument other than <paramref name="pickSet"/> and <paramref name="initialFilter"/> is <c>null</c>.</exception>
-    public TimelineController(
-        IApplication app,
-        LogStore store,
-        LogvuConfig config,
-        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null,
-        CarriedFilter? initialFilter = null)
-        : this(app, store, new LogStoreDetailSource(store), config, post: null, pickSet: pickSet, initialFilter: initialFilter)
-    {
-    }
-
-    /// <summary>Creates the controller over a detail source, a timeline source and an optional scheduler for the UI-thread continuations.</summary>
-    /// <param name="app">The initialized application.</param>
-    /// <param name="store">The store to show. It must not be started yet.</param>
     /// <param name="details">Reads the details of the events. The store's by default; a test may hold or fail the reads.</param>
     /// <param name="config">The configuration of the set.</param>
+    /// <param name="host">
+    /// The host of the tab that shows the controller. Ctrl+Q quits the host and Ctrl+O browses its files. The store starts paused, so the
+    /// controller reads nothing until <see cref="Activate"/>.
+    /// </param>
     /// <param name="post">
     /// Runs a continuation on the UI thread. The application's <see cref="IApplication.Invoke(Action)"/> by default.
     /// </param>
@@ -157,50 +131,44 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// Shows the filter editor over the active filter and returns its edit, or <c>null</c> when it was cancelled. The editor is shown with
     /// <see cref="FilterDialog.Ask(IApplication, EventFilter?, TimeZoneInfo)"/> by default.
     /// </param>
-    /// <param name="pickSet">
-    /// Shows the set picker and returns how it ended, with the chosen config. Ctrl+O does nothing when it is <c>null</c>.
-    /// </param>
     /// <param name="initialFilter">
-    /// The filter the timeline starts with, when a set is opened with the filter of the previous one (F4). Without one the filter is the
-    /// config's minimum level, as Ctrl+O opens a set.
+    /// The filter the timeline starts with, when a set is shown again after F4 reloaded its config. Without one the filter is the config's
+    /// minimum level.
     /// </param>
     /// <param name="editFile">
     /// Shows the editor for the config file in the tab (F4) and calls its closed callback when it has gone. Null means F4 does nothing.
     /// </param>
     /// <param name="reload">
     /// Loads the config file again after the editor saved it: the config, or the error to show (both null for a cancelled load). The
-    /// picker's load of a config by default (<see cref="LogvuHost.LoadConfig"/>).
+    /// config's load in the tab by default (<see cref="LogvuHost.LoadConfig"/>).
     /// </param>
     /// <param name="showError">Shows an error (title, message) for the editor or the reload. An error dialog by default.</param>
-    /// <param name="host">
-    /// The host of a controller that is a tab of an editor host. Ctrl+Q quits the host and Ctrl+O browses its files, and the window never
-    /// stops the application. The store starts paused, so the controller reads nothing until <see cref="Activate"/>.
-    /// </param>
     /// <param name="done">
-    /// Called when a hosted controller is done: after a config is reloaded by F4 (see <see cref="SwitchTo"/>). Not used without a host.
+    /// Called when the controller is done after F4 reloaded the config (see <see cref="SwitchTo"/>), so the host shows the set again. Nothing is
+    /// called when it is <c>null</c>.
     /// </param>
-    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="pickSet"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/>, <paramref name="showError"/>, <paramref name="host"/> and <paramref name="done"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/>, <paramref name="showError"/> and <paramref name="done"/> is <c>null</c>.</exception>
     internal TimelineController(
         IApplication app,
         LogStore store,
         IDetailSource details,
         LogvuConfig config,
-        Action<Action>? post,
+        IEditorHost host,
+        Action<Action>? post = null,
         ITimelineSource? source = null,
         Comparison<RowKey>? compare = null,
         Func<EventFilter?, FilterEdit?>? editFilter = null,
-        Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null,
         CarriedFilter? initialFilter = null,
         Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
         Func<string, (LogvuConfig? Value, string? Error)>? reload = null,
         Action<string, string>? showError = null,
-        IEditorHost? host = null,
         Action? done = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(details);
         ArgumentNullException.ThrowIfNull(config);
+        ArgumentNullException.ThrowIfNull(host);
 
         _app = app;
         _store = store;
@@ -208,7 +176,6 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _config = config;
         _post = post ?? (action => app.Invoke(action));
         _editFilter = editFilter ?? (current => FilterDialog.Ask(app, current, config.TimeZone));
-        _pickSet = pickSet;
         _host = host;
         _done = done;
         _editFile = editFile;
@@ -220,11 +187,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             : config.MinLevel is { } minLevel ? new EventFilter(new FilterSpec(MinLevel: minLevel)) : null;
         _model = new TimelineModel(timeline, Post, compare ?? store.Compare);
         _view = new TimelineView(_model, config.TimeZone, config.Columns) { Placeholder = "Loading…" };
-        _statusLine = new StatusBar();
+        _message = new MessageLine();
         _hintsLine = new HintsLine();
         _search = new SearchController(this, _view, _model, timeline, config.TimeZone, Post);
         WriteRaw = sequence => _app.Driver?.WriteRaw(sequence);
-        Window = new MainWindow(Quit, _view, _statusLine, _hintsLine, _search.Bar, HandleShortcut, _search.CancelScan);
+        Window = new MainWindow(Quit, _view, _message, _hintsLine, _search.Bar, HandleShortcut, _search.CancelScan);
     }
 
     /// <summary>
@@ -244,8 +211,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>The detail view while an event is open, or <c>null</c> when the timeline is shown.</summary>
     internal DetailView? Detail => _detail?.View;
 
-    /// <summary>The status text on the status bar at the top of the window as last shown.</summary>
-    internal string StatusLeft => _statusLeft;
+    /// <summary>
+    /// The left part of the message line as last shown: the notice while one is shown, else the status. The status is the mode, the filter,
+    /// the search and the problems of the set, or of the detail.
+    /// </summary>
+    internal string StatusLeft => _notice?.Text ?? _statusText;
+
+    /// <summary>The right part of the message line as last shown: the live file's name and the page's day, or the event's file name in the detail.</summary>
+    internal string StatusRight => _shownRight ?? string.Empty;
 
     /// <summary>
     /// The left part of the key hints on the last row of the window as last shown, as text: the hints of an active search first, then the
@@ -260,30 +233,29 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     internal EventFilter? Filter => _filter;
 
     /// <summary>
-    /// The config the window switches to, or <c>null</c>: the config chosen in the set picker, or the config F4 reloaded. Set when the window
-    /// ends for a switch; the host runs that set next.
+    /// The config F4 reloaded, or <c>null</c>. Set when the controller is done after a reload; the host shows that set next.
     /// </summary>
     internal LogvuConfig? SwitchTo { get; private set; }
 
     /// <summary>
-    /// The active filter at the moment F4 switched to a reloaded config, or <c>null</c> when the switch came from the set picker. The host
-    /// carries it to the next set's controller as its <c>initialFilter</c>.
+    /// The active filter at the moment F4 switched to a reloaded config, or <c>null</c> when no switch was made. The host carries it to the
+    /// next set's controller as its <c>initialFilter</c>.
     /// </summary>
     internal CarriedFilter? SwitchFilter { get; private set; }
 
     /// <summary>
-    /// Makes a hosted controller the shown one: its store resumes, rescans the files and shows what was appended meanwhile.
+    /// Makes the controller the shown one: its store resumes, rescans the files and shows what was appended meanwhile.
     /// </summary>
     public void Activate() => _store.Resume();
 
     /// <summary>
-    /// Makes a hosted controller hidden: its store pauses, so that a hidden tab reads nothing. The updates that arrived before the pause are
+    /// Makes the controller hidden: its store pauses, so that a hidden tab reads nothing. The updates that arrived before the pause are
     /// still applied.
     /// </summary>
     public void Deactivate() => _store.Pause();
 
     /// <summary>
-    /// Subscribes to the store and to the model, focuses the timeline and starts the store. A hosted store starts paused, until
+    /// Subscribes to the store and to the model, focuses the timeline and starts the store. The store starts paused, until
     /// <see cref="Activate"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The store is already started.</exception>
@@ -297,11 +269,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _view.CopyEventRequested += CopyEvent;
         _view.SelectionChanged += RefreshStatus;
         _view.SetFocus();
-        if (_host is not null)
-        {
-            _store.Pause();
-        }
-
+        _store.Pause();
         _store.Start();
         RefreshStatus();
     }
@@ -537,9 +505,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return true;
         }
 
-        if (key == Key.O.WithCtrl && (_host is not null || _pickSet is not null))
+        if (key == Key.O.WithCtrl)
         {
-            OpenOrBrowse();
+            _host.Browse();
             return true;
         }
 
@@ -579,69 +547,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         return _search.HandleShortcut(key);
     }
 
-    /// <summary>Ctrl+Q: quits the host when hosted, and otherwise stops the window.</summary>
-    private void Quit()
-    {
-        if (_host is not null)
-        {
-            _host.Quit();
-        }
-        else
-        {
-            _app.RequestStop(Window);
-        }
-    }
-
-    /// <summary>Ctrl+O: browses the files of the host when hosted, and otherwise opens the set picker.</summary>
-    private void OpenOrBrowse()
-    {
-        if (_host is not null)
-        {
-            _host.Browse();
-        }
-        else
-        {
-            OpenSetPicker();
-        }
-    }
+    /// <summary>Ctrl+Q: quits the host.</summary>
+    private void Quit() => _host.Quit();
 
     /// <summary>
-    /// Shows the set picker over the window. A chosen config becomes <see cref="SwitchTo"/> and the window stops; Ctrl+Q stops it with no
-    /// switch; Esc leaves the window as it was.
-    /// </summary>
-    private void OpenSetPicker()
-    {
-        (PickOutcome outcome, LogvuConfig? config) = _pickSet!();
-        switch (outcome)
-        {
-            case PickOutcome.Chosen when config is not null:
-                SwitchTo = config;
-                EndWindow();
-                break;
-            case PickOutcome.Quit:
-                EndWindow();
-                break;
-        }
-    }
-
-    /// <summary>
-    /// Ends the window after a switch or a quit of the set picker: a window of its own stops the application, and a hosted one calls its
-    /// done callback, which replaces the controller. The application is never stopped when hosted.
-    /// </summary>
-    private void EndWindow()
-    {
-        if (_host is null)
-        {
-            _app.RequestStop(Window);
-        }
-        else
-        {
-            _done?.Invoke();
-        }
-    }
-
-    /// <summary>
-    /// F4: edits the config in cfgedit, in the tab in place of the timeline. A config file that no longer exists is a notice on the status line, and
+    /// F4: edits the config in cfgedit, in the tab in place of the timeline. A config file that no longer exists is a notice on the message line, and
     /// nothing else happens. The editor's closed callback is <see cref="FinishEdit"/>.
     /// </summary>
     private void EditConfig()
@@ -654,7 +564,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         string path = _config.ConfigPath;
         if (!File.Exists(path))
         {
-            ShowNotice($"{Path.GetFileName(path)} no longer exists.");
+            ShowNotice($"{Path.GetFileName(path)} no longer exists.", error: true);
             return;
         }
 
@@ -670,8 +580,8 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
     /// <summary>
     /// The editor of the config has gone (see <see cref="EditConfig"/>). When it saved, the config is loaded again: a load that fails shows its error
-    /// (a cancelled load shows nothing) and the window keeps running. One that loads switches to it and ends the window, carrying the active filter.
-    /// A callback that arrives after the controller was disposed does nothing.
+    /// (a cancelled load shows nothing) and the timeline keeps running. One that loads is kept in <see cref="SwitchTo"/> with the active filter, and
+    /// the controller is done. A callback that arrives after the controller was disposed does nothing.
     /// </summary>
     private void FinishEdit(string path, bool saved)
     {
@@ -694,7 +604,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
         SwitchFilter = new CarriedFilter(_filter);
         SwitchTo = config;
-        EndWindow();
+        _done?.Invoke();
     }
 
     /// <summary>
@@ -738,7 +648,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         RefreshStatus();
     }
 
-    /// <summary>Clears the active filter, as <c>F</c> does in the timeline, and says so on the status line.</summary>
+    /// <summary>Clears the active filter, as <c>F</c> does in the timeline, and says so on the message line.</summary>
     private void ClearFilter()
     {
         if (_disposed)
@@ -862,7 +772,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     {
         if (detail is EventDetail.Unavailable unavailable)
         {
-            ShowNotice(unavailable.Reason);
+            ShowNotice(unavailable.Reason, error: true);
             return;
         }
 
@@ -881,7 +791,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     {
         if (!Osc52.Fits(text))
         {
-            ShowNotice("Selection too large to copy");
+            ShowNotice("Selection too large to copy", error: true);
             return;
         }
 
@@ -889,10 +799,15 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         ShowNotice(successMessage);
     }
 
-    /// <summary>Shows a notice of a filter key in the left part of the status line for <see cref="NoticeShownFor"/>. A newer notice restarts the time.</summary>
-    private void ShowNotice(string text)
+    /// <summary>
+    /// Shows a notice in place of the status on the message line, for <see cref="NoticeShownFor"/>; the status comes back after it. A newer notice
+    /// restarts the time. The notice is an error when it reports a failure, and then it is drawn in the error colour.
+    /// </summary>
+    /// <param name="text">The notice.</param>
+    /// <param name="error">Whether the notice reports a failure.</param>
+    private void ShowNotice(string text, bool error = false)
     {
-        _notice = text;
+        _notice = new Notice(text, error);
         int epoch = ++_noticeEpoch;
         _app.AddTimeout(NoticeShownFor, () =>
         {
@@ -911,7 +826,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
     /// <summary>
     /// Runs a continuation on the UI thread. Work posted after the application stopped is dropped, and so is work that runs after this
-    /// controller was disposed: a hosted controller is disposed while its store may still be posting updates.
+    /// controller was disposed: the controller is disposed while its store may still be posting updates.
     /// </summary>
     private void Post(Action action)
     {
@@ -937,21 +852,46 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     }
 
     /// <summary>
-    /// Refreshes both lines: the status bar at the top gets the status text, and the hints on the last row get the keys. The hints name the
-    /// keys of the matches first while a query is active.
+    /// Refreshes the lines: the message line gets the status and its right part, or the notice in place of the status while one is shown, and the
+    /// hints on the last row get the keys. The hints name the keys of the matches first while a query is active. A row is only set, and so only
+    /// drawn, when its text changed.
     /// </summary>
     private void RefreshStatus()
     {
         bool inDetail = _detail is not null;
-        bool hosted = _host is not null;
         _view.Placeholder = BodyText();
-        _statusLeft = _detail is { } session ? DetailLeft(session, _notice, _search.Status) : LeftText();
+        (string left, string right) = _detail is { } session ? (DetailLeft(session, _search.Status), DetailRight(session)) : (LeftText(), TimelineRight());
+        _statusText = left;
+        if (left != _shownLeft)
+        {
+            _shownLeft = left;
+            _message.SetStatus(left);
+        }
+
+        if (right != _shownRight)
+        {
+            _shownRight = right;
+            _message.SetPosition(right);
+        }
+
+        if (!Equals(_notice, _shownNotice))
+        {
+            _shownNotice = _notice;
+            if (_notice is { } notice)
+            {
+                _message.ShowMessage(notice.Text, notice.Error);
+            }
+            else
+            {
+                _message.ClearMessage();
+            }
+        }
+
         Hint keys = _detail is { } open
             ? (open.View.HasSelection ? LogvuHints.DetailSelection : LogvuHints.Detail)
-            : LogvuHints.TimelineFor(_view.HasSelection, hosted);
+            : LogvuHints.TimelineFor(_view.HasSelection);
         Hint hints = _search.KeyHint(inDetail) is { } search ? KeyHints.Join(search, keys) : keys;
         _statusHints = hints.Text;
-        _statusLine.Show(_statusLeft, message: false);
         _hintsLine.Show(hints, LogvuHints.Right);
     }
 
@@ -965,7 +905,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands() => _detail is { } session
         ? LogvuHints.DetailCommands(session.View.HasSelection)
-        : LogvuHints.TimelineCommands(_view.HasSelection, canPickSet: _pickSet is not null, hosted: _host is not null);
+        : LogvuHints.TimelineCommands(_view.HasSelection);
 
     DetailView? ISearchHost.Detail => _detail?.View;
 
@@ -982,16 +922,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     void ISearchHost.RefreshStatus() => RefreshStatus();
 
     /// <summary>
-    /// The left part of the status line of the detail: <c>DETAIL</c>, then the file name of a loaded event, then <c>raw</c> in the raw
-    /// view and <c>truncated</c> for a cut event, then a notice of a filter key, and last the search's status. An unavailable event shows only
-    /// <c>DETAIL</c>.
+    /// The left part of the message line of the detail: <c>DETAIL</c>, then <c>raw</c> in the raw view and <c>truncated</c> for a cut event, and
+    /// last the search's status. An unavailable event shows only <c>DETAIL</c>.
     /// </summary>
-    private static string DetailLeft(DetailSession session, string? notice, string? search)
+    private static string DetailLeft(DetailSession session, string? search)
     {
         var parts = new List<string> { "DETAIL" };
         if (session.Detail is EventDetail.Loaded loaded)
         {
-            parts.Add(Path.GetFileName(loaded.Path));
             if (session.View.Document is { } document && document.Options.Raw)
             {
                 parts.Add("raw");
@@ -1003,11 +941,6 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             }
         }
 
-        if (notice is not null)
-        {
-            parts.Add(notice);
-        }
-
         if (search is not null)
         {
             parts.Add(search);
@@ -1016,7 +949,30 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         return string.Join(" · ", parts);
     }
 
-    /// <summary>The left part of the status line: the mode, the page day, the live file and the latest problem.</summary>
+    /// <summary>The right part of the message line of the detail: the file name of the event, once it is loaded.</summary>
+    private static string DetailRight(DetailSession session) =>
+        session.Detail is EventDetail.Loaded loaded ? Path.GetFileName(loaded.Path) : string.Empty;
+
+    /// <summary>
+    /// The right part of the message line of the timeline: the live file's name and the day of the page, two spaces apart, each only when known.
+    /// </summary>
+    private string TimelineRight()
+    {
+        var parts = new List<string>();
+        if (_storeStatus?.LiveMemberName is { } live)
+        {
+            parts.Add(live);
+        }
+
+        if (TimelineLayout.PageDate(_model.ShownRows, _config.TimeZone) is { } day)
+        {
+            parts.Add(day);
+        }
+
+        return string.Join("  ", parts);
+    }
+
+    /// <summary>The left part of the message line: the mode, the filter, the scan or the matches, the search and the latest problem.</summary>
     private string LeftText()
     {
         if (!_started)
@@ -1044,24 +1000,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             parts.Add(FilterMessages.TimedOut);
         }
 
-        if (_notice is not null)
-        {
-            parts.Add(_notice);
-        }
-
         if (_search.Status is { } search)
         {
             parts.Add(search);
-        }
-
-        if (TimelineLayout.PageDate(_model.ShownRows, _config.TimeZone) is { } day)
-        {
-            parts.Add(day);
-        }
-
-        if (_storeStatus?.LiveMemberName is { } live)
-        {
-            parts.Add(live);
         }
 
         if (Problem(_storeStatus, _gapShown) is { } problem)
@@ -1141,6 +1082,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
 
         return status.RecentFailures.Count > 0 ? status.RecentFailures[^1] : null;
     }
+
+    /// <summary>A notice shown in place of the status on the message line: its text, and whether it reports a failure.</summary>
+    /// <param name="Text">The text of the notice.</param>
+    /// <param name="Error">Whether the notice reports a failure, which the message line draws in the error colour.</param>
+    private sealed record Notice(string Text, bool Error);
 
     /// <summary>The detail open in the window: its event, its view, the read's cancellation, and the detail once it has arrived.</summary>
     private sealed class DetailSession

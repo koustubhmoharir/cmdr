@@ -76,7 +76,7 @@ internal static class FilterForm
         (LevelLabel(LogLevel.Fatal), LogLevel.Fatal),
     ];
 
-    /// <summary>The label of a minimum level's choice: its name in capitals, as the status line shows it.</summary>
+    /// <summary>The label of a minimum level's choice: its name in capitals, as the status shows it.</summary>
     /// <param name="level">The level.</param>
     public static string LevelLabel(LogLevel level) => level.ToString().ToUpperInvariant();
 

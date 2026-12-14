@@ -59,7 +59,7 @@ Unknown settings are errors, so typos are reported.
 
 **Editing with cfgedit.** A configuration can name its schema with a top-level `"$schema"` member, for example `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"`. cfgedit embeds that schema, so validation, completion and help work offline; VS Code reads the same URL. logvu reads the member and ignores it.
 
-**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline and the detail, in the same tab: the editor takes the place of the timeline, and F4 (Back to logs) returns to it. logvu's own schema and checks apply. Ctrl+O browses for another file and Ctrl+Q quits, as in any tab; the schema picker (Ctrl+K) is not available there. The set keeps reading its logs while the editor is open. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line.
+**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline and the detail, in the same tab: the editor takes the place of the timeline, and F4 (Back to logs) returns to it. logvu's own schema and checks apply. Ctrl+O browses for another file and Ctrl+Q quits, as in any tab; the schema picker (Ctrl+K) is not available there. The set keeps reading its logs while the editor is open. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the message line.
 
 ### Environment script
 
@@ -121,9 +121,12 @@ The timeline shows one row per event — **Time, Level**, the configured `column
 first line) — oldest at the top.
 When a page spans more than one day every row shows the date.
 
-The status bar on the first row shows Follow or Paused, the number of new events while paused, the active filter, search progress,
-read problems and notices such as a copy. The last row lists the keys that work where the cursor is, with the keys of an active
-search first; each key's label is drawn as a button, and a click on it performs the key (a click elsewhere on that row does nothing). `^F1 Commands` and `^Q Quit` stay at its right edge. While the search bar is open it sits on the row above those keys.
+The message line sits above the last row. Its left part is the status: Follow or Paused, the number of new events while paused, the active
+filter, search progress and read problems. Its right part is the live file's name and the day of the page, each only when known. A notice,
+such as a copy or a filter key, is shown in place of the status for a few seconds, then the status comes back; a notice that reports a failure
+is in red. The last row lists the keys that work where the cursor is, with the keys of an active search first; each key's label is drawn as a
+button, and a click on it performs the key (a click elsewhere on that row does nothing). `^F1 Commands` and `^Q Quit` stay at its right edge.
+While the search bar is open it sits on the row above the message line.
 
 Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands of the timeline, or of the detail while it is open, each with its key at the right, under a filter field. Typing filters it (every word typed must occur in a command's name or key, ignoring case), Enter or a double-click runs the selected command as its key would, and Esc, Ctrl+F1 or a click on X beside the filter closes it. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
@@ -157,8 +160,8 @@ them, and otherwise a fixed dark shade. Cells with their own background, such as
 Any movement pauses Follow; scrolling back to the bottom stays paused until Space or End.
 
 **Detail.** The fields of a text event as written, in pattern order, `message` as a multi-line value — or, for JSON, the expandable tree of the
-event (preceded by the message only when logvu rendered it from a Serilog template, since it appears nowhere else). The status
-bar shows the event's file name. .NET exceptions (including inner exceptions) and Go stack traces are
+event (preceded by the message only when logvu rendered it from a Serilog template, since it appears nowhere else). The right part of
+the message line shows the event's file name. .NET exceptions (including inner exceptions) and Go stack traces are
 styled: exception types and messages, method names and `file:line` stand out, directories and framework frames are dimmed.
 Runs of framework frames get a `… N framework frames` marker that folds them. Timestamps in JSON values show the date and time in colour, with fractions and offsets dimmed.
 Text events use the same colours as JSON: field names as keys, values as strings, numbers or timestamps. Exception type names in text messages are red, and file paths and URLs are underlined. The keys of values shown as `columns` or `messageFields` are drawn in bright pink.
@@ -181,12 +184,12 @@ Text events use the same colours as JSON: field names as keys, values as strings
 
 **Search** matches the full text of events (all lines, JSON names and values, stack frames, and Serilog's rendered message),
 case-insensitively by default; the bar's toggles switch on case sensitivity, whole words and regular expressions. Only events
-passing the filter are searched. A search does not wrap: the status bar says when there are no more matches.
+passing the filter are searched. A search does not wrap: the message line says when there are no more matches.
 
 **Filter** starts at the configured `minLevel` (Info by default) and combines a minimum level, a file name substring, text, a time range and field conditions, one per line as
 `path operator value` with the operator `equals`, `prefix`, `suffix` or `contains` (ignoring case), e.g. `logger contains Engine`,
 `message prefix Timeout`. Paths are those of `columns`.
-(all must match). Incoming events go through the same filter. The status bar distinguishes a scan in progress from a scan that
+(all must match). Incoming events go through the same filter. The message line distinguishes a scan in progress from a scan that
 found nothing.
 
 ## Rotation and live files

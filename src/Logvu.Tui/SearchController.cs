@@ -9,19 +9,19 @@ using Terminal.Gui.ViewBase;
 
 namespace Logvu.Tui;
 
-/// <summary>What the search needs from the window that owns it: the detail in view, the bar's row, the focus and the status line.</summary>
+/// <summary>What the search needs from the window that owns it: the detail in view, the bar's row, the focus and the status.</summary>
 internal interface ISearchHost
 {
     /// <summary>The detail view while an event is open, or <c>null</c> while the timeline is shown.</summary>
     DetailView? Detail { get; }
 
-    /// <summary>Shows or hides the search bar's row above the status line.</summary>
+    /// <summary>Shows or hides the search bar's row above the message line.</summary>
     void ShowSearchBar(bool open);
 
     /// <summary>Gives the focus to the content in view: the detail while it is open, otherwise the timeline.</summary>
     void FocusContent();
 
-    /// <summary>Refreshes the status line.</summary>
+    /// <summary>Refreshes the message line.</summary>
     void RefreshStatus();
 
     /// <summary>The active filter, which a search passes on to the history, or <c>null</c> for every event.</summary>
@@ -42,7 +42,7 @@ internal interface ISearchHost
 /// <b>Scan.</b> Enter in the bar, <c>n</c> or F3 in the timeline start a scan toward older events from the selected row, and <c>N</c> or
 /// Shift+F3 toward newer ones. Every search compiles a fresh pattern. A new search, a change of the query, closing the bar or opening a
 /// detail cancels the running scan, and its late result is ignored. A found row is jumped to; the end of history is a boundary, which
-/// leaves the selection where it is. The status line shows the bytes the scan has read from 300 ms into it, at most every 100 ms; until then
+/// leaves the selection where it is. The status shows the bytes the scan has read from 300 ms into it, at most every 100 ms; until then
 /// it keeps its previous text.
 /// </para>
 /// <para>
@@ -61,7 +61,7 @@ internal sealed class SearchController
 {
     /// <summary>
     /// The time a scan runs before its progress is shown, in milliseconds. A scan that ends sooner shows no progress, so a quick search
-    /// does not flicker the status line.
+    /// does not flicker the status.
     /// </summary>
     internal const long ProgressDelayMs = 300;
 
@@ -119,7 +119,7 @@ internal sealed class SearchController
         Bar.FindRequested += backward => Find(next: !backward);
     }
 
-    /// <summary>The search bar. The window places it above the status line.</summary>
+    /// <summary>The search bar. The window places it above the message line.</summary>
     public SearchBar Bar { get; }
 
     /// <summary>
@@ -261,7 +261,7 @@ internal sealed class SearchController
         }
     }
 
-    /// <summary>Forgets the messages of the detail once it is closed, so that they do not stay on the timeline's status line.</summary>
+    /// <summary>Forgets the messages of the detail once it is closed, so that they do not stay in the timeline's status.</summary>
     public void OnDetailClosed()
     {
         _message = null;
@@ -358,7 +358,7 @@ internal sealed class SearchController
         _scan = cancellation;
         int epoch = _epoch;
 
-        // The status line keeps its previous text until the first progress report passes or the outcome arrives.
+        // The status keeps its previous text until the first progress report passes or the outcome arrives.
         var progress = new ScanProgress(
             bytes => _post(() => Progressed(epoch, bytes)),
             ProgressDelayMs,

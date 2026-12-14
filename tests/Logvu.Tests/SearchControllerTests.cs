@@ -46,10 +46,12 @@ public sealed class SearchControllerTests : IDisposable
             _store,
             new FixedDetailSource(DetailFixtures.Text(DetailFixtures.StackEvent)),
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post,
             _source,
             FakeTimelineSource.CompareKeys);
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");

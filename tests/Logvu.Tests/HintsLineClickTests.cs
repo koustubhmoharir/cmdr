@@ -42,6 +42,7 @@ public sealed class HintsLineClickTests : IDisposable
             _store,
             _details,
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post,
             editFilter: _ =>
             {
@@ -50,6 +51,7 @@ public sealed class HintsLineClickTests : IDisposable
             });
         _controller.WriteRaw = _written.Add;
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
     }
 
@@ -189,9 +191,11 @@ public sealed class HintsLineDetailClickTests : IDisposable
             _store,
             new LogStoreDetailSource(_store),
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post);
         _controller.WriteRaw = _written.Add;
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
     }
 

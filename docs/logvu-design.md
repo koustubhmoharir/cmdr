@@ -37,9 +37,9 @@ deleted while paused is not read, so it shows as a retention gap, as any other l
 
 ## Timeline and keyboard
 
-The viewport contains one row per matching event, oldest at the top. Show **Time, Level, Source, Message**. Source is the logger name (log4net logger, Serilog `SourceContext`, or a slog `logger` attribute), falling back to the member filename when the event has none. Give the remaining width to the first-line message preview. Include the date where a page crosses days. Use text labels as well as severity colors. The status line shows Follow or Paused, active filters, search progress and relevant read errors.
+The viewport contains one row per matching event, oldest at the top. Show **Time, Level, Source, Message**. Source is the logger name (log4net logger, Serilog `SourceContext`, or a slog `logger` attribute), falling back to the member filename when the event has none. Give the remaining width to the first-line message preview. Include the date where a page crosses days. Use text labels as well as severity colors. The message line above the key hints shows Follow or Paused, active filters, search progress and relevant read errors on its left, and the live file's name and the page's day on its right.
 
-Start in Follow with the newest matching row selected at the bottom. Pause freezes the reading position while the reader continues ingesting. Count newly arrived matching events in the status line. Growing the current multiline event does not count as another arrival.
+Start in Follow with the newest matching row selected at the bottom. Pause freezes the reading position while the reader continues ingesting. Count newly arrived matching events on the message line. Growing the current multiline event does not count as another arrival.
 
 | Key in the timeline | Behavior |
 |---|---|

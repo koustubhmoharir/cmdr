@@ -53,6 +53,7 @@ public sealed class FilterControllerTests : IDisposable
             _store,
             _details,
             _set.Config,
+            new FakeEditorHost(_app),
             _posted.Post,
             _source,
             FakeTimelineSource.CompareKeys,
@@ -62,6 +63,7 @@ public sealed class FilterControllerTests : IDisposable
                 return _nextEdit;
             });
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");
@@ -456,8 +458,8 @@ public sealed class FilterControllerTests : IDisposable
     [Fact]
     public void The_timeline_hints_name_the_filter_and_level_keys()
     {
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Open", TimelineController.Hints);
-        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Open", TimelineController.SelectionHints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy event  End Newest  F4 Edit config  ^O Browse", TimelineController.Hints);
+        Assert.Equal("f Filter  -/+ Level  Space Pause/follow  c Copy selection  End Newest  F4 Edit config  ^O Browse",TimelineController.SelectionHints);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy line  F4 Edit config  ←/Esc Back", TimelineController.DetailHints);
         Assert.Equal("f Filter on value  Enter Toggle  z Fold  r Raw  c Copy selection  F4 Edit config  ←/Esc Back", TimelineController.DetailSelectionHints);
     }

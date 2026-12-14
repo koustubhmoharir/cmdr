@@ -28,8 +28,9 @@ public sealed class TimelineControllerDetailTests : IDisposable
         _app.Init("ansi");
         _store = new LogStore(_set.Config);
         _details = new HeldDetailSource(new LogStoreDetailSource(_store));
-        _controller = new TimelineController(_app, _store, _details, _set.Config, _posted.Post);
+        _controller = new TimelineController(_app, _store, _details, _set.Config, new FakeEditorHost(_app), _posted.Post);
         _controller.Start();
+        _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");
         _controller.Model.Resize(3);
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count == 3, "three visible rows");
@@ -51,7 +52,8 @@ public sealed class TimelineControllerDetailTests : IDisposable
 
         read.Complete(DetailFixtures.Text(DetailFixtures.StackEvent));
         _posted.PumpUntil(() => _controller.Detail!.Document is not null, "the detail");
-        Assert.Equal("DETAIL · app.log", _controller.StatusLeft);
+        Assert.Equal("DETAIL", _controller.StatusLeft);
+        Assert.Equal("app.log", _controller.StatusRight);
     }
 
     [Fact]
