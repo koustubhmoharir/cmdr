@@ -27,6 +27,8 @@ public sealed class WorkspaceTests
     {
         public View View { get; } = new TextField();
         public string Path => path;
+        public string? SavedTo { get; set; }
+        public string SavePath => SavedTo ?? path;
         public bool IsDirty { get; set; }
         public bool IsBusy { get; set; }
         public long Revision { get; set; }
@@ -160,6 +162,43 @@ public sealed class WorkspaceTests
             Assert.Equal(new string('─', 80), Row(app, 1));
             Assert.Equal(1, workspace.SubViews.OfType<TabRule>().Single().FrameToScreen().Y);
             Assert.Equal(2, workspace.Active!.View.FrameToScreen().Y);
+        });
+    }
+
+    [Fact]
+    public void Closing_a_dirty_tab_asks_about_the_file_that_Save_writes_not_the_tab_path()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(200, 25);
+        var factory = new Factory();
+        using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null);
+        RunWith(app, workspace, () =>
+        {
+            Assert.True(workspace.Open("doc.test"));
+            Session session = factory.Opened[0];
+            session.IsDirty = true;
+            session.SavedTo = "edited.test";
+            string? question = null;
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (app.TopRunnableView is not Dialog dialog)
+                {
+                    return true;
+                }
+
+                question = string.Join("\n", Enumerable.Range(0, 25).Select(row => Row(app, row)));
+                dialog.Buttons.Single(button => button.Text.Replace("_", string.Empty) == "Cancel").InvokeCommand(Command.Accept);
+                return false;
+            });
+
+            workspace.Close(session);
+
+            Assert.NotNull(question);
+            Assert.Contains("edited.test", question, StringComparison.Ordinal);
+            Assert.Contains("Save changes?", question, StringComparison.Ordinal);
+            Assert.Single(workspace.Sessions);
+            Assert.Null(session.PendingSave);
         });
     }
 

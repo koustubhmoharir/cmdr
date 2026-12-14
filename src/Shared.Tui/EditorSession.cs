@@ -10,6 +10,8 @@ public interface IEditorSession : IDisposable
 {
     View View { get; }
     string Path { get; }
+    /// <summary>The file that Save writes. It differs from <see cref="Path"/> while a tab edits another file of its document.</summary>
+    string SavePath => Path;
     bool IsDirty { get; }
     bool IsBusy { get; }
     long Revision { get; }

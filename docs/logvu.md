@@ -59,7 +59,7 @@ Unknown settings are errors, so typos are reported.
 
 **Editing with cfgedit.** A configuration can name its schema with a top-level `"$schema"` member, for example `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"`. cfgedit embeds that schema, so validation, completion and help work offline; VS Code reads the same URL. logvu reads the member and ignores it.
 
-**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline and the detail, and logvu's own schema and checks apply. Ctrl+O does nothing in that editor, and the editor's Ctrl+Q returns to logvu. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line.
+**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline and the detail, in the same tab: the editor takes the place of the timeline, and F4 (Back to logs) returns to it. logvu's own schema and checks apply. Ctrl+O browses for another file and Ctrl+Q quits, as in any tab; the schema picker (Ctrl+K) is not available there. The set keeps reading its logs while the editor is open. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line.
 
 ### Environment script
 

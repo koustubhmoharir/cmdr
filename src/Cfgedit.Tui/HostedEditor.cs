@@ -7,7 +7,8 @@ namespace Cfgedit.Tui;
 /// <summary>
 /// Shows the cfgedit window for one file inside a host application's running Terminal.Gui application: the host calls <see cref="Edit"/> from
 /// one of its own windows or dialogs, and the window runs nested in the host's <see cref="IApplication"/> until the user leaves it with Ctrl+Q.
-/// The host's window is not changed; it redraws when <see cref="Edit"/> returns. See docs/hosted-cfgedit-design.md, section 4.
+/// The host's window is not changed; it redraws when <see cref="Edit"/> returns. See docs/hosted-cfgedit-design.md, section 4. A host that shows
+/// the editor in one of its tabs uses <see cref="TabConfigEditor"/> instead.
 /// </summary>
 public static class HostedEditor
 {
@@ -15,8 +16,8 @@ public static class HostedEditor
     /// Shows the editor for <paramref name="path"/> and returns when the user leaves it.
     /// </summary>
     /// <remarks>
-    /// The file is loaded the way the standalone editor opens a file from the command line: the format comes from the extension, else from the first
-    /// character. A file whose text does not parse opens in text mode, at the error, as it does standalone. The schema is <paramref name="options"/>'
+    /// The file is loaded the way cfgedit's command line loads a file: the format comes from the extension, else from the first
+    /// character. A file whose text does not parse opens in text mode, at the error, as it does on the command line. The schema is <paramref name="options"/>'
     /// <see cref="HostedEditorOptions.Schema"/>, always: the file's own <c>$schema</c> is not used, and a different one is shown as a warning. The
     /// file's checks are the host's <see cref="HostedEditorOptions.Checks"/>. There is no network: a remote schema is never fetched, and no question
     /// about one is asked. Ctrl+O and the schema picker are not offered. The user's cfgedit settings are read, and nothing from them is changed.
@@ -36,33 +37,7 @@ public static class HostedEditor
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(options.Schema);
-        ArgumentNullException.ThrowIfNull(options.Checks);
-        if (path.Trim().Length == 0)
-        {
-            throw new ArgumentException("the path is empty", nameof(path));
-        }
-
-        if (string.IsNullOrWhiteSpace(options.HostName))
-        {
-            throw new ArgumentException("the host name is empty", nameof(options));
-        }
-
-        if (!options.Schema.IsAbsoluteUri)
-        {
-            throw new ArgumentException("the schema must be an absolute URI", nameof(options));
-        }
-
-        // The same loader as the standalone editor's command line: a missing or unreadable file throws here, before any window is made.
-        OpenedFile file = CfgeditHost.Load(path, format: null);
-
-        // The settings are the user's, as standalone; the schema is forced to the host's, so the picks and catalogs are not consulted for it. No
-        // fetcher and no cache for the window: no network and no host question.
-        var session = new SchemaSession(
-            new SchemaOptions(HostSchema: options.Schema, HostName: options.HostName),
-            CfgeditSettings.LoadDefault(),
-            SchemaSession.DefaultSources(SchemaSession.DefaultCache()),
-            options.Checks);
+        (OpenedFile file, SchemaSession session) = HostedSetup.Prepare(path, options.HostName, options.Schema, options.Checks);
 
         // The window never asks for another file: the picker is cancelled if it were ever shown, and there is no recent list.
         using var window = new MainWindow(

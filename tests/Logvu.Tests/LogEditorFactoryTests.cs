@@ -6,6 +6,7 @@ using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 
 namespace Logvu.Tests;
 
@@ -24,7 +25,6 @@ public sealed class LogEditorFactoryTests : IDisposable
     private readonly List<TrustQuestion> _asked = [];
     private readonly List<LogSet> _sets = [];
     private bool _answer;
-    private string? _savedText;
 
     public LogEditorFactoryTests()
     {
@@ -173,13 +173,17 @@ public sealed class LogEditorFactoryTests : IDisposable
         TimelineController before = session.Timeline;
         var changes = new List<int>();
         session.Changed += () => changes.Add(1);
-        _savedText = File.ReadAllText(set.Config.ConfigPath);
 
         Assert.True(before.Window.NewKeyDownEvent(Key.F4));
+        Assert.NotNull(session.Editor.Session);
+        Assert.True(SaveEditor(session));
+        long revision = session.Revision;
+        session.Editor.Leave();
 
         Assert.NotSame(before, session.Timeline);
-        Assert.Equal(1, session.Revision);
-        Assert.Single(changes);
+        Assert.Null(session.Editor.Session);
+        Assert.True(session.Revision > revision);
+        Assert.NotEmpty(changes);
         Assert.Equal(0, _host.Quits);
         Assert.Contains(session.Timeline.Window, session.View.SubViews);
         Assert.Equal(before.Filter?.MinLevel, session.Timeline.Filter?.MinLevel);
@@ -199,14 +203,18 @@ public sealed class LogEditorFactoryTests : IDisposable
         var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
         TimelineController before = session.Timeline;
         string marker = Path.Combine(set.Folder, "ran");
-        _savedText = TrustFixtures.Config(marker);
         _answer = false;
 
         Assert.True(before.Window.NewKeyDownEvent(Key.F4));
+        Assert.True(SaveEditor(session));
+
+        // The saved config is the one with the script: the file is written as the editor's save left it, with the script in it.
+        File.WriteAllText(set.Config.ConfigPath, TrustFixtures.Config(marker));
+        session.Editor.Leave();
 
         Assert.Single(_asked);
         Assert.Same(before, session.Timeline);
-        Assert.Equal(0, session.Revision);
+        Assert.Null(session.Editor.Session);
         Assert.False(File.Exists(marker));
         session.Dispose();
     }
@@ -221,6 +229,85 @@ public sealed class LogEditorFactoryTests : IDisposable
         session.Dispose();
     }
 
+    [Fact]
+    public void While_the_editor_is_open_IsDirty_SavePath_and_Save_are_the_editors()
+    {
+        LogSet set = NewSet();
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        Assert.True(session.Timeline.Window.NewKeyDownEvent(Key.F4));
+        IEditorSession editor = session.Editor.Session!;
+        Assert.False(session.IsDirty);
+        Assert.Equal(set.Config.ConfigPath, session.SavePath);
+
+        // The first value of the config's document is made dirty in the editor: the tab is dirty, and it saves the editor's file.
+        editor.View.NewKeyDownEvent(Key.CursorDown);
+        editor.View.NewKeyDownEvent(Key.Enter);
+        editor.View.NewKeyDownEvent(new Key('x'));
+        editor.View.NewKeyDownEvent(Key.Enter);
+
+        Assert.True(editor.IsDirty);
+        Assert.True(session.IsDirty);
+        Assert.Equal(set.Config.ConfigPath, session.SavePath);
+        Assert.True(SaveEditor(session));
+        Assert.False(session.IsDirty);
+        session.Dispose();
+    }
+
+    [Fact]
+    public void F4_saved_edit_whose_reload_fails_shows_the_error_and_keeps_the_timeline()
+    {
+        LogSet set = NewSet();
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        TimelineController before = session.Timeline;
+        Assert.True(before.Window.NewKeyDownEvent(Key.F4));
+        Assert.True(SaveEditor(session));
+        File.WriteAllText(set.Config.ConfigPath, "{ not json");
+        using var error = new AnswerDialog(_host.App, "Configuration", "OK");
+
+        session.Editor.Leave();
+
+        Assert.True(error.Answered);
+        Assert.Same(before, session.Timeline);
+        Assert.Null(session.Editor.Session);
+        session.Dispose();
+    }
+
+    /// <summary>
+    /// Answers the next message dialog titled <paramref name="title"/> with the button labelled <paramref name="button"/>. The watch runs in the
+    /// dialog's loop, so it is started before the call that shows the dialog.
+    /// </summary>
+    private sealed class AnswerDialog : IDisposable
+    {
+        private readonly IApplication _app;
+        private readonly object? _timer;
+
+        public AnswerDialog(IApplication app, string title, string button)
+        {
+            _app = app;
+            _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (Answered || app.TopRunnableView is not Dialog<int> dialog || dialog.Title != title)
+                {
+                    return true;
+                }
+
+                Answered = true;
+                dialog.Buttons.Single(b => b.Text.TrimStart('_') == button).InvokeCommand(Command.Accept);
+                return false;
+            });
+        }
+
+        public bool Answered { get; private set; }
+
+        public void Dispose()
+        {
+            if (_timer is not null)
+            {
+                _app.RemoveTimeout(_timer);
+            }
+        }
+    }
+
     private LogSet NewSet(string minLevel = "any")
     {
         var set = new LogSet(5, minLevel);
@@ -228,7 +315,7 @@ public sealed class LogEditorFactoryTests : IDisposable
         return set;
     }
 
-    private LogEditorFactory Factory(LogSet set) => new(new TrustedFolders(TrustStore(set)), Ask, Edit);
+    private LogEditorFactory Factory(LogSet set) => new(new TrustedFolders(TrustStore(set)), Ask);
 
     private static string TrustStore(LogSet set) => Path.Combine(set.Folder, "trusted.json");
 
@@ -238,15 +325,12 @@ public sealed class LogEditorFactoryTests : IDisposable
         return _answer;
     }
 
-    private HostedEditResult Edit(IApplication app, string path, HostedEditorOptions options)
+    // Saves the open editor of the session, and returns whether the save succeeded.
+    private static bool SaveEditor(LogEditorSession session)
     {
-        if (_savedText is null)
-        {
-            return new HostedEditResult(false);
-        }
-
-        File.WriteAllText(path, _savedText);
-        return new HostedEditResult(true);
+        bool saved = false;
+        session.Editor.Session!.Save(ok => saved = ok);
+        return saved;
     }
 
     private static async Task WaitUntil(Func<Task<bool>> condition, string because)

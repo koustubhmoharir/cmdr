@@ -98,7 +98,7 @@ public sealed class WorkspaceHostedTests
     private static LogEditorFactory DecliningLogvu(TrustedFolders folders)
     {
         Func<IApplication, TrustQuestion, bool> declined = (_, _) => false;
-        object?[] arguments = [folders, declined, null];
+        object?[] arguments = [folders, declined];
         return (LogEditorFactory)Activator.CreateInstance(
             typeof(LogEditorFactory), BindingFlags.Instance | BindingFlags.NonPublic, null, arguments, null)!;
     }
@@ -136,6 +136,138 @@ public sealed class WorkspaceHostedTests
             return false;
         });
         return () => answered;
+    }
+
+    [Fact]
+    public void While_the_editor_is_open_in_a_commands_tab_another_tab_is_selected_and_the_editor_is_still_there_on_return()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        string other = folder.Write("other.json", "{ \"hello\": true }");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            IEditorSession tab = c.Workspace.Active!;
+            Assert.True(OpenEditorInTab(tab));
+
+            Assert.True(c.Workspace.Open(other));
+            Assert.NotSame(tab, c.Workspace.Active);
+
+            Assert.True(c.Workspace.Open(commands));
+            Assert.Same(tab, c.Workspace.Active);
+            Assert.Equal(2, tab.View.SubViews.Count);
+            yield break;
+        }
+    }
+
+    [Fact]
+    public void Closing_a_commands_tab_with_an_unsaved_editor_asks_about_the_file_the_editor_saves()
+    {
+        using var folder = new TempFolder();
+        string commands = folder.Write("commands.json", CmdrText);
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(commands));
+            IEditorSession tab = c.Workspace.Active!;
+            Assert.True(OpenEditorInTab(tab));
+
+            // The schema is changed to another valid reference: the tab is dirty, and Save writes the editor's file.
+            ChangeSchema(tab.View.SubViews.Last());
+            Assert.True(tab.IsDirty);
+            Assert.Equal(commands, tab.SavePath);
+
+            string? question = null;
+            c.App.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (c.App.TopRunnableView is not Dialog dialog)
+                {
+                    return true;
+                }
+
+                question = string.Join("\n", Enumerable.Range(0, 30).Select(row => ScreenRow(c.App, row)));
+                dialog.Buttons.Single(button => button.Text.Replace("_", string.Empty) == "Discard").InvokeCommand(Command.Accept);
+                return false;
+            });
+
+            c.Workspace.Close(tab);
+
+            Assert.NotNull(question);
+            Assert.Contains(commands, question, StringComparison.Ordinal);
+            Assert.Empty(c.Workspace.Sessions);
+            yield break;
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Cancelling_the_close_of_a_dirty_document_keeps_the_tab_usable(bool configEditor)
+    {
+        using var folder = new TempFolder();
+        string path = configEditor ? folder.Write("commands.json", CmdrText) : folder.Write("notes.md", "# Title\n");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(c.Workspace.Open(path));
+            IEditorSession tab = c.Workspace.Active!;
+            if (configEditor)
+            {
+                Assert.True(OpenEditorInTab(tab));
+                ChangeSchema(tab.View.SubViews.Last());
+            }
+            else
+            {
+                tab.View.NewKeyDownEvent(Key.E.WithCtrl);
+                tab.View.NewKeyDownEvent(Key.X);
+            }
+
+            Assert.True(tab.IsDirty);
+            int asked = 0;
+            c.Workspace.ClosePrompt = _ =>
+            {
+                asked++;
+                return 2;
+            };
+            c.Workspace.Close(tab);
+
+            Assert.Equal(1, asked);
+            Assert.Same(tab, c.Workspace.Active);
+            Assert.True(tab.View.Enabled);
+            Assert.True(tab.View.HasFocus);
+            yield break;
+        }
+    }
+
+    // Edits the first member of the config in its editor, the schema's reference, which makes the document dirty.
+    private static void ChangeSchema(View editor)
+    {
+        editor.NewKeyDownEvent(Key.CursorDown);
+        editor.NewKeyDownEvent(Key.Enter);
+        foreach (char letter in "https://example.test/other.schema.json")
+        {
+            editor.NewKeyDownEvent(new Key(letter));
+        }
+
+        editor.NewKeyDownEvent(Key.Enter);
+    }
+
+    // F4 on the tab's window opens the editor in the tab, over the window: the tab then has the window and the editor.
+    private static bool OpenEditorInTab(IEditorSession tab)
+    {
+        ((View)tab.View.SubViews.Single()).NewKeyDownEvent(Key.F4);
+        return tab.View.SubViews.Count == 2;
+    }
+
+    // One row of the screen as text, after a layout (the rows are padded with spaces).
+    private static string ScreenRow(IApplication app, int row)
+    {
+        app.LayoutAndDraw();
+        return string.Concat(Enumerable.Range(0, app.Screen.Width).Select(column => app.Driver!.Contents![row, column].Grapheme));
     }
 
     // The session of cmdr's model behind a commands tab: the workspace shows the window, and the model runs the commands. Reached as the tests of

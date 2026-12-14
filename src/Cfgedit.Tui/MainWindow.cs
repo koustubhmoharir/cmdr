@@ -138,8 +138,14 @@ internal sealed class MainWindow : Window, ISearchHost
     private bool _sessionDisposed;
     private bool _sessionActive;
 
-    // The host's name when the window is hosted, else null. A hosted window has no switch to another file and no schema picker.
+    // The host's name when the window runs nested in a host (see HostedEditor), else null. A nested window has no switch to another file and no
+    // schema picker.
     private readonly string? _hostName;
+
+    // The name of the place that F4 goes back to, and the file's name as the detail line shows it, when the window is embedded in a tab (see
+    // TabConfigEditor), else null both. An embedded window has the forced schema of its host, and no schema picker.
+    private readonly string? _backTo;
+    private readonly string? _fileLabel;
     private Action? _cancelExpiry;
     private string? _shownHints;
 
@@ -198,10 +204,21 @@ internal sealed class MainWindow : Window, ISearchHost
     /// into it, and revalidates the stale entries of the allowed hosts.
     /// </param>
     /// <param name="hostName">
-    /// The name of the application that hosts the editor (see <see cref="HostedEditor"/>), or null for the standalone editor. Hosted, the window
+    /// The name of the application that runs the editor nested (see <see cref="HostedEditor"/>), or null. Nested, the window
     /// offers no file switch (Ctrl+O) and no schema picker (Ctrl+K), Ctrl+Q says <c>Back to</c> the host, and the title names the host.
     /// </param>
+    /// <param name="backTo">
+    /// The place F4 goes back to, when the window is embedded in a tab of a host (see <see cref="TabConfigEditor"/>), such as <c>commands</c>; null
+    /// otherwise. Embedded, the window has the forced schema of its host: no schema picker (Ctrl+K). Ctrl+Q quits as in a tab.
+    /// </param>
+    /// <param name="fileLabel">
+    /// The file's name as the detail line's right part shows it, before the information of the title. Used with <paramref name="backTo"/> only.
+    /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="hostName"/> and <paramref name="backTo"/> are both set, or <paramref name="backTo"/> and <paramref name="fileLabel"/> are not
+    /// both set.
+    /// </exception>
     public MainWindow(
         OpenedFile file,
         Func<(PickOutcome Outcome, OpenedFile? File)> pickFile,
@@ -210,16 +227,29 @@ internal sealed class MainWindow : Window, ISearchHost
         SchemaSession? schema = null,
         SchemaFetcher? fetcher = null,
         SchemaCache? cache = null,
-        string? hostName = null)
+        string? hostName = null,
+        string? backTo = null,
+        string? fileLabel = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(pickFile);
+        if (hostName is not null && backTo is not null)
+        {
+            throw new ArgumentException("a window is nested in a host or embedded in a tab, not both", nameof(backTo));
+        }
+
+        if ((backTo is null) != (fileLabel is null))
+        {
+            throw new ArgumentException("the back place and the file label are given together", nameof(fileLabel));
+        }
 
         _opened = file;
         _pickFile = pickFile;
         _schedule = schedule ?? ScheduleOnApp;
         _onFirstSave = onFirstSave;
         _hostName = hostName;
+        _backTo = backTo;
+        _fileLabel = fileLabel;
         _controller = new EditController(file.File);
         _schema = schema ?? new SchemaSession(new SchemaOptions(), CfgeditSettings.Defaults());
         if (fetcher is not null && cache is not null)
@@ -346,6 +376,18 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>True when the window is hosted by an application (see the constructor's <c>hostName</c>).</summary>
     private bool Hosted => _hostName is not null;
 
+    /// <summary>True when the window is embedded in a tab of a host (see the constructor's <c>backTo</c>).</summary>
+    private bool Embedded => _backTo is not null;
+
+    /// <summary>True when the schema is the host's and cannot be changed in the window: nested or embedded. Ctrl+K opens nothing then.</summary>
+    private bool SchemaForced => Hosted || Embedded;
+
+    /// <summary>
+    /// Raised by F4 in an embedded window while no field is open, in the tree, the table and the text. The tab's editor goes back to its tab
+    /// when it hears it (see <see cref="TabConfigEditor"/>).
+    /// </summary>
+    internal event Action? BackRequested;
+
     /// <summary>True once the window has stopped because of a quit or a switch that the flows allowed.</summary>
     internal bool Stopped { get; private set; }
 
@@ -372,6 +414,13 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == Key.F4 && Embedded && !FieldOpen)
+        {
+            // F4 with no field open goes back to the tab. With a field open it is the field's multi-line editor (see HandleFieldKey).
+            BackRequested?.Invoke();
+            return true;
+        }
+
         if (_controller.Mode == EditMode.Text)
         {
             return HandleTextKey(key);
@@ -384,8 +433,8 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.K.WithCtrl)
         {
-            // Ctrl+K opens the schema picker from the tree. In an open field it does nothing, so the field keeps its text. A hosted window has no
-            // picker (OpenSchemaPicker does nothing there).
+            // Ctrl+K opens the schema picker from the tree. In an open field it does nothing, so the field keeps its text. A nested or embedded
+            // window has no picker (OpenSchemaPicker does nothing there).
             if (!_tree.IsEditing)
             {
                 OpenSchemaPicker();
@@ -859,8 +908,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private void OpenSchemaPicker()
     {
-        // A hosted window's schema is the host's, forced: there is no picker to open.
-        if (Hosted)
+        // A nested or embedded window's schema is the host's, forced: there is no picker to open.
+        if (SchemaForced)
         {
             return;
         }
@@ -4191,7 +4240,11 @@ internal sealed class MainWindow : Window, ISearchHost
 
     // Hosted by a workspace the title bar is hidden: the information is the detail line's right part, and the line cuts it as it
     // cuts the message line's. Otherwise the line has no right part.
-    private void ShowTitleInfo() => _detail.SetInfo(EditorHost is null ? string.Empty : _titleInfo);
+    // Embedded, the file's label comes first, with two spaces before the information.
+    private void ShowTitleInfo() => _detail.SetInfo(
+        EditorHost is null ? string.Empty
+        : _fileLabel is null ? _titleInfo
+        : $"{_fileLabel}  {_titleInfo}");
 
     // ----- Messages -----
 
@@ -4242,7 +4295,9 @@ internal sealed class MainWindow : Window, ISearchHost
         // The right part is the palette's key and the quit key, or the quit key alone while a field is open (the palette is not available then).
         Hint right = FieldOpen
             ? Hosted ? CfgeditHints.HostedQuit(_hostName!) : CfgeditHints.Quit
-            : Hosted ? CfgeditHints.HostedRight(_hostName!) : CfgeditHints.Right;
+            : Hosted ? CfgeditHints.HostedRight(_hostName!)
+            : Embedded ? CfgeditHints.EmbeddedRight(_backTo!)
+            : CfgeditHints.Right;
         string shown = $"{hint.Text}\n{right.Text}";
         if (shown == _shownHints)
         {
@@ -4813,7 +4868,12 @@ internal sealed class MainWindow : Window, ISearchHost
     private Hint TreeHint()
     {
         (bool problems, bool help, bool table) = TreeFlags();
-        return Hosted ? CfgeditHints.Hosted(problems, help, table) : CfgeditHints.Tree(problems, help, table);
+        if (Hosted)
+        {
+            return CfgeditHints.Hosted(problems, help, table);
+        }
+
+        return Embedded ? CfgeditHints.Embedded(problems, help, table) : CfgeditHints.Tree(problems, help, table);
     }
 
     /// <summary>
@@ -4836,16 +4896,16 @@ internal sealed class MainWindow : Window, ISearchHost
     {
         if (_controller.Mode == EditMode.Text)
         {
-            return CfgeditHints.TextCommands(_hostName);
+            return CfgeditHints.TextCommands(_hostName, _backTo);
         }
 
         if (InTable)
         {
-            return CfgeditHints.TableCommands(HelpAvailable(), _hostName);
+            return CfgeditHints.TableCommands(HelpAvailable(), _hostName, _backTo);
         }
 
         (bool problems, bool help, bool table) = TreeFlags();
-        return CfgeditHints.TreeCommands(_hostName, problems, help, table, xml: _controller.Document.Format is XmlFormat);
+        return CfgeditHints.TreeCommands(_hostName, _backTo, problems, help, table, xml: _controller.Document.Format is XmlFormat);
     }
 
     /// <summary>

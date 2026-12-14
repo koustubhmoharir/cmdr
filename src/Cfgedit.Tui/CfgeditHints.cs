@@ -9,8 +9,9 @@ namespace Cfgedit.Tui;
 /// </summary>
 internal static class CfgeditHints
 {
-    // The tree's hints: the left part of every tree variant, before the hints that the schema state adds. The standalone editor has Ctrl+O (open
-    // another file); a hosted editor does not (see the hosting notes in docs/hosted-cfgedit-design.md, section 4), so the hosted list has no ^O.
+    // The tree's hints: the left part of every tree variant, before the hints that the schema state adds. An editor that is not nested has Ctrl+O
+    // (open another file, or browse in a tab); a nested editor does not (see the hosting notes in docs/hosted-cfgedit-design.md, section 4), so the
+    // nested list has no ^O.
     // T Table is shown only when the cursor's node can be shown as a table. Declared before the variants, as the static initialisers run in order.
     private static Hint TreeCoreFor(bool hosted, bool table)
     {
@@ -50,8 +51,9 @@ internal static class CfgeditHints
     // hint of every tree variant: a narrow row cuts it first, before Ctrl+K and the problem and help hints.
     private static Hint FilePath { get; } = KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path");
 
-    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K, then Shift+F1 last. A hosted editor has no picker, so no Ctrl+K.
-    private static Hint TreeWith(bool hosted, bool problems, bool help, bool table)
+    // One tree variant: the core, then the problem and help hints that apply, then Ctrl+K when the schema can be picked, then Shift+F1 last. A
+    // nested or embedded editor has the host's schema, so it has no picker and no Ctrl+K.
+    private static Hint TreeWith(bool hosted, bool picker, bool problems, bool help, bool table)
     {
         var hints = new List<Hint> { TreeCoreFor(hosted, table) };
         if (problems)
@@ -64,7 +66,7 @@ internal static class CfgeditHints
             hints.Add(KeyHints.Bound(Key.F1, "F1 Help"));
         }
 
-        if (!hosted)
+        if (picker)
         {
             hints.Add(Schema);
         }
@@ -81,16 +83,25 @@ internal static class CfgeditHints
     /// <param name="problems">The document has schema problems: F8 is shown.</param>
     /// <param name="help">The schema can say what it knows about the place: F1 is shown.</param>
     /// <param name="table">The cursor's node can be shown as a table: T Table is shown.</param>
-    public static Hint Tree(bool problems, bool help, bool table) => TreeWith(hosted: false, problems, help, table);
+    public static Hint Tree(bool problems, bool help, bool table) => TreeWith(hosted: false, picker: true, problems, help, table);
 
     /// <summary>
-    /// The hosted tree's hints for the given problems and help: as the standalone tree's, with no Ctrl+O and no Ctrl+K (the file is the host's, and its
+    /// The nested tree's hints for the given problems and help: as the tree's, with no Ctrl+O and no Ctrl+K (the file is the host's, and its
     /// schema is forced).
     /// </summary>
     /// <param name="problems">The document has schema problems: F8 is shown.</param>
     /// <param name="help">The schema can say what it knows about the place: F1 is shown.</param>
     /// <param name="table">The cursor's node can be shown as a table: T Table is shown.</param>
-    public static Hint Hosted(bool problems, bool help, bool table) => TreeWith(hosted: true, problems, help, table);
+    public static Hint Hosted(bool problems, bool help, bool table) => TreeWith(hosted: true, picker: false, problems, help, table);
+
+    /// <summary>
+    /// The embedded tree's hints for the given problems and help: as the tree's, with Ctrl+O (it works as in a tab) and no Ctrl+K, since the
+    /// schema is the host's and forced.
+    /// </summary>
+    /// <param name="problems">The document has schema problems: F8 is shown.</param>
+    /// <param name="help">The schema can say what it knows about the place: F1 is shown.</param>
+    /// <param name="table">The cursor's node can be shown as a table: T Table is shown.</param>
+    public static Hint Embedded(bool problems, bool help, bool table) => TreeWith(hosted: false, picker: false, problems, help, table);
 
     /// <summary>The key hints while the inline editor is open.</summary>
     public static Hint Editing { get; } = KeyHints.Join(
@@ -153,17 +164,26 @@ internal static class CfgeditHints
     public static Hint HostedRight(string host) => KeyHints.Join(CommandPalette.Hint, HostedQuit(host));
 
     /// <summary>
+    /// The right part of an embedded editor's hints while no field is open: the key that goes back to the tab, the palette's key, then the quit
+    /// key, which quits as in a tab.
+    /// </summary>
+    /// <param name="backTo">The place F4 goes back to, such as <c>commands</c>.</param>
+    public static Hint EmbeddedRight(string backTo) => KeyHints.Join(KeyHints.Bound(Key.F4, $"F4 Back to {backTo}"), CommandPalette.Hint, Quit);
+
+    /// <summary>
     /// The commands of the palette in the tree, in the order they are listed. Each is one of the keys of the tree (see <see cref="TreeView"/> and
     /// <see cref="MainWindow"/>), with its key's text as the hints show it. A flag adds its commands: <paramref name="problems"/> the problem commands,
-    /// <paramref name="help"/> Help, <paramref name="table"/> Show as table, and <paramref name="xml"/> the attribute commands. A standalone tree has
-    /// Schema and Open file (<paramref name="host"/> null); a hosted one has neither, and its quit command goes back to the host.
+    /// <paramref name="help"/> Help, <paramref name="table"/> Show as table, and <paramref name="xml"/> the attribute commands. A tree that is not
+    /// nested or embedded has Schema; one that is not nested has Open file. A nested tree has neither, and its quit command goes back to the host.
+    /// An embedded tree has Back to the tab (F4) before its quit command.
     /// </summary>
-    /// <param name="host">The host's name when the editor is hosted, else null.</param>
+    /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
+    /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
     /// <param name="problems">The document has schema problems.</param>
     /// <param name="help">The schema can say what it knows about the place.</param>
     /// <param name="table">The cursor's node can be shown as a table.</param>
     /// <param name="xml">The document is XML.</param>
-    public static IReadOnlyList<PaletteCommand> TreeCommands(string? host, bool problems, bool help, bool table, bool xml)
+    public static IReadOnlyList<PaletteCommand> TreeCommands(string? host, string? backTo, bool problems, bool help, bool table, bool xml)
     {
         var commands = new List<PaletteCommand>
         {
@@ -224,24 +244,30 @@ internal static class CfgeditHints
         commands.Add(new PaletteCommand("Redo", Key.Y.WithCtrl, "^Y"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
-        if (host is null)
+        if (host is null && backTo is null)
         {
             commands.Add(new PaletteCommand("Schema", Key.K.WithCtrl, "^K"));
+        }
+
+        if (host is null)
+        {
             commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;
     }
 
     /// <summary>
     /// The commands of the palette in the table editor, in the order they are listed: the rows and cells, then Help when <paramref name="help"/>,
-    /// Back to tree, and the window's commands. A standalone table has Open file (<paramref name="host"/> null).
+    /// Back to tree, the window's commands, and Back to the tab when embedded. A table that is not nested has Open file.
     /// </summary>
     /// <param name="help">The schema can say what it knows about the place (see the tree's Help).</param>
-    /// <param name="host">The host's name when the editor is hosted, else null.</param>
-    public static IReadOnlyList<PaletteCommand> TableCommands(bool help, string? host)
+    /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
+    /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
+    public static IReadOnlyList<PaletteCommand> TableCommands(bool help, string? host, string? backTo)
     {
         var commands = new List<PaletteCommand>
         {
@@ -272,13 +298,15 @@ internal static class CfgeditHints
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;
     }
 
-    /// <summary>The commands of the palette in text mode, in the order they are listed. A standalone text view has Open file (<paramref name="host"/> null).</summary>
-    /// <param name="host">The host's name when the editor is hosted, else null.</param>
-    public static IReadOnlyList<PaletteCommand> TextCommands(string? host)
+    /// <summary>The commands of the palette in text mode, in the order they are listed. A text view that is not nested has Open file.</summary>
+    /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
+    /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
+    public static IReadOnlyList<PaletteCommand> TextCommands(string? host, string? backTo)
     {
         var commands = new List<PaletteCommand>
         {
@@ -292,11 +320,21 @@ internal static class CfgeditHints
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
+        AddBack(commands, backTo);
         commands.Add(QuitCommand(host));
         return commands;
     }
 
-    // The last command of every list: Quit, or Back to the host when the editor is hosted (the key is Ctrl+Q either way).
+    // The command that goes back to the tab, before the quit command, when the editor is embedded in one (F4, as the key does).
+    private static void AddBack(List<PaletteCommand> commands, string? backTo)
+    {
+        if (backTo is not null)
+        {
+            commands.Add(new PaletteCommand($"Back to {backTo}", Key.F4, "F4"));
+        }
+    }
+
+    // The last command of every list: Quit, or Back to the host when the editor is nested in one (the key is Ctrl+Q either way).
     private static PaletteCommand QuitCommand(string? host) => host is null
         ? new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q")
         : new PaletteCommand($"Back to {host}", Key.Q.WithCtrl, "^Q");

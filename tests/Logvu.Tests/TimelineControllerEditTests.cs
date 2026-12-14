@@ -58,8 +58,10 @@ public sealed class TimelineControllerEditTests : IDisposable
         Assert.True(Send(Key.F4));
 
         Assert.Equal([_set.Config.ConfigPath], _editor.Paths);
-        HostedEditorOptions options = Assert.Single(_editor.Options);
+        TabConfigEditorOptions options = Assert.Single(_editor.Options);
         Assert.Equal("logvu", options.HostName);
+        Assert.Equal("logs", options.BackTo);
+        Assert.Equal(Path.GetFileName(_set.Config.ConfigPath), options.FileLabel);
         Assert.Equal(new Uri(LogvuConfig.SchemaUri), options.Schema);
         Assert.IsType<LogvuConfigCheck>(Assert.Single(options.Checks));
     }
@@ -279,13 +281,13 @@ public sealed class TimelineControllerEditTests : IDisposable
     {
         public List<string> Paths { get; } = [];
 
-        public List<HostedEditorOptions> Options { get; } = [];
+        public List<TabConfigEditorOptions> Options { get; } = [];
 
         public bool Saved { get; set; }
 
         public Exception? Fail { get; set; }
 
-        public HostedEditResult Edit(IApplication app, string path, HostedEditorOptions options)
+        public void Edit(string path, TabConfigEditorOptions options, Action<bool> closed)
         {
             Paths.Add(path);
             Options.Add(options);
@@ -294,7 +296,7 @@ public sealed class TimelineControllerEditTests : IDisposable
                 throw Fail;
             }
 
-            return new HostedEditResult(Saved);
+            closed(Saved);
         }
     }
 }

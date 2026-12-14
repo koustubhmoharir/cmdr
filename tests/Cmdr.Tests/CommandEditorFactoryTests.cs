@@ -3,6 +3,7 @@ using Cfgedit.Tui;
 using Cmdr.Core.Config;
 using Cmdr.Core.Session;
 using Cmdr.Tui;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -183,19 +184,13 @@ public sealed class CommandEditorFactoryTests
     }
 
     [Fact]
-    public void F4_reload_replaces_the_window_in_the_tab_and_keeps_the_focused_row()
+    public void F4_saved_edit_loads_the_successor_in_the_same_tab_and_keeps_the_focused_row()
     {
         using var folder = new Folder();
         string path = WriteConfig(folder, Sleeper("a"), Sleeper("b"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        var edited = new List<string>();
-        var factory = new CommandEditorFactory((_, file, _) =>
-        {
-            edited.Add(file);
-            return new HostedEditResult(true);
-        });
-        using var session = (CommandEditorSession)factory.Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
         int changes = 0;
         session.Changed += () => changes++;
         CmdrSession before = session.Model;
@@ -203,28 +198,135 @@ public sealed class CommandEditorFactoryTests
         Focus(session, before.AllEntries.Single(entry => entry.Spec.Name == "b"));
 
         Assert.True(OnGlobalKey(session, Key.F4));
+        Assert.Equal(path, session.Editor.Session!.Path);
+        Assert.Equal(2, session.View.SubViews.Count);
+        Assert.True(SaveEditor(session));
 
-        Assert.Equal(new[] { path }, edited);
+        session.Editor.Leave();
+
+        Assert.Null(session.Editor.Session);
         Assert.NotSame(before, session.Model);
         Assert.Single(session.View.SubViews);
         Assert.NotSame(oldWindow, session.View.SubViews.Single());
-        Assert.Equal(1, changes);
-        Assert.Equal(1, session.Revision);
+        Assert.True(changes > 0);
         Assert.Equal("b", FocusedCommandName(session));
     }
 
     [Fact]
-    public void Dispose_after_a_reload_is_safe()
+    public void F4_saved_edit_whose_reload_fails_shows_the_error_and_keeps_the_old_configuration()
     {
         using var folder = new Folder();
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        var factory = new CommandEditorFactory((_, _, _) => new HostedEditResult(true));
-        var session = (CommandEditorSession)factory.Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        CmdrSession before = session.Model;
+        Assert.True(OnGlobalKey(session, Key.F4));
+        Assert.True(SaveEditor(session));
+        File.WriteAllText(path, "{ not json");
+        using var error = new AnswerDialog(app, "Configuration", "OK");
+
+        session.Editor.Leave();
+
+        Assert.True(error.Answered);
+        Assert.Same(before, session.Model);
+        Assert.Single(session.View.SubViews);
+    }
+
+    [Fact]
+    public void While_the_editor_is_open_IsDirty_SavePath_Save_and_Revision_are_the_editors()
+    {
+        using var folder = new Folder();
+        string path = WriteConfig(folder, Sleeper("a"));
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        Assert.True(OnGlobalKey(session, Key.F4));
+        IEditorSession editor = session.Editor.Session!;
+        long revision = session.Revision;
+        Assert.False(session.IsDirty);
+        Assert.Equal(path, session.SavePath);
+
+        // A change in the editor is a change of the tab: the dirty flag, the revision and the save are the editor's.
+        DirtyFirstValue(editor.View);
+
+        Assert.True(editor.IsDirty);
+        Assert.True(session.IsDirty);
+        Assert.True(session.Revision > revision);
+        Assert.Equal(path, session.SavePath);
+        bool saved = false;
+        session.Save(ok => saved = ok);
+        Assert.True(saved);
+        Assert.False(session.IsDirty);
+        Assert.False(editor.IsDirty);
+    }
+
+    [Fact]
+    public void Dispose_while_the_editor_is_open_is_safe()
+    {
+        using var folder = new Folder();
+        string path = WriteConfig(folder, Sleeper("a"));
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
         Assert.True(OnGlobalKey(session, Key.F4));
 
         session.Dispose();
+
+        Assert.Null(session.Editor.Session);
+    }
+
+    // Saves the open editor, and returns whether the save succeeded.
+    private static bool SaveEditor(CommandEditorSession session)
+    {
+        bool saved = false;
+        session.Editor.Session!.Save(ok => saved = ok);
+        return saved;
+    }
+
+    // Makes the first value of the editor's document dirty: down to the first field, edit it, and type x.
+    private static void DirtyFirstValue(View editor)
+    {
+        editor.NewKeyDownEvent(Key.CursorDown);
+        editor.NewKeyDownEvent(Key.Enter);
+        editor.NewKeyDownEvent(new Key('x'));
+        editor.NewKeyDownEvent(Key.Enter);
+    }
+
+    /// <summary>
+    /// Answers the next message dialog titled <paramref name="title"/> with the button labelled <paramref name="button"/>. The watch runs in the
+    /// dialog's loop, so it is started before the call that shows the dialog.
+    /// </summary>
+    private sealed class AnswerDialog : IDisposable
+    {
+        private readonly IApplication _app;
+        private readonly object? _timer;
+
+        public AnswerDialog(IApplication app, string title, string button)
+        {
+            _app = app;
+            _timer = app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (Answered || app.TopRunnableView is not Dialog<int> dialog || dialog.Title != title)
+                {
+                    return true;
+                }
+
+                Answered = true;
+                dialog.Buttons.Single(b => b.Text.TrimStart('_') == button).InvokeCommand(Command.Accept);
+                return false;
+            });
+        }
+
+        public bool Answered { get; private set; }
+
+        public void Dispose()
+        {
+            if (_timer is not null)
+            {
+                _app.RemoveTimeout(_timer);
+            }
+        }
     }
 
     /// <summary>Writes a configuration with one group of the commands, with cmdr's schema, into the folder.</summary>

@@ -37,8 +37,10 @@ public sealed class EditInCfgeditTests
         Assert.True(controller.OnGlobalKey(Key.F4));
 
         Assert.Equal(new[] { temp.Session.ConfigPath }, editor.Paths);
-        HostedEditorOptions options = Assert.Single(editor.Options);
+        TabConfigEditorOptions options = Assert.Single(editor.Options);
         Assert.Equal("cmdr", options.HostName);
+        Assert.Equal("commands", options.BackTo);
+        Assert.Equal(Path.GetFileName(temp.Session.ConfigPath), options.FileLabel);
         Assert.Equal(new Uri(CmdrConfig.SchemaUri), options.Schema);
         Assert.IsType<CmdrConfigCheck>(Assert.Single(options.Checks));
         Assert.Null(controller.Successor);
@@ -68,6 +70,7 @@ public sealed class EditInCfgeditTests
             Assert.True(controller.OnGlobalKey(Key.F4));
 
             Assert.Equal(new[] { baseSource.Path }, editor.Paths);
+            Assert.Equal(baseSource.DisplayPath, Assert.Single(editor.Options).FileLabel);
         }
         finally
         {
@@ -346,7 +349,7 @@ public sealed class EditInCfgeditTests
     {
         public List<string> Paths { get; } = new();
 
-        public List<HostedEditorOptions> Options { get; } = new();
+        public List<TabConfigEditorOptions> Options { get; } = new();
 
         /// <summary>Changes the file before the call returns, as the user would while editing it.</summary>
         public Action<string>? Change { get; set; }
@@ -355,7 +358,7 @@ public sealed class EditInCfgeditTests
 
         public Exception? Fail { get; set; }
 
-        public HostedEditResult Edit(IApplication app, string path, HostedEditorOptions options)
+        public void Edit(string path, TabConfigEditorOptions options, Action<bool> closed)
         {
             Paths.Add(path);
             Options.Add(options);
@@ -365,7 +368,7 @@ public sealed class EditInCfgeditTests
                 throw Fail;
             }
 
-            return new HostedEditResult(Saved);
+            closed(Saved);
         }
     }
 

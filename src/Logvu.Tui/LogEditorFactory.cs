@@ -18,25 +18,19 @@ public sealed class LogEditorFactory : IEditorFactory
 {
     private readonly TrustedFolders? _folders;
     private readonly Func<IApplication, TrustQuestion, bool>? _ask;
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult>? _editFile;
 
     /// <summary>Creates the factory with logvu's trusted folders in the user's profile.</summary>
     public LogEditorFactory()
-        : this(LogvuHost.DefaultTrustedFolders(), ask: null, editFile: null)
+        : this(LogvuHost.DefaultTrustedFolders(), ask: null)
     {
     }
 
     /// <param name="folders">The trusted folders, or null when there is no store location: then every script asks.</param>
     /// <param name="ask">Asks the trust question in the application. The dialog by default. Tests pass their own.</param>
-    /// <param name="editFile">The hosted editor for F4, or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
-    internal LogEditorFactory(
-        TrustedFolders? folders,
-        Func<IApplication, TrustQuestion, bool>? ask,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile)
+    internal LogEditorFactory(TrustedFolders? folders, Func<IApplication, TrustQuestion, bool>? ask)
     {
         _folders = folders;
         _ask = ask;
-        _editFile = editFile;
     }
 
     public string Id => "logvu";
@@ -65,38 +59,36 @@ public sealed class LogEditorFactory : IEditorFactory
             throw new IOException(error);
         }
 
-        return config is null ? null : new LogEditorSession(host, config, trust, _editFile);
+        return config is null ? null : new LogEditorSession(host, config, trust);
     }
 }
 
 /// <summary>
 /// A logvu config shown in a tab of an editor host: the timeline, as a child of the session's view. The tab is hidden with its store
-/// paused, so it reads nothing until it is shown again. F4 saves the config and reloads it, and the timeline is replaced in the same tab
-/// with the reloaded config, carrying the active filter. Nothing is saved, so the session is never dirty or busy.
+/// paused, so it reads nothing until it is shown again. F4 opens the config's cfgedit editor in the same tab, in place of the timeline; the timeline
+/// keeps reading meanwhile. When the editor saved the config, going back reloads it, and the timeline is replaced in the same tab with the reloaded
+/// config, carrying the active filter. The timeline itself saves nothing, so the session is dirty or busy only while the editor is.
 /// </summary>
 internal sealed class LogEditorSession : IEditorSession
 {
     private readonly IEditorHost _host;
     private readonly EnvScriptTrust _trust;
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult>? _editFile;
     private readonly string _path;
     private readonly View _view;
+    private readonly TabConfigEditor _editor;
     private LogStore _store;
     private TimelineController _controller;
     private long _revision;
     private bool _disposed;
 
-    internal LogEditorSession(
-        IEditorHost host,
-        LogvuConfig config,
-        EnvScriptTrust trust,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile)
+    internal LogEditorSession(IEditorHost host, LogvuConfig config, EnvScriptTrust trust)
     {
         _host = host;
         _trust = trust;
-        _editFile = editFile;
         _path = config.ConfigPath;
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
+        _editor = new TabConfigEditor(host, _view);
+        _editor.Changed += RaiseChanged;
         _store = new LogStore(config);
         _controller = Create(config, carried: null);
         _view.Add(_controller.Window);
@@ -109,21 +101,46 @@ internal sealed class LogEditorSession : IEditorSession
     /// <summary>The controller of the config the tab shows now. For the tests of the factory.</summary>
     internal TimelineController Timeline => _controller;
 
+    /// <summary>The tab's editor. For the tests of the factory.</summary>
+    internal TabConfigEditor Editor => _editor;
+
     public View View => _view;
     public string Path => _path;
-    public bool IsDirty => false;
-    public bool IsBusy => false;
+    public string SavePath => _editor.Session?.Path ?? _path;
+    public bool IsDirty => _editor.Session?.IsDirty ?? false;
+    public bool IsBusy => _editor.Session?.IsBusy ?? false;
     public long Revision => _revision;
     public string? LossWarning => null;
     public event Action? Changed;
-    public bool PrepareToLeave() => true;
-    public void Activate() => _controller.Activate();
-    public void Deactivate() => _controller.Deactivate();
+    public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
 
-    /// <summary>Nothing is saved: the config is read only, so the save completes at once with success.</summary>
+    // The timeline is activated first and the editor last, so that the focus is in the editor, which is the one shown while it is open.
+    public void Activate()
+    {
+        _controller.Activate();
+        if (_editor.Session is { } editor)
+        {
+            editor.Activate();
+            editor.View.SetFocus();
+        }
+    }
+
+    public void Deactivate()
+    {
+        _controller.Deactivate();
+        _editor.Session?.Deactivate();
+    }
+
+    /// <summary>Nothing is saved by the timeline: the config is read only, so the save completes at once with success. The editor's save is the editor's.</summary>
     public void Save(Action<bool> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
+        if (_editor.Session is { } editor)
+        {
+            editor.Save(completed);
+            return;
+        }
+
         completed(true);
     }
 
@@ -135,6 +152,7 @@ internal sealed class LogEditorSession : IEditorSession
         }
 
         _disposed = true;
+        _editor.Dispose();
         _controller.Dispose();
         _view.Remove(_controller.Window);
         _controller.Window.Dispose();
@@ -151,10 +169,14 @@ internal sealed class LogEditorSession : IEditorSession
             config,
             post: null,
             initialFilter: carried,
-            editFile: _editFile,
+            editFile: OpenEditor,
             reload: path => LogvuHost.LoadConfig(_host.App, path, _trust),
             host: _host,
             done: Replace);
+
+    // F4 opens the editor over the timeline, in the tab. The timeline is not deactivated, so its store keeps reading while the editor is open.
+    private void OpenEditor(string path, TabConfigEditorOptions options, Action<bool> closed) =>
+        _editor.Open(path, options, _controller.Window, closed);
 
     // F4 saved the config and the window ended with its successor (see TimelineController.EndWindow). The successor takes the tab's place,
     // with the filter carried over, and is shown as the tab is. The old window is still handling the key that ended it, so it is disposed
@@ -176,7 +198,12 @@ internal sealed class LogEditorSession : IEditorSession
         _controller.Activate();
         _host.App.Invoke(oldWindow.Dispose);
         StopInBackground(oldStore);
+        RaiseChanged();
+    }
 
+    // One counter for the changes of the timeline and of the editor shown over it: it only grows, so the host sees every change.
+    private void RaiseChanged()
+    {
         _revision++;
         Changed?.Invoke();
     }

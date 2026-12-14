@@ -159,7 +159,7 @@ public sealed class TimelineControllerHostedTests : IDisposable
         return (TimelineController.PickOutcome.Back, null);
     }
 
-    private HostedEditResult EditFile(IApplication app, string path, HostedEditorOptions options) => new(_saved);
+    private void EditFile(string path, TabConfigEditorOptions options, Action<bool> closed) => closed(_saved);
 
     private (LogvuConfig? Value, string? Error) Reload(string path)
     {

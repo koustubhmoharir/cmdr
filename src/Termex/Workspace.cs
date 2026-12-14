@@ -451,7 +451,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                 if (ClosePrompt != null) decision = ClosePrompt(tab.Session);
                 else if (!tab.Session.IsDirty)
                     decision = Confirm.Choose(App, "Close document", $"{tab.Session.Path}\n{tab.Session.LossWarning}", "_Close", "_Cancel") == 0 ? 1 : 2;
-                else decision = Confirm.Choose(App, "Close document", $"{tab.Session.Path}\n{tab.Session.LossWarning}\nSave changes?", "_Save", "_Discard", "_Cancel");
+                else decision = Confirm.Choose(App, "Close document", $"{tab.Session.SavePath}\n{tab.Session.LossWarning}\nSave changes?", "_Save", "_Discard", "_Cancel");
                 if (decision is null or 2) { Abort(tab); return; }
                 if (decision == 0)
                 {

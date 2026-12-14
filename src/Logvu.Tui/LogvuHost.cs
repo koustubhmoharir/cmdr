@@ -150,7 +150,9 @@ internal static class LogvuHost
         TrustedFolders.DefaultStorePathFor("logvu") is { } store ? new TrustedFolders(store) : null;
 
     /// <summary>
-    /// The options logvu gives the hosted editor: the name "logvu", its schema, and the given check.
+    /// The options logvu gives the editor of its config in a tab: the name "logvu", its schema, the given check, the back place "logs", and the
+    /// file's label.
     /// </summary>
-    internal static HostedEditorOptions EditOptions(LogvuConfigCheck check) => new("logvu", new Uri(LogvuConfig.SchemaUri), [check]);
+    internal static TabConfigEditorOptions EditOptions(LogvuConfigCheck check, string fileLabel) =>
+        new("logvu", new Uri(LogvuConfig.SchemaUri), [check], "logs", fileLabel);
 }

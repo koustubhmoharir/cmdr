@@ -53,7 +53,7 @@ public sealed class CfgeditHintsTests
     {
         AssertEveryKeyIsACommand(
             CfgeditHints.Tree(problems: true, help: true, table: true),
-            CfgeditHints.TreeCommands(null, problems: true, help: true, table: true, xml: true));
+            CfgeditHints.TreeCommands(null, null, problems: true, help: true, table: true, xml: true));
     }
 
     [Fact]
@@ -61,27 +61,27 @@ public sealed class CfgeditHintsTests
     {
         AssertEveryKeyIsACommand(
             CfgeditHints.Hosted(problems: true, help: true, table: true),
-            CfgeditHints.TreeCommands("Host", problems: true, help: true, table: true, xml: true));
+            CfgeditHints.TreeCommands("Host", null, problems: true, help: true, table: true, xml: true));
     }
 
     [Fact]
     public void Every_key_of_the_table_hints_is_a_palette_command_of_the_table()
     {
-        AssertEveryKeyIsACommand(CfgeditHints.Table, CfgeditHints.TableCommands(help: true, host: null));
+        AssertEveryKeyIsACommand(CfgeditHints.Table, CfgeditHints.TableCommands(help: true, host: null, backTo: null));
     }
 
     [Fact]
     public void Every_key_of_the_text_mode_hints_is_a_palette_command_of_the_text_mode()
     {
-        AssertEveryKeyIsACommand(CfgeditHints.TextMode, CfgeditHints.TextCommands(null));
+        AssertEveryKeyIsACommand(CfgeditHints.TextMode, CfgeditHints.TextCommands(null, null));
     }
 
     [Fact]
     public void The_palette_lists_the_flagged_tree_commands_only_when_their_flags_are_set()
     {
         string[] flagged = ["Add attribute", "Move attribute left", "Move attribute right", "Show as table", "Next problem", "Previous problem", "List problems", "Help"];
-        IReadOnlyList<PaletteCommand> none = CfgeditHints.TreeCommands(null, problems: false, help: false, table: false, xml: false);
-        IReadOnlyList<PaletteCommand> all = CfgeditHints.TreeCommands(null, problems: true, help: true, table: true, xml: true);
+        IReadOnlyList<PaletteCommand> none = CfgeditHints.TreeCommands(null, null, problems: false, help: false, table: false, xml: false);
+        IReadOnlyList<PaletteCommand> all = CfgeditHints.TreeCommands(null, null, problems: true, help: true, table: true, xml: true);
 
         Assert.All(flagged, name => Assert.DoesNotContain(none, command => command.Name == name));
         Assert.All(flagged, name => Assert.Contains(all, command => command.Name == name));
@@ -90,9 +90,9 @@ public sealed class CfgeditHintsTests
     [Fact]
     public void The_hosted_palette_has_no_schema_or_open_file_command_and_quits_back_to_the_host()
     {
-        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands("Host", problems: true, help: true, table: true, xml: true);
-        IReadOnlyList<PaletteCommand> table = CfgeditHints.TableCommands(help: true, host: "Host");
-        IReadOnlyList<PaletteCommand> text = CfgeditHints.TextCommands("Host");
+        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands("Host", null, problems: true, help: true, table: true, xml: true);
+        IReadOnlyList<PaletteCommand> table = CfgeditHints.TableCommands(help: true, host: "Host", backTo: null);
+        IReadOnlyList<PaletteCommand> text = CfgeditHints.TextCommands("Host", null);
 
         foreach (IReadOnlyList<PaletteCommand> commands in new[] { tree, table, text })
         {
@@ -104,7 +104,7 @@ public sealed class CfgeditHintsTests
     [Fact]
     public void The_standalone_palette_ends_with_Quit_and_has_Schema_and_Open_file()
     {
-        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands(null, problems: false, help: false, table: false, xml: false);
+        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands(null, null, problems: false, help: false, table: false, xml: false);
 
         Assert.Contains(tree, command => command.Name == "Schema" && command.KeyText == "^K");
         Assert.Contains(tree, command => command.Name == "Open file" && command.KeyText == "^O");
@@ -112,12 +112,47 @@ public sealed class CfgeditHintsTests
     }
 
     [Fact]
+    public void The_embedded_tree_row_has_Open_file_and_no_schema_hint()
+    {
+        string text = CfgeditHints.Embedded(problems: false, help: false, table: false).Text;
+
+        Assert.Contains("^O Open", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("^K", text, StringComparison.Ordinal);
+        Assert.EndsWith("Enter Edit  ⇧F1 Path", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_embedded_right_part_is_Back_to_the_tab_then_the_palette_then_Quit()
+    {
+        Hint right = CfgeditHints.EmbeddedRight("commands");
+
+        Assert.Equal("F4 Back to commands  ^F1 Commands  ^Q Quit", right.Text);
+        Assert.Equal(new[] { Key.F4, CommandPalette.OpenKey, Key.Q.WithCtrl }, right.Targets.Select(target => target.Key));
+    }
+
+    [Fact]
+    public void The_embedded_palette_has_Back_to_the_tab_on_F4_before_a_Quit_as_in_a_tab_and_no_schema()
+    {
+        IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands(null, "commands", problems: true, help: true, table: true, xml: true);
+        IReadOnlyList<PaletteCommand> table = CfgeditHints.TableCommands(help: true, host: null, backTo: "commands");
+        IReadOnlyList<PaletteCommand> text = CfgeditHints.TextCommands(null, "commands");
+
+        foreach (IReadOnlyList<PaletteCommand> commands in new[] { tree, table, text })
+        {
+            Assert.Equal(new PaletteCommand("Back to commands", Key.F4, "F4"), commands[^2]);
+            Assert.Equal(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"), commands[^1]);
+            Assert.DoesNotContain(commands, command => command.Name == "Schema");
+            Assert.Contains(commands, command => command.Name == "Open file" && command.KeyText == "^O");
+        }
+    }
+
+    [Fact]
     public void Every_palette_key_of_a_single_character_is_the_character_the_window_reads_as_plain()
     {
         // The window's plain-character test: no Ctrl, no Alt, and the rune is the character. A raised (Key)'T' has the shift, which the test ignores.
-        IEnumerable<PaletteCommand> commands = CfgeditHints.TreeCommands(null, problems: true, help: true, table: true, xml: true)
-            .Concat(CfgeditHints.TableCommands(help: true, host: null))
-            .Concat(CfgeditHints.TextCommands(null));
+        IEnumerable<PaletteCommand> commands = CfgeditHints.TreeCommands(null, null, problems: true, help: true, table: true, xml: true)
+            .Concat(CfgeditHints.TableCommands(help: true, host: null, backTo: null))
+            .Concat(CfgeditHints.TextCommands(null, null));
         int checkedKeys = 0;
         foreach (PaletteCommand command in commands.Where(command => command.KeyText.Length == 1))
         {

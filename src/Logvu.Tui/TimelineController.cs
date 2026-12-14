@@ -106,13 +106,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private readonly IEditorHost? _host;
     private readonly Action? _done;
 
-    // F4 (see EditConfig): the editor, the reload of the config after a save, the error dialog, and the options the editor gets. The check
-    // is kept by the controller, so that it lives as long as the window.
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
+    // F4 (see EditConfig): the editor, or null when the controller has none (only tests make such a controller), the reload of the config after a
+    // save, and the error dialog. The check is kept by the controller, so that it lives as long as the window.
+    private readonly Action<string, TabConfigEditorOptions, Action<bool>>? _editFile;
     private readonly Func<string, (LogvuConfig? Value, string? Error)> _reload;
     private readonly Action<string, string> _showError;
     private readonly LogvuConfigCheck _check = new();
-    private readonly HostedEditorOptions _editOptions;
     private StoreStatus? _storeStatus;
     private RetentionGap? _latestGap;
     private bool _gapShown;
@@ -166,7 +165,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// config's minimum level, as Ctrl+O opens a set.
     /// </param>
     /// <param name="editFile">
-    /// Shows the hosted editor for the config file (F4) and returns its result. <see cref="HostedEditor.Edit"/> by default.
+    /// Shows the editor for the config file in the tab (F4) and calls its closed callback when it has gone. Null means F4 does nothing.
     /// </param>
     /// <param name="reload">
     /// Loads the config file again after the editor saved it: the config, or the error to show (both null for a cancelled load). The
@@ -192,7 +191,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         Func<EventFilter?, FilterEdit?>? editFilter = null,
         Func<(PickOutcome Outcome, LogvuConfig? Config)>? pickSet = null,
         CarriedFilter? initialFilter = null,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
+        Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
         Func<string, (LogvuConfig? Value, string? Error)>? reload = null,
         Action<string, string>? showError = null,
         IEditorHost? host = null,
@@ -212,10 +211,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _pickSet = pickSet;
         _host = host;
         _done = done;
-        _editFile = editFile ?? HostedEditor.Edit;
+        _editFile = editFile;
         _reload = reload ?? (path => LogvuHost.LoadConfig(app, path, LogvuHost.TrustFor(app, folders: null)));
         _showError = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
-        _editOptions = LogvuHost.EditOptions(_check);
         ITimelineSource timeline = source ?? new LogStoreTimelineSource(store);
         _filter = initialFilter is { } carried
             ? carried.Filter
@@ -643,13 +641,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     }
 
     /// <summary>
-    /// F4: edits the config in cfgedit, inside logvu. A config file that no longer exists is a notice on the status line, and nothing else
-    /// happens. When the editor reports a save, the config is loaded again: a load that fails shows its error (a cancelled load shows
-    /// nothing) and the window keeps running. One that loads switches to it and ends the window, carrying the active filter.
+    /// F4: edits the config in cfgedit, in the tab in place of the timeline. A config file that no longer exists is a notice on the status line, and
+    /// nothing else happens. The editor's closed callback is <see cref="FinishEdit"/>.
     /// </summary>
     private void EditConfig()
     {
-        if (_disposed)
+        if (_disposed || _editFile is null)
         {
             return;
         }
@@ -661,18 +658,24 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return;
         }
 
-        HostedEditResult result;
         try
         {
-            result = _editFile(_app, path, _editOptions);
+            _editFile(path, LogvuHost.EditOptions(_check, Path.GetFileName(path)), saved => FinishEdit(path, saved));
         }
         catch (CfgeditException ex)
         {
             _showError("Edit config", ex.Message);
-            return;
         }
+    }
 
-        if (!result.Saved)
+    /// <summary>
+    /// The editor of the config has gone (see <see cref="EditConfig"/>). When it saved, the config is loaded again: a load that fails shows its error
+    /// (a cancelled load shows nothing) and the window keeps running. One that loads switches to it and ends the window, carrying the active filter.
+    /// A callback that arrives after the controller was disposed does nothing.
+    /// </summary>
+    private void FinishEdit(string path, bool saved)
+    {
+        if (_disposed || !saved)
         {
             return;
         }

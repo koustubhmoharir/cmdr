@@ -385,11 +385,14 @@ A config can carry `"$schema": "https://raw.githubusercontent.com/koustubhmohari
 values, and show each setting's help. cmdr writes this member into the configs it creates and keeps a config's own value when it saves.
 The schema does not check what cmdr checks when it loads a file, such as unique names, the nesting limit, log paths and base files.
 
-F4 edits the opened file in cfgedit, inside cmdr. cmdr's schema applies whatever the file's `$schema` names (a different one
-is shown as a warning), and cmdr's own checks run too, so their problems show in cfgedit's problems list. On a base file's row
-F4 edits that base file instead. When you save in cfgedit and leave it, cmdr loads the file again and shows it, with the
-selected row kept when it still exists. A file with unsaved changes in cmdr is asked about first (Save, or Cancel to stay
-in cmdr). F4 is refused, with a message, while commands are running or have leftover processes, a sequence runs, a restart
+F4 edits the opened file in cfgedit, in the same tab: the editor takes the place of the commands window, and F4 (Back to commands)
+returns to it. cmdr's schema applies whatever the file's `$schema` names (a different one is shown as a warning), and cmdr's
+own checks run too, so their problems show in cfgedit's problems list. On a base file's row F4 edits that base file instead.
+Ctrl+O browses for another file and Ctrl+Q quits, as in any tab; the schema picker (Ctrl+K) is not available there. The
+other tabs stay usable while the editor is open. Going back with unsaved changes in cfgedit asks about them (Save, Discard, or
+Cancel to stay in the editor). When something was saved, cmdr then loads the file again and shows it, with the selected row kept
+when it still exists. Unsaved changes in cmdr are asked about before the editor opens (Save, or Cancel to stay in cmdr). F4 is
+refused, with a message, while commands are running or have leftover processes, a sequence runs, a restart
 is pending, or environment scripts run before a start, since the reload would replace what is running. A file that does not
 exist yet is not opened: save it with Ctrl+S first. A file that does not load after the save stays as it was in cmdr, with
 the error shown; F4 can be used again to fix it.

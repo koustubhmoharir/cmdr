@@ -288,10 +288,10 @@ public sealed class MainControllerHostedTests
             new FakeEditorHost(app),
             () => done++,
             Answer(new List<string>(), Cancel),
-            (_, path, _) =>
+            (path, _, closed) =>
             {
                 edited.Add(path);
-                return new HostedEditResult(true);
+                closed(true);
             });
 
         Assert.True(controller.OnGlobalKey(Key.F4));
@@ -309,7 +309,7 @@ public sealed class MainControllerHostedTests
         FakeEditorHost host,
         Action done,
         MainController.EditDialogs dialogs,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null)
+        Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null)
     {
         var controller = new MainController(app, session, editFile, dialogs, pickConfig: null, host: host, done: done);
         controller.Build();

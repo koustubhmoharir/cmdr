@@ -17,19 +17,6 @@ namespace Cmdr.Tui;
 /// </summary>
 public sealed class CommandEditorFactory : IEditorFactory
 {
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult>? _editFile;
-
-    public CommandEditorFactory()
-        : this(editFile: null)
-    {
-    }
-
-    /// <param name="editFile">The hosted editor for F4, or null for <see cref="HostedEditor.Edit"/>. Tests pass their own.</param>
-    internal CommandEditorFactory(Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile)
-    {
-        _editFile = editFile;
-    }
-
     public string Id => "cmdr";
     public string Name => "Commands (cmdr)";
 
@@ -56,7 +43,7 @@ public sealed class CommandEditorFactory : IEditorFactory
 
         try
         {
-            return new CommandEditorSession(host, Session.Load(full, mode), _editFile);
+            return new CommandEditorSession(host, Session.Load(full, mode));
         }
         catch (ConfigException ex)
         {
@@ -68,25 +55,25 @@ public sealed class CommandEditorFactory : IEditorFactory
 /// <summary>
 /// A cmdr configuration shown in a tab of an editor host: cmdr's main window, as a child of the session's view. A save that loads a successor
 /// (F4 in the window) replaces the window in the same tab. Running commands do not block the other tabs, so the session is never busy.
+/// F4 opens the file's cfgedit editor in the same tab, in place of the window (see <see cref="TabConfigEditor"/>): while it is open, the session
+/// is the editor's, and the window is deactivated.
 /// </summary>
 internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
 {
     private readonly IEditorHost _host;
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult>? _editFile;
     private readonly View _view;
+    private readonly TabConfigEditor _editor;
     private Session _session;
     private MainController _controller;
     private long _revision;
 
-    internal CommandEditorSession(
-        IEditorHost host,
-        Session session,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile)
+    internal CommandEditorSession(IEditorHost host, Session session)
     {
         _host = host;
-        _editFile = editFile;
         _session = session;
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
+        _editor = new TabConfigEditor(host, _view);
+        _editor.Changed += RaiseChanged;
         _controller = CreateController(session);
         _view.Add(_controller.Window);
         _controller.Start();
@@ -96,20 +83,55 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
     /// <summary>The configuration the tab shows now: the successor after a reload. For the tests of the host.</summary>
     internal Session Model => _session;
 
+    /// <summary>The controller of the window the tab shows now. For the tests of the host.</summary>
+    internal MainController Controller => _controller;
+
+    /// <summary>The tab's editor. For the tests of the host.</summary>
+    internal TabConfigEditor Editor => _editor;
+
     public View View => _view;
     public string Path => _session.ConfigPath;
-    public bool IsDirty => _session.IsDirty;
-    public bool IsBusy => false;
+    public string SavePath => _editor.Session?.Path ?? Path;
+    public bool IsDirty => _editor.Session?.IsDirty ?? _session.IsDirty;
+    public bool IsBusy => _editor.Session?.IsBusy ?? false;
     public long Revision => _revision;
     public string? LossWarning => null;
     public event Action? Changed;
-    public bool PrepareToLeave() => true;
-    public void Activate() => _controller.Activate();
-    public void Deactivate() => _controller.Deactivate();
+    public bool PrepareToLeave() => _editor.Session?.PrepareToLeave() ?? true;
+
+    // While the editor is shown, the tab's activation is the editor's, and the window stays deactivated until the editor has gone.
+    public void Activate()
+    {
+        if (_editor.Session is { } editor)
+        {
+            editor.Activate();
+            editor.View.SetFocus();
+            return;
+        }
+
+        _controller.Activate();
+    }
+
+    public void Deactivate()
+    {
+        if (_editor.Session is { } editor)
+        {
+            editor.Deactivate();
+            return;
+        }
+
+        _controller.Deactivate();
+    }
 
     public void Save(Action<bool> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
+        if (_editor.Session is { } editor)
+        {
+            editor.Save(completed);
+            return;
+        }
+
         bool saved = false;
         try
         {
@@ -127,6 +149,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
 
     public void Dispose()
     {
+        _editor.Dispose();
         _session.StructureChanged -= OnStructureChanged;
         _controller.Dispose();
         _view.Remove(_controller.Window);
@@ -140,7 +163,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
         var controller = new MainController(
             _host.App,
             session,
-            _editFile,
+            OpenEditor,
             dialogs: null,
             pickConfig: null,
             host: _host,
@@ -149,7 +172,20 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
         return controller;
     }
 
-    // The window is done with a successor (see MainController.EditInCfgedit): the successor takes its place in the tab, with the focused row
+    // F4 opens the editor in the tab, in place of the window, which is deactivated meanwhile. When the editor has gone, the window is activated, and
+    // the controller's callback gets the save. The window is deactivated after the editor is open, so a file that does not load leaves it running.
+    private void OpenEditor(string path, TabConfigEditorOptions options, Action<bool> closed)
+    {
+        MainController controller = _controller;
+        _editor.Open(path, options, controller.Window, saved =>
+        {
+            controller.Activate();
+            closed(saved);
+        });
+        controller.Deactivate();
+    }
+
+    // The window is done with a successor (see MainController.FinishEdit): the successor takes its place in the tab, with the focused row
     // selected again. The old window is still handling the key that stopped it, so it and its session are disposed after that key (as
     // logvu's detail view is).
     private void Replace()
@@ -187,6 +223,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
     // A change of the configuration: an edit, a save or a reload. Edits and saves also change the dirty flag, which the host reads with it.
     private void OnStructureChanged() => RaiseChanged();
 
+    // One counter for the changes of the window and of the editor shown in its place: it only grows, so the host sees every change.
     private void RaiseChanged()
     {
         _revision++;

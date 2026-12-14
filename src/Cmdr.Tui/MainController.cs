@@ -92,10 +92,10 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private HintsLine _status = null!;
     private SearchBar _searchBar = null!;
 
-    // F4 (see EditInCfgedit): the editor, the options it gets, and the one check the window keeps (its base-file cache lives as long as the window).
-    private readonly Func<IApplication, string, HostedEditorOptions, HostedEditResult> _editFile;
+    // F4 (see EditInCfgedit): the editor, or null when the controller has none (only tests make such a controller), and the one check the window
+    // keeps (its base-file cache lives as long as the window).
+    private readonly Action<string, TabConfigEditorOptions, Action<bool>>? _editFile;
     private readonly CmdrConfigCheck _check = new();
-    private readonly HostedEditorOptions _hostedOptions;
     private readonly EditDialogs _dialogs;
 
     // Ctrl+O (see OpenConfig): the picker, or null when the window has none.
@@ -115,8 +115,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private QuitFlow.RunningChoice? _closeChoice;
 
     /// <summary>
-    /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the hosted editor for a file (F4); null
-    /// uses <see cref="HostedEditor.Edit"/>. Tests pass their own.
+    /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the editor for a file (F4), and calls its
+    /// closed callback; null means F4 does nothing. Tests pass their own.
     /// </summary>
     /// <param name="pickConfig">
     /// Shows the recent-configs picker for Ctrl+O, after the close steps have passed, and returns what it did. Null means Ctrl+O does
@@ -125,7 +125,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     public MainController(
         IApplication app,
         Session session,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile = null,
+        Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
         Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null)
         : this(app, session, editFile, dialogs: null, pickConfig)
     {
@@ -144,7 +144,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     internal MainController(
         IApplication app,
         Session session,
-        Func<IApplication, string, HostedEditorOptions, HostedEditResult>? editFile,
+        Action<string, TabConfigEditorOptions, Action<bool>>? editFile,
         EditDialogs? dialogs,
         Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null,
         IEditorHost? host = null,
@@ -158,8 +158,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             IsPreparing,
             entry => !IsEditMode && _session.IsStartBlocked(entry),
             group => !IsEditMode && _session.IsStartBlocked(group));
-        _editFile = editFile ?? HostedEditor.Edit;
-        _hostedOptions = EditOptions(_check);
+        _editFile = editFile;
         _dialogs = dialogs ?? new EditDialogs(
             (title, message, choices) => Confirm.Choose(app, title, message, choices),
             (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
@@ -195,10 +194,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// The options cmdr gives the hosted editor: the name "cmdr", its schema, and the given check. Used by the main window and the picker, so
-    /// that they agree.
+    /// The options cmdr gives the editor of a file in its tab: the name "cmdr", its schema, the given check, the back place "commands", and the
+    /// file's label. Used by the main window and the picker, so that they agree.
     /// </summary>
-    internal static HostedEditorOptions EditOptions(CmdrConfigCheck check) => new("cmdr", new Uri(CmdrConfig.SchemaUri), [check]);
+    internal static TabConfigEditorOptions EditOptions(CmdrConfigCheck check, string fileLabel) =>
+        new("cmdr", new Uri(CmdrConfig.SchemaUri), [check], "commands", fileLabel);
 
     /// <summary>
     /// The session a save in the hosted editor (F4) loaded, when the window stopped for it; null otherwise. The host shows the main window again
@@ -507,12 +507,16 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// F4: edits a file in cfgedit, inside cmdr. The file is the focused base file's row (that base file), otherwise the opened file. Refused,
     /// with a message and nothing else, when the file does not exist yet, or when a command is running or has leftover processes, a sequence
     /// runs, a restart is pending, or environment scripts run before a start: the reload replaces the model. Unsaved changes are asked about
-    /// first (Save saves them and goes on; Cancel and a cancelled question stop here). When the editor reports a save, the opened file is loaded
-    /// again: a load that fails shows its error and keeps the window and the session; one that loads stops this window, with the new session as
-    /// <see cref="Successor"/>.
+    /// first (Save saves them and goes on; Cancel and a cancelled question stop here). The editor opens in place of this window, and the
+    /// controller calls <see cref="FinishEdit"/> when it has gone. Nothing happens without an editor (see the constructor).
     /// </summary>
     private void EditInCfgedit()
     {
+        if (_editFile is null)
+        {
+            return;
+        }
+
         string target = FocusedRow is FileRow { Source.IsBase: true } baseRow ? baseRow.Source.Path : _session.ConfigPath;
         if (!File.Exists(target))
         {
@@ -533,18 +537,23 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        HostedEditResult result;
+        string label = FocusedRow is FileRow { Source.IsBase: true } baseFile ? baseFile.Source.DisplayPath : Path.GetFileName(_session.ConfigPath);
         try
         {
-            result = _editFile(_app, target, _hostedOptions);
+            _editFile(target, EditOptions(_check, label), FinishEdit);
         }
         catch (CfgeditException ex)
         {
             _dialogs.ShowError("Edit file", ex.Message);
-            return;
         }
+    }
 
-        if (!result.Saved)
+    // The editor of the file has gone, and saved or not (see EditInCfgedit). A save loads the opened file again: a load that fails shows its error and
+    // keeps the window and the session; one that loads stops this window, with the new session as Successor. A callback that arrives after the
+    // controller was disposed does nothing.
+    private void FinishEdit(bool saved)
+    {
+        if (_closed || !saved)
         {
             return;
         }
