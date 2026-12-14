@@ -156,7 +156,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.V.WithCtrl));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ClipboardUnavailable, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.ClipboardUnavailable, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.V.WithCtrl));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.NothingToPaste, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.NothingToPaste, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -200,7 +200,7 @@ public sealed partial class MainWindowTests
         // The selection's Markdown has the delimiters of the strong text it cuts from, and the rest of the span stays strong.
         Assert.Equal(new[] { Osc52.Build("**bold t**") }, written);
         Assert.Equal("Some **ext** here.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.CutDone, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.CutDone, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed partial class MainWindowTests
 
         Assert.Empty(written);
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.NothingSelected, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.NothingSelected, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public sealed partial class MainWindowTests
 
         Assert.Empty(written);
         Assert.Equal(WithCode, session.Window.Editor.Buffer.Text);
-        Assert.Equal(EditMessages.WholeOnly, session.Screens[^1].Text(10));
+        Assert.Equal(EditMessages.WholeOnly, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]

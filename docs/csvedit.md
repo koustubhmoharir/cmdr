@@ -56,11 +56,9 @@ orders.csv ▾                                          row 1,204 / 48,311  col 
 1204      10443 │ Brightside & Co   │ 2026-11-02 ┃    99.50 │ pending │ call↵first
 1205      10444 │ Café Nord         │ 2026-11-03 ┃  1450.00 │ shipped │ ·
 customer: Brightside & Co
-↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Open                 ^F1 Commands  ^Q Quit
+↑↓←→ Move  Alt+F Formulas  Alt+Z Freeze  ^O Browse               ^F1 Commands  ^Q Quit
 ```
 
-- **Title bar:** the file name (a click opens the file path menu, as Shift+F1 does), then the cursor's row and the row
-  count, and its column. While the file is still being read, the count is followed by `… reading`.
 - **Column headers** show green spreadsheet letters on the left and muted blue-gray column types on the right.
   Yellow column names appear on a second line only if the file has names. Click either line to select a column.
 - **Row numbers:** the data rows, from 1, after the header.
@@ -73,7 +71,9 @@ customer: Brightside & Co
 - **Formula area** — Alt+F switches between the file and formula columns. In either header row,
   click `║` to pin it or drag it to a new position. The pinned divider is a bright cyan `█`.
   Clicking or dragging in the data rows never changes either freeze.
-- **Message line:** the cursor cell's column name and value.
+- **Message line:** the cursor cell's column name and value, or a message in its place. At its right are the cursor's row
+  and the row count, and its column (after `[read-only]` when the file cannot be written). While the file is still being
+  read, the count is followed by `… reading`. The tab shows the file name, with a `*` while there are unsaved changes.
 - The last line lists the main keys; Ctrl+F1 lists every command.
 
 ## Column types
@@ -124,9 +124,9 @@ inference. These choices affect the current view only and leave the CSV values u
 | Alt+Shift+F | Pin or release the formula divider |
 | Alt+Shift+Left / Right | Move the divider one column width and pin it |
 | Alt+L | Layout dialog |
-| Shift+F1 | File path menu under the file name: copies the path (relative to the repository, absolute, or the name) |
+| Shift+F1 | File path menu of the tab, which termex shows: copies the path (relative to the repository, absolute, or the name) |
 | Ctrl+F1 | Open the command palette near the current cell. Click X or press Esc to close it. |
-| Ctrl+O | Open another file |
+| Ctrl+O | Browse for another file, with termex's file browser |
 | Ctrl+Q | Quit |
 
 Copies go to the terminal's clipboard (OSC 52, up to 1 MB) and to csvedit's own; a selection of more than 64 MB is not
@@ -271,7 +271,8 @@ field. The save is checked afterwards: the file on disk must be exactly what was
 - A large file is still being read when you save: csvedit finishes reading it first (`Reading the file… n rows`; Esc
   stops the save).
 - If the file changed on disk since it was read, csvedit asks Overwrite / Reload / Cancel.
-- Ctrl+Q, Ctrl+O and a layout change with unsaved changes ask Save / Discard / Cancel.
+- A layout change with unsaved changes asks Save / Discard / Cancel. Quitting termex or closing the tab asks the same
+  question about the unsaved changes of the tab.
 
 Large edits are held in memory up to a limit (32 MB); past it csvedit writes the document to a temporary file and goes on
 from there (`Making room for more edits…`). Undo still goes back through those edits; when even the older ones no longer
@@ -293,12 +294,12 @@ is compared by its size and time stamp only, so a touch counts as a change there
 Opening a path in termex that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
 ending, comma-separated (tab for `.tsv` and `.tab`), with no header row, and starts with one empty row of one column; it
 is written at the first save and then added to the recent files. **Insert column right** (command palette) adds a
-second column, as does pasting a wider block. The folder must exist. A file you cannot write opens read-only: the title says `[read-only]`, and viewing, search and copy work
-but nothing can be changed.
+second column, as does pasting a wider block. The folder must exist. A file you cannot write opens read-only: the message line says `[read-only]` before the position, and viewing, search and
+copy work but nothing can be changed.
 
 ## Search
 
-Ctrl+F opens the search bar above the hints line. It searches the selected columns (click column names, or Ctrl+Space),
+Ctrl+F opens the search bar above the message line. It searches the selected columns (click column names, or Ctrl+Space),
 or every column when none is selected, with the options of the bar: case, whole word, regular expression. Exact,
 starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
 F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,
@@ -330,5 +331,5 @@ does); so does the palette's "Replace".
 ## Mouse
 
 The wheel scrolls the rows; a click places the cursor; a drag selects a block of cells; a click on a row number selects the
-row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a header separator freezes or unfreezes; the title, the hints line
+row; a click on a column name selects the column, and a right-click on it offers the column commands; a click on a header separator freezes or unfreezes; the hints line (a click on a hint performs its key)
 and the dialogs take clicks.

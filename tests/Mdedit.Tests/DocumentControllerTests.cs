@@ -104,43 +104,6 @@ public sealed class DocumentControllerTests : IDisposable
     }
 
     [Fact]
-    public void A_clean_document_closes_without_asking()
-    {
-        string path = Write("notes.md", Utf8("text\n"));
-
-        CloseResult result = Controller(path).CloseFlow("text\n", Unasked<UnsavedChoice>(), Unasked<ExternalChangeChoice>());
-
-        Assert.Equal(CloseOutcome.Closed, result.Outcome);
-    }
-
-    [Theory]
-    [InlineData("Discard", "Closed", "first\n")]
-    [InlineData("Cancel", "Cancelled", "first\n")]
-    [InlineData("Save", "Closed", "edited\n")]
-    public void A_dirty_document_asks_and_each_answer_closes_or_keeps_it(string answer, string expected, string fileText)
-    {
-        string path = Write("notes.md", Utf8("first\n"));
-        UnsavedChoice choice = Enum.Parse<UnsavedChoice>(answer);
-
-        CloseResult result = Controller(path).CloseFlow("edited\n", () => choice, Unasked<ExternalChangeChoice>());
-
-        Assert.Equal(Enum.Parse<CloseOutcome>(expected), result.Outcome);
-        Assert.Equal(fileText, File.ReadAllText(path));
-    }
-
-    [Fact]
-    public void A_save_that_fails_on_close_keeps_the_document_open_with_its_error()
-    {
-        string path = Path.Combine(_dir, "missing", "new.md");
-        var controller = new DocumentController(TextFile.CreateNew(path, SourceText.Create(string.Empty, Utf8NoBom, hasBom: false)));
-
-        CloseResult result = controller.CloseFlow("text\n", () => UnsavedChoice.Save, Unasked<ExternalChangeChoice>());
-
-        Assert.Equal(CloseOutcome.Failed, result.Outcome);
-        Assert.Contains("does not exist", result.Error, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void A_clean_file_changed_on_disk_reloads_without_asking()
     {
         string path = Write("notes.md", Utf8("first\n"));

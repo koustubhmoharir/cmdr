@@ -2,9 +2,9 @@
 
 A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
 and links look as they will read. A file opens in read mode, where the text cannot change (see Read mode). `e` makes the
-rendered text editable, and Ctrl+E shows the source (edit mode), in the same window with the same undo history. You move a
+rendered text editable, and Ctrl+E shows the source (edit mode), in the same tab with the same undo history. You move a
 cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
-Ctrl+Q and Ctrl+O ask before they leave unsaved changes (see Saving).
+Quitting, and closing a tab, ask about unsaved changes first (see Saving).
 
 Runs on Linux and Windows. It is one of termex's editors; see the main [README](../README.md#install) for the .NET 10
 SDK and the Terminal.Gui submodule.
@@ -39,24 +39,24 @@ install.md                                     All  8 lines
 7   • Add the binary to your PATH
 
 Install › Linux
-^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold   ^Q Quit
+^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Quit
 ```
 
-- **Title bar** (first row): the file name, then ` *` while the text differs from the file as it was read, then the mode:
-  ` [view]` in read mode, nothing in the editable view, and ` [edit]` in edit mode. On the right, the scroll position (`Top`, `Bot`, `All` or a percentage; `line:col` of the caret in edit
+- **Mode and position** (the right part of the message line): ` [view]` in read mode, nothing in the editable view, and
+  ` [edit]` in edit mode, then the scroll position (`Top`, `Bot`, `All` or a percentage; `line:col` of the caret in edit
   mode) and the number of lines of the document. The count includes the empty line after a final line break, as the
-  line numbers do.
+  line numbers do. The tab shows ` *` while the text differs from the file as it was read.
 - **Line numbers** (on at the start): the source line of each row, in a dim column at the left. In view mode a row shows
   the number of the source line its text starts on, and only on the row where that line's display starts, so a wrapped
   paragraph's later rows, blank rows between blocks and table borders have none. Alt+L hides or shows them in both modes,
-  for the rest of the session (other files opened with Ctrl+O or by a link included).
+  for the rest of the session (the files opened later in other tabs included).
 - **Message line**: the path of the headings above the top line, on a darker band and starting with `§`. A message (such as
   `Copied text`) replaces it for a few seconds or until the next key.
 - The last line lists the main keys of the mode: read mode has its own (see Read mode), and so has edit mode (see Edit mode).
 
 ## Read mode
 
-A file opens in read mode: the rendered text, read-only, with ` [view]` in the title. Typing and every other key that would
+A file opens in read mode: the rendered text, read-only, with ` [view]` on the message line. Typing and every other key that would
 change the text is refused with `Read-only: e to edit` on the message line, and nothing changes. Searching, copying,
 folding, following links, the outline, Go to line and the command palette work as they do in the editable view. The
 editable view is what the other sections call view mode; this section and the mode names say where read mode differs.
@@ -98,9 +98,8 @@ table items.
 
 A plain click on a link follows it, as Ctrl+click does in the editable view. A click elsewhere places the caret.
 
-The mode carries over. The next file of the session opens in the mode the last window was in: read mode after read mode,
-and the editable view or edit mode after either of those. A new or large file opens in edit mode and does not change the
-choice.
+Each file opens in read mode, whatever mode the other tabs are in: the mode is not carried over to the next file. A new or
+large file opens in edit mode.
 
 ## Keys
 
@@ -117,7 +116,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+G | Go to a line (see Go to line) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
-| Shift+F1 | Open the file path menu under the file name, in both modes: `Copy` and a path, for the path relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Typing filters by the whole path. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The title shows the name with its ` *` mark and the `▾` glyph (`notes.md * ▾ [edit]`) |
+| Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy` and a path, for the path relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Typing filters by the whole path. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
 | F3 / Shift+F3 | Next / previous match, wrapping at the ends with a message |
@@ -138,8 +137,8 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+S | Save the file (see Saving) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the source, in the editable view and in edit mode (see Edit mode). Refused in read mode |
 | Esc | Close the search bar |
-| Ctrl+O | Open another file |
-| Alt+Left / Alt+Right | Back / forward through the files that followed links (see Links). In a table in the editable view, Alt+Left and Alt+Right move the column instead |
+| Ctrl+O | Browse the files: termex's browser, in its own tab. This tab stays open as it is |
+| Alt+Left / Alt+Right | Back / forward between the places of the tabs: the file, the caret and the top line (see Links). In a table in the editable view, Alt+Left and Alt+Right move the column instead |
 | Alt+O | Open the outline of the headings (see Outline) |
 | Ctrl+Q | Quit |
 
@@ -163,7 +162,6 @@ be read, Ctrl+V says that the clipboard is not available here.
 | Click on a link, in read mode | Follows the link (see Links). In the editable view the click only places the caret |
 | Drag | Select from the press to the caret under the mouse; the selection stops before that character. Above or below the view, the text scrolls one line for each move |
 | Double-click | Select the word under the mouse, from its first character to its last (nothing on a space) |
-| Click on the title's clickable part (the file name, its ` *` mark and the `▾` glyph, at the left of the first row) | Open the file path menu (see Shift+F1 in the Keys table); a click on the mode after it or on the position does nothing |
 | Right-click | Open the menu: Copy text, Copy Markdown, Cut (when there is a selection), Paste (when the clipboard holds text), and Fold or Unfold, Unfold all inside, and Fold section, for the section or code block at the mouse and the section around the caret (when there are any). Type to filter, then choose with the mouse, or with the arrow keys and Enter |
 
 A right-click inside the selection keeps it; outside, it moves the cursor there, as a click does. Click outside the menu
@@ -257,8 +255,7 @@ own line ending (a CRLF file gets CRLF).
 
 - **One history.** Undo and redo in view mode (Ctrl+Z / Ctrl+Y) undo the same history, and the view is rendered again. The
   caret goes to where the change was: where the removed text was, or after the restored text.
-- **Title bar.** The file name, then ` *` while the text differs from the file as it was read, then ` [edit]`; on the right
-  the caret's `line:col` and the number of lines.
+- **Mode and position.** ` [edit]` on the message line's right part, then the caret's `line:col` and the number of lines.
 - **Line numbers.** The editor's own line-number column, beside its fold column.
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
@@ -277,15 +274,15 @@ own line ending (a CRLF file gets CRLF).
 Ctrl+S, in view mode or in edit mode, writes the text to the file in place, keeping its permissions and owner. Only the text
 changes on disk: a CRLF file is written with CRLF, and a file that began with a byte order mark keeps it.
 
-The title shows ` *` while the text differs from the file as it was read or last saved. A new file is marked until its first
+The tab shows ` *` while the text differs from the file as it was read or last saved. A new file is marked until its first
 save.
 
 If the file was changed by someone else since it was read or last saved, Ctrl+S asks whether to overwrite it, reload it, or
 cancel. Overwrite is the default. Reload replaces the text with the file's text as one undo step, so Ctrl+Z goes back to the
 text before the reload, and it writes nothing. Cancel saves nothing.
 
-Ctrl+Q, and Ctrl+O once a file is chosen, ask "Save changes to <name>?" with Save, Discard and Cancel when the
-document has unsaved changes. Save is the default. A save that fails keeps the window open, with the error on the message
+Ctrl+Q, and Ctrl+F4 for one tab, ask "Save changes to <name>?" with Save, Discard and Cancel when the
+document has unsaved changes. Save is the default. A save that fails keeps the tab open, with the error on the message
 line; Cancel keeps it open too, and Discard leaves it without saving.
 
 ## New files
@@ -354,7 +351,7 @@ The rendered view is editable, and the view shows each change as it is made. Wha
 - An edit that the view cannot write as it reads is refused with a message, and nothing changes. Typing on the heading of a
   folded section or code block is refused (unfold it first).
 
-Some edits are still refused with a message, and Ctrl+E edits the source for them, in the same window and with the same
+Some edits are still refused with a message, and Ctrl+E edits the source for them, in the same tab and with the same
 undo history:
 
 - A join or unwrap next to a code block, a table, an HTML block, or a block nested differently is refused.
@@ -410,8 +407,8 @@ under the caret in place of the heading path, with an arrow in front.
 |---|---|
 | Tab / Shift+Tab | The caret goes to the next / previous link, in the order of the text. Links that a fold hides are skipped. Past the last link, Tab wraps to the first one with a message, and Shift+Tab past the first wraps to the last. A document with no link says so. In a table, Tab moves to the next cell instead (see Tables) |
 | Ctrl+Enter | Follow the link under the caret (see below). Terminals that send Ctrl+Enter as a line feed also follow it with Ctrl+J. Enter edits the text instead (see Editing in the view) |
-| Alt+Left | Go back to the file that the last followed link left (see Back) |
-| Alt+Right | Go forward again, to the file that Back left (see Forward) |
+| Alt+Left | Go back to the previous place, in this tab or another (see Back and forward) |
+| Alt+Right | Go forward again (see Back and forward) |
 
 | Mouse | |
 |---|---|
@@ -421,22 +418,16 @@ A link goes where its destination says:
 
 - **`#heading`**: the heading in this file. The section that hides the heading is unfolded, the caret goes to the heading, and
   the heading becomes the top line. A heading that does not exist is reported on the message line.
-- **A relative path to a file** (`other.md`, `../notes/todo.md#plan`): the file is opened in mdedit, in a new window, at the heading
-  of the fragment when there is one. A file that does not exist is reported as not found; a file that cannot be read shows its
-  error and the window stays. Unsaved changes are asked about first, as Ctrl+O asks (Save, Discard or Cancel). The path is
-  resolved against the folder of the current file.
+- **A relative path to a file** (`other.md`, `../notes/todo.md#plan`): termex opens the file in a tab, at the heading
+  of the fragment when there is one. The tab that was left keeps its unsaved changes, and if the file cannot be opened the
+  current tab stays. The path is resolved against the folder of the current file.
 - **Any other URL** (`https:`, `mailto:`, …): copied to the clipboard, through the terminal as Copy does, and the message says
   what was copied. mdedit opens nothing itself. A link with no destination says "Empty link".
 
-**Back.** Each followed file link remembers where it was left: the file, the caret and the top line. Alt+Left goes back to
-the last of them, with the caret and the top line where they were. The unsaved-changes question comes first, as it does for
-a followed link. Going back takes the place off the list, so Alt+Left again goes to the one before, and with none left it says
-"No previous file". Ctrl+O, when a file is chosen, clears both lists. A file that cannot be read any more is reported, and its
-place is dropped from the list.
-
-**Forward.** Going back also puts the place that was left on a forward list, and Alt+Right goes to the last of those, with the
-caret and the top line where they were, as Back does in reverse. The place left goes back on the back list. A followed link
-clears the forward list, since it starts a new path. With no file to go forward to, Alt+Right says "No next file".
+**Back and forward.** Each move to another place remembers the place it left: the file's tab, the caret and the top line.
+Alt+Left goes back to the last of them and selects its tab, with the caret and the top line where they were. The place
+left goes on a forward list, and Alt+Right goes to the last of those, as Alt+Left does in reverse. A followed link clears
+the forward list, since it starts a new path. A place whose tab has been closed is skipped.
 
 ## Command palette
 

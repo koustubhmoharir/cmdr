@@ -11,8 +11,8 @@ namespace Csvedit.Tests;
 
 /// <summary>
 /// A path that does not exist (in a folder that does): the "Create" question, and the unsaved document it opens (one empty row, dirty, nothing on
-/// disk). The first save writes the file exactly as the layout gives it (UTF-8 without a byte order mark, the platform's newline) and records it
-/// once; Cancel writes nothing.
+/// disk). The first save writes the file exactly as the layout gives it (UTF-8 without a byte order mark, the platform's newline); Cancel writes
+/// nothing.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class NewFileTests : IDisposable
@@ -31,20 +31,19 @@ public sealed class NewFileTests : IDisposable
 
         Assert.Equal(new[] { new[] { string.Empty } }, WindowFixture.Rows(session.Window.Document));
         Assert.True(session.Window.Document.IsDirty);
-        Assert.Contains("new.csv *", session.Screens[0].Line(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("read-only", session.Screens[0].Line(0), StringComparison.Ordinal);
+        Assert.True(session.Editor.IsDirty);
+        Assert.DoesNotContain("read-only", session.Screens[0].Line(WindowFixture.MessageRow), StringComparison.Ordinal);
         Assert.False(File.Exists(path));
     }
 
     [Fact]
-    public void Typing_a_value_and_Ctrl_S_writes_it_with_the_layouts_newline_and_records_the_file_once()
+    public void Typing_a_value_and_Ctrl_S_writes_it_with_the_layouts_newline()
     {
         string path = _fixture.NewPath("new.csv");
-        int recorded = 0;
         var queue = new PostQueue();
 
         WindowFixture.Session session = _fixture.Run(
-            WindowFixture.NewFile(path, onFirstSave: () => recorded++),
+            WindowFixture.NewFile(path),
             queue,
             null,
             null,
@@ -62,28 +61,25 @@ public sealed class NewFileTests : IDisposable
 
         // The file's newline is the platform's: the one a new file has (no byte order mark, no header).
         Assert.Equal(Utf8.GetBytes("value" + Environment.NewLine), File.ReadAllBytes(path));
-        Assert.Equal(1, recorded);
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
-        Assert.DoesNotContain(" *", session.Screens[^1].Line(0), StringComparison.Ordinal);
+        Assert.False(session.Editor.IsDirty);
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
     public void A_disk_check_of_a_new_file_that_is_still_missing_asks_nothing_and_writes_nothing()
     {
         string path = _fixture.NewPath("new.csv");
-        int recorded = 0;
         var queue = new PostQueue();
 
         WindowFixture.Session session = _fixture.Run(
-            WindowFixture.NewFile(path, onFirstSave: () => recorded++),
+            WindowFixture.NewFile(path),
             queue,
             null,
             null,
             (_, window) => window.CheckExternalChange());
 
         Assert.False(File.Exists(path));
-        Assert.Equal(0, recorded);
         Assert.True(session.Window.Document.IsDirty);
         Assert.Equal(new[] { new[] { string.Empty } }, WindowFixture.Rows(session.Window.Document));
     }

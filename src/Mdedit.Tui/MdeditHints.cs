@@ -12,7 +12,7 @@ internal static class MdeditHints
 {
     /// <summary>
     /// The key hints of the viewer, the most important first, so that the row keeps them when it is cut: Source, Save, Find, Copy, Fold,
-    /// Outline, Open, Go to line, Lines. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
+    /// Outline, Browse, Go to line, Lines. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
     /// </summary>
     public static Hint View { get; } = KeyHints.Join(
         KeyHints.Bound(MainWindow.ModeKey, "^E Source"),
@@ -21,7 +21,7 @@ internal static class MdeditHints
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
         KeyHints.Bound(RenderedView.ToggleFoldKey, "Alt+Z Fold"),
         KeyHints.Bound(MainWindow.OutlineKey, "Alt+O Outline"),
-        KeyHints.Bound(Key.O.WithCtrl, "^O Open"),
+        KeyHints.Bound(Key.O.WithCtrl, "^O Browse"),
         KeyHints.Bound(MainWindow.GoToLineKey, "^G Go to line"),
         KeyHints.Bound(MainWindow.LineNumbersKey, "Alt+L Lines"),
         KeyHints.Bound(MainWindow.FilePathKey, "⇧F1 Path"));
@@ -65,9 +65,7 @@ internal static class MdeditHints
     /// </summary>
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
-    /// <param name="canGoBack">Whether the back stack has a file to go back to.</param>
-    /// <param name="canGoForward">Whether the forward list has a file to go forward to.</param>
-    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable, bool canGoBack, bool canGoForward = false)
+    public static IReadOnlyList<PaletteCommand> ViewCommands(bool onLink, bool inTable)
     {
         var commands = new List<PaletteCommand>
         {
@@ -123,19 +121,12 @@ internal static class MdeditHints
         }
         else
         {
-            if (canGoBack)
-            {
-                commands.Add(new PaletteCommand("Back", Key.CursorLeft.WithAlt, "Alt+←"));
-            }
-
-            if (canGoForward)
-            {
-                commands.Add(new PaletteCommand("Forward", Key.CursorRight.WithAlt, "Alt+→"));
-            }
+            commands.Add(new PaletteCommand("Back", Key.CursorLeft.WithAlt, "Alt+←"));
+            commands.Add(new PaletteCommand("Forward", Key.CursorRight.WithAlt, "Alt+→"));
         }
 
         commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
-        commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
@@ -147,12 +138,10 @@ internal static class MdeditHints
     /// </summary>
     /// <param name="onLink">Whether the caret is on a link.</param>
     /// <param name="inTable">Whether the caret is in a table cell.</param>
-    /// <param name="canGoBack">Whether the back stack has a file to go back to.</param>
-    /// <param name="canGoForward">Whether the forward list has a file to go forward to.</param>
-    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable, bool canGoBack, bool canGoForward)
+    public static IReadOnlyList<PaletteCommand> ReadCommands(bool onLink, bool inTable)
     {
         var commands = new List<PaletteCommand>();
-        foreach (ReadKey entry in ReadKeys.All.Where(entry => Applies(entry.When, onLink, inTable, canGoBack, canGoForward)))
+        foreach (ReadKey entry in ReadKeys.All.Where(entry => Applies(entry.When, onLink, inTable)))
         {
             commands.Add(new PaletteCommand(entry.Name, entry.Bare, entry.KeyText));
         }
@@ -172,19 +161,17 @@ internal static class MdeditHints
             commands.Add(new PaletteCommand("Previous link", Key.Tab.WithShift, "⇧Tab"));
         }
 
-        commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+        commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
         commands.Add(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"));
         return commands;
     }
 
-    // Whether a read-mode key is listed for the caret's place and the back and forward lists.
-    private static bool Applies(ReadWhen when, bool onLink, bool inTable, bool canGoBack, bool canGoForward) => when switch
+    // Whether a read-mode key is listed for the caret's place.
+    private static bool Applies(ReadWhen when, bool onLink, bool inTable) => when switch
     {
         ReadWhen.Link => onLink,
         ReadWhen.Table => inTable,
-        ReadWhen.Back => canGoBack,
-        ReadWhen.Forward => canGoForward,
         _ => true,
     };
 
@@ -208,7 +195,7 @@ internal static class MdeditHints
         new("Outline", MainWindow.OutlineKey, "Alt+O"),
         new("Go to line", MainWindow.GoToLineKey, "^G"),
         new("Line numbers", MainWindow.LineNumbersKey, "Alt+L"),
-        new("Open file", Key.O.WithCtrl, "^O"),
+        new("Browse files", Key.O.WithCtrl, "^O"),
         new("File path", MainWindow.FilePathKey, "⇧F1"),
         new("Quit", Key.Q.WithCtrl, "^Q"),
     ];

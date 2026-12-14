@@ -75,15 +75,6 @@ public sealed class MdeditHostTests : IDisposable
         Assert.Equal("f.md:3:7: bad", MdeditHost.Describe(ex));
     }
 
-    [Theory]
-    [InlineData("Read", true)]
-    [InlineData("View", false)]
-    [InlineData("Source", false)]
-    public void The_run_is_in_read_mode_only_when_no_flag_chose_otherwise(string mode, bool readMode)
-    {
-        Assert.Equal(readMode, MdeditHost.StartDisplay(Enum.Parse<StartMode>(mode)).ReadMode);
-    }
-
     private OpenedFile Opened(string name)
     {
         string path = TempFile(name, "text");

@@ -43,13 +43,6 @@ internal static class MdeditHost
     }
 
     /// <summary>
-    /// The display choices of a run that starts in <paramref name="mode"/>: read mode is on for no flag, and off for <c>-e</c> and <c>-s</c>
-    /// (so the next window of the run opens in the editable view, as it does after the user leaves read mode).
-    /// </summary>
-    /// <param name="mode">The mode the run starts in.</param>
-    internal static DisplayOptions StartDisplay(StartMode mode) => new() { ReadMode = mode == StartMode.Read };
-
-    /// <summary>
     /// Reads and decodes a file. A missing file, a folder and a file that is not valid UTF-8 (or cannot be read) are reported with a
     /// message that names the problem and the path.
     /// </summary>

@@ -20,9 +20,6 @@ public sealed partial class MainWindowTests
     // Two data rows whose name column holds a quoted value with quotes in it.
     private const string Quoted = "id,name\n1,\"He said \"\"hi\"\"\"\n2,plain\n";
 
-    // The message line while the search bar is open: the bar takes the row above the hints, and the message line moves up one row for it.
-    private const int MessageRowWithBar = MessageRow - 1;
-
     [Fact]
     public void Shift_arrows_then_Ctrl_C_copy_the_range_as_tab_separated_text_to_the_application_clipboard()
     {
@@ -39,7 +36,7 @@ public sealed partial class MainWindowTests
             (_, window, _) => window.NewKeyDownEvent(Key.C.WithCtrl));
 
         Assert.Equal("1\tAnn\n2\tBob", clipboard.Text);
-        Assert.Equal("Copied 4 cells", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied 4 cells", WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
     }
 
     [Fact]
@@ -57,7 +54,7 @@ public sealed partial class MainWindowTests
             (_, window, _) => window.NewKeyDownEvent(Key.C.WithCtrl));
 
         Assert.Equal("Ann", clipboard.Text);
-        Assert.Equal("Copied 1 cell", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied 1 cell", WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
     }
 
     [Fact]
@@ -69,7 +66,8 @@ public sealed partial class MainWindowTests
 
         Assert.Equal((0, 0), (session.Window.Model.Position.AnchorRow, session.Window.Model.Position.AnchorColumn));
         Assert.Equal((2, 2), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Equal(Status("data.csv ▾", "row 3 / 3  col 3 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 3 / 3  col 3 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -104,7 +102,7 @@ public sealed partial class MainWindowTests
             (_, window, _) => window.NewKeyDownEvent(MainWindow.CopyCsvKey));
 
         Assert.Equal("1,\"He said \"\"hi\"\"\"\n2,plain", clipboard.Text);
-        Assert.Equal("Copied 4 cells as CSV", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied 4 cells as CSV", WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
     }
 
     [Fact]
@@ -131,7 +129,8 @@ public sealed partial class MainWindowTests
         Session session = RunQueued(file, Width, Height, null, (app, window, _) => GoTo(app, "3"));
 
         Assert.Equal((2, 0), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Equal(Status("data.csv ▾", "row 3 / 3  col 1 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 3 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -218,7 +217,7 @@ public sealed partial class MainWindowTests
 
         Assert.True(session.Window.Search.IsOpen);
         Assert.Equal((0, 1), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Equal(GridSearchController.Wrapped, session.Screens[^1].Text(MessageRowWithBar));
+        Assert.Equal(GridSearchController.Wrapped, WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
     }
 
     [Fact]
@@ -235,7 +234,8 @@ public sealed partial class MainWindowTests
             (app, _, _) => app.Keyboard.RaiseKeyDownEvent(Key.Esc));
 
         Assert.False(session.Window.Search.IsOpen);
-        Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 2"), session.Screens[^1].Line(0));
+        Assert.Equal("row 1 / 3  col 1 / 2", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public sealed partial class MainWindowTests
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 queue.WaitUntil(() => !window.Search.IsSearching);
                 window.NewKeyDownEvent(MainWindow.CountKey);
-                queue.WaitUntil(() => TerminalHarness.Snapshot(app, window, Width, Height).Text(MessageRowWithBar).Contains("2 rows match", StringComparison.Ordinal));
+                queue.WaitUntil(() => TerminalHarness.Snapshot(app, window, Width, Height).Text(MessageRow).Contains("2 rows match", StringComparison.Ordinal));
             });
     }
 
@@ -280,7 +280,7 @@ public sealed partial class MainWindowTests
             {
                 // The field declines Alt+N and the bar passes it on, so the window counts with the focus still in the bar.
                 app.Keyboard.RaiseKeyDownEvent(MainWindow.CountKey);
-                queue.WaitUntil(() => TerminalHarness.Snapshot(app, window, Width, Height).Text(MessageRowWithBar).Contains("2 rows match", StringComparison.Ordinal));
+                queue.WaitUntil(() => TerminalHarness.Snapshot(app, window, Width, Height).Text(MessageRow).Contains("2 rows match", StringComparison.Ordinal));
                 Assert.True(window.Search.Bar.HasFieldFocus);
             });
     }
@@ -327,12 +327,12 @@ public sealed partial class MainWindowTests
             (_, window, _) => window.NewKeyDownEvent(MainWindow.ScrollUpKey));
 
         // Screens: the first, then one after each step (the three cursor moves, then Ctrl+Down, then Ctrl+Up). The grid's rows start on the screen's
-        // line 3. After Ctrl+Down the top row is the second one, so the cursor's row (the fourth) is on line 5 and is still the cursor's; after
+        // line 2. After Ctrl+Down the top row is the second one, so the cursor's row (the fourth) is on line 4 and is still the cursor's; after
         // Ctrl+Up the top row is the first again.
         Assert.Equal(3, session.Window.Model.Position.Row);
-        Assert.StartsWith(" 2 ", session.Screens[2].Line(3));
-        Assert.StartsWith(" 4 ", session.Screens[2].Line(5));
-        Assert.StartsWith(" 1 ", session.Screens[3].Line(3));
+        Assert.StartsWith(" 2 ", session.Screens[2].Line(2));
+        Assert.StartsWith(" 4 ", session.Screens[2].Line(4));
+        Assert.StartsWith(" 1 ", session.Screens[3].Line(2));
     }
 
     [Fact]
@@ -343,7 +343,7 @@ public sealed partial class MainWindowTests
         Session session = RunQueued(file, Width, Height, null, (_, window, _) => window.NewKeyDownEvent(MainWindow.ScrollDownKey));
 
         Assert.Equal(0, session.Window.Model.Position.FirstRow);
-        Assert.StartsWith(" 1 ", session.Screens[^1].Line(3));
+        Assert.StartsWith(" 1 ", session.Screens[^1].Line(2));
     }
 
     // Four rows of one column named id, the ids 1 to the number given.
@@ -389,7 +389,11 @@ public sealed partial class MainWindowTests
             app.Driver.Clipboard = clipboard;
         }
 
-        using var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { });
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { });
+        host.Window = window;
+        var editor = new CsvEditorSession(window, file.Path);
+        editor.Activate();
         queue.WaitUntil(() => window.Document.Index.Complete);
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
@@ -401,7 +405,7 @@ public sealed partial class MainWindowTests
                 queue.Drain();
                 step(app, window, queue);
             })).ToArray());
-        return new Session(screens, window);
+        return new Session(screens, window, host, editor);
     }
 
     /// <summary>An in-memory clipboard, so that the tests read the text the window copied.</summary>

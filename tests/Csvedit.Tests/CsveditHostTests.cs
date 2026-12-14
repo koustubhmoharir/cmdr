@@ -133,7 +133,7 @@ public sealed class CsveditHostTests : IDisposable
                 row = window.Model.Position.Row;
                 columns = window.Model.Layout.ColumnCount;
                 delimiter = window.Document.Layout.Delimiter;
-                header = TerminalHarness.Snapshot(app, window, Width, Height).Line(2);
+                header = TerminalHarness.Snapshot(app, window, Width, Height).Line(1);
                 window.NewKeyDownEvent(Key.Q.WithCtrl);
             })));
 
@@ -213,7 +213,7 @@ public sealed class CsveditHostTests : IDisposable
         Assert.Equal(3, frozen);
     }
 
-    // The row of the message line in the window of the run (the window is 72 by 30 with the title on row 0).
+    // The row of the message line in the window of the run (the window is 72 by 30 with the header on row 0).
     private const int MainWindowLine = 28;
 
     // Opens the file as the grid does: its layout is resolved (remembered, guessed, or chosen in the Layout dialog), and the window on that
@@ -225,13 +225,15 @@ public sealed class CsveditHostTests : IDisposable
         CsveditHost.Opening? opening = CsveditHost.ResolveOpening(app, file, layouts);
         if (opening is not null)
         {
+            var host = new FakeEditorHost(app);
             using var window = new MainWindow(
                 opening.File,
+                host,
                 opening.Layout,
                 opening.FrozenColumns,
                 layouts,
-                () => (PickOutcome.Back, null),
                 action => app.Invoke(action));
+            host.Window = window;
             app.Run(window);
         }
 

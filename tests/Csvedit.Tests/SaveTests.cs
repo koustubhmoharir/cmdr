@@ -9,7 +9,7 @@ namespace Csvedit.Tests;
 
 /// <summary>
 /// Ctrl+S, read back from the file on disk and the window: the exact bytes written (untouched rows byte for byte, a quoted field with a comma and
-/// CRLF line endings kept), the title's dirty mark and the message; a file changed on disk (Overwrite, Reload, Cancel); a deleted file; a save
+/// CRLF line endings kept), the session's unsaved mark and the message; a file changed on disk (Overwrite, Reload, Cancel); a deleted file; a save
 /// while the index is still reading (it waits, Esc cancels); a busy document refusing edits; and the skipped lines edited then saved.
 /// </summary>
 /// <remarks>
@@ -44,8 +44,8 @@ public sealed class SaveTests : IDisposable
 
         Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
-        Assert.DoesNotContain(" *", session.Screens[^1].Line(0), StringComparison.Ordinal);
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class SaveTests : IDisposable
         Assert.False(session.Window.Document.IsDirty);
         Assert.False(session.Window.IsEditing);
         Assert.Equal(1, session.Window.Model.Position.Row);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -100,7 +100,7 @@ public sealed class SaveTests : IDisposable
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
 
         // The refused commit (the save is still running) kept the field open with its message, and the one save wrote the edit it started with.
-        Assert.Equal(WindowFixture.Line(MainWindow.BusySaving), session.Screens[4].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.BusySaving, WindowFixture.MessageLeft(session.Screens[4].Line(WindowFixture.MessageRow)));
         Assert.Equal(6, session.Screens.Count);
         Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
         Assert.True(session.Window.IsEditing);
@@ -156,7 +156,7 @@ public sealed class SaveTests : IDisposable
         Assert.Equal(External, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal(new[] { new[] { "7", "Zed" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line("Reloaded"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reloaded", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class SaveTests : IDisposable
 
         Assert.Equal(External, WindowFixture.Read(file.Path));
         Assert.True(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Save cancelled"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Save cancelled", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -228,8 +228,8 @@ public sealed class SaveTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.SaveKey),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Esc));
 
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Save cancelled"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Save cancelled", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.Equal(Crlf, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsBusy);
     }
@@ -252,10 +252,10 @@ public sealed class SaveTests : IDisposable
             (_, window) => queue.WaitUntil(() => window.Document.Index.Complete),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
 
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
         Assert.Equal(Crlf, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class SaveTests : IDisposable
                 queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete);
             });
 
-        Assert.Equal(WindowFixture.Line("Please wait: saving."), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("Please wait: saving.", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(Crlf, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal("row 2 / 3  col 1 / 2", session.Window.PositionText());

@@ -36,7 +36,7 @@ public sealed partial class MainWindowTests
         Assert.Equal([true, false], foldings);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("# Install", screen.Text(1), StringComparison.Ordinal);
+        Assert.Contains("# Install", screen.Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain(Enumerable.Range(0, screen.Cells.Count), row => screen.Text(row).Contains("Intro text.", StringComparison.Ordinal));
     }
 
@@ -54,7 +54,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.Editor.FoldingManager!.AllFoldings.First().IsFolded = false,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
-        Assert.Contains("Intro text.", session.Screens[^1].Text(3), StringComparison.Ordinal);
+        Assert.Contains("Intro text.", session.Screens[^1].Text(2), StringComparison.Ordinal);
         Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
     }
 

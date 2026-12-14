@@ -98,11 +98,11 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = Opened("notes.md", Outlined);
 
-        // 11 rows: an 8-row view, short enough for the chosen heading to become the top line.
+        // 10 rows: an 8-row view, short enough for the chosen heading to become the top line.
         Session session = Run(
             file,
             40,
-            11,
+            10,
             (app, window) =>
             {
                 using var outline = WatchOutline(app, dialog =>
@@ -115,7 +115,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(Index(Outlined, "Windows"), session.Window.View.CursorOffset);
-        Assert.Equal(Row("▾ Windows"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Windows"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(caret, session.Window.View.CursorOffset);
-        Assert.Equal(session.Screens[1].Text(1), session.Screens[^1].Text(1));
+        Assert.Equal(session.Screens[1].Text(0), session.Screens[^1].Text(0));
     }
 
     [Fact]
@@ -409,8 +409,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 using var outline = WatchOutline(app, dialog =>
@@ -425,8 +423,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.CheckExternalChange());
 
         // While the outline was open the check did nothing: the window still shows the first text, and the check after it closed reloads.
-        Assert.Equal(Row("\u25BE Install"), session.Screens[1].Line(1));
-        Assert.Equal(Row("\u25BE Two"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("\u25BE Install"), session.Screens[1].Line(0));
+        Assert.Equal(Row("\u25BE Two"), session.Screens[^1].Line(0));
     }
 
     // The fold of the top-level section, the first in document order: it hides the headings below it.

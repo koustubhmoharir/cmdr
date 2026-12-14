@@ -28,7 +28,7 @@ public sealed class CsvEditorFactory : IEditorFactory
         {
             if (!Directory.Exists(System.IO.Path.GetDirectoryName(full))) throw new IOException($"{full}: directory does not exist");
             if (!CsveditHost.AskNewFile(host.App, full)) return null;
-            file = CsveditHost.NewFile(full, null);
+            file = CsveditHost.NewFile(full);
         }
         else
         {
@@ -40,9 +40,8 @@ public sealed class CsvEditorFactory : IEditorFactory
         if (opening is null) return null;
         try
         {
-            var window = new MainWindow(file, opening.Layout, opening.FrozenColumns, _layouts,
-                () => (PickOutcome.Back, null), action => host.App.Invoke(action));
-            return new CsvEditorSession(host, window, full);
+            var window = new MainWindow(file, host, opening.Layout, opening.FrozenColumns, _layouts, action => host.App.Invoke(action));
+            return new CsvEditorSession(window, full);
         }
         catch (UnauthorizedAccessException ex) { throw new IOException(ex.Message, ex); }
     }
@@ -51,11 +50,10 @@ public sealed class CsvEditorFactory : IEditorFactory
 internal sealed class CsvEditorSession : IEditorSession
 {
     private readonly MainWindow _window;
-    internal CsvEditorSession(IEditorHost host, MainWindow window, string path)
+    internal CsvEditorSession(MainWindow window, string path)
     {
         _window = window;
         Path = path;
-        window.Host = host;
         window.Session = this;
         window.SessionChanged += OnChanged;
     }

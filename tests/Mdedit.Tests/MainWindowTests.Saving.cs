@@ -24,8 +24,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.CaretOffset = Index(window.Editor.Buffer.Text, "Body"),
             (_, window) => Type(window, "New "),
@@ -34,8 +32,8 @@ public sealed partial class MainWindowTests
         byte[] expected = [0xEF, 0xBB, 0xBF, .. "# Title\r\n\r\nNew Body.\r\n"u8.ToArray()];
         Assert.Equal(expected, File.ReadAllBytes(file.Path));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.False(session.Window.Dirty);
     }
 
     [Fact]
@@ -43,7 +41,7 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = OpenedBytes("notes.md", CrlfWithBom);
 
-        Session session = RunWith(file, 40, 12, null, null, (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
+        Session session = RunWith(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
         Assert.Equal(CrlfWithBom, File.ReadAllBytes(file.Path));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
@@ -58,15 +56,13 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => Type(window, "x"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
-        Assert.Contains("notes.md * ▾ [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
-        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[2].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.False(session.Window.Dirty);
     }
 
     [Fact]
@@ -79,8 +75,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), v => question = MessageOf(v), "Overwrite");
@@ -105,8 +99,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Reload");
@@ -120,7 +112,7 @@ public sealed partial class MainWindowTests
         Assert.Equal("# Someone else\n", session.Window.Editor.Buffer.Text);
         Assert.Equal("# Someone else\n", File.ReadAllText(file.Path));
         Assert.StartsWith("Reloaded", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.False(session.Window.Dirty);
     }
 
     [Fact]
@@ -132,8 +124,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Cancel");
@@ -145,7 +135,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal("# Someone else\n", File.ReadAllText(file.Path));
-        Assert.Contains("notes.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -156,10 +146,8 @@ public sealed partial class MainWindowTests
 
         Session session = RunWith(
             file,
-            100,
+            200,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Overwrite");
@@ -171,106 +159,8 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Contains("does not exist", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.False(session.Window.Stopped);
-    }
-
-    [Theory]
-    [InlineData("Save", true, "x# One\n")]
-    [InlineData("Discard", true, "# One\n")]
-    [InlineData("Cancel", false, "# One\n")]
-    public void Ctrl_Q_on_a_dirty_document_asks_Save_Discard_or_Cancel(string answer, bool stops, string fileText)
-    {
-        OpenedFile file = OpenedBytes("notes.md", Bytes("# One\n"));
-        string? question = null;
-
-        Session session = RunWith(
-            file,
-            40,
-            12,
-            null,
-            null,
-            (app, window) =>
-            {
-                using var prompt = new DialogWatch(app, "the unsaved question", IsDialogTitled("Quit"), v => question = MessageOf(v), answer);
-                window.NewKeyDownEvent(Key.E.WithCtrl);
-                window.Editor.CaretOffset = 0;
-                Type(window, "x");
-                window.NewKeyDownEvent(Key.Q.WithCtrl);
-                prompt.Finish();
-            });
-
-        Assert.Equal("Save changes to notes.md?", question);
-        Assert.Equal(stops, session.Window.Stopped);
-        Assert.Equal(fileText, File.ReadAllText(file.Path));
-    }
-
-    [Fact]
-    public void Ctrl_Q_with_Save_on_a_failing_save_keeps_the_window_open_with_the_error()
-    {
-        OpenedFile file = OpenedBytes("notes.md", Bytes("# One\n"));
-        string folder = Path.GetDirectoryName(file.Path)!;
-
-        Session session = RunWith(
-            file,
-            100,
-            12,
-            null,
-            null,
-            (app, window) =>
-            {
-                using var quit = new DialogWatch(app, "the unsaved question", IsDialogTitled("Quit"), null, "Save");
-                using var save = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Overwrite");
-                window.NewKeyDownEvent(Key.E.WithCtrl);
-                Type(window, "x");
-                RemoveFolder(folder);
-                window.NewKeyDownEvent(Key.Q.WithCtrl);
-                quit.Finish();
-                Assert.True(save.Opened, "the save question did not open");
-            });
-
-        Assert.False(session.Window.Stopped);
-        Assert.Contains("does not exist", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-    }
-
-    [Theory]
-    [InlineData("Save", true, "x# One\n")]
-    [InlineData("Discard", true, "# One\n")]
-    [InlineData("Cancel", false, "# One\n")]
-    public void Ctrl_O_on_a_dirty_document_asks_once_a_file_is_chosen_and_Save_or_Discard_switches_to_it(string answer, bool switches, string fileText)
-    {
-        OpenedFile file = OpenedBytes("notes.md", Bytes("# One\n"));
-        OpenedFile second = OpenedBytes("second.md", Bytes("# Two\n"));
-        int pickers = 0;
-
-        Session session = RunWith(
-            file,
-            40,
-            12,
-            () => (pickers++ == 0 ? PickOutcome.Chosen : PickOutcome.Back, second),
-            null,
-            (app, window) =>
-            {
-                using var prompt = new DialogWatch(app, "the unsaved question", IsDialogTitled("Open"), null, answer);
-                window.NewKeyDownEvent(Key.E.WithCtrl);
-                window.Editor.CaretOffset = 0;
-                Type(window, "x");
-                window.NewKeyDownEvent(Key.O.WithCtrl);
-                prompt.Finish();
-            });
-
-        Assert.Equal(1, pickers);
-        Assert.Equal(fileText, File.ReadAllText(file.Path));
-        if (switches)
-        {
-            Assert.Same(second, session.Window.SwitchTo);
-            Assert.True(session.Window.Stopped);
-        }
-        else
-        {
-            Assert.Null(session.Window.SwitchTo);
-            Assert.False(session.Window.Stopped);
-        }
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Equal(0, session.Host.QuitCount);
     }
 
     // Removes a folder that a test made, and forgets it, so that Dispose does not look for it.

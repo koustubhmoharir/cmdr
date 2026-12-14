@@ -47,8 +47,7 @@ internal static class CsveditHost
     /// <c>.tab</c>), with the platform's newline, no skipped lines and no header.
     /// </summary>
     /// <param name="path">The path of the file to create.</param>
-    /// <param name="onFirstSave">What follows the first successful save, or null.</param>
-    internal static OpenedCsv NewFile(string path, Action? onFirstSave)
+    internal static OpenedCsv NewFile(string path)
     {
         string full = System.IO.Path.GetFullPath(path);
         string extension = System.IO.Path.GetExtension(full);
@@ -56,7 +55,7 @@ internal static class CsveditHost
             ? '\t'
             : ',';
         var layout = new CsvLayout(delimiter, 0, false, CsvEncoding.Utf8, Environment.NewLine, false);
-        return new OpenedCsv(full, new LayoutGuessResult(layout, Accepted: true, Reason: null, Error: null), IsNew: true, OnFirstSave: onFirstSave);
+        return new OpenedCsv(full, new LayoutGuessResult(layout, Accepted: true, Reason: null, Error: null), IsNew: true);
     }
 
     /// <summary>The question for a path that does not exist: "Create &lt;name&gt;?" with Create as the default. True for Create.</summary>

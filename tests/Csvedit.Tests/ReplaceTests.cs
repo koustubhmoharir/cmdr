@@ -178,7 +178,7 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey),
             (_, window) => queue.WaitUntil(() => Snapshot(window) == Matches));
 
-        Assert.Equal(WindowFixture.Line("2 replaced in 2 rows"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("2 replaced in 2 rows", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(new[] { new[] { "1", "match" }, new[] { "2", "x" }, new[] { "3", "match" } }, WindowFixture.Rows(session.Window.Document));
         Assert.Equal(Matches, Snapshot(session.Window));
     }
@@ -229,7 +229,7 @@ public sealed class ReplaceTests : IDisposable
 
         Assert.Equal("In the selection: rows 1–2, columns 2–3", scope);
         Assert.Equal(new[] { new[] { "a", "b", "b" }, new[] { "a", "b", "b" }, new[] { "a", "a", "a" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line("4 replaced in 2 rows"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("4 replaced in 2 rows", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -254,7 +254,7 @@ public sealed class ReplaceTests : IDisposable
 
         Assert.Equal("In the column name", scope);
         Assert.Equal(new[] { new[] { "1", "hit", "match" }, new[] { "2", "x", "match" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line("1 replaced in 1 row"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("1 replaced in 1 row", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed class ReplaceTests : IDisposable
 
         Assert.Equal("In the columns name, other", scope);
         Assert.Equal(new[] { new[] { "1", "hit", "hit" }, new[] { "2", "x", "hit" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line("3 replaced in 2 rows"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("3 replaced in 2 rows", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -374,7 +374,7 @@ public sealed class ReplaceTests : IDisposable
 
         Assert.Equal(Matches, Snapshot(session.Window));
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("id: 1"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("id: 1", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -508,7 +508,7 @@ public sealed class ReplaceTests : IDisposable
             });
 
         Assert.False(opened);
-        Assert.Equal(WindowFixture.Line(MainWindow.ReadOnlyMessage), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.False(session.Window.Document.IsDirty);
     }
 
@@ -545,7 +545,7 @@ public sealed class ReplaceTests : IDisposable
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
         Assert.False(opened);
-        Assert.Equal(WindowFixture.Line("Please wait: replacing."), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("Please wait: replacing.", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(new[] { new[] { "1", "hit" }, new[] { "2", "x" }, new[] { "3", "hit" } }, WindowFixture.Rows(session.Window.Document));
     }
 
@@ -563,7 +563,7 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => AnswerDialog(app, "zzz", "hit"),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
-        Assert.Equal(WindowFixture.Line("No matches"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("No matches", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal(Matches, Snapshot(session.Window));
     }
@@ -582,7 +582,7 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => AnswerDialog(app, "match", "hit"),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
-        Assert.Equal(WindowFixture.Line("2 replaced in 2 rows · 1 malformed row skipped"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("2 replaced in 2 rows · 1 malformed ro…", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.True(session.Window.Document.Rows.IsMalformed(1));
         Assert.Equal(new[] { "1", "hit" }, WindowFixture.Rows(session.Window.Document)[0]);
         Assert.Equal(new[] { "3", "hit" }, WindowFixture.Rows(session.Window.Document)[2]);
@@ -604,7 +604,7 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => AnswerDialog(app, "match", "hit"),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
-        Assert.Equal(WindowFixture.Line("1 replaced in 1 row · 1 truncated value skipped"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("1 replaced in 1 row · 1 truncated val…", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         List<string[]> rows = WindowFixture.Rows(session.Window.Document);
         Assert.Equal(new[] { "1", "hit" }, rows[0]);
 
@@ -631,7 +631,7 @@ public sealed class ReplaceTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey),
             (_, window) => queue.WaitUntil(() => Snapshot(window) == Matches));
 
-        Assert.Equal(WindowFixture.Line("2 replaced in 2 rows"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("2 replaced in 2 rows", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(Matches, Snapshot(session.Window));
         Assert.False(session.Window.Document.IsDirty);
     }
@@ -656,9 +656,9 @@ public sealed class ReplaceTests : IDisposable
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
         // Esc only asks for the cancellation: the outcome is the finish's, and the cancel arrives before the result is applied, so it is cancelled.
-        Assert.Equal(WindowFixture.Line("Replacing… 0 rows — Esc cancels"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Cancelling…"), session.Screens[2].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Replace cancelled"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Replacing… 0 rows — Esc cancels", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Cancelling…", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Replace cancelled", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.Equal(Matches, Snapshot(session.Window));
         Assert.False(session.Window.Document.IsDirty);
     }
@@ -681,9 +681,9 @@ public sealed class ReplaceTests : IDisposable
             // Dirty only once the replace has been applied: the index completing alone does not end the wait.
             (_, window) => queue.WaitUntil(() => window.Document.Index.Complete && window.Document.IsDirty && !window.Document.IsBusy));
 
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
         Assert.Equal(new[] { new[] { "1", "hit" }, new[] { "2", "x" }, new[] { "3", "hit" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line("2 replaced in 2 rows"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("2 replaced in 2 rows", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -705,8 +705,8 @@ public sealed class ReplaceTests : IDisposable
             // The index is read to its end, and the cancelled replace must not start then.
             (_, window) => queue.WaitUntil(() => window.Document.Index.Complete));
 
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Replace cancelled"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Replace cancelled", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.False(session.Window.Document.IsBusy);
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal(Matches, Snapshot(session.Window));
@@ -730,7 +730,11 @@ public sealed class ReplaceTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(80, 24);
-        var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, null, watchDisk: false);
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, null, watchDisk: false);
+        host.Window = window;
+        var editor = new CsvEditorSession(window, file.Path);
+        editor.Activate();
         window.WriteRaw = _ => { };
         _windows.Add(window);
         queue.WaitUntil(() => window.Document.Index.Complete);
@@ -744,7 +748,7 @@ public sealed class ReplaceTests : IDisposable
                 queue.Drain();
                 step(app, window);
             })).ToArray());
-        return new WindowFixture.Session(screens, window);
+        return new WindowFixture.Session(screens, window, host, editor);
     }
 
     // Clicks the text of a control of the dialog on the screen: a left click at the text's first column, as a click of the user at it does.

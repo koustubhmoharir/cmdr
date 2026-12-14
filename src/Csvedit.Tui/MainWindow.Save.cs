@@ -8,7 +8,7 @@ namespace Csvedit.Tui;
 /// <summary>
 /// The saving of the window and the background work of its document: Ctrl+S, the save of a document whose index is still reading the file (it
 /// waits, Esc cancels), the question about a change on disk, the consolidation that makes room for more edits, and the unsaved-changes flow
-/// (<see cref="Guard"/>) that quitting, opening another file and reopening with a layout go through.
+/// (<see cref="Guard"/>) that a reopen with another layout goes through.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -17,7 +17,7 @@ namespace Csvedit.Tui;
 /// edits are refused with a message, and navigation and search keep working.
 /// </para>
 /// <para>
-/// <b>Unsaved changes.</b> Quitting, Ctrl+O and a reopen with another layout ask Save, Discard or Cancel when the document is dirty, Save by default.
+/// <b>Unsaved changes.</b> A reopen with another layout asks Save, Discard or Cancel when the document is dirty, Save by default. Quitting is the host's, which asks about the unsaved changes through the session.
 /// Save saves, and the action runs once the save succeeds; a failed or cancelled save keeps the window.
 /// </para>
 /// </remarks>
@@ -82,7 +82,7 @@ internal sealed partial class MainWindow
     };
 
     /// <summary>
-    /// Runs an action that leaves the document (quitting, the picker, a reopen) once it is safe to: at once when the document is clean; with
+    /// Runs an action that replaces the document (a reopen with another layout) once it is safe to: at once when the document is clean; with
     /// unsaved changes it asks Save, Discard or Cancel (Save by default). Save saves and then runs the action, when the save succeeds; Discard runs
     /// it; Cancel leaves the window as it is.
     /// </summary>
@@ -284,12 +284,8 @@ internal sealed partial class MainWindow
         _pendingCursor = (_model.Position.Row, _model.Map[_model.Position.Column]);
         ShowMessage(error ?? Saved, error: error is not null);
 
-        // The first save of a new file creates it: the file is on disk from now on, and the recent list records it once.
-        if (_isNew)
-        {
-            _isNew = false;
-            _opened.OnFirstSave?.Invoke();
-        }
+        // The first save of a new file creates it: the file is on disk from now on.
+        _isNew = false;
 
         CompleteSessionSave(true);
         if (_afterSave is { } then)

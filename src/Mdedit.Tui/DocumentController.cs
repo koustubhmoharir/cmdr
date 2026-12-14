@@ -72,39 +72,6 @@ internal sealed class DocumentController
     }
 
     /// <summary>
-    /// Leaves the document, or switches to another file: a clean document is left without asking. A dirty one asks Save, Discard or Cancel;
-    /// Save goes through <see cref="SaveFlow"/>, so it checks for a change on disk too, and a failed save keeps the document open.
-    /// </summary>
-    /// <param name="text">The document's current text.</param>
-    /// <param name="askUnsaved">Asks Save, Discard or Cancel. Only called when the document is dirty.</param>
-    /// <param name="askExternalChange">Passed to the save flow.</param>
-    public CloseResult CloseFlow(string text, Func<UnsavedChoice> askUnsaved, Func<ExternalChangeChoice> askExternalChange)
-    {
-        ArgumentNullException.ThrowIfNull(askUnsaved);
-        if (!IsDirty(text))
-        {
-            return new CloseResult(CloseOutcome.Closed, null);
-        }
-
-        switch (askUnsaved())
-        {
-            case UnsavedChoice.Discard:
-                return new CloseResult(CloseOutcome.Closed, null);
-            case UnsavedChoice.Save:
-                SaveResult save = SaveFlow(text, askExternalChange);
-                return save.Outcome switch
-                {
-                    SaveOutcome.Saved => new CloseResult(CloseOutcome.Closed, null),
-                    SaveOutcome.Reloaded => new CloseResult(CloseOutcome.Reloaded, null),
-                    SaveOutcome.Failed => new CloseResult(CloseOutcome.Failed, save.Error),
-                    _ => new CloseResult(CloseOutcome.Cancelled, null),
-                };
-            default:
-                return new CloseResult(CloseOutcome.Cancelled, null);
-        }
-    }
-
-    /// <summary>
     /// Checks the file for a change on disk, as the window's timer does. A change to a document with no unsaved edits reloads without asking.
     /// A change to a dirty document asks <paramref name="askReloadOverMine"/>: Reload reads the file again, and Keep mine leaves the document as it
     /// is and accepts the disk's content, so that the next save does not ask again. A deleted file asks <paramref name="askKeepDeleted"/>: Keep

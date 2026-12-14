@@ -49,7 +49,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, window) =>
             {
                 Assert.Equal("id,name\n1,Chris\n2,Bob\n", Table(window));
-                Assert.Contains("Bob", TerminalHarness.Snapshot(app, window, Width, Height).Text(4));
+                Assert.Contains("Bob", TerminalHarness.Snapshot(app, window, Width, Height).Text(3));
                 app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
             },
             (app, window) =>
@@ -85,8 +85,8 @@ public sealed class ColumnCommandTests : IDisposable
                     Assert.DoesNotContain(Enumerable.Range(0, Height), row => menu.Text(row).Contains("Revert to", StringComparison.Ordinal));
                     app.Keyboard.RaiseKeyDownEvent(Key.Esc);
                 });
-                int x = TerminalHarness.Snapshot(app, window, Width, Height).Text(2).IndexOf("name", StringComparison.Ordinal);
-                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, 3) });
+                int x = TerminalHarness.Snapshot(app, window, Width, Height).Text(1).IndexOf("name", StringComparison.Ordinal);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(x, 2) });
                 watch.Finish();
                 Assert.True(opened);
                 app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey);
@@ -526,9 +526,9 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Esc),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
-        Assert.Equal("Inserting columns… 0 rows — Esc cancels", session.Screens[1].Text(MessageRow));
-        Assert.Equal("Cancelling…", session.Screens[2].Text(MessageRow));
-        Assert.Equal("Insert columns cancelled", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Inserting columns… 0 rows — Esc cancels", WindowFixture.MessageLeft(session.Screens[1].Text(MessageRow)));
+        Assert.Equal("Cancelling…", WindowFixture.MessageLeft(session.Screens[2].Text(MessageRow)));
+        Assert.Equal("Insert columns cancelled", WindowFixture.MessageLeft(session.Screens[^1].Text(MessageRow)));
         Assert.False(session.Window.Document.IsBusy);
         Assert.Equal(Named, Table(session.Window));
         Assert.False(session.Window.Document.IsDirty);
@@ -550,7 +550,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.DeleteColumnsKey),
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy));
 
-        Assert.Equal("Please wait: inserting columns.", session.Screens[2].Text(MessageRow));
+        Assert.Equal("Please wait: inserting columns.", WindowFixture.MessageLeft(session.Screens[2].Text(MessageRow)));
         Assert.Equal("c1,,c2,c3\n1,,2,3\n4,,5,6\n", Table(session.Window));
     }
 
@@ -569,7 +569,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertRightKey),
             (_, window) => queue.WaitUntil(() => window.Document.IsDirty && !window.Document.IsBusy));
 
-        Assert.Equal("Reading the file… 0 rows", session.Screens[1].Text(MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Text(MessageRow)));
         Assert.Equal("c1,,c2,c3\n1,,2,3\n4,,5,6\n", Table(session.Window));
     }
 
@@ -588,7 +588,7 @@ public sealed class ColumnCommandTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertRightKey),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.DeleteColumnsKey));
 
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, WindowFixture.MessageLeft(session.Screens[^1].Line(MessageRow)));
         Assert.Equal(Named, Table(session.Window));
         Assert.False(session.Window.Document.IsDirty);
     }
@@ -607,7 +607,7 @@ public sealed class ColumnCommandTests : IDisposable
             waitForIndex: true,
             drain: true,
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.InsertRightKey),
-            (app, window) => WaitForMessage(queue, app, window, "Row 1 has more than 1,000 fields; columns cannot be inserted or deleted."));
+            (app, window) => WaitForMessage(queue, app, window, "Row 1 has more than 1,000 fields"));
 
         Assert.Equal("h\n" + wide + "\n", File.ReadAllText(file.Path));
         Assert.False(session.Window.Document.IsDirty);
@@ -933,7 +933,11 @@ public sealed class ColumnCommandTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(Width, Height);
-        var window = new MainWindow(file, layout ?? file.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, null, watchDisk: false);
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, layout ?? file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, null, watchDisk: false);
+        host.Window = window;
+        var editor = new CsvEditorSession(window, file.Path);
+        editor.Activate();
         window.WriteRaw = _ => { };
         _windows.Add(window);
         if (waitForIndex)
@@ -955,7 +959,7 @@ public sealed class ColumnCommandTests : IDisposable
 
                 step(app, window);
             })).ToArray());
-        return new WindowFixture.Session(screens, window);
+        return new WindowFixture.Session(screens, window, host, editor);
     }
 
     // Selects the second and third columns (the cursor starts on the first): the cursor moves to column 1, selects it, moves to column 2 and selects
@@ -972,9 +976,9 @@ public sealed class ColumnCommandTests : IDisposable
     private static void RightClickHeader(IApplication app, MainWindow window, string name)
     {
         TerminalScreen screen = TerminalHarness.Snapshot(app, window, Width, Height);
-        int column = screen.Text(2).IndexOf(name, StringComparison.Ordinal);
+        int column = screen.Text(1).IndexOf(name, StringComparison.Ordinal);
         Assert.True(column >= 0, $"The header {name} is not on the screen.");
-        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, 2) });
+        app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(column, 1) });
     }
 
     private static void ClickHeaderCommand(IApplication app, MainWindow window, string header, string command, string filter) =>

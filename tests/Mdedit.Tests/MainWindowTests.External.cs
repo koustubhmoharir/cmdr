@@ -1,6 +1,8 @@
 using Mdedit.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 
 namespace Mdedit.Tests;
 
@@ -30,19 +32,15 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) =>
             {
                 File.WriteAllText(file.Path, Changed);
                 window.CheckExternalChange();
             });
 
-        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
-        Assert.Equal("§ Two", session.Screens[^1].Text(MessageRow));
-        Assert.Equal(Status("notes.md ▾", "All  4 lines"), session.Screens[^1].Line(0));
-        Assert.Contains("notes.md", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(0));
+        Assert.Equal(Status("§ Two", "All  4 lines"), session.Screens[^1].Line(MessageRow));
+        Assert.False(session.Window.Dirty);
     }
 
     [Fact]
@@ -56,8 +54,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -79,7 +75,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Changed, reloaded);
-        Assert.StartsWith(MainWindow.ReloadedFromDisk, session.Screens[4].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Equal("Reloaded: the fil…", MessageLeft(session.Screens[4]));
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
         Assert.Equal(Changed, File.ReadAllText(file.Path));
     }
@@ -93,8 +89,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -104,7 +98,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -113,13 +107,12 @@ public sealed partial class MainWindowTests
         OpenedFile file = OpenedBytes("notes.md", Bytes(Small));
         string? question = null;
         string edited = string.Empty;
+        bool dirtyAfterKeep = false;
 
         Session session = RunWith(
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -133,6 +126,7 @@ public sealed partial class MainWindowTests
                 using var prompt = new DialogWatch(app, "the changed-on-disk question", IsDialogTitled("Changed on disk"), v => question = MessageOf(v), "Keep mine");
                 window.CheckExternalChange();
                 prompt.Finish();
+                dirtyAfterKeep = window.Dirty;
             },
             (app, window) =>
             {
@@ -143,7 +137,8 @@ public sealed partial class MainWindowTests
 
         Assert.Equal($"{Path.GetFileName(file.Path)} changed on disk. Reload it or keep your changes?", question);
         Assert.StartsWith("Kept your changes", session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md * ▾ [edit]", session.Screens[3].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
+        Assert.True(dirtyAfterKeep);
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
         Assert.Equal(edited, File.ReadAllText(file.Path).Replace("\r\n", "\n"));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
@@ -160,8 +155,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -180,10 +173,10 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
-        Assert.StartsWith(MainWindow.ReloadedFromDisk, session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Equal("Reloaded: the fil…", MessageLeft(session.Screens[3]));
         Assert.Equal(Changed, reloaded);
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
-        Assert.Contains("notes.md *", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.True(session.Window.Dirty);
     }
 
     [Fact]
@@ -195,8 +188,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -214,7 +205,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Small, session.Window.Editor.Buffer.Text);
-        Assert.Contains("notes.md *", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.True(session.Window.Dirty);
     }
 
     [Fact]
@@ -222,13 +213,12 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = OpenedBytes("notes.md", Bytes(Small));
         string? question = null;
+        bool dirtyBeforeSave = false;
 
         Session session = RunWith(
             file,
             40,
             12,
-            null,
-            null,
             (app, window) =>
             {
                 File.Delete(file.Path);
@@ -236,29 +226,39 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 prompt.Finish();
             },
-            (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
+            (_, window) =>
+            {
+                dirtyBeforeSave = window.Dirty;
+                window.NewKeyDownEvent(Key.S.WithCtrl);
+            });
 
         Assert.Equal($"{Path.GetFileName(file.Path)} was deleted or moved on disk.", question);
-        Assert.StartsWith(MainWindow.KeptDeleted, session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.Contains("notes.md *", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.Equal("The file was deleted on d…", MessageLeft(session.Screens[1]));
+        Assert.True(dirtyBeforeSave);
         Assert.Equal(Small, File.ReadAllText(file.Path).Replace("\r\n", "\n"));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.False(session.Window.ReturnToPicker);
     }
 
     [Fact]
-    public void A_deleted_dirty_file_with_Close_stops_the_window_for_the_picker_and_warns_about_the_edits()
+    public void A_deleted_dirty_file_with_Close_asks_the_host_to_close_the_tab_and_warns_about_the_edits()
     {
         OpenedFile file = OpenedBytes("notes.md", Bytes(Small));
         string? question = null;
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 12);
+        var host = new FakeEditorHost(app);
+        using var editor = new MarkdownEditorSession(host, file, NoLineNumbers());
+        var window = (MainWindow)editor.View;
+        host.Window = window;
+        editor.Activate();
 
-        Session session = RunWith(
-            file,
+        TerminalHarness.RunWindow(
+            app,
+            window,
             100,
             12,
-            null,
-            null,
-            (app, window) =>
+            () =>
             {
                 window.NewKeyDownEvent(Key.E.WithCtrl);
                 window.Editor.CaretOffset = 0;
@@ -270,8 +270,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Contains("Close discards your unsaved changes.", question, StringComparison.Ordinal);
-        Assert.True(session.Window.ReturnToPicker);
-        Assert.True(session.Window.Stopped);
+        Assert.Same(editor, Assert.Single(host.Closed));
     }
 
     [Fact]
@@ -284,8 +283,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -294,20 +291,21 @@ public sealed partial class MainWindowTests
             },
             (app, window) =>
             {
-                // The question for a changed file must not open while the quit question is up; its watch would press Keep mine if it did.
+                // The question for a changed file must not open while the go-to-line question is up; its watch would press Keep mine if it did.
                 using var changed = new DialogWatch(app, "the changed-on-disk question", IsDialogTitled("Changed on disk"), null, "Keep mine");
-                using var quit = new DialogWatch(
+                using var goTo = new DialogWatch(
                     app,
-                    "the quit question",
-                    IsDialogTitled("Quit"),
+                    "the go-to-line question",
+                    view => view is Dialog<int?> dialog && dialog.Title == "Go to line",
                     _ =>
                     {
                         File.WriteAllText(file.Path, Changed);
                         window.CheckExternalChange();
+                        app.RequestStop();
                     },
-                    "Cancel");
-                window.NewKeyDownEvent(Key.Q.WithCtrl);
-                quit.Finish();
+                    null);
+                window.NewKeyDownEvent(MainWindow.GoToLineKey);
+                goTo.Finish();
                 changedDialogOpened = changed.Opened;
             },
             (app, window) =>
@@ -318,7 +316,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.False(changedDialogOpened);
-        Assert.False(session.Window.Stopped);
+        Assert.Equal(0, session.Host.QuitCount);
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
     }
 
@@ -331,8 +329,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) =>
             {
                 window.View.ToggleFold(window.View.Units[1]);
@@ -358,8 +354,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) =>
             {
                 window.View.ToggleFold(window.View.Units[1]);
@@ -385,8 +379,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) =>
             {
                 window.View.ToggleFold(window.View.Units[1]);
@@ -419,8 +411,6 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            null,
-            null,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) =>
             {
@@ -455,8 +445,6 @@ public sealed partial class MainWindowTests
             file,
             100,
             12,
-            null,
-            null,
             (_, window) =>
             {
                 File.Delete(file.Path);
@@ -468,6 +456,6 @@ public sealed partial class MainWindowTests
 
         Assert.Contains("is a folder, not a file", session.Screens[1].Text(MessageRow), StringComparison.Ordinal);
         Assert.DoesNotContain("folder", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
-        Assert.False(session.Window.Stopped);
+        Assert.Equal(0, session.Host.QuitCount);
     }
 }

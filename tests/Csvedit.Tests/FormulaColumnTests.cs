@@ -169,9 +169,9 @@ public sealed class FormulaColumnTests : IDisposable
                 WaitForValue(window, row: 0, column: 3, "16");
             });
 
-        Assert.Contains("…", session.Screens[1].Text(4), StringComparison.Ordinal);
+        Assert.Contains("…", session.Screens[1].Text(3), StringComparison.Ordinal);
         Assert.Equal(new Color(0x88, 0xC0, 0xD0), session.Screens[2].At("10").Foreground);
-        Assert.Contains("        16", session.Screens[^1].Text(3), StringComparison.Ordinal);
+        Assert.Contains("        16", session.Screens[^1].Text(2), StringComparison.Ordinal);
     }
 
     /// <summary>Checks a running total built from distinct first and subsequent row formulas.</summary>
@@ -201,7 +201,7 @@ public sealed class FormulaColumnTests : IDisposable
             Press(app, Key.CursorUp);
             Press(app, MainWindow.EditKey);
             Assert.Equal("=A2+D1", Field(window).Text);
-            Assert.Contains("Formula as on row 2", Message(app, window), StringComparison.Ordinal);
+            Assert.Contains("Reference · F2 toggles · Formula as o…", Message(app, window), StringComparison.Ordinal);
             Press(app, Key.Esc);
             Press(app, new Key('='));
             Type(app, "1/0");
@@ -225,8 +225,8 @@ public sealed class FormulaColumnTests : IDisposable
                 Press(app, Key.Enter);
                 Assert.Same(original, window.Document.Formulas);
                 TerminalScreen screen = Screen(app, window);
-                int x = screen.Text(1).IndexOf("D", StringComparison.Ordinal);
-                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(x, 3) });
+                int x = screen.Text(0).IndexOf("D", StringComparison.Ordinal);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(x, 2) });
                 Assert.Equal("=A1+1", Field(window).Text);
                 Press(app, Key.Esc);
                 Press(app, MainWindow.UndoKey);
@@ -439,7 +439,7 @@ public sealed class FormulaColumnTests : IDisposable
                 Press(app, MainWindow.DeleteColumnsKey);
                 Assert.Empty(window.Document.Formulas.Columns);
             });
-        Assert.Contains("[read-only]", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.StartsWith("[read-only]  row ", WindowFixture.MessagePosition(session.Screens[0].Line(WindowFixture.MessageRow)), StringComparison.Ordinal);
         Assert.Equal(Data, WindowFixture.Read(file.Path));
     }
 
@@ -678,8 +678,7 @@ public sealed class FormulaColumnTests : IDisposable
             Assert.Equal("D ƒ!", Headers(window)[3]);
             Assert.Equal("…", window.Model.Data.CellText(0, 3));
             Assert.Equal(GridCellStyle.Dim, window.Model.Data.Style(0, 3));
-            Assert.Equal(TextWidth.Truncate("Stored column (whole-column range) · no values: F9 recalculates",
-                WindowFixture.Width), Message(app, window));
+            Assert.Equal("Stored column (whole-column range) · …", Message(app, window));
             Press(app, MainWindow.CopyKey);
             WaitForMessage(app, window, FormulaEngine.NoStoredValuesMessage);
             Press(app, Key.F9);
@@ -726,7 +725,7 @@ public sealed class FormulaColumnTests : IDisposable
                 Assert.True(window.Document.Index.Complete);
                 Assert.Equal(["1", "1", "1"], Texts(window, 3));
             });
-        Assert.Contains("Text ƒ", session.Screens[1].Text(1), StringComparison.Ordinal);
+        Assert.Contains("Text ƒ", session.Screens[1].Text(0), StringComparison.Ordinal);
     }
 
     /// <summary>Shift selection remains within the active area.</summary>
@@ -898,7 +897,7 @@ public sealed class FormulaColumnTests : IDisposable
                 var clipboard = SetClipboard(app, "original");
                 Insert(app, window, left: false, "=A1*2");
                 Press(app, MainWindow.CopyCsvKey);
-                Assert.Equal("Computing formulas… Esc cancels", Message(app, window));
+                Assert.Equal("Computing formulas… Esc canc…", Message(app, window));
                 Assert.Equal(0, clipboard.Writes);
                 WaitForValue(window, 0, 3, "4");
                 Assert.True(window.Document.Index.Complete);
@@ -1014,10 +1013,13 @@ public sealed class FormulaColumnTests : IDisposable
         {
             Insert(app, window, left: false, "=A1*2");
             WaitForValue(window, 0, 3, "4");
+            _queue.WaitUntil(() => !window.Document.IsBusy);
             CsvDocument original = window.Document;
             FormulaSet set = original.Formulas;
             File.WriteAllText(file.Path, Data.Replace("2,4,1", "20,4,1", StringComparison.Ordinal));
+            using var warning = FormulaWarning(app);
             window.CheckExternalChange();
+            warning.Finish();
             Assert.NotSame(original, window.Document);
             Assert.Same(set, window.Document.Formulas);
             Assert.False(window.Document.Rows.CanUndo);
@@ -1033,11 +1035,13 @@ public sealed class FormulaColumnTests : IDisposable
         {
             Insert(app, window, left: false, "=A1*2");
             FormulaSet set = window.Document.Formulas;
+            using var warning = FormulaWarning(app);
             InDialog<LayoutDialog>(app, MainWindow.LayoutKey, dialog =>
             {
                 dialog.SkipField.Text = "1";
                 DialogButtons.Press(dialog, "OK");
             });
+            warning.Finish();
             Assert.Equal(1, window.Document.Layout.SkipLines);
             Assert.Same(set, window.Document.Formulas);
             Assert.False(window.Document.Rows.CanUndo);
@@ -1045,69 +1049,9 @@ public sealed class FormulaColumnTests : IDisposable
         });
     }
 
-    /// <summary>Checks switching to another file from both a clean session and the discard flow.</summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Opening_another_file_starts_a_fresh_formula_session(bool discard)
-    {
-        OpenedCsv first = _fixture.Opened("first.csv", Data);
-        OpenedCsv second = _fixture.Opened("second.csv", Data);
-        using IApplication app = Application.Create();
-        app.Init("ansi");
-        app.Driver!.SetScreenSize(72, 30);
-        var steps = new List<ScriptedFlow.Step>
-        {
-            new("the first window", view => view is MainWindow { Document.Index.Complete: true }, view =>
-            {
-                var window = (MainWindow)view;
-                Insert(app, window, left: false, "=A1*2");
-                if (discard)
-                {
-                    Press(app, MainWindow.FormulaAreaKey);
-                    window.Model.Position.Column = 0;
-                    Press(app, MainWindow.EditKey);
-                    Commit(app, window, "8");
-                }
-
-                Press(app, Key.O.WithCtrl);
-            }),
-        };
-        if (discard)
-        {
-            steps.Add(new("the unsaved-changes question", view => view is Dialog dialog && dialog.Buttons.Any(button => button.Text == "Discard"),
-                view => DialogButtons.Press((Dialog)view, "Discard")));
-        }
-
-        using var flow = new ScriptedFlow(app, steps.ToArray());
-        var layouts = new LayoutMemory(null);
-        OpenedCsv? next = RunGrid(app, first, layouts, () => (PickOutcome.Chosen, second));
-        flow.Finish();
-        Assert.NotNull(next);
-
-        using IApplication secondApp = Application.Create();
-        secondApp.Init("ansi");
-        secondApp.Driver!.SetScreenSize(72, 30);
-        using var secondFlow = new ScriptedFlow(secondApp, new ScriptedFlow.Step("the second window", view => view is MainWindow { Document.Index.Complete: true }, view =>
-        {
-            var window = (MainWindow)view;
-            Assert.Equal(second.Path, window.Document.Path);
-            Assert.Empty(window.Document.Formulas.Columns);
-            Press(secondApp, Key.Q.WithCtrl);
-        }));
-        RunGrid(secondApp, next, layouts, () => (PickOutcome.Back, null));
-        secondFlow.Finish();
-    }
-
-    // Opens a file as the grid does (its layout resolved, then its window) and runs the window until it stops. Returns the file that the
-    // window switched to, or null.
-    private static OpenedCsv? RunGrid(IApplication app, OpenedCsv file, LayoutMemory layouts, Func<(PickOutcome Outcome, OpenedCsv? File)> pick)
-    {
-        CsveditHost.Opening opening = CsveditHost.ResolveOpening(app, file, layouts)!;
-        using var window = new MainWindow(opening.File, opening.Layout, opening.FrozenColumns, layouts, pick, action => app.Invoke(action));
-        app.Run(window);
-        return window.SwitchTo;
-    }
+    // The question that a reopen asks when formula columns would be lost (the window is in a tab, so the question is always asked): Continue.
+    private static DialogWatch FormulaWarning(IApplication app) =>
+        new(app, "the formula columns question", view => view is Dialog { Title: "Formula columns" }, top => DialogButtons.Press((Dialog)top, "Continue"));
 
     /// <summary>Runs an action while the requested modal is open and ensures the modal closes on assertion failure.</summary>
     private static void InDialog<T>(IApplication app, Key key, Action<T> action) where T : View, IRunnable
@@ -1149,9 +1093,9 @@ public sealed class FormulaColumnTests : IDisposable
         position.Column = lastColumn;
     }
 
-    /// <summary>Reads the message row, allowing for the open search bar.</summary>
+    /// <summary>Reads the message line's left part (the message, without the position at its right).</summary>
     private static string Message(IApplication app, MainWindow window) =>
-        Screen(app, window).Text(WindowFixture.MessageRow - (window.Search.IsOpen ? 1 : 0));
+        WindowFixture.MessageLeft(Screen(app, window).Text(WindowFixture.MessageRow));
 
     /// <summary>Installs a clipboard that records writes made by the window.</summary>
     private static TestClipboard SetClipboard(IApplication app, string initial)
@@ -1273,7 +1217,7 @@ public sealed class FormulaColumnTests : IDisposable
 
     /// <summary>Drains UI posts until an asynchronous column command reports completion.</summary>
     private void WaitForMessage(IApplication app, MainWindow window, string expected) =>
-        _queue.WaitUntil(() => Screen(app, window).Text(WindowFixture.MessageRow) == expected);
+        _queue.WaitUntil(() => Message(app, window) == expected);
 
     /// <summary>Draws and reads the fake terminal.</summary>
     private static TerminalScreen Screen(IApplication app, View view) =>

@@ -36,7 +36,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(new[] { Osc52.Build("bold") }, written);
         Assert.Equal("bold", Decoded(written[0]));
-        Assert.Equal(MainWindow.CopiedText, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.CopiedText, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(new[] { Osc52.Build("**bold**") }, written);
         Assert.Equal("**bold**", Decoded(written[0]));
-        Assert.Equal(MainWindow.CopiedMarkdown, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.CopiedMarkdown, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed partial class MainWindowTests
         int second = Copyable.IndexOf("Second", StringComparison.Ordinal);
         string block = Copyable.Substring(second, "Second paragraph.".Length);
         Assert.Equal(new[] { Osc52.Build(block) }, written);
-        Assert.Equal(MainWindow.CopiedText, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.CopiedText, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.C.WithCtrl));
 
         Assert.Empty(written);
-        Assert.Equal(MainWindow.TooLargeToCopy, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.TooLargeToCopy, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]

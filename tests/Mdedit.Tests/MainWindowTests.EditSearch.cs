@@ -143,7 +143,7 @@ public sealed partial class MainWindowTests
             (_, window) => starts.Add(window.Editor.SelectionStart));
 
         Assert.Equal([first, second, first, second], starts);
-        Assert.Equal(DocumentSearch.Wrapped, session.Screens[^1].Text(10));
+        Assert.Equal(DocumentSearch.Wrapped, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed partial class MainWindowTests
                 matches = window.Search.Matches.Length;
             });
 
-        Assert.Equal(DocumentSearch.NoMatches, session.Screens[^1].Text(10));
+        Assert.Equal(DocumentSearch.NoMatches, MessageLeft(session.Screens[^1]));
         Assert.Equal(0, matches);
         Assert.False(selected);
     }

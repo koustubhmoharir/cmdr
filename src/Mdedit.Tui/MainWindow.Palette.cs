@@ -10,8 +10,8 @@ namespace Mdedit.Tui;
 internal sealed partial class MainWindow
 {
     /// <summary>
-    /// The commands the palette lists now: those of edit mode, those of read mode, or those of view mode, for the caret's link and table cell and for
-    /// the back and forward lists. Each mode's list takes its labels from its keys (see <see cref="MdeditHints.ReadCommands"/>).
+    /// The commands the palette lists now: those of edit mode, those of read mode, or those of view mode, for the caret's link and table cell. Each
+    /// mode's list takes its labels from its keys (see <see cref="MdeditHints.ReadCommands"/>).
     /// </summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands()
     {
@@ -22,11 +22,9 @@ internal sealed partial class MainWindow
 
         bool onLink = _view.CaretLink is not null;
         bool inTable = _view.TableCellAtCaret() is not null;
-        bool canGoBack = _host is not null || _back.Peek() is not null;
-        bool canGoForward = _host is not null || _back.PeekForward() is not null;
         return _reading
-            ? MdeditHints.ReadCommands(onLink, inTable, canGoBack, canGoForward)
-            : MdeditHints.ViewCommands(onLink, inTable, canGoBack, canGoForward);
+            ? MdeditHints.ReadCommands(onLink, inTable)
+            : MdeditHints.ViewCommands(onLink, inTable);
     }
 
     /// <summary>

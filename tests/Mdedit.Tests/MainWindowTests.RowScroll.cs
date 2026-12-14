@@ -136,7 +136,7 @@ public sealed partial class MainWindowTests
         Session session = Run(
             file,
             40,
-            12,
+            11,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.Editor.PlaceCaret(caret, anchor),
             (_, window) => Record(window, tops, carets, anchors),
@@ -173,8 +173,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.Editor.NewKeyDownEvent(SourceEditor.ScrollDownKey));
 
         // The caret does not move, so the title keeps the caret's line and column, not a scroll percentage.
-        Assert.Equal(session.Screens[^2].Text(0), session.Screens[^1].Text(0));
-        Assert.DoesNotContain("%", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(session.Screens[^2].Text(MessageRow), session.Screens[^1].Text(MessageRow));
+        Assert.DoesNotContain("%", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -192,7 +192,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.NewKeyDownEvent(RenderedView.ScrollDownKey));
 
         // Before the scroll the top is line 0, so the title shows Top; the row scroll moves it to a percentage, and the caret stays.
-        Assert.Contains("Top", session.Screens[^2].Text(0), StringComparison.Ordinal);
-        Assert.Matches(@"\d+%", session.Screens[^1].Text(0));
+        Assert.Contains("Top", session.Screens[^2].Text(MessageRow), StringComparison.Ordinal);
+        Assert.Matches(@"\d+%", session.Screens[^1].Text(MessageRow));
     }
 }

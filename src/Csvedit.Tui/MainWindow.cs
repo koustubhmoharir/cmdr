@@ -11,20 +11,21 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tui;
 
 /// <summary>
-/// The borderless main window: the title bar on the first row (the file name on the left, the row and column on the right), the grid, the
-/// message line (the cursor cell's column and value, or a message in its place), and the key hints on the last row.
+/// The borderless window of a CSV file, shown in a tab of the workspace: the grid on the first row, the message line (the cursor cell's column and
+/// value, or a message in its place, with the read-only mark and the position at its right), and the key hints on the last row. The tab shows the
+/// file name and the unsaved star (see <see cref="CsvEditorSession"/>).
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Document.</b> The window opens the file's document on its layout, and the index scan posts its batches through <c>invoke</c>, each followed
-/// by <see cref="DocumentChanged"/>, which refreshes the grid, the title and the message line. The document is closed with the window, or when
+/// by <see cref="DocumentChanged"/>, which refreshes the grid, the message line and the session. The document is closed with the window, or when
 /// Alt+L reopens the file with another layout.
 /// </para>
 /// <para>
 /// <b>Keys.</b> The grid takes the cursor keys, Home, End, Page Up and Page Down (see <see cref="DataGrid.HandleKey"/>); Tab and Shift+Tab move to
 /// the next and the previous cell, wrapping to the next row. Alt+F freezes the columns through the cursor's column, Ctrl+Space selects the
-/// cursor's column, Alt+L opens the Layout dialog, Shift+F1 shows the file path, Ctrl+O shows the picker over the window (a file chosen there
-/// replaces it), Ctrl+F1 shows the command palette, and Ctrl+Q quits.
+/// cursor's column, Alt+L opens the Layout dialog, Ctrl+O asks the host to browse for a file, Ctrl+F1 shows the command palette, and Ctrl+Q asks
+/// the host to quit. Shift+F1 is not the window's: it goes on to the workspace, which shows the file path menu.
 /// </para>
 /// <para>
 /// <b>Remembered.</b> The frozen columns are saved in the layout memory when they change, and a remembered count is restored on opening (and
@@ -40,7 +41,7 @@ internal sealed partial class MainWindow : Window
     /// <summary>How long a message stays on the message line.</summary>
     internal static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(4);
 
-    /// <summary>Shift+F1: the file path menu.</summary>
+    /// <summary>Shift+F1: the file path menu, which the workspace shows. The window does not take the key, so the palette's File path runs it there.</summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>Alt+Z: freezes the columns through the cursor's column, or unfreezes them.</summary>
@@ -55,15 +56,11 @@ internal sealed partial class MainWindow : Window
     /// <summary>The position's text while the index is still reading the file.</summary>
     internal const string Reading = "… reading";
 
-    // The glyph after the file name that marks the name as clickable, as mdedit's title bar shows it.
-    private const string ClickableGlyph = " ▾";
-
-    private readonly Func<(PickOutcome Outcome, OpenedCsv? File)> _pickFile;
+    private readonly IEditorHost _host;
     private readonly Func<TimeSpan, Action, Action> _schedule;
     private readonly Action<Action> _invoke;
     private readonly LayoutMemory _layouts;
     private readonly OpenedCsv _opened;
-    private readonly TitleBar _titleBar;
     private readonly DataGrid _grid;
     private readonly MessageLine _message;
     private readonly HintsLine _hints;
@@ -75,23 +72,8 @@ internal sealed partial class MainWindow : Window
     private Action? _cancelExpiry;
     private Exception? _failureShown;
     private bool _disposed;
-    private IEditorHost? _host;
 
-    /// <summary>
-    /// The workspace that hosts the window, or null when it runs on its own. Setting it hides the title bar (the tab shows the name and the star)
-    /// and gives its row to the grid; the read-only mark and the position move to the message line (see <see cref="RefreshBars"/>).
-    /// </summary>
-    internal IEditorHost? Host
-    {
-        get => _host;
-        set
-        {
-            _host = value;
-            _titleBar.Visible = value is null;
-            _grid.Y = value is null ? 1 : 0;
-            RefreshBars();
-        }
-    }
+    /// <summary>The session of the window, which the window closes through the host. Set by the session that shows the window.</summary>
     internal IEditorSession? Session { get; set; }
     internal event Action? SessionChanged;
     internal long SessionRevision { get; private set; }
@@ -129,10 +111,10 @@ internal sealed partial class MainWindow : Window
     /// background.
     /// </summary>
     /// <param name="file">The file to show.</param>
+    /// <param name="host">The workspace that shows the window: it browses for a file (Ctrl+O), quits (Ctrl+Q) and closes the window's tab.</param>
     /// <param name="layout">How the file is read: the layout chosen or remembered for it.</param>
     /// <param name="frozenColumns">The frozen columns to restore (0 for none); clamped to the column count once it is known.</param>
     /// <param name="layouts">Where the frozen columns and the layouts are remembered.</param>
-    /// <param name="pickFile">Shows the picker for Ctrl+O, and reports what it did.</param>
     /// <param name="invoke">
     /// Runs an action on the UI thread: the application's <c>Invoke</c>. Tests pass a queue that they drain, so the scan's batches are applied
     /// deterministically.
@@ -153,25 +135,25 @@ internal sealed partial class MainWindow : Window
     /// <exception cref="IOException">The document's file cannot be opened.</exception>
     public MainWindow(
         OpenedCsv file,
+        IEditorHost host,
         CsvLayout layout,
         int frozenColumns,
         LayoutMemory layouts,
-        Func<(PickOutcome Outcome, OpenedCsv? File)> pickFile,
         Action<Action> invoke,
         Func<TimeSpan, Action, Action>? schedule = null,
         DocumentOptions? options = null,
         bool watchDisk = true)
     {
         ArgumentNullException.ThrowIfNull(file);
+        ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentOutOfRangeException.ThrowIfNegative(frozenColumns);
         ArgumentNullException.ThrowIfNull(layouts);
-        ArgumentNullException.ThrowIfNull(pickFile);
         ArgumentNullException.ThrowIfNull(invoke);
 
         _opened = file;
+        _host = host;
         _layouts = layouts;
-        _pickFile = pickFile;
         _invoke = invoke;
         _schedule = schedule ?? ScheduleOnApp;
         _options = options;
@@ -186,12 +168,10 @@ internal sealed partial class MainWindow : Window
         _savedFrozen = frozenColumns;
         _pendingFrozen = frozenColumns > 0 ? frozenColumns : null;
 
-        // No border: the title bar, the grid, the message line and the hints fill the window.
+        // No border: the grid, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
-        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _titleBar.FileNameClicked += (_, _) => ShowFilePath();
         // The grid takes the focus back from the search bar's field when Enter or Tab hands it over; the window's keys still come through the window.
-        _grid = new DataGrid { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, AreaFreezeControls = true, CanFocus = true };
+        _grid = new DataGrid { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), AllowsRangeSelection = true, AreaFreezeControls = true, CanFocus = true };
         _grid.Show(_model);
         _grid.Clicked += () =>
         {
@@ -213,10 +193,10 @@ internal sealed partial class MainWindow : Window
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
 
-        // The search bar takes the row above the hints, when it is open (see ShowSearchBar). The search is the shared one of the grids (dbx's).
+        // The search bar takes the row above the message line, when it is open (see ShowSearchBar). The search is the shared one of the grids (dbx's).
         _search = new GridSearchController(this) { FindAsync = FindMatchAsync, Invoke = _invoke };
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(2);
+        _search.Bar.Y = Pos.AnchorEnd(3);
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
@@ -227,7 +207,7 @@ internal sealed partial class MainWindow : Window
         // Ctrl+R and Ctrl+H open the Replace dialog from the bar too, as Alt+N counts from it.
         _search.Bar.PassThroughKeys.Add(ReplaceKey);
         _search.Bar.PassThroughKeys.Add(ReplaceAliasKey);
-        Add(_titleBar, _grid, _message, _hints, _search.Bar);
+        Add(_grid, _message, _hints, _search.Bar);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         ApplyPending();
@@ -251,13 +231,7 @@ internal sealed partial class MainWindow : Window
     /// </summary>
     internal Action<string> WriteRaw { get; set; }
 
-    /// <summary>The file chosen with Ctrl+O before the window stopped, or null. The host opens it next.</summary>
-    public OpenedCsv? SwitchTo { get; private set; }
-
-    /// <summary>True once the window has stopped because of a quit or a switch.</summary>
-    internal bool Stopped { get; private set; }
-
-    /// <summary>The name of the file, as the title bar shows it.</summary>
+    /// <summary>The name of the file, for the questions and the messages.</summary>
     private string FileName => System.IO.Path.GetFileName(_opened.Path);
 
     /// <summary>The application, for the dialogs. Only used while the window runs.</summary>
@@ -265,8 +239,8 @@ internal sealed partial class MainWindow : Window
 
     /// <summary>
     /// Called on the UI thread after each change of the document: the index scan's batches, and later the edits. The grid's layout follows the
-    /// document (see <see cref="CsvGridModel.Refresh"/>), a pending position is restored when its rows and columns exist, and the title, the
-    /// message line and the failure of the scan are updated. Ignored once the window is disposed.
+    /// document (see <see cref="CsvGridModel.Refresh"/>), a pending position is restored when its rows and columns exist, and the message line and
+    /// the failure of the scan are updated. Ignored once the window is disposed.
     /// </summary>
     internal void DocumentChanged()
     {
@@ -318,9 +292,8 @@ internal sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O opens the picker, Ctrl+F1 the palette, Shift+F1 the file path, Alt+L the
-    /// Layout dialog, Tab and Shift+Tab move between cells, Alt+F freezes and Ctrl+Space selects the cursor's column. Any key clears a message
-    /// first.
+    /// The window's keys that the grid does not take: Ctrl+Q quits, Ctrl+O browses, Ctrl+F1 the palette, Alt+L the Layout dialog, Tab and Shift+Tab
+    /// move between cells, Alt+F freezes and Ctrl+Space selects the cursor's column. Any key clears a message first.
     /// </summary>
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -356,7 +329,7 @@ internal sealed partial class MainWindow : Window
 
         if (key == Key.Q.WithCtrl)
         {
-            if (Host is { } host) host.Quit(); else Guard(Stop);
+            _host.Quit();
             return true;
         }
 
@@ -384,12 +357,6 @@ internal sealed partial class MainWindow : Window
             return true;
         }
 
-        if (key == FilePathKey && Host is null)
-        {
-            ShowFilePath();
-            return true;
-        }
-
         if (key == LayoutKey)
         {
             ChangeLayout();
@@ -398,7 +365,7 @@ internal sealed partial class MainWindow : Window
 
         if (key == Key.O.WithCtrl)
         {
-            if (Host is { } host) host.Browse(); else Guard(OpenPicker);
+            _host.Browse();
             return true;
         }
 
@@ -474,29 +441,19 @@ internal sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Refreshes the title's file name and position, and the message line's status: the cursor cell's column name and value.
+    /// Refreshes the message line: its right part (the read-only mark and the position), and its status, the cursor cell's column name and value.
     /// </summary>
     private void RefreshBars()
     {
         _model.RememberColumn();
-        _titleBar.SetTitle(FileName + (_readOnly ? ReadOnlyMark : string.Empty) + (_document.IsDirty ? " *" : string.Empty) + ClickableGlyph, string.Empty);
-        if (Host is null)
-        {
-            _titleBar.SetPosition(PositionText());
-        }
-        else
-        {
-            // Hosted, the title bar is hidden: the read-only mark and the position are the message line's right part.
-            _message.SetPosition((_readOnly ? ReadOnlyMark.Trim() + "  " : string.Empty) + PositionText());
-        }
-
+        _message.SetPosition((_readOnly ? ReadOnlyMark.Trim() + "  " : string.Empty) + PositionText());
         _message.SetStatus(RecalculationStatus() ?? FormulaEditorStatus() ?? CursorText());
         _hints.Show(_search.IsOpen ? CsveditHints.Searching : CsveditHints.Grid, CsveditHints.Right);
     }
 
     /// <summary>
-    /// The title's position: the row and the column of the cursor, with the row count and the column count, and <c>… reading</c> while the
-    /// index scan has not read the whole file. Numbers have thousands separators.
+    /// The position: the row and the column of the cursor, with the row count and the column count, and <c>… reading</c> while the index scan has
+    /// not read the whole file. Numbers have thousands separators.
     /// </summary>
     internal string PositionText()
     {
@@ -550,11 +507,6 @@ internal sealed partial class MainWindow : Window
 
     private void ShowPalette() => CommandPalette.Show(Ui, CsveditHints.GridCommands(_document.Layout.SkipLines > 0, _model.Position.PinnedSeparatorX.HasValue));
 
-    // Shift+F1 and a click on the file name: the file path menu under the name (see FilePathMenu). A chosen item is copied through OSC 52 and to the
-    // application clipboard, and the message says so. A hosted window has no title bar: the workspace shows the menu, so the key is not handled here.
-    private void ShowFilePath() =>
-        FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
-
     /// <summary>
     /// Alt+L: the Layout dialog over the current layout (without a reason). OK with a different layout reopens the document with it in this
     /// window, with the cursor kept, and remembers the layout. Cancel, or the same layout, changes nothing.
@@ -594,7 +546,7 @@ internal sealed partial class MainWindow : Window
     // Returns true when the document was replaced. A pending save or consolidation of the old document is dropped.
     private bool Reopen(CsvLayout layout, string? message = null)
     {
-        if (Host is not null && SessionLossWarning is not null
+        if (SessionLossWarning is not null
             && Confirm.Choose(Ui, "Formula columns", "Formula columns are session-only. Reloading or changing the layout may affect them. Continue?", "Continue", "Cancel") != 0)
             return false;
 
@@ -648,25 +600,6 @@ internal sealed partial class MainWindow : Window
         }
 
         return true;
-    }
-
-    /// <summary>
-    /// Ctrl+O: the picker is shown, and a file chosen there replaces this window's document when the window stops. A quit in the picker quits
-    /// the application.
-    /// </summary>
-    private void OpenPicker()
-    {
-        (PickOutcome outcome, OpenedCsv? file) = _pickFile();
-        switch (outcome)
-        {
-            case PickOutcome.Chosen when file is not null:
-                SwitchTo = file;
-                Stop();
-                break;
-            case PickOutcome.Quit:
-                Stop();
-                break;
-        }
     }
 
     // Opens the document of the file with a layout: an unsaved document while the file does not exist yet (a new file), else the file. The posts
@@ -736,11 +669,13 @@ internal sealed partial class MainWindow : Window
         }
     }
 
-    private void Stop()
+    // Closes the window's tab through the host, as the user chose to close a deleted file (see AskDeleted). Without a session nothing is closed.
+    private void CloseTab()
     {
-        if (Host is { } host && Session is { } session) { host.Close(session); return; }
-        Stopped = true;
-        App?.RequestStop(this);
+        if (Session is { } session)
+        {
+            _host.Close(session);
+        }
     }
 
     private void ClearMessage()

@@ -12,7 +12,7 @@ namespace Csvedit.Tests;
 /// <summary>
 /// The file changed or deleted on disk while the window runs: a clean document reloads (its cursor kept, the message says so); a dirty one asks
 /// Keep mine or Reload (Keep mine keeps the edits, does not ask again, and the next save overwrites the file); a deleted file asks Keep or Close
-/// (Keep lets Ctrl+S write it again; Close returns to the picker, through the host); and the check is deferred while an editor is open. The
+/// (Keep lets Ctrl+S write it again; Close closes the tab, through the host); and the check is deferred while an editor is open. The
 /// check is called by the step that wants it (the window's timer is off in these runs), and every question is answered by a <see cref="DialogWatch"/>.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -60,7 +60,7 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal(new[] { new[] { "7", "Zed" }, new[] { "8", "Yon" } }, WindowFixture.Rows(session.Window.Document));
         Assert.Equal((1, 1), (session.Window.Model.Position.Row, session.Window.Model.Position.Column));
-        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.ReloadedFromDisk, WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.True(session.Window.Document.IsDirty);
         Assert.Equal(new[] { new[] { "1", "Ann, Jr" }, new[] { "9", "Bob" }, new[] { "3", "Cy" } }, WindowFixture.Rows(session.Window.Document));
         Assert.Equal(External, WindowFixture.Read(file.Path));
-        Assert.Equal(WindowFixture.Line(MainWindow.KeptMine), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Kept your changes; Ctrl+S overwrites …", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -124,7 +124,7 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.Equal(0, asked[0]);
         Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -151,7 +151,7 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.False(session.Window.Document.IsDirty);
         Assert.Equal(new[] { new[] { "7", "Zed" }, new[] { "8", "Yon" } }, WindowFixture.Rows(session.Window.Document));
         Assert.Equal(External, WindowFixture.Read(file.Path));
-        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.ReloadedFromDisk, WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -188,11 +188,11 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.Equal(0, asked[0]);
         Assert.Equal(CrlfEdited, WindowFixture.Read(file.Path));
         Assert.False(session.Window.Document.IsDirty);
-        Assert.Equal(WindowFixture.Line("Saved"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Saved", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
-    public void A_clean_document_whose_file_was_deleted_offers_only_Close_which_returns_to_the_picker()
+    public void A_clean_document_whose_file_was_deleted_offers_only_Close_which_closes_the_tab()
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("people.csv", Crlf);
@@ -201,7 +201,11 @@ public sealed class ExternalChangeTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(60, 10);
-        using var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        host.Window = window;
+        var session = new CsvEditorSession(window, file.Path);
+        session.Activate();
         window.WriteRaw = _ => { };
         queue.WaitUntil(() => window.Document.Index.Complete);
 
@@ -218,12 +222,11 @@ public sealed class ExternalChangeTests : IDisposable
         });
 
         Assert.True(offered);
-        Assert.True(window.ReturnToPicker);
-        Assert.True(window.Stopped);
+        Assert.Same(session, Assert.Single(host.Closed));
     }
 
     [Fact]
-    public void A_window_closed_on_a_deleted_file_reports_that_it_returns_to_the_picker()
+    public void A_window_closed_on_a_deleted_file_asks_its_host_to_close_the_tab()
     {
         string path = _fixture.WriteFile("people.csv", "id,name\n1,Ann\n2,Bob\n");
         (OpenedCsv? opened, string? error) = CsveditHost.TryLoad(path);
@@ -232,7 +235,11 @@ public sealed class ExternalChangeTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(72, 30);
-        using var window = new MainWindow(opened!, opened!.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), action => app.Invoke(action));
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(opened!, host, opened!.Guess.Layout!, 0, new LayoutMemory(null), action => app.Invoke(action));
+        host.Window = window;
+        var session = new CsvEditorSession(window, opened!.Path);
+        session.Activate();
         using var flow = new ScriptedFlow(
             app,
             new ScriptedFlow.Step("the window", view => view is MainWindow { Document.Index.Complete: true }, view =>
@@ -244,7 +251,7 @@ public sealed class ExternalChangeTests : IDisposable
         app.Run(window);
         flow.Finish();
 
-        Assert.True(window.ReturnToPicker);
+        Assert.Same(session, Assert.Single(host.Closed));
     }
 
     [Fact]
@@ -298,7 +305,7 @@ public sealed class ExternalChangeTests : IDisposable
         Assert.False(session.Window.Document.IsDirty);
         Assert.False(session.Window.Document.ReadFailed);
         Assert.Equal(new[] { new[] { "7", "Zed" }, new[] { "8", "Yon" } }, WindowFixture.Rows(session.Window.Document));
-        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.ReloadedFromDisk, WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -331,7 +338,7 @@ public sealed class ExternalChangeTests : IDisposable
 
         Assert.False(session.Window.Document.IsDirty);
         Assert.False(session.Window.Document.ReadFailed);
-        Assert.Equal(WindowFixture.Line(MainWindow.ReloadedFromDisk), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal(MainWindow.ReloadedFromDisk, WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
     }
 
     [Fact]
@@ -360,8 +367,8 @@ public sealed class ExternalChangeTests : IDisposable
             // Draining the queue completes the index, and the replace then takes its snapshot of the changed file: the change is reported.
             (_, window) => queue.WaitUntil(() => window.Document.Index.Complete));
 
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Reading the file… 0 rows"), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Reading the file… 0 rows", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(0, asked[0]);
         // The message is longer than the screen: the line shows its start.
         Assert.StartsWith("The file changed on disk", session.Screens[^1].Line(WindowFixture.MessageRow));

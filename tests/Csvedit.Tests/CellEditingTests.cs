@@ -12,7 +12,7 @@ namespace Csvedit.Tests;
 
 /// <summary>
 /// The cell editing of the window, driven by the keys and read back from the screen and the document: the inline field (F2, Enter, typing, Tab,
-/// Esc), the multi-line editor, the header rename, clearing, cut, paste (Ctrl+V and the terminal's paste), undo and redo, the title's dirty mark,
+/// Esc), the multi-line editor, the header rename, clearing, cut, paste (Ctrl+V and the terminal's paste), undo and redo, the unsaved mark of the session,
 /// and the gutter marks and notes of malformed and inserted rows.
 /// </summary>
 /// <remarks>
@@ -23,8 +23,8 @@ namespace Csvedit.Tests;
 [Collection("Terminal GUI")]
 public sealed class CellEditingTests : IDisposable
 {
-    // The window is 60 columns by 10 rows, as in the window's other tests: the title bar on row 0, the header on row 1, the rows below, the message
-    // line on row 8 and the hints on row 9.
+    // The window is 60 columns by 10 rows, as in the window's other tests: the header on row 0, the rows below, the message line on row 8 (its
+    // right part is the position) and the hints on row 9.
     private const int Width = 60;
     private const int Height = 10;
     private const int MessageRow = 8;
@@ -39,7 +39,7 @@ public sealed class CellEditingTests : IDisposable
     private readonly List<CsvDocument> _documents = [];
 
     [Fact]
-    public void F2_opens_the_field_with_the_value_and_Enter_commits_it_moves_down_and_marks_the_title_dirty()
+    public void F2_opens_the_field_with_the_value_and_Enter_commits_it_moves_down_and_marks_the_document_dirty()
     {
         OpenedCsv file = Opened("data.csv", Small);
 
@@ -54,9 +54,10 @@ public sealed class CellEditingTests : IDisposable
             });
 
         Assert.Equal("19", session.Window.Document.Rows.Fields(0)[0]);
-        Assert.Equal(Status("data.csv * ▾", "row 2 / 3  col 1 / 3"), session.Screens[^1].Line(0));
-        Assert.Equal(Line("1         19 │ Ann    │      10.5"), session.Screens[^1].Line(3));
-        Assert.Equal(Line("id: 2"), session.Screens[^1].Line(MessageRow));
+        Assert.Equal("row 2 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
+        Assert.Equal(Line("1         19 │ Ann    │      10.5"), session.Screens[^1].Line(2));
+        Assert.Equal("id: 2", WindowFixture.MessageLeft(session.Screens[^1].Line(MessageRow)));
     }
 
     [Fact]
@@ -76,7 +77,8 @@ public sealed class CellEditingTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.UndoKey));
 
         Assert.Equal("1", session.Window.Document.Rows.Fields(0)[0]);
-        Assert.Equal(Status("data.csv ▾", "row 2 / 3  col 1 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 2 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -96,7 +98,8 @@ public sealed class CellEditingTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
 
         Assert.Equal("x", session.Window.Document.Rows.Fields(0)[1]);
-        Assert.Equal(Status("data.csv * ▾", "row 2 / 3  col 2 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 2 / 3  col 2 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -116,7 +119,8 @@ public sealed class CellEditingTests : IDisposable
 
         Assert.Equal("1", session.Window.Document.Rows.Fields(0)[0]);
         Assert.False(session.Window.IsEditing);
-        Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 1 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -135,7 +139,8 @@ public sealed class CellEditingTests : IDisposable
             });
 
         Assert.Equal("19", session.Window.Document.Rows.Fields(0)[0]);
-        Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 2 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 1 / 3  col 2 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -149,7 +154,8 @@ public sealed class CellEditingTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.EditKey),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
 
-        Assert.Equal(Status("data.csv ▾", "row 2 / 3  col 1 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 2 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.False(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -267,8 +273,9 @@ public sealed class CellEditingTests : IDisposable
             });
 
         Assert.Equal("name2", session.Window.Document.Rows.HeaderFields[1]);
-        Assert.Contains("name2", session.Screens[^1].Text(2), StringComparison.Ordinal);
-        Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 2 / 3"), session.Screens[^1].Line(0));
+        Assert.Contains("name2", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.Equal("row 1 / 3  col 2 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -279,7 +286,7 @@ public sealed class CellEditingTests : IDisposable
         Session session = RunWith(file, NoHeaderLayout, null, Width, (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.RenameKey));
 
         Assert.False(session.Window.IsEditing);
-        Assert.Equal(Line(MainWindow.NoHeader), session.Screens[^1].Line(MessageRow));
+        Assert.Equal(MainWindow.NoHeader, WindowFixture.MessageLeft(session.Screens[^1].Line(MessageRow)));
     }
 
     [Fact]
@@ -355,7 +362,8 @@ public sealed class CellEditingTests : IDisposable
 
         Assert.Equal("Ann", clipboard.Text);
         Assert.Equal(string.Empty, session.Window.Document.Rows.Fields(0)[1]);
-        Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 2 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 1 / 3  col 2 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -402,7 +410,7 @@ public sealed class CellEditingTests : IDisposable
         Assert.Equal(new[] { "p", "q" }, session.Window.Document.Rows.Fields(2).Take(2).ToArray());
         Assert.Equal(new[] { "r", "s" }, session.Window.Document.Rows.Fields(3).Take(2).ToArray());
         Assert.True(session.Window.Document.Rows.IsInserted(3));
-        Assert.StartsWith("4+", session.Screens[^1].Line(6), StringComparison.Ordinal);
+        Assert.StartsWith("4+", session.Screens[^1].Line(5), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -445,7 +453,7 @@ public sealed class CellEditingTests : IDisposable
             window.NewKeyDownEvent(Key.CursorRight);
         });
 
-        Assert.EndsWith("…✂", session.Screens[^1].Text(3), StringComparison.Ordinal);
+        Assert.EndsWith("…✂", session.Screens[^1].Text(2), StringComparison.Ordinal);
         Assert.Contains(" · cut at 32,767 characters, read-only", session.Screens[^1].Line(MessageRow), StringComparison.Ordinal);
     }
 
@@ -476,8 +484,9 @@ public sealed class CellEditingTests : IDisposable
 
         Assert.Equal(6, session.Window.Model.Layout.ColumnCount);
         Assert.Equal(new[] { "1", "Ann", "a", "b", "c", "d" }, session.Window.Document.Rows.Fields(0).ToArray());
-        Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 3 / 6"), session.Screens[^1].Line(0));
-        Assert.Contains("│ F", session.Screens[^1].Line(1), StringComparison.Ordinal);
+        Assert.Equal("row 1 / 3  col 3 / 6", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
+        Assert.Contains("│ F", session.Screens[^1].Line(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -492,7 +501,7 @@ public sealed class CellEditingTests : IDisposable
     }
 
     [Fact]
-    public void Ctrl_Z_and_Ctrl_Y_undo_and_redo_an_edit_and_the_title_follows()
+    public void Ctrl_Z_and_Ctrl_Y_undo_and_redo_an_edit_and_the_unsaved_mark_follows()
     {
         OpenedCsv file = Opened("data.csv", Small);
 
@@ -509,7 +518,8 @@ public sealed class CellEditingTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.RedoKey));
 
         Assert.Equal("19", session.Window.Document.Rows.Fields(0)[0]);
-        Assert.Equal(Status("data.csv * ▾", "row 1 / 3  col 2 / 3"), session.Screens[^1].Line(0));
+        Assert.Equal("row 1 / 3  col 2 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(WindowFixture.MessageRow)));
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
@@ -520,7 +530,7 @@ public sealed class CellEditingTests : IDisposable
         Session session = Run(file, null, (_, window) => window.NewKeyDownEvent(Key.CursorDown));
 
         Assert.True(session.Window.Document.Rows.IsMalformed(1));
-        Assert.StartsWith("2⚠", session.Screens[^1].Line(4), StringComparison.Ordinal);
+        Assert.StartsWith("2⚠", session.Screens[^1].Line(3), StringComparison.Ordinal);
         Assert.Contains(" · malformed: ", session.Screens[^1].Line(MessageRow), StringComparison.Ordinal);
     }
 
@@ -579,9 +589,6 @@ public sealed class CellEditingTests : IDisposable
     // A line of the window: the text at the left edge, padded to the full width.
     private static string Line(string text) => text.PadRight(Width);
 
-    // A bar row of the window (the title bar or the hints): the left text, then the right text at the edge.
-    private static string Status(string left, string right) => left + new string(' ', Width - left.Length - right.Length) + right;
-
     // Runs the window at the usual width, with the clipboard given (when given).
     private Session Run(OpenedCsv file, FakeClipboard? clipboard, params Action<IApplication, MainWindow>[] steps) =>
         RunAt(file, clipboard, Width, steps);
@@ -604,7 +611,11 @@ public sealed class CellEditingTests : IDisposable
         }
 
         // The window is not disposed here: a test reads the document after the run, so its document is disposed with the test (see Dispose).
-        var window = new MainWindow(file, layout, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { });
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, layout, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { });
+        host.Window = window;
+        var editor = new CsvEditorSession(window, file.Path);
+        editor.Activate();
         window.WriteRaw = _ => { };
         _documents.Add(window.Document);
         queue.WaitUntil(() => window.Document.Index.Complete);
@@ -618,10 +629,10 @@ public sealed class CellEditingTests : IDisposable
                 queue.Drain();
                 step(app, window);
             })).ToArray());
-        return new Session(screens, window);
+        return new Session(screens, window, host, editor);
     }
 
-    private sealed record Session(List<TerminalScreen> Screens, MainWindow Window);
+    private sealed record Session(List<TerminalScreen> Screens, MainWindow Window, FakeEditorHost Host, IEditorSession Editor);
 
     /// <summary>An in-memory clipboard, so that the tests read the text the window copied and pastes.</summary>
     private sealed class FakeClipboard : ClipboardBase

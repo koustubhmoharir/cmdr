@@ -89,8 +89,8 @@ public sealed class ConsolidationTests : IDisposable
             },
             (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
 
-        Assert.Equal(WindowFixture.Line("Making room for more edits…"), session.Screens[1].Line(WindowFixture.MessageRow));
-        Assert.Equal(WindowFixture.Line("Please wait: making room for more edits."), session.Screens[2].Line(WindowFixture.MessageRow));
+        Assert.Equal("Making room for more edits…", WindowFixture.MessageLeft(session.Screens[1].Line(WindowFixture.MessageRow)));
+        Assert.Equal("Please wait: making room for more edi…", WindowFixture.MessageLeft(session.Screens[2].Line(WindowFixture.MessageRow)));
         Assert.Equal(new[] { new[] { "1", "Ann" }, new[] { "9", "Bob" }, new[] { "3", "Cy" } }, WindowFixture.Rows(session.Window.Document));
     }
 

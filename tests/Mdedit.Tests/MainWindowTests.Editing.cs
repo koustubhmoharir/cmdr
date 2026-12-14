@@ -41,7 +41,7 @@ public sealed partial class MainWindowTests
 
         Assert.True(session.Window.InEditMode);
         Assert.Equal(Index(text, "word"), caret);
-        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -58,11 +58,12 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.CursorRight));
 
-        // Row 0 is the title bar at 40x12: "word" is line 3, column 15; one step right is column 16. The text has 4 buffer lines.
-        Assert.EndsWith("3:15  4 lines", session.Screens[^2].Text(0), StringComparison.Ordinal);
-        Assert.EndsWith("3:16  4 lines", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        // The message line is row 10 at 40x12, and its right part holds the position: "word" is line 3, column 15; one step right is column 16.
+        // The text has 4 buffer lines.
+        Assert.EndsWith("3:15  4 lin…", session.Screens[^2].Text(MessageRow), StringComparison.Ordinal);
+        Assert.EndsWith("3:16  4 lin…", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
         // The message line keeps no status in edit mode.
-        Assert.Equal(string.Empty, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(string.Empty, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -104,7 +105,7 @@ public sealed partial class MainWindowTests
 
         const string edited = "# Big Title\n\nBody.\n";
         Assert.Equal(edited, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("▾ Big Title"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Big Title"), session.Screens[^1].Line(0));
         Assert.Equal(Index(edited, "Title"), session.Window.View.CursorOffset);
     }
 
@@ -139,7 +140,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
 
         Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
-        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(0));
         Assert.Equal(Index(Sectioned, "First"), session.Window.View.CursorOffset);
     }
 
@@ -156,8 +157,8 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Esc));
 
         Assert.False(session.Window.InEditMode);
-        Assert.False(session.Window.Stopped);
-        Assert.DoesNotContain("[edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(0, session.Host.QuitCount);
+        Assert.DoesNotContain("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -178,9 +179,9 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Y.WithCtrl),
             (_, window) => afterUndo.Add(window.View.CursorOffset));
 
-        Assert.Equal(Row("▾ XTitle"), session.Screens[3].Line(1));
-        Assert.Equal(Row("▾ Title"), session.Screens[4].Line(1));
-        Assert.Equal(Row("▾ XTitle"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[3].Line(0));
+        Assert.Equal(Row("▾ Title"), session.Screens[4].Line(0));
+        Assert.Equal(Row("▾ XTitle"), session.Screens[^1].Line(0));
         // Undo puts the caret where the removed X was; redo puts it after the restored X.
         Assert.Equal([2, 3], afterUndo);
     }
@@ -192,7 +193,7 @@ public sealed partial class MainWindowTests
 
         Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
-        Assert.Equal(session.Screens[0].Text(1), session.Screens[^1].Text(1));
+        Assert.Equal(session.Screens[0].Text(0), session.Screens[^1].Text(0));
         Assert.Equal(Heading, session.Window.Editor.Buffer.Text);
     }
 
@@ -201,20 +202,26 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = Opened("notes.md", Heading);
 
+        bool dirtyAfterTyping = false;
+
         Session session = Run(
             file,
             40,
             12,
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
-            (_, window) => Type(window, "X"),
+            (_, window) =>
+            {
+                Type(window, "X");
+                dirtyAfterTyping = window.Dirty;
+            },
             (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
-        Assert.Contains("notes.md * ▾ [edit]", session.Screens[2].Text(0), StringComparison.Ordinal);
-        Assert.Contains("notes.md *", session.Screens[3].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("[edit]", session.Screens[3].Text(0), StringComparison.Ordinal);
-        Assert.Contains("notes.md", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[2].Text(MessageRow), StringComparison.Ordinal);
+        Assert.True(dirtyAfterTyping);
+        Assert.DoesNotContain("[edit]", session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
+        Assert.DoesNotContain("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
+        Assert.False(session.Window.Dirty);
     }
 
     [Fact]
@@ -302,7 +309,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Heading, session.Window.Editor.Buffer.Text);
-        Assert.Contains("notes.md ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -329,8 +336,8 @@ public sealed partial class MainWindowTests
         RenderedView view = session.Window.View;
         Assert.True(view.IsFolded(view.Units[0]));
         Assert.Equal(Index(edited, "# Title"), view.Units[0].Start);
-        Assert.Equal(Row("  New paragraph."), session.Screens[^1].Line(1));
-        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(3));
+        Assert.Equal(Row("  New paragraph."), session.Screens[^1].Line(0));
+        Assert.Equal(Row("▸ Title … 6 lines"), session.Screens[^1].Line(2));
     }
 
     [Fact]
@@ -382,7 +389,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(crlf, opened);
         Assert.Equal("# Title\r\n\r\n\r\nBody.\r\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -401,11 +408,11 @@ public sealed partial class MainWindowTests
                 prompt.Finish();
             });
 
-        Assert.StartsWith(MainWindow.LargeFileOpened, session.Screens[0].Text(10), StringComparison.Ordinal);
-        Assert.Contains("[edit]", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Equal("Large file: opene…", MessageLeft(session.Screens[0]));
+        Assert.Contains("[edit]", session.Screens[0].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal(["Render 0 MB?"], question);
         Assert.False(session.Window.InEditMode);
-        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(1));
+        Assert.Equal(Row("▾ Title"), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -424,7 +431,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.True(session.Window.InEditMode);
-        Assert.Contains("[edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -480,14 +487,18 @@ public sealed partial class MainWindowTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(40, 12);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), (_, _) => () => { }, limit, display: NoLineNumbers());
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, (_, _) => () => { }, limit, display: NoLineNumbers());
+        host.Window = window;
+        window.ShowEditableView();
+        window.ActivateSession();
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,
             40,
             12,
             steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        return new Session(screens, window, host);
     }
 
     // Watches for a dialog that matches: when it opens, it runs the action, then presses the button when one is given.

@@ -5,7 +5,7 @@ using Xunit;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// A file that cannot be written opens read-only: the title says so, and every editing command (the inline field, the multi-line editor, paste,
+/// A file that cannot be written opens read-only: the message line's position part says so, and every editing command (the inline field, the multi-line editor, paste,
 /// clear, rows, save) is refused with the same message, while copying and moving the cursor still work. The file is made read-only with its Unix
 /// mode, so the test runs on Linux only, and not as root (which writes any file); elsewhere it is skipped and says why.
 /// </summary>
@@ -18,7 +18,7 @@ public sealed class ReadOnlyTests : IDisposable
     private readonly WindowFixture _fixture = new();
 
     [SkippableFact]
-    public void The_title_shows_read_only_and_the_editing_keys_are_refused_with_the_message_and_nothing_changes()
+    public void The_message_line_shows_read_only_and_the_editing_keys_are_refused_with_the_message_and_nothing_changes()
     {
         OpenedCsv file = ReadOnlyFile("people.csv");
         var queue = new PostQueue();
@@ -35,10 +35,10 @@ public sealed class ReadOnlyTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.SaveKey),
             (app, _) => app.Keyboard.RaiseKeyDownEvent(new Key('x')));
 
-        Assert.Contains("people.csv [read-only]", session.Screens[0].Line(0), StringComparison.Ordinal);
+        Assert.StartsWith("[read-only]  row ", WindowFixture.MessagePosition(session.Screens[0].Line(WindowFixture.MessageRow)), StringComparison.Ordinal);
         for (int step = 1; step < session.Screens.Count; step++)
         {
-            Assert.Equal(WindowFixture.Line(MainWindow.ReadOnlyMessage), session.Screens[step].Line(WindowFixture.MessageRow));
+            Assert.Equal(MainWindow.ReadOnlyMessage, WindowFixture.MessageLeft(session.Screens[step].Line(WindowFixture.MessageRow)));
         }
 
         Assert.False(session.Window.IsEditing);
@@ -62,7 +62,7 @@ public sealed class ReadOnlyTests : IDisposable
             (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.CopyKey));
 
         Assert.Equal(1, session.Window.Model.Position.Row);
-        Assert.Equal(WindowFixture.Line("Copied 1 cell"), session.Screens[^1].Line(WindowFixture.MessageRow));
+        Assert.Equal("Copied 1 cell", WindowFixture.MessageLeft(session.Screens[^1].Line(WindowFixture.MessageRow)));
         Assert.Equal(Text, WindowFixture.Read(file.Path));
     }
 
@@ -76,7 +76,7 @@ public sealed class ReadOnlyTests : IDisposable
 
         WindowFixture.Session session = _fixture.Run(file!, queue, null, null);
 
-        Assert.DoesNotContain("read-only", session.Screens[0].Line(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("read-only", session.Screens[0].Line(WindowFixture.MessageRow), StringComparison.Ordinal);
     }
 
     // The file of a path, made read-only, as CsveditHost opens it. Skipped where the Unix mode does not make a file read-only.

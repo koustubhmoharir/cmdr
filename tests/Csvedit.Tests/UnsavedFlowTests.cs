@@ -8,9 +8,9 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The unsaved-changes flow of the window: Ctrl+Q, Ctrl+O and Alt+L with a dirty document ask Save, Discard or Cancel (Save by default). Save saves
-/// and then goes on only when the save succeeds; Discard goes on without writing; Cancel stays. Read back from the file, the window's state and the
-/// picker's count.
+/// The unsaved-changes flow of the window: Alt+L with a dirty document asks Save, Discard or Cancel (Save by default). Save saves and then goes on
+/// only when the save succeeds; Discard goes on without writing; Cancel stays. Quitting and browsing are the host's: the window only asks the host,
+/// and writes nothing. Read back from the file and the window's state, and the host's counts.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class UnsavedFlowTests : IDisposable
@@ -25,7 +25,7 @@ public sealed class UnsavedFlowTests : IDisposable
     private readonly WindowFixture _fixture = new();
 
     [Fact]
-    public void Ctrl_Q_with_changes_asks_and_Save_saves_then_quits()
+    public void Ctrl_Q_with_changes_asks_the_host_to_quit_and_writes_nothing()
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("rows.csv", Text);
@@ -36,68 +36,16 @@ public sealed class UnsavedFlowTests : IDisposable
             null,
             null,
             (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Save");
-                app.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl);
-                question.Finish();
-            },
-            (_, window) => queue.WaitUntil(() => window.Stopped));
-
-        Assert.Equal(Edited, WindowFixture.Read(file.Path));
-        Assert.True(session.Window.Stopped);
-    }
-
-    [Fact]
-    public void Ctrl_Q_with_changes_and_Discard_quits_without_writing()
-    {
-        var queue = new PostQueue();
-        OpenedCsv file = _fixture.Opened("rows.csv", Text);
-
-        WindowFixture.Session session = _fixture.Run(
-            file,
-            queue,
-            null,
-            null,
-            (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Discard");
-                app.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl);
-                question.Finish();
-            });
+            (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl));
 
         Assert.Equal(Text, WindowFixture.Read(file.Path));
-        Assert.True(session.Window.Stopped);
-    }
-
-    [Fact]
-    public void Ctrl_Q_with_changes_and_Cancel_stays_with_the_edits()
-    {
-        var queue = new PostQueue();
-        OpenedCsv file = _fixture.Opened("rows.csv", Text);
-
-        WindowFixture.Session session = _fixture.Run(
-            file,
-            queue,
-            null,
-            null,
-            (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Cancel");
-                app.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl);
-                question.Finish();
-            });
-
-        Assert.Equal(Text, WindowFixture.Read(file.Path));
-        Assert.False(session.Window.Stopped);
+        Assert.Equal(1, session.Host.QuitCount);
         Assert.True(session.Window.Document.IsDirty);
-        Assert.Equal("9", session.Window.Document.Rows.Fields(1)[0]);
+        Assert.True(session.Editor.IsDirty);
     }
 
     [Fact]
-    public void Ctrl_Q_without_changes_quits_without_a_question()
+    public void Ctrl_Q_without_changes_asks_the_host_to_quit()
     {
         var queue = new PostQueue();
         OpenedCsv file = _fixture.Opened("rows.csv", Text);
@@ -109,78 +57,7 @@ public sealed class UnsavedFlowTests : IDisposable
             null,
             (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Q.WithCtrl));
 
-        Assert.True(session.Window.Stopped);
-    }
-
-    [Fact]
-    public void Ctrl_O_with_changes_and_Cancel_does_not_show_the_picker()
-    {
-        var queue = new PostQueue();
-        OpenedCsv file = _fixture.Opened("rows.csv", Text);
-
-        WindowFixture.Session session = _fixture.Run(
-            file,
-            queue,
-            null,
-            null,
-            (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Cancel");
-                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
-                question.Finish();
-            });
-
-        Assert.Equal(0, _fixture.PickerShown);
-        Assert.True(session.Window.Document.IsDirty);
-    }
-
-    [Fact]
-    public void Ctrl_O_with_changes_and_Save_saves_and_then_shows_the_picker()
-    {
-        var queue = new PostQueue();
-        OpenedCsv file = _fixture.Opened("rows.csv", Text);
-
-        WindowFixture.Session session = _fixture.Run(
-            file,
-            queue,
-            null,
-            null,
-            (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Save");
-                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
-                question.Finish();
-            },
-            (_, window) => queue.WaitUntil(() => !window.Document.IsBusy && window.Document.Index.Complete));
-
-        Assert.Equal(Edited, WindowFixture.Read(file.Path));
-        Assert.Equal(1, _fixture.PickerShown);
-        Assert.False(session.Window.Document.IsDirty);
-    }
-
-    [Fact]
-    public void Ctrl_O_with_changes_and_Discard_shows_the_picker_without_writing()
-    {
-        var queue = new PostQueue();
-        OpenedCsv file = _fixture.Opened("rows.csv", Text);
-
-        _fixture.Run(
-            file,
-            queue,
-            null,
-            null,
-            (app, _) => EditSecondId(app),
-            (app, _) =>
-            {
-                using var question = Question(app, "Discard");
-                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl);
-                question.Finish();
-            });
-
-        Assert.Equal(Text, WindowFixture.Read(file.Path));
-        Assert.Equal(1, _fixture.PickerShown);
+        Assert.Equal(1, session.Host.QuitCount);
     }
 
     [Fact]

@@ -42,8 +42,9 @@ public sealed partial class MainWindowTests
         Assert.Equal(open.At("Next cell").Background, open.At("Tab").Background);
 
         // Esc closes the palette, and the window is still there with its cursor where it was.
-        Assert.Equal(Status("data.csv ▾", "row 1 / 3  col 1 / 3"), session.Screens[^1].Line(0));
-        Assert.False(session.Window.Stopped);
+        Assert.Equal("row 1 / 3  col 1 / 3", WindowFixture.MessagePosition(session.Screens[^1].Line(PaletteHeight - 2)));
+        Assert.False(session.Editor.IsDirty);
+        Assert.Equal(0, session.Host.QuitCount);
     }
 
     [Fact]

@@ -45,33 +45,28 @@ public sealed partial class MainWindowTests
     private const string WideTable = "| Abcdefghijklmnopqrst | Bcdefghijklmnopqrstu | Cdefghijklmnopqrstuv |\n|---|---|---|\n| one | two | three |\n\nAfter the table.\n";
 
     [Fact]
-    public void Ctrl_R_from_view_mode_enters_read_mode_at_the_caret_and_says_so_in_the_title()
+    public void Ctrl_R_from_view_mode_enters_read_mode_at_the_caret_and_says_so_on_the_message_line()
     {
-        var display = new DisplayOptions { LineNumbers = false };
-
         Session session = RunReading(
             Opened("notes.md", Sentence),
             MainWindow.LargeFileBytes,
-            display,
+            NoLineNumbers(),
             (_, window) => window.View.PlaceCaret(Index(Sentence, "beta"), null),
             (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey));
 
         Assert.True(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
         Assert.Equal(Index(Sentence, "beta"), session.Window.View.CursorOffset);
-        Assert.Contains("notes.md ▾ [view]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.True(display.ReadMode);
+        Assert.Contains("[view]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Ctrl_R_from_edit_mode_shows_the_view_read_only_with_the_caret_kept()
     {
-        var display = new DisplayOptions { LineNumbers = false };
-
         Session session = RunReading(
             Opened("notes.md", Sentence),
             MainWindow.LargeFileBytes,
-            display,
+            NoLineNumbers(),
             (_, window) => window.NewKeyDownEvent(MainWindow.ModeKey),
             (_, window) => window.Editor.PlaceCaret(Index(Sentence, "beta"), null),
             (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey));
@@ -79,44 +74,38 @@ public sealed partial class MainWindowTests
         Assert.True(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
         Assert.Equal(Index(Sentence, "beta"), session.Window.View.CursorOffset);
-        Assert.Contains("notes.md ▾ [view]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.True(display.ReadMode);
+        Assert.Contains("[view]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Ctrl_E_from_read_mode_goes_to_edit_mode_and_clears_the_run_choice()
+    public void Ctrl_E_from_read_mode_goes_to_edit_mode()
     {
-        var display = new DisplayOptions { LineNumbers = false };
-
         Session session = RunReading(
             Opened("notes.md", Sentence),
             MainWindow.LargeFileBytes,
-            display,
+            NoLineNumbers(),
             (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
             (_, window) => window.NewKeyDownEvent(MainWindow.ModeKey));
 
         Assert.True(session.Window.InEditMode);
         Assert.False(session.Window.InReadMode);
-        Assert.False(display.ReadMode);
-        Assert.Contains("[edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[edit]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Ctrl_R_in_read_mode_does_nothing()
     {
-        var display = new DisplayOptions { LineNumbers = false, ReadMode = true };
-
         Session session = RunReading(
             Opened("notes.md", Sentence),
             MainWindow.LargeFileBytes,
-            display,
+            NoLineNumbers(),
+            (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
             (_, window) => window.View.PlaceCaret(Index(Sentence, "beta"), null),
             (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey));
 
         Assert.True(session.Window.InReadMode);
         Assert.Equal(Index(Sentence, "beta"), session.Window.View.CursorOffset);
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.True(display.ReadMode);
     }
 
     [Fact]
@@ -130,18 +119,16 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Esc));
 
         Assert.True(session.Window.InReadMode);
-        Assert.False(session.Window.Stopped);
+        Assert.Equal(0, session.Host.QuitCount);
     }
 
     [Fact]
     public void ShowEditableView_leaves_read_mode_for_view_mode_where_typing_edits_again()
     {
-        var display = new DisplayOptions { LineNumbers = false };
-
         Session session = RunReading(
             Opened("notes.md", Sentence),
             MainWindow.LargeFileBytes,
-            display,
+            NoLineNumbers(),
             (_, window) => window.View.PlaceCaret(Index(Sentence, "gamma"), null),
             (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
             (_, window) => window.ShowEditableView(),
@@ -149,58 +136,47 @@ public sealed partial class MainWindowTests
 
         Assert.False(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
-        Assert.False(display.ReadMode);
-        Assert.DoesNotContain("[view]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[view]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Equal("Alpha beta Zgamma.\n", session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
-    public void A_window_made_with_the_read_mode_choice_opens_in_read_mode()
+    public void A_tab_opens_a_file_in_read_mode()
     {
-        var display = new DisplayOptions { LineNumbers = false, ReadMode = true };
-
-        Session session = RunReading(Opened("notes.md", Sentence), MainWindow.LargeFileBytes, display, (_, _) => { });
+        Session session = RunTab(Opened("notes.md", Sentence), MainWindow.LargeFileBytes, NoLineNumbers(), showView: false, (_, _) => { });
 
         Assert.True(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
-        Assert.Contains("notes.md ▾ [view]", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.True(display.ReadMode);
+        Assert.Contains("[view]", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void A_new_file_opens_in_edit_mode_even_with_the_read_mode_choice_and_keeps_the_choice_for_the_next_window()
+    public void A_new_file_opens_in_edit_mode()
     {
         string path = Path.Combine(NewFolder(), "new.md");
-        var display = new DisplayOptions { LineNumbers = false, ReadMode = true };
 
-        Session session = RunReading(NewFile(path), MainWindow.LargeFileBytes, display, (_, _) => { });
+        Session session = RunTab(NewFile(path), MainWindow.LargeFileBytes, NoLineNumbers(), showView: false, (_, _) => { });
 
         Assert.True(session.Window.InEditMode);
         Assert.False(session.Window.InReadMode);
-        Assert.True(display.ReadMode);
     }
 
     [Fact]
-    public void A_large_file_opens_in_edit_mode_even_with_the_read_mode_choice_and_keeps_the_choice_for_the_next_window()
+    public void A_large_file_opens_in_edit_mode()
     {
-        var display = new DisplayOptions { LineNumbers = false, ReadMode = true };
-
-        Session session = RunReading(Opened("big.md", Sentence), limit: 4, display, (_, _) => { });
+        Session session = RunTab(Opened("big.md", Sentence), limit: 4, NoLineNumbers(), showView: false, (_, _) => { });
 
         Assert.True(session.Window.InEditMode);
         Assert.False(session.Window.InReadMode);
-        Assert.True(display.ReadMode);
     }
 
     [Fact]
     public void Cancelling_the_large_file_question_from_edit_mode_keeps_edit_mode_and_read_mode_is_not_entered()
     {
-        var display = new DisplayOptions { LineNumbers = false };
-
         Session session = RunReading(
             Opened("big.md", Sentence),
             limit: 4,
-            display,
+            NoLineNumbers(),
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the large-file question", IsDialogTitled("Large file"), null, "Cancel");
@@ -210,7 +186,21 @@ public sealed partial class MainWindowTests
 
         Assert.True(session.Window.InEditMode);
         Assert.False(session.Window.InReadMode);
-        Assert.False(display.ReadMode);
+    }
+
+    [Fact]
+    public void Backspace_in_read_mode_asks_the_host_for_the_previous_place_and_changes_nothing()
+    {
+        Session session = Run(
+            Opened("notes.md", Sentence),
+            ReadWidth,
+            ReadHeight,
+            (_, window) => window.View.PlaceCaret(Index(Sentence, "beta"), null),
+            (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
+            (_, window) => window.NewKeyDownEvent(Key.Backspace));
+
+        Assert.Equal([false], session.Host.Histories);
+        Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
     }
 
     [Fact]
@@ -225,22 +215,7 @@ public sealed partial class MainWindowTests
             (_, window) => Type(window, "Z"));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
-    }
-
-    [Fact]
-    public void Backspace_in_read_mode_with_no_previous_file_changes_nothing_and_says_so()
-    {
-        Session session = Run(
-            Opened("notes.md", Sentence),
-            ReadWidth,
-            ReadHeight,
-            (_, window) => window.View.PlaceCaret(Index(Sentence, "beta"), null),
-            (_, window) => window.NewKeyDownEvent(MainWindow.ReadKey),
-            (_, window) => window.NewKeyDownEvent(Key.Backspace));
-
-        Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.NoPreviousFile, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -255,7 +230,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Delete));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -307,7 +282,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.V.WithCtrl));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -330,7 +305,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
         Assert.Empty(written);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -345,7 +320,7 @@ public sealed partial class MainWindowTests
             (app, _) => app.RaisePasteEvent("**big** "));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -361,7 +336,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal("Alpha beta Zgamma.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -378,7 +353,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Y.WithCtrl));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -394,7 +369,7 @@ public sealed partial class MainWindowTests
             (_, window) => Type(window, "Z"));
 
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -409,7 +384,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorDown.WithAlt));
 
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -425,7 +400,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
         Assert.DoesNotContain("Insert row", Whole(session.Screens[^1]), StringComparison.Ordinal);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -447,7 +422,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.C.WithCtrl));
 
         Assert.Equal(new[] { Osc52.Build("beta") }, written);
-        Assert.Equal(MainWindow.CopiedText, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.CopiedText, MessageLeft(session.Screens[^1]));
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
     }
 
@@ -577,7 +552,7 @@ public sealed partial class MainWindowTests
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
         Assert.True(session.Window.InReadMode);
         Assert.False(session.Window.InEditMode);
-        Assert.Contains("▾ Two", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.Contains("▾ Two", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -874,7 +849,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(AnchorLink, session.Window.Editor.Buffer.Text);
         Assert.False(session.Window.Message.HasMessage);
-        Assert.False(session.Window.Stopped);
+        Assert.Empty(session.Host.Navigations);
     }
 
     [Fact]
@@ -889,7 +864,7 @@ public sealed partial class MainWindowTests
             (_, window) => Type(window, "x"));
 
         Assert.Equal(Sentence, session.Window.Editor.Buffer.Text);
-        Assert.Equal(MainWindow.ReadOnlyMessage, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(MainWindow.ReadOnlyMessage, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]
@@ -919,7 +894,6 @@ public sealed partial class MainWindowTests
 
         Session session = RunLinkedWith(
             MdeditHost.Load(notesPath),
-            back: new BackStack(),
             steps:
             [
                 (_, window) => window.View.PlaceCaret(Index(ReadLinkToOther, "other"), null),
@@ -927,8 +901,7 @@ public sealed partial class MainWindowTests
                 (_, window) => ClickAtCaret(window),
             ]);
 
-        Assert.True(session.Window.Stopped);
-        Assert.Equal(Path.Combine(dir, "other.md"), session.Window.SwitchTo!.Path);
+        Assert.Equal(Path.Combine(dir, "other.md"), Assert.Single(session.Host.Navigations).Path);
     }
 
     [Fact]
@@ -940,15 +913,13 @@ public sealed partial class MainWindowTests
 
         Session session = RunLinkedWith(
             MdeditHost.Load(notesPath),
-            back: new BackStack(),
             steps:
             [
                 (_, window) => window.View.PlaceCaret(Index(ReadLinkToOther, "other"), null),
                 (_, window) => ClickAtCaret(window),
             ]);
 
-        Assert.False(session.Window.Stopped);
-        Assert.Null(session.Window.SwitchTo);
+        Assert.Empty(session.Host.Navigations);
         Assert.Equal(Index(ReadLinkToOther, "other"), session.Window.View.CursorOffset);
     }
 
@@ -961,7 +932,6 @@ public sealed partial class MainWindowTests
 
         Session session = RunLinkedWith(
             MdeditHost.Load(notesPath),
-            back: new BackStack(),
             steps:
             [
                 (_, window) => window.View.PlaceCaret(Index(ReadLinkToOther, "other"), null),
@@ -969,7 +939,7 @@ public sealed partial class MainWindowTests
                 (_, window) => DragFromCaret(window, columns: 2),
             ]);
 
-        Assert.False(session.Window.Stopped);
+        Assert.Empty(session.Host.Navigations);
         Assert.NotNull(session.Window.View.SelectionRange);
     }
 
@@ -1033,34 +1003,34 @@ public sealed partial class MainWindowTests
         window.View.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonReleased, Position = end });
     }
 
-    // The window of the read-mode tests with the display choices and the size limit that the test gives, and the steps of the test.
-    private static Session RunReading(OpenedFile file, long limit, DisplayOptions display, params Action<IApplication, MainWindow>[] steps)
+    // The window of the read-mode tests in view mode, where the tests start, with the size limit and display choices the test gives, and the
+    // steps of the test.
+    private static Session RunReading(OpenedFile file, long limit, DisplayOptions display, params Action<IApplication, MainWindow>[] steps) =>
+        RunTab(file, limit, display, showView: true, steps);
+
+    // The window of a tab at the read-mode size: with its view shown (as the tests of a view start), or as a tab opens it, in its start mode.
+    private static Session RunTab(OpenedFile file, long limit, DisplayOptions display, bool showView, params Action<IApplication, MainWindow>[] steps)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(ReadWidth, ReadHeight);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), (_, _) => () => { }, limit, display: display);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, (_, _) => () => { }, limit, display: display);
+        host.Window = window;
+        if (showView)
+        {
+            window.ShowEditableView();
+        }
+
+        window.ActivateSession();
+
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,
             ReadWidth,
             ReadHeight,
             steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
-    }
-
-    [Fact]
-    public void A_window_started_in_source_opens_in_edit_mode_and_leaves_the_run_read_mode_choice_alone()
-    {
-        var display = new DisplayOptions { LineNumbers = false, ReadMode = false };
-        using IApplication app = Application.Create();
-        app.Init("ansi");
-        app.Driver!.SetScreenSize(ReadWidth, ReadHeight);
-        using var window = new MainWindow(Opened("notes.md", Sentence), () => (PickOutcome.Back, null), (_, _) => () => { }, MainWindow.LargeFileBytes, display: display, startInSource: true);
-
-        Assert.True(window.InEditMode);
-        Assert.False(window.InReadMode);
-        Assert.False(display.ReadMode);
+        return new Session(screens, window, host);
     }
 
     // The whole screen as one string, for checks that a text is or is not shown anywhere.

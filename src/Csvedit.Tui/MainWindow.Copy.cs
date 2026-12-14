@@ -174,7 +174,7 @@ internal sealed partial class MainWindow
                 (snapshot, read, token) => SerializeBasicCopy(copy, layout, snapshot, read, token),
                 (done, total) =>
                 {
-                    if (ReferenceEquals(_formulaCopy, copy) && !Stopped)
+                    if (ReferenceEquals(_formulaCopy, copy))
                     {
                         ShowMessage(FormattableString.Invariant($"{CsvGridData.ComputingFormulas} {done}/{total} pages · Esc cancels"),
                             error: false);
@@ -195,7 +195,7 @@ internal sealed partial class MainWindow
             copy.Cancellation!.Dispose();
             if (!ReferenceEquals(_formulaCopy, copy)) return;
             _formulaCopy = null;
-            if (_disposed || Stopped) return;
+            if (_disposed) return;
             if (!IsCurrentCopy(copy)) ShowMessage(CopyDataChanged, error: true);
             else if (error is not null) ShowMessage(error, error: true);
             else PublishCopy(copy.Range, copy.AsCsv, text);
@@ -237,7 +237,7 @@ internal sealed partial class MainWindow
     /// <summary>Drops a superseded copy or completes it once the engine settles.</summary>
     private bool FinishFormulaCopy()
     {
-        if (Stopped || _formulaCopy is not { } copy)
+        if (_formulaCopy is not { } copy)
         {
             return false;
         }
@@ -248,7 +248,7 @@ internal sealed partial class MainWindow
             // Let the command that changed the document finish reporting its own result first.
             _invoke(() =>
             {
-                if (!_disposed && !Stopped && _formulaCopy is null)
+                if (!_disposed && _formulaCopy is null)
                 {
                     ShowMessage(CopyDataChanged, error: true);
                 }

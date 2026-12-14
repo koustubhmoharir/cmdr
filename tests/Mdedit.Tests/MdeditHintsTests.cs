@@ -12,7 +12,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_view_row_names_Ctrl_E_for_the_source_and_Alt_Z_for_the_fold()
     {
-        Assert.StartsWith("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Open", MdeditHints.View.Text, StringComparison.Ordinal);
+        Assert.StartsWith("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Browse", MdeditHints.View.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void Every_key_of_the_view_hints_is_a_view_command()
     {
-        IReadOnlyList<PaletteCommand> commands = MdeditHints.ViewCommands(onLink: true, inTable: false, canGoBack: true);
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ViewCommands(onLink: true, inTable: false);
 
         Assert.All(MdeditHints.View.Targets, target => Assert.Contains(target.Key, commands.Select(command => command.Key)));
     }
@@ -55,7 +55,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void In_a_table_cell_Next_and_Previous_cell_replace_Next_and_Previous_link_and_Back_is_not_listed()
     {
-        IReadOnlyList<string> names = MdeditHints.ViewCommands(onLink: false, inTable: true, canGoBack: true).Select(command => command.Name).ToList();
+        IReadOnlyList<string> names = MdeditHints.ViewCommands(onLink: false, inTable: true).Select(command => command.Name).ToList();
 
         Assert.Contains("Next cell", names);
         Assert.Contains("Previous cell", names);
@@ -68,7 +68,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void Outside_a_table_cell_the_link_commands_and_Back_are_listed_and_the_table_commands_are_not()
     {
-        IReadOnlyList<string> names = MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: true).Select(command => command.Name).ToList();
+        IReadOnlyList<string> names = MdeditHints.ViewCommands(onLink: false, inTable: false).Select(command => command.Name).ToList();
 
         Assert.Contains("Next link", names);
         Assert.Contains("Previous link", names);
@@ -78,26 +78,20 @@ public sealed class MdeditHintsTests
     }
 
     [Fact]
-    public void Back_is_listed_only_when_there_is_a_file_to_go_back_to()
-    {
-        IReadOnlyList<string> names = MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false).Select(command => command.Name).ToList();
-
-        Assert.DoesNotContain("Back", names);
-    }
-
-    [Fact]
     public void Follow_link_is_listed_only_on_a_link()
     {
-        Assert.Contains(MdeditHints.ViewCommands(onLink: true, inTable: false, canGoBack: false), command => command.Name == "Follow link" && command.KeyText == "^Enter");
-        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false), command => command.Name == "Follow link");
+        Assert.Contains(MdeditHints.ViewCommands(onLink: true, inTable: false), command => command.Name == "Follow link" && command.KeyText == "^Enter");
+        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: false), command => command.Name == "Follow link");
     }
 
     [Fact]
-    public void Forward_is_listed_only_when_there_is_a_file_to_go_forward_to_and_only_outside_a_table()
+    public void Back_and_Forward_are_listed_outside_a_table_and_not_inside_one()
     {
-        Assert.Contains(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: true), command => command.Name == "Forward" && command.KeyText == "Alt+→");
-        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false), command => command.Name == "Forward");
-        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: true, canGoBack: false, canGoForward: true), command => command.Name == "Forward");
+        IReadOnlyList<PaletteCommand> outside = MdeditHints.ViewCommands(onLink: false, inTable: false);
+
+        Assert.Contains(outside, command => command.Name == "Back" && command.KeyText == "Alt+←");
+        Assert.Contains(outside, command => command.Name == "Forward" && command.KeyText == "Alt+→");
+        Assert.DoesNotContain(MdeditHints.ViewCommands(onLink: false, inTable: true), command => command.Name is "Back" or "Forward");
     }
 
     [Fact]
@@ -109,7 +103,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void Every_key_of_the_read_row_is_a_read_command()
     {
-        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true);
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true);
 
         Assert.All(MdeditHints.Read.Targets, target => Assert.Contains(target.Key, commands.Select(command => command.Key)));
     }
@@ -117,7 +111,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void Every_read_key_is_listed_with_its_bare_key_as_its_label_where_the_caret_is_in_its_place()
     {
-        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true);
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ReadCommands(onLink: true, inTable: true);
 
         foreach (ReadKey entry in ReadKeys.All)
         {
@@ -128,7 +122,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_read_commands_list_no_editing_command_and_no_read_mode_entry()
     {
-        IReadOnlyList<string> names = MdeditHints.ReadCommands(onLink: true, inTable: true, canGoBack: true, canGoForward: true).Select(command => command.Name).ToList();
+        IReadOnlyList<string> names = MdeditHints.ReadCommands(onLink: true, inTable: true).Select(command => command.Name).ToList();
 
         foreach (string editing in new[] { "Cut", "Paste", "Undo", "Redo", "Read mode", "Edit cell", "Table menu", "Move row up", "Move column left" })
         {
@@ -139,22 +133,22 @@ public sealed class MdeditHintsTests
     [Fact]
     public void Follow_link_Back_and_Forward_are_read_commands_only_when_they_apply()
     {
-        IReadOnlyList<string> none = MdeditHints.ReadCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
-        IReadOnlyList<string> all = MdeditHints.ReadCommands(onLink: true, inTable: false, canGoBack: true, canGoForward: true).Select(command => command.Name).ToList();
+        IReadOnlyList<string> none = MdeditHints.ReadCommands(onLink: false, inTable: false).Select(command => command.Name).ToList();
+        IReadOnlyList<string> all = MdeditHints.ReadCommands(onLink: true, inTable: false).Select(command => command.Name).ToList();
 
         Assert.DoesNotContain("Follow link", none);
         Assert.Contains("Follow link", all);
-        Assert.DoesNotContain("Back", none);
+        Assert.Contains("Back", none);
         Assert.Contains("Back", all);
-        Assert.DoesNotContain("Forward", none);
+        Assert.Contains("Forward", none);
         Assert.Contains("Forward", all);
     }
 
     [Fact]
     public void The_table_scroll_keys_are_read_commands_only_in_a_table_and_next_cell_replaces_next_link()
     {
-        IReadOnlyList<string> inTable = MdeditHints.ReadCommands(onLink: false, inTable: true, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
-        IReadOnlyList<string> outside = MdeditHints.ReadCommands(onLink: false, inTable: false, canGoBack: false, canGoForward: false).Select(command => command.Name).ToList();
+        IReadOnlyList<string> inTable = MdeditHints.ReadCommands(onLink: false, inTable: true).Select(command => command.Name).ToList();
+        IReadOnlyList<string> outside = MdeditHints.ReadCommands(onLink: false, inTable: false).Select(command => command.Name).ToList();
 
         Assert.Contains("Scroll table left", inTable);
         Assert.Contains("Scroll table right", inTable);
@@ -168,7 +162,7 @@ public sealed class MdeditHintsTests
     [Fact]
     public void The_view_commands_list_the_headings_levels_one_to_six_on_Alt_1_to_Alt_6()
     {
-        IReadOnlyList<PaletteCommand> commands = MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false);
+        IReadOnlyList<PaletteCommand> commands = MdeditHints.ViewCommands(onLink: false, inTable: false);
 
         for (int level = 1; level <= 6; level++)
         {

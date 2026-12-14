@@ -35,7 +35,7 @@ public sealed partial class MainWindowTests
         TerminalScreen screen = session.Screens[1];
         Assert.StartsWith("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         // The document area ends on the row above the bar, with no border: its first row is the first line at column 0, and its last row is blank.
-        Assert.Equal(Row("  First web."), screen.Line(1));
+        Assert.Equal(Row("  First web."), screen.Line(0));
         Assert.Equal(Row(string.Empty), screen.Line(BarRow - 1));
         Assert.True(fieldFocus);
     }
@@ -111,8 +111,8 @@ public sealed partial class MainWindowTests
         Assert.Equal(first, session.Window.View.SelectionRange!.Value.Start);
         Assert.Equal(new[] { second, first, second, first, second, first }, starts);
         // Screen k is the one after step k: the second n (5) and the first Shift+F3 (6) wrap, the others do not.
-        Assert.Equal(DocumentSearch.Wrapped, session.Screens[5].Text(10));
-        Assert.Equal(DocumentSearch.Wrapped, session.Screens[6].Text(10));
+        Assert.Equal(DocumentSearch.Wrapped, MessageLeft(session.Screens[5]));
+        Assert.Equal(DocumentSearch.Wrapped, MessageLeft(session.Screens[6]));
     }
 
     [Fact]
@@ -146,7 +146,7 @@ public sealed partial class MainWindowTests
             (_, window) => Type(window, "zzz"),
             (_, window) => window.NewKeyDownEvent(Key.Enter));
 
-        Assert.Equal(DocumentSearch.NoMatches, session.Screens[^1].Text(10));
+        Assert.Equal(DocumentSearch.NoMatches, MessageLeft(session.Screens[^1]));
         Assert.Empty(Highlighted(session.Screens[^1]));
     }
 
@@ -187,7 +187,7 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.False(session.Window.Search.IsOpen);
-        Assert.False(session.Window.Stopped);
+        Assert.Equal(0, session.Host.QuitCount);
         Assert.True(viewFocus);
         Assert.DoesNotContain("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         Assert.Empty(Highlighted(screen));

@@ -46,7 +46,7 @@ public sealed partial class MainWindowTests
                 dialog => ChooseContext(app, dialog, "Copy Markdown"));
         });
         Assert.Equal(new[] { Osc52.Build("**bold**") }, written);
-        Assert.Equal(MainWindow.CopiedMarkdown, session.Screens[^1].Text(10));
+        Assert.Equal(MainWindow.CopiedMarkdown, MessageLeft(session.Screens[^1]));
     }
 
     [Fact]

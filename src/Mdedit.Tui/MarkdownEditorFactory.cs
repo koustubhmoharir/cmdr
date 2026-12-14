@@ -5,9 +5,11 @@ using Terminal.Gui.ViewBase;
 
 namespace Mdedit.Tui;
 
-/// <summary>Opens Markdown documents in a workspace.</summary>
+/// <summary>Opens Markdown documents in a workspace. The display choices of the run (the line numbers) are shared by all the tabs it opens.</summary>
 public sealed class MarkdownEditorFactory : IEditorFactory
 {
+    private readonly DisplayOptions _display = new();
+
     public string Id => "md";
     public string Name => "Markdown";
     public bool Matches(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown" or ".mkd";
@@ -31,18 +33,17 @@ public sealed class MarkdownEditorFactory : IEditorFactory
             else file = MdeditHost.Load(path);
         }
         catch (TextFileException ex) { throw new IOException(MdeditHost.Describe(ex), ex); }
-        return new MarkdownEditorSession(host, file);
+        return new MarkdownEditorSession(host, file, _display);
     }
 }
 
 internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
 {
     private readonly MainWindow _window;
-    public MarkdownEditorSession(IEditorHost host, OpenedFile file)
+    public MarkdownEditorSession(IEditorHost host, OpenedFile file, DisplayOptions display)
     {
         Path = file.Path;
-        _window = new MainWindow(file, () => (PickOutcome.Back, null), display: MdeditHost.StartDisplay(StartMode.Read));
-        _window.Mount(host, this);
+        _window = new MainWindow(file, host, display: display) { Session = this };
         _window.SessionChanged += OnChanged;
     }
     public View View => _window;

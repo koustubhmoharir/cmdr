@@ -40,8 +40,8 @@ internal static class ReadKeys
             Mapped: RenderedView.LevelKeys[level - 1])),
         new(Key.O, "o", "Outline", Mapped: MainWindow.OutlineKey, Hint: "Outline"),
         new(new Key(':'), ":", "Go to line", Mapped: MainWindow.GoToLineKey, Hint: "Line"),
-        new(Key.H.WithCtrl, "^H", "Back", Mapped: Key.CursorLeft.WithAlt, Hint: "Back", When: ReadWhen.Back, Aliases: [Key.Backspace, Key.Backspace.WithCtrl]),
-        new(Key.L.WithCtrl, "^L", "Forward", Mapped: Key.CursorRight.WithAlt, When: ReadWhen.Forward),
+        new(Key.H.WithCtrl, "^H", "Back", Mapped: Key.CursorLeft.WithAlt, Hint: "Back", Aliases: [Key.Backspace, Key.Backspace.WithCtrl]),
+        new(Key.L.WithCtrl, "^L", "Forward", Mapped: Key.CursorRight.WithAlt),
         new(Key.H, "h", "Move left", Mapped: Key.CursorLeft),
         new(Key.J, "j", "Move down", Mapped: Key.CursorDown),
         new(Key.K, "k", "Move up", Mapped: Key.CursorUp),
@@ -91,7 +91,7 @@ internal enum ReadAction
     FollowLink,
 }
 
-/// <summary>The read-mode keys that the palette lists only in some places: Enter on a link, Back and Forward when there is a file, and the table keys in a table.</summary>
+/// <summary>The read-mode keys that the palette lists only in some places: Enter on a link and the table keys in a table.</summary>
 internal enum ReadWhen
 {
     /// <summary>Always listed.</summary>
@@ -102,12 +102,6 @@ internal enum ReadWhen
 
     /// <summary>Listed when the caret is in a table cell.</summary>
     Table,
-
-    /// <summary>Listed when the back stack has a file to go back to.</summary>
-    Back,
-
-    /// <summary>Listed when the forward list has a file to go forward to.</summary>
-    Forward,
 }
 
 /// <summary>

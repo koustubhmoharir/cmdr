@@ -11,12 +11,12 @@ namespace Csvedit.Tui;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Deferred.</b> The check is skipped, not queued, while anything else has the user: a dialog or the picker is the top runnable, an inline or
-/// multi-line editor is open, the document is busy, or a save or a replace waits for the index. The next tick checks again.
+/// <b>Deferred.</b> The check is skipped, not queued, while anything else has the user: a dialog is over the window or its tab is not the one shown,
+/// an inline or multi-line editor is open, the document is busy, or a save or a replace waits for the index. The next tick checks again.
 /// </para>
 /// <para>
-/// <b>Deleted.</b> A clean document reads its rows from the file, which is gone, so it cannot go on: only Close is offered, and it returns to
-/// the picker. A dirty document has its own copy of the base, so Keep is offered too; Keep makes the next save write the file again.
+/// <b>Deleted.</b> A clean document reads its rows from the file, which is gone, so it cannot go on: only Close is offered, and it closes the tab.
+/// A dirty document has its own copy of the base, so Keep is offered too; Keep makes the next save write the file again.
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow
@@ -36,10 +36,10 @@ internal sealed partial class MainWindow
     /// <summary>The message of Keep for a deleted file: the next save writes it again.</summary>
     internal const string KeptDeleted = "The file was deleted on disk";
 
-    // The mark after the file name in the title bar, for a file that cannot be written.
+    // The mark that the message line shows before the position, for a file that cannot be written.
     private const string ReadOnlyMark = " [read-only]";
 
-    // Whether the file is a new file (not on disk yet): it is created by its first save, and the recent list records it then.
+    // Whether the file is a new file (not on disk yet): it is created by its first save.
     private bool _isNew;
 
     // Whether the file cannot be written, so that the editing commands are refused.
@@ -49,10 +49,7 @@ internal sealed partial class MainWindow
     private bool _watchDisk;
     private object? _externalTimer;
 
-    /// <summary>True when the window closed because its file was deleted and the user chose Close: the host shows the picker.</summary>
-    internal bool ReturnToPicker { get; private set; }
-
-    /// <summary>Whether the window is at rest: it runs, is the top runnable (no dialog or picker is over it), and no editor, job or save waits.</summary>
+    // Whether the window's tab is the one shown (see ActivateSession and DeactivateSession).
     private bool _sessionActive;
     private (long Length, DateTime Modified)? _declinedReload;
     private (long Length, DateTime Modified)? DiskStamp()
@@ -71,13 +68,13 @@ internal sealed partial class MainWindow
 
     private bool IsIdle =>
         !_disposed
-        && !Stopped
         && _field is null
         && _job is null
         && !_savePending
         && _replaceWaiting is null
         && !_document.IsBusy
-        && (Host is null ? App?.TopRunnableView == this : _sessionActive && IsTopAncestor());
+        && _sessionActive
+        && IsTopAncestor();
 
     /// <summary>
     /// Checks the file for a change on disk, as the timer does, and acts on it: a clean document is reloaded, a dirty one is asked about, and a
@@ -147,21 +144,21 @@ internal sealed partial class MainWindow
         ShowMessage(KeptMine, error: false);
     }
 
-    // The question for a deleted file. A clean document's rows are read from the file, so only Close is offered: it returns to the picker. A dirty
-    // one keeps its own copy: Keep (the default) lets the next save write the file again, and Close discards the edits.
+    // The question for a deleted file. A clean document's rows are read from the file, so only Close is offered: it closes the tab. A dirty one
+    // keeps its own copy: Keep (the default) lets the next save write the file again, and Close discards the edits.
     private void AskDeleted()
     {
         if (!_document.IsDirty)
         {
             Confirm.Choose(Ui, "Deleted", $"{FileName} was deleted.", "Close");
-            CloseToPicker();
+            CloseTab();
             return;
         }
 
         int? choice = Confirm.Choose(Ui, "Deleted", $"{FileName} was deleted. Close discards your unsaved changes.", "Keep", "Close");
         if (choice == 1)
         {
-            CloseToPicker();
+            CloseTab();
             return;
         }
 
@@ -178,35 +175,9 @@ internal sealed partial class MainWindow
         ShowMessage(KeptDeleted, error: false);
     }
 
-    // Closes the window, and asks the host to show the picker as at startup.
-    private void CloseToPicker()
-    {
-        ReturnToPicker = true;
-        Stop();
-    }
-
-    /// <summary>The timer runs while the window runs (and only when the window watches the disk): it starts with the window and stops with it.</summary>
-    /// <inheritdoc/>
-    protected override void OnIsRunningChanged(bool newIsRunning)
-    {
-        base.OnIsRunningChanged(newIsRunning);
-        if (!_watchDisk || Host is not null)
-        {
-            return;
-        }
-
-        if (newIsRunning)
-        {
-            _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
-            return;
-        }
-
-        StopExternalTimer();
-    }
-
     private bool OnExternalTick()
     {
-        if (Stopped || _disposed)
+        if (_disposed)
         {
             return false;
         }

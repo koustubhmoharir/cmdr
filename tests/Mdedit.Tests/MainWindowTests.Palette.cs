@@ -43,7 +43,7 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(string.Empty, title);
-        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false, canGoBack: false).Count, labels.Count);
+        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false).Count, labels.Count);
         Assert.StartsWith("Edit source", labels[0], StringComparison.Ordinal);
         Assert.EndsWith("^E", labels[0], StringComparison.Ordinal);
         Assert.Contains(labels, label => label.StartsWith("Line numbers", StringComparison.Ordinal) && label.EndsWith("Alt+L", StringComparison.Ordinal));
@@ -120,7 +120,7 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.StartsWith("1 ▾ Notes", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.StartsWith("1 ▾ Notes", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.Equal("abc", session.Window.Search.Bar.Query.Text);
         Assert.True(session.Window.Search.IsOpen);
     }
@@ -178,8 +178,8 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.StartsWith("1 ▾ Notes", viaPalette.Screens[^1].Text(1), StringComparison.Ordinal);
-        Assert.Equal(viaKey.Screens[^1].Text(1), viaPalette.Screens[^1].Text(1));
+        Assert.StartsWith("1 ▾ Notes", viaPalette.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(viaKey.Screens[^1].Text(0), viaPalette.Screens[^1].Text(0));
     }
 
     [Fact]

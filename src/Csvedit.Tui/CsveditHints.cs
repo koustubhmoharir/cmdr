@@ -10,18 +10,18 @@ namespace Csvedit.Tui;
 /// </summary>
 internal static class CsveditHints
 {
-    // The Open file hint: Ctrl+O opens a file through a file dialog.
-    private static Hint OpenFile { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Open");
+    // The Browse hint: Ctrl+O asks the host for a file, which its file browser shows.
+    private static Hint Browse { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Browse");
 
     /// <summary>
-    /// The key hints of the grid, the most important first, so that the row keeps them when it is cut: the cursor moves, the freeze, and Open.
+    /// The key hints of the grid, the most important first, so that the row keeps them when it is cut: the cursor moves, the freeze, and Browse.
     /// The palette's key and Quit are the right part (see <see cref="Right"/>), so they stay on the row when the left part is cut.
     /// </summary>
     public static Hint Grid { get; } = KeyHints.Join(
         KeyHints.Plain("↑↓←→ Move"),
         KeyHints.Bound(MainWindow.FormulaAreaKey, "Alt+F Formulas"),
         KeyHints.Bound(MainWindow.FreezeKey, "Alt+Z Freeze"),
-        OpenFile,
+        Browse,
         KeyHints.Bound(MainWindow.LayoutKey, "Alt+L Layout"),
         KeyHints.Bound(MainWindow.EditKey, "F2 Edit"),
         KeyHints.Bound(MainWindow.ClearKey, "Del Clear"),
@@ -104,7 +104,7 @@ internal static class CsveditHints
             new("Freeze columns", MainWindow.FreezeKey, "Alt+Z"),
             new("Select column", MainWindow.SelectColumnKey, "^Space"),
             new("Save", MainWindow.SaveKey, "^S"),
-            new("Open file", Key.O.WithCtrl, "^O"),
+            new("Browse files", Key.O.WithCtrl, "^O"),
             new("Layout", MainWindow.LayoutKey, "Alt+L"),
         ];
         if (skippedLines)

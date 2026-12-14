@@ -18,10 +18,10 @@ public class EditorSessionTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(60, 10);
-        var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null),
-            () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, watchDisk: false);
-        var host = new Host(app);
-        using var session = new CsvEditorSession(host, window, file.Path);
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        host.Window = window;
+        using var session = new CsvEditorSession(window, file.Path);
         using var workspace = new Window();
         workspace.Add(window);
         queue.WaitUntil(() => window.Document.Index.Complete);
@@ -53,7 +53,7 @@ public class EditorSessionTests
     }
 
     [Fact]
-    public void HostedWindowHasNoTitleBarStartsTheGridAtRowZeroAndShowsThePositionOnTheMessageLine()
+    public void WindowHasNoTitleBarStartsTheGridAtRowZeroAndShowsThePositionOnTheMessageLine()
     {
         using var fixture = new WindowFixture();
         var file = fixture.Opened("hosted.csv", "name,size\nalpha,1\n");
@@ -61,18 +61,19 @@ public class EditorSessionTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(60, 10);
-        var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null),
-            () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, watchDisk: false);
-        using var session = new CsvEditorSession(new Host(app), window, file.Path);
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        host.Window = window;
+        using var session = new CsvEditorSession(window, file.Path);
         using var workspace = new Window { BorderStyle = LineStyle.None };
         workspace.Add(window);
         queue.WaitUntil(() => window.Document.Index.Complete);
         TerminalScreen screen = TerminalHarness.RunWindow(app, workspace, 60, 10, () => session.Activate())[0];
 
-        // The column headers are the first row; the file name is not on screen; the position ends the message line.
+        // The column headers are the first row; the file name is not on screen; the position is the message line's right part.
         Assert.Contains("A Text", screen.Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("hosted.csv", screen.Text(0));
-        Assert.EndsWith(window.PositionText(), screen.Text(WindowFixture.MessageRow));
+        Assert.Equal(window.PositionText(), WindowFixture.MessagePosition(screen.Line(WindowFixture.MessageRow)));
         workspace.Remove(window);
     }
 
@@ -83,9 +84,10 @@ public class EditorSessionTests
         var file = fixture.Opened("pending.csv", "a,b\n1,2\n");
         var queue = new PostQueue();
         using IApplication app = Application.Create();
-        var window = new MainWindow(file, file.Guess.Layout!, 0, new LayoutMemory(null),
-            () => (PickOutcome.Back, null), queue.Post, (_, _) => () => { }, watchDisk: false);
-        var session = new CsvEditorSession(new Host(app), window, file.Path);
+        var host = new FakeEditorHost(app);
+        var window = new MainWindow(file, host, file.Guess.Layout!, 0, new LayoutMemory(null), queue.Post, (_, _) => () => { }, watchDisk: false);
+        host.Window = window;
+        var session = new CsvEditorSession(window, file.Path);
         int callbacks = 0;
         bool? result = null;
         session.Save(ok => { callbacks++; result = ok; });
@@ -95,13 +97,4 @@ public class EditorSessionTests
         Assert.False(result);
     }
 
-    private sealed class Host(IApplication app) : IEditorHost
-    {
-        public IApplication App => app;
-        public void Browse() { }
-        public void Quit() { }
-        public void Close(IEditorSession session) { }
-        public void Navigate(string path, string? fragment) { }
-        public void History(bool forward) { }
-    }
 }

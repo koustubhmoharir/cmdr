@@ -340,8 +340,8 @@ public sealed partial class MainWindowTests
 
         // The screen after the caret was placed is the same as after the cancelled dialog: nothing scrolled.
         Assert.Equal(caret, session.Window.View.CursorOffset);
+        Assert.Equal(session.Screens[1].Text(0), session.Screens[^1].Text(0));
         Assert.Equal(session.Screens[1].Text(1), session.Screens[^1].Text(1));
-        Assert.Equal(session.Screens[1].Text(2), session.Screens[^1].Text(2));
     }
 
     [Fact]

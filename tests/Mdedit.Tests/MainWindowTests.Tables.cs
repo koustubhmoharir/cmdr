@@ -262,7 +262,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(TableEdit.CouldNotEdit, screen.Text(screen.RowOf(TableEdit.CouldNotEdit)));
+        Assert.Equal(TableEdit.CouldNotEdit, MessageLeft(screen, screen.RowOf(TableEdit.CouldNotEdit)));
         Assert.Contains(refused, screen.Text(screen.RowOf(refused)), StringComparison.Ordinal);
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
     }
@@ -290,7 +290,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorUp.WithAlt));
 
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
-        Assert.Equal(TableEdit.HeaderStaysFirst, session.Screens[^1].Text(session.Screens[^1].RowOf(TableEdit.HeaderStaysFirst)));
+        Assert.Equal(TableEdit.HeaderStaysFirst, MessageLeft(session.Screens[^1], session.Screens[^1].RowOf(TableEdit.HeaderStaysFirst)));
     }
 
     [Fact]
@@ -306,18 +306,18 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Alt_Left_outside_a_table_is_still_Back_and_says_No_previous_file_with_no_file_to_go_back_to()
+    public void Alt_Left_outside_a_table_asks_the_host_for_the_previous_place()
     {
         Session session = RunTable(
             Opened("notes.md", Plain),
             (_, window) => window.View.PlaceCaret(Index(Plain, "After"), null),
             (_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt));
 
-        Assert.Equal(MainWindow.NoPreviousFile, session.Screens[^1].Text(session.Screens[^1].RowOf(MainWindow.NoPreviousFile)));
+        Assert.Equal([false], session.Host.Histories);
     }
 
     [Fact]
-    public void Alt_Left_in_a_table_moves_the_column_and_is_not_Back()
+    public void Alt_Left_in_a_table_moves_the_column_and_does_not_ask_the_host()
     {
         Session session = RunTable(
             Opened("notes.md", Plain),
@@ -326,7 +326,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.CursorLeft.WithAlt));
 
         Assert.Equal(new RenderedView.TableCell(0, 1, 0), session.Window.View.TableCellAtCaret());
-        Assert.DoesNotContain(MainWindow.NoPreviousFile, session.Screens[^1].Text(session.Screens[^1].RowOf("notes.md")), StringComparison.Ordinal);
+        Assert.Empty(session.Host.Histories);
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
     }
 
@@ -391,7 +391,7 @@ public sealed partial class MainWindowTests
         });
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(TableEdit.HeaderCannotBeDeleted, screen.Text(screen.RowOf(TableEdit.HeaderCannotBeDeleted)));
+        Assert.Equal(TableEdit.HeaderCannotBeDeleted, MessageLeft(screen, screen.RowOf(TableEdit.HeaderCannotBeDeleted)));
     }
 
     [Fact]
@@ -403,7 +403,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(MainWindow.TableMenuKey));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(MainWindow.NotInTable, screen.Text(screen.RowOf(MainWindow.NotInTable)));
+        Assert.Equal(MainWindow.NotInTable, MessageLeft(screen, screen.RowOf(MainWindow.NotInTable)));
     }
 
     [Fact]
@@ -417,7 +417,7 @@ public sealed partial class MainWindowTests
 
         Assert.False(session.Window.InEditMode);
         TerminalScreen screen = session.Screens[^1];
-        Assert.DoesNotContain("[edit]", screen.Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[edit]", screen.Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -448,7 +448,7 @@ public sealed partial class MainWindowTests
         Assert.True(session.Window.InEditMode);
         Assert.Equal(before, session.Window.Editor.Buffer.Text);
         Assert.Equal(Plain, session.Window.Editor.Buffer.Text);
-        Assert.DoesNotContain(MainWindow.NotInTable, session.Screens[^1].Text(session.Screens[^1].RowOf("notes.md")), StringComparison.Ordinal);
+        Assert.DoesNotContain(MainWindow.NotInTable, session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]

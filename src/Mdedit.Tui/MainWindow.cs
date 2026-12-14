@@ -13,25 +13,23 @@ using Point = System.Drawing.Point;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The borderless main window: the title bar on the first row (the file name on the left, the position on the right), the document, the
-/// message line (the heading path, or a message in its place), and the key hints on the last row. The document area holds the rendered
-/// view, or the source editor in edit mode; both show the one source buffer.
+/// The borderless main window of a Markdown document, shown in a tab of the workspace: the document on the first row, the message line (the
+/// heading path, or a message in its place, with the mode and the position at its right), and the key hints on the last row. The document area
+/// holds the rendered view, or the source editor in edit mode; both show the one source buffer.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <b>Quit and switch.</b> Ctrl+Q stops the window, and Ctrl+O shows the picker over the document; a file chosen there replaces the
-/// document when the window stops (see <see cref="SwitchTo"/>). Both ask about unsaved changes first (see <b>Saving</b>). Esc is swallowed in
-/// view mode: the window has nothing to go back to here (see <b>Links</b> for Alt+Left).
+/// <b>Quit and browse.</b> Ctrl+Q and Ctrl+O are the host's: Ctrl+Q asks the host to quit, and Ctrl+O asks it to browse for another file, and the
+/// host asks about unsaved changes (see <see cref="IEditorHost"/>). Esc is swallowed in view mode (see <b>Links</b> for Alt+Left and Alt+Right).
 /// </para>
 /// <para>
 /// <b>Links.</b> In view mode Tab and Shift+Tab move between links, Ctrl+Enter and a Ctrl+click follow one, and Alt+Left and Alt+Right go back and
-/// forward through the files that followed links left. A file link stops the window with <see cref="SwitchTo"/> set, as Ctrl+O does; the host shows
-/// the file in a new window (see <c>MainWindow.Navigation.cs</c>).
+/// forward through the places the host's tabs left. A file link asks the host to navigate to the file, which opens it in a tab (see
+/// <c>MainWindow.Navigation.cs</c>).
 /// </para>
 /// <para>
-/// <b>Modes.</b> The window opens in view mode, or in read mode when the run's <see cref="DisplayOptions.ReadMode"/> is set (see <b>Read mode</b>), or
-/// in edit mode when the host starts it in the source editor (<c>-s</c>). A new file (one that does not exist yet) opens in edit mode, and a large file
-/// (over <see cref="LargeFileBytes"/> on disk) in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
+/// <b>Modes.</b> The window opens in read mode (see <b>Read mode</b>), except that a new file (one that does not exist yet) opens in edit mode, and a
+/// large file (over <see cref="LargeFileBytes"/> on disk) opens in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
 /// rendered from the buffer when the buffer's version moved since its last render (see <see cref="RenderBuffer"/>). Ctrl+Z and Ctrl+Y undo
 /// and redo the buffer in view mode; in edit mode the editor's own keys do it.
 /// </para>
@@ -42,14 +40,13 @@ namespace Mdedit.Tui;
 /// The keys of <see cref="ReadKeys"/> (h, j, k, l and H, J, K, L, w, b and W, B, Ctrl+J, Ctrl+K, Space, g, G, /, n, N, :, c, C, z, 0 to 6, o,
 /// Enter, Ctrl+H or Backspace, Ctrl+L, <, > and e) run the
 /// commands they stand for, as their modifier keys do; e leaves read mode for view mode (see <see cref="ShowEditableView"/>). A plain click on a
-/// link follows it, as a Ctrl+click does in view mode. Ctrl+E goes to edit mode from read mode. The window opens in read mode when the run's
-/// <see cref="DisplayOptions.ReadMode"/> is set and it would open in view mode; the user's switches between the modes write the choice back, and a
-/// new or large file opening in edit mode does not.
+/// link follows it, as a Ctrl+click does in view mode. Ctrl+E goes to edit mode from read mode. Every window of a tab starts in read mode, except
+/// a new or large file, which starts in edit mode.
 /// </para>
 /// <para>
 /// <b>Line numbers.</b> Both modes show the source line numbers at the left of the document: the view has a gutter
 /// (<see cref="LineNumberGutter"/>), and the editor its own line-number gutter (<see cref="SourceEditor.ShowLineNumbers"/>). Alt+L shows or
-/// hides them in either mode, and the choice is kept for the run in the <see cref="DisplayOptions"/> the host gives every window.
+/// hides them in either mode, and the choice is kept for the run in the <see cref="DisplayOptions"/> that the factory gives every window of its tabs.
 /// </para>
 /// <para>
 /// <b>Go to line.</b> Ctrl+G asks for a line number in both modes (see <c>MainWindow.GoToLine.cs</c>) and goes to that line's start.
@@ -60,13 +57,13 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>Saving.</b> Ctrl+S in either mode writes the buffer's text to the file (see <see cref="DocumentController.SaveFlow"/>). A file that
-/// changed on disk asks Overwrite, Reload or Cancel first. Quitting and Ctrl+O ask Save, Discard or Cancel when the document is dirty, and a
-/// failed save keeps the window open. A new file is dirty until its first save, and its first successful save calls the first-save action.
+/// changed on disk asks Overwrite, Reload or Cancel first. The tab asks about unsaved changes when it is quit or closed, and a
+/// failed save keeps the window open. A new file is dirty until its first save.
 /// </para>
 /// <para>
-/// <b>External changes.</b> A timer checks the file once a second while the window runs (see <see cref="CheckExternalChange"/>). The check waits
-/// while a dialog, the context menu, the picker or a save or close flow is up, and is then done as soon as they close. A deleted file that the
-/// user closes stops the window with <see cref="ReturnToPicker"/> set.
+/// <b>External changes.</b> A timer checks the file once a second while the window is active in its tab (see <see cref="CheckExternalChange"/>).
+/// The check waits while a dialog, the context menu or a save flow is up, and is then done as soon as they close. A deleted file that the user
+/// closes asks the host to close the tab.
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow : Window, ISearchHost
@@ -86,7 +83,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The message of a copy whose text is over <see cref="Osc52.MaxBytes"/>, which is not copied.</summary>
     internal const string TooLargeToCopy = "Too large to copy";
 
-    /// <summary>Shift+F1, in both modes: shows the file path menu for the file (see <see cref="ShowFilePath"/>).</summary>
+    /// <summary>
+    /// Shift+F1, in both modes. The window does not take it: the workspace shows the file path menu of the tab, and the palette's File path runs
+    /// the same key there.
+    /// </summary>
     internal static readonly Key FilePathKey = Key.F1.WithShift;
 
     /// <summary>The size, in bytes on disk, above which a file opens in edit mode, and a view render asks first.</summary>
@@ -137,13 +137,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // The title of the question that a large file's view render asks first.
     private const string LargeFileTitle = "Large file";
 
-    private readonly Func<(PickOutcome Outcome, OpenedFile? File)> _pickFile;
+    private readonly IEditorHost _host;
     private readonly Func<TimeSpan, Action, Action> _schedule;
     private readonly OpenedFile _opened;
     private readonly DocumentController _controller;
-    private readonly Action? _onFirstSave;
     private readonly long _largeFileBytes;
-    private readonly TitleBar _titleBar;
     private readonly DisplayOptions _display;
     private readonly View _content;
     private readonly LineNumberGutter _gutter;
@@ -176,8 +174,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
     // True while a save or close flow runs (see InFlow). The external check waits for it.
     private bool _flowing;
-    private IEditorHost? _host;
+
+    // True while the tab shows this window and the session is active (see ActivateSession): the external check runs only then.
     private bool _active;
+
+    /// <summary>The session of the tab that shows the window, set by the session when it is made. The host closes it when the file is deleted.</summary>
+    internal IEditorSession? Session { get; set; }
+
     internal event Action? SessionChanged;
     internal long Revision { get; private set; }
     internal bool Dirty => _dirty;
@@ -186,7 +189,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// Creates the window over a file, with the view at the document's start.
     /// </summary>
     /// <param name="file">The file to show.</param>
-    /// <param name="pickFile">Shows the picker for Ctrl+O, and reports what it did.</param>
+    /// <param name="host">The host of the tab that shows the window: it quits, browses, navigates and closes for the window.</param>
     /// <param name="schedule">
     /// Runs an action once after a delay on the UI thread, and returns a function that cancels it. Null uses the application's timers.
     /// Tests pass a fake, so that a message's expiry is driven without waiting.
@@ -194,52 +197,29 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <param name="largeFileBytes">
     /// The size above which the file opens in edit mode. Tests lower it; the application uses <see cref="LargeFileBytes"/>.
     /// </param>
-    /// <param name="onFirstSave">
-    /// Runs after the first successful save of a new file, when the host records the file in the recent list. Null for none.
-    /// </param>
-    /// <param name="loadFile">
-    /// Loads a file that a followed link or a Back names, as the picker does: the file, or the message why it does not load. Null uses
-    /// <see cref="MdeditHost.TryLoad"/>.
-    /// </param>
-    /// <param name="back">The back stack shared with the host for the run of documents. Null gives the window a stack of its own.</param>
-    /// <param name="fragment">The fragment of the link that opened the window: the window starts at that heading. Null for none.</param>
-    /// <param name="restore">The place a Back returned to: the window starts with its caret and top line. Null for none.</param>
     /// <param name="display">
-    /// The display choices of the run (see <see cref="DisplayOptions"/>), shared with the other windows of the run. Null gives the window
-    /// choices of its own, with the line numbers on.
-    /// </param>
-    /// <param name="startInSource">
-    /// Opens the window in edit mode even where it would open in read mode (the <c>-s</c> flag). The run's <see cref="DisplayOptions.ReadMode"/>
-    /// is not changed, so only the first window of a run is given it. False for none.
+    /// The display choices of the run (see <see cref="DisplayOptions"/>), shared with the other windows of the factory's tabs. Null gives the
+    /// window choices of its own, with the line numbers on.
     /// </param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     public MainWindow(
         OpenedFile file,
-        Func<(PickOutcome Outcome, OpenedFile? File)> pickFile,
+        IEditorHost host,
         Func<TimeSpan, Action, Action>? schedule = null,
         long largeFileBytes = LargeFileBytes,
-        Action? onFirstSave = null,
-        Func<string, (OpenedFile? Value, string? Error)>? loadFile = null,
-        BackStack? back = null,
-        string? fragment = null,
-        BackEntry? restore = null,
-        DisplayOptions? display = null,
-        bool startInSource = false)
+        DisplayOptions? display = null)
     {
         ArgumentNullException.ThrowIfNull(file);
-        ArgumentNullException.ThrowIfNull(pickFile);
+        ArgumentNullException.ThrowIfNull(host);
 
         _opened = file;
         _controller = new DocumentController(file.File);
-        _onFirstSave = onFirstSave;
-        _pickFile = pickFile;
+        _host = host;
         _schedule = schedule ?? ScheduleOnApp;
         _largeFileBytes = largeFileBytes;
-        _loadFile = loadFile ?? MdeditHost.TryLoad;
-        _back = back ?? new BackStack();
         _display = display ?? new DisplayOptions();
 
-        // No border: the title bar, the document area, the message line and the hints fill the window.
+        // No border: the document area, the message line and the hints fill the window.
         BorderStyle = LineStyle.None;
 
         // The buffer holds the text from the start. A large file's view is rendered only when the view is first shown.
@@ -253,13 +233,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
         // The line-number gutter is at the left of the view, and the view starts after it (zero columns while the gutter is hidden).
         _gutter = new LineNumberGutter(SourceLineOfRow) { X = 0, Y = 0, Height = Dim.Fill() };
         _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { X = Pos.Right(_gutter), Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-        // The document area is the rows between the title bar and the search bar (or the message line), and has no border. It can hold the
-        // focus, as the frame did: a view cannot be focused while its parent cannot, and the view and the editor are focused through it.
-        // It is a tab group, so Tab moves within the view or the editor and does not stop on the area itself.
-        _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
+        // The document area is the rows above the search bar (or the message line), and has no border. It can hold the focus, as the frame did:
+        // a view cannot be focused while its parent cannot, and the view and the editor are focused through it. It is a tab group, so Tab moves
+        // within the view or the editor and does not stop on the area itself.
+        _content = new View { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
         _content.Add(_gutter, _view, _editor);
-        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _titleBar.FileNameClicked += (_, _) => ShowFilePath();
 
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
@@ -273,7 +251,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
-        Add(_titleBar, _content, _search.Bar, _message, _hints);
+        Add(_content, _search.Bar, _message, _hints);
         WriteRaw = sequence => App?.Driver?.WriteRaw(sequence);
 
         // The editor's copies and cuts go to the terminal too (OSC 52), through the window's WriteRaw, so that a test that replaces it sees them.
@@ -299,8 +277,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         };
         _editor.KeyPressed += ClearMessage;
 
-        // A new file (one that does not exist yet) opens in edit mode, as does a large file, which says so, and the first window of a -s run.
-        bool editing = large || !file.File.Exists || startInSource;
+        // A new file (one that does not exist yet) opens in edit mode, as does a large file, which says so. Any other file opens in read mode.
+        bool editing = large || !file.File.Exists;
         _renderedVersion = large ? -1 : _editor.Version;
         if (editing)
         {
@@ -316,16 +294,13 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
         else
         {
-            // The run's read mode applies only where the window would open in view mode.
-            _reading = _display.ReadMode;
+            _reading = true;
             _view.SetFocus();
         }
 
         ApplyLineNumbers();
-        ApplyStart(restore, fragment, file.File.Text.Text.Length);
         bool previous = _dirty;
         _dirty = _controller.IsDirty(_editor.Buffer.Text);
-        UpdateTitle();
         if (previous != _dirty) SessionChanged?.Invoke();
         ShowHints();
         ShowStatus();
@@ -361,28 +336,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <summary>The key hints, for the tests.</summary>
     internal HintsLine Hints => _hints;
 
-    /// <summary>The file chosen with Ctrl+O before the window stopped, or null. The host opens it next.</summary>
-    public OpenedFile? SwitchTo { get; private set; }
-
-    /// <summary>True once the window has stopped because of a quit or a switch.</summary>
-    internal bool Stopped { get; private set; }
-
-    /// <summary>
-    /// True when the window stopped because the file it showed was deleted and the user closed it: the host then shows the recent-files
-    /// picker, as at startup, instead of a document.
-    /// </summary>
-    internal bool ReturnToPicker { get; private set; }
-
-    /// <summary>The name of the file, as the title bar shows it.</summary>
+    /// <summary>The name of the file, without its folder.</summary>
     private string FileName => Path.GetFileName(_opened.Path);
 
     /// <summary>The application, for the questions of edit mode. Only used while the window runs.</summary>
     private IApplication Ui => App ?? throw new InvalidOperationException("The window is not running in an application.");
 
     /// <summary>
-    /// The window's keys that the view and the editor do not take. Ctrl+Q quits, Ctrl+O opens the picker and Ctrl+E switches the mode, in
-    /// both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>), and
-    /// Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>), and Shift+F1 shows the file's path (see <see cref="ShowFilePath"/>).
+    /// The window's keys that the view and the editor do not take. Ctrl+Q asks the host to quit and Ctrl+O asks it to browse, and Ctrl+E switches
+    /// the mode, in both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>),
+    /// and Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). Shift+F1 is not taken: it reaches the workspace.
     /// In edit mode Esc closes an open search or else
     /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
@@ -411,16 +374,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == FilePathKey && _host is null)
-        {
-            // Shift+F1 in both modes. The editor does not bind it, so it reaches here in edit mode too. Hosted, it is left to the workspace.
-            ShowFilePath();
-            return true;
-        }
-
         if (key == Key.O.WithCtrl)
         {
-            OpenPicker();
+            _host.Browse();
             return true;
         }
 
@@ -610,13 +566,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _view.SetPending(null);
         _editing = true;
         _reading = false;
-        _display.ReadMode = false;
         _view.Visible = false;
         _editor.Visible = true;
         _editor.SetFocus();
         EnterEditFolds();
         _editor.PlaceCaret(offset, anchor);
-        UpdateTitle();
+        ShowPosition();
         ShowHints();
         ShowStatus();
     }
@@ -647,7 +602,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Leaves read mode for view mode, where the text can be edited again: the view stays, with its caret, and the run's choice is cleared. Does
+    /// Leaves read mode for view mode, where the text can be edited again: the view stays, with its caret. Does
     /// nothing outside read mode.
     /// </summary>
     internal void ShowEditableView()
@@ -658,12 +613,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
         }
     }
 
-    /// <summary>Sets read mode on or off, with the run's choice and the title, the hints and the status that follow it.</summary>
+    /// <summary>Sets read mode on or off, with the hints and the status that follow it.</summary>
     private void SetReading(bool reading)
     {
         _reading = reading;
-        _display.ReadMode = reading;
-        UpdateTitle();
+        ShowPosition();
         ShowHints();
         ShowStatus();
     }
@@ -723,12 +677,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         _editing = false;
         _reading = false;
-        _display.ReadMode = false;
         _editor.Visible = false;
         _view.Visible = true;
         _view.SetFocus();
         _view.PlaceCaret(offset, anchor);
-        UpdateTitle();
+        ShowPosition();
         ShowHints();
         ShowStatus();
     }
@@ -832,34 +785,23 @@ internal sealed partial class MainWindow : Window, ISearchHost
             _search.Refresh();
         }
 
-        // The line count on the title bar changes with the text, in both modes, and so do the digits of the line numbers.
+        // The line count on the message line changes with the text, in both modes, and so do the digits of the line numbers.
         ApplyLineNumbers();
         ShowStatus();
     }
 
-    /// <summary>Recomputes the dirty state from the buffer and the file, and updates the title.</summary>
+    /// <summary>Recomputes the dirty state from the buffer and the file. The tab shows the star, from the session's dirty state.</summary>
     private void RefreshDirty()
     {
         bool previous = _dirty;
         _dirty = _controller.IsDirty(_editor.Buffer.Text);
-        UpdateTitle();
         if (previous != _dirty) SessionChanged?.Invoke();
     }
 
-    /// <summary>
-    /// The title bar's title: the file name, <c> *</c> when the text differs from the file, and the down-arrow glyph <c> ▾</c> that marks the name
-    /// as clickable (the clickable part, see <see cref="TitleBar.SetTitle"/>), then <c> [edit]</c> in edit mode, or <c> [view]</c> in read mode.
-    /// </summary>
-    private void UpdateTitle()
-    {
-        _titleBar.SetTitle(FileName + (_dirty ? " *" : string.Empty) + " ▾", _editing ? " [edit]" : _reading ? " [view]" : string.Empty);
-        ShowPosition();
-    }
-
-    // The position as the title bar shows it, as set by ShowStatus (see SetPosition).
+    // The position as ShowStatus sets it (see SetPosition).
     private string _position = string.Empty;
 
-    /// <summary>Sets the position: on the title bar, or on the message line when hosted (see <see cref="ShowPosition"/>).</summary>
+    /// <summary>Sets the position, which the message line shows at its right (see <see cref="ShowPosition"/>).</summary>
     private void SetPosition(string position)
     {
         _position = position;
@@ -867,17 +809,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Shows the position. Hosted, the title bar is hidden (the tab shows the name and the star), so the mode and the position are the right part of
-    /// the message line: <c>[view]  Top  12 lines</c>. Otherwise the position is the title bar's, and the mode is part of its title.
+    /// Shows the mode and the position at the right of the message line, as <c>[view]  Top  12 lines</c>. The mode is the one the window is in,
+    /// and it is shown with the position, so that a change of mode is shown with the position it keeps.
     /// </summary>
     private void ShowPosition()
     {
-        if (_host is null)
-        {
-            _titleBar.SetPosition(_position);
-            return;
-        }
-
         string mode = _editing ? "[edit]" : _reading ? "[view]" : string.Empty;
         _message.SetPosition(mode.Length == 0 ? _position : mode + PositionGap + _position);
     }
@@ -992,14 +928,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Shift+F1 and a click on the clickable part of the title (the name, its mark and the glyph): the file path menu, under the name (see
-    /// <see cref="FilePathMenu"/>). The item the user chooses is copied (OSC 52, and the application clipboard as <see cref="CopyView"/> does) and the
-    /// message says what was copied. Esc copies nothing. A path over <see cref="Osc52.MaxBytes"/> is not copied. A hosted window has no title bar:
-    /// the workspace shows the menu for Shift+F1 (see <see cref="IEditorHost"/>), so the key is not handled here.
-    /// </summary>
-    internal void ShowFilePath() =>
-        FilePathMenu.Show(Ui, _titleBar.ClickableBounds, _opened.Path, sequence => WriteRaw(sequence), (text, error) => ShowMessage(text, error));
-
     /// <summary>
     /// Opens the context menu at a screen position, the mouse's for a right-click and the cursor's for the menu key. The entries are Copy
     /// text and Copy Markdown; Cut when there is a selection, and Paste when the application clipboard holds text; Fold or Unfold (labelled by
@@ -1137,7 +1065,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     // Shows the message line's status (the caret's link or the heading path) in view mode, or nothing in edit mode, and the position on the
-    // title bar: the scroll position in view mode, the caret's line and column in edit mode, then the document's line count. A message
+    // message line: the scroll position in view mode, the caret's line and column in edit mode, then the document's line count. A message
     // replaces the status only.
     private void ShowStatus()
     {
@@ -1154,10 +1082,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
         SetPosition(ScrollPosition(_view.TopLine, _view.LineCount, _view.PageLines) + PositionGap + count);
     }
 
-    /// <summary>The gap between the parts of the title bar's position: the scroll position or caret location, and the line count.</summary>
+    /// <summary>The gap between the parts of the position: the scroll position or caret location, and the line count.</summary>
     private const string PositionGap = "  ";
 
-    /// <summary>The line count of the document as the title bar shows it: <c>1 line</c> for one line, else <c>n lines</c>.</summary>
+    /// <summary>The line count of the document as the message line shows it: <c>1 line</c> for one line, else <c>n lines</c>.</summary>
     internal static string LineCountText(int lines) => lines == 1 ? "1 line" : $"{lines} lines";
 
     /// <summary>The caret's 1-based line and column in the editor's text, as <c>line:col</c>, for the edit-mode status.</summary>
@@ -1195,109 +1123,23 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _message.ClearMessage();
     }
 
-    // ----- Quit and switch -----
+    // ----- Quit -----
 
-    /// <summary>Ctrl+Q: the document closes when the unsaved-changes flow lets it, and the window stops.</summary>
-    private void Quit()
-    {
-        if (_host is not null)
-        {
-            _host.Quit();
-            return;
-        }
-        if (CloseOrKeep("Quit") == CloseOutcome.Closed)
-        {
-            Stop();
-        }
-    }
-
-    /// <summary>
-    /// Ctrl+O: the picker is shown, and a file chosen there replaces the document once the unsaved-changes flow lets the document close. A
-    /// quit in the picker quits the application.
-    /// </summary>
-    private void OpenPicker()
-    {
-        if (_host is not null)
-        {
-            _host.Browse();
-            return;
-        }
-        (PickOutcome outcome, OpenedFile? file) = _pickFile();
-        switch (outcome)
-        {
-            case PickOutcome.Chosen when file is not null:
-                if (CloseOrKeep("Open") == CloseOutcome.Closed)
-                {
-                    _back.Clear();
-                    SwitchTo = file;
-                    Stop();
-                }
-
-                break;
-            case PickOutcome.Quit:
-                Quit();
-                break;
-        }
-    }
-
-    /// <summary>
-    /// The unsaved-changes flow of a quit or a switch: Closed means the document may be left. Otherwise the window stays, and a reload or a
-    /// failed save is shown. A new file that the flow saves is recorded in the recent list, as a save from the window is.
-    /// </summary>
-    /// <param name="action">The title of the question: what the user started.</param>
-    private CloseOutcome CloseOrKeep(string action)
-    {
-        bool wasNew = !_opened.File.Exists;
-        CloseResult result = InFlow(() => _controller.CloseFlow(_editor.Buffer.Text, () => AskUnsaved(action), AskExternalChange));
-        RefreshDirty();
-        switch (result.Outcome)
-        {
-            case CloseOutcome.Closed when wasNew && _opened.File.Exists:
-                _onFirstSave?.Invoke();
-                break;
-            case CloseOutcome.Reloaded:
-                ReplaceBufferWithFile();
-                ShowMessage(Reloaded, error: false);
-                break;
-            case CloseOutcome.Failed:
-                ShowMessage(result.Error ?? "the file cannot be saved", error: true);
-                break;
-        }
-
-        return result.Outcome;
-    }
-
-    /// <summary>The question of the unsaved-changes flow. Save is the default, and Esc cancels.</summary>
-    private UnsavedChoice AskUnsaved(string action)
-    {
-        int? choice = Confirm.Choose(Ui, action, $"Save changes to {FileName}?", "Save", "Discard", "Cancel");
-        return choice switch
-        {
-            0 => UnsavedChoice.Save,
-            1 => UnsavedChoice.Discard,
-            _ => UnsavedChoice.Cancel,
-        };
-    }
+    /// <summary>Ctrl+Q: the host quits, which asks about the unsaved changes of the tab.</summary>
+    private void Quit() => _host.Quit();
 
     // ----- Save -----
 
     /// <summary>
-    /// Ctrl+S: writes the text to the file, after the question about a change on disk. The result is shown; a first save of a new file calls
-    /// the first-save action.
+    /// Ctrl+S: writes the text to the file, after the question about a change on disk. The result is shown.
     /// </summary>
     private bool Save()
     {
-        bool wasNew = !_opened.File.Exists;
         SaveResult result = InFlow(() => _controller.SaveFlow(_editor.Buffer.Text, AskExternalChange));
         RefreshDirty();
         switch (result.Outcome)
         {
             case SaveOutcome.Saved:
-                if (wasNew)
-                {
-                    _onFirstSave?.Invoke();
-                }
-
                 ShowMessage(Saved, error: false);
                 break;
             case SaveOutcome.Reloaded:
@@ -1379,7 +1221,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     internal void CheckExternalChange()
     {
-        if (Stopped || !IsIdle)
+        if (!IsIdle)
         {
             return;
         }
@@ -1404,15 +1246,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
                 ShowMessage(KeptDeleted, error: false);
                 break;
             case ExternalOutcome.Close:
-                if (_host is not null)
+                if (Session is { } session)
                 {
-                    _host.Close(_session!);
+                    _host.Close(session);
                 }
-                else
-                {
-                    ReturnToPicker = true;
-                    Stop();
-                }
+
                 break;
             case ExternalOutcome.Failed:
                 RefreshDirty();
@@ -1422,10 +1260,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// True when no save or close flow runs, no dialog, picker, context menu or table cell field is open, and this window is the application's top runnable.
-    /// A dialog or the picker is a runnable on top of it, so none of them is interrupted by a reload.
+    /// True when no save flow runs, no dialog or table cell field is open, and the session is active in its tab with this window in the
+    /// application's top runnable. A dialog is a runnable on top of it, so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && (_host is null ? App?.TopRunnableView == this : _active && HasTopAncestor());
+    private bool IsIdle => !_flowing && _cellField is null && _active && HasTopAncestor();
 
     private bool HasTopAncestor()
     {
@@ -1469,27 +1307,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         return Confirm.Choose(Ui, "Deleted on disk", message, "Keep", "Close") != 1;
     }
 
-    // The timer runs while the window runs: it starts when the window starts running and stops when it stops.
-    protected override void OnIsRunningChanged(bool newIsRunning)
-    {
-        base.OnIsRunningChanged(newIsRunning);
-        if (_host is not null) return;
-        if (newIsRunning)
-        {
-            _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
-            return;
-        }
-
-        StopExternalTimer();
-    }
-
     private bool OnExternalTick()
     {
-        if (Stopped)
-        {
-            return false;
-        }
-
         CheckExternalChange();
         return true;
     }
@@ -1504,20 +1323,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
 
-    private IEditorSession? _session;
-    internal void Mount(IEditorHost host, IEditorSession session)
-    {
-        _host = host;
-        _session = session;
-
-        // The tab shows the name and the star, so the title bar's row goes to the document, and the mode and position move to the message line.
-        _titleBar.Visible = false;
-        _content.Y = 0;
-        ShowPosition();
-    }
     internal void ActivateSession()
     {
         _active = true;
+
+        // Another tab may have changed the choice of the run while this one was hidden.
+        if (_editor.ShowLineNumbers != _display.LineNumbers)
+        {
+            ApplyLineNumbers();
+        }
+
         _externalTimer ??= App?.AddTimeout(ExternalCheckInterval, OnExternalTick);
         CheckExternalChange();
     }
@@ -1532,12 +1347,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
         if (_cellField is null) return true;
         OnCellFieldAction(CellFieldAction.Commit);
         return _cellField is null;
-    }
-
-    private void Stop()
-    {
-        Stopped = true;
-        App?.RequestStop(this);
     }
 
     private Action ScheduleOnApp(TimeSpan delay, Action expire)

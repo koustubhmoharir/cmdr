@@ -126,7 +126,7 @@ public sealed partial class MainWindowTests
 
         // Nothing is written, and the line is drawn with the space before it.
         Assert.Equal(Prose, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("   Some text."), session.Screens[^1].Line(1));
+        Assert.Equal(Row("   Some text."), session.Screens[^1].Line(0));
     }
 
     [Fact]
@@ -275,17 +275,22 @@ public sealed partial class MainWindowTests
     public void The_title_is_marked_dirty_after_typing_and_clean_after_the_undo()
     {
         OpenedFile file = Opened("notes.md", Strong);
+        bool dirtyAfterTyping = false;
 
         Session session = Run(
             file,
             40,
             12,
             (_, window) => window.View.PlaceCaret(Index(Strong, "word"), null),
-            (_, window) => window.NewKeyDownEvent(new Key('x')),
+            (_, window) =>
+            {
+                window.NewKeyDownEvent(new Key('x'));
+                dirtyAfterTyping = window.Dirty;
+            },
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
-        Assert.Contains("notes.md *", session.Screens[2].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("*", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.True(dirtyAfterTyping);
+        Assert.False(session.Window.Dirty);
     }
 
     [Theory]
@@ -435,7 +440,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.View.PlaceTableCell(0, 1, 2),
             (_, window) => window.NewKeyDownEvent(Key.Tab));
 
-        Assert.Equal("No links", session.Screens[^1].Text(10));
+        Assert.Equal("No links", MessageLeft(session.Screens[^1]));
     }
 
     [Fact]

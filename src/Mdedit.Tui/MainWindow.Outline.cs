@@ -17,7 +17,7 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>External changes.</b> While the dialog runs it is the application's top runnable, so the external-change check waits (see
-/// <see cref="IsIdle"/>), as it does for the picker.
+/// <see cref="IsIdle"/>).
 /// </para>
 /// </remarks>
 internal sealed partial class MainWindow
@@ -76,7 +76,7 @@ internal sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Goes to a heading's start: in view mode the view's caret and top line go there, as an anchor link does (see <see cref="FollowAnchor"/>).
+    /// Goes to a heading's start: in view mode the view's caret and top line go there, as a link to a heading of the same file does.
     /// In edit mode the editor's caret goes there, and the editor unfolds the foldings that hide it.
     /// </summary>
     /// <param name="start">The heading's start offset.</param>

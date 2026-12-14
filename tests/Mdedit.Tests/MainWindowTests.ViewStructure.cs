@@ -33,9 +33,9 @@ public sealed partial class MainWindowTests
 
         // Once the caret moves, the virtual line is gone and the rows are as they were before Enter.
         Assert.Equal(Paragraphs, session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("  One."), session.Screens[^1].Line(1));
-        Assert.Equal(Row(string.Empty), session.Screens[^1].Line(2));
-        Assert.Equal(Row("  Two."), session.Screens[^1].Line(3));
+        Assert.Equal(Row("  One."), session.Screens[^1].Line(0));
+        Assert.Equal(Row(string.Empty), session.Screens[^1].Line(1));
+        Assert.Equal(Row("  Two."), session.Screens[^1].Line(2));
     }
 
     [Fact]
@@ -69,9 +69,9 @@ public sealed partial class MainWindowTests
 
         // The space before the caret stays in the source, where Markdown ignores it (the rendered text has none).
         Assert.Equal("Some text\n\nXhere.\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("  Some text "), session.Screens[2].Line(1));
-        Assert.Equal(Row("  here."), session.Screens[2].Line(3));
-        Assert.Equal(Row("  Xhere."), session.Screens[^1].Line(3));
+        Assert.Equal(Row("  Some text "), session.Screens[2].Line(0));
+        Assert.Equal(Row("  here."), session.Screens[2].Line(2));
+        Assert.Equal(Row("  Xhere."), session.Screens[^1].Line(2));
     }
 
     [Fact]
@@ -88,7 +88,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(new Key('x')));
 
         Assert.Equal("- one\n- two\n- x\n", session.Window.Editor.Buffer.Text);
-        Assert.Equal(Row("  • x"), session.Screens[^1].Line(3));
+        Assert.Equal(Row("  • x"), session.Screens[^1].Line(2));
     }
 
     [Fact]
@@ -281,7 +281,7 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.Enter));
 
         // The engine refuses a split inside a link's text (see the report of M6b), so Enter changes nothing and the link is not followed.
-        Assert.Null(session.Window.SwitchTo);
+        Assert.Empty(session.Host.Navigations);
         Assert.Equal(Index(Linked, "two") + 1, session.Window.View.CursorOffset);
         Assert.Equal(Linked, session.Window.Editor.Buffer.Text);
         Assert.StartsWith("Can't edit this here", session.Screens[^1].Text(10), StringComparison.Ordinal);
