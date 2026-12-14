@@ -16,7 +16,7 @@ public sealed partial class EditingWindowTests
 {
     private const string EmbeddedText = "{\n  \"a\": \"x\"\n}";
 
-    // The embedded hints at 120 columns: the left part keeps Open file, and the right part is the back key, the palette's and the quit key.
+    // The embedded hints at 120 columns: the left part keeps Browse files, and the right part is the back key, the palette's and the quit key.
     private const string EmbeddedRightHint = "F4 Back to commands  ^F1 Commands  ^Q Quit";
 
     /// <summary>
@@ -59,7 +59,7 @@ public sealed partial class EditingWindowTests
     {
         List<TerminalScreen> screens = RunEmbedded(120, 24, null);
 
-        Assert.Contains("^O Open", screens[^1].Text(23), StringComparison.Ordinal);
+        Assert.Contains("^O Browse", screens[^1].Text(23), StringComparison.Ordinal);
         Assert.DoesNotContain("^K", screens[^1].Text(23), StringComparison.Ordinal);
         Assert.DoesNotContain("Schema", screens[^1].Text(23), StringComparison.Ordinal);
     }
@@ -155,7 +155,7 @@ public sealed partial class EditingWindowTests
                 TerminalScreen screen = TerminalHarness.Snapshot(fixture.App, top, 100, 40);
                 backRow = PaletteRow(screen, "Back to commands");
                 quitRow = PaletteRow(screen, "Quit");
-                openRow = PaletteRow(screen, "Open file");
+                openRow = PaletteRow(screen, "Browse files");
                 fixture.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
             });
             Keys(fixture.Window, CommandPalette.OpenKey);

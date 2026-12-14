@@ -2,7 +2,7 @@ using Cfgedit.Core.Json;
 
 namespace Cfgedit.Core.Model;
 
-/// <summary>Finds the format for a file name, or for a format name such as the command line's <c>--format</c>.</summary>
+/// <summary>Finds the format for a file name, or for a format name such as <c>json</c>.</summary>
 public static class Formats
 {
     private static readonly IConfigFormat StrictJson = new JsonFormat(JsonDialect.Json);

@@ -23,10 +23,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "A=1\nB=2\n");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ $ {…} (2)", Inside(screen, 1));
+        Assert.Equal("▾ $ {…} (2)", Inside(screen, 0));
         Assert.StartsWith("$  root", screen.Text(22), StringComparison.Ordinal);
     }
 
@@ -35,12 +35,12 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "Logging__Level=info\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ $ {…} (1)", Inside(screen, 1));
-        Assert.Equal("  ▾ Logging: {…} (1)", Inside(screen, 2));
-        Assert.Equal("      Level = info", Inside(screen, 3));
+        Assert.Equal("▾ $ {…} (1)", Inside(screen, 0));
+        Assert.Equal("  ▾ Logging: {…} (1)", Inside(screen, 1));
+        Assert.Equal("      Level = info", Inside(screen, 2));
     }
 
     [Fact]
@@ -48,11 +48,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "A=1 # note\n");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("    A = 1", Inside(screen, 2));
-        Assert.Equal("    # note", Inside(screen, 3));
+        Assert.Equal("    A = 1", Inside(screen, 1));
+        Assert.Equal("    # note", Inside(screen, 2));
     }
 
     // ----- Add -----
@@ -68,7 +68,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -92,8 +91,8 @@ public sealed partial class EditingWindowTests
         Assert.Equal("Add to $", title);
         Assert.Equal(AddKind.EnvEntry, kind);
         Assert.Equal("Logging__Level=info\n", Text(session));
-        Assert.Equal("▾ $ {…} (1)", Inside(session.Screens[^1], 1));
-        Assert.Equal("  ▾ Logging: {…} (1)", Inside(session.Screens[^1], 2));
+        Assert.Equal("▾ $ {…} (1)", Inside(session.Screens[^1], 0));
+        Assert.Equal("  ▾ Logging: {…} (1)", Inside(session.Screens[^1], 1));
     }
 
     [Fact]
@@ -119,13 +118,12 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace),
             (_, w) => Type(w, "pa$s'w"),
             (_, w) => Keys(w, Key.Enter));
 
         Assert.Equal("A=\"pa$s'w\"\n", Text(session));
-        Assert.Equal(LoaderNote, session.Screens[^1].Text(22));
+        Assert.Equal(LoaderNote, Head(session.Screens[^1].Text(22), LoaderNote));
     }
 
     [Fact]
@@ -137,7 +135,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace),
             (_, w) => Type(w, "two words"),
@@ -159,7 +156,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "Svc"),
@@ -173,7 +169,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "# note\nA=1\nB=2\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.Delete));
 
         Assert.Equal("B=2\n", Text(session));
     }
@@ -183,7 +179,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "A=1\nB=2\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
 
         Assert.Equal("B=2\nA=1\n", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
@@ -199,7 +195,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal("G__X=1\nG__A=2\n", Text(session));
@@ -210,10 +205,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "A=1\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('t')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('t')));
 
         Assert.Equal("A=1\n", Text(session));
-        Assert.Equal(StringsOnly, session.Screens[^1].Text(22));
+        Assert.Equal(StringsOnly, Head(session.Screens[^1].Text(22), StringsOnly));
     }
 
     [Fact]
@@ -221,10 +216,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(".env", "A=1\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
 
         Assert.Equal("A=1\n", Text(session));
-        Assert.Equal(NoTable, session.Screens[^1].Text(22));
+        Assert.Equal(NoTable, Head(session.Screens[^1].Text(22), NoTable));
     }
 
     // ----- New file -----
@@ -251,9 +246,9 @@ public sealed partial class EditingWindowTests
         Assert.False(File.Exists(path));
 
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, choice.Format, choice.RootName));
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         // An empty root has nothing to fold, so no fold glyph, as for an empty JSON root.
-        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 1));
+        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 0));
     }
 }

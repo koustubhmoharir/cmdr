@@ -5,7 +5,7 @@ using Shared.Core;
 namespace Cfgedit.Core.Schema;
 
 /// <summary>
-/// The schema state of the file being edited, or checked by <c>--check</c>: it owns the options, the settings and one resolver, chooses the schema on
+/// The schema state of the file being edited: it owns the options, the settings and one resolver, chooses the schema on
 /// each update, and reloads the schema only when the chosen URI changes. Pure (no Terminal.Gui). It never throws for a user's input: a problem with
 /// the settings, a reference or a catalog is listed in <see cref="Problems"/>.
 /// </summary>
@@ -30,7 +30,7 @@ public sealed class SchemaSession
     private SchemaValidation? _validation;
 
     /// <summary>Creates the session.</summary>
-    /// <param name="options">The command line's <c>--schema</c> and <c>--no-schema</c>.</param>
+    /// <param name="options">The schema options: a schema reference or the no-schema flag, and the host's schema.</param>
     /// <param name="settings">The settings.</param>
     /// <param name="sources">
     /// Where schema documents come from, asked in order. Null gives <see cref="DefaultSources"/> over the default cache. There is no fetching here:
@@ -58,7 +58,7 @@ public sealed class SchemaSession
 
     /// <summary>
     /// The sources of a session with no sources given: the embedded documents, the local files, then the cache (<paramref name="cache"/>, which serves
-    /// the remote documents already fetched; null serves none). No source fetches. <c>--check</c> uses these.
+    /// the remote documents already fetched; null serves none). No source fetches.
     /// </summary>
     /// <param name="cache">The cache, or null.</param>
     public static IReadOnlyList<ISchemaSource> DefaultSources(SchemaCache? cache) =>
@@ -255,7 +255,7 @@ public sealed class SchemaSession
     }
 
     /// <summary>
-    /// The choice the file would get with no pick for it (the rules after the pick: a reference in the file, then the catalogs; the command line's
+    /// The choice the file would get with no pick for it (the rules after the pick: a reference in the file, then the catalogs; the schema
     /// options still apply). It is for the picker's "Automatic" row, and changes nothing in the session.
     /// </summary>
     /// <param name="path">The file's path.</param>

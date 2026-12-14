@@ -38,12 +38,12 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("    name: web", Inside(screen, 2));
-        Assert.Equal("w", screen.Cells[2][10].Grapheme);
-        Assert.Equal(" ", screen.Cells[2][9].Grapheme);
+        Assert.Equal("    name: web", Inside(screen, 1));
+        Assert.Equal("w", screen.Cells[1][10].Grapheme);
+        Assert.Equal(" ", screen.Cells[1][9].Grapheme);
         AssertHints(screen, EditingHints);
     }
 
@@ -56,7 +56,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Assert.Equal(10, EditorOf(w).Frame.Width));
@@ -72,7 +71,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Assert.Equal(13, EditorOf(w).Frame.Width));
     }
@@ -86,7 +84,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             40,
             12,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) =>
@@ -106,7 +103,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, new string('a', 15)),
             (_, w) => Assert.Equal(17, EditorOf(w).Frame.Width),
@@ -117,7 +113,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         // The field widens before it would scroll, so every typed character stays on screen, not only the last ones.
         TerminalScreen typed = session.Screens[2];
-        Assert.StartsWith("    name: " + new string('a', 15), typed.Text(2), StringComparison.Ordinal);
+        Assert.StartsWith("    name: " + new string('a', 15), typed.Text(1), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -129,7 +125,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Assert.Equal(10, EditorOf(w).Frame.Width));
@@ -145,7 +140,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Assert.Equal(14, EditorOf(w).Frame.Width));
     }
@@ -155,11 +149,11 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("n", screen.Cells[2][4].Grapheme);
-        Assert.Equal("    name", Inside(screen, 2));
+        Assert.Equal("n", screen.Cells[1][4].Grapheme);
+        Assert.Equal("    name", Inside(screen, 1));
     }
 
     [Fact]
@@ -173,13 +167,12 @@ public sealed partial class EditingWindowTests : IDisposable
             40,
             12,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorRight, Key.CursorRight, Key.CursorRight, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(new string(' ', 9) + "note=\"" + new string('b', 22), Inside(screen, 3));
-        Assert.Equal("=", screen.Cells[3][13].Grapheme);
-        Assert.Equal("b", screen.Cells[3][15].Grapheme);
+        Assert.Equal(new string(' ', 9) + "note=\"" + new string('b', 22), Inside(screen, 2));
+        Assert.Equal("=", screen.Cells[2][13].Grapheme);
+        Assert.Equal("b", screen.Cells[2][15].Grapheme);
     }
 
     [Fact]
@@ -187,12 +180,12 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("app.config", "<configuration>\n  <note>hello</note>\n</configuration>");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("h", screen.Cells[2][10].Grapheme);
+        Assert.Equal("h", screen.Cells[1][10].Grapheme);
         // The field is 10 columns wide: it covers the rest of the closing tag after the text.
-        Assert.Equal("    <note>hello     e>", Inside(screen, 2));
+        Assert.Equal("    <note>hello     e>", Inside(screen, 1));
     }
 
     [Fact]
@@ -205,7 +198,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "gateway"),
             (_, w) => Keys(w, Key.Enter));
@@ -213,8 +205,8 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.Equal("{\n  \"name\": \"gateway\",\n  \"port\": 8080\n}", Text(session));
         Assert.Equal(1, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("    name: gateway", Inside(session.Screens[^1], 2));
-        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
+        Assert.Equal("    name: gateway", Inside(session.Screens[^1], 1));
+        Assert.Equal("$.name  string", Head(session.Screens[^1].Text(22), "$.name  string"));
     }
 
     [Fact]
@@ -227,15 +219,14 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "xyz"),
             (_, w) => Keys(w, Key.Esc));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("    name: web", Inside(screen, 2));
-        Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal("    name: web", Inside(screen, 1));
+        Assert.Contains("[jsonc]", screen.Text(22), StringComparison.Ordinal);
         AssertHints(screen, TreeHints);
     }
 
@@ -249,12 +240,11 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.Enter),
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("Nothing to undo", session.Screens[^1].Text(22));
+        Assert.Equal("Nothing to undo", Head(session.Screens[^1].Text(22), "Nothing to undo"));
     }
 
     [Fact]
@@ -267,15 +257,14 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
             (_, w) => Type(w, "x"),
             (_, w) => Keys(w, Key.Enter));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("'8080x' is not a valid number", screen.Text(22));
-        Assert.Equal("8", screen.Cells[3][10].Grapheme);
+        Assert.Equal("'8080x' is not a valid number", Head(screen.Text(22), "'8080x' is not a valid number"));
+        Assert.Equal("8", screen.Cells[2][10].Grapheme);
         AssertHints(screen, EditingHints);
     }
 
@@ -289,7 +278,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.Enter),
             (_, w) => Keys(w, Key.Backspace),
             (_, w) => Type(w, "a"),
@@ -297,8 +285,8 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("{\"a\": 1, \"b\": 2}", Text(session));
-        Assert.Equal("a member named 'a' already exists", screen.Text(22));
-        Assert.Equal("    a", Inside(screen, 3));
+        Assert.Equal("a member named 'a' already exists", Head(screen.Text(22), "a member named 'a' already exists"));
+        Assert.Equal("    a", Inside(screen, 2));
     }
 
     // ----- Tab and Shift+Tab -----
@@ -313,7 +301,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
             (_, w) => Type(w, "1"),
             (_, w) => Keys(w, Key.Tab),
@@ -324,7 +311,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.Equal("{\n  \"a\": \"x1\",\n  \"b2\": \"y\",\n  \"c\": \"z\"\n}", Text(session));
         Assert.Equal(1, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("    a: x1", Inside(session.Screens[^1], 2));
+        Assert.Equal("    a: x1", Inside(session.Screens[^1], 1));
     }
 
     [Fact]
@@ -337,13 +324,12 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.Enter),
             (_, w) => Keys(w, Key.Tab));
 
         Assert.Equal(2, session.Window.Tree.CursorRow);
         Assert.Equal(0, session.Window.Tree.CursorPart);
-        Assert.Equal("    c", Inside(session.Screens[^1], 3));
+        Assert.Equal("    c", Inside(session.Screens[^1], 2));
     }
 
     [Fact]
@@ -351,11 +337,11 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Tab));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Tab));
 
         Assert.Equal(1, session.Window.Tree.CursorRow);
         Assert.Equal(0, session.Window.Tree.CursorPart);
-        Assert.Equal("    name: web", Inside(session.Screens[^1], 2));
+        Assert.Equal("    name: web", Inside(session.Screens[^1], 1));
     }
 
     // ----- Flip, null, no editor -----
@@ -370,7 +356,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -403,7 +388,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -435,7 +419,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, v => v.NewKeyDownEvent(Key.Esc), null);
@@ -445,7 +428,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         Assert.Equal(text, Text(session));
-        Assert.Equal("Nothing to undo", session.Screens[^1].Text(22));
+        Assert.Equal("Nothing to undo", Head(session.Screens[^1].Text(22), "Nothing to undo"));
     }
 
     [Fact]
@@ -459,7 +442,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(2), null);
@@ -469,7 +451,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         Assert.Equal(text, Text(session));
-        Assert.Equal("Nothing to undo", session.Screens[^1].Text(22));
+        Assert.Equal("Nothing to undo", Head(session.Screens[^1].Text(22), "Nothing to undo"));
     }
 
     [Fact]
@@ -477,10 +459,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", "{\n  \"cr\": \"a\\rb\"\n}");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         Assert.Equal("{\n  \"cr\": \"a\\rb\"\n}", Text(session));
-        Assert.Equal("this value can only be edited in text mode (Ctrl+E)", session.Screens[^1].Text(22));
+        Assert.Equal("this value can only be edited in text mode (Ctrl+E)", Head(session.Screens[^1].Text(22), "this value can only be edited in text mode (Ctrl+E)"));
     }
 
     [Fact]
@@ -488,9 +470,9 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Enter));
 
-        Assert.Equal("this part cannot be edited", session.Screens[^1].Text(22));
+        Assert.Equal("this part cannot be edited", Head(session.Screens[^1].Text(22), "this part cannot be edited"));
     }
 
     [Fact]
@@ -498,9 +480,9 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.F2));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.F2));
 
-        Assert.Equal("this part cannot be edited", session.Screens[^1].Text(22));
+        Assert.Equal("this part cannot be edited", Head(session.Screens[^1].Text(22), "this part cannot be edited"));
     }
 
     // ----- Multi-line editor -----
@@ -515,7 +497,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -536,7 +517,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.NotNull(shown);
         Assert.Contains("Edit string $.name", shown!.Text(0), StringComparison.Ordinal);
         Assert.Equal("{\n  \"name\": \"a\\nb\",\n  \"port\": 8080\n}", Text(session));
-        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  string", Head(session.Screens[^1].Text(22), "$.name  string"));
     }
 
     [Fact]
@@ -572,7 +553,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             width,
             height,
-            null,
             null,
             (app, w) =>
             {
@@ -611,7 +591,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -640,7 +619,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -696,7 +674,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -733,7 +710,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -775,7 +751,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -807,13 +782,12 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "9999"),
             (_, w) => Keys(w, Key.Enter, Key.CursorUp, Key.Z.WithCtrl),
             (_, w) => Keys(w, Key.Y.WithCtrl));
 
-        Assert.Equal("$.port  number", session.Screens[3].Text(22));
+        Assert.Equal("$.port  number", Head(session.Screens[3].Text(22), "$.port  number"));
         Assert.Equal("{\n  \"name\": \"web\",\n  \"port\": 9999\n}", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
     }
@@ -827,7 +801,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "gw"),
@@ -848,7 +821,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "gw"),
             (_, w) => Keys(w, Key.Enter),
@@ -863,9 +835,9 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Y.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Y.WithCtrl));
 
-        Assert.Equal("Nothing to redo", session.Screens[^1].Text(22));
+        Assert.Equal("Nothing to redo", Head(session.Screens[^1].Text(22), "Nothing to redo"));
     }
 
     // ----- Save -----
@@ -875,10 +847,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.S.WithCtrl));
+        Session session = RunNested(file, 80, 24, null, (_, w) => Keys(w, Key.S.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("Saved", screen.Text(22));
+        Assert.Equal("Saved", Head(screen.Text(22), "Saved"));
         Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal(JsonText, File.ReadAllText(file.Path));
     }
@@ -888,21 +860,20 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "gw"),
             (_, w) => Keys(w, Key.Enter, Key.S.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("Saved", screen.Text(22));
+        Assert.Equal("Saved", Head(screen.Text(22), "Saved"));
         Assert.Contains("settings.json ▾ [jsonc]", screen.Text(0), StringComparison.Ordinal);
         Assert.Equal("{\n  \"name\": \"gw\",\n  \"port\": 8080\n}", File.ReadAllText(file.Path));
-        Assert.Equal(screen.Normal.Foreground, screen.At("Saved").Foreground);
+        Assert.Equal(Shared.Tui.BarColors.Text, screen.At("Saved").Foreground);
     }
 
     [Fact]
@@ -910,11 +881,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "gw"),
@@ -937,13 +907,12 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
             (_, w) => Type(w, "!"),
             (_, w) => Keys(w, Key.S.WithCtrl));
 
         Assert.Equal("{\n  \"name\": \"web!\",\n  \"port\": 8080\n}", File.ReadAllText(file.Path));
-        Assert.Equal("Saved", session.Screens[^1].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[^1].Text(22), "Saved"));
     }
 
     [Fact]
@@ -957,7 +926,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "the save prompt", IsDialogTitled("Save"), null, "Overwrite");
@@ -968,7 +936,7 @@ public sealed partial class EditingWindowTests : IDisposable
             });
 
         Assert.Equal("{\n  \"name\": \"gw\",\n  \"port\": 8080\n}", File.ReadAllText(file.Path));
-        Assert.Equal("Saved", session.Screens[^1].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[^1].Text(22), "Saved"));
     }
 
     [Fact]
@@ -981,7 +949,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -996,8 +963,8 @@ public sealed partial class EditingWindowTests : IDisposable
 
         Assert.Equal("{\"changed\": true}", Text(session));
         Assert.Equal("{\"changed\": true}", File.ReadAllText(file.Path));
-        Assert.Equal("Reloaded", session.Screens[^1].Text(22));
-        Assert.Contains("settings.json ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal("Reloaded", Head(session.Screens[^1].Text(22), "Reloaded"));
+        Assert.Contains("[jsonc]", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1006,11 +973,10 @@ public sealed partial class EditingWindowTests : IDisposable
         OpenedFile file = Open("settings.json", JsonText);
         File.WriteAllText(file.Path, "{\"changed\": true}");
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1034,11 +1000,10 @@ public sealed partial class EditingWindowTests : IDisposable
         OpenedFile file = Open("settings.json", JsonText);
         File.WriteAllText(file.Path, "{\"changed\": true}");
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1064,7 +1029,6 @@ public sealed partial class EditingWindowTests : IDisposable
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 Directory.Delete(folder, recursive: true);
@@ -1075,7 +1039,7 @@ public sealed partial class EditingWindowTests : IDisposable
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("does not exist", screen.Text(22), StringComparison.Ordinal);
-        Assert.Equal(ErrorColor, screen.At("does not exist").Foreground);
+        Assert.Equal(Shared.Tui.StatusColors.Error, screen.At("does not exist").Foreground);
         Assert.False(session.Window.Stopped);
     }
 
@@ -1086,11 +1050,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1110,11 +1073,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1136,11 +1098,10 @@ public sealed partial class EditingWindowTests : IDisposable
         OpenedFile file = Open("settings.json", JsonText);
         string folder = Path.GetDirectoryName(file.Path)!;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1159,54 +1120,33 @@ public sealed partial class EditingWindowTests : IDisposable
         Assert.Contains("does not exist", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
-    [Theory]
-    [InlineData("Cancel", false)]
-    [InlineData("Discard", true)]
-    public void Ctrl_O_with_unsaved_changes_asks_only_after_a_file_is_chosen(string answer, bool switched)
+    [Fact]
+    public void Ctrl_O_in_a_tab_asks_the_host_to_browse_and_keeps_the_document()
     {
         OpenedFile file = Open("settings.json", JsonText);
-        OpenedFile second = Open("other.json", "{}");
 
-        Session session = Run(
-            file,
-            80,
-            24,
-            () => (PickOutcome.Chosen, second),
-            null,
-            (app, w) =>
-            {
-                using var prompt = new DialogWatch(app, "the switch prompt", IsDialogTitled("Open"), null, answer);
-                Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace);
-                Type(w, "gw");
-                Keys(w, Key.Enter, Key.O.WithCtrl);
-                prompt.Finish();
-            });
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.O.WithCtrl));
 
-        Assert.Equal(switched ? second : null, session.Window.SwitchTo);
-        Assert.Equal(switched, session.Window.Stopped);
+        var host = (FakeEditorHost)session.Window.EditorHost!;
+        Assert.Equal(1, host.BrowseCount);
+        Assert.Equal(0, host.QuitCount);
+        Assert.Equal("$  object", Head(session.Screens[^1].Text(22), "$  object"));
     }
 
     [Fact]
-    public void Ctrl_O_with_the_picker_left_with_Esc_asks_nothing()
+    public void Ctrl_O_nested_does_nothing_and_keeps_the_field_open()
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            () => (PickOutcome.Back, null),
             null,
-            (app, w) =>
-            {
-                using var prompt = new DialogWatch(app, "no prompt", IsDialogTitled("Open"), null, "Cancel");
-                Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End, Key.Backspace, Key.Backspace, Key.Backspace);
-                Type(w, "gw");
-                Keys(w, Key.Enter, Key.O.WithCtrl);
-                prompt.Finish(expectOpened: false);
-            });
+            (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
+            (_, w) => Keys(w, Key.O.WithCtrl));
 
-        Assert.Null(session.Window.SwitchTo);
+        Assert.True(session.Window.Tree.IsEditing);
         Assert.False(session.Window.Stopped);
     }
 
@@ -1217,10 +1157,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Z.WithCtrl), (_, w) => Keys(w, Key.CursorDown));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Z.WithCtrl), (_, w) => Keys(w, Key.CursorDown));
 
-        Assert.Equal("Nothing to undo", session.Screens[1].Text(22));
-        Assert.Equal("$.name  key", session.Screens[2].Text(22));
+        Assert.Equal("Nothing to undo", Head(session.Screens[1].Text(22), "Nothing to undo"));
+        Assert.Equal("$.name  key", Head(session.Screens[2].Text(22), "$.name  key"));
     }
 
     [Fact]
@@ -1233,7 +1173,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             (delay, expire) =>
             {
                 Assert.Equal(TimeSpan.FromSeconds(4), delay);
@@ -1243,8 +1182,8 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Z.WithCtrl),
             (_, _) => expiries[^1]());
 
-        Assert.Equal("Nothing to undo", session.Screens[1].Text(22));
-        Assert.Equal("$  object", session.Screens[2].Text(22));
+        Assert.Equal("Nothing to undo", Head(session.Screens[1].Text(22), "Nothing to undo"));
+        Assert.Equal("$  object", Head(session.Screens[2].Text(22), "$  object"));
         AssertHints(session.Screens[2], TreeHints);
     }
 
@@ -1258,7 +1197,6 @@ public sealed partial class EditingWindowTests : IDisposable
             file,
             80,
             24,
-            null,
             (_, expire) =>
             {
                 expiries.Add(expire);
@@ -1269,7 +1207,7 @@ public sealed partial class EditingWindowTests : IDisposable
             (_, w) => Keys(w, Key.Enter),
             (_, _) => expiries[^1]());
 
-        Assert.Equal("$.port  number", session.Screens[^1].Text(22));
+        Assert.Equal("$.port  number", Head(session.Screens[^1].Text(22), "$.port  number"));
         AssertHints(session.Screens[^1], EditingHints);
     }
 
@@ -1278,10 +1216,10 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Z.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Z.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(screen.Normal.Foreground, screen.At("Nothing to undo").Foreground);
+        Assert.Equal(Shared.Tui.BarColors.Text, screen.At("Nothing to undo").Foreground);
     }
 
     [Fact]
@@ -1289,7 +1227,7 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         AssertHints(session.Screens[0], TreeHints);
     }
@@ -1299,7 +1237,7 @@ public sealed partial class EditingWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 40, 12, null, null);
+        Session session = Run(file, 40, 12, null);
 
         string row = session.Screens[0].Text(11);
         Assert.Equal("a/i Add  d Dup  …  ^F1 Commands  ^Q Quit", row);
@@ -1347,7 +1285,6 @@ public sealed partial class EditingWindowTests : IDisposable
             width,
             height,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the multi-line editor", v => v is MultilineEditor, v => shown = Snap(app, v, width, height), "OK");
@@ -1361,8 +1298,20 @@ public sealed partial class EditingWindowTests : IDisposable
     private static string Inside(TerminalScreen screen, int row) =>
         string.Concat(screen.Cells[row].Select(cell => cell.Grapheme)).TrimEnd();
 
+    // The first columns of a detail line, as long as the expected text. The info at the right edge follows the message, so the row is
+    // compared only up to the expected text's length.
+    private static string Head(string row, string expected) => row.Length > expected.Length ? row[..expected.Length] : row;
+
     // The inline field the tree holds while a value is edited.
     private static InlineEditor EditorOf(MainWindow window) => window.Tree.GetSubViews().OfType<InlineEditor>().Single();
+
+    // Nested, the quit key is Back to the host, so the left part of the hints is cut sooner: its first columns and that key are compared.
+    private static void AssertNestedHints(TerminalScreen screen, string left)
+    {
+        string row = screen.Text(23);
+        Assert.StartsWith(left[..Math.Min(left.Length, 30)], row, StringComparison.Ordinal);
+        Assert.EndsWith("^Q Back to cmdr", row, StringComparison.Ordinal);
+    }
 
     private static void AssertHints(TerminalScreen screen, string left)
     {
@@ -1391,18 +1340,46 @@ public sealed partial class EditingWindowTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// Runs the window in a tab of a host, with a fake host whose Quit stops it. The title bar is not drawn: the tree starts at the first row, and
+    /// the detail line's right part has the window's information.
+    /// </summary>
     private static Session Run(
         OpenedFile file,
         int width,
         int height,
-        Func<(PickOutcome Outcome, OpenedFile? File)>? pick,
         Func<TimeSpan, Action, Action>? schedule,
         params Action<IApplication, MainWindow>[] steps)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, pick ?? (() => (PickOutcome.Back, null)), schedule);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, schedule);
+        host.Window = window;
+        return Drive(app, window, width, height, steps);
+    }
+
+    /// <summary>
+    /// Runs the window nested in a host, as <see cref="HostedEditor"/> shows it: the title bar is on the first row, and Ctrl+Q goes back to the
+    /// host. The schema is the window's own, as the settings give it.
+    /// </summary>
+    private static Session RunNested(
+        OpenedFile file,
+        int width,
+        int height,
+        Func<TimeSpan, Action, Action>? schedule,
+        params Action<IApplication, MainWindow>[] steps)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(width, height);
+        using var window = new MainWindow(file, host: null, schedule, hostName: HostName);
+        return Drive(app, window, width, height, steps);
+    }
+
+    private static Session Drive(IApplication app, MainWindow window, int width, int height, Action<IApplication, MainWindow>[] steps)
+    {
         List<TerminalScreen> screens = TerminalHarness.RunWindow(
             app,
             window,

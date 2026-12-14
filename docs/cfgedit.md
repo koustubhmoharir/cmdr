@@ -65,7 +65,7 @@ description. The last line lists the main keys; `^F1 Commands` and `^Q Quit` sta
 
 Values are shown as they are, without quotes or escapes: a line break shows as `⏎`, a tab as `→`, other control
 characters as `·`. An empty JSON string shows as a dim `""`. XML attributes that do not fit on the line wrap under the
-first attribute. The title bar on the first row shows the file name, then `[format]`, the mode and the schema. A name ending in `*` means there are unsaved changes. Hosted in termex there is no title bar: the tab shows the name, and the format, the mode and the schema are at the right of the detail line.
+first attribute. The title bar on the first row shows the file name, then `[format]`, the mode and the schema. A name ending in `*` means there are unsaved changes. In a tab (in termex, or in cmdr's or logvu's config tab) there is no title bar: the tab shows the name, and the format, the mode and the schema are at the right of the detail line. In text mode the caret's place follows them, as `[jsonc] [text]  3:7  20 lines` (the line and column, then the line count); nested, the title bar shows the caret's place instead.
 
 ## Keys
 
@@ -96,7 +96,7 @@ first attribute. The title bar on the first row shows the file name, then `[form
 | Ctrl+Z, `u` / Ctrl+Y | Undo / redo |
 | Ctrl+E | Switch between the tree and the text |
 | Ctrl+S | Save |
-| Ctrl+O | Open another file |
+| Ctrl+O | Browse for another file, with the host's file browser (nested, it does nothing) |
 | Ctrl+Q | Quit |
 
 **Editing a value.** Enter opens a field over the part with its current value, as wide as the value (at least 10
@@ -106,8 +106,8 @@ in a multi-line editor (F4 switches to it from the field); OK or F2 commits, Esc
 until Ctrl+S.
 
 **Saving.** Ctrl+S writes the file in place, keeping its permissions and owner. If the file was changed by someone else
-since it was opened, cfgedit asks whether to overwrite it, reload it, or cancel. Quitting or opening another file with
-unsaved changes asks whether to save, discard or cancel; the default is Save.
+since it was opened, cfgedit asks whether to overwrite it, reload it, or cancel. Quitting a nested editor, or leaving its tab,
+with unsaved changes asks whether to save, discard or cancel; the default is Save.
 
 **Changes on disk while it is open.** cfgedit checks the file once a second, so a change made by another program shows
 up without a save. A change to a file with no unsaved edits reloads it. The reload is an undo step: Ctrl+Z goes back to
@@ -193,8 +193,8 @@ its own, so opening it in cfgedit gives completion and help.
 Ctrl+F1 opens the command palette over the tree, the table editor or the text: the commands of that mode, each with its
 key at the right, under a filter field. A click on `^F1 Commands` at the right of the hints row opens it too. The tree's
 list follows the place and the document: Show as table where `T` applies, the problem commands while there are
-problems, Help where F1 has something to say, and the attribute commands in XML. A hosted editor lists no Schema or Open
-file, and its last command goes back to the host. The palette is not offered while a field is open. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
+problems, Help where F1 has something to say, and the attribute commands in XML. A nested editor lists no Schema or Browse
+files, and its last command goes back to the host. An embedded one lists no Schema, and Back to the tab (F4) before its quit command. The palette is not offered while a field is open. Opened from the search field, it lists the commands of the content the search acts on, and runs the chosen one there; Esc gives the focus back to the field.
 
 | Key | |
 |---|---|

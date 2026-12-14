@@ -38,10 +38,10 @@ public sealed class ConfigEditorFactory(IReadOnlyList<IConfigCheck> checks) : IE
             SchemaFetcher? fetcher = cache is null ? null : new SchemaFetcher();
             try
             {
-                var window = new MainWindow(file, () => (PickOutcome.Back, null), schema: schema, fetcher: fetcher, cache: cache);
+                var window = new MainWindow(file, host, schema: schema, fetcher: fetcher, cache: cache);
                 window.SharedSettings = () => _settings!;
                 window.SettingsChanged = settings => _settings = settings;
-                return new ConfigEditorSession(host, path, window, fetcher);
+                return new ConfigEditorSession(path, window, fetcher);
             }
             catch
             {
@@ -60,12 +60,11 @@ internal sealed class ConfigEditorSession : IEditorSession
 {
     private readonly MainWindow _window;
     private readonly SchemaFetcher? _fetcher;
-    public ConfigEditorSession(IEditorHost host, string path, MainWindow window, SchemaFetcher? fetcher)
+    public ConfigEditorSession(string path, MainWindow window, SchemaFetcher? fetcher)
     {
         Path = path;
         _window = window;
         _fetcher = fetcher;
-        window.EditorHost = host;
         window.EditorSession = this;
         window.InitializeSessionState();
         window.SessionChanged += OnChanged;

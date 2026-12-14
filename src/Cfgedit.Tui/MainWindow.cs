@@ -14,22 +14,11 @@ using Terminal.Gui.Views;
 
 namespace Cfgedit.Tui;
 
-/// <summary>What the picker shown with Ctrl+O did: a file chosen, the picker left with Esc, or the application quit with Ctrl+Q.</summary>
-internal enum PickOutcome
-{
-    /// <summary>Esc: the picker was left and the document stays.</summary>
-    Back,
-
-    /// <summary>A file was opened in the picker.</summary>
-    Chosen,
-
-    /// <summary>Ctrl+Q in the picker: the application quits.</summary>
-    Quit,
-}
-
 /// <summary>
-/// The borderless main window: the title bar (the file name, a star when it has unsaved changes, and its format) over the tree;
-/// the detail line of the focused part, or a message in its place; and the key hints on the last row.
+/// The main window of the editor, shown in one of three ways: in a tab of a host (termex, through <see cref="ConfigEditorFactory"/>), embedded in a
+/// tab of cmdr or logvu (through <see cref="TabConfigEditor"/>), or nested in a host's application (through <see cref="HostedEditor"/>). The
+/// title bar (the file name, a star when it has unsaved changes, and its format) is over the tree, the detail line of the focused part or a message
+/// in its place, and the key hints on the last row. A window in a host's tab has no title bar: its information is on the detail line.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -38,13 +27,13 @@ internal enum PickOutcome
 /// commit the field first, and when the commit fails they do nothing.
 /// </para>
 /// <para>
-/// <b>Quit and switch.</b> Ctrl+Q stops the window. Ctrl+O shows the picker over the document, and a file chosen there replaces the
-/// document when the window stops (see <see cref="SwitchTo"/>). Both ask about unsaved changes first, through the controller's flows.
+/// <b>Quit.</b> Ctrl+Q stops a nested window, after the unsaved-changes flow. In a host's tab it is the host's quit, which the host runs. Ctrl+O
+/// is the host's file browser in a tab, and does nothing nested.
 /// </para>
 /// <para>
 /// <b>External changes.</b> A timer checks the file once a second while the window runs (see <see cref="CheckExternalChange"/>). The check
 /// is skipped, and tried again on the next tick, while an inline editor is open, another runnable is on top, or a save or close flow runs.
-/// A deleted file that the user closes stops the window with <see cref="ReturnToPicker"/> set.
+/// A deleted file that the user closes stops the window.
 /// </para>
 /// </remarks>
 internal sealed class MainWindow : Window, ISearchHost
@@ -91,7 +80,6 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The message of Shift+F8 when it wraps from the first problem to the last.</summary>
     internal const string WrappedToLast = "wrapped to the last problem";
 
-    private readonly Func<(PickOutcome Outcome, OpenedFile? File)> _pickFile;
     private readonly Func<TimeSpan, Action, Action> _schedule;
     private readonly OpenedFile _opened;
     private readonly EditController _controller;
@@ -104,26 +92,13 @@ internal sealed class MainWindow : Window, ISearchHost
     private readonly DetailLine _detail;
     private readonly HintsLine _hints;
     private readonly TreeSearch _search;
-    private readonly Action? _onFirstSave;
-    private IEditorHost? _editorHost;
 
     /// <summary>
-    /// The workspace that hosts the window, or null (see also <see cref="HostedEditor"/>, which is another mode). Setting it hides the title bar
-    /// and gives its row to the document area (the tab shows the name and the star), and moves the title's other
-    /// information to the detail line's right part (see <see cref="ShowTitleInfo"/>).
+    /// The workspace that hosts the window in one of its tabs, or null when the window is nested (see <see cref="HostedEditor"/>). Set by the
+    /// constructor. A window in a tab has no title bar: the tab shows the name and the star, and the title's other information is on the detail
+    /// line's right part (see <see cref="ShowTitleInfo"/>).
     /// </summary>
-    internal IEditorHost? EditorHost
-    {
-        get => _editorHost;
-        set
-        {
-            _editorHost = value;
-            _titleBar.Visible = value is null;
-            _content.Y = value is null ? 1 : 0;
-            ShowTitleInfo();
-            SetNeedsLayout();
-        }
-    }
+    internal IEditorHost? EditorHost { get; }
 
     // The title's information after the file name and star: [format], the mode and the schema's fragment, as UpdateTitle makes it.
     private string _titleInfo = string.Empty;
@@ -138,7 +113,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private bool _sessionDisposed;
     private bool _sessionActive;
 
-    // The host's name when the window runs nested in a host (see HostedEditor), else null. A nested window has no switch to another file and no
+    // The host's name when the window runs nested in a host (see HostedEditor), else null. A nested window has no tab, no file browser and no
     // schema picker.
     private readonly string? _hostName;
 
@@ -185,14 +160,16 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Creates the window over a file, with the tree's cursor at its start.
     /// </summary>
     /// <param name="file">The file to show.</param>
-    /// <param name="pickFile">Shows the picker for Ctrl+O, and reports what it did.</param>
+    /// <param name="host">
+    /// The workspace whose tab the window is in (see <see cref="ConfigEditorFactory"/> and <see cref="TabConfigEditor"/>), or null for a nested window.
+    /// The window's Quit, Ctrl+O (the host's file browser) and close go to it. Without a host, <paramref name="hostName"/> is required.
+    /// </param>
     /// <param name="schedule">
     /// Runs an action once after a delay on the UI thread, and returns a function that cancels it. Null uses the application's timers.
     /// Tests pass a fake, so that a message's expiry is driven without waiting.
     /// </param>
-    /// <param name="onFirstSave">Called after the file's first successful save, when it was new. The host records it in the recent list then.</param>
     /// <param name="schema">
-    /// The schema state of the file: the command line's options and the settings, as the host made them. Null is no options and no settings,
+    /// The schema state of the file: the schema options and the settings, as the host made them. Null is no options and no settings,
     /// so that only a reference in the file can name a schema.
     /// </param>
     /// <param name="fetcher">
@@ -204,8 +181,9 @@ internal sealed class MainWindow : Window, ISearchHost
     /// into it, and revalidates the stale entries of the allowed hosts.
     /// </param>
     /// <param name="hostName">
-    /// The name of the application that runs the editor nested (see <see cref="HostedEditor"/>), or null. Nested, the window
-    /// offers no file switch (Ctrl+O) and no schema picker (Ctrl+K), Ctrl+Q says <c>Back to</c> the host, and the title names the host.
+    /// The name of the application that runs the editor nested (see <see cref="HostedEditor"/>), or null. Nested, the window has no tab, so
+    /// it offers no file browser (Ctrl+O) and no schema picker (Ctrl+K), Ctrl+Q says <c>Back to</c> the host, and the title names the host.
+    /// Exactly one of <paramref name="host"/> and <paramref name="hostName"/> is set.
     /// </param>
     /// <param name="backTo">
     /// The place F4 goes back to, when the window is embedded in a tab of a host (see <see cref="TabConfigEditor"/>), such as <c>commands</c>; null
@@ -214,16 +192,15 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <param name="fileLabel">
     /// The file's name as the detail line's right part shows it, before the information of the title. Used with <paramref name="backTo"/> only.
     /// </param>
-    /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
+    /// <exception cref="ArgumentNullException">The file is <c>null</c>.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="hostName"/> and <paramref name="backTo"/> are both set, or <paramref name="backTo"/> and <paramref name="fileLabel"/> are not
-    /// both set.
+    /// Neither or both of <paramref name="host"/> and <paramref name="hostName"/> are set; <paramref name="hostName"/> and <paramref name="backTo"/> are
+    /// both set; or <paramref name="backTo"/> and <paramref name="fileLabel"/> are not both set.
     /// </exception>
     public MainWindow(
         OpenedFile file,
-        Func<(PickOutcome Outcome, OpenedFile? File)> pickFile,
+        IEditorHost? host,
         Func<TimeSpan, Action, Action>? schedule = null,
-        Action? onFirstSave = null,
         SchemaSession? schema = null,
         SchemaFetcher? fetcher = null,
         SchemaCache? cache = null,
@@ -232,7 +209,11 @@ internal sealed class MainWindow : Window, ISearchHost
         string? fileLabel = null)
     {
         ArgumentNullException.ThrowIfNull(file);
-        ArgumentNullException.ThrowIfNull(pickFile);
+        if ((host is null) == (hostName is null))
+        {
+            throw new ArgumentException("a window is in a host's tab or nested in a host, one of the two", nameof(host));
+        }
+
         if (hostName is not null && backTo is not null)
         {
             throw new ArgumentException("a window is nested in a host or embedded in a tab, not both", nameof(backTo));
@@ -244,9 +225,8 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         _opened = file;
-        _pickFile = pickFile;
+        EditorHost = host;
         _schedule = schedule ?? ScheduleOnApp;
-        _onFirstSave = onFirstSave;
         _hostName = hostName;
         _backTo = backTo;
         _fileLabel = fileLabel;
@@ -266,13 +246,13 @@ internal sealed class MainWindow : Window, ISearchHost
         _tableView = new TableView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
         // The document area is the rows between the title bar and the detail line (or the search bar), and has no border. It can hold the focus, as
         // mdedit's does: a view cannot be focused while its parent cannot, and the tree, the text and the table are focused through it. It is a tab
-        // group, so Tab moves within them and does not stop on the area itself.
-        _content = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
+        // group, so Tab moves within them and does not stop on the area itself. In a host's tab it takes the first row, where the title bar would be.
+        _content = new View { X = 0, Y = EditorHost is null ? 1 : 0, Width = Dim.Fill(), Height = Dim.Fill(2), CanFocus = true, TabStop = TabBehavior.TabGroup };
         _content.Add(_tree, _textView, _tableView);
 
         // The title bar on the first row: the file name, the star and the glyph are clickable (they open the file path menu), then the rest of the
-        // title. A click does nothing while a field is open, as the keys do not.
-        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        // title. A click does nothing while a field is open, as the keys do not. A window in a host's tab has no title bar: the tab shows the name.
+        _titleBar = new TitleBar { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = EditorHost is null };
         _titleBar.FileNameClicked += (_, _) =>
         {
             if (!FieldOpen)
@@ -317,6 +297,9 @@ internal sealed class MainWindow : Window, ISearchHost
             UpdateTitle();
         };
 
+        // The caret's place is on the title bar (nested) or the detail line's right part (in a tab), in text mode.
+        _textView.CaretChanged += (_, _) => ShowTitleInfo();
+
         if (_controller.Mode == EditMode.Tree)
         {
             _tree.SetDocument(_controller.Document, null);
@@ -358,22 +341,13 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     internal Action<string> WriteRaw { get; set; }
 
-    /// <summary>The file chosen with Ctrl+O before the window stopped, or null. The host opens it next.</summary>
-    public OpenedFile? SwitchTo { get; private set; }
-
-    /// <summary>
-    /// True when the window stopped because its file was deleted on disk and the user chose Close. The host then shows the recent-files
-    /// picker, as at startup, and the file chosen there is the next document.
-    /// </summary>
-    public bool ReturnToPicker { get; private set; }
-
     /// <summary>
     /// True once any save succeeded during the window's life: from the save key, the text's save, a save of the external-change question, or the
     /// save the unsaved-changes question of a quit makes. The hosted editor reports it (see <see cref="HostedEditResult"/>).
     /// </summary>
     internal bool Saved { get; private set; }
 
-    /// <summary>True when the window is hosted by an application (see the constructor's <c>hostName</c>).</summary>
+    /// <summary>True when the window is nested in an application (see the constructor's <c>hostName</c>): full screen, with no tab.</summary>
     private bool Hosted => _hostName is not null;
 
     /// <summary>True when the window is embedded in a tab of a host (see the constructor's <c>backTo</c>).</summary>
@@ -388,7 +362,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     internal event Action? BackRequested;
 
-    /// <summary>True once the window has stopped because of a quit or a switch that the flows allowed.</summary>
+    /// <summary>True once the window has stopped because of a quit or a close that the flows allowed.</summary>
     internal bool Stopped { get; private set; }
 
     /// <inheritdoc/>
@@ -468,8 +442,8 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.O.WithCtrl)
         {
-            // Ctrl+O opens the picker over the document. A hosted window has no picker: the key is taken and does nothing (OpenPicker).
-            OpenPicker();
+            // Ctrl+O shows the host's file browser in a tab. A nested window has none: the key is taken and does nothing (BrowseFiles).
+            BrowseFiles();
             return true;
         }
 
@@ -551,7 +525,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The keys that leave an open inline field: each commits it first, and when the commit fails the key does nothing. Opening the search
     /// (Ctrl+F, F3 and Shift+F3, which reopens the bar) is one of them, since the bar and the editor are never open together.
-    /// Ctrl+O is one only when the window can switch files: hosted, it does nothing and leaves the field as it is (the field keeps its edit).
+    /// Ctrl+O is one only in a tab, where it shows the host's file browser: nested, it does nothing and leaves the field as it is (the field keeps its edit).
     /// </summary>
     private bool IsLeavingKey(Key key) =>
         key == Key.Q.WithCtrl || (key == Key.O.WithCtrl && !Hosted) || key == Key.S.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl
@@ -660,8 +634,8 @@ internal sealed class MainWindow : Window, ISearchHost
     void ISearchHost.ShowMessage(string text, bool error) => ShowMessage(text, error);
 
     /// <summary>
-    /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q and
-    /// Ctrl+O use the unsaved-changes flow, and Esc does nothing. Every other key is the text view's: typing, its own undo and redo.
+    /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
+    /// <see cref="Quit"/>), Ctrl+O shows the host's file browser, and Esc does nothing. Every other key is the text view's: typing, its own undo and redo.
     /// </summary>
     private bool HandleTextKey(Key key)
     {
@@ -686,7 +660,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.O.WithCtrl)
         {
-            OpenPicker();
+            BrowseFiles();
             return true;
         }
 
@@ -1096,7 +1070,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
-    // The file dialog of Choose file…: the shared Open file dialog (the one Ctrl+O uses), filtered to the schema kind (.xsd for XML, else .json), started in the document's folder.
+    // The file dialog of Choose file…: the shared Open file dialog, filtered to the schema kind (.xsd for XML, else .json), started in the document's folder.
     // Returns the full path chosen, or null when the dialog was cancelled.
     private string? ChooseSchemaFile()
     {
@@ -1273,9 +1247,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// </summary>
     private bool SaveFromText()
     {
-        bool wasNew = !_controller.File.Exists;
         SaveResult result = InFlow(() => _controller.TextSaveFlow(AskExternalChange, ConfirmReload, AskUnparsedSave));
-        ShowSaveResult(result, wasNew);
+        ShowSaveResult(result);
         SyncMode();
         return result.Outcome == SaveOutcome.Saved;
     }
@@ -3053,7 +3026,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
         if (key == Key.O.WithCtrl)
         {
-            OpenPicker();
+            BrowseFiles();
             return true;
         }
 
@@ -3643,9 +3616,8 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private bool Save()
     {
-        bool wasNew = !_controller.File.Exists;
         SaveResult result = InFlow(() => _controller.SaveFlow(AskExternalChange, ConfirmReload));
-        ShowSaveResult(result, wasNew);
+        ShowSaveResult(result);
         return result.Outcome == SaveOutcome.Saved;
     }
 
@@ -3682,18 +3654,13 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Shows what a save flow did: the mode the controller is in now (a reload of a file that no longer parses returns to text), and the
     /// message. A save of text that does not parse says so, in the error style.
     /// </summary>
-    private void ShowSaveResult(SaveResult result, bool wasNew)
+    private void ShowSaveResult(SaveResult result)
     {
         switch (result.Outcome)
         {
             case SaveOutcome.Saved:
                 ShowMode(null);
                 Saved = true;
-                if (wasNew)
-                {
-                    _onFirstSave?.Invoke();
-                }
-
                 if (_controller.File.ParseError is { } parseError)
                 {
                     ShowMessage("Saved, but it does not parse: " + EditController.Describe(parseError), error: true);
@@ -3747,7 +3714,6 @@ internal sealed class MainWindow : Window, ISearchHost
                 ShowMessage(_controller.Message ?? "The file was deleted on disk", error: false);
                 break;
             case ExternalOutcome.Close:
-                ReturnToPicker = true;
                 Stop();
                 break;
             case ExternalOutcome.Failed:
@@ -4062,8 +4028,9 @@ internal sealed class MainWindow : Window, ISearchHost
         CheckRemoteSchemas();
     }
 
-    // ----- Quit and switch -----
+    // ----- Quit -----
 
+    // Ctrl+Q: the host quits in a tab. Nested, the unsaved-changes flow runs, and the window stops when it may be left.
     private void Quit()
     {
         if (EditorHost is not null)
@@ -4078,40 +4045,11 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
-    private void OpenPicker()
-    {
-        if (EditorHost is not null)
-        {
-            EditorHost.Browse();
-            return;
-        }
-
-        // A hosted window never switches files: the host owns the file list, and its picker is not shown here.
-        if (Hosted)
-        {
-            return;
-        }
-
-        (PickOutcome outcome, OpenedFile? file) = _pickFile();
-        switch (outcome)
-        {
-            case PickOutcome.Chosen when file is not null:
-                if (CloseOrKeep("Open") == CloseOutcome.Closed)
-                {
-                    SwitchTo = file;
-                    Stop();
-                }
-
-                break;
-            case PickOutcome.Quit:
-                Quit();
-                break;
-        }
-    }
+    // Ctrl+O: the host's file browser, in a tab. Nested, the host owns the file list, and the key does nothing.
+    private void BrowseFiles() => EditorHost?.Browse();
 
     /// <summary>
-    /// The unsaved-changes flow of a quit or a switch. Closed means the file may be left; otherwise the window stays, and a reload or a
-    /// failed save is shown.
+    /// The unsaved-changes flow of a quit. Closed means the file may be left; otherwise the window stays, and a reload or a failed save is shown.
     /// </summary>
     private CloseOutcome CloseOrKeep(string action)
     {
@@ -4238,13 +4176,37 @@ internal sealed class MainWindow : Window, ISearchHost
         ShowTitleInfo();
     }
 
-    // Hosted by a workspace the title bar is hidden: the information is the detail line's right part, and the line cuts it as it
-    // cuts the message line's. Otherwise the line has no right part.
-    // Embedded, the file's label comes first, with two spaces before the information.
-    private void ShowTitleInfo() => _detail.SetInfo(
-        EditorHost is null ? string.Empty
-        : _fileLabel is null ? _titleInfo
-        : $"{_fileLabel}  {_titleInfo}");
+    // In a tab the title bar is hidden: the information is the detail line's right part, and the line cuts it as it cuts the message line's. Embedded,
+    // the file's label comes first, with two spaces before the information. In text mode the caret's place follows the information, with two spaces.
+    // Nested, the title bar shows the caret's place as its position, and the detail line has no right part.
+    private void ShowTitleInfo()
+    {
+        string position = TextPosition();
+        if (EditorHost is null)
+        {
+            _titleBar.SetPosition(position);
+            _detail.SetInfo(string.Empty);
+            return;
+        }
+
+        string info = position.Length == 0 ? _titleInfo : $"{_titleInfo}  {position}";
+        _detail.SetInfo(_fileLabel is null ? info : $"{_fileLabel}  {info}");
+    }
+
+    // The caret's place in text mode, as mdedit's edit mode shows it: the line and the column, then the line count. Empty in the tree and the table.
+    private string TextPosition()
+    {
+        if (_controller.Mode != EditMode.Text || _textView.Document is not { } document)
+        {
+            return string.Empty;
+        }
+
+        var caret = document.GetLocation(_textView.CaretOffset);
+        return $"{caret.Line}:{caret.Column}  {LineCountText(document.LineCount)}";
+    }
+
+    /// <summary>The line count as the status shows it: <c>1 line</c> for one line, else <c>n lines</c>.</summary>
+    private static string LineCountText(int lines) => lines == 1 ? "1 line" : $"{lines} lines";
 
     // ----- Messages -----
 

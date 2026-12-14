@@ -164,7 +164,7 @@ public sealed class DocumentSchema
         }
     }
 
-    // The XSD of an XML document: every location (one for a pick, a catalog or the command line; one per pair for a file's own references) is
+    // The XSD of an XML document: every location (one for a pick, a catalog or the schema options; one per pair for a file's own references) is
     // loaded into one set. A location that is remote and not in the cache makes the schema Unavailable, with every such location listed. A file
     // that is missing is refused as for JSON.
     private static DocumentSchema LoadXsd(SchemaChoice choice, Uri uri, SchemaResolver resolver)

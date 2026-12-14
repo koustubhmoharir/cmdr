@@ -23,11 +23,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown),
             (_, w) =>
@@ -39,7 +38,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal(ChangedJson, Text(session));
         Assert.Contains("settings.json ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         // Quiet: the detail line shows the focused key, as it did before the reload.
-        Assert.Equal("$.name  key", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  key", Head(session.Screens[^1].Text(22), "$.name  key"));
     }
 
     [Fact]
@@ -48,11 +47,10 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("settings.json", JsonText);
         string? reloaded = null;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) =>
             {
@@ -68,8 +66,8 @@ public sealed partial class EditingWindowTests
             (_, w) => reloaded = TreeText(w),
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
-        Assert.Equal("Saved", session.Screens[1].Text(22));
-        Assert.Equal(ReloadedMessage, session.Screens[2].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[1].Text(22), "Saved"));
+        Assert.Equal(ReloadedMessage, Head(session.Screens[2].Text(22), ReloadedMessage));
         Assert.Equal(ChangedJson, reloaded);
         Assert.Equal(EditedJson, Text(session));
         Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[^1].Text(0), StringComparison.Ordinal);
@@ -82,11 +80,10 @@ public sealed partial class EditingWindowTests
         File.WriteAllText(file.Path, ChangedOnDiskJson);
         string question = string.Empty;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -111,10 +108,10 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("settings.json changed on disk. Reload it or keep your changes?", question, StringComparison.Ordinal);
         Assert.DoesNotContain("discards", question, StringComparison.Ordinal);
-        Assert.Equal("Kept your changes; Ctrl+S overwrites the file", session.Screens[1].Text(22));
+        Assert.Equal("Kept your changes; Ctrl+S overwrites the file", Head(session.Screens[1].Text(22), "Kept your changes; Ctrl+S overwrites the file"));
         Assert.Equal(EditedJson, TreeText(session.Window));
         Assert.Equal(EditedJson, File.ReadAllText(file.Path));
-        Assert.Equal("Saved", session.Screens[^1].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[^1].Text(22), "Saved"));
     }
 
     [Fact]
@@ -123,11 +120,10 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("settings.json", JsonText);
         File.WriteAllText(file.Path, ChangedOnDiskJson);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -139,7 +135,7 @@ public sealed partial class EditingWindowTests
                 prompt.Finish();
             });
 
-        Assert.Equal("Kept your changes; Ctrl+S overwrites the file", session.Screens[1].Text(22));
+        Assert.Equal("Kept your changes; Ctrl+S overwrites the file", Head(session.Screens[1].Text(22), "Kept your changes; Ctrl+S overwrites the file"));
         Assert.Equal(EditedJson, TreeText(session.Window));
         Assert.Equal(ChangedOnDiskJson, File.ReadAllText(file.Path));
     }
@@ -150,11 +146,10 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("settings.json", JsonText);
         File.WriteAllText(file.Path, ChangedJson);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -167,7 +162,7 @@ public sealed partial class EditingWindowTests
             },
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
-        Assert.Equal(ReloadedMessage, session.Screens[1].Text(22));
+        Assert.Equal(ReloadedMessage, Head(session.Screens[1].Text(22), ReloadedMessage));
         Assert.Equal(EditedJson, Text(session));
         Assert.Equal(ChangedJson, File.ReadAllText(file.Path));
     }
@@ -179,11 +174,10 @@ public sealed partial class EditingWindowTests
         File.WriteAllText(file.Path, ChangedJson);
         string question = string.Empty;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -208,11 +202,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) =>
@@ -228,7 +221,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(ChangedJson, Text(session));
         // The cursor was on the value, so the value is focused again after the reload.
-        Assert.Equal("$.name  string", session.Screens[^1].Text(22));
+        Assert.Equal("$.name  string", Head(session.Screens[^1].Text(22), "$.name  string"));
     }
 
     [Fact]
@@ -238,11 +231,10 @@ public sealed partial class EditingWindowTests
         File.Delete(file.Path);
         string question = string.Empty;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -264,23 +256,22 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("settings.json was deleted or moved on disk.", question, StringComparison.Ordinal);
         Assert.DoesNotContain("discards", question, StringComparison.Ordinal);
-        Assert.Equal("The file was deleted on disk", session.Screens[1].Text(22));
+        Assert.Equal("The file was deleted on disk", Head(session.Screens[1].Text(22), "The file was deleted on disk"));
         Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[1].Text(0), StringComparison.Ordinal);
-        Assert.Equal("Saved", session.Screens[^1].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[^1].Text(22), "Saved"));
         Assert.Equal(JsonText, File.ReadAllText(file.Path));
     }
 
     [Fact]
-    public void A_deleted_dirty_file_asks_with_the_discard_warning_and_Close_stops_the_window_for_the_picker()
+    public void A_deleted_dirty_file_asks_with_the_discard_warning_and_Close_stops_the_window()
     {
         OpenedFile file = Open("settings.json", JsonText);
         string question = string.Empty;
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -300,8 +291,6 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("Close discards your unsaved changes.", question, StringComparison.Ordinal);
         Assert.True(session.Window.Stopped);
-        Assert.True(session.Window.ReturnToPicker);
-        Assert.Null(session.Window.SwitchTo);
     }
 
     [Fact]
@@ -309,11 +298,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) =>
             {

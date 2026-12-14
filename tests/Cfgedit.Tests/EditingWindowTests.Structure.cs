@@ -25,7 +25,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('a')),
             (_, w) => AssertEditing(w),
             (_, w) => Type(w, "x"),
@@ -45,7 +44,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, new Key('i')),
             (_, w) => Keys(w, Key.Enter));
 
@@ -62,7 +60,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('a')),
             (_, w) => Keys(w, Key.Esc));
 
@@ -78,7 +75,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, new Key('a')),
             (_, w) => Keys(w, Key.End, Key.Backspace),
@@ -99,7 +95,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('a')),
             (_, w) => Keys(w, Key.Esc));
 
@@ -116,7 +111,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -150,7 +144,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -188,7 +181,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -217,7 +209,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the attribute name dialog", v => v is TextPromptDialog, v => ((TextPromptDialog)v).Field.Text = "first", "OK");
@@ -242,7 +233,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "b", "OK");
@@ -265,7 +255,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "b", "OK");
@@ -286,7 +275,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -321,7 +309,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "b", "OK");
@@ -339,10 +326,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", "<configuration>\n  <a/>\n</configuration>");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight));
 
         Assert.Equal(PartKind.Summary, session.Window.Tree.CursorDocPart!.Kind);
-        Assert.Equal("/configuration/a  element", session.Screens[^1].Text(22));
+        Assert.Equal("/configuration/a  element", Head(session.Screens[^1].Text(22), "/configuration/a  element"));
     }
 
     [Fact]
@@ -354,7 +341,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, new Key('a')),
             (_, w) => AssertEditing(w),
@@ -376,7 +362,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the attribute name dialog", v => v is TextPromptDialog, v => ((TextPromptDialog)v).Field.Text = "flag", "OK");
@@ -394,10 +379,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('+')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('+')));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("attributes apply to XML elements only", session.Screens[^1].Text(22));
+        Assert.Equal("attributes apply to XML elements only", Head(session.Screens[^1].Text(22), "attributes apply to XML elements only"));
     }
 
     [Fact]
@@ -409,7 +394,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -433,7 +417,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, null, "OK");
@@ -455,7 +438,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -479,7 +461,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "first", "OK");
@@ -495,10 +476,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('I')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('I')));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("this node has no children", session.Screens[^1].Text(22));
+        Assert.Equal("this node has no children", Head(session.Screens[^1].Text(22), "this node has no children"));
     }
 
     [Fact]
@@ -510,7 +491,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -534,7 +514,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "host", "OK");
@@ -557,7 +536,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).NameField.Text = "host", "OK");
@@ -575,11 +553,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", "{}");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         Assert.Equal(0, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("$  object", session.Screens[^1].Text(22));
+        Assert.Equal("$  object", Head(session.Screens[^1].Text(22), "$  object"));
     }
 
     [Fact]
@@ -592,7 +570,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -626,7 +603,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).TextField.Text = " after", "OK");
@@ -648,7 +624,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => ((AddDialog)v).TextField.Text = " before", "OK");
@@ -665,10 +640,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenStrict("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorLeft, new Key('a')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorLeft, new Key('a')));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("strict JSON has no comments, so nothing can be added beside the root", session.Screens[^1].Text(22));
+        Assert.Equal("strict JSON has no comments, so nothing can be added beside the root", Head(session.Screens[^1].Text(22), "strict JSON has no comments, so nothing can be added beside the root"));
     }
 
     [Fact]
@@ -682,7 +657,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -711,11 +685,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl), (_, w) => Keys(w, Key.F5));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl), (_, w) => Keys(w, Key.F5));
 
         Assert.Equal(0, session.Window.Tree.CursorRow);
         Assert.Equal(1, session.Window.Tree.CursorPart);
-        Assert.Equal("$  object", session.Screens[^1].Text(22));
+        Assert.Equal("$  object", Head(session.Screens[^1].Text(22), "$  object"));
     }
 
     [Fact]
@@ -723,10 +697,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorLeft));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorLeft));
 
         Assert.Equal(0, session.Window.Tree.CursorPart);
-        Assert.Equal("$  root", session.Screens[^1].Text(22));
+        Assert.Equal("$  root", Head(session.Screens[^1].Text(22), "$  root"));
     }
 
     // ----- Delete -----
@@ -736,11 +710,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
 
         Assert.Equal("{\n  \"port\": 8080\n}", Text(session));
         // The cursor keeps its part (the key), so the detail line describes the key of port.
-        Assert.Equal("$.port  key", session.Screens[^1].Text(22));
+        Assert.Equal("$.port  key", Head(session.Screens[^1].Text(22), "$.port  key"));
     }
 
     [Fact]
@@ -748,7 +722,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", Config);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorRight, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorRight, Key.Delete));
 
         Assert.Equal("<configuration>\n  <add value=\"1\"/>\n</configuration>", Text(session));
         Assert.Equal(1, session.Window.Tree.CursorRow);
@@ -765,7 +739,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt),
             (_, w) => Keys(w, new Key('K')));
@@ -784,12 +757,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('J')),
             (_, w) => Keys(w, new Key('J')));
 
         Assert.Equal("{\n  \"port\": 8080,\n  \"name\": \"web\"\n}", Text(session));
-        Assert.Equal("already last", session.Screens[^1].Text(22));
+        Assert.Equal("already last", Head(session.Screens[^1].Text(22), "already last"));
     }
 
     [Fact]
@@ -797,10 +769,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorUp.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorUp.WithAlt));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("already first", session.Screens[^1].Text(22));
+        Assert.Equal("already first", Head(session.Screens[^1].Text(22), "already first"));
     }
 
     [Fact]
@@ -813,7 +785,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorRight, Key.CursorRight, Key.CursorLeft.WithAlt));
 
         Assert.Equal("<configuration>\n  <add value=\"1\" key=\"a\"/>\n</configuration>", Text(session));
@@ -824,10 +795,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", Config);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorLeft.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.CursorLeft.WithAlt));
 
         Assert.Equal(Config, Text(session));
-        Assert.Equal("already first", session.Screens[^1].Text(22));
+        Assert.Equal("already first", Head(session.Screens[^1].Text(22), "already first"));
     }
 
     [Fact]
@@ -835,10 +806,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight.WithAlt));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("only an attribute moves with Alt+Left and Alt+Right", session.Screens[^1].Text(22));
+        Assert.Equal("only an attribute moves with Alt+Left and Alt+Right", Head(session.Screens[^1].Text(22), "only an attribute moves with Alt+Left and Alt+Right"));
     }
 
     // ----- Nest (Alt+Shift+Up and Alt+Shift+Down) -----
@@ -853,7 +824,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal("{\n  \"box\": {\n    \"a\": 1,\n    \"port\": 8080\n  }\n}", Text(session));
@@ -865,7 +835,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", "{\n  \"port\": 8080,\n  \"box\": {\n    \"a\": 1\n  }\n}");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
 
         Assert.Equal("{\n  \"box\": {\n    \"port\": 8080,\n    \"a\": 1\n  }\n}", Text(session));
         Assert.StartsWith("$.box.port  ", session.Screens[^1].Text(22), StringComparison.Ordinal);
@@ -876,7 +846,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", "{\n  \"box\": {\n    \"a\": 1,\n    \"b\": 2\n  }\n}");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal("{\n  \"a\": 1,\n  \"box\": {\n    \"b\": 2\n  }\n}", Text(session));
         Assert.StartsWith("$.a  ", session.Screens[^1].Text(22), StringComparison.Ordinal);
@@ -887,7 +857,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
 
         Assert.Equal("{\n  \"port\": 8080,\n  \"name\": \"web\"\n}", Text(session));
     }
@@ -902,7 +872,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -937,7 +906,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -976,7 +944,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the key dialog", v => v is TextPromptDialog, v => v.NewKeyDownEvent(Key.Esc), null);
@@ -997,7 +964,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal("{\n  \"list\": [\n    1,\n    8080\n  ]\n}", Text(session));
@@ -1008,10 +974,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("already first", session.Screens[^1].Text(22));
+        Assert.Equal("already first", Head(session.Screens[^1].Text(22), "already first"));
     }
 
     [Fact]
@@ -1019,10 +985,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
 
         Assert.Equal(JsonText, Text(session));
-        Assert.Equal("already last", session.Screens[^1].Text(22));
+        Assert.Equal("already last", Head(session.Screens[^1].Text(22), "already last"));
     }
 
     [Fact]
@@ -1034,7 +1000,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift),
             (_, w) => Keys(w, Key.Z.WithCtrl));
@@ -1053,7 +1018,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1074,7 +1038,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1101,7 +1064,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(choice), null);
@@ -1121,7 +1083,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1145,7 +1106,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1171,7 +1131,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(0), null);
@@ -1193,7 +1152,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1218,7 +1176,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(0), null);
@@ -1237,10 +1194,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", Config);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('t')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('t')));
 
         Assert.Equal(Config, Text(session));
-        Assert.Equal("types apply to JSON only", session.Screens[^1].Text(22));
+        Assert.Equal("types apply to JSON only", Head(session.Screens[^1].Text(22), "types apply to JSON only"));
     }
 
     // ----- d (duplicate) -----
@@ -1250,7 +1207,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
 
         Assert.Equal("{\n  \"name\": \"web\",\n  \"name2\": \"web\",\n  \"port\": 8080\n}", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
@@ -1262,7 +1219,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.D.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.D.WithCtrl));
 
         Assert.Equal(JsonText, Text(session));
     }
@@ -1279,7 +1236,6 @@ public sealed partial class EditingWindowTests
             file,
             40,
             12,
-            null,
             null,
             (app, w) =>
             {
@@ -1305,7 +1261,6 @@ public sealed partial class EditingWindowTests
             file,
             40,
             12,
-            null,
             null,
             (app, w) =>
             {
@@ -1341,7 +1296,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         AssertHints(session.Screens[^1], TreeHints);
     }
@@ -1357,7 +1312,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -1399,7 +1353,6 @@ public sealed partial class EditingWindowTests
             width,
             height,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the add dialog", v => v is AddDialog, v => addShown = Snap(app, v, width, height), "Cancel");
@@ -1411,7 +1364,6 @@ public sealed partial class EditingWindowTests
             config,
             width,
             height,
-            null,
             null,
             (app, w) =>
             {

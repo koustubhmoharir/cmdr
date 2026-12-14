@@ -35,13 +35,13 @@ public sealed partial class EditingWindowTests
     // ----- Title, gutter and colours -----
 
     [Fact]
-    public void The_title_shows_the_schema_name_and_the_error_and_warning_counts()
+    public void The_schema_name_and_the_error_and_warning_counts_are_on_the_detail_line()
     {
         OpenedFile file = OpenSchema(SchemaDoc, ("app.schema.json", AppSchema));
 
         Session session = RunSchema(file, Schema(), 80, 24);
 
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 2 ! 1", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 2 ! 1", session.Screens[0].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(noSchema: true), 80, 24).Screens[0];
 
-        Assert.DoesNotContain("schema", screen.Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("schema", screen.Text(22), StringComparison.Ordinal);
         Assert.Equal(" ", screen.Cells[screen.RowOf("port: 70000")][0].Grapheme);
         foreach (int row in Enumerable.Range(1, 21))
         {
@@ -115,7 +115,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = RunSchema(file, Schema(schemaOption: schema), 80, 24).Screens[0];
 
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", screen.Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -141,7 +141,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[^1];
         Assert.True(session.Window.Grid.Visible);
-        Assert.Contains("schema: list ✗ 1", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: list ✗ 1", screen.Text(22), StringComparison.Ordinal);
         Assert.Equal(ErrorColor, screen.At("70000").Foreground);
         Assert.NotEqual(ErrorColor, screen.At("db").Foreground);
     }
@@ -155,7 +155,7 @@ public sealed partial class EditingWindowTests
 
         Session session = RunSchema(file, Schema(), 80, 24, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown));
 
-        Assert.Equal("✗ " + PortMessage, session.Screens[^1].Text(22));
+        Assert.Equal("✗ " + PortMessage, Head(session.Screens[^1].Text(22), "✗ " + PortMessage));
     }
 
     [Fact]
@@ -168,7 +168,7 @@ public sealed partial class EditingWindowTests
 
         string detail = session.Screens[^1].Text(22);
         Assert.StartsWith("✗ ", detail, StringComparison.Ordinal);
-        Assert.EndsWith(" (+1)", detail, StringComparison.Ordinal);
+        Assert.Contains(" (+1)", detail, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -187,12 +187,12 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.F8),
             (_, w) => Keys(w, Key.F8));
 
-        Assert.Equal("✗ " + PortMessage, session.Screens[1].Text(22));
-        Assert.Equal("! " + DuplicateMessage, session.Screens[2].Text(22));
-        Assert.Equal("✗ " + HostMessage, session.Screens[3].Text(22));
-        Assert.Equal("wrapped to the first problem", session.Screens[4].Text(22));
+        Assert.Equal("✗ " + PortMessage, Head(session.Screens[1].Text(22), "✗ " + PortMessage));
+        Assert.Equal("! " + DuplicateMessage, Head(session.Screens[2].Text(22), "! " + DuplicateMessage));
+        Assert.Equal("✗ " + HostMessage, Head(session.Screens[3].Text(22), "✗ " + HostMessage));
+        Assert.Equal("wrapped to the first problem", Head(session.Screens[4].Text(22), "wrapped to the first problem"));
         // The wrap put the cursor on the first problem, so the next F8 goes on to the second one.
-        Assert.Equal("! " + DuplicateMessage, session.Screens[5].Text(22));
+        Assert.Equal("! " + DuplicateMessage, Head(session.Screens[5].Text(22), "! " + DuplicateMessage));
     }
 
     [Fact]
@@ -208,8 +208,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.F8.WithShift),
             (_, w) => Keys(w, Key.F8.WithShift));
 
-        Assert.Equal("wrapped to the last problem", session.Screens[1].Text(22));
-        Assert.Equal("! " + DuplicateMessage, session.Screens[2].Text(22));
+        Assert.Equal("wrapped to the last problem", Head(session.Screens[1].Text(22), "wrapped to the last problem"));
+        Assert.Equal("! " + DuplicateMessage, Head(session.Screens[2].Text(22), "! " + DuplicateMessage));
     }
 
     [Fact]
@@ -227,7 +227,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.F8));
 
         TerminalScreen shown = session.Screens[^1];
-        Assert.Equal("✗ " + HostMessage, shown.Text(22));
+        Assert.Equal("✗ " + HostMessage, Head(shown.Text(22), "✗ " + HostMessage));
         Assert.Equal(" ", shown.Cells[shown.RowOf("server")][0].Grapheme);
         Assert.Equal("✗", shown.Text(shown.RowOf("host: 5")).Substring(0, 1));
     }
@@ -281,7 +281,7 @@ public sealed partial class EditingWindowTests
                 list.Finish();
             });
 
-        Assert.Equal("! " + DuplicateMessage, session.Screens[^1].Text(22));
+        Assert.Equal("! " + DuplicateMessage, Head(session.Screens[^1].Text(22), "! " + DuplicateMessage));
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed partial class EditingWindowTests
                 list.Finish();
             });
 
-        Assert.Equal(session.Screens[0].Text(22), session.Screens[^1].Text(22));
+        Assert.Equal(session.Screens[0].Text(22), Head(session.Screens[^1].Text(22), session.Screens[0].Text(22)));
     }
 
     [Fact]
@@ -346,14 +346,14 @@ public sealed partial class EditingWindowTests
                 list.Finish(expectOpened: false);
             });
 
-        Assert.Equal("no problems", session.Screens[1].Text(22));
-        Assert.Equal("no problems", session.Screens[2].Text(22));
+        Assert.Equal("no problems", Head(session.Screens[1].Text(22), "no problems"));
+        Assert.Equal("no problems", Head(session.Screens[2].Text(22), "no problems"));
     }
 
     // ----- Editing, undo and the keys' scope -----
 
     [Fact]
-    public void Editing_a_value_to_fix_its_problem_removes_the_mark_and_updates_the_title_and_undo_brings_it_back()
+    public void Editing_a_value_to_fix_its_problem_removes_the_mark_and_updates_the_counts_and_undo_brings_it_back()
     {
         OpenedFile file = OpenSchema(SchemaDoc, ("app.schema.json", AppSchema));
 
@@ -369,11 +369,11 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         TerminalScreen fixedScreen = session.Screens[4];
-        Assert.Contains("config.json* ▾ [jsonc] schema: app ✗ 1 ! 1", fixedScreen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1 ! 1", fixedScreen.Text(22), StringComparison.Ordinal);
         Assert.Equal(" ", fixedScreen.Cells[fixedScreen.RowOf("port: 1000")][0].Grapheme);
 
         TerminalScreen undone = session.Screens[^1];
-        Assert.Contains("schema: app ✗ 2 ! 1", undone.Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: app ✗ 2 ! 1", undone.Text(22), StringComparison.Ordinal);
         Assert.Equal("✗", undone.Cells[undone.RowOf("port: 70000")][0].Grapheme);
     }
 
@@ -423,8 +423,8 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         // The port's schema has no description: the line is the path and the kind, and the value is not on it.
-        Assert.Equal("$.port  number", session.Screens[4].Text(22));
-        Assert.Equal("✗ 70000 is above the maximum 65535", session.Screens[5].Text(22));
+        Assert.Equal("$.port  number", Head(session.Screens[4].Text(22), "$.port  number"));
+        Assert.Equal("✗ 70000 is above the maximum 65535", Head(session.Screens[5].Text(22), "✗ 70000 is above the maximum 65535"));
     }
 
     [Fact]
@@ -443,7 +443,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, Key.F8));
 
-        Assert.Equal("no problems", session.Screens[^1].Text(22));
+        Assert.Equal("no problems", Head(session.Screens[^1].Text(22), "no problems"));
     }
 
     // ----- Messages -----
@@ -464,12 +464,12 @@ public sealed partial class EditingWindowTests
             (_, w) => Type(w, "1"),
             (_, w) => Keys(w, Key.Enter));
 
-        Assert.Contains("schema: failed", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: failed", session.Screens[0].Text(22), StringComparison.Ordinal);
         Assert.StartsWith("schema " + schemaUri + ": ", session.Screens[0].Text(22), StringComparison.Ordinal);
 
         // A key clears the message, and an edit that redraws the title does not bring the same message back.
         Assert.False(session.Screens[1].Text(22).StartsWith("schema ", StringComparison.Ordinal));
-        Assert.Contains("schema: failed", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: failed", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.False(session.Screens[^1].Text(22).StartsWith("schema ", StringComparison.Ordinal));
     }
 
@@ -480,10 +480,10 @@ public sealed partial class EditingWindowTests
 
         Session session = RunSchema(file, Schema(), 120, 24);
 
-        Assert.Contains("schema: unavailable", session.Screens[0].Text(0), StringComparison.Ordinal);
-        Assert.Equal(
+        Assert.Contains("schema: unavailable", session.Screens[0].Text(22), StringComparison.Ordinal);
+        Assert.StartsWith(
             "schema https://example.test/app.schema.json not checked: not in the cache",
-            session.Screens[0].Text(22));
+            session.Screens[0].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -510,14 +510,10 @@ public sealed partial class EditingWindowTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), schema: schema);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, schema: schema);
+        host.Window = window;
+        return Drive(app, window, width, height, steps);
     }
 
     private static bool IsProblemsList(View view) => view is ProblemsDialog;

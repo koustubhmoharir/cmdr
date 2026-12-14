@@ -267,25 +267,6 @@ internal sealed class ConfirmAnswer : IDisposable
     }
 }
 
-/// <summary>The host the tab's editor is given in the tests: it counts the window's Quit and Browse, and records the sessions it is asked to close.</summary>
-internal sealed class FakeHost(IApplication app) : IEditorHost
-{
-    public IApplication App { get; } = app;
-    public int QuitCount { get; private set; }
-    public int BrowseCount { get; private set; }
-    public List<IEditorSession> Closed { get; } = [];
-    public void Browse() => BrowseCount++;
-    public void Quit() => QuitCount++;
-    public void Close(IEditorSession session) => Closed.Add(session);
-    public void Navigate(string path, string? fragment)
-    {
-    }
-
-    public void History(bool forward)
-    {
-    }
-}
-
 /// <summary>
 /// A plain host window with a tab's container and the host's covered view, and a fake host, for the tests of <see cref="TabConfigEditor"/> and of
 /// the embedded window. The fixture's temporary folder is removed when it is disposed.
@@ -306,7 +287,7 @@ internal sealed class TabFixture : IDisposable
         Covered = new View { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         Container.Add(Covered);
         Root.Add(Container);
-        Host = new FakeHost(app);
+        Host = new FakeEditorHost(app);
         Editor = new TabConfigEditor(Host, Container);
         Directory.CreateDirectory(_dir);
         Schema = new Uri(Path.Combine(_dir, "app.schema.json"));
@@ -317,7 +298,7 @@ internal sealed class TabFixture : IDisposable
     public Window Root { get; }
     public View Container { get; }
     public View Covered { get; }
-    public FakeHost Host { get; }
+    public FakeEditorHost Host { get; }
     public TabConfigEditor Editor { get; }
     public Uri Schema { get; }
     public List<bool> Closed { get; } = [];

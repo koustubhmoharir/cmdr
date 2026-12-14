@@ -82,13 +82,14 @@ public sealed class TabConfigEditor : IDisposable
 
         // Nothing is shown before the file is loaded, so a load that fails leaves the tab as it was.
         (OpenedFile file, SchemaSession schema) = HostedSetup.Prepare(path, options.HostName, options.Schema, options.Checks);
+        var host = new EmbeddedHost(this, _host);
         var window = new MainWindow(
             file,
-            () => (PickOutcome.Back, null),
+            host,
             schema: schema,
             backTo: options.BackTo,
             fileLabel: options.FileLabel);
-        var session = new ConfigEditorSession(new EmbeddedHost(this, _host), path, window, fetcher: null);
+        var session = new ConfigEditorSession(path, window, fetcher: null);
         window.BackRequested += Leave;
         session.Changed += OnSessionChanged;
         window.X = 0;

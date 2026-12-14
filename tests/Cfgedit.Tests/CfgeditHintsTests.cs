@@ -96,7 +96,7 @@ public sealed class CfgeditHintsTests
 
         foreach (IReadOnlyList<PaletteCommand> commands in new[] { tree, table, text })
         {
-            Assert.DoesNotContain(commands, command => command.Name is "Schema" or "Open file");
+            Assert.DoesNotContain(commands, command => command.Name is "Schema" or "Browse files");
             Assert.Equal(new PaletteCommand("Back to Host", Key.Q.WithCtrl, "^Q"), commands[^1]);
         }
     }
@@ -107,7 +107,7 @@ public sealed class CfgeditHintsTests
         IReadOnlyList<PaletteCommand> tree = CfgeditHints.TreeCommands(null, null, problems: false, help: false, table: false, xml: false);
 
         Assert.Contains(tree, command => command.Name == "Schema" && command.KeyText == "^K");
-        Assert.Contains(tree, command => command.Name == "Open file" && command.KeyText == "^O");
+        Assert.Contains(tree, command => command.Name == "Browse files" && command.KeyText == "^O");
         Assert.Equal(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"), tree[^1]);
     }
 
@@ -116,7 +116,7 @@ public sealed class CfgeditHintsTests
     {
         string text = CfgeditHints.Embedded(problems: false, help: false, table: false).Text;
 
-        Assert.Contains("^O Open", text, StringComparison.Ordinal);
+        Assert.Contains("^O Browse", text, StringComparison.Ordinal);
         Assert.DoesNotContain("^K", text, StringComparison.Ordinal);
         Assert.EndsWith("Enter Edit  ⇧F1 Path", text, StringComparison.Ordinal);
     }
@@ -142,7 +142,7 @@ public sealed class CfgeditHintsTests
             Assert.Equal(new PaletteCommand("Back to commands", Key.F4, "F4"), commands[^2]);
             Assert.Equal(new PaletteCommand("Quit", Key.Q.WithCtrl, "^Q"), commands[^1]);
             Assert.DoesNotContain(commands, command => command.Name == "Schema");
-            Assert.Contains(commands, command => command.Name == "Open file" && command.KeyText == "^O");
+            Assert.Contains(commands, command => command.Name == "Browse files" && command.KeyText == "^O");
         }
     }
 

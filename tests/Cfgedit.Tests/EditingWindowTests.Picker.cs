@@ -148,7 +148,7 @@ public sealed partial class EditingWindowTests
             + "}\n";
         Assert.Equal(expected, File.ReadAllText(settings));
         TerminalScreen screen = session.Screens[^1];
-        Assert.DoesNotContain("schema:", screen.Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("schema:", screen.Text(22), StringComparison.Ordinal);
         Assert.DoesNotContain("✗", Drawn(screen), StringComparison.Ordinal);
         Assert.Contains("no schema", Drawn(screen), StringComparison.Ordinal);
     }
@@ -178,7 +178,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Null(CfgeditSettings.Load(settings).PickFor(file.Path));
-        Assert.Contains("schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: app", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -220,7 +220,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal(folder, dialogFolder?.TrimEnd(Path.DirectorySeparatorChar));
         Assert.Equal(schema, CfgeditSettings.Load(settings).PickFor(file.Path)?.Schema);
         Assert.Equal(PlainDoc, session.Window.Controller.Document.Source.Text);
-        Assert.Contains("schema: other", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("schema: other", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -386,7 +386,7 @@ public sealed partial class EditingWindowTests
 
             TerminalScreen screen = session.Screens[^1];
             Assert.Contains("not kept in the settings, for this session only", Drawn(screen), StringComparison.Ordinal);
-            Assert.DoesNotContain("schema:", screen.Text(0), StringComparison.Ordinal);
+            Assert.DoesNotContain("schema:", screen.Text(22), StringComparison.Ordinal);
             Assert.Equal("{}\n", File.ReadAllText(settings));
         }
         finally

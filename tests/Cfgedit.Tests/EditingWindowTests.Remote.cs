@@ -69,7 +69,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal(FetchQuestion, question);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal(RemoteHostDecision.Allow, CfgeditSettings.Load(env.SettingsPath).RemoteHosts[RemoteHost]);
 
         // The "not in the cache" message from before the fetch is gone once the schema is in.
@@ -79,7 +79,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void While_a_fetch_runs_the_title_says_fetching()
+    public void While_a_fetch_runs_the_detail_line_says_fetching()
     {
         OpenedFile file = OpenSchema(RemoteDocument);
         var gate = new TaskCompletionSource<HttpResponseMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -105,8 +105,8 @@ public sealed partial class EditingWindowTests
                 w.CheckRemoteSchemas();
             });
 
-        Assert.Contains(FetchingTitle, session.Screens[1].Text(0), StringComparison.Ordinal);
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains(FetchingTitle, session.Screens[1].Text(22), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -130,8 +130,8 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Empty(handler.Requests);
-        Assert.Equal(NotAllowedMessage, session.Screens[^1].Text(22));
-        Assert.Contains("schema: unavailable", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(NotAllowedMessage, Head(session.Screens[^1].Text(22), NotAllowedMessage));
+        Assert.Contains("schema: unavailable", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal(RemoteHostDecision.Deny, CfgeditSettings.Load(env.SettingsPath).RemoteHosts[RemoteHost]);
         Assert.Contains("\"example.test\": \"deny\"", File.ReadAllText(env.SettingsPath), StringComparison.Ordinal);
     }
@@ -165,7 +165,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Single(asked);
         Assert.Empty(handler.Requests);
-        Assert.Equal(NotAllowedMessage, session.Screens[1].Text(22));
+        Assert.Equal(NotAllowedMessage, Head(session.Screens[1].Text(22), NotAllowedMessage));
         Assert.False(File.Exists(env.SettingsPath), "Not now writes nothing to the settings.");
     }
 
@@ -190,8 +190,8 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Empty(handler.Requests);
-        Assert.Equal(NotAllowedMessage, session.Screens[0].Text(22));
-        Assert.Contains("schema: unavailable", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(NotAllowedMessage, Head(session.Screens[0].Text(22), NotAllowedMessage));
+        Assert.Contains("schema: unavailable", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -217,7 +217,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -286,7 +286,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { RemoteSchemaUri, portUri }, handler.Requests);
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -328,10 +328,10 @@ public sealed partial class EditingWindowTests
                 w.CheckRemoteSchemas();
             });
 
-        Assert.Equal(NotFoundMessage, session.Screens[2].Text(22));
+        Assert.Equal(NotFoundMessage, Head(session.Screens[2].Text(22), NotFoundMessage));
         Assert.Equal(new[] { RemoteSchemaUri, RemoteSchemaUri }, handler.Requests);
-        Assert.Equal(NotFoundMessage, session.Screens[^1].Text(22));
-        Assert.Contains("schema: unavailable", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal(NotFoundMessage, Head(session.Screens[^1].Text(22), NotFoundMessage));
+        Assert.Contains("schema: unavailable", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -369,8 +369,8 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Contains("port: 1", Drawn(session.Screens[^1]), StringComparison.Ordinal);
-        Assert.Contains("config.json* ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app", session.Screens[^1].Text(22), StringComparison.Ordinal);
+        Assert.DoesNotContain("✗", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
         Assert.NotNull(env.Cache.TryRead(new Uri(RemoteSchemaUri)));
     }
@@ -415,8 +415,8 @@ public sealed partial class EditingWindowTests
 
         Assert.False(session.Screens.Any(screen => Drawn(screen).Contains("HTTP 404", StringComparison.Ordinal)), "The failure for the old document was shown.");
         Assert.Equal(new[] { RemoteSchemaUri, RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json* ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app", session.Screens[^1].Text(22), StringComparison.Ordinal);
+        Assert.DoesNotContain("✗", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -474,10 +474,10 @@ public sealed partial class EditingWindowTests
             });
 
         // The stale entry was served first (its schema had no maximum, so no mark), then the changed body reloaded it with the maximum.
-        Assert.Contains("config.json ▾ [jsonc] schema: app", session.Screens[0].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("✗", session.Screens[0].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app", session.Screens[0].Text(22), StringComparison.Ordinal);
+        Assert.DoesNotContain("✗", session.Screens[0].Text(22), StringComparison.Ordinal);
         Assert.Equal(new[] { RemoteSchemaUri }, handler.Requests);
-        Assert.Contains("config.json ▾ [jsonc] schema: app ✗ 1", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app ✗ 1", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.False(env.Cache.TryRead(new Uri(RemoteSchemaUri))!.IsStale);
     }
 
@@ -509,8 +509,8 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal("\"v1\"", conditional);
         Assert.False(env.Cache.TryRead(new Uri(RemoteSchemaUri))!.IsStale);
-        Assert.Contains("config.json ▾ [jsonc] schema: app", session.Screens[^1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("✗", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[jsonc] schema: app", session.Screens[^1].Text(22), StringComparison.Ordinal);
+        Assert.DoesNotContain("✗", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     // ----- Helpers -----
@@ -547,14 +547,12 @@ public sealed partial class EditingWindowTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), schema: env.Session, fetcher: fetcher, cache: env.Cache);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        // A tab's window is idle only while its session is active, as the host activates it: the remote checks run only then.
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, schema: env.Session, fetcher: fetcher, cache: env.Cache);
+        host.Window = window;
+        window.ActivateSession();
+        return Drive(app, window, width, height, steps);
     }
 
     private static HttpResponseMessage Json(string body) =>

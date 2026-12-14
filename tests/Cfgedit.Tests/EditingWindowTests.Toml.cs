@@ -20,10 +20,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.toml", "a = 1\n[t]\nx = 2\n");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ $ {…} (2)", Inside(screen, 1));
+        Assert.Equal("▾ $ {…} (2)", Inside(screen, 0));
         Assert.StartsWith("$  table", screen.Text(22), StringComparison.Ordinal);
     }
 
@@ -32,18 +32,18 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.toml", "# top\na = \"x\"\n[t]\nlist = [1]\n[[items]]\nn = true\n");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ $ {…} (3)", Inside(screen, 1));
-        Assert.Equal("    # top", Inside(screen, 2));
-        Assert.Equal("    a = x", Inside(screen, 3));
-        Assert.Equal("  ▾ t: {…} (1)", Inside(screen, 4));
-        Assert.Equal("    ▾ list: […] (1)", Inside(screen, 5));
-        Assert.Equal("        0: 1", Inside(screen, 6));
-        Assert.Equal("  ▾ items: […] (1)", Inside(screen, 7));
-        Assert.Equal("    ▾ 0: {…} (1)", Inside(screen, 8));
-        Assert.Equal("        n = true", Inside(screen, 9));
+        Assert.Equal("▾ $ {…} (3)", Inside(screen, 0));
+        Assert.Equal("    # top", Inside(screen, 1));
+        Assert.Equal("    a = x", Inside(screen, 2));
+        Assert.Equal("  ▾ t: {…} (1)", Inside(screen, 3));
+        Assert.Equal("    ▾ list: […] (1)", Inside(screen, 4));
+        Assert.Equal("        0: 1", Inside(screen, 5));
+        Assert.Equal("  ▾ items: […] (1)", Inside(screen, 6));
+        Assert.Equal("    ▾ 0: {…} (1)", Inside(screen, 7));
+        Assert.Equal("        n = true", Inside(screen, 8));
     }
 
     // ----- Add -----
@@ -92,7 +92,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(
@@ -122,7 +121,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.toml", "[[items]]\nname = \"x\"\nn = 1\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, new Key('a'), Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, new Key('a'), Key.Esc));
 
         Assert.Equal("[[items]]\nname = \"x\"\nn = 1\n[[items]]\nname = \"\"\nn = 0\n", Text(session));
     }
@@ -138,7 +137,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace),
@@ -157,7 +155,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -180,7 +177,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -205,7 +201,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(1), null);
@@ -229,7 +224,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(1), null);
@@ -250,7 +244,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(0), null);
@@ -268,7 +261,7 @@ public sealed partial class EditingWindowTests
         // a is defined by a dotted key at the root and by the header [a.q] below [b]: two pieces, one table.
         OpenedFile file = Open("settings.toml", "a.x = 1\n[b]\ny = 2\n[a.q]\nz = 3\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
 
         Assert.Equal("[b]\ny = 2\n", Text(session));
     }
@@ -278,7 +271,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.toml", "a = 1\nb = 2\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
 
         Assert.Equal("b = 2\na = 1\n", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
@@ -289,10 +282,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.toml", "a = 1\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
 
         Assert.Equal("a = 1\n", Text(session));
-        Assert.Equal("no table here: not a list of objects or values", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("no table here: not a list of objects or values", Head(session.Screens[^1].Text(MessageRow), "no table here: not a list of objects or values"));
     }
 
     // ----- New file -----
@@ -319,9 +312,9 @@ public sealed partial class EditingWindowTests
         Assert.False(File.Exists(path));
 
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, choice.Format, choice.RootName));
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
-        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 1));
+        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 0));
     }
 
     [Fact]
@@ -333,7 +326,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt.WithShift));
 

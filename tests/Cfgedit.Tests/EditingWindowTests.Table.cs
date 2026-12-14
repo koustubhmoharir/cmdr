@@ -41,17 +41,17 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  name  port  tags", Inside(screen, 1));
+        Assert.Equal("#  name  port  tags", Inside(screen, 0));
         Assert.Equal(new Color(0xEB, 0xCB, 0x8B), screen.At("port").Foreground);
-        Assert.Equal("0  web   8080  \x00B7", Inside(screen, 2));
-        Assert.Equal("1  db    5432  x", Inside(screen, 3));
-        Assert.Contains("list.json ▾ [jsonc] [table $]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal("0  web   8080  \x00B7", Inside(screen, 1));
+        Assert.Equal("1  db    5432  x", Inside(screen, 2));
+        Assert.Contains("[jsonc] [table $]", screen.Text(22), StringComparison.Ordinal);
         Assert.False(session.Window.Tree.Visible);
         Assert.True(session.Window.Grid.Visible);
-        Assert.Equal("$[0].name  string  web", screen.Text(MessageRow));
+        Assert.Equal("$[0].name  string  web", Head(screen.Text(MessageRow), "$[0].name  string  web"));
         AssertTableHints(screen, 23, TableHints);
     }
 
@@ -60,14 +60,14 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", "[10, \"x\", true]");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  value", Inside(screen, 1));
-        Assert.Equal("0  10", Inside(screen, 2));
-        Assert.Equal("1  x", Inside(screen, 3));
-        Assert.Equal("2  true", Inside(screen, 4));
-        Assert.Equal("$[0]  number  10", screen.Text(MessageRow));
+        Assert.Equal("#  value", Inside(screen, 0));
+        Assert.Equal("0  10", Inside(screen, 1));
+        Assert.Equal("1  x", Inside(screen, 2));
+        Assert.Equal("2  true", Inside(screen, 3));
+        Assert.Equal("$[0]  number  10", Head(screen.Text(MessageRow), "$[0]  number  10"));
     }
 
     [Fact]
@@ -75,13 +75,13 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", TableConfig);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  key  value", Inside(screen, 1));
-        Assert.Equal("1  a    1", Inside(screen, 2));
-        Assert.Equal("2  b    2", Inside(screen, 3));
-        Assert.Contains("[table /configuration/appSettings]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal("#  key  value", Inside(screen, 0));
+        Assert.Equal("1  a    1", Inside(screen, 1));
+        Assert.Equal("2  b    2", Inside(screen, 2));
+        Assert.Contains("[table /configuration/appSettings]", screen.Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -89,10 +89,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", TableConfig);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, new Key('T')));
 
         Assert.Equal(1, session.Window.Grid.CursorRow);
-        Assert.Equal("2  b    2", Inside(session.Screens[^1], 3));
+        Assert.Equal("2  b    2", Inside(session.Screens[^1], 2));
     }
 
     [Theory]
@@ -104,9 +104,9 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open(name, text);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
-        Assert.Equal(message, session.Screens[^1].Text(MessageRow));
+        Assert.Equal(message, Head(session.Screens[^1].Text(MessageRow), message));
         Assert.True(session.Window.Tree.Visible);
         Assert.False(session.Window.Grid.Visible);
     }
@@ -120,7 +120,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown),
             (_, w) => Keys(w, Key.CursorDown));
@@ -137,10 +136,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')), (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')), (_, w) => Keys(w, Key.E.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
         Assert.False(session.Window.Grid.Visible);
         Assert.Equal(TableArray, ViewText(session));
     }
@@ -155,12 +154,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.Enter, Key.End),
             (_, w) => Type(w, "x"),
             (_, w) => Keys(w, Key.E.WithCtrl));
 
-        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal("[\n  {\"name\": \"webx\", \"port\": 8080},\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"}\n]", ViewText(session));
     }
 
@@ -171,17 +169,17 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 40, 12, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 40, 12, null, (_, w) => Keys(w, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  name  port  tags", Inside(screen, 1));
+        Assert.Equal("#  name  port  tags", Inside(screen, 0));
         Assert.Equal(new Color(0xEB, 0xCB, 0x8B), screen.At("port").Foreground);
-        Assert.Equal("0  web   8080  \x00B7", Inside(screen, 2));
-        Assert.Equal("1  db    5432  x", Inside(screen, 3));
+        Assert.Equal("0  web   8080  \x00B7", Inside(screen, 1));
+        Assert.Equal("1  db    5432  x", Inside(screen, 2));
 
         // At 12 rows the detail line is row 10 and the hints row 11. The hints are cut in their middle to the width, the gap of two columns comes
         // before the palette's key, and the quit key stays.
-        Assert.Equal("$[0].name  string  web", screen.Text(10));
+        Assert.StartsWith("$[0].name  string  w", screen.Text(10), StringComparison.Ordinal);
         Assert.Equal("a/i Row  d Dup  …  ^F1 Commands  ^Q Quit", screen.Text(11));
     }
 
@@ -190,12 +188,12 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal(" #  value", Inside(screen, 1));
-        Assert.Equal(" 0  0", Inside(screen, 2));
-        Assert.Equal("10  10", Inside(screen, 12));
+        Assert.Equal(" #  value", Inside(screen, 0));
+        Assert.Equal(" 0  0", Inside(screen, 1));
+        Assert.Equal("10  10", Inside(screen, 11));
     }
 
     [Fact]
@@ -208,30 +206,30 @@ public sealed partial class EditingWindowTests
             "list.json",
             "[{\"id\": 1, \"text\": \"" + longValue + "\"}, {\"id\": 2, \"text\": \"" + wideValue + "\"}, {\"id\": 3, \"text\": \"" + emojiValue + "\"}]");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  id  text", Inside(screen, 1));
+        Assert.Equal("#  id  text", Inside(screen, 0));
 
         // The text column is 30 wide: 29 columns of text and the ellipsis. A wide character that does not fit is left out whole.
-        Assert.Equal("0  1   " + new string('a', 29) + "\x2026", Inside(screen, 2));
-        Assert.Equal("1  2   " + new string('a', 28) + "\x2026", Inside(screen, 3));
+        Assert.Equal("0  1   " + new string('a', 29) + "\x2026", Inside(screen, 1));
+        Assert.Equal("1  2   " + new string('a', 28) + "\x2026", Inside(screen, 2));
 
         // Each emoji is two columns: fourteen of them fill 28, and the ellipsis is the 29th. The second column of a wide glyph reads
         // back as a space, so each emoji is followed by one in the row's text.
-        Assert.Equal("2  3   " + string.Concat(Enumerable.Repeat("\U0001F642 ", 14)) + "\x2026", Inside(screen, 4));
+        Assert.Equal("2  3   " + string.Concat(Enumerable.Repeat("\U0001F642 ", 14)) + "\x2026", Inside(screen, 3));
     }
 
     [Fact]
     public void Nested_cells_are_drawn_dim_and_missing_cells_are_drawn_dim()
     {
         OpenedFile nested = Open("list.json", NestedArray);
-        TerminalScreen screen = Run(nested, 80, 24, null, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
-        Assert.Equal("0  a     {…} (2)", Inside(screen, 2));
+        TerminalScreen screen = Run(nested, 80, 24, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
+        Assert.Equal("0  a     {…} (2)", Inside(screen, 1));
         Assert.True(screen.At("{…} (2)").Style.HasFlag(TextStyle.Faint));
 
         OpenedFile missing = Open("list.json", TableArray);
-        TerminalScreen dots = Run(missing, 80, 24, null, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
+        TerminalScreen dots = Run(missing, 80, 24, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
         Assert.True(dots.At("\x00B7").Style.HasFlag(TextStyle.Faint));
     }
 
@@ -241,10 +239,10 @@ public sealed partial class EditingWindowTests
         // The value is x, a line feed, y, a tab and z: the line feed is drawn as the return-symbol glyph and the tab as an arrow.
         OpenedFile file = Open("list.json", "[{\"a\": \"x\\ny\\tz\"}]");
 
-        TerminalScreen screen = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
+        TerminalScreen screen = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'))).Screens[^1];
 
-        Assert.Equal("#  a", Inside(screen, 1));
-        Assert.Equal("0  x\x23CEy\x2192z", Inside(screen, 2));
+        Assert.Equal("#  a", Inside(screen, 0));
+        Assert.Equal("0  x\x23CEy\x2192z", Inside(screen, 1));
     }
 
     [Fact]
@@ -259,17 +257,16 @@ public sealed partial class EditingWindowTests
             38,
             12,
             null,
-            null,
             (_, w) => Keys(w, new Key('T')),
             (_, w) => Keys(w, Key.CursorRight, Key.CursorRight),
             (_, w) => Keys(w, Key.CursorRight));
 
-        Assert.Equal("#  k1          k2          k3", Inside(session.Screens[1], 1));
-        Assert.Equal("0  one-111111  two-222222  tre-333333", Inside(session.Screens[1], 2));
+        Assert.Equal("#  k1          k2          k3", Inside(session.Screens[1], 0));
+        Assert.Equal("0  one-111111  two-222222  tre-333333", Inside(session.Screens[1], 1));
 
         // The cursor is on k3 after two moves, and still in view. The third move goes to k4, which scrolls the columns by one.
-        Assert.Equal("#  k2          k3          k4", Inside(session.Screens[3], 1));
-        Assert.Equal("0  two-222222  tre-333333  fou-444444", Inside(session.Screens[3], 2));
+        Assert.Equal("#  k2          k3          k4", Inside(session.Screens[3], 0));
+        Assert.Equal("0  two-222222  tre-333333  fou-444444", Inside(session.Screens[3], 1));
         Assert.Equal("fou-444444", ReversedCells(session.Screens[3]));
     }
 
@@ -285,14 +282,13 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "api"),
             (_, w) => Keys(w, Key.Enter));
 
         // The field is 10 columns wide, so it covers the port cell beside the value it edits.
-        Assert.Equal("0  web         ·", Inside(session.Screens[1], 2));
+        Assert.Equal("0  web         ·", Inside(session.Screens[1], 1));
         AssertTableHints(session.Screens[1], 23, TableEditingHints);
         Assert.Equal("[\n  {\"name\": \"api\", \"port\": 8080},\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"}\n]", DocumentText(session));
         Assert.True(session.Window.Grid.Visible);
@@ -308,7 +304,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -340,12 +335,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "9000"),
             (_, w) => Keys(w, Key.Enter));
 
-        Assert.Equal("1  web   9000  t", Inside(session.Screens[^1], 3));
+        Assert.Equal("1  web   9000  t", Inside(session.Screens[^1], 2));
         Assert.Equal("[\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"},\n  {\"name\": \"web\", \"port\": 9000, \"tags\": \"t\"}\n]", DocumentText(session));
     }
 
@@ -358,7 +352,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "5"),
@@ -377,7 +370,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) =>
             {
@@ -395,7 +387,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "abc"),
@@ -418,7 +409,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -453,7 +443,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(4), null);
@@ -474,7 +463,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -507,7 +495,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, v => v.NewKeyDownEvent(Key.Esc), null);
@@ -528,7 +515,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -553,7 +539,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(1), null);
@@ -572,9 +557,9 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), Key.CursorLeft, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), Key.CursorLeft, Key.Enter));
 
-        Assert.Equal("select a cell", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("select a cell", Head(session.Screens[^1].Text(MessageRow), "select a cell"));
         Assert.False(session.Window.Grid.IsEditing);
     }
 
@@ -589,7 +574,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('T'), new Key('a')),
             (_, w) => Assert.True(w.Grid.IsEditing),
@@ -614,7 +598,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), new Key('i')),
             (_, w) => Type(w, "new"),
             (_, w) => Keys(w, Key.Enter));
@@ -630,11 +613,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorLeft, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorLeft, Key.Delete));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  name  port", Inside(screen, 1));
-        Assert.Equal("0  web   8080", Inside(screen, 2));
+        Assert.Equal("#  name  port", Inside(screen, 0));
+        Assert.Equal("0  web   8080", Inside(screen, 1));
         Assert.Equal("[\n  {\"name\": \"web\", \"port\": 8080}\n]", DocumentText(session));
     }
 
@@ -648,7 +631,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorRight, new Key('d')),
             (_, w) =>
@@ -667,10 +649,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorUp.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.CursorUp.WithAlt));
 
         Assert.Equal(0, session.Window.Grid.CursorRow);
-        Assert.Equal("0  db    5432  x", Inside(session.Screens[^1], 2));
+        Assert.Equal("0  db    5432  x", Inside(session.Screens[^1], 1));
         Assert.Equal("[\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"},\n  {\"name\": \"web\", \"port\": 8080}\n]", DocumentText(session));
     }
 
@@ -684,13 +666,12 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), new Key('a'), Key.Esc),
             (_, w) => Keys(w, Key.Z.WithCtrl),
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         Assert.Equal(TableArray, DocumentText(session));
-        Assert.Equal("Nothing to undo", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Nothing to undo", Head(session.Screens[^1].Text(MessageRow), "Nothing to undo"));
         Assert.True(session.Window.Grid.Visible);
     }
 
@@ -706,12 +687,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.CursorRight, Key.Delete),
             (_, w) => Keys(w, Key.CursorRight, Key.Delete));
 
         Assert.Equal("[\n  {\"name\": \"web\"},\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"}\n]", DocumentText(session));
-        Assert.Equal("the cell is already empty", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("the cell is already empty", Head(session.Screens[^1].Text(MessageRow), "the cell is already empty"));
     }
 
     [Fact]
@@ -719,12 +699,12 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", NestedArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), Key.CursorRight, Key.Enter));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), Key.CursorRight, Key.Enter));
 
         Assert.True(session.Window.Tree.Visible);
         Assert.False(session.Window.Grid.Visible);
         Assert.Equal("$[0].meta", PathText.Format(session.Window.Controller.Document, session.Window.Tree.CursorNode!, null));
-        Assert.DoesNotContain("[table", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[table", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -732,11 +712,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), Key.CursorDown, Key.Esc));
 
         Assert.True(session.Window.Tree.Visible);
         Assert.Equal("$[1].name", PathText.Format(session.Window.Controller.Document, session.Window.Tree.CursorNode!, null));
-        Assert.DoesNotContain("[table", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[table", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -750,7 +730,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.Space, Key.CursorUp),
             (_, w) =>
@@ -779,14 +758,13 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T'), Key.CursorLeft, Key.Delete),
             (_, w) => Keys(w, Key.Delete));
 
         Assert.True(session.Window.Tree.Visible);
         Assert.False(session.Window.Grid.Visible);
-        Assert.Equal("the table no longer applies here", session.Screens[^1].Text(MessageRow));
-        Assert.DoesNotContain("[table", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Equal("the table no longer applies here", Head(session.Screens[^1].Text(MessageRow), "the table no longer applies here"));
+        Assert.DoesNotContain("[table", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     // ----- Keys without a table -----
@@ -802,7 +780,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('T')),
             (_, w) =>
             {
@@ -812,7 +789,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, new Key('Y')));
 
         Assert.Equal(new[] { Osc52.Build("web"), Osc52.Build("$[0].name") }, written);
-        Assert.Equal("Copied path", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied path", Head(session.Screens[^1].Text(MessageRow), "Copied path"));
     }
 
     [Fact]
@@ -820,9 +797,9 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T'), new Key('/')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T'), new Key('/')));
 
-        Assert.Equal("not available in a table", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("not available in a table", Head(session.Screens[^1].Text(MessageRow), "not available in a table"));
         Assert.False(session.Window.Tree.Visible);
     }
 
@@ -831,13 +808,13 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         // The index column is column 0 (the tree has no border): row 2 is the cursor's row and row 3 is not.
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("0", screen.Cells[2][0].Grapheme);
-        Assert.Equal("1", screen.Cells[3][0].Grapheme);
-        Assert.NotEqual(screen.Cells[3][0].Attribute.Background, screen.Cells[2][0].Attribute.Background);
+        Assert.Equal("0", screen.Cells[1][0].Grapheme);
+        Assert.Equal("1", screen.Cells[2][0].Grapheme);
+        Assert.NotEqual(screen.Cells[2][0].Attribute.Background, screen.Cells[1][0].Attribute.Background);
     }
 
     // ----- Helpers -----

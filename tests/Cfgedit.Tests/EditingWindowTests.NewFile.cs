@@ -143,13 +143,13 @@ public sealed partial class EditingWindowTests
         string path = NewPath("new.json");
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("json")!, null));
 
-        Session session = RunWith(file, 80, 24, null, (_, w) => Keys(w, Key.S.WithCtrl));
+        Session session = RunNested(file, 80, 24, null, (_, w) => Keys(w, Key.S.WithCtrl));
 
         // The title carries the star until the first save, and the file is written with the exact bytes of the initial text.
         Assert.Contains("new.json* ▾ [json]", session.Screens[0].Text(0), StringComparison.Ordinal);
         Assert.Contains("new.json ▾ [json]", session.Screens[^1].Text(0), StringComparison.Ordinal);
         Assert.Equal(new UTF8Encoding(encoderShouldEmitUTF8Identifier: false).GetBytes("{}" + Environment.NewLine), File.ReadAllBytes(path));
-        Assert.Equal("Saved", session.Screens[^1].Text(22));
+        Assert.Equal("Saved", Head(session.Screens[^1].Text(22), "Saved"));
     }
 
     [Fact]
@@ -158,7 +158,7 @@ public sealed partial class EditingWindowTests
         string path = NewPath("app.config");
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("xml")!, "config"));
 
-        RunWith(file, 80, 24, null, (_, w) => Keys(w, Key.S.WithCtrl));
+        RunWith(file, 80, 24, (_, w) => Keys(w, Key.S.WithCtrl));
 
         string newline = Environment.NewLine;
         string expected = "<?xml version=\"1.0\" encoding=\"utf-8\"?>" + newline + "<config />" + newline;
@@ -166,40 +166,15 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void The_first_save_runs_the_first_save_action_once_and_only_after_the_save()
-    {
-        string folder = NewFolder();
-        string path = Path.Combine(folder, "new.json");
-        var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("json")!, null));
-        int saves = 0;
-
-        RunWith(
-            file,
-            80,
-            24,
-            () => saves++,
-            (_, _) => Assert.Equal(0, saves),
-            (_, w) => Keys(w, Key.S.WithCtrl),
-            (_, _) => Assert.Equal(1, saves));
-    }
-
-    [Fact]
-    public void A_save_that_fails_for_a_missing_folder_keeps_the_file_unwritten_and_runs_no_first_save_action()
+    public void A_save_that_fails_for_a_missing_folder_keeps_the_file_unwritten_and_shows_the_error()
     {
         string folder = NewFolder();
         string path = Path.Combine(folder, "missing", "new.json");
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("json")!, null));
-        int saves = 0;
 
-        Session session = RunWith(
-            file,
-            80,
-            24,
-            () => saves++,
-            (_, w) => Keys(w, Key.S.WithCtrl));
+        Session session = RunWith(file, 80, 24, (_, w) => Keys(w, Key.S.WithCtrl));
 
         Assert.False(File.Exists(path));
-        Assert.Equal(0, saves);
         Assert.Contains("does not exist", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
@@ -215,25 +190,16 @@ public sealed partial class EditingWindowTests
 
     private string NewPath(string name) => Path.Combine(NewFolder(), name);
 
-    // Runs a window over a file that may be unsaved, with the first-save action. The steps run in order, as in Run.
-    private static Session RunWith(
-        OpenedFile file,
-        int width,
-        int height,
-        Action? onFirstSave,
-        params Action<IApplication, MainWindow>[] steps)
+    // Runs a window over a file that may be unsaved, in a tab of a host, as Run does. The steps run in order.
+    private static Session RunWith(OpenedFile file, int width, int height, params Action<IApplication, MainWindow>[] steps)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), null, onFirstSave);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host);
+        host.Window = window;
+        return Drive(app, window, width, height, steps);
     }
 
     // Runs a blank main window, so that the steps can open dialogs on the running application.

@@ -44,21 +44,14 @@ public sealed partial class EditingWindowTests
         OpenedFile file,
         int width,
         int height,
-        Func<(PickOutcome Outcome, OpenedFile? File)>? pick,
         IConfigCheck[]? checks,
         params Action<IApplication, MainWindow>[] steps)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, pick ?? (() => (PickOutcome.Back, null)), schema: HostedSession(file, checks ?? []), hostName: HostName);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        using var window = new MainWindow(file, host: null, schema: HostedSession(file, checks ?? []), hostName: HostName);
+        return Drive(app, window, width, height, steps);
     }
 
     // The hosted hints: the quit key on the right, and no key that opens a file or a picker.
@@ -76,7 +69,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => { });
+        Session session = RunHosted(file, 80, 24, null, (_, w) => { });
 
         TerminalScreen screen = session.Screens[0];
         Assert.StartsWith(HostedTreeLeft, screen.Text(23), StringComparison.Ordinal);
@@ -88,7 +81,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => Keys(w, new Key('T')));
+        Session session = RunHosted(file, 80, 24, null, (_, w) => Keys(w, new Key('T')));
 
         AssertHostedHints(session.Screens[^1]);
     }
@@ -98,7 +91,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = RunHosted(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl));
 
         AssertHostedHints(session.Screens[^1]);
     }
@@ -112,7 +105,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.E.WithCtrl));
@@ -128,7 +120,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => { });
+        Session session = RunHosted(file, 80, 24, null, (_, w) => { });
 
         Assert.Contains("config.json ▾ [jsonc] schema: app — cmdr", session.Screens[0].Text(0), StringComparison.Ordinal);
     }
@@ -137,17 +129,11 @@ public sealed partial class EditingWindowTests
     public void Ctrl_O_opens_nothing_in_a_hosted_tree()
     {
         OpenedFile file = OpenHosted(HostedDoc);
-        int picks = 0;
 
         Session session = RunHosted(
             file,
             80,
             24,
-            () =>
-            {
-                picks++;
-                return (PickOutcome.Back, null);
-            },
             null,
             (app, w) =>
             {
@@ -156,8 +142,6 @@ public sealed partial class EditingWindowTests
                 dialog.Finish(expectOpened: false);
             });
 
-        Assert.Equal(0, picks);
-        Assert.Null(session.Window.SwitchTo);
         Assert.False(session.Window.Stopped);
     }
 
@@ -165,17 +149,11 @@ public sealed partial class EditingWindowTests
     public void Ctrl_O_opens_nothing_in_a_hosted_table_or_text()
     {
         OpenedFile file = OpenHosted(HostedDoc);
-        int picks = 0;
 
         Session session = RunHosted(
             file,
             80,
             24,
-            () =>
-            {
-                picks++;
-                return (PickOutcome.Back, null);
-            },
             null,
             (app, w) =>
             {
@@ -190,8 +168,6 @@ public sealed partial class EditingWindowTests
                 dialog.Finish(expectOpened: false);
             });
 
-        Assert.Equal(0, picks);
-        Assert.Null(session.Window.SwitchTo);
         Assert.False(session.Window.Stopped);
     }
 
@@ -199,18 +175,12 @@ public sealed partial class EditingWindowTests
     public void Ctrl_O_on_an_open_field_does_nothing_and_the_field_keeps_its_text()
     {
         OpenedFile file = OpenHosted(HostedDoc);
-        int picks = 0;
         string? before = null;
 
         Session session = RunHosted(
             file,
             80,
             24,
-            () =>
-            {
-                picks++;
-                return (PickOutcome.Back, null);
-            },
             null,
             (_, w) =>
             {
@@ -224,8 +194,6 @@ public sealed partial class EditingWindowTests
                 Assert.Equal(before, EditorOf(w).Text);
             });
 
-        Assert.Equal(0, picks);
-        Assert.Null(session.Window.SwitchTo);
         // Enter opens the field with the value selected, so the first typed character replaces it.
         Assert.Equal("yz", before);
     }
@@ -239,7 +207,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -261,7 +228,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => before = w.Saved,
             (_, w) =>
@@ -285,7 +251,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "no prompt", IsDialogTitled("Quit"), null, "Cancel");
@@ -295,7 +260,6 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.True(session.Window.Stopped);
-        Assert.False(session.Window.ReturnToPicker);
     }
 
     [Fact]
@@ -304,7 +268,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = OpenHosted(HostedDoc);
         var check = new FakeHostCheck(HostSchemaOf(file).AbsoluteUri, new ConfigCheckProblem(ConfigCheckSeverity.Error, "bad value", "/a"));
 
-        Session session = RunHosted(file, 80, 24, null, [check], (_, w) => Keys(w, Key.CursorDown));
+        Session session = RunHosted(file, 80, 24, [check], (_, w) => Keys(w, Key.CursorDown));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("schema: app ✗ 1", screen.Text(0), StringComparison.Ordinal);
@@ -317,7 +281,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted($"{{\n  \"$schema\": \"{OtherSchemaUri}\",\n  \"a\": \"x\"\n}}");
 
-        Session session = RunHosted(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown));
+        Session session = RunHosted(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("schema: app ! 1", screen.Text(0), StringComparison.Ordinal);

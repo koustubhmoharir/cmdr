@@ -5,10 +5,10 @@ namespace Cfgedit.Core.Schema;
 /// <summary>Where a file's schema came from.</summary>
 public enum SchemaOrigin
 {
-    /// <summary>No schema: none is named, or the user picked "None" or --no-schema.</summary>
+    /// <summary>No schema: none is named, or the user picked "None", or the options say no schema.</summary>
     None,
 
-    /// <summary>The <c>--schema</c> option.</summary>
+    /// <summary>The schema given in the schema options (see <see cref="SchemaOptions.Schema"/>).</summary>
     CommandLine,
 
     /// <summary>The user's pick for the file in the settings.</summary>
@@ -25,11 +25,11 @@ public enum SchemaOrigin
 }
 
 /// <summary>
-/// The schema options of the command line: <c>--schema</c> and <c>--no-schema</c>, which are mutually exclusive; and, when an application hosts the
-/// editor, its schema, which is forced.
+/// The schema options: a schema reference and a no-schema flag, which are mutually exclusive; and, when an application hosts the editor, its
+/// schema, which is forced.
 /// </summary>
-/// <param name="Schema">The reference given to <c>--schema</c>, or null.</param>
-/// <param name="NoSchema">Whether <c>--no-schema</c> was given.</param>
+/// <param name="Schema">The schema reference given in the options, or null.</param>
+/// <param name="NoSchema">Whether the options say that the file has no schema.</param>
 /// <param name="HostSchema">
 /// The schema of the hosting application, or null. When set, it is the schema of every file, whatever the file names, and the other rules are not
 /// consulted. The file's own <c>$schema</c> is then checked against it by the session (a warning, not a schema change).
@@ -63,14 +63,14 @@ public sealed record SchemaChoice(
 public static class SchemaAssociation
 {
     /// <summary>
-    /// The rules, in order: a host schema (<see cref="SchemaOptions.HostSchema"/>) gives the host's schema and ends the search; <c>--no-schema</c> gives None; <c>--schema</c> gives the command line's schema; the user's pick for the file gives its
+    /// The rules, in order: a host schema (<see cref="SchemaOptions.HostSchema"/>) gives the host's schema and ends the search; the options' no-schema flag gives None; the options' schema gives that schema; the user's pick for the file gives its
     /// schema (a null pick gives None); a <c>$schema</c> reference in the file gives its schema; the catalogs of the settings are searched in
     /// order, and the first entry for the file gives its schema; otherwise there is none. A reference that cannot be turned into a URI, and a
     /// catalog that fails to load, are problems: the choice falls through past them, and the problems are kept.
     /// </summary>
     /// <param name="documentPath">The file's path.</param>
     /// <param name="document">The parsed document, or null when there is none. Its <c>$schema</c> is the in-file reference.</param>
-    /// <param name="options">The command line's schema options.</param>
+    /// <param name="options">The schema options.</param>
     /// <param name="settings">The settings.</param>
     /// <param name="loadCatalog">
     /// Loads and parses the catalog at a URI. It throws a <see cref="CfgeditException"/> when the catalog cannot be read (the failure is a problem), and

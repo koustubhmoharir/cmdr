@@ -44,7 +44,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('/')), (_, w) => Type(w, "web"),
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('/')), (_, w) => Type(w, "web"),
             (_, w) => Assert.Equal(BarRow, w.Tree.FrameToScreen().Bottom));
 
         TerminalScreen screen = session.Screens[^1];
@@ -63,14 +63,13 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, new Key('n')));
 
-        Assert.Equal("$.name  string", session.Screens[3].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
+        Assert.Equal("$.name  string", Head(session.Screens[3].Text(MessageRow), "$.name  string"));
+        Assert.Equal("$.hosts[0]  string", Head(session.Screens[4].Text(MessageRow), "$.hosts[0]  string"));
         Assert.EndsWith(BarHint, session.Screens[4].Text(BarRow), StringComparison.Ordinal);
     }
 
@@ -84,7 +83,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
@@ -97,13 +95,13 @@ public sealed partial class EditingWindowTests
 
         // Screens: 0 the start, 1 after "/", 2 after the query, 3 after Enter, then n, n, n (the third wraps), N, N, N (the first wraps, the
         // third wraps again after the first match).
-        Assert.Equal("$.name  string", session.Screens[3].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
-        Assert.Equal("$.hosts[2]  string", session.Screens[5].Text(MessageRow));
-        Assert.Equal("Search wrapped", session.Screens[6].Text(MessageRow));
-        Assert.Equal("Search wrapped", session.Screens[7].Text(MessageRow));
-        Assert.Equal("$.hosts[0]  string", session.Screens[8].Text(MessageRow));
-        Assert.Equal("$.name  string", session.Screens[9].Text(MessageRow));
+        Assert.Equal("$.name  string", Head(session.Screens[3].Text(MessageRow), "$.name  string"));
+        Assert.Equal("$.hosts[0]  string", Head(session.Screens[4].Text(MessageRow), "$.hosts[0]  string"));
+        Assert.Equal("$.hosts[2]  string", Head(session.Screens[5].Text(MessageRow), "$.hosts[2]  string"));
+        Assert.Equal("Search wrapped", Head(session.Screens[6].Text(MessageRow), "Search wrapped"));
+        Assert.Equal("Search wrapped", Head(session.Screens[7].Text(MessageRow), "Search wrapped"));
+        Assert.Equal("$.hosts[0]  string", Head(session.Screens[8].Text(MessageRow), "$.hosts[0]  string"));
+        Assert.Equal("$.name  string", Head(session.Screens[9].Text(MessageRow), "$.name  string"));
     }
 
     [Fact]
@@ -116,15 +114,14 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, Key.F3),
             (_, w) => Keys(w, Key.F3.WithShift));
 
-        Assert.Equal("$.hosts[0]  string", session.Screens[4].Text(MessageRow));
-        Assert.Equal("$.name  string", session.Screens[5].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", Head(session.Screens[4].Text(MessageRow), "$.hosts[0]  string"));
+        Assert.Equal("$.name  string", Head(session.Screens[5].Text(MessageRow), "$.name  string"));
     }
 
     [Fact]
@@ -132,9 +129,9 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, new Key('n')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('n')));
 
-        Assert.Equal(session.Screens[0].Text(MessageRow), session.Screens[1].Text(MessageRow));
+        Assert.Equal(session.Screens[0].Text(MessageRow), Head(session.Screens[1].Text(MessageRow), session.Screens[0].Text(MessageRow)));
         Assert.Equal(string.Empty, Highlighted(session.Screens[1]));
     }
 
@@ -148,12 +145,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "zzz"),
             (_, w) => Keys(w, Key.Enter));
 
-        Assert.Equal("No matches", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("No matches", Head(session.Screens[^1].Text(MessageRow), "No matches"));
         Assert.Equal(string.Empty, Highlighted(session.Screens[^1]));
     }
 
@@ -166,7 +162,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Keys(w, Key.R.WithAlt),
@@ -187,7 +182,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Esc),
@@ -198,7 +192,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal(string.Empty, Highlighted(session.Screens[3]));
         // The bar is closed: its row is the tree's again.
         Assert.DoesNotContain("Find:", session.Screens[4].Text(BarRow), StringComparison.Ordinal);
-        Assert.Equal("$.name  string", session.Screens[5].Text(MessageRow));
+        Assert.Equal("$.name  string", Head(session.Screens[5].Text(MessageRow), "$.name  string"));
         Assert.StartsWith("Find: web", session.Screens[5].Text(BarRow), StringComparison.Ordinal);
     }
 
@@ -211,7 +205,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
@@ -237,14 +230,13 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "needle"),
             (_, w) => Keys(w, Key.Enter));
 
         Assert.DoesNotContain("target", Drawn(session.Screens[0]), StringComparison.Ordinal);
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("$.a.b.c.d.target  string", screen.Text(MessageRow));
+        Assert.Equal("$.a.b.c.d.target  string", Head(screen.Text(MessageRow), "$.a.b.c.d.target  string"));
         Assert.Contains("target: needle", Drawn(screen), StringComparison.Ordinal);
         Assert.Equal("needle", Highlighted(screen));
     }
@@ -258,7 +250,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
@@ -276,11 +267,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.config", "<r>a\tweb</r>");
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"));
@@ -303,7 +293,6 @@ public sealed partial class EditingWindowTests
             28,
             12,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "pqrs"));
 
@@ -321,7 +310,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
@@ -344,7 +332,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "x"),
             (_, w) => Keys(w, Key.F.WithCtrl));
@@ -363,7 +350,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
@@ -386,7 +372,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "nest"),
             (_, w) => Keys(w, Key.Enter),
@@ -406,7 +391,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
@@ -428,7 +412,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
@@ -440,9 +423,9 @@ public sealed partial class EditingWindowTests
 
         // Screens: 3 after Enter, 4 after the first n (hosts[0]), 5 after d, 6 after n, 7 after the undo, 8 after the last n.
         Assert.Equal("webweb", Highlighted(session.Screens[5]));
-        Assert.Equal("$.hosts[1]  string", session.Screens[6].Text(MessageRow));
+        Assert.Equal("$.hosts[1]  string", Head(session.Screens[6].Text(MessageRow), "$.hosts[1]  string"));
         Assert.Equal("webwebweb", Highlighted(session.Screens[7]));
-        Assert.Equal("$.hosts[0]  string", session.Screens[8].Text(MessageRow));
+        Assert.Equal("$.hosts[0]  string", Head(session.Screens[8].Text(MessageRow), "$.hosts[0]  string"));
     }
 
     [Fact]
@@ -456,7 +439,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight),
             (_, w) =>
             {
@@ -465,7 +447,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { Osc52.Build("web") }, written);
-        Assert.Equal("Copied value", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied value", Head(session.Screens[^1].Text(MessageRow), "Copied value"));
     }
 
     [Fact]
@@ -478,7 +460,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
             (_, w) =>
@@ -503,7 +484,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight),
             (_, w) =>
             {
@@ -526,7 +506,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) =>
             {
                 w.WriteRaw = written.Add;
@@ -534,7 +513,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(new[] { Osc52.Build("$.name") }, written);
-        Assert.Equal("Copied path", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied path", Head(session.Screens[^1].Text(MessageRow), "Copied path"));
     }
 
     [Fact]
@@ -548,7 +527,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorRight),
             (_, w) =>
             {
@@ -558,7 +536,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Contains("a\x2192b", Drawn(session.Screens[0]), StringComparison.Ordinal);
         Assert.Equal(new[] { Osc52.Build("a\tb") }, written);
-        Assert.Equal("Copied value", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Copied value", Head(session.Screens[^1].Text(MessageRow), "Copied value"));
     }
 
     [Fact]
@@ -572,7 +550,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight),
             (_, w) =>
             {
@@ -581,7 +558,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Empty(written);
-        Assert.Equal("Too large to copy", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("Too large to copy", Head(session.Screens[^1].Text(MessageRow), "Too large to copy"));
     }
 
     [Fact]
@@ -589,7 +566,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
-        Session session = Run(file, 100, 24, null, null);
+        Session session = Run(file, 100, 24, null);
 
         TerminalScreen screen = session.Screens[0];
         Assert.StartsWith("a/i Add  d Dup  t Type  / Find  c Copy  ", screen.Text(23), StringComparison.Ordinal);

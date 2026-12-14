@@ -22,11 +22,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("compose.yaml", ComposeFixture);
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ $ {…} (2)", Inside(screen, 1));
-        Assert.Equal("  ▾ x-base: &base {…} (1)", Inside(screen, 2));
+        Assert.Equal("▾ $ {…} (2)", Inside(screen, 0));
+        Assert.Equal("  ▾ x-base: &base {…} (1)", Inside(screen, 1));
     }
 
     [Fact]
@@ -34,11 +34,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("two.yaml", "---\na: 1\n---\nb: 2\n");
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("▾ ---[0]", Inside(screen, 1));
-        Assert.Equal("  ▾ $ {…} (1)", Inside(screen, 2));
+        Assert.Equal("▾ ---[0]", Inside(screen, 0));
+        Assert.Equal("  ▾ $ {…} (1)", Inside(screen, 1));
     }
 
     // ----- Add -----
@@ -54,7 +54,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -109,7 +108,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("compose.yaml", "services:\n  - name: web\n    image: nginx\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, new Key('a'), Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, new Key('a'), Key.Esc));
 
         Assert.Equal("services:\n  - name: web\n    image: nginx\n  - name: ''\n    image: ''\n", Text(session));
     }
@@ -124,7 +123,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -154,7 +152,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "true"),
@@ -172,7 +169,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -197,7 +193,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var menu = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(1), null);
@@ -221,7 +216,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(1), null);
@@ -241,7 +235,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -264,7 +257,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "the type menu", v => v is ChoiceDialog, PickItem(0), null);
@@ -273,7 +265,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal(text, Text(session));
-        Assert.Equal("an alias can only be wrapped in a sequence", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("an alias can only be wrapped in a sequence", Head(session.Screens[^1].Text(MessageRow), "an alias can only be wrapped in a sequence"));
     }
 
     [Fact]
@@ -285,7 +277,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (app, w) =>
             {
@@ -304,7 +295,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.yaml", "base: &b 1\nuse: *b\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.Delete));
 
         Assert.Equal("base: &b 1\nuse: *b\n", Text(session));
         Assert.Contains("*b refers to it", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
@@ -315,7 +306,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.yaml", "a: 1\nb: 2\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorDown.WithAlt));
 
         Assert.Equal("b: 2\na: 1\n", Text(session));
         Assert.Equal(2, session.Window.Tree.CursorRow);
@@ -326,7 +317,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("two.yaml", "---\na: 1\n---\nb: 2\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown.WithAlt));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown.WithAlt));
 
         Assert.Equal("---\nb: 2\n---\na: 1\n", Text(session));
     }
@@ -341,7 +332,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown, Key.CursorDown, Key.CursorUp.WithAlt.WithShift));
 
         Assert.Equal("box:\n  x: 1\n  port: 2\n", Text(session));
@@ -352,10 +342,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.yaml", "a: 1\n");
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
 
         Assert.Equal("a: 1\n", Text(session));
-        Assert.Equal("no table here: not a list of objects or values", session.Screens[^1].Text(MessageRow));
+        Assert.Equal("no table here: not a list of objects or values", Head(session.Screens[^1].Text(MessageRow), "no table here: not a list of objects or values"));
     }
 
     // ----- New file -----
@@ -382,9 +372,9 @@ public sealed partial class EditingWindowTests
         Assert.False(File.Exists(path));
 
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, choice.Format, choice.RootName));
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
-        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 1));
+        Assert.Equal("  $ {…} (0)", Inside(session.Screens[^1], 0));
     }
 
     [Fact]

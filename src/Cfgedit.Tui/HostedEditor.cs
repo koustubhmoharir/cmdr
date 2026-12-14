@@ -16,12 +16,12 @@ public static class HostedEditor
     /// Shows the editor for <paramref name="path"/> and returns when the user leaves it.
     /// </summary>
     /// <remarks>
-    /// The file is loaded the way cfgedit's command line loads a file: the format comes from the extension, else from the first
-    /// character. A file whose text does not parse opens in text mode, at the error, as it does on the command line. The schema is <paramref name="options"/>'
+    /// The file is loaded the way a tab of the editor loads a file: the format comes from the extension, else from the first
+    /// character. A file whose text does not parse opens in text mode, at the error. The schema is <paramref name="options"/>'
     /// <see cref="HostedEditorOptions.Schema"/>, always: the file's own <c>$schema</c> is not used, and a different one is shown as a warning. The
     /// file's checks are the host's <see cref="HostedEditorOptions.Checks"/>. There is no network: a remote schema is never fetched, and no question
     /// about one is asked. Ctrl+O and the schema picker are not offered. The user's cfgedit settings are read, and nothing from them is changed.
-    /// The file is not added to cfgedit's recent list; the host keeps its own list.
+    /// The file is not recorded in any recent list; the host keeps its own list.
     /// </remarks>
     /// <param name="app">The host's running application, which the editor's window runs in.</param>
     /// <param name="path">The file to edit. The host checks that it exists before calling: a missing or unreadable file is an error.</param>
@@ -39,10 +39,10 @@ public static class HostedEditor
         ArgumentNullException.ThrowIfNull(options);
         (OpenedFile file, SchemaSession session) = HostedSetup.Prepare(path, options.HostName, options.Schema, options.Checks);
 
-        // The window never asks for another file: the picker is cancelled if it were ever shown, and there is no recent list.
+        // Nested, the window has no tab: it has no host of its own and no file browser, and the file is not recorded anywhere.
         using var window = new MainWindow(
             file,
-            () => (PickOutcome.Back, null),
+            host: null,
             schema: session,
             hostName: options.HostName);
         app.Run(window);

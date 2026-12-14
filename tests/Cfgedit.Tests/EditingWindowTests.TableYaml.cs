@@ -18,13 +18,13 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("compose.yaml", YamlServices);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T')));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Equal("#  name  port  tags", Inside(screen, 1));
-        Assert.Equal("0  web   80    \x00B7", Inside(screen, 2));
-        Assert.Equal("1  db    \x00B7     x", Inside(screen, 3));
-        Assert.Contains("[table services]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal("#  name  port  tags", Inside(screen, 0));
+        Assert.Equal("0  web   80    \x00B7", Inside(screen, 1));
+        Assert.Equal("1  db    \x00B7     x", Inside(screen, 2));
+        Assert.Contains("[table services]", screen.Text(22), StringComparison.Ordinal);
         Assert.False(session.Window.Tree.Visible);
         Assert.True(session.Window.Grid.Visible);
     }
@@ -39,13 +39,12 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('T'), Key.Enter),
             (_, w) => Keys(w, Key.End, Key.Backspace, Key.Backspace, Key.Backspace),
             (_, w) => Type(w, "Web"),
             (_, w) => Keys(w, Key.Enter));
 
-        Assert.Equal("0  Web   80    \x00B7", Inside(session.Screens[^1], 2));
+        Assert.Equal("0  Web   80    \x00B7", Inside(session.Screens[^1], 1));
         Assert.Equal("services:\n  - name: Web\n    port: 80\n  - name: db\n    tags: x\n", DocumentText(session));
     }
 
@@ -59,12 +58,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('T'), Key.CursorDown, Key.CursorRight, Key.Enter),
             (_, w) => Type(w, "5432"),
             (_, w) => Keys(w, Key.Enter));
 
-        Assert.Equal("1  db    5432  x", Inside(session.Screens[^1], 3));
+        Assert.Equal("1  db    5432  x", Inside(session.Screens[^1], 2));
         Assert.Equal("services:\n  - name: web\n    port: 80\n  - name: db\n    port: 5432\n    tags: x\n", DocumentText(session));
     }
 
@@ -77,7 +75,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown, new Key('T'), new Key('a')),
             (_, w) => Assert.True(w.Grid.IsEditing),
@@ -95,7 +92,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("compose.yaml", YamlServices);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('T'), Key.CursorDown, Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('T'), Key.CursorDown, Key.Esc));
 
         Assert.True(session.Window.Tree.Visible);
         Assert.False(session.Window.Grid.Visible);

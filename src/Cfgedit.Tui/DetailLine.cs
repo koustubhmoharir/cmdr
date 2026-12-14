@@ -8,7 +8,9 @@ namespace Cfgedit.Tui;
 
 /// <summary>
 /// The detail line above the key hints: the path of the focused part, its kind, and the description of the place (its help, or the value's own
-/// description), on one line and cut with an ellipsis at the width. A table cell shows its logical value instead. It never takes the focus.
+/// description), on one line and cut with an ellipsis at the width. A table cell shows its logical value instead. A message replaces the detail
+/// while it is shown. The line has a right part (the window's information, or the caret's place in text mode), drawn at the right edge. It is drawn
+/// as the other editors' message lines are (see <see cref="MessageLine"/>). It never takes the focus.
 /// </summary>
 internal sealed class DetailLine : View
 {
@@ -136,9 +138,9 @@ internal sealed class DetailLine : View
         TextWidth.Truncate(path + "  " + kind + "  " + value, width);
 
     /// <summary>
-    /// Sets the info at the right edge of the line: a hosted window's title information (its format, mode and schema). It stays while a message
-    /// is shown, takes at most half the line, and the rest is cut with a gap of two columns before it (see <see cref="RightPartLayout"/>). Empty
-    /// for none, and then the line is drawn as without it.
+    /// Sets the info at the right edge of the line: the window's title information (its format, mode and schema), and the caret's place in text
+    /// mode. It stays while a message is shown, takes at most half the line, and the rest is cut with a gap of two columns before it (see
+    /// <see cref="RightPartLayout"/>). Empty for none, and then the line is drawn as without it.
     /// </summary>
     /// <param name="info">The info, or empty.</param>
     public void SetInfo(string info)
@@ -178,10 +180,14 @@ internal sealed class DetailLine : View
     }
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// The whole row is a band on <see cref="BarColors.Background"/>, as the message line's is. The detail is drawn in <see cref="BarColors.Text"/>, a
+    /// message in bold: in <see cref="StatusColors.Error"/> when it is an error. The right part is drawn in the plain attribute.
+    /// </remarks>
     protected override bool OnDrawingContent(DrawContext? context)
     {
-        int width = Viewport.Width;
-        if (width <= 0)
+        int width = Math.Max(0, Viewport.Width);
+        if (width == 0)
         {
             return true;
         }
@@ -189,12 +195,11 @@ internal sealed class DetailLine : View
         // The info stays at the right edge, also while a message is shown; the rest of the line is cut to the columns it leaves.
         RightPartLayout layout = RightPartLayout.For(width, _info);
         width = layout.LeftWidth;
-        Attribute normal = GetAttributeForRole(VisualRole.Normal);
+        var plain = new Attribute(BarColors.Text, BarColors.Background, TextStyle.None);
         Move(0, 0);
         if (_message is not null)
         {
-            Attribute attribute = _messageIsError ? new Attribute(TreeColors.Error, normal.Background, TextStyle.None) : normal;
-            SetAttribute(attribute);
+            SetAttribute(new Attribute(_messageIsError ? StatusColors.Error : BarColors.Text, BarColors.Background, TextStyle.Bold));
             AddStr(TextWidth.Fit(_message, width));
         }
         else
@@ -204,14 +209,13 @@ internal sealed class DetailLine : View
                 : _problem is not null ? ProblemText(_problem, _problemMore, width)
                 : _document is null || _node is null ? string.Empty
                 : Describe(_document, _node, _part, _description, width);
-            SetAttribute(normal);
+            SetAttribute(plain);
             AddStr(TextWidth.Fit(text, width));
         }
 
-        // The gap and the info, on the normal colours.
-        SetAttribute(normal);
+        // The gap and the info, on the band in the plain attribute.
+        SetAttribute(plain);
         AddStr(new string(' ', layout.RightStart - width) + layout.Right);
         return true;
     }
-
 }

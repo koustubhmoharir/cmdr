@@ -47,7 +47,7 @@ public sealed partial class EditingWindowTests
         string? duplicateRow = null;
         string? quitRow = null;
 
-        Run(file, 100, 40, null, null, (app, w) =>
+        Run(file, 100, 40, null, (app, w) =>
         {
             using var palette = WatchPalette(app, top =>
             {
@@ -75,7 +75,7 @@ public sealed partial class EditingWindowTests
         string? addRow = null;
         string? backRow = null;
 
-        Run(file, 100, 40, null, null, (app, w) =>
+        Run(file, 100, 40, null, (app, w) =>
         {
             Keys(w, new Key('T'));
             using var palette = WatchPalette(app, top =>
@@ -102,7 +102,7 @@ public sealed partial class EditingWindowTests
         string? parseRow = null;
         string? treeRow = null;
 
-        Run(file, 100, 40, null, null, (app, w) =>
+        Run(file, 100, 40, null, (app, w) =>
         {
             Keys(w, Key.E.WithCtrl);
             using var palette = WatchPalette(app, top =>
@@ -127,7 +127,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session session = Run(file, 100, 24, null, null, (app, w) =>
+        Session session = Run(file, 100, 24, null, (app, w) =>
         {
             using var palette = WatchPalette(app, _ =>
             {
@@ -146,8 +146,8 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session viaKey = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
-        Session viaPalette = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown), (app, w) =>
+        Session viaKey = Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
+        Session viaPalette = Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown), (app, w) =>
         {
             using var palette = WatchPalette(app, _ =>
             {
@@ -167,7 +167,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session session = Run(file, 100, 24, null, null, (app, w) =>
+        Session session = Run(file, 100, 24, null, (app, w) =>
         {
             using var palette = WatchPalette(app, _ => app.Keyboard.RaiseKeyDownEvent(Key.Esc));
             w.NewKeyDownEvent(CommandPalette.OpenKey);
@@ -185,7 +185,7 @@ public sealed partial class EditingWindowTests
         string? addRow = null;
         bool treeFocusWhileOpen = false;
 
-        Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
+        Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
         {
             using var palette = WatchPalette(app, top =>
             {
@@ -206,8 +206,8 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session viaKey = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
-        Session viaPalette = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
+        Session viaKey = Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('d')));
+        Session viaPalette = Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown, new Key('/')), (_, w) => Type(w, "abc"), (app, w) =>
         {
             using var palette = WatchPalette(app, _ =>
             {
@@ -234,7 +234,6 @@ public sealed partial class EditingWindowTests
             100,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, new Key('/')),
             (_, w) => Type(w, "abc"),
             (app, w) =>
@@ -256,7 +255,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("app.json", PathDocument);
         string? fieldText = null;
 
-        Session session = Run(file, 100, 24, null, null, (app, w) =>
+        Session session = Run(file, 100, 24, null, (app, w) =>
         {
             // Down to the value of "a", then Enter opens its field.
             Keys(w, Key.CursorDown, Key.Enter);
@@ -277,7 +276,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session session = Run(file, 100, 24, null, null);
+        Session session = Run(file, 100, 24, null);
 
         Assert.EndsWith("^F1 Commands  ^Q Quit", session.Screens[0].Text(23), StringComparison.Ordinal);
     }
@@ -287,7 +286,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Session session = Run(file, 100, 24, null, null, (_, w) => Keys(w, Key.CursorDown, Key.Enter));
+        Session session = Run(file, 100, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.Enter));
 
         string row = session.Screens[^1].Text(23);
         Assert.EndsWith("^Q Quit", row, StringComparison.Ordinal);
@@ -299,7 +298,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 100, 24, null, null);
+        Session session = RunHosted(file, 100, 24, null);
 
         Assert.EndsWith($"^F1 Commands  ^Q Back to {HostName}", session.Screens[0].Text(23), StringComparison.Ordinal);
     }
@@ -311,13 +310,13 @@ public sealed partial class EditingWindowTests
         string? backRow = null;
         string? openRow = null;
 
-        RunHosted(file, 100, 40, null, null, (app, w) =>
+        RunHosted(file, 100, 40, null, (app, w) =>
         {
             using var palette = WatchPalette(app, top =>
             {
                 TerminalScreen screen = TerminalHarness.Snapshot(app, top, 100, 40);
                 backRow = PaletteRow(screen, $"Back to {HostName}");
-                openRow = PaletteRow(screen, "Open file");
+                openRow = PaletteRow(screen, "Browse files");
                 app.Keyboard.RaiseKeyDownEvent(Key.Esc);
             });
             w.NewKeyDownEvent(CommandPalette.OpenKey);

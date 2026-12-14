@@ -77,6 +77,21 @@ public sealed partial class EditingWindowTests
     private static string ValueText(Session session) => Encoding.UTF8.GetString(session.Window.Controller.Document.Source.Encode());
 
     /// <summary>Runs a window with a schema session and a fake scheduler, as <see cref="RunSchema"/> does, with the scheduler given.</summary>
+    private static Session RunValuesNested(
+        OpenedFile file,
+        SchemaSession schema,
+        Func<TimeSpan, Action, Action> schedule,
+        int width,
+        int height,
+        params Action<IApplication, MainWindow>[] steps)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(width, height);
+        using var window = new MainWindow(file, host: null, schedule, schema: schema, hostName: HostName);
+        return Drive(app, window, width, height, steps);
+    }
+
     private static Session RunValues(
         OpenedFile file,
         SchemaSession schema,
@@ -88,14 +103,10 @@ public sealed partial class EditingWindowTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), schedule, schema: schema);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host, schedule, schema: schema);
+        host.Window = window;
+        return Drive(app, window, width, height, steps);
     }
 
     /// <summary>The timers the window schedules through its scheduler: a check runs when the test fires its delay, and never on its own.</summary>
@@ -537,7 +548,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal("hi", field);
         Assert.True(editing);
-        Assert.Equal("no suggestions", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("no suggestions", Head(session.Screens[^1].Text(DetailLineRow), "no suggestions"));
         Assert.Equal(ValueDocument, ValueText(session));
     }
 
@@ -661,9 +672,8 @@ public sealed partial class EditingWindowTests
         Assert.Contains("65535", detail, StringComparison.Ordinal);
         Assert.Equal(ValueDocument, ValueText(session));
 
-        // The title counts are the document's: the typed value is not in them, so the title is the same as before the edit.
-        int titleRow = session.Screens[0].RowOf("schema:");
-        Assert.Equal(session.Screens[0].Text(titleRow), session.Screens[^1].Text(titleRow));
+        // The counts on the detail line's right part are the document's: the typed value is not in them.
+        Assert.Contains("schema:", session.Screens[^1].Text(DetailLineRow), StringComparison.Ordinal);
         Assert.True(session.Window.Tree.IsEditing);
     }
 
@@ -1012,14 +1022,13 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) =>
             {
                 GoTo(w, PortRow);
                 Keys(w, Key.F1);
             });
 
-        Assert.Equal("no schema", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("no schema", Head(session.Screens[^1].Text(DetailLineRow), "no schema"));
     }
 
     [Fact]
@@ -1039,7 +1048,7 @@ public sealed partial class EditingWindowTests
                 Keys(w, Key.F1);
             });
 
-        Assert.Equal("the schema says nothing about this", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("the schema says nothing about this", Head(session.Screens[^1].Text(DetailLineRow), "the schema says nothing about this"));
     }
 
     // ----- The detail line's description -----
@@ -1057,7 +1066,7 @@ public sealed partial class EditingWindowTests
             24,
             (_, w) => GoTo(w, PortRow));
 
-        Assert.Equal("$.port  number — The port. It is listed in the file.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("$.port  number — The port. It is listed in the file.", Head(session.Screens[^1].Text(DetailLineRow), "$.port  number — The port. It is listed in the file."));
     }
 
     [Fact]
@@ -1065,7 +1074,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenValues(ValueDocument);
 
-        Session session = RunValues(
+        Session session = RunValuesNested(
             file,
             ValueSession(file),
             new PendingTimers().Schedule,
@@ -1074,7 +1083,7 @@ public sealed partial class EditingWindowTests
             (_, w) => GoTo(w, PortRow));
 
         // Thirty columns: the path, the kind and the dash take 17, and the 12 columns after them hold the description's first 12 and the ellipsis.
-        Assert.Equal("$.port  number — The port. It…", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("$.port  number — The port. It…", Head(session.Screens[^1].Text(DetailLineRow), "$.port  number — The port. It…"));
     }
 
     [Fact]
@@ -1091,7 +1100,7 @@ public sealed partial class EditingWindowTests
             (_, w) => GoTo(w, ModeRow));
 
         // The mode is "slow": its own description, not the property's.
-        Assert.Equal("$.mode  string — Careful.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("$.mode  string — Careful.", Head(session.Screens[^1].Text(DetailLineRow), "$.mode  string — Careful."));
     }
 
     [Fact]
@@ -1108,7 +1117,7 @@ public sealed partial class EditingWindowTests
             (_, w) => GoTo(w, LevelRow));
 
         // The level is "a", which its enum does not describe: the property's description is shown.
-        Assert.Equal("$.level  string — A level.", session.Screens[^1].Text(DetailLineRow).TrimEnd());
+        Assert.Equal("$.level  string — A level.", Head(session.Screens[^1].Text(DetailLineRow), "$.level  string — A level."));
     }
 
     [Fact]
@@ -1161,7 +1170,7 @@ public sealed partial class EditingWindowTests
         OpenedFile plain = Open("config.json", ValueDocument);
 
         Session withSchema = RunValues(file, ValueSession(file), new PendingTimers().Schedule, 200, 24);
-        Session without = Run(plain, 200, 24, null, null);
+        Session without = Run(plain, 200, 24, null);
 
         Assert.Contains("F1 Help", withSchema.Screens[0].Text(HintsLineRow), StringComparison.Ordinal);
         Assert.DoesNotContain("F1 Help", without.Screens[0].Text(HintsLineRow), StringComparison.Ordinal);

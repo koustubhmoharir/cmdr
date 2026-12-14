@@ -493,7 +493,7 @@ public static class SchemaReference
     }
 }
 
-/// <summary>Turns a schema reference (as written in a file, in the settings or on the command line) into a URI.</summary>
+/// <summary>Turns a schema reference (as written in a file, in the settings or in the schema options) into a URI.</summary>
 public static class SchemaReferences
 {
     /// <summary>

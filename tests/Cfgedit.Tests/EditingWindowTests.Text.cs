@@ -45,11 +45,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", BrokenText);
 
-        Session session = Run(file, 80, 24, null, null);
+        Session session = Run(file, 80, 24, null);
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("2:10: " + ErrorMessageOf(file), DetailRow(screen));
+        Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
+        Assert.Equal("2:10: " + ErrorMessageOf(file), Head(DetailRow(screen), "2:10: " + ErrorMessageOf(file)));
         Assert.Equal(ErrorCaret, CaretOffset(session));
         AssertHints(screen, TextHints);
         Assert.Equal(BrokenText, ViewText(session));
@@ -60,10 +60,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", BrokenText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.Esc));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
         AssertHints(screen, TextHints);
         Assert.Equal(BrokenText, ViewText(session));
         Assert.False(session.Window.Stopped);
@@ -74,11 +74,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", BrokenText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.F5));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.F5));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("2:10: " + ErrorMessageOf(file), DetailRow(screen));
+        Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
+        Assert.Equal("2:10: " + ErrorMessageOf(file), Head(DetailRow(screen), "2:10: " + ErrorMessageOf(file)));
         Assert.Equal(ErrorCaret, CaretOffset(session));
     }
 
@@ -92,7 +92,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Type(w, ":"),
             (_, w) => Keys(w, Key.F5),
             (_, w) => Keys(w, Key.Z.WithCtrl));
@@ -100,7 +99,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen tree = session.Screens[^2];
         Assert.Contains("name: web", Drawn(tree), StringComparison.Ordinal);
         AssertHints(tree, TreeHints);
-        Assert.Equal("Nothing to undo", DetailRow(session.Screens[^1]));
+        Assert.Equal("Nothing to undo", Head(DetailRow(session.Screens[^1]), "Nothing to undo"));
         Assert.Equal(BrokenText, OnDisk(file));
     }
 
@@ -114,16 +113,15 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.T.WithCtrl),
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.E.WithCtrl));
 
-        Assert.DoesNotContain("[text]", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[text]", session.Screens[1].Text(22), StringComparison.Ordinal);
         Assert.Contains("name: web", Drawn(session.Screens[1]), StringComparison.Ordinal);
-        Assert.Contains("[text]", session.Screens[2].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[2].Text(22), StringComparison.Ordinal);
         AssertHints(session.Screens[2], TextHints);
-        Assert.DoesNotContain("[text]", session.Screens[3].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("[text]", session.Screens[3].Text(22), StringComparison.Ordinal);
         AssertHints(session.Screens[3], TreeHints);
     }
 
@@ -137,12 +135,11 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter, Key.End),
             (_, w) => Type(w, "x"),
             (_, w) => Keys(w, Key.E.WithCtrl));
 
-        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal("{\n  \"name\": \"webx\",\n  \"port\": 8080\n}", ViewText(session));
         Assert.Equal(JsonText, OnDisk(file));
     }
@@ -152,11 +149,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.End),
@@ -167,7 +163,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen undone = session.Screens[^1];
         Assert.Equal(JsonText, Text(session));
         Assert.DoesNotContain("*", undone.Text(0), StringComparison.Ordinal);
-        AssertHints(undone, TreeHints);
+        AssertNestedHints(undone, TreeHints);
         Assert.Equal(JsonText, OnDisk(file));
     }
 
@@ -180,7 +176,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.End),
@@ -201,11 +196,11 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", BrokenText);
 
-        Session session = Run(file, 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl));
 
         TerminalScreen screen = session.Screens[^1];
-        Assert.Contains("[text]", screen.Text(0), StringComparison.Ordinal);
-        Assert.Equal("2:10: " + ErrorMessageOf(file), DetailRow(screen));
+        Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
+        Assert.Equal("2:10: " + ErrorMessageOf(file), Head(DetailRow(screen), "2:10: " + ErrorMessageOf(file)));
     }
 
     [Fact]
@@ -218,7 +213,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown),
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.Home),
@@ -226,7 +220,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.E.WithCtrl));
 
         Assert.StartsWith("$.port", DetailRow(session.Screens[2]), StringComparison.Ordinal);
-        Assert.Contains("[text]", session.Screens[3].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[3].Text(22), StringComparison.Ordinal);
 
         // Line 2 starts at offset 19 (line 1 is 16 characters and its line feed), and column 3 is 3 further on.
         Assert.Equal(22, CaretOffset(session));
@@ -243,7 +237,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorUp, Key.CursorDown, Key.CursorDown, Key.Home),
@@ -268,7 +261,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.CursorDown, Key.CursorDown),
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Assert.Equal(24, w.TextView.CaretOffset),
@@ -291,7 +283,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.CursorDown),
             (_, w) => Keys(w, Key.E.WithCtrl),
@@ -316,7 +307,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "the save prompt", IsDialogTitled("Save"), null, "Cancel");
@@ -326,7 +316,7 @@ public sealed partial class EditingWindowTests
 
         Assert.Equal("{\"a\" 1}", OnDisk(file));
         Assert.False(session.Window.Stopped);
-        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -339,7 +329,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (app, w) =>
             {
                 using var prompt = new DialogWatch(app, "the save prompt", IsDialogTitled("Save"), null, "Save");
@@ -348,7 +337,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Equal("{\"a\" 1}", OnDisk(file));
-        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.StartsWith("Saved, but it does not parse: ", DetailRow(session.Screens[^1]), StringComparison.Ordinal);
     }
 
@@ -360,11 +349,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (app, w) =>
@@ -388,11 +376,10 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", text);
 
-        Session session = Run(
+        Session session = RunNested(
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (app, w) =>
@@ -403,7 +390,7 @@ public sealed partial class EditingWindowTests
             });
 
         Assert.Contains("[text]", session.Screens[1].Text(0), StringComparison.Ordinal);
-        Assert.DoesNotContain("read-only", session.Screens[1].Text(0), StringComparison.Ordinal);
+        Assert.DoesNotContain("read-only", session.Screens[1].Text(22), StringComparison.Ordinal);
         Assert.True(session.Window.Stopped);
         Assert.Equal(text, OnDisk(file));
     }
@@ -416,7 +403,7 @@ public sealed partial class EditingWindowTests
     [InlineData("a.xml", "<a />", "XML")]
     public void Text_mode_highlights_the_format_of_the_file(string name, string text, string expected)
     {
-        Session session = Run(Open(name, text), 80, 24, null, null, (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = Run(Open(name, text), 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl));
 
         Assert.Equal(expected, session.Window.TextView.HighlightingDefinition?.Name);
     }
@@ -430,7 +417,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.Z.WithCtrl));
@@ -452,7 +438,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.End),
             (_, w) => Type(w, " "),
             (app, w) =>
@@ -465,7 +450,7 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, Key.Z.WithCtrl));
 
         Assert.Equal(broken, ViewText(session));
-        Assert.Contains("[text]", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -478,7 +463,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
@@ -502,7 +486,6 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
             (_, w) => Keys(w, Key.Enter),
@@ -522,7 +505,6 @@ public sealed partial class EditingWindowTests
             file,
             80,
             24,
-            null,
             null,
             (_, w) => Keys(w, Key.E.WithCtrl),
             (_, w) => Keys(w, Key.CursorDown, Key.End),
@@ -560,14 +542,10 @@ public sealed partial class EditingWindowTests
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
         app.Driver.Clipboard = new TextClipboard(clipboard);
-        using var window = new MainWindow(file, () => (PickOutcome.Back, null), null);
-        List<TerminalScreen> screens = TerminalHarness.RunWindow(
-            app,
-            window,
-            width,
-            height,
-            steps.Select(step => (Action)(() => step(app, window))).ToArray());
-        return new Session(screens, window);
+        var host = new FakeEditorHost(app);
+        using var window = new MainWindow(file, host);
+        host.Window = window;
+        return Drive(app, window, width, height, steps);
     }
 
     /// <summary>A clipboard that holds a fixed text.</summary>

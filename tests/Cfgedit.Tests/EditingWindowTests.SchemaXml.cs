@@ -175,9 +175,9 @@ public sealed partial class EditingWindowTests
         DocPart? cursor = session.Window.Tree.CursorDocPart;
         Assert.Equal(PartKind.AttributeValue, cursor?.Kind);
         Assert.Equal(1, cursor?.AttributeIndex);
-        Assert.Equal(
+        Assert.StartsWith(
             "✗ The 'mode' attribute is invalid - The value 'turbo' is invalid according to its datatype 'String' - The Enumeration constraint failed",
-            session.Screens[^1].Text(22).TrimEnd());
+            session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 
     // ----- F1 -----
@@ -744,9 +744,9 @@ public sealed partial class EditingWindowTests
             },
             (_, w) => timers.Fire(Debounce));
 
-        Assert.Equal(
+        Assert.StartsWith(
             "! The 'port' attribute is invalid - The value '70000' is invalid according to its datatype 'Int' - The MaxInclusive constraint failed",
-            session.Screens[^1].Text(DetailLineRow).TrimEnd());
+            session.Screens[^1].Text(DetailLineRow), StringComparison.Ordinal);
         Assert.Equal(SiteDoc, Text(session));
     }
 

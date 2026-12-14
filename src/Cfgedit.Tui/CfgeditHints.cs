@@ -4,19 +4,19 @@ using Terminal.Gui.Input;
 namespace Cfgedit.Tui;
 
 /// <summary>
-/// The key hints of the tree and of the pickers, as data: the text each shows, and the keys its labels perform when clicked (see
+/// The key hints of the tree and of the schema picker, as data: the text each shows, and the keys its labels perform when clicked (see
 /// <see cref="KeyHints"/>). The texts are built from their parts, so the data and the text cannot differ.
 /// </summary>
 internal static class CfgeditHints
 {
-    // The tree's hints: the left part of every tree variant, before the hints that the schema state adds. An editor that is not nested has Ctrl+O
-    // (open another file, or browse in a tab); a nested editor does not (see the hosting notes in docs/hosted-cfgedit-design.md, section 4), so the
-    // nested list has no ^O.
+    // The tree's hints: the left part of every tree variant, before the hints that the schema state adds. An editor that is not nested has Ctrl+O,
+    // which shows the host's file browser (see the hosting notes in docs/hosted-cfgedit-design.md, section 4); a nested editor does not, so the nested
+    // list has no ^O.
     // T Table is shown only when the cursor's node can be shown as a table. Declared before the variants, as the static initialisers run in order.
     private static Hint TreeCoreFor(bool hosted, bool table)
     {
         // The left text is cut at its right end on narrow terminals (see HintsLine), so the hints at the end go first. At 80 columns everything
-        // up to ^O Open fits, and ^Z Undo is cut.
+        // up to ^O Browse fits, and ^Z Undo is cut.
         var hints = new List<Hint>
         {
             KeyHints.Concat(KeyHints.Bound('a', "a"), KeyHints.Plain("/"), KeyHints.Bound('i', "i"), KeyHints.Plain(" Add")),
@@ -34,7 +34,7 @@ internal static class CfgeditHints
         hints.Add(KeyHints.Bound(Key.Tab, "Tab Next"));
         if (!hosted)
         {
-            hints.Add(KeyHints.Bound(Key.O.WithCtrl, "^O Open"));
+            hints.Add(KeyHints.Bound(Key.O.WithCtrl, "^O Browse"));
         }
 
         hints.Add(KeyHints.Bound(Key.Z.WithCtrl, "^Z Undo"));
@@ -174,7 +174,7 @@ internal static class CfgeditHints
     /// The commands of the palette in the tree, in the order they are listed. Each is one of the keys of the tree (see <see cref="TreeView"/> and
     /// <see cref="MainWindow"/>), with its key's text as the hints show it. A flag adds its commands: <paramref name="problems"/> the problem commands,
     /// <paramref name="help"/> Help, <paramref name="table"/> Show as table, and <paramref name="xml"/> the attribute commands. A tree that is not
-    /// nested or embedded has Schema; one that is not nested has Open file. A nested tree has neither, and its quit command goes back to the host.
+    /// nested or embedded has Schema; one that is not nested has Browse files. A nested tree has neither, and its quit command goes back to the host.
     /// An embedded tree has Back to the tab (F4) before its quit command.
     /// </summary>
     /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
@@ -251,7 +251,7 @@ internal static class CfgeditHints
 
         if (host is null)
         {
-            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+            commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
@@ -262,7 +262,7 @@ internal static class CfgeditHints
 
     /// <summary>
     /// The commands of the palette in the table editor, in the order they are listed: the rows and cells, then Help when <paramref name="help"/>,
-    /// Back to tree, the window's commands, and Back to the tab when embedded. A table that is not nested has Open file.
+    /// Back to tree, the window's commands, and Back to the tab when embedded. A table that is not nested has Browse files.
     /// </summary>
     /// <param name="help">The schema can say what it knows about the place (see the tree's Help).</param>
     /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
@@ -294,7 +294,7 @@ internal static class CfgeditHints
         commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
         if (host is null)
         {
-            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+            commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));
@@ -303,7 +303,7 @@ internal static class CfgeditHints
         return commands;
     }
 
-    /// <summary>The commands of the palette in text mode, in the order they are listed. A text view that is not nested has Open file.</summary>
+    /// <summary>The commands of the palette in text mode, in the order they are listed. A text view that is not nested has Browse files.</summary>
     /// <param name="host">The host's name when the editor is nested in a host, else null.</param>
     /// <param name="backTo">The place F4 goes back to when the editor is embedded in a tab, else null.</param>
     public static IReadOnlyList<PaletteCommand> TextCommands(string? host, string? backTo)
@@ -316,7 +316,7 @@ internal static class CfgeditHints
         };
         if (host is null)
         {
-            commands.Add(new PaletteCommand("Open file", Key.O.WithCtrl, "^O"));
+            commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
         }
 
         commands.Add(new PaletteCommand("File path", MainWindow.FilePathKey, "⇧F1"));

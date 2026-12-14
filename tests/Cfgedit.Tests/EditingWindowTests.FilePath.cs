@@ -23,7 +23,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
-        Session session = Run(file, 100, 24, null, null, (app, w) =>
+        Session session = RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Enter), null);
@@ -33,7 +33,7 @@ public sealed partial class EditingWindowTests
 
         string expected = FirstPathRow(file.Path);
         Assert.Equal(new[] { Osc52.Build(expected) }, written);
-        Assert.Equal(FilePathMenu.Copied(expected), session.Screens[^1].Text(22));
+        Assert.Equal(FilePathMenu.Copied(expected), Head(session.Screens[^1].Text(22), FilePathMenu.Copied(expected)));
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
 
-        Run(file, 100, 24, null, null, (app, w) =>
+        RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
@@ -59,7 +59,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
 
-        Run(file, 100, 24, null, null, (app, w) =>
+        RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Enter), null);
@@ -77,7 +77,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Run(file, 100, 24, null, null, (app, _) =>
+        RunNested(file, 100, 24, null, (app, _) =>
         {
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
             ClickScreen(app, 40, 0);
@@ -93,7 +93,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("app.json", PathDocument);
         var written = new List<string>();
 
-        Run(file, 100, 24, null, null, (app, w) =>
+        RunNested(file, 100, 24, null, (app, w) =>
         {
             w.WriteRaw = written.Add;
 
@@ -112,7 +112,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("app.json", PathDocument);
 
-        Run(file, 100, 24, null, null, (app, w) =>
+        RunNested(file, 100, 24, null, (app, w) =>
         {
             using var help = new DialogWatch(app, "the help", view => view is HelpDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
@@ -130,7 +130,7 @@ public sealed partial class EditingWindowTests
         bool glyphOpened = false;
         bool formatOpened = false;
 
-        Run(file, 100, 24, null, null, (app, w) =>
+        RunNested(file, 100, 24, null, (app, w) =>
         {
             first = TerminalHarness.Snapshot(app, w, 100, 24);
             using (var glyph = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null))
@@ -157,7 +157,7 @@ public sealed partial class EditingWindowTests
         // A terminal's click arrives as a release and then a click. Opening on both opened the menu a second time after it closed.
         OpenedFile file = Open("app.json", PathDocument);
 
-        Run(file, 100, 24, null, null, (app, _) =>
+        RunNested(file, 100, 24, null, (app, _) =>
         {
             using var dialog = new DialogWatch(app, "the file path menu", view => view is CommandPaletteDialog, view => app.Keyboard.RaiseKeyDownEvent(Key.Esc), null);
             app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = new(3, 0) });

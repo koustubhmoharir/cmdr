@@ -14,7 +14,7 @@ internal static class HostedSetup
     /// </summary>
     /// <remarks>
     /// The schema is forced to the host's. The user's cfgedit settings are read, and nothing from them is changed. There is no fetcher and no
-    /// cache of remote schemas: no network is used, and no question about one is asked. The file is loaded as a tab of its own loads
+    /// cache of remote schemas: no network is used, and no question about one is asked. The file is loaded the way a tab of the editor loads
     /// it: the format comes from the extension, else from the first character.
     /// </remarks>
     /// <param name="path">The file to edit. The host checks that it exists before calling: a missing or unreadable file is an error.</param>
@@ -45,7 +45,7 @@ internal static class HostedSetup
             throw new ArgumentException("the schema must be an absolute URI", nameof(schema));
         }
 
-        // The same loader as a tab of its own: a missing or unreadable file throws here, before any window is made.
+        // The same loader as a tab: a missing or unreadable file throws here, before any window is made.
         OpenedFile file = CfgeditHost.Load(path, format: null);
 
         // The settings are the user's; the schema is forced to the host's, so the picks and catalogs are not consulted for it.
