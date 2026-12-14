@@ -19,40 +19,41 @@ public sealed class MainLayoutTests
     private const int Width = 120;
     private const int Height = 40;
 
+    // The list is 40% of the width, at least 32 columns; the divider is the column after it, and the details take the rest.
+    private const int ListWidth = 48;
+
     [Fact]
-    public void Top_row_holds_list_and_info_pane_and_the_output_sits_below_them_above_the_status_line()
+    public void Top_row_holds_the_list_and_the_details_under_their_headers_and_the_output_sits_below_them_above_the_bottom_rows()
     {
         using TempSession temp = TempSession.Sample();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneHeader listHeader = Field<PaneHeader>(controller, "_listHeader");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader detailsHeader = Field<PaneHeader>(controller, "_detailsHeader");
+            DetailsView details = Field<DetailsView>(controller, "_details");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
-            HintsLine status = Field<HintsLine>(controller, "_status");
+            HintsLine hints = Field<HintsLine>(controller, "_hints");
+            MessageLine message = Field<MessageLine>(controller, "_messageLine");
             CommandListSource source = Field<CommandListSource>(controller, "_source");
 
-            int expectedHeight = Math.Min(Math.Max(5, source.Count + 2), Height * 60 / 100);
-            Assert.Equal(expectedHeight, list.Frame.Height);
-            Assert.Equal(expectedHeight, details.Frame.Height);
-            Assert.Equal(0, list.Frame.Y);
-            Assert.Equal(0, details.Frame.Y);
-            Assert.Equal(list.Frame.Right, details.Frame.X);
-            Assert.Equal(Width, details.Frame.Right);
+            int top = Math.Min(Math.Max(4, source.Count + 1), Height * 60 / 100);
+            Assert.Equal(new Rectangle(0, 0, ListWidth, 1), listHeader.Frame);
+            Assert.Equal(new Rectangle(0, 1, ListWidth, top - 1), list.Frame);
+            Assert.Equal(new Rectangle(ListWidth, 0, 1, top), divider.Frame);
+            Assert.Equal(new Rectangle(ListWidth + 1, 0, Width - ListWidth - 1, 1), detailsHeader.Frame);
+            Assert.Equal(new Rectangle(ListWidth + 1, 1, Width - ListWidth - 1, top - 1), details.Frame);
 
-            // The header line sits under the top row, and the output directly under the header, with no box around it.
-            Assert.Equal(0, header.Frame.X);
-            Assert.Equal(Width, header.Frame.Width);
-            Assert.Equal(1, header.Frame.Height);
-            Assert.Equal(details.Frame.Bottom, header.Frame.Y);
+            // The output header sits under the top row, and the output directly under it, with no box around it.
+            Assert.Equal(new Rectangle(0, top, Width, 1), header.Frame);
+            Assert.Equal(new Rectangle(0, top + 1, Width, Height - top - 3), output.Frame);
 
-            Assert.Equal(0, output.Frame.X);
-            Assert.Equal(Width, output.Frame.Width);
-            Assert.Equal(header.Frame.Bottom, output.Frame.Y);
-            Assert.Equal(Height - 1, status.Frame.Y);
-            Assert.Equal(1, status.Frame.Height);
-            Assert.Equal(output.Frame.Bottom, status.Frame.Y);
+            Assert.Equal(new Rectangle(0, Height - 1, Width, 1), hints.Frame);
+            Assert.Equal(new Rectangle(0, Height - 2, Width, 1), message.Frame);
+            Assert.Equal(message.Frame.Y, output.Frame.Bottom);
         });
     }
 
@@ -66,32 +67,34 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            DetailsView details = Field<DetailsView>(controller, "_details");
             CommandListSource source = Field<CommandListSource>(controller, "_source");
 
-            Assert.True(source.Count + 2 > Height * 60 / 100, "The list must not fit, for this test to mean anything.");
-            Assert.Equal(Height * 60 / 100, list.Frame.Height);
-            Assert.Equal(Height * 60 / 100, details.Frame.Height);
+            Assert.True(source.Count + 1 > Height * 60 / 100, "The list must not fit, for this test to mean anything.");
+            Assert.Equal(Height * 60 / 100, divider.Frame.Height);
+            Assert.Equal(Height * 60 / 100 - 1, list.Frame.Height);
+            Assert.Equal(Height * 60 / 100 - 1, details.Frame.Height);
         });
     }
 
     [Fact]
-    public void Top_row_is_at_least_five_rows_when_there_are_no_groups_or_commands()
+    public void Top_row_is_at_least_four_rows_when_there_are_no_groups_or_commands()
     {
         using TempSession temp = TempSession.Open();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
 
             // The file row of the opened file is the only line: the list has no group or command.
             Assert.Equal(1, Field<CommandListSource>(controller, "_source").Count);
-            Assert.Equal(5, details.Frame.Height);
-            Assert.Equal(5, header.Frame.Y);
-            Assert.Equal(6, output.Frame.Y);
+            Assert.Equal(4, divider.Frame.Height);
+            Assert.Equal(4, header.Frame.Y);
+            Assert.Equal(5, output.Frame.Y);
         });
     }
 
@@ -102,25 +105,25 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            CommandListView list = Field<CommandListView>(controller, "_list");
             CommandListSource source = Field<CommandListSource>(controller, "_source");
 
             // The focus starts on the first row, the "top" group header. Left collapses it.
-            int expanded = details.Frame.Height;
-            Assert.True(expanded > 5, $"Expected the sample list to be taller than the minimum, was {expanded}.");
+            int expanded = divider.Frame.Height;
+            Assert.True(expanded > 4, $"Expected the sample list to be taller than the minimum, was {expanded}.");
 
             controller.OnListKey(Key.CursorLeft);
             app.LayoutAndDraw();
             int collapsedLines = source.Count;
-            Assert.Equal(Math.Max(5, collapsedLines + 2), details.Frame.Height);
-            Assert.True(details.Frame.Height < expanded, $"Collapsed {details.Frame.Height}, expanded {expanded}.");
-            Assert.Equal(list.Frame.Height, details.Frame.Height);
+            Assert.Equal(Math.Max(4, collapsedLines + 1), divider.Frame.Height);
+            Assert.True(divider.Frame.Height < expanded, $"Collapsed {divider.Frame.Height}, expanded {expanded}.");
+            Assert.Equal(list.Frame.Height + 1, divider.Frame.Height);
 
             // Right expands it again: the top row goes back to its first height.
             controller.OnListKey(Key.CursorRight);
             app.LayoutAndDraw();
-            Assert.Equal(expanded, details.Frame.Height);
+            Assert.Equal(expanded, divider.Frame.Height);
         });
     }
 
@@ -134,12 +137,13 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneHeader listHeader = Field<PaneHeader>(controller, "_listHeader");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader detailsHeader = Field<PaneHeader>(controller, "_detailsHeader");
+            DetailsView details = Field<DetailsView>(controller, "_details");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
             CommandListView listView = Field<CommandListView>(controller, "_list");
-            OutputView outputView = Field<OutputView>(controller, "_output");
             listView.SetFocus();
             app.LayoutAndDraw();
             Assert.True(listView.HasFocus);
@@ -151,31 +155,37 @@ public sealed class MainLayoutTests
             app.LayoutAndDraw();
 
             Assert.Equal(new Rectangle(0, 0, Width, 1), header.Frame);
-            Assert.Equal(new Rectangle(0, 1, Width, Height - 2), output.Frame);
-            Assert.False(list.Visible);
+            Assert.Equal(new Rectangle(0, 1, Width, Height - 3), output.Frame);
+            Assert.False(listView.Visible);
+            Assert.False(listHeader.Visible);
+            Assert.False(divider.Visible);
+            Assert.False(detailsHeader.Visible);
             Assert.False(details.Visible);
-            Assert.True(outputView.HasFocus, "Focus must leave the hidden list.");
+            Assert.True(output.HasFocus, "Focus must leave the hidden list.");
             Assert.False(listView.HasFocus);
 
             Assert.True(controller.OnGlobalKey(key));
             app.LayoutAndDraw();
 
-            Assert.True(list.Visible);
+            Assert.True(listView.Visible);
+            Assert.True(listHeader.Visible);
+            Assert.True(divider.Visible);
+            Assert.True(detailsHeader.Visible);
             Assert.True(details.Visible);
             Assert.Equal(normalHeader, header.Frame);
             Assert.Equal(normalOutput, output.Frame);
-            Assert.True(outputView.HasFocus, "Restoring keeps the focus where it is.");
+            Assert.True(output.HasFocus, "Restoring keeps the focus where it is.");
         });
     }
 
     [Fact]
-    public void Maximize_from_the_info_pane_moves_focus_to_the_output()
+    public void Maximize_from_the_details_moves_focus_to_the_output()
     {
         using TempSession temp = TempSession.Sample();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView outputView = Field<OutputView>(controller, "_output");
             DetailsView detailsView = Field<DetailsView>(controller, "_details");
             detailsView.SetFocus();
@@ -186,33 +196,43 @@ public sealed class MainLayoutTests
             app.LayoutAndDraw();
 
             Assert.Equal(new Rectangle(0, 0, Width, 1), header.Frame);
-            Assert.Equal(new Rectangle(0, 1, Width, Height - 2), outputView.Frame);
+            Assert.Equal(new Rectangle(0, 1, Width, Height - 3), outputView.Frame);
             Assert.True(outputView.HasFocus);
             Assert.False(detailsView.HasFocus);
         });
     }
 
     [Fact]
-    public void The_header_shows_the_output_focus_state()
+    public void Each_header_shows_its_pane_focus_state()
     {
         using TempSession temp = TempSession.Sample();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneHeader listHeader = Field<PaneHeader>(controller, "_listHeader");
+            PaneHeader detailsHeader = Field<PaneHeader>(controller, "_detailsHeader");
+            PaneHeader outputHeader = Field<PaneHeader>(controller, "_outputHeader");
             OutputView outputView = Field<OutputView>(controller, "_output");
             CommandListView listView = Field<CommandListView>(controller, "_list");
+            DetailsView detailsView = Field<DetailsView>(controller, "_details");
+
             listView.SetFocus();
             app.LayoutAndDraw();
-            Assert.False(header.PaneFocused);
+            Assert.True(listHeader.PaneFocused);
+            Assert.False(detailsHeader.PaneFocused);
+            Assert.False(outputHeader.PaneFocused);
+
+            detailsView.SetFocus();
+            app.LayoutAndDraw();
+            Assert.False(listHeader.PaneFocused);
+            Assert.True(detailsHeader.PaneFocused);
+            Assert.False(outputHeader.PaneFocused);
 
             outputView.SetFocus();
             app.LayoutAndDraw();
-            Assert.True(header.PaneFocused);
-
-            listView.SetFocus();
-            app.LayoutAndDraw();
-            Assert.False(header.PaneFocused);
+            Assert.False(listHeader.PaneFocused);
+            Assert.False(detailsHeader.PaneFocused);
+            Assert.True(outputHeader.PaneFocused);
         });
     }
 
@@ -223,8 +243,8 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            DetailsView details = Field<DetailsView>(controller, "_details");
             OutputView outputView = Field<OutputView>(controller, "_output");
             CommandListView listView = Field<CommandListView>(controller, "_list");
             outputView.SetFocus();
@@ -242,65 +262,77 @@ public sealed class MainLayoutTests
             Assert.True(outputView.HasFocus);
             controller.CycleFocusPane(backward: true);
             Assert.True(outputView.HasFocus);
-            Assert.False(list.Visible);
+            Assert.False(listView.Visible);
+            Assert.False(divider.Visible);
             Assert.False(details.Visible);
         });
     }
 
     [Fact]
-    public void Edit_mode_hides_the_output_and_the_top_row_fills_the_height_above_the_status_line()
+    public void Edit_mode_hides_the_output_and_the_panes_fill_the_height_above_the_bottom_rows()
     {
         using TempSession temp = TempSession.Sample();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            PaneHeader listHeader = Field<PaneHeader>(controller, "_listHeader");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader detailsHeader = Field<PaneHeader>(controller, "_detailsHeader");
+            DetailsView details = Field<DetailsView>(controller, "_details");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
-            HintsLine status = Field<HintsLine>(controller, "_status");
-            CommandListView listView = Field<CommandListView>(controller, "_list");
-            listView.SetFocus();
+            HintsLine hints = Field<HintsLine>(controller, "_hints");
+            MessageLine message = Field<MessageLine>(controller, "_messageLine");
+            list.SetFocus();
             app.LayoutAndDraw();
 
             Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
             app.LayoutAndDraw();
 
             Assert.Equal(SessionMode.Edit, temp.Session.Mode);
-            Assert.Equal(new Rectangle(0, 0, list.Frame.Width, Height - 1), list.Frame);
-            Assert.Equal(new Rectangle(list.Frame.Right, 0, Width - list.Frame.Right, Height - 1), details.Frame);
+            Assert.Equal(new Rectangle(0, 0, ListWidth, 1), listHeader.Frame);
+            Assert.Equal(new Rectangle(0, 1, ListWidth, Height - 3), list.Frame);
+
+            // The divider ends with the last row of the panes, above the message line.
+            Assert.Equal(new Rectangle(ListWidth, 0, 1, Height - 2), divider.Frame);
+            Assert.Equal(new Rectangle(ListWidth + 1, 0, Width - ListWidth - 1, 1), detailsHeader.Frame);
+            Assert.Equal(new Rectangle(ListWidth + 1, 1, Width - ListWidth - 1, Height - 3), details.Frame);
             Assert.False(header.Visible);
             Assert.False(output.Visible);
-            Assert.True(status.Visible);
-            Assert.Equal(Height - 1, status.Frame.Y);
+            Assert.True(hints.Visible);
+            Assert.True(message.Visible);
+            Assert.Equal(Height - 1, hints.Frame.Y);
+            Assert.Equal(Height - 2, message.Frame.Y);
         });
     }
 
     [Fact]
-    public void Edit_mode_top_row_stops_above_the_search_bar_while_it_is_open()
+    public void Edit_mode_panes_stop_above_the_search_bar_while_it_is_open()
     {
         using TempSession temp = TempSession.Sample();
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            DetailsView details = Field<DetailsView>(controller, "_details");
             SearchBar bar = Field<SearchBar>(controller, "_searchBar");
-            CommandListView listView = Field<CommandListView>(controller, "_list");
-            listView.SetFocus();
+            list.SetFocus();
             app.LayoutAndDraw();
 
             Assert.True(controller.OnGlobalKey((Key)'/'));
             app.LayoutAndDraw();
             // Tab-like move of the focus off the find field, so the bar stays open on the list.
-            listView.SetFocus();
+            list.SetFocus();
             Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
             app.LayoutAndDraw();
 
             Assert.True(bar.Visible);
-            Assert.Equal(Height - 2, list.Frame.Height);
-            Assert.Equal(Height - 2, details.Frame.Height);
-            Assert.Equal(Height - 2, bar.Frame.Y);
+            Assert.Equal(Height - 4, list.Frame.Height);
+            Assert.Equal(Height - 4, details.Frame.Height);
+            Assert.Equal(Height - 3, divider.Frame.Height);
+            Assert.Equal(Height - 3, bar.Frame.Y);
         });
     }
 
@@ -311,10 +343,9 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
+            CommandListView list = Field<CommandListView>(controller, "_list");
             OutputView output = Field<OutputView>(controller, "_output");
-            CommandListView listView = Field<CommandListView>(controller, "_list");
-            listView.SetFocus();
+            list.SetFocus();
             Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
             app.LayoutAndDraw();
             Rectangle listFrame = list.Frame;
@@ -325,7 +356,7 @@ public sealed class MainLayoutTests
             Assert.Equal(listFrame, list.Frame);
             Assert.True(list.Visible);
             Assert.False(output.Visible);
-            Assert.True(listView.HasFocus);
+            Assert.True(list.HasFocus);
         });
     }
 
@@ -336,15 +367,16 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            DetailsView details = Field<DetailsView>(controller, "_details");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
-            CommandListView listView = Field<CommandListView>(controller, "_list");
-            listView.SetFocus();
+            list.SetFocus();
             app.LayoutAndDraw();
             Rectangle normalList = list.Frame;
             Rectangle normalDetails = details.Frame;
+            Rectangle normalDivider = divider.Frame;
             Rectangle normalHeader = header.Frame;
             Rectangle normalOutput = output.Frame;
 
@@ -356,11 +388,12 @@ public sealed class MainLayoutTests
             Assert.Equal(SessionMode.Run, temp.Session.Mode);
             Assert.Equal(normalList, list.Frame);
             Assert.Equal(normalDetails, details.Frame);
+            Assert.Equal(normalDivider, divider.Frame);
             Assert.True(header.Visible);
             Assert.True(output.Visible);
             Assert.Equal(normalHeader, header.Frame);
             Assert.Equal(normalOutput, output.Frame);
-            Assert.True(listView.HasFocus, "Switching back to run mode keeps the focus where it was.");
+            Assert.True(list.HasFocus, "Switching back to run mode keeps the focus where it was.");
         });
     }
 
@@ -371,11 +404,11 @@ public sealed class MainLayoutTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+            PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
             OutputView output = Field<OutputView>(controller, "_output");
-            CommandListView listView = Field<CommandListView>(controller, "_list");
-            listView.SetFocus();
+            list.SetFocus();
             Assert.True(controller.OnGlobalKey((Key)'='));
             app.LayoutAndDraw();
             Assert.True(output.HasFocus);
@@ -384,11 +417,12 @@ public sealed class MainLayoutTests
             app.LayoutAndDraw();
 
             Assert.True(list.Visible);
-            Assert.True(listView.HasFocus);
+            Assert.True(divider.Visible);
+            Assert.True(list.HasFocus);
             Assert.False(output.HasFocus);
             Assert.False(output.Visible);
             Assert.False(header.Visible);
-            Assert.Equal(Height - 1, list.Frame.Height);
+            Assert.Equal(Height - 2, divider.Frame.Height);
         });
     }
 
@@ -407,12 +441,12 @@ public sealed class MainLayoutTests
         {
             RunLaidOut(temp, Width, Height, (app, controller) =>
             {
-                FrameView list = Field<FrameView>(controller, "_listFrame");
-                FrameView details = Field<FrameView>(controller, "_detailsFrame");
-                OutputHeader header = Field<OutputHeader>(controller, "_outputHeader");
+                PaneDivider divider = Field<PaneDivider>(controller, "_divider");
+                DetailsView details = Field<DetailsView>(controller, "_details");
+                PaneHeader header = Field<PaneHeader>(controller, "_outputHeader");
                 OutputView output = Field<OutputView>(controller, "_output");
-                CommandListView listView = Field<CommandListView>(controller, "_list");
-                listView.SetFocus();
+                CommandListView list = Field<CommandListView>(controller, "_list");
+                list.SetFocus();
                 app.LayoutAndDraw();
                 Rectangle normalHeader = header.Frame;
 
@@ -424,7 +458,8 @@ public sealed class MainLayoutTests
                 Assert.True(header.Visible);
                 Assert.Equal(normalHeader, header.Frame);
                 Assert.Equal(list.Frame.Height, details.Frame.Height);
-                Assert.Contains("Cannot switch to edit mode", Field<HintsLine>(controller, "_status").Shown.Text);
+                Assert.Equal(divider.Frame.Height, list.Frame.Height + 1);
+                Assert.Contains("Cannot switch to edit mode", Field<string?>(controller, "_message"));
             });
         }
         finally
@@ -444,7 +479,7 @@ public sealed class MainLayoutTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
 
         ExceptionDispatchInfo? failure = null;

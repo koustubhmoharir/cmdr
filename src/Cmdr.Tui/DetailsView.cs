@@ -824,7 +824,7 @@ internal sealed class DetailsView : View, ISearchTarget
 
     /// <summary>The rows of the content wrapped to <paramref name="width"/>, with the logical text. Empty for a non-positive width.</summary>
     /// <summary>
-    /// The layout last drawn at <paramref name="width"/>, else a fresh one. For the frame title, read every 100 ms: it describes
+    /// The layout last drawn at <paramref name="width"/>, else a fresh one. For the details title, read every 100 ms: it describes
     /// what is on screen, and every change to the content (a different row, an edit, a state change) redraws the view.
     /// Building a layout copies the process environment and wraps every line, which is too much to repeat on every tick.
     /// </summary>

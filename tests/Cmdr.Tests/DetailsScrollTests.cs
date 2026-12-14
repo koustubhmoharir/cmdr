@@ -21,8 +21,8 @@ public sealed class DetailsScrollTests
     [Fact]
     public void Title_is_the_path_when_everything_fits()
     {
-        Assert.Equal("go-apps / nav / run", DetailsText.FrameTitle("go-apps / nav / run", new DetailsScroll(0, 4, 4)));
-        Assert.Equal("go-apps / nav / run", DetailsText.FrameTitle("go-apps / nav / run", new DetailsScroll(0, 4, 2)));
+        Assert.Equal("go-apps / nav / run", DetailsText.TitleWithRange("go-apps / nav / run", new DetailsScroll(0, 4, 4)));
+        Assert.Equal("go-apps / nav / run", DetailsText.TitleWithRange("go-apps / nav / run", new DetailsScroll(0, 4, 2)));
     }
 
     [Fact]
@@ -30,7 +30,7 @@ public sealed class DetailsScrollTests
     {
         Assert.Equal(
             "go-apps / nav / run  (1–4 of 11 ↓)",
-            DetailsText.FrameTitle("go-apps / nav / run", new DetailsScroll(0, 4, 11)));
+            DetailsText.TitleWithRange("go-apps / nav / run", new DetailsScroll(0, 4, 11)));
     }
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class DetailsScrollTests
     {
         Assert.Equal(
             "go-apps / nav / run  (4–7 of 11 ↕)",
-            DetailsText.FrameTitle("go-apps / nav / run", new DetailsScroll(3, 4, 11)));
+            DetailsText.TitleWithRange("go-apps / nav / run", new DetailsScroll(3, 4, 11)));
     }
 
     [Fact]
@@ -46,13 +46,13 @@ public sealed class DetailsScrollTests
     {
         Assert.Equal(
             "go-apps / nav / run  (8–11 of 11 ↑)",
-            DetailsText.FrameTitle("go-apps / nav / run", new DetailsScroll(7, 4, 11)));
+            DetailsText.TitleWithRange("go-apps / nav / run", new DetailsScroll(7, 4, 11)));
     }
 
     [Fact]
     public void Title_without_a_path_is_only_the_range()
     {
-        Assert.Equal("(1–4 of 11 ↓)", DetailsText.FrameTitle(string.Empty, new DetailsScroll(0, 4, 11)));
+        Assert.Equal("(1–4 of 11 ↓)", DetailsText.TitleWithRange(string.Empty, new DetailsScroll(0, 4, 11)));
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public sealed class QuitFlowPartsTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         var asked = new List<string>();
-        var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => { }, Answer(asked, Cancel));
+        var flow = new QuitFlow(app, temp.Session, "Quit", () => { }, Answer(asked, Cancel));
 
         Assert.Null(flow.AskAboutRunning());
         Assert.Empty(asked);
@@ -44,7 +44,7 @@ public sealed class QuitFlowPartsTests
         {
             Assert.Null(temp.Session.Activate(temp.Session.AllEntries));
             var asked = new List<string>();
-            var flow = new QuitFlow(app, temp.Session, "Open", () => true, () => { }, Answer(asked, Cancel), namedFile: "cmdr.json");
+            var flow = new QuitFlow(app, temp.Session, "Open", () => { }, Answer(asked, Cancel), namedFile: "cmdr.json");
 
             Assert.Equal(QuitFlow.RunningChoice.Cancel, flow.AskAboutRunning());
             Assert.Equal(new[] { "cmdr.json: 1 command(s) are running or have leftover processes." }, asked);
@@ -67,7 +67,7 @@ public sealed class QuitFlowPartsTests
         {
             Assert.Null(temp.Session.Activate(temp.Session.AllEntries));
             var seen = new List<string>();
-            var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => seen.Add("stopping"), Answer(new List<string>(), Cancel));
+            var flow = new QuitFlow(app, temp.Session, "Quit", () => seen.Add("stopping"), Answer(new List<string>(), Cancel));
 
             QuitFlow.RunningChoice? choice = flow.AskAboutRunning();
 
@@ -95,7 +95,7 @@ public sealed class QuitFlowPartsTests
             Assert.Null(temp.Session.Activate(temp.Session.AllEntries));
             CommandEntry command = temp.Session.AllEntries.Single();
             var seen = new List<ProcessState>();
-            var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => seen.Add(command.Process.Snapshot.State), Answer(new List<string>(), StopAndWait));
+            var flow = new QuitFlow(app, temp.Session, "Quit", () => seen.Add(command.Process.Snapshot.State), Answer(new List<string>(), StopAndWait));
 
             Assert.True(flow.FinishRunning(flow.AskAboutRunning()));
 
@@ -121,7 +121,7 @@ public sealed class QuitFlowPartsTests
         {
             Assert.Null(temp.Session.Activate(temp.Session.AllEntries));
             var stops = new List<string>();
-            var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => stops.Add("stopping"), Answer(new List<string>(), ForceKill));
+            var flow = new QuitFlow(app, temp.Session, "Quit", () => stops.Add("stopping"), Answer(new List<string>(), ForceKill));
 
             Assert.True(flow.FinishRunning(flow.AskAboutRunning()));
 
@@ -146,7 +146,7 @@ public sealed class QuitFlowPartsTests
         {
             var asked = new List<string>();
             var stops = new List<string>();
-            var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => stops.Add("stopping"), Answer(asked, Cancel));
+            var flow = new QuitFlow(app, temp.Session, "Quit", () => stops.Add("stopping"), Answer(asked, Cancel));
 
             // The question found nothing; a command starts before the finish.
             Assert.Null(flow.AskAboutRunning());
@@ -164,23 +164,23 @@ public sealed class QuitFlowPartsTests
     }
 
     [Fact]
-    public void Run_with_nothing_running_stops_nothing_asks_nothing_and_quits()
+    public void Close_with_nothing_running_stops_nothing_asks_nothing_and_quits()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
         var asked = new List<string>();
         var stops = new List<string>();
-        var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => stops.Add("stopping"), Answer(asked, Cancel));
+        var flow = new QuitFlow(app, temp.Session, "Quit", () => stops.Add("stopping"), Answer(asked, Cancel));
 
-        Assert.True(flow.Run());
+        Assert.True(flow.FinishRunning(flow.AskAboutRunning()));
 
         Assert.Empty(asked);
         Assert.Equal(new[] { "stopping" }, stops);
     }
 
     [Fact]
-    public void Run_with_a_running_command_and_Cancel_returns_false_and_stops_nothing()
+    public void Close_with_a_running_command_and_Cancel_returns_false_and_stops_nothing()
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -191,9 +191,9 @@ public sealed class QuitFlowPartsTests
         {
             Assert.Null(temp.Session.Activate(temp.Session.AllEntries));
             var stops = new List<string>();
-            var flow = new QuitFlow(app, temp.Session, "Quit", () => true, () => stops.Add("stopping"), Answer(new List<string>(), Cancel));
+            var flow = new QuitFlow(app, temp.Session, "Quit", () => stops.Add("stopping"), Answer(new List<string>(), Cancel));
 
-            Assert.False(flow.Run());
+            Assert.False(flow.FinishRunning(flow.AskAboutRunning()));
 
             Assert.Empty(stops);
             Assert.Equal(1, temp.Session.ActiveEntries.Count);

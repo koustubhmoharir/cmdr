@@ -337,8 +337,9 @@ public sealed class MainPaletteTests
     private static MainController Build(IApplication app, TempSession temp)
     {
         app.Driver!.SetScreenSize(Width, Height);
-        var controller = new MainController(app, temp.Session);
+        var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 
@@ -351,7 +352,7 @@ public sealed class MainPaletteTests
     /// <summary>The left and right parts of the bar, as the status line shows them, with the separator between them.</summary>
     private static string Bar(MainController controller)
     {
-        HintsLine status = Field<HintsLine>(controller, "_status");
+        HintsLine status = Field<HintsLine>(controller, "_hints");
         return status.Shown.Text + KeyHints.Separator + status.ShownRight.Text;
     }
 

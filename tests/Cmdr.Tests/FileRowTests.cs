@@ -418,8 +418,9 @@ public sealed class FileRowTests
     /// <summary>Builds the controller over the session, without showing it: the list, its rows and its focus are set up.</summary>
     private static MainController Build(IApplication app, CmdrSession session)
     {
-        var controller = new MainController(app, session);
+        var controller = new MainController(app, session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 

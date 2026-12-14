@@ -52,8 +52,9 @@ public sealed class KeyHintsTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandEntry first = temp.Session.AllEntries.First();
 
         // A command that can start, focused in the list: Enter starts it and c copies its command line.
@@ -81,8 +82,9 @@ public sealed class KeyHintsTests
         using TempSession temp = TempSession.Sample(SessionMode.Edit);
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandEntry first = temp.Session.AllEntries.First();
 
         // A command focused in the list: Enter and Del act on it, c copies it, Alt+Up/Down move it, and Save and Run always show.
@@ -124,8 +126,9 @@ public sealed class KeyHintsTests
         using TempSession temp = TempSession.Open(SessionMode.Edit);
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
 
@@ -138,8 +141,9 @@ public sealed class KeyHintsTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
         Assert.True(controller.OnGlobalKey((Key)'/'));
         SearchBar bar = Field<SearchBar>(controller, "_searchBar");
@@ -162,8 +166,8 @@ public sealed class KeyHintsTests
     /// </summary>
     private static string Bar(MainController controller)
     {
-        Hint left = Field<HintsLine>(controller, "_status").Shown;
-        Hint right = Field<HintsLine>(controller, "_status").ShownRight;
+        Hint left = Field<HintsLine>(controller, "_hints").Shown;
+        Hint right = Field<HintsLine>(controller, "_hints").ShownRight;
         return left.Text + KeyHints.Separator + right.Text;
     }
 
@@ -173,7 +177,7 @@ public sealed class KeyHintsTests
     /// </summary>
     private static void AssertLabelsPerformTheirKeys(MainController controller)
     {
-        HintsLine status = Field<HintsLine>(controller, "_status");
+        HintsLine status = Field<HintsLine>(controller, "_hints");
         Hint[] hints = { status.Shown, status.ShownRight };
         // A label can name one key in one state of the bar only: "↓" is the search's next and the edit bar's Alt+Down.
         (string Label, Key Key)[] expected =

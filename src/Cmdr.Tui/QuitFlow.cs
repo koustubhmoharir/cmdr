@@ -7,10 +7,10 @@ using Terminal.Gui.Views;
 namespace Cmdr.Tui;
 
 /// <summary>
-/// The quit sequence of the main window: unsaved changes first, then running commands. Each step is a modal dialog; the
-/// waiting for processes to exit polls with a timer, so the UI keeps running. Returns true when the application may exit.
-/// Backing out at any step leaves the commands and the pending starts as they were: only a committed quit (the stop or kill
-/// that the flow itself triggers) calls <c>onStopping</c>.
+/// The close of a session that its host asks about: the running commands are asked about first, then stopped or killed, and the wait for their
+/// exit is a modal dialog that polls with a timer, so the UI keeps running. The unsaved changes are the host's question, not this flow's. Backing
+/// out at any step leaves the commands and the pending starts as they were: only a committed close (the stop or kill that the flow itself
+/// triggers) calls <c>onStopping</c>.
 /// </summary>
 internal sealed class QuitFlow
 {
@@ -19,17 +19,15 @@ internal sealed class QuitFlow
     private readonly IApplication _app;
     private readonly Session _session;
     private readonly string _title;
-    private readonly Func<bool> _save;
     private readonly Action _onStopping;
     private readonly Func<string, string, string[], int?> _choose;
     private readonly string? _namedFile;
 
     /// <param name="app">The application, for the waiting dialog and the timer.</param>
-    /// <param name="session">The session being quit.</param>
-    /// <param name="title">The title of every dialog of the flow: "Quit", or "Open" when the flow runs before the picker.</param>
-    /// <param name="save">Saves the session, showing any error. Returns false when the save failed.</param>
+    /// <param name="session">The session being closed.</param>
+    /// <param name="title">The title of every dialog of the flow: the host's "Quit" or "Close".</param>
     /// <param name="onStopping">
-    /// Called just before the quit stops the commands: cancels anything that would start more. Not called when the user backs out.
+    /// Called just before the close stops the commands: cancels anything that would start more. Not called when the user backs out.
     /// </param>
     /// <param name="choose">Shows a question (title, message, buttons) and returns the index of the button, or null when cancelled.</param>
     /// <param name="namedFile">
@@ -39,7 +37,6 @@ internal sealed class QuitFlow
         IApplication app,
         Session session,
         string title,
-        Func<bool> save,
         Action onStopping,
         Func<string, string, string[], int?> choose,
         string? namedFile = null)
@@ -47,7 +44,6 @@ internal sealed class QuitFlow
         _app = app;
         _session = session;
         _title = title;
-        _save = save;
         _onStopping = onStopping;
         _choose = choose;
         _namedFile = namedFile;
@@ -64,20 +60,6 @@ internal sealed class QuitFlow
 
         /// <summary>Keep the commands running and do not quit.</summary>
         Cancel,
-    }
-
-    /// <summary>
-    /// Runs the quit steps. Returns false when the user cancelled or a save failed. <c>onStopping</c> runs before each stop or kill
-    /// that the flow starts, so a quit that is cancelled at the waiting dialog has already cancelled the pending starts.
-    /// </summary>
-    public bool Run()
-    {
-        if (_session.IsDirty && !ResolveUnsaved())
-        {
-            return false;
-        }
-
-        return FinishRunning(AskAboutRunning());
     }
 
     /// <summary>
@@ -129,19 +111,6 @@ internal sealed class QuitFlow
                 _session.StopAll();
                 return true;
         }
-    }
-
-    /// <summary>Save, discard or cancel. Returns true when the quit may continue.</summary>
-    private bool ResolveUnsaved()
-    {
-        string file = Path.GetFileName(_session.ConfigPath);
-        int? choice = _choose(_title, $"Save changes to {file}?", ["_Save", "_Discard", "_Cancel"]);
-        return choice switch
-        {
-            0 => _save(),
-            1 => true,
-            _ => false,
-        };
     }
 
     /// <summary>

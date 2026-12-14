@@ -7,9 +7,9 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Cmdr.Tests;
 
-/// <summary>Draws the output header line into the Terminal.Gui driver and reads the row back, with its attributes.</summary>
+/// <summary>Draws a pane's header line into the Terminal.Gui driver and reads the row back, with its attributes.</summary>
 [Collection("Terminal GUI")]
-public sealed class OutputHeaderDrawTests
+public sealed class PaneHeaderDrawTests
 {
     private const string Following = "Output — following —";
 
@@ -33,7 +33,7 @@ public sealed class OutputHeaderDrawTests
     }
 
     [Fact]
-    public void Focusing_the_output_changes_the_attribute_of_the_title_cells_and_not_the_rule()
+    public void Focusing_the_pane_changes_the_attribute_of_the_title_cells_and_not_the_rule()
     {
         IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> frames = Frames(40, Following, false, true);
 
@@ -46,12 +46,31 @@ public sealed class OutputHeaderDrawTests
     }
 
     [Fact]
+    public void A_junction_column_is_drawn_as_a_tee_from_above_in_the_rule_colour()
+    {
+        IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> frames = FramesWithJunction(40, Following, 30, [false]);
+
+        (string Grapheme, Attribute? Attribute)[] row = frames[0];
+        Assert.Equal("┴", row[30].Grapheme);
+        Assert.Equal(row[0].Attribute, row[30].Attribute);
+        Assert.Equal("─", row[29].Grapheme);
+    }
+
+    [Fact]
+    public void Without_a_junction_no_tee_is_drawn()
+    {
+        IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> frames = Frames(40, Following, false);
+
+        Assert.DoesNotContain("┴", Text(frames[0]));
+    }
+
+    [Fact]
     public void Setting_the_same_title_or_focus_does_not_ask_for_a_draw()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(40, 3);
-        var header = new OutputHeader(() => { }) { HeaderTitle = Following, X = 0, Y = 0, Width = 40, Height = 1 };
+        var header = new PaneHeader(() => { }) { HeaderTitle = Following, X = 0, Y = 0, Width = 40, Height = 1 };
         var window = new Window { X = 0, Y = 0, Width = 40, Height = 1, BorderStyle = LineStyle.None };
         window.Add(header);
 
@@ -83,14 +102,18 @@ public sealed class OutputHeaderDrawTests
     /// Draws the header once per focus state, in order, and returns the first row of each frame: its graphemes and their
     /// attributes. The title is set before the first frame.
     /// </summary>
-    private static IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> Frames(int width, string title, params bool[] focusStates)
+    private static IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> Frames(int width, string title, params bool[] focusStates) =>
+        FramesWithJunction(width, title, null, focusStates);
+
+    /// <summary>As <see cref="Frames"/>, with a divider whose column is <paramref name="junction"/> (null for none) meeting the header from below.</summary>
+    private static IReadOnlyList<(string Grapheme, Attribute? Attribute)[]> FramesWithJunction(int width, string title, int? junction, bool[] focusStates)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, 3);
 
         var frames = new List<(string Grapheme, Attribute? Attribute)[]>();
-        var header = new OutputHeader(() => { }) { HeaderTitle = title, X = 0, Y = 0, Width = width, Height = 1 };
+        var header = new PaneHeader(() => { }, () => junction) { HeaderTitle = title, X = 0, Y = 0, Width = width, Height = 1 };
         var window = new Window { X = 0, Y = 0, Width = width, Height = 1, BorderStyle = LineStyle.None };
         window.Add(header);
 

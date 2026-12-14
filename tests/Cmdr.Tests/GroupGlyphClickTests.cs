@@ -243,8 +243,9 @@ public sealed class GroupGlyphClickTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(Width, Height);
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
         ExceptionDispatchInfo? failure = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>

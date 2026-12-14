@@ -23,23 +23,24 @@ public sealed class MainModeTests
     private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
 
     [Fact]
-    public void Ctrl_E_in_run_mode_switches_to_edit_mode_and_marks_the_title()
+    public void Ctrl_E_in_run_mode_switches_to_edit_mode_and_the_position_on_the_message_line_follows()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
         using var controller = Build(app, temp);
-        string file = Path.GetFileName(temp.Session.ConfigPath);
-        Assert.Equal(file, ListTitle(controller));
+        Assert.Equal("Commands", ListTitle(controller));
+        Assert.Equal("[run]", Position(controller));
 
         Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
 
         Assert.Equal(SessionMode.Edit, temp.Session.Mode);
-        Assert.Equal(file + " [edit]", ListTitle(controller));
+        Assert.Equal("Commands", ListTitle(controller));
+        Assert.Equal("[edit]", Position(controller));
     }
 
     [Fact]
-    public void Ctrl_E_in_edit_mode_switches_to_run_mode_and_keeps_the_focus_and_the_title_follows()
+    public void Ctrl_E_in_edit_mode_switches_to_run_mode_and_keeps_the_focus_and_the_position_follows()
     {
         using TempSession temp = TempSession.Sample(SessionMode.Edit);
         using IApplication app = Application.Create();
@@ -52,23 +53,24 @@ public sealed class MainModeTests
 
         Assert.Equal(SessionMode.Run, temp.Session.Mode);
         Assert.True(list.HasFocus);
-        Assert.Equal(Path.GetFileName(temp.Session.ConfigPath), ListTitle(controller));
+        Assert.Equal("[run]", Position(controller));
     }
 
     [Fact]
-    public void The_title_shows_the_dirty_mark_after_the_edit_and_loses_it_on_save()
+    public void The_unsaved_star_is_not_shown_in_the_window_and_an_edit_leaves_the_position_as_it_was()
     {
         using TempSession temp = TempSession.Sample(SessionMode.Edit);
         using IApplication app = Application.Create();
         app.Init("ansi");
         using var controller = Build(app, temp);
-        string file = Path.GetFileName(temp.Session.ConfigPath);
 
         temp.Session.AddCommand(temp.Session.AllGroups.First(), new CommandSpec { Name = "added", Program = "sh" });
-        Assert.Equal(file + " [edit] *", ListTitle(controller));
+        Assert.True(temp.Session.IsDirty);
+        Assert.Equal("Commands", ListTitle(controller));
+        Assert.Equal("[edit]", Position(controller));
 
         temp.Session.Save();
-        Assert.Equal(file + " [edit]", ListTitle(controller));
+        Assert.Equal("[edit]", Position(controller));
     }
 
     [Fact]
@@ -302,7 +304,7 @@ public sealed class MainModeTests
         Assert.True(controller.OnGlobalKey((Key)'='));
 
         Assert.False(Field<OutputView>(controller, "_output").Visible);
-        Assert.True(Field<FrameView>(controller, "_listFrame").Visible);
+        Assert.True(Field<CommandListView>(controller, "_list").Visible);
         Assert.False((bool)typeof(MainController).GetField("_maximized", Members)!.GetValue(controller)!);
     }
 
@@ -362,8 +364,12 @@ public sealed class MainModeTests
         Assert.Equal("first", top.Items[1].Name);
     }
 
-    /// <summary>The list's title, as the frame shows it.</summary>
-    private static string ListTitle(MainController controller) => Field<FrameView>(controller, "_listFrame").Title;
+    /// <summary>The list's header title.</summary>
+    private static string ListTitle(MainController controller) => Field<PaneHeader>(controller, "_listHeader").HeaderTitle;
+
+    /// <summary>The mode the message line shows at its right, as last set.</summary>
+    private static string? Position(MainController controller) =>
+        (string?)typeof(MainController).GetField("_shownPosition", Members)!.GetValue(controller);
 
     /// <summary>The transient message in the status line, or null when none is shown.</summary>
     private static string? Message(MainController controller) =>
@@ -382,18 +388,19 @@ public sealed class MainModeTests
         Field<CommandListView>(controller, "_list").SetFocus();
 
         Assert.True(controller.OnListKey(Key.C.WithCtrl));
-        Assert.Contains(RunOnlyMessage, Bar(controller));
+        Assert.Equal(RunOnlyMessage, Message(controller));
 
         Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
 
-        Assert.DoesNotContain(RunOnlyMessage, Bar(controller));
+        Assert.Null(Message(controller));
         Assert.Contains("^E Edit", Bar(controller));
     }
 
     private static MainController Build(IApplication app, TempSession temp)
     {
-        var controller = new MainController(app, temp.Session);
+        var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 
@@ -408,7 +415,7 @@ public sealed class MainModeTests
     /// <summary>The left and right parts of the bar, as the status line shows them, with the separator between them.</summary>
     private static string Bar(MainController controller)
     {
-        HintsLine status = Field<HintsLine>(controller, "_status");
+        HintsLine status = Field<HintsLine>(controller, "_hints");
         return status.Shown.Text + KeyHints.Separator + status.ShownRight.Text;
     }
 

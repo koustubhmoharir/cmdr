@@ -110,8 +110,9 @@ public sealed class FileRowDrawTests
         app.Driver!.SetScreenSize(width, height);
 
         var frames = new List<Frame>();
-        using var controller = new MainController(app, session);
+        using var controller = new MainController(app, session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandListSource source = (CommandListSource)typeof(MainController).GetField("_source", Members)!.GetValue(controller)!;
         var list = new CommandListView(controller, source) { X = 0, Y = 0, Width = width, Height = height };
         var window = new Window { X = 0, Y = 0, Width = width, Height = height, BorderStyle = LineStyle.None };

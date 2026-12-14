@@ -69,8 +69,9 @@ public sealed class ListSearchControllerTests
         using TempSession temp = TempSession.Open(Nested());
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandListSource source = Field<CommandListSource>(controller, "_source");
         Assert.Equal(new[] { "top", "open", "oc" }, Names(source));
 
@@ -87,8 +88,9 @@ public sealed class ListSearchControllerTests
         using TempSession temp = TempSession.Open(Nested());
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandListSource source = Field<CommandListSource>(controller, "_source");
         controller.ListSearch.SetSearch(Literal("target"));
         controller.ListSearch.Find(backward: false, inclusive: true);
@@ -107,8 +109,9 @@ public sealed class ListSearchControllerTests
         using TempSession temp = TempSession.Open(Nested());
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandListSource source = Field<CommandListSource>(controller, "_source");
         controller.ListSearch.SetSearch(Literal("target"));
         controller.ListSearch.Find(backward: false, inclusive: true);
@@ -224,8 +227,9 @@ public sealed class ListSearchControllerTests
         app.Driver!.SetScreenSize(width, height);
 
         var frames = new List<Painted[][]>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandListSource source = Field<CommandListSource>(controller, "_source");
         var list = new CommandListView(controller, source) { X = 0, Y = 0, Width = width, Height = height };
         var window = new Window { X = 0, Y = 0, Width = width, Height = height, BorderStyle = LineStyle.None };

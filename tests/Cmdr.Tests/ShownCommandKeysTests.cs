@@ -256,8 +256,9 @@ public sealed class ShownCommandKeysTests
     /// <summary>A controller built on the initialized application, with its list focused on the first row.</summary>
     private static MainController Build(IApplication app, TempSession temp)
     {
-        var controller = new MainController(app, temp.Session);
+        var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 

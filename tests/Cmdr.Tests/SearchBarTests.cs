@@ -33,7 +33,7 @@ public sealed class SearchBarTests
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
             SearchBar bar = Field<SearchBar>(controller, "_searchBar");
-            HintsLine status = Field<HintsLine>(controller, "_status");
+            HintsLine status = Field<HintsLine>(controller, "_hints");
             OutputView output = Field<OutputView>(controller, "_output");
             CommandListView list = Field<CommandListView>(controller, "_list");
             list.SetFocus();
@@ -45,7 +45,7 @@ public sealed class SearchBarTests
 
             Assert.True(bar.Visible);
             Assert.True(bar.HasFieldFocus);
-            Assert.Equal(status.Frame.Y - 1, bar.Frame.Y);
+            Assert.Equal(status.Frame.Y - 2, bar.Frame.Y);
             Assert.Equal(closedHeight - 1, output.Frame.Height);
             Assert.Equal(bar.Frame.Y, output.Frame.Bottom);
 
@@ -114,8 +114,8 @@ public sealed class SearchBarTests
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
             SearchBar bar = Field<SearchBar>(controller, "_searchBar");
-            FrameView list = Field<FrameView>(controller, "_listFrame");
-            FrameView details = Field<FrameView>(controller, "_detailsFrame");
+            CommandListView list = Field<CommandListView>(controller, "_list");
+            DetailsView details = Field<DetailsView>(controller, "_details");
             CommandListView listView = Field<CommandListView>(controller, "_list");
             listView.SetFocus();
             app.LayoutAndDraw();
@@ -167,7 +167,7 @@ public sealed class SearchBarTests
             Press(app, Key.F3);
 
             Assert.Equal("1 of 3", bar.Status);
-            Assert.Equal("Search wrapped", StatusText(Field<HintsLine>(controller, "_status")));
+            Assert.Equal("Search wrapped", Field<string?>(controller, "_message"));
         });
     }
 
@@ -200,7 +200,7 @@ public sealed class SearchBarTests
             Press(app, (Key)'n');
 
             Assert.Equal("1 of 3", bar.Status);
-            Assert.Equal("Search wrapped", StatusText(Field<HintsLine>(controller, "_status")));
+            Assert.Equal("Search wrapped", Field<string?>(controller, "_message"));
             Assert.True(output.HasFocus);
             Assert.False(bar.HasFieldFocus);
         });
@@ -543,7 +543,7 @@ public sealed class SearchBarTests
 
         RunLaidOut(temp, Width, Height, (app, controller) =>
         {
-            HintsLine status = Field<HintsLine>(controller, "_status");
+            HintsLine status = Field<HintsLine>(controller, "_hints");
             SearchBar bar = Field<SearchBar>(controller, "_searchBar");
             Field<CommandListView>(controller, "_list").SetFocus();
             app.LayoutAndDraw();
@@ -592,7 +592,7 @@ public sealed class SearchBarTests
         {
             SearchBar bar = Field<SearchBar>(controller, "_searchBar");
             OutputView output = Field<OutputView>(controller, "_output");
-            HintsLine status = Field<HintsLine>(controller, "_status");
+            HintsLine status = Field<HintsLine>(controller, "_hints");
             TypeHitInOutput(temp, app, controller);
             Assert.Equal("1 of 3", bar.Status);
 
@@ -1000,8 +1000,9 @@ public sealed class SearchBarTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
         ExceptionDispatchInfo? failure = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>

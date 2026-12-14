@@ -53,7 +53,7 @@ public sealed class CopyHintTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         var view = new DetailsView(controller) { X = 0, Y = 0, Width = 60, Height = 12 };
         view.Show(FirstCommandRow(temp), Path.GetFullPath(temp.Session.ConfigDir));
         view.Layout();
@@ -110,8 +110,9 @@ public sealed class CopyHintTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         CommandEntry entry = temp.Session.AllEntries.First();
         entry.Process.Output.WriteSystem("a line");
         FocusKey(controller, entry);
@@ -135,8 +136,9 @@ public sealed class CopyHintTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
         // Output without any lines: nothing to copy.
         FocusKey(controller, temp.Session.AllEntries.First());
@@ -155,8 +157,9 @@ public sealed class CopyHintTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         GroupEntry group = temp.Session.BuildRows().OfType<GroupRow>().First().Group;
         FocusKey(controller, group);
 

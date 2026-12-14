@@ -105,8 +105,9 @@ public sealed class SecretMaskingTests : IDisposable
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, session);
+        using var controller = new MainController(app, session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         body(controller);
     }
 

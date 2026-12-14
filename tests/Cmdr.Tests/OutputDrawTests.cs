@@ -116,7 +116,7 @@ public sealed class OutputDrawTests
         app.Driver!.SetScreenSize(width, Height);
 
         var frames = new List<string>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         CommandEntry entry = temp.Session.AllEntries.First();
         var view = new OutputView(controller) { X = 0, Y = 0, Width = width, Height = Height };
         view.Show(entry);
@@ -166,7 +166,7 @@ public sealed class OutputDrawTests
         app.Driver!.SetScreenSize(Width, Height);
 
         IReadOnlyList<(string, Attribute?)[]> screen = Array.Empty<(string, Attribute?)[]>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         CommandEntry entry = temp.Session.AllEntries.First();
         entry.Process.Output.WriteStdOut(stdout);
         var view = new OutputView(controller) { X = 0, Y = 0, Width = Width, Height = Height };

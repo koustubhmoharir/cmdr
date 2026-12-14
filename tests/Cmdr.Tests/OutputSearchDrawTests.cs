@@ -145,7 +145,7 @@ public sealed class OutputSearchDrawTests
         app.Driver!.SetScreenSize(width, height);
 
         var frames = new List<Painted[][]>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         CommandEntry entry = temp.Session.AllEntries.First();
         entry.Process.Output.WriteStdOut(stdout);
         var view = new OutputView(controller) { X = 0, Y = 0, Width = width, Height = height };

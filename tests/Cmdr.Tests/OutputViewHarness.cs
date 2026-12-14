@@ -37,7 +37,7 @@ internal sealed class OutputViewHarness : IDisposable
     public static OutputViewHarness Create(IApplication app, int width, int height, params string[] lines)
     {
         TempSession temp = TempSession.Sample();
-        var controller = new MainController(app, temp.Session);
+        var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         CommandEntry entry = temp.Session.AllEntries.First();
         foreach (string line in lines)
         {

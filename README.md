@@ -10,19 +10,19 @@ Runs on Linux and Windows.
 The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)).
 
 ```
-╭┤cmdr.json├───────────────────╮╭┤servers / web├─────────────────────────────╮
-│▾ cmdr.json                   ││                                            │
-│  ▾ build  [sequential]       ││$ pnpm start                                │
-│    ✓ restore                 ││cwd: /home/me/project/web                   │
-│      10:40:02  exit 0 · 0:04 ││FORCE_COLOR=1                               │
-│    ✗ build                   ││                                            │
-│      10:40:06  exit 1 · 0:11 ││                                            │
-│  ▾ servers  [parallel]       ││                                            │
-│    ● web                     ││                                            │
-╰──────────────────────────────╯╰────────────────────────────────────────────╯
-── Output — following ────────────────────────────────────────────────────────
+── Commands ────────────────────┬── servers / web ──────────────────────────────
+▾ cmdr.json                     │$ pnpm start
+  ▾ build  [sequential]         │cwd: /home/me/project/web
+    ✓ restore                   │FORCE_COLOR=1
+      10:40:02  exit 0 · 0:04   │
+    ✗ build                     │
+      10:40:06  exit 1 · 0:11   │
+  ▾ servers  [parallel]         │
+    ● web                       │
+── Output — following ──────────┴───────────────────────────────────────────────
 > web@1.0.0 start
 Frontend server listening on :8090
+                                                                          [run]
 Enter Start  ^C Stop  F5 Restart  …  ^F1 Commands  ^Q Quit
 ```
 
@@ -90,8 +90,8 @@ termex keeps the list of recently used files, for all its editors. In a cmdr tab
 file can be opened; see [docs/termex.md](docs/termex.md).
 
 Commands and groups can be added and edited in the UI (in edit mode) or in the file.
-Changes made in the UI are saved only on Ctrl+S; unsaved changes are marked with `*` in the title. Without changes
-Ctrl+S leaves the file as it is, so its comments and layout are kept.
+Changes made in the UI are saved only on Ctrl+S. Without changes Ctrl+S leaves the file as it is, so its comments and
+layout are kept.
 In the edit dialogs, arguments are one per line and environment variables `KEY=VALUE` lines; when an
 argument or a value contains a line break, that field is read-only (edit it in the file) and is kept as it is.
 
@@ -285,7 +285,7 @@ taken from a base file with `baseEnv` stays secret when the base file marks it s
 
 The info pane shows a secret value as `••••`. The copy (`c`) leaves out the assignments of secret variables (the
 pasted command uses the value in your shell, if any) and copies an argument that uses a secret variable as written,
-without expanding it; the status line says so. cmdr cannot hide what a program itself prints, so secret values can
+without expanding it; the message line says so. cmdr cannot hide what a program itself prints, so secret values can
 still appear in its output and log file.
 
 An entry `input:NAME` marks the [input](#input-placeholders) NAME as secret instead: the input dialog shows what
@@ -317,7 +317,7 @@ values), Down shows all of it, and Enter or a click picks one; only a listed val
 
 The program prints a JSON array of strings. It can be set at the top level of a file, on a group and on a
 command, and applies to everything inside; the innermost one wins. It runs each time the dialog opens, before
-it appears (the status line says so; Esc cancels the start), in the environment of the place where it is
+it appears (the message line says so; Esc cancels the start), in the environment of the place where it is
 set and in its `cwd` (relative to that place's), but without the values of environment scripts, which run after
 the inputs are given. Its arguments may use `${env:NAME}`, `${cwd}`, `${configDir}` and `${pathsep}`, not inputs.
 If it fails or times out (default 30 seconds), the field takes any text and the dialog shows why. A secret
@@ -483,10 +483,15 @@ like a group header (← / →, or a click on its `▾` / `▸`); a file without
 file's `base`, `bufferLines`, `logsDir`, `baseEnv`, `envScript` and `secret` as written, and the environment it sets.
 
 The top row has the groups and commands on the left and the focused item's info (command line, working
-directory, environment, description) on the right. In run mode its height follows the list, up to 60% of the window,
-and is at least five rows, and below it, across the full width, is the output of the focused command. Edit mode has
-no output pane: the list and the info pane fill the window, and the list's title shows `[edit]`. The info pane and the
-output pane can be scrolled, and text in them can be selected with the mouse.
+directory, environment, description) on the right, divided by a line. Each of the three panes has a header line with its
+title (Commands, the info's title and Output); the title is drawn in the focus colour while its pane has the focus, and
+a click on a header focuses its pane. In run mode the top row's height follows the list, up to 60% of the window, and is
+at least four rows (the header and three lines); below it, across the full width, is the output of the focused command.
+The last two rows are the message line and the key hints. The message line shows the file of the focused row (its path,
+and `(base, read-only)` for a base file) when the config has a base file, and `[run]` or `[edit]` at the right. A message,
+or an error in red, replaces the file for a while and the key hints stay. Edit mode has no output pane: the list and the
+info pane fill the window above the search bar or the message line. The info pane and the output pane can be scrolled,
+and text in them can be selected with the mouse.
 
 `+` or `=` maximizes the output pane over the whole screen and hides the list and the info pane. The same
 key brings the layout back.
@@ -516,7 +521,7 @@ Both modes:
 | ↑ / ↓ or j / k, Home or g, End or G | Move the focus up or down, to the first or last row (in the output pane: the cursor line; End and G resume following) |
 | Click the ▾ / ▸ of a file or group header | Collapse / expand it |
 | Tab / Shift+Tab | Move focus: list → info → output (edit mode: list → info) |
-| c | Copy: the command line, with its directory and environment (list; PowerShell syntax on Windows — see below); the selection, else the command line (info); the selection, else the current line (output). The status line names what c copies |
+| c | Copy: the command line, with its directory and environment (list; PowerShell syntax on Windows — see below); the selection, else the command line (info); the selection, else the current line (output). The key hints name what c copies |
 | / or Ctrl+F | Search the focused pane (see below) |
 | F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
@@ -556,14 +561,14 @@ escape (OSC 52); Windows Terminal, iTerm2, kitty and most modern terminals suppo
 
 ### Search
 
-`/` or Ctrl+F opens a search bar above the status line. It searches the pane that has the focus: the names of the groups
+`/` or Ctrl+F opens a search bar above the message line. It searches the pane that has the focus: the names of the groups
 and commands in the list, the info pane's text, or the output (every retained line, partial lines included). Search only
 highlights; it does not filter. All matches are highlighted in yellow, and the current match in cyan, scrolled into view.
 In the output pane, moving to a match pauses following (End resumes it). In the list it focuses that row, expanding
 collapsed files and groups when the match is inside one. A file row matches on its path.
 
 The bar shows the query, three options and the match count (`3 of 17`). An option that is on is highlighted in cyan.
-While the query field has the focus the status line lists the keys of the search; once the focus is back in a pane, the
+While the query field has the focus the hints line lists the keys of the search; once the focus is back in a pane, the
 bar shows `F3 next · Shift+F3 prev` in place of the options.
 
 With a selection within one line in the info or output pane, `/` or Ctrl+F puts the selected text in the field (escaped
@@ -573,7 +578,7 @@ when `.*` is on) and starts at the selected occurrence; the selection stays. Oth
 |---|---|
 | typing | Search as you type, from the current match (or the top of the pane) |
 | Alt+C / Alt+W / Alt+R | Toggle case sensitive (`Aa`), whole word (`Word`) and regular expression (`.*`). The options can also be clicked |
-| F3 / Shift+F3 | Next / previous match; the search wraps at the end and the status line says so |
+| F3 / Shift+F3 | Next / previous match; the search wraps at the end and the message line says so |
 | ↑ / ↓ | Previous / next search term of this session; ↓ past the newest brings back the text being typed |
 | Enter, Tab | Back to the pane; the bar and the highlights stay, and F3 / Shift+F3 (and n / N) keep working there |
 | Esc | Clear the query; with an empty query, close the search |

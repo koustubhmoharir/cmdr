@@ -312,8 +312,9 @@ public sealed class EditInCfgeditTests
     /// <summary>A window over the session with the fake editor and dialogs.</summary>
     private static MainController Build(IApplication app, CmdrSession session, FakeEditor editor, FakeDialogs dialogs)
     {
-        var controller = new MainController(app, session, editor.Edit, dialogs.Dialogs);
+        var controller = new MainController(app, session, new FakeEditorHost(app), editor.Edit, dialogs.Dialogs);
         controller.Build();
+        controller.Activate();
         return controller;
     }
 

@@ -23,8 +23,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<DetailsView>(controller, "_details").SetFocus();
 
@@ -37,8 +38,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<OutputView>(controller, "_output").SetFocus();
 
@@ -52,8 +54,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, Group(temp));
         Field<DetailsView>(controller, "_details").SetFocus();
 
@@ -66,8 +69,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, Group(temp));
         Field<OutputView>(controller, "_output").SetFocus();
 
@@ -80,8 +84,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<CommandListView>(controller, "_list").SetFocus();
 
@@ -94,8 +99,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, temp.Session.AllEntries.First());
         Assert.False(Field<CommandListView>(controller, "_list").HasFocus);
         Assert.False(Field<DetailsView>(controller, "_details").HasFocus);
@@ -111,8 +117,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, Group(temp));
         Field<CommandListView>(controller, "_list").SetFocus();
 
@@ -125,8 +132,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Open();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         Field<CommandListView>(controller, "_list").SetFocus();
 
         Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
@@ -138,8 +146,9 @@ public sealed class HintsByFocusTests
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<CommandListView>(controller, "_list").SetFocus();
         controller.OnListKey((Key)'/');

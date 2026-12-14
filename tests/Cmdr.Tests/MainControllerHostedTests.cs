@@ -57,22 +57,17 @@ public sealed class MainControllerHostedTests
     }
 
     [Fact]
-    public void The_palette_offers_browse_files_for_Ctrl_O_only_when_hosted()
+    public void The_palette_offers_browse_files_for_Ctrl_O()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
         app.Init("ansi");
         using MainController hosted = Build(app, temp.Session, new FakeEditorHost(app), () => { }, Answer(new List<string>(), Cancel));
-        using MainController standalone = new(app, temp.Session);
-        standalone.Build();
 
         IReadOnlyList<PaletteCommand> hostedCommands = PaletteCommands.Build(ActionStateOf(hosted));
-        IReadOnlyList<PaletteCommand> standaloneCommands = PaletteCommands.Build(ActionStateOf(standalone));
 
         Assert.Contains(hostedCommands, command => command.Name == "Browse files" && command.KeyText == "^O");
         Assert.DoesNotContain(hostedCommands, command => command.Name == "Open config");
-        Assert.Contains(standaloneCommands, command => command.Name == "Open config" && command.KeyText == "^O");
-        Assert.DoesNotContain(standaloneCommands, command => command.Name == "Browse files");
     }
 
     [Fact]
@@ -311,7 +306,7 @@ public sealed class MainControllerHostedTests
         MainController.EditDialogs dialogs,
         Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null)
     {
-        var controller = new MainController(app, session, editFile, dialogs, pickConfig: null, host: host, done: done);
+        var controller = new MainController(app, session, host, editFile, dialogs, done);
         controller.Build();
         controller.Start();
         return controller;

@@ -23,7 +23,7 @@ UI logic that can be tested without a terminal lives in pure static classes (`Ro
 
 ### Publishing
 
-`Cmdr.csproj` publishes one framework-dependent single file (`PublishSingleFile`,
+`Termex.csproj` publishes one framework-dependent single file (`PublishSingleFile`,
 `SelfContained=false`). Native libraries of dependencies (only `libonigwrap`, pulled in by
 Terminal.Gui) are bundled with `IncludeNativeLibrariesForSelfExtract` and extracted by the host on
 first run. The projects embed their symbols (`DebugType=embedded`) so nothing else lands next to the
@@ -31,41 +31,24 @@ executable, and `SatelliteResourceLanguages=en` drops Terminal.Gui's other resou
 Ctrl+C helper relaunches the executable via `Environment.ProcessPath`, which works for the single-file
 build (`Assembly.Location` would be empty there); see `CtrlCHelperCommand`.
 
-`cmdr --version` prints the `AssemblyInformationalVersion` (from `Version` in `Directory.Build.props`,
+`termex --version` prints the `AssemblyInformationalVersion` (from `Version` in `Directory.Build.props`,
 without the source-revision suffix).
 
 ## CLI
 
-`cmdr [--edit] <config.json>`, `cmdr --version` (parsed by `CommandLine`, pure). `cmdr --send-ctrl-c <pid>` is an
-internal helper mode (Windows only, see Process supervision). A config opens in run mode, or in edit mode with `--edit`.
-A missing file in run mode is not loaded before the TUI starts: `TuiHost.RunMissingConfig` asks whether to create it
-(Yes loads it in edit mode, No always shows the picker). `TuiHost` owns the session on every path
-and disposes it when the main window closes. In the main window Ctrl+E switches modes (`MainController.SwitchMode`);
+cmdr has no executable of its own. Termex opens a config as a tab: `CommandEditorFactory` (Cmdr.Tui) matches a JSON file
+whose `$schema` names cmdr's schema and opens it in run mode. A file that does not exist is created only when termex asks
+with `create`: `TuiHost.AskCreate` asks first (No opens nothing), and Yes opens the new file in edit mode. A file that
+does not load shows its error in the host. The tab owns the session and disposes it when the tab closes. In the main
+window Ctrl+E switches modes (`MainController.SwitchMode`);
 `ApplyLayout` is the one place that lays the window out for the mode (edit mode hides the output header and output, and
 the top row fills the window), the maximize state and the search bar. The hint bar (`HintsLine` in Shared.Tui) is built per mode
 and is drawn in `BarColors`, the one bar style that cmdr and logvu share.
 
-`cmdr` with no arguments shows the recent-configs picker, even when the list is empty (`RecentPicker<Session>` in Shared.Tui,
-built by `TuiHost.CreatePicker` with `openFile: true`; rows from `RecentRows`, digit selection in `NumberTyping`). Ctrl+O shows
-a file dialog for a config, started in the selected recent file's folder or the current directory when the list is empty (run mode, recorded in the list). The picker and the main window run one
-after the other on the same `IApplication` (`TuiHost.RunPicker`). Enter loads the selected config in run mode and F2 in edit
-mode, through the picker's alternate open (`PickerOpen`). Enter on a missing file asks whether to create it (No stays in the
-picker, Yes loads it in edit mode); F2 opens it without asking. A load error is shown there and the picker stays, and a load
-the user cancels shows nothing. The picker records the file it opens and stops, and the main window runs next. The list's
-type-to-search (`KeystrokeNavigator`) is off so digits reach the picker. Rows are data (`RecentRow`, from `RecentRows.Build`,
-which takes the outermost repository of a directory from `RepoRoot.Outermost`). `RecentRowsSource` draws them: a two-column
-gutter (`> ` on the selected row, which is bold), no focus background on any row, the number faint, the directory grey, and
-only the name of the repository's own folder in the directory blue (`PickerColors.Repo`). Every file name is pale yellow
-(`PickerColors.Name`, dark yellow on a light background); on the selected row the name text (not its padding) is a block of
-that yellow with contrasting text (`SelectionColors.OnOwnColor`). The screen has
-no frame: a title bar (`TitleBar`, nothing clickable) is row 0, the list and the empty-state line start on row 1, and the hints
-are the last row.
-
-`RecentFiles` (Shared.Core) is the store: `<LocalApplicationData>/cmdr/recent.json`, `{ "files": [...] }`, most
-recent first, at most 20, full paths compared like base-file paths. Every successful load is recorded
-(`cmdr <path>` and the picker), including files that don't exist yet. Reading never fails (a bad store
-reads as empty) and a failed save is ignored: the list is a convenience and must never stop cmdr from
-starting. Concurrent instances: last writer wins.
+There is no picker and no recent list in cmdr. Termex keeps the recent files for all its editors, and Ctrl+O in a cmdr tab
+is the host's Browse (the browser tab), which opens another file in its own tab. The main window has no frame: each pane has
+a header line (`PaneHeader`), the list and the details sit under the list's header, and the message line and the hints are
+the last two rows.
 
 ## Config
 
@@ -161,7 +144,7 @@ the batch-file answer below) and never closed by cmdr (some programs exit on std
 | Action | Linux | Windows |
 |---|---|---|
 | Launch | `setsid <program> <args…>` → own session/process group, pgid == pid | `CreateNoWindow` (own hidden console), assigned to a Job Object with `KILL_ON_JOB_CLOSE` |
-| Stop `ctrlC` | `kill(-pgid, SIGINT)` | spawn `cmdr --send-ctrl-c <pid>`: `FreeConsole` → `AttachConsole(pid)` → `SetConsoleCtrlHandler(null, true)` → `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)` |
+| Stop `ctrlC` | `kill(-pgid, SIGINT)` | spawn the running executable with `--send-ctrl-c <pid>`: `FreeConsole` → `AttachConsole(pid)` → `SetConsoleCtrlHandler(null, true)` → `GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0)` |
 | Stop `input` | write configured string to stdin | same |
 | Force kill (user only, never automatic) | `kill(-pgid, SIGKILL)` | `TerminateJobObject` |
 | Leftover detection | live processes in the pgid (`/proc/*/stat`, zombies excluded) after leader exit | job active process count > 0 |
@@ -343,11 +326,10 @@ and branches included. A command whose owner has no values fails to start (`env 
   (`editFile`), so the tests run it with a fake. On a save the controller loads the opened file again
   (`Session.Load`) before it stops; the window stops with that session as `Successor`, and `TuiHost.ShowMain` shows a
   new window for it, in the same mode, with the selection restored by `RowPath` (names from the top, or the file's path).
-  A failed load keeps the window and its session. The picker's F4 is `PickerAction` (Shared.Tui): the picker stays.
-- Ctrl+O (`MainController.OpenConfig`) runs the close steps of Ctrl+Q with the dialogs titled "Open" (`QuitFlow`), then shows
-  the recent-configs picker over the window (`TuiHost.PickOverWindow`). A chosen config replaces the window through `Successor`,
-  Ctrl+Q in the picker quits, and Esc goes back to the window. The close steps run before the picker (the user's choice), so after
-  Esc the window's commands stay stopped and a discarded change is still unsaved in the window.
+  A failed load keeps the window and its session.
+- Ctrl+O (`MainController`) asks the host to browse (`IEditorHost.Browse`), and the window stays in its tab. Ctrl+Q asks the
+  host to quit (`IEditorHost.Quit`); the host then closes the tab, and the close steps (`QuitFlow`, titled with the file name)
+  ask about unsaved changes and running commands first, so a cancelled close leaves the window as it was.
 
 ## Threading and ownership
 
@@ -487,7 +469,7 @@ acting, or captures a snapshot and acts only on that.
   does, and the bar swallows everything the field declines except Ctrl+Q/Ctrl+S. In a pane, n and N are F3 and Shift+F3
   (`MainController.OnGlobalKey`); the field takes them first, as it takes the vim keys j, k, g, G, h, l and z. The options are drawn by the bar, not
   `CheckBox`es: a CheckBox under the mouse takes the scheme's Highlight role, which is italic and dim. While the field has the
-  focus the status line shows `SearchHint` instead of the pane hints. `SearchHistory` (pure) holds the session's terms and the
+  focus the hints line shows `SearchHint` instead of the pane hints. `SearchHistory` (pure) holds the session's terms and the
   ↑/↓ navigation with its draft; a text change not made by the navigation resets it. Seeding from a selection
   (`SelectionSeed` on the info and output panes, one line, ≤ 200 UTF-16 units) sets the pane's active match to the selection
   before an inclusive Find, so the selected occurrence comes first; when it is not a match the Find just continues from there. The target follows the focused pane (checked each

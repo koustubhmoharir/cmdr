@@ -13,7 +13,7 @@ internal sealed class MainWindow : Window
     {
         _controller = controller;
 
-        // No outer frame: the panes have their own borders, and the config file name is shown in the list pane's title.
+        // No frame: each pane has a header line, and the config file is named on the message line.
         BorderStyle = LineStyle.None;
     }
 

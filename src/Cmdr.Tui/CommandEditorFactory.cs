@@ -160,14 +160,7 @@ internal sealed class CommandEditorSession : IEditorSession, IEditorRunningWork
 
     private MainController CreateController(Session session)
     {
-        var controller = new MainController(
-            _host.App,
-            session,
-            OpenEditor,
-            dialogs: null,
-            pickConfig: null,
-            host: _host,
-            done: Replace);
+        var controller = new MainController(_host.App, session, _host, OpenEditor, done: Replace);
         controller.Build();
         return controller;
     }

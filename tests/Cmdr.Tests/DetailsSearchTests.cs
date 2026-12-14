@@ -75,8 +75,9 @@ public sealed class DetailsSearchTests
             TempSession temp = TempSession.Open(groups);
             IApplication app = Application.Create();
             app.Init("ansi");
-            var controller = new MainController(app, temp.Session);
+            var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
             controller.Build();
+            controller.Activate();
             var details = new DetailsView(controller) { X = 0, Y = 0, Width = width, Height = height };
             var shown = new Shown(temp, app, controller, details);
             shown.ShowGroup(groups[0].Name);
@@ -443,8 +444,9 @@ public sealed class DetailsSearchTests
         app.Driver!.SetScreenSize(width, height);
 
         var frames = new List<Painted[][]>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         var details = new DetailsView(controller) { X = 0, Y = 0, Width = width, Height = height };
         details.Show(GroupRowNamed(temp, "g"), Path.GetFullPath(temp.Session.ConfigDir));
 

@@ -247,8 +247,9 @@ public sealed class InputChoicesStartTests
             App = Application.Create();
             App.Init("ansi");
             App.Driver!.SetScreenSize(Width, Height);
-            Controller = new MainController(App, Session);
+            Controller = new MainController(App, Session, new FakeEditorHost(App));
             Controller.Build();
+            Controller.Activate();
             // Start runs the timers, which show the status line (the listing's text among them).
             Controller.Start();
             typeof(MainController).GetMethod("FocusKey", Members)!.Invoke(Controller, new object[] { Command });

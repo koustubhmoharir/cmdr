@@ -65,7 +65,7 @@ public sealed class DetailsDrawTests
         app.Driver!.SetScreenSize(width, height);
 
         IReadOnlyList<string[]> screen = Array.Empty<string[]>();
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         var view = new DetailsView(controller) { X = 0, Y = 0, Width = width, Height = height };
         view.Show(temp.Session.BuildRows().OfType<GroupRow>().Single(), Path.GetFullPath(temp.Session.ConfigDir));
 

@@ -33,11 +33,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
     private const string AlreadyListingMessage = "Input values are already being listed for this start";
     private const string ListingStatus = "Listing input values…";
+    private const string ListTitle = "Commands";
     private const string PreparingReason = "environment scripts are running.";
     private const string ListingReason = "input values are being listed.";
     private const string PreparingRefusal = "Cannot switch to edit mode: " + PreparingReason;
     private const string StartCancelledMessage = "Start cancelled";
-    private const int TopRowMinHeight = 5;
+    // The top row is its header and the list's lines: at least the header and three lines of content, and at most 60% of the window.
+    private const int TopRowMinHeight = 4;
     private const int TopRowMaxPercent = 60;
 
     private readonly IApplication _app;
@@ -50,13 +52,15 @@ internal sealed class MainController : IDisposable, IListSearchHost
     // Several may run at once.
     private readonly List<ActivePreparation> _preparations = new();
 
-    // True while the quit dialogs are open (see RequestQuit). The completions that arrive meanwhile wait in _deferredCompletions.
+    // True while the host's close is being asked about (see AskToClose). The completions that arrive meanwhile wait in _deferredCompletions.
     private bool _quitting;
     private readonly List<Action> _deferredCompletions = new();
     private int _refreshPending;
     private volatile bool _closed;
     private bool _loadErrorsShown;
     private string? _shownHints;
+    private string? _shownStatus;
+    private string? _shownPosition;
     private bool _maximized;
 
     // Files and groups collapsed in the list, by key (a ConfigSource or a GroupEntry, see TreeRows.KeyOf). UI state only: not saved,
@@ -79,17 +83,21 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private object? _shownKey;
     private string? _outputTitle;
     private string? _detailsTitle;
+
+    // The message shown on the message line, or null when none is (see ShowMessage), and when it expires.
     private string? _message;
     private DateTimeOffset _messageUntil;
 
     private Window _window = null!;
-    private FrameView _listFrame = null!;
-    private FrameView _detailsFrame = null!;
-    private OutputHeader _outputHeader = null!;
+    private PaneHeader _listHeader = null!;
     private CommandListView _list = null!;
+    private PaneDivider _divider = null!;
+    private PaneHeader _detailsHeader = null!;
     private DetailsView _details = null!;
+    private PaneHeader _outputHeader = null!;
     private OutputView _output = null!;
-    private HintsLine _status = null!;
+    private HintsLine _hints = null!;
+    private MessageLine _messageLine = null!;
     private SearchBar _searchBar = null!;
 
     // F4 (see EditInCfgedit): the editor, or null when the controller has none (only tests make such a controller), and the one check the window
@@ -98,16 +106,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private readonly CmdrConfigCheck _check = new();
     private readonly EditDialogs _dialogs;
 
-    // Ctrl+O (see OpenConfig): the picker, or null when the window has none.
-    private readonly Func<(PickOutcome Outcome, Session? Session)>? _pickConfig;
+    // The host of the window, the editor host (termex) whose tab shows it: Ctrl+Q and Ctrl+O go to the host, and the window never stops the application.
+    private readonly IEditorHost _host;
 
-    // The host of a controller that is one of its tabs (see the internal constructor), or null when the controller is a window of its own.
-    private readonly IEditorHost? _host;
-
-    // The end of the controller: a standalone window stops the application; a hosted one tells its session (see CommandEditorSession).
+    // The end of the controller: the host's callback, which ends the window's tab (see CommandEditorSession). Null for none.
     private readonly Action _done;
 
-    // False while a hosted controller is hidden (see Deactivate): the ticks then draw and expire nothing.
+    // False while the window is hidden (see Deactivate): the ticks then draw and expire nothing.
     private bool _active;
 
     // The close a host asked about (see AskToClose): its quit flow, and the answer about the running commands. Null when no close is in progress.
@@ -115,39 +120,23 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private QuitFlow.RunningChoice? _closeChoice;
 
     /// <summary>
-    /// Creates the controller for a session in the main window. <paramref name="editFile"/> shows the editor for a file (F4), and calls its
-    /// closed callback; null means F4 does nothing. Tests pass their own.
+    /// Creates the controller for a session in the main window, which is a tab of <paramref name="host"/>. <paramref name="editFile"/> shows the
+    /// editor for a file (F4), and calls its closed callback; null means F4 does nothing. Tests pass their own.
     /// </summary>
-    /// <param name="pickConfig">
-    /// Shows the recent-configs picker for Ctrl+O, after the close steps have passed, and returns what it did. Null means Ctrl+O does
-    /// nothing. The host passes it; see <see cref="OpenConfig"/>.
-    /// </param>
-    public MainController(
-        IApplication app,
-        Session session,
-        Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
-        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null)
-        : this(app, session, editFile, dialogs: null, pickConfig)
-    {
-    }
-
-    /// <param name="dialogs">The dialogs the edit flow shows, or null for the shared ones. Tests pass their own, so that they need no modal dialog.</param>
-    /// <param name="pickConfig">The picker for Ctrl+O (see the public constructor), or null for none. Tests pass their own.</param>
     /// <param name="host">
-    /// The host of a controller that is a tab of an editor host. Ctrl+Q and Ctrl+O go to the host (Quit, Browse), and the window never stops the
-    /// application. Null for a window of its own. The controller is active from the start only when it has no host (see <see cref="Activate"/>).
+    /// The editor host (termex) whose tab shows the window. Ctrl+Q and Ctrl+O go to it (Quit, Browse), and the window never stops the application.
+    /// The controller is active only after <see cref="Activate"/>.
     /// </param>
+    /// <param name="dialogs">The dialogs the edit flow shows, or null for the shared ones. Tests pass their own, so that they need no modal dialog.</param>
     /// <param name="done">
-    /// Called when the controller is done: after a quit, after Ctrl+O's picker, or after an F4 save that loaded a successor (see <see cref="Successor"/>).
-    /// Null stops the application's run of the window.
+    /// Called when the window is done: after an F4 save that loaded a successor (see <see cref="Successor"/>). Null for none, which tests use.
     /// </param>
     internal MainController(
         IApplication app,
         Session session,
-        Action<string, TabConfigEditorOptions, Action<bool>>? editFile,
-        EditDialogs? dialogs,
-        Func<(PickOutcome Outcome, Session? Session)>? pickConfig = null,
-        IEditorHost? host = null,
+        IEditorHost host,
+        Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
+        EditDialogs? dialogs = null,
         Action? done = null)
     {
         _app = app;
@@ -162,10 +151,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _dialogs = dialogs ?? new EditDialogs(
             (title, message, choices) => Confirm.Choose(app, title, message, choices),
             (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
-        _pickConfig = pickConfig;
-        _host = host;
-        _done = done ?? (() => _app.RequestStop());
-        _active = host is null;
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _done = done ?? (() => { });
     }
 
     /// <summary>The dialogs of the edit flow: a choice (the index of the button, or null when cancelled) and an error message.</summary>
@@ -195,7 +182,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// The options cmdr gives the editor of a file in its tab: the name "cmdr", its schema, the given check, the back place "commands", and the
-    /// file's label. Used by the main window and the picker, so that they agree.
+    /// file's label. Used by F4 in the window (see <see cref="EditInCfgedit"/>).
     /// </summary>
     internal static TabConfigEditorOptions EditOptions(CmdrConfigCheck check, string fileLabel) =>
         new("cmdr", new Uri(CmdrConfig.SchemaUri), [check], "commands", fileLabel);
@@ -233,42 +220,45 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>Creates the views, subscribes to the session and builds the rows.</summary>
     public void Build()
     {
+        // The panes have no boxes: each has a one-row header, and the list and the details are divided by a column. The bottom rows are the
+        // message line above the hints, and the search bar above both while it is open. The layout is set in ApplyLayout. The widths and
+        // heights are functions of the window, which is created first.
+        _window = new MainWindow(this) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
+
+        _listHeader = new PaneHeader(() => _list.SetFocus()) { HeaderTitle = ListTitle, X = 0, Y = 0, Height = 1, Width = Dim.Func(ListWidth, _window) };
         _list = new CommandListView(this, _source)
         {
             X = 0,
-            Y = 0,
-            Width = Dim.Fill(),
-            Height = Dim.Fill(),
+            Y = Pos.Bottom(_listHeader),
+            Width = Dim.Func(ListWidth, _window),
             TabStop = TabBehavior.TabStop,
         };
         _listSearch = new ListSearchTarget(this, _source);
+        _list.HasFocusChanged += (_, _) => _listHeader.PaneFocused = _list.HasFocus;
 
-        _details = new DetailsView(this) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
+        _divider = new PaneDivider { X = Pos.Right(_list), Y = 0, Width = 1 };
 
-        // The frames' heights come from ApplyLayout: the top row is as tall as the list needs (see TopRowHeight) in run mode.
-        _listFrame = new FrameView { Title = BuildTitle(), X = 0, Y = 0 };
-        _listFrame.Width = Dim.Func(view => Math.Max(32, (view?.SuperView?.Viewport.Width ?? 0) * 40 / 100), _listFrame);
-        _listFrame.Add(_list);
+        _detailsHeader = new PaneHeader(() => _details.SetFocus()) { HeaderTitle = string.Empty, X = Pos.Right(_divider), Y = 0, Width = Dim.Fill(), Height = 1 };
+        _details = new DetailsView(this) { X = Pos.Right(_divider), Y = Pos.Bottom(_detailsHeader), Width = Dim.Fill() };
+        _details.HasFocusChanged += (_, _) => _detailsHeader.PaneFocused = _details.HasFocus;
 
-        _detailsFrame = new FrameView { Title = string.Empty, X = Pos.Right(_listFrame), Y = 0, Width = Dim.Fill() };
-        _detailsFrame.Add(_details);
+        // The output has no box either: its header stands above it, and the output takes the rows below. The divider's column, where the
+        // output header meets it, is read at each draw.
+        _outputHeader = new PaneHeader(() => _output.SetFocus(), JunctionColumn) { HeaderTitle = "Output", X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
+        _output = new OutputView(this) { X = 0, Y = Pos.Bottom(_outputHeader), Width = Dim.Fill() };
 
-        // The output has no box: a one-row header line stands above it, and the output takes the rows below.
-        _outputHeader = new OutputHeader(() => _output.SetFocus()) { HeaderTitle = "Output", X = 0, Y = Pos.Bottom(_detailsFrame), Width = Dim.Fill(), Height = 1 };
-        _output = new OutputView(this) { X = 0, Y = Pos.Bottom(_outputHeader), Width = Dim.Fill(), Height = Dim.Fill(1) };
+        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        _messageLine = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
 
-        _status = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-
-        // The search bar sits above the status line and is shown only while a search is open (see SetSearchBarOpen).
-        _searchBar = new SearchBar { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1, Visible = false };
+        // The search bar sits above the message line and is shown only while a search is open (see SetSearchBarOpen).
+        _searchBar = new SearchBar { X = 0, Y = Pos.AnchorEnd(3), Width = Dim.Fill(), Height = 1, Visible = false };
         _searchBar.QueryChanged += OnSearchQueryChanged;
         _searchBar.FocusPaneRequested += FocusSearchPane;
         _searchBar.Closed += CloseSearch;
         _searchBar.FindRequested += FindNext;
         ShowHints();
 
-        _window = new MainWindow(this) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-        _window.Add(_listFrame, _detailsFrame, _outputHeader, _output, _status, _searchBar);
+        _window.Add(_listHeader, _list, _divider, _detailsHeader, _details, _outputHeader, _output, _hints, _messageLine, _searchBar);
         ApplyLayout();
 
         // Groups marked expanded: false start collapsed. Only here, at load; the list's state is not written back.
@@ -330,13 +320,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
     {
         if (key == Key.Q.WithCtrl)
         {
-            RequestQuit();
+            _host.Quit();
             return true;
         }
 
         if (key == Key.O.WithCtrl)
         {
-            OpenConfig();
+            _host.Browse();
             return true;
         }
 
@@ -410,7 +400,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private static bool IsMaximizeKey(Key key) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value is '+' or '=';
 
     /// <summary>
-    /// Shows the output pane over the whole area above the status line and hides the list and the info pane, or restores
+    /// Shows the output pane over the whole area above the bottom rows and hides the list and the info pane, or restores
     /// the normal layout. Focus on a hidden pane moves to the output first; otherwise it stays where it is. There is no output
     /// pane in edit mode, so the key does nothing there.
     /// </summary>
@@ -431,35 +421,50 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// Lays out the main window for the session's mode, the maximize state and the search bar. Run mode: the top row (list and info
-    /// pane) is as tall as the list needs, with the output header and the output below it; maximized, the output alone takes the
-    /// area. Edit mode: no output pane, and the top row fills the area above the status line, or above the search bar while it is open.
-    /// Every change of these calls this, so the layout is decided here.
+    /// Lays out the main window for the session's mode, the maximize state and the search bar. Run mode: the top row (the list, the divider and the
+    /// details, each with its header) is as tall as the list needs, with the output header and the output below it; maximized, the output alone
+    /// takes the area, with no divider and no junction on its header. Edit mode: no output pane, and the top row fills the area above the bottom
+    /// rows. The bottom rows are the hints, the message line and, while it is open, the search bar. Every change of these calls this, so the
+    /// layout is decided here.
     /// </summary>
     private void ApplyLayout()
     {
         bool edit = IsEditMode;
-        int rowsBelowTop = _searchBar.Visible ? 2 : 1;
+        int rowsBelow = _searchBar.Visible ? 3 : 2;
+        bool top = !_maximized;
 
-        _listFrame.Visible = !_maximized;
-        _detailsFrame.Visible = !_maximized;
-        _listFrame.Height = edit ? Dim.Fill(rowsBelowTop) : Dim.Func(TopRowHeight, _listFrame);
-        _detailsFrame.Height = edit ? Dim.Fill(rowsBelowTop) : Dim.Func(TopRowHeight, _detailsFrame);
+        _listHeader.Visible = top;
+        _list.Visible = top;
+        _divider.Visible = top;
+        _detailsHeader.Visible = top;
+        _details.Visible = top;
+        // The bodies start one row below the headers and end on the last row of the top row, where the divider ends.
+        _list.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - 1, _window);
+        _details.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - 1, _window);
+        _divider.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(TopRowHeight, _window);
 
         _outputHeader.Visible = !edit;
         _output.Visible = !edit;
+
         // The header moves when the top row is hidden; the output sits one row below it in both layouts.
-        _outputHeader.Y = _maximized ? 0 : Pos.Bottom(_detailsFrame);
-        _output.Height = Dim.Fill(rowsBelowTop);
+        _outputHeader.Y = _maximized ? 0 : Pos.Bottom(_list);
+        _output.Height = Dim.Fill(rowsBelow);
+        _outputHeader.SetNeedsDraw();
 
         _window.SetNeedsLayout();
     }
 
     /// <summary>
+    /// The column where the divider meets the output header, in the window's coordinates, or null when there is no divider (edit mode, or the
+    /// output maximized). Read at each draw of the header (see <see cref="PaneHeader"/>).
+    /// </summary>
+    private int? JunctionColumn() => _divider.Visible ? _divider.Frame.X : null;
+
+    /// <summary>
     /// Ctrl+E. In run mode, switches to edit mode unless environment scripts are running for a start or <see cref="Session.SwitchToEdit"/>
     /// refuses (the refusal is shown and nothing changes). Entering edit mode clears the marks, restores the output when it was maximized, and moves the focus off the output
     /// pane, which is hidden there, to the list. The open search follows the focus to the list. In edit mode, switches to run mode and
-    /// keeps the focus where it is. Either way the layout, the title and the hints follow the mode.
+    /// keeps the focus where it is. Either way the layout, the status and the hints follow the mode.
     /// </summary>
     private void SwitchMode()
     {
@@ -499,7 +504,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _list.SetNeedsDraw();
         _details.SetNeedsDraw();
         ApplyLayout();
-        _listFrame.Title = BuildTitle();
         RefreshHints();
     }
 
@@ -1135,15 +1139,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
         TickSearch();
 
         // The Enter hint depends on the targets, their states and marks; it is recomputed on every tick.
-        if (_message is null)
-        {
-            ShowHints();
-        }
+        ShowHints();
 
         if (_message is not null && DateTimeOffset.UtcNow >= _messageUntil)
         {
-            _message = null;
-            ShowHints();
+            ClearMessage();
         }
     }
 
@@ -1218,20 +1218,22 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         FocusRowIndex(index);
-        _listFrame.Title = BuildTitle();
         UpdateFocusedViews();
     }
 
     /// <summary>
-    /// The height of the top row (list and info pane): the list's display lines and its border, at most 60% of the window's
-    /// height, and at least <see cref="TopRowMinHeight"/>. The minimum wins when the window is shorter than that.
+    /// The height of the top row (the header of each pane and the list's display lines), at most 60% of the window's height, and at least
+    /// <see cref="TopRowMinHeight"/>. The minimum wins when the window is shorter than that. <paramref name="window"/> is the window.
     /// </summary>
-    private int TopRowHeight(View? view)
+    private int TopRowHeight(View? window)
     {
-        int window = view?.SuperView?.Viewport.Height ?? 0;
-        int wanted = _source.Count + 2;
-        return Math.Max(TopRowMinHeight, Math.Min(window * TopRowMaxPercent / 100, wanted));
+        int height = window?.Viewport.Height ?? 0;
+        int wanted = _source.Count + 1;
+        return Math.Max(TopRowMinHeight, Math.Min(height * TopRowMaxPercent / 100, wanted));
     }
+
+    /// <summary>The width of the list: 40% of the window's width, and at least 32 columns. <paramref name="window"/> is the window.</summary>
+    private static int ListWidth(View? window) => Math.Max(32, (window?.Viewport.Width ?? 0) * 40 / 100);
 
     /// <summary>The rows shown: everything below a collapsed file or group is left out, at any depth.</summary>
     private IReadOnlyList<ListRow> VisibleRows(IReadOnlyList<ListRow> all) => TreeRows.Visible(all, _collapsed);
@@ -1269,11 +1271,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>The details title: the path of the focused row, with the range shown when its content overflows.</summary>
     private void UpdateDetailsTitle()
     {
-        string title = DetailsText.FrameTitle(DetailsText.Title(FocusedRow), _details.Scroll);
+        string title = DetailsText.TitleWithRange(DetailsText.Title(FocusedRow), _details.Scroll);
         if (title != _detailsTitle)
         {
             _detailsTitle = title;
-            _detailsFrame.Title = title;
+            _detailsHeader.HeaderTitle = title;
         }
     }
 
@@ -1306,12 +1308,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         _outputHeader.PaneFocused = hasFocus;
     }
-
-    /// <summary>The list's title: the file name, " [edit]" in edit mode, and " *" when there are unsaved changes.</summary>
-    private string BuildTitle() =>
-        Path.GetFileName(_session.ConfigPath)
-        + (IsEditMode ? " [edit]" : string.Empty)
-        + (_session.IsDirty ? " *" : string.Empty);
 
     /// <summary>
     /// Left: on a command, collapses its group (the focus moves to the header). On an expanded header, collapses it. On a collapsed
@@ -1885,7 +1881,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
@@ -1918,7 +1914,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
@@ -1943,7 +1939,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// Lists the values of the inputs in the background (see <see cref="Session.RunInputChoicesAsync"/>), as an environment script preparation
-    /// is run: the listing is shown in the status line and Esc cancels it. <paramref name="onListed"/> gets the outcomes on the UI thread when it
+    /// is run: the listing is shown on the message line and Esc cancels it. <paramref name="onListed"/> gets the outcomes on the UI thread when it
     /// completes; a cancelled listing starts nothing.
     /// </summary>
     private void StartListing(
@@ -1983,7 +1979,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         {
             if (!result.Succeeded)
             {
-                ShowMessage($"env script of {result.FailedOwnerLabel} failed: {result.Error}");
+                ShowMessage($"env script of {result.FailedOwnerLabel} failed: {result.Error}", error: true);
                 return;
             }
 
@@ -2031,7 +2027,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// The outcome of a preparation, on the UI thread. Cancelled (by Ctrl+C, a committed quit or the controller's close): "Start cancelled", and
     /// nothing starts. A failed script: its message, and nothing starts; the session has written the failure into the commands' output. Success:
     /// <paramref name="onReady"/>. A preparation cancelled after its scripts finished is treated as cancelled, so that nothing starts after
-    /// the user asked for it. While the quit dialogs are open the outcome is held and handled once they close (see <see cref="RequestQuit"/>),
+    /// the user asked for it. While the host's close is being asked about the outcome is held and handled once it ends (see <see cref="AskToClose"/>),
     /// so that nothing starts behind them. An input listing that ends while a hosted controller is hidden is held too, since its dialog would
     /// show over another tab; <see cref="Activate"/> handles it. Ignored once the controller is closed.
     /// </summary>
@@ -2061,7 +2057,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         if (failure is not null)
         {
-            ShowMessage(failure is InvalidOperationException ? failure.Message : "Start failed: " + failure.Message);
+            ShowMessage(failure is InvalidOperationException ? failure.Message : "Start failed: " + failure.Message, error: true);
             return;
         }
 
@@ -2076,7 +2072,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
@@ -2115,7 +2111,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// True when the command's environment scripts are running before its start. The list shows it in the command's detail line. An input
-    /// listing is not shown there: the status line shows it (see <see cref="ShowHints"/>).
+    /// listing is not shown there: the message line shows it (see <see cref="ShowHints"/>).
     /// </summary>
     private bool IsPreparing(CommandEntry entry) =>
         _preparations.Any(preparation => preparation.Kind != PreparationKind.Listing && preparation.Commands.Contains(entry));
@@ -2200,7 +2196,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (ArgumentException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
@@ -2255,7 +2251,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (ArgumentException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
@@ -2284,7 +2280,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (ArgumentException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
             return;
         }
 
@@ -2315,7 +2311,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (ArgumentException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
             return;
         }
 
@@ -2329,6 +2325,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _ = Task.Run(async () =>
         {
             string? message;
+            bool failed = false;
             try
             {
                 message = await _session.RunRestartAsync(prepared);
@@ -2341,11 +2338,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
             catch (Exception ex)
             {
                 message = "Restart failed: " + ex.Message;
+                failed = true;
             }
 
             if (message is not null)
             {
-                Invoke(() => ShowMessage(message));
+                Invoke(() => ShowMessage(message, failed));
             }
         });
     }
@@ -2364,7 +2362,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (ArgumentException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
             return true;
         }
 
@@ -2389,7 +2387,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             }
             catch (ArgumentException ex)
             {
-                ShowMessage(ex.Message);
+                ShowMessage(ex.Message, error: true);
             }
         }
 
@@ -2409,7 +2407,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
-            ShowMessage("Log: " + ex.Message);
+            ShowMessage("Log: " + ex.Message, error: true);
         }
 
         UpdateFocusedViews();
@@ -2490,7 +2488,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     {
         if (!Osc52.Fits(text))
         {
-            ShowMessage("Selection too large to copy");
+            ShowMessage("Selection too large to copy", error: true);
             return;
         }
 
@@ -2521,93 +2519,18 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (InvalidOperationException ex)
         {
-            ShowMessage(ex.Message);
+            ShowMessage(ex.Message, error: true);
         }
     }
 
-    /// <summary>
-    /// Runs the quit steps. A start still waiting for its environment scripts keeps waiting while they are open, and its completion is held
-    /// (see <see cref="CompletePreparation"/>): backing out leaves the start to go ahead. A committed quit cancels the starts first
-    /// (<see cref="QuitFlow"/> calls <see cref="CancelAllPreparations"/> before it stops the commands), so that none starts after it.
-    /// </summary>
-    private void RequestQuit()
-    {
-        if (_host is not null)
-        {
-            _host.Quit();
-            return;
-        }
-
-        if (RunCloseFlow("Quit"))
-        {
-            // The quit steps have closed their dialogs, so the current session is the main window.
-            _done();
-        }
-    }
-
-    /// <summary>
-    /// Ctrl+O: the close steps of Ctrl+Q, with the dialogs titled "Open", and then the recent-configs picker. Cancelling or failing a step
-    /// shows nothing more. Chosen stops this window with the picked session as <see cref="Successor"/>; Quit in the picker stops it with no
-    /// successor; Back leaves the window as it is. With no picker, Ctrl+O does nothing. Hosted, Ctrl+O is the host's browser: it does not
-    /// stop the controller.
-    /// </summary>
-    private void OpenConfig()
-    {
-        if (_host is not null)
-        {
-            _host.Browse();
-            return;
-        }
-
-        if (_pickConfig is null || !RunCloseFlow("Open"))
-        {
-            return;
-        }
-
-        (PickOutcome outcome, Session? session) = _pickConfig();
-        switch (outcome)
-        {
-            case PickOutcome.Chosen when session is not null:
-                Successor = session;
-                SuccessorSelection = null;
-                _done();
-                break;
-            case PickOutcome.Quit:
-                _done();
-                break;
-        }
-    }
-
-    /// <summary>
-    /// Runs the close steps (unsaved changes, then running commands) with the dialogs titled <paramref name="title"/>. Returns true when
-    /// the window may close. A start still waiting for its environment scripts keeps waiting while they are open, and its completion is held
-    /// (see <see cref="CompletePreparation"/>): backing out leaves the start to go ahead. A committed close cancels the starts first
-    /// (<see cref="QuitFlow"/> calls <see cref="CancelAllPreparations"/> before it stops the commands), so that none starts after it.
-    /// </summary>
-    private bool RunCloseFlow(string title)
-    {
-        bool close;
-        _quitting = true;
-        try
-        {
-            close = NewQuitFlow(title).Run();
-        }
-        finally
-        {
-            ReleaseHold();
-        }
-
-        return close;
-    }
-
-    /// <summary>The quit flow of a close with the dialogs titled <paramref name="title"/>. A hosted one names its file in the question about running commands.</summary>
+    /// <summary>The quit flow of a close with the dialogs titled <paramref name="title"/>. It names the file in the question about running commands.</summary>
     private QuitFlow NewQuitFlow(string title) =>
-        new(_app, _session, title, Save, CancelAllPreparations, _dialogs.Choose, _host is null ? null : Path.GetFileName(_session.ConfigPath));
+        new(_app, _session, title, CancelAllPreparations, _dialogs.Choose, Path.GetFileName(_session.ConfigPath));
 
     /// <summary>
     /// The first step of a close that a host runs (see <see cref="CommandEditorSession"/>): asks about the running commands, with a dialog titled
-    /// <paramref name="title"/>. Holds the completions from here until <see cref="FinishClose"/> or <see cref="CancelClose"/>, as <see cref="RunCloseFlow"/>
-    /// does. Returns false when the user chose to keep the controller open; then the hold is released already.
+    /// <paramref name="title"/>. Holds the completions from here until <see cref="FinishClose"/> or <see cref="CancelClose"/>. Returns false when
+    /// the user chose to keep the controller open; then the hold is released already.
     /// </summary>
     public bool AskToClose(string title)
     {
@@ -2641,8 +2564,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     public void CancelClose() => ReleaseHold();
 
     /// <summary>
-    /// Ends the hold of the quit dialogs or of a host's close, and handles the completions it held (see <see cref="RunDeferredCompletions"/>).
-    /// The close state is forgotten with it.
+    /// Ends the hold of a host's close, and handles the completions it held (see <see cref="RunDeferredCompletions"/>). The close state is
+    /// forgotten with it.
     /// </summary>
     private void ReleaseHold()
     {
@@ -2653,8 +2576,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// Handles the completions held while the quit dialogs were open, in the order they arrived. The list is emptied before the first one
-    /// runs, so each one runs once, and none runs while the dialogs are open again. A completion that is still held when it runs (for
+    /// Handles the completions held while a close was being asked about, in the order they arrived. The list is emptied before the first one
+    /// runs, so each one runs once, and none runs while a close is asked about again. A completion that is still held when it runs (for
     /// example, a listing while the controller is hidden) takes its place in the list again.
     /// </summary>
     private void RunDeferredCompletions()
@@ -2669,7 +2592,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// Saves the configuration when it has changes. Errors are shown in a message box. Returns false on an error, and true otherwise. Used by the
-    /// main window's Ctrl+S, the close steps and a hosted save.
+    /// main window's Ctrl+S, F4, and the host's save of the tab.
     /// </summary>
     /// <remarks>
     /// A file without changes is left as it is: a save writes it anew, which loses the comments and the layout of a file written by hand. The errors
@@ -2995,29 +2918,44 @@ internal sealed class MainController : IDisposable, IListSearchHost
         return true;
     }
 
-    private void ShowMessage(string text)
+    /// <summary>
+    /// Shows a message on the message line, in place of the status, for its time: an error in the error colour, and otherwise plain. The
+    /// hints stay. The status comes back when the message expires (see <see cref="RefreshFastState"/>).
+    /// </summary>
+    /// <param name="text">The message.</param>
+    /// <param name="error">Whether the message reports a failure, such as an exception's message or a failed start.</param>
+    private void ShowMessage(string text, bool error = false)
     {
         _message = text;
         _messageUntil = DateTimeOffset.UtcNow + MessageDuration;
-        // A message replaces the cached hint display even when the hint text itself stays the same.
-        // Force ShowHints to redraw it when the message expires.
-        _shownHints = null;
-        _status.Show(text, message: true);
+        _messageLine.ShowMessage(text, error);
     }
 
-    /// <summary>Shows the hints unless the text is already shown. The text decides: each label's key is fixed by its text.</summary>
+    /// <summary>Removes the message, if one is shown, and the status comes back on the message line.</summary>
+    private void ClearMessage()
+    {
+        _message = null;
+        _messageLine.ClearMessage();
+    }
+
+    /// <summary>
+    /// Shows the status on the message line and the hints on the last row. The status is the file the focused row comes from, or the input
+    /// listing while one runs; the position is the mode. Each text is set only when it changed, as the hints are.
+    /// </summary>
     private void ShowHints()
     {
-        // While an input listing runs, the status line says so (a message shown meanwhile still replaces it, for its time).
-        if (_preparations.Any(preparation => preparation.Kind == PreparationKind.Listing))
+        string status = StatusText();
+        if (status != _shownStatus)
         {
-            if (_shownHints != ListingStatus)
-            {
-                _shownHints = ListingStatus;
-                _status.Show(ListingStatus, message: false);
-            }
+            _shownStatus = status;
+            _messageLine.SetStatus(status);
+        }
 
-            return;
+        string position = IsEditMode ? "[edit]" : "[run]";
+        if (position != _shownPosition)
+        {
+            _shownPosition = position;
+            _messageLine.SetPosition(position);
         }
 
         Hint left = HintLeftHint();
@@ -3027,7 +2965,36 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         _shownHints = left.Text;
-        _status.Show(left, PaletteCommands.HintRight);
+        _hints.Show(left, PaletteCommands.HintRight);
+    }
+
+    /// <summary>
+    /// The status on the message line: the input listing while one runs (see <see cref="StartListing"/>), otherwise the file the focused row comes
+    /// from. The file is named only when the configuration has a base file: its display path, and " (base, read-only)" for a base file. With no
+    /// base file, or no focused row, it is empty.
+    /// </summary>
+    private string StatusText()
+    {
+        if (_preparations.Any(preparation => preparation.Kind == PreparationKind.Listing))
+        {
+            return ListingStatus;
+        }
+
+        if (!_session.Sources.Any(source => source.IsBase))
+        {
+            return string.Empty;
+        }
+
+        ConfigSource? source = FocusedRow switch
+        {
+            FileRow file => file.Source,
+            GroupRow group => group.Group.Source,
+            CommandRow command => command.Entry.Source,
+            _ => null,
+        };
+        return source is null ? string.Empty
+            : source.IsBase ? source.DisplayPath + " (base, read-only)"
+            : source.DisplayPath;
     }
 
     /// <summary>
@@ -3085,8 +3052,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             EnvScripts: EnvScriptsApplyTo(pane == CopyPane.List ? focused : ShownRow),
             CopyLabel: CopyHint.Describe(pane, hasSelection: SelectionToCopy(), hasCommand: ShownRow is not null, hasLine: _output.HasLines),
             Dirty: _session.IsDirty,
-            EditsFile: focused is FileRow { Source.IsBase: false },
-            Hosted: _host is not null);
+            EditsFile: focused is FileRow { Source.IsBase: false });
     }
 
     private static RowKind RowKindOf(ListRow? row) => row switch
@@ -3124,8 +3090,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// </summary>
     private void RefreshHints()
     {
-        _message = null;
-        _shownHints = null;
+        ClearMessage();
         ShowHints();
     }
 

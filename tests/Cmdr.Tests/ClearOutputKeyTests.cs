@@ -174,8 +174,9 @@ public sealed class ClearOutputKeyTests
     /// <summary>A controller built on the initialized application.</summary>
     private static MainController Build(IApplication app, CmdrSession session)
     {
-        var controller = new MainController(app, session);
+        var controller = new MainController(app, session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 

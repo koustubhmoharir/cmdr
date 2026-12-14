@@ -351,53 +351,6 @@ public sealed class EnvScriptStartTests
     }
 
     [Fact]
-    public void Backing_out_of_the_save_prompt_keeps_the_start()
-    {
-        if (!OperatingSystem.IsLinux()) return;
-
-        using var f = Fixture.Open(dir => new[] { new GroupSpec { Name = "g", EnvScript = Gated(dir), Items = { Sleeper("c") } } });
-        CommandEntry c = f.Session.AllEntries.Single();
-        MakeDirty(f.Session);
-        string gate = Path.Combine(f.Dir, "gate");
-        using IApplication app = Application.Create();
-        app.Init("ansi");
-        using var controller = Build(app, f.Session);
-        Focus(controller, c);
-        Field<CommandListView>(controller, "_list").SetFocus();
-        Assert.True(controller.OnListKey(Key.Enter));
-        Assert.Equal(1, Preparing(controller));
-
-        // The script finishes while the Save prompt is open: its completion waits there, and the start does not happen yet.
-        bool gateWritten = false;
-        using var prompt = new DialogDriver(app, dialog => HasButton(dialog, "Discard"), () =>
-        {
-            if (!gateWritten)
-            {
-                File.WriteAllText(gate, string.Empty);
-                gateWritten = true;
-                return false;
-            }
-
-            if (Deferred(controller) == 0)
-            {
-                return false;
-            }
-
-            Assert.Equal(ProcessState.NotStarted, State(c));
-            Assert.Equal(1, Preparing(controller));
-            return true;
-        }, "_Cancel", "the completion to wait for the Save prompt");
-
-        Assert.True(controller.OnGlobalKey(Key.Q.WithCtrl));
-
-        prompt.Finish();
-        Assert.Equal(ProcessState.Running, State(c));
-        Assert.Equal(0, Preparing(controller));
-        Assert.Equal(0, Deferred(controller));
-        Assert.Null(Message(controller));
-    }
-
-    [Fact]
     public void Backing_out_of_the_stop_prompt_keeps_the_start()
     {
         if (!OperatingSystem.IsLinux()) return;
@@ -419,7 +372,7 @@ public sealed class EnvScriptStartTests
         Assert.True(controller.OnListKey(Key.Enter));
         Assert.Equal(1, Preparing(controller));
 
-        // The script finishes while the Stop prompt is open, which Ctrl+Q shows because a command is running.
+        // The script finishes while the Stop prompt is open, which the host's close shows because a command is running.
         bool gateWritten = false;
         using var prompt = new DialogDriver(app, dialog => HasButton(dialog, "Stop and wait"), () =>
         {
@@ -439,7 +392,7 @@ public sealed class EnvScriptStartTests
             return true;
         }, "_Cancel", "the completion to wait for the Stop prompt");
 
-        Assert.True(controller.OnGlobalKey(Key.Q.WithCtrl));
+        Assert.False(controller.AskToClose("Quit"));
 
         prompt.Finish();
         Assert.Equal(ProcessState.Running, State(running));
@@ -465,18 +418,9 @@ public sealed class EnvScriptStartTests
         Assert.True(controller.OnListKey(Key.Enter));
         Assert.Equal(1, Preparing(controller));
 
-        // Nothing is running and nothing is unsaved, so Ctrl+Q quits at once: the loop runs until the quit stops it.
-        bool quitRequested = false;
-        RunLoop(app, controller, () =>
-        {
-            if (!quitRequested)
-            {
-                quitRequested = true;
-                Assert.True(controller.OnGlobalKey(Key.Q.WithCtrl));
-            }
-
-            return false;
-        }, "the main loop to stop after the quit");
+        // Nothing is running, so the host's close asks nothing and goes through at once: its steps cancel the preparation.
+        Assert.True(controller.AskToClose("Quit"));
+        Assert.True(controller.FinishClose());
 
         Assert.True(PreparationsCancelled(controller));
         Assert.Equal(ProcessState.NotStarted, State(c));
@@ -501,9 +445,9 @@ public sealed class EnvScriptStartTests
         var seen = new List<ProcessState>();
         using var prompt = new DialogDriver(app, dialog => HasButton(dialog, "Stop and wait"), () => true, "_Stop and wait", "the Stop prompt");
         var quit = new QuitFlow(
-            app, f.Session, "Quit", () => true, () => seen.Add(State(c)), (title, message, choices) => Shared.Tui.Confirm.Choose(app, title, message, choices));
+            app, f.Session, "Quit", () => seen.Add(State(c)), (title, message, choices) => Shared.Tui.Confirm.Choose(app, title, message, choices));
 
-        Assert.True(quit.Run());
+        Assert.True(quit.FinishRunning(quit.AskAboutRunning()));
 
         prompt.Finish();
         // The command was still running when onStopping ran; the stop came after it.
@@ -695,8 +639,9 @@ public sealed class EnvScriptStartTests
 
     private static MainController Build(IApplication app, CmdrSession session)
     {
-        var controller = new MainController(app, session);
+        var controller = new MainController(app, session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
         return controller;
     }
 

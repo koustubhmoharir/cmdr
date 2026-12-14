@@ -29,10 +29,10 @@ internal static class DetailsText
     };
 
     /// <summary>
-    /// The frame title: <paramref name="path"/>, followed by the range shown when the content does not fit, e.g.
+    /// The title of the details pane: <paramref name="path"/>, followed by the range shown when the content does not fit, e.g.
     /// "go-apps / nav / run  (1–4 of 11 ↓)". The arrows point at the content that is out of view: ↑ above, ↓ below, ↕ both.
     /// </summary>
-    public static string FrameTitle(string path, DetailsScroll scroll)
+    public static string TitleWithRange(string path, DetailsScroll scroll)
     {
         ArgumentNullException.ThrowIfNull(path);
 

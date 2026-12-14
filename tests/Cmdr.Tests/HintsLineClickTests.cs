@@ -55,8 +55,7 @@ public sealed class HintsLineClickTests
 
             Click(app, controller, "c Copy command");
 
-            HintsLine status = Field<HintsLine>(controller, "_status");
-            Assert.StartsWith("Copied command line", status.Shown.Text, StringComparison.Ordinal);
+            Assert.StartsWith("Copied command line", Field<string?>(controller, "_message"), StringComparison.Ordinal);
             Assert.True(list.HasFocus);
         });
     }
@@ -130,15 +129,17 @@ public sealed class HintsLineClickTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(Width, Height);
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
-        // A session with nothing running and nothing unsaved quits at once, so the loop returns; the timeout only guards a hang.
+        // The click asks the host to quit, which the fake host records; the window then stops itself. The timeout only guards a hang.
         bool timedOut = false;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
         {
             app.LayoutAndDraw();
             Click(app, controller, "^Q Quit");
+            app.RequestStop(controller.Window);
             return false;
         });
         app.AddTimeout(TimeSpan.FromSeconds(10), () =>
@@ -150,6 +151,7 @@ public sealed class HintsLineClickTests
         app.Run(controller.Window);
 
         Assert.False(timedOut);
+        Assert.Equal(1, Field<FakeEditorHost>(controller, "_host").Quits);
     }
 
     [Fact]
@@ -171,7 +173,7 @@ public sealed class HintsLineClickTests
     }
 
     [Fact]
-    public void A_click_during_a_message_does_nothing_even_where_a_label_was()
+    public void A_click_during_a_message_still_performs_the_label_under_it()
     {
         using TempSession temp = Session();
 
@@ -185,8 +187,9 @@ public sealed class HintsLineClickTests
 
             ClickColumn(app, column);
 
-            Assert.False(Field<Selection>(controller, "_selection").IsMarked(build));
-            Assert.Equal("Something happened", Field<HintsLine>(controller, "_status").Shown.Text);
+            // The message is on the message line; the hints, and their labels, stay as they were.
+            Assert.True(Field<Selection>(controller, "_selection").IsMarked(build));
+            Assert.Equal("Something happened", Field<string?>(controller, "_message"));
             Assert.True(list.HasFocus);
         });
     }
@@ -199,7 +202,7 @@ public sealed class HintsLineClickTests
         RunLaidOut(temp, 150, (app, controller) =>
         {
             FocusCommand(app, controller);
-            Hint shown = Field<HintsLine>(controller, "_status").Shown;
+            Hint shown = Field<HintsLine>(controller, "_hints").Shown;
             int row = Height - 1;
 
             Assert.Equal(shown.Text, ScreenRow(app, row, shown.Text.Length));
@@ -275,7 +278,7 @@ public sealed class HintsLineClickTests
             FocusCommand(app, controller);
             ShowMessage(controller, "Saved");
             app.LayoutAndDraw();
-            int row = Height - 1;
+            int row = Height - 2;
 
             Assert.StartsWith("Saved", ScreenRow(app, row, Width), StringComparison.Ordinal);
             for (int column = 0; column < 5; column++)
@@ -284,6 +287,9 @@ public sealed class HintsLineClickTests
                 Assert.Equal(TextStyle.Bold, cell.Style);
                 Assert.False(cell.Background.Equals(BarColors.TargetBackground));
             }
+
+            // The hints stay on the last row, where the message does not take their labels.
+            Assert.Contains("Enter Start", ScreenRow(app, Height - 1, Width), StringComparison.Ordinal);
         });
     }
 
@@ -327,7 +333,7 @@ public sealed class HintsLineClickTests
     /// <summary>The display column of the label's first character in the bar, on the left text or the right part.</summary>
     private static int ColumnOf(MainController controller, string label)
     {
-        HintsLine status = Field<HintsLine>(controller, "_status");
+        HintsLine status = Field<HintsLine>(controller, "_hints");
         int index = status.Shown.Text.IndexOf(label, StringComparison.Ordinal);
         if (index >= 0)
         {
@@ -342,7 +348,7 @@ public sealed class HintsLineClickTests
 
     /// <summary>Shows the transient message in the bar, as a failed action does.</summary>
     private static void ShowMessage(MainController controller, string text) =>
-        typeof(MainController).GetMethod("ShowMessage", Members)!.Invoke(controller, new object[] { text });
+        typeof(MainController).GetMethod("ShowMessage", Members)!.Invoke(controller, new object[] { text, false });
 
     /// <summary>One fast tick of the controller, which refreshes the bar's hints as the running timer does.</summary>
     private static void Tick(MainController controller) =>
@@ -385,8 +391,9 @@ public sealed class HintsLineClickTests
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(width, height);
-        using var controller = new MainController(app, temp.Session);
+        using var controller = new MainController(app, temp.Session, new FakeEditorHost(app));
         controller.Build();
+        controller.Activate();
 
         ExceptionDispatchInfo? failure = null;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
