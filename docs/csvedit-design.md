@@ -1,5 +1,8 @@
 # csvedit design (proposal)
 
+> csvedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [csvedit.md](csvedit.md) describes the current behaviour.
+
 csvedit is a .NET 10 terminal viewer and editor for CSV and TSV files on Windows and Linux. It is built next to cmdr,
 logvu, cfgedit, mdedit and dbx, uses the repository's Terminal.Gui fork, and follows mdedit's patterns: the recent-files
 picker, Ctrl+O, the title bar, the hints line and the message line, the command palette, exact saving, the

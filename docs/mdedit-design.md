@@ -1,5 +1,8 @@
 # mdedit design (proposal)
 
+> mdedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [mdedit.md](mdedit.md) describes the current behaviour.
+
 mdedit is a .NET 10 terminal viewer and editor for Markdown files on Windows and Linux. It is built next to cmdr, logvu and
 cfgedit, uses the repository's Terminal.Gui fork, and follows cfgedit's patterns: the recent-files picker, Ctrl+O, exact
 saving, the external-change check, the unsaved-changes flow, the hints line and the message line.

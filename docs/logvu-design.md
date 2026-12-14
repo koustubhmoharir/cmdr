@@ -4,7 +4,7 @@ logvu is a .NET 10 terminal log viewer for Windows and Linux, built alongside cm
 
 ## Launch and configuration
 
-`logvu <config.json>` opens the configured set. `logvu` opens a recent-config picker with an **Open file** action, including on first use. Remember a config after it opens successfully. Use logvu's own recent-file history. Resolve relative directories against the config file. Report invalid settings at the offending field. An empty matching set is a valid live view waiting for its first event.
+termex opens a config in a tab, and the tab shows the configured set. Ctrl+O is termex's browser, and termex keeps the recent files. Resolve relative directories against the config file. Report invalid settings at the offending field. An empty matching set is a valid live view waiting for its first event.
 
 Example for the numbered rotation described in this design:
 
@@ -25,7 +25,7 @@ Example for the numbered rotation described in this design:
 ## Trust and pause
 
 A config's `envScript` runs only after its folder is trusted (see logvu.md). One class, `EnvScriptTrust`, makes that decision for
-every path that runs a script: the command line, the pickers, the reload after F4 and a hosted session. The trusted folders are
+every path that runs a script: opening the tab and the reload after F4. The trusted folders are
 `TrustedFolders` in Shared.Core, kept in `trusted.json` beside the recent list. They are read again for each question, so two
 applications running at once see each other's answers. A trust goes to the closest folder with a `.git` entry, or else to the
 config's own folder, after links are resolved.
@@ -106,7 +106,7 @@ Apply ordered field-scoped highlight patterns with named styles. On overlapping 
 
 ## Implementation and acceptance
 
-Place parsing, framing, file discovery, rotation handling and queries in `src/Logvu.Core`. Put the picker, timeline, detail and input routing in `src/Logvu.Tui`, and the CLI in `src/Logvu`. Reference the Terminal.Gui submodule with the same build properties as cmdr. Reuse the picker, search editor and display-width behavior where practical. Keep viewport and selection transitions testable without a terminal.
+Place parsing, framing, file discovery, rotation handling and queries in `src/Logvu.Core`. Put the timeline, detail and input routing in `src/Logvu.Tui`; termex is the executable. Reference the Terminal.Gui submodule with the same build properties as cmdr. Reuse the search editor and display-width behavior where practical. Keep viewport and selection transitions testable without a terminal.
 
 Verify the following before shipping:
 

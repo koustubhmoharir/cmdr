@@ -1,5 +1,8 @@
 # cfgedit architecture notes
 
+> cfgedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [cfgedit.md](cfgedit.md) describes the current behaviour.
+
 Implementation notes that refine [cfgedit-design.md](cfgedit-design.md). Sections are added as milestones start. The
 design's "Engineering rules" apply throughout.
 

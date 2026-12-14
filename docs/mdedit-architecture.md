@@ -1,5 +1,8 @@
 # mdedit architecture notes
 
+> mdedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [mdedit.md](mdedit.md) describes the current behaviour.
+
 Implementation notes for [mdedit-design.md](mdedit-design.md), written per milestone. The design says what mdedit does;
 this file fixes the types and rules the code and its tests follow.
 

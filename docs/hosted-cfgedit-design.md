@@ -1,5 +1,8 @@
 # Hosted cfgedit: editing cmdr and logvu configs in place
 
+> cfgedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [cfgedit.md](cfgedit.md) describes the current behaviour.
+
 Status: implemented (H1–H5, 2026-11-29). Later: cmdr's edit mode is to be replaced by the hosted editor (see Decisions).
 
 ## Goal

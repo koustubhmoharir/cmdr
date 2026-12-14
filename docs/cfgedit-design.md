@@ -1,5 +1,8 @@
 # cfgedit design (proposal)
 
+> cfgedit has no executable of its own: it is shown in a termex tab. The parts below about its command line, its start screen, its
+> recent-files picker and its title bar record the original design. [cfgedit.md](cfgedit.md) describes the current behaviour.
+
 cfgedit is a .NET 10 terminal editor for config files on Windows and Linux. It is built next to cmdr and logvu and uses the
 repository's Terminal.Gui fork. It shows a file as a tree and edits it one structural part at a time: a key, a value, an
 element or attribute name, or a text node. The user types the logical value and never deals with escaping.

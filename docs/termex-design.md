@@ -1,5 +1,8 @@
 # termex design
 
+> The editors, cmdr and logvu have no executables of their own: termex shows them all. The parts below about standalone
+> commands, windows and pickers record the original design. [termex.md](termex.md) describes the current behaviour.
+
 **Implementation and user guide:** [termex.md](termex.md). This document records the design and proposed acceptance criteria. Windows terminal handoff remains untested.
 
 termex opens Markdown, configuration, delimited data and ordinary text side by side in one terminal.
