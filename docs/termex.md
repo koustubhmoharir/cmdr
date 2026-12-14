@@ -152,8 +152,11 @@ move never loses a file: each is complete in the old place, the new place or bot
 ## Text editor
 
 The text editor supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
-F3 / Shift+F3 find the next / previous match, Ctrl+H replaces and Ctrl+G goes to a line. The status
-shows line, column, encoding and newline convention. Text files are limited to 16 MiB and must decode
+F3 / Shift+F3 find the next / previous match, Ctrl+R replaces (Ctrl+H does too, but is not shown, as many
+terminals send it as Backspace) and Ctrl+G goes to a line. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
+the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
+line with the encoding, the newline convention, the caret's line and column, and the line count. The search
+bar opens above the message line. Text files are limited to 16 MiB and must decode
 as UTF-8 or BOM-marked UTF-8 / UTF-16 without NUL characters. New files use UTF-8 without a BOM.
 Existing encoding, BOM and line endings are retained. Disk changes are checked on activation and save,
 with choices to reload or keep your work.

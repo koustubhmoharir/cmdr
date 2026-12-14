@@ -154,8 +154,9 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 40, 12).Screens[0];
 
-        // At 40 columns the palette's key and the quit key take 21 columns, so the row is cut inside Save; the cut keeps its first characters.
-        Assert.Equal(Status("^E Source  ^S Save…", "^F1 Commands  ^Q Quit"), screen.Text(11));
+        // At 40 columns the palette's key and the quit key take 21 columns, and the gap two more, so the row is cut inside Save; the cut keeps its
+        // first characters.
+        Assert.Equal(Status("^E Source  ^S Sa…", "^F1 Commands  ^Q Quit"), screen.Text(11));
     }
 
     [Fact]
@@ -277,8 +278,8 @@ public sealed partial class MainWindowTests : IDisposable
 
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
-        // The palette's key and the quit key take 21 of the 80 columns, so the left part has 59 with its mark: Outline is cut inside its name.
-        Assert.Equal("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Ou…" + "^F1 Commands  ^Q Quit", screen.Text(11));
+        // The palette's key and the quit key take 21 of the 80 columns, and the gap two, so the left part has 57: Outline is cut inside its name.
+        Assert.Equal("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O …  ^F1 Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]

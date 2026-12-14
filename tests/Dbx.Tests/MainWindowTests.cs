@@ -1230,7 +1230,8 @@ public sealed class MainWindowTests : IDisposable
             () => Press(Key.F4),
             () => Press(Key.F6));
 
-        Assert.StartsWith("Configuration file 'dbx.json': broken (and 1 more problem)", screens[1].Text(HintsRow), StringComparison.Ordinal);
+        // The message is 58 columns, and the left text has 57 beside the right part and its gap, so the message is cut at its last word.
+        Assert.StartsWith("Configuration file 'dbx.json': broken (and 1 more proble…", screens[1].Text(HintsRow), StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", screens[1].Text(HintsRow), StringComparison.Ordinal);
         Assert.Same(original, _window.Config);
         Assert.StartsWith("^O Connections", screens[2].Text(HintsRow), StringComparison.Ordinal);

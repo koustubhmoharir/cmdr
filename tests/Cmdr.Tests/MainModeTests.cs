@@ -405,11 +405,11 @@ public sealed class MainModeTests
     private static void Tick(MainController controller) =>
         typeof(MainController).GetMethod("OnFastTick", Members)!.Invoke(controller, null);
 
-    /// <summary>The left and right parts of the bar, as the status line shows them.</summary>
+    /// <summary>The left and right parts of the bar, as the status line shows them, with the separator between them.</summary>
     private static string Bar(MainController controller)
     {
         HintsLine status = Field<HintsLine>(controller, "_status");
-        return status.Shown.Text + status.ShownRight.Text;
+        return status.Shown.Text + KeyHints.Separator + status.ShownRight.Text;
     }
 
     private static T Field<T>(MainController controller, string name) =>

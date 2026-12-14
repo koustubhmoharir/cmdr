@@ -62,8 +62,8 @@ public sealed class MdColorsTests
     public void The_dim_colour_is_8A919E_and_the_faint_style_is_kept()
     {
         Assert.Equal(new Color(0x8A, 0x91, 0x9E), MdColors.Dim);
-        Assert.Equal(new Color(0x21, 0x25, 0x2B), MdColors.StatusBackground);
-        Assert.Equal(new Color(0xAB, 0xB2, 0xBF), MdColors.StatusText);
+        Assert.Equal(new Color(0x2E, 0x34, 0x40), MdColors.StatusBackground);
+        Assert.Equal(new Color(0xE5, 0xE9, 0xF0), MdColors.StatusText);
 
         TerminalScreen screen = Draw(Doc)[0];
         Attribute bar = screen.At("│");

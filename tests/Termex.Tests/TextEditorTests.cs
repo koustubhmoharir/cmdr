@@ -3,6 +3,7 @@ using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 using Termex;
 
@@ -60,12 +61,12 @@ public sealed class TextEditorTests
     {
         string text = string.Join("\n", Enumerable.Range(1, 40).Select(line => $"line {line}"));
 
-        OpenInWorkspace(text, (_, session) =>
+        OpenInWorkspace(text, (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
             Assert.Equal(0, view.Area.CaretOffset);
             Assert.Equal(0, view.Area.Viewport.Y);
-            Assert.StartsWith("Ln 1, Col 1", StatusOf(view), StringComparison.Ordinal);
+            Assert.EndsWith("UTF-8  LF  1:1  40 lines", MessageRow(app, view), StringComparison.Ordinal);
         });
     }
 
@@ -96,7 +97,7 @@ public sealed class TextEditorTests
             view.Reload(SourceText.Create("one\nalpha\nbeta\ngamma", Encoding.UTF8, false));
             Assert.Equal("one\nalpha\nbeta\ngamma", view.Area.Text);
             Assert.Equal(6, view.Area.CaretOffset);
-            Assert.StartsWith("Ln 2, Col 3", StatusOf(view), StringComparison.Ordinal);
+            Assert.EndsWith("UTF-8  LF  2:3  4 lines", MessageRow(app, view), StringComparison.Ordinal);
 
             app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
             Assert.Equal("one\ntxwo\nthree", view.Area.Text);
@@ -106,15 +107,15 @@ public sealed class TextEditorTests
     [Fact]
     public void Reload_clamps_the_caret_to_a_shorter_file()
     {
-        OpenInWorkspace("one\ntwo!\nthree", (_, session) =>
+        OpenInWorkspace("one\ntwo!\nthree", (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
             view.Area.CaretOffset = 7;
-            Assert.StartsWith("Ln 2, Col 4", StatusOf(view), StringComparison.Ordinal);
+            Assert.EndsWith("UTF-8  LF  2:4  3 lines", MessageRow(app, view), StringComparison.Ordinal);
 
             view.Reload(SourceText.Create("one\nxy\nzzz", Encoding.UTF8, false));
             Assert.Equal(6, view.Area.CaretOffset);
-            Assert.StartsWith("Ln 2, Col 3", StatusOf(view), StringComparison.Ordinal);
+            Assert.EndsWith("UTF-8  LF  2:3  3 lines", MessageRow(app, view), StringComparison.Ordinal);
         });
     }
 
@@ -151,16 +152,210 @@ public sealed class TextEditorTests
         finally { File.Delete(path); }
     }
 
+    [Fact]
+    public void The_message_line_and_the_hints_are_the_last_two_rows_and_the_search_bar_takes_a_row_above_them_when_open()
+    {
+        OpenInWorkspace("one\ntwo\nthree", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            int height = view.Viewport.Height;
+            app.LayoutAndDraw();
+            Assert.Equal(height - 2, view.Area.Viewport.Height);
+            Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
+            Assert.StartsWith("^F Find  F3 Next  ⇧F3 Previous", HintsRow(app, view), StringComparison.Ordinal);
+            Assert.EndsWith("^F1 Commands  ^Q Quit", HintsRow(app, view), StringComparison.Ordinal);
+            Assert.DoesNotContain("^H", HintsRow(app, view), StringComparison.Ordinal);
+
+            app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+            Assert.True(search.Visible);
+            app.LayoutAndDraw();
+            Assert.Equal(height - 3, view.Area.Viewport.Height);
+            Assert.StartsWith("Find:", RowText(app, view, height - 3), StringComparison.Ordinal);
+            Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
+            Assert.StartsWith("^F Find  F3 Next", HintsRow(app, view), StringComparison.Ordinal);
+
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            Assert.False(search.Visible);
+            app.LayoutAndDraw();
+            Assert.Equal(height - 2, view.Area.Viewport.Height);
+        });
+    }
+
+    [Fact]
+    public void The_position_names_the_encoding_with_its_bom_and_the_caret_and_the_line_count()
+    {
+        OpenInWorkspace("a\nb", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            Assert.EndsWith("UTF-8 BOM  LF  1:1  2 lines", MessageRow(app, view), StringComparison.Ordinal);
+
+            view.Area.CaretOffset = 2;
+            Assert.EndsWith("UTF-8 BOM  LF  2:1  2 lines", MessageRow(app, view), StringComparison.Ordinal);
+        }, bom: true);
+    }
+
+    [Fact]
+    public void Ctrl_R_opens_the_search_bar_and_reaches_replace()
+    {
+        OpenInWorkspace("one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            Assert.False(search.Visible);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.ReplaceKey);
+
+            Assert.True(search.Visible);
+            Assert.Equal("Enter a search term first", search.Status);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_H_is_an_alias_of_replace_and_is_not_hinted()
+    {
+        OpenInWorkspace("one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.ReplaceAliasKey);
+
+            Assert.True(search.Visible);
+            Assert.Equal("Enter a search term first", search.Status);
+            Assert.DoesNotContain("^H", HintsRow(app, view), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_R_from_the_search_field_passes_through_to_replace()
+    {
+        OpenInWorkspace("one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindKey);
+            Assert.True(search.HasFieldFocus);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.ReplaceKey);
+
+            Assert.Equal("Enter a search term first", search.Status);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_F1_opens_the_command_palette_from_the_text_and_from_the_search_field()
+    {
+        OpenInWorkspace("one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            Assert.True(Opens<CommandPaletteDialog>(app, CommandPalette.OpenKey));
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindKey);
+            Assert.True(Opens<CommandPaletteDialog>(app, CommandPalette.OpenKey));
+            Assert.True(search.HasFieldFocus);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_G_opens_go_to_line()
+    {
+        OpenInWorkspace("one\ntwo", (app, session) =>
+        {
+            Assert.True(Opens<TextInputDialog>(app, TextEditorView.GoToLineKey));
+        });
+    }
+
+    [Fact]
+    public void F3_and_Shift_F3_move_between_the_matches_of_the_search()
+    {
+        OpenInWorkspace("one two one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            var search = view.SubViews.OfType<SearchBar>().Single();
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindKey);
+            search.SetQuery(new SearchQuery("one", false, false, false));
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindNextKey);
+            int first = view.Area.SelectionStart;
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindNextKey);
+            int second = view.Area.SelectionStart;
+            Assert.NotEqual(first, second);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.FindPreviousKey);
+            int third = view.Area.SelectionStart;
+            Assert.NotEqual(second, third);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_Y_redoes_what_Ctrl_Z_undid()
+    {
+        OpenInWorkspace("one", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            view.Area.CaretOffset = view.Area.Text.Length;
+            app.Keyboard.RaiseKeyDownEvent(Key.X);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.UndoKey);
+            Assert.Equal("one", view.Area.Text);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.RedoKey);
+            Assert.Equal("onex", view.Area.Text);
+        });
+    }
+
+    [Fact]
+    public void Each_label_of_the_hints_performs_the_key_it_names()
+    {
+        var expected = new (string Label, Key Key)[]
+        {
+            ("^F Find", TextEditorView.FindKey),
+            ("F3 Next", TextEditorView.FindNextKey),
+            ("⇧F3 Previous", TextEditorView.FindPreviousKey),
+            ("^R Replace", TextEditorView.ReplaceKey),
+            ("^G Go to line", TextEditorView.GoToLineKey),
+            ("^Z Undo", TextEditorView.UndoKey),
+            ("^Y Redo", TextEditorView.RedoKey),
+            ("^S Save", TextEditorView.SaveKey),
+        };
+        Hint hint = TextEditorHints.Edit;
+        var labels = hint.Targets.Select(target => (Label: hint.Text.Substring(target.Start, target.Length), target.Key)).ToList();
+        Assert.Equal(expected, labels);
+        var right = new (string Label, Key Key)[] { ("^F1 Commands", CommandPalette.OpenKey), ("^Q Quit", TextEditorView.QuitKey) };
+        Hint rightHint = TextEditorHints.Right;
+        Assert.Equal(right, rightHint.Targets.Select(target => (Label: rightHint.Text.Substring(target.Start, target.Length), target.Key)));
+    }
+
+    [Fact]
+    public void The_palette_lists_the_keys_of_the_hints_then_file_path_and_quit()
+    {
+        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
+
+        string[] names = ["Find", "Find next", "Find previous", "Replace", "Go to line", "Undo", "Redo", "Save", "File path", "Quit"];
+        Assert.Equal(names, commands.Select(command => command.Name));
+        Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
+        Assert.Equal(TextEditorView.FilePathKey, commands[^2].Key);
+    }
+
     /// <summary>Opens a temporary text file in a workspace, and runs the steps on the application's loop with its session.</summary>
     /// <param name="text">The text of the file.</param>
     /// <param name="steps">The steps, which receive the application and the opened session.</param>
     /// <param name="extension">The extension of the file, with its dot.</param>
-    private static void OpenInWorkspace(string text, Action<IApplication, TextEditorSession> steps, string extension = ".txt")
+    /// <param name="bom">Whether the file starts with a UTF-8 byte order mark.</param>
+    private static void OpenInWorkspace(string text, Action<IApplication, TextEditorSession> steps, string extension = ".txt", bool bom = false)
     {
         string path = Path.Combine(Path.GetTempPath(), $"termex-text-{Guid.NewGuid():N}{extension}");
         try
         {
-            File.WriteAllText(path, text);
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            if (bom)
+            {
+                bytes = [.. Encoding.UTF8.GetPreamble(), .. bytes];
+            }
+
+            File.WriteAllBytes(path, bytes);
             using IApplication app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(80, 25);
@@ -183,7 +378,54 @@ public sealed class TextEditorTests
         finally { File.Delete(path); }
     }
 
-    /// <summary>The text of the status line, which starts with the caret's line and column.</summary>
-    private static string StatusOf(TextEditorView view) =>
-        view.SubViews.OfType<Label>().Single(label => label.Text.StartsWith("Ln ", StringComparison.Ordinal)).Text;
+    /// <summary>The text of the message line's row, which is the second row from the bottom of the view: the position is on its right.</summary>
+    private static string MessageRow(IApplication app, TextEditorView view) => RowText(app, view, view.Viewport.Height - 2);
+
+    /// <summary>The text of the hints row, the last row of the view.</summary>
+    private static string HintsRow(IApplication app, TextEditorView view) => RowText(app, view, view.Viewport.Height - 1);
+
+    /// <summary>
+    /// The text of a row of the view as the screen draws it. The view is laid out and drawn first, so the rows follow the current state of the
+    /// search bar.
+    /// </summary>
+    /// <param name="app">The application, whose driver holds the screen.</param>
+    /// <param name="view">The view.</param>
+    /// <param name="row">The row, counted from the top of the view.</param>
+    private static string RowText(IApplication app, View view, int row)
+    {
+        app.LayoutAndDraw();
+        System.Drawing.Point origin = view.ViewportToScreen(new System.Drawing.Point(0, row));
+        var driver = app.Driver!;
+        return string.Concat(Enumerable.Range(origin.X, view.Viewport.Width).Select(x => driver.Contents![origin.Y, x].Grapheme)).TrimEnd();
+    }
+
+    /// <summary>
+    /// Raises a key, and reports whether it opened a dialog of the type. The dialog is cancelled with Esc. The dialog's loop runs the application's
+    /// timers, which is where the dialog is seen; the timer is removed when the key returns, so a key that opens nothing leaves no timer behind.
+    /// </summary>
+    /// <typeparam name="TDialog">The type of the dialog.</typeparam>
+    /// <param name="app">The application.</param>
+    /// <param name="key">The key.</param>
+    private static bool Opens<TDialog>(IApplication app, Key key)
+        where TDialog : View
+    {
+        bool opened = false;
+        object? timer = app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+        {
+            if (app.TopRunnableView is TDialog)
+            {
+                opened = true;
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            }
+
+            return false;
+        });
+        app.Keyboard.RaiseKeyDownEvent(key);
+        if (timer is not null)
+        {
+            app.RemoveTimeout(timer);
+        }
+
+        return opened;
+    }
 }

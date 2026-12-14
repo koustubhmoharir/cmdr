@@ -65,9 +65,7 @@ internal sealed record ActionState(
 internal static class PaletteCommands
 {
     /// <summary>The right part of the hint bar: the palette's key and the quit key, which stay at the right edge.</summary>
-    public static Hint HintRight { get; } = KeyHints.Concat(
-        KeyHints.Plain(KeyHints.Separator),
-        KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit")));
+    public static Hint HintRight { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     private static readonly Hint SaveHint = KeyHints.Bound(Key.S.WithCtrl, "^S Save");
     private static readonly Hint MaxHint = KeyHints.Bound((Key)'+', "+ Max");

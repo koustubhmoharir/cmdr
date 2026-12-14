@@ -348,11 +348,11 @@ public sealed class MainPaletteTests
     private static void Focus(MainController controller, object key) =>
         typeof(MainController).GetMethod("FocusKey", Members)!.Invoke(controller, new[] { key });
 
-    /// <summary>The left and right parts of the bar, as the status line shows them.</summary>
+    /// <summary>The left and right parts of the bar, as the status line shows them, with the separator between them.</summary>
     private static string Bar(MainController controller)
     {
         HintsLine status = Field<HintsLine>(controller, "_status");
-        return status.Shown.Text + status.ShownRight.Text;
+        return status.Shown.Text + KeyHints.Separator + status.ShownRight.Text;
     }
 
     /// <summary>The transient message in the status line, or null when none is shown.</summary>

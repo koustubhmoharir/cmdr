@@ -47,11 +47,11 @@ internal static class MdColors
     /// <summary>The dimmed colour: quote bars, table borders, fold glyphs, wrap markers, rules, raw HTML and fold summaries.</summary>
     public static readonly Color Dim = new(0x8A, 0x91, 0x9E);
 
-    /// <summary>The background of the message line: the status, the messages and the empty row in edit mode are all drawn on this band (<see cref="StatusColors.Background"/>).</summary>
-    public static readonly Color StatusBackground = StatusColors.Background;
+    /// <summary>The background of the message line: the status, the messages and the empty row in edit mode are all drawn on this band (<see cref="BarColors.Background"/>).</summary>
+    public static readonly Color StatusBackground = BarColors.Background;
 
-    /// <summary>The text colour of the status on the message line's band (<see cref="StatusColors.Text"/>).</summary>
-    public static readonly Color StatusText = StatusColors.Text;
+    /// <summary>The text colour of the status on the message line's band (<see cref="BarColors.Text"/>).</summary>
+    public static readonly Color StatusText = BarColors.Text;
 
     /// <summary>The colour of a NOTE alert title.</summary>
     public static readonly Color AlertNote = new(0x61, 0xAF, 0xEF);

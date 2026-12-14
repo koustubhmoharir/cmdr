@@ -156,12 +156,15 @@ public sealed class KeyHintsTests
     private static List<(string Label, Key Key)> Labels(Hint hint) =>
         hint.Targets.Select(target => (hint.Text.Substring(target.Start, target.Length), target.Key)).ToList();
 
-    /// <summary>The text of the bar: the left hint and the right one, as the status line shows them.</summary>
+    /// <summary>
+    /// The text of the bar: the left hint and the right one, with the separator between them. The line draws the gap itself, so the parts
+    /// carry no separator of their own.
+    /// </summary>
     private static string Bar(MainController controller)
     {
         Hint left = Field<HintsLine>(controller, "_status").Shown;
         Hint right = Field<HintsLine>(controller, "_status").ShownRight;
-        return left.Text + right.Text;
+        return left.Text + KeyHints.Separator + right.Text;
     }
 
     /// <summary>

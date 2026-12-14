@@ -105,7 +105,7 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, Width, Height).Screens[0];
 
         // The right-hand commands remain visible when the left group is clipped.
-        Assert.Equal(Line("↑↓←→ Move  Alt+F Formulas  Alt+Z Freez…^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
+        Assert.Equal(Line("↑↓←→ Move  Alt+F Formulas  Alt+Z Fre…  ^F1 Commands  ^Q Quit"), screen.Line(HintsRow));
     }
 
     [Fact]

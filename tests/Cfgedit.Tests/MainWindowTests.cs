@@ -21,8 +21,9 @@ public sealed class MainWindowTests : IDisposable
 
     // The tree's hints on the left, and the palette's key and the quit key at the right edge. At 80 columns the left part is cut with an ellipsis
     // after Tab Next, and at 40 columns after its first few characters, since the right part takes the room.
-    private const string HintsAt80 = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Next \x2026" + "^F1 Commands  ^Q Quit";
-    private const string HintsAt40 = "a/i Add  d Dup  t \x2026" + "^F1 Commands  ^Q Quit";
+    // The left text is cut to the columns the right part leaves, less the gap of two columns before it.
+    private const string HintsAt80 = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Nex…  ^F1 Commands  ^Q Quit";
+    private const string HintsAt40 = "a/i Add  d Dup  …  ^F1 Commands  ^Q Quit";
 
     private readonly List<string> _folders = [];
 

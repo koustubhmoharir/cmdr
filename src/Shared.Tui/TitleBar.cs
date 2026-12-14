@@ -8,7 +8,8 @@ namespace Shared.Tui;
 /// <summary>
 /// The title bar on the window's first row: the title on the left and the position on the right (for example the scroll position, or the
 /// caret's line and column). The title has a clickable part (the file name, its marks and the down-arrow glyph) followed by the rest (for
-/// example the mode). The row is drawn on the bar colours (<see cref="BarColors"/>), as the key hints are. It never takes the focus.
+/// example the mode). The row is drawn on the bar colours (<see cref="BarColors"/>), as the tab row is, not on the view's normal colours. It never
+/// takes the focus.
 /// </summary>
 /// <remarks>
 /// The title is cut at its right end to make room for the position, with a gap of two columns, so a narrow window shows the position and a

@@ -88,7 +88,7 @@ public sealed class PaletteCommandsTests
     [Fact]
     public void The_right_hint_reads_the_palette_key_and_the_quit_key_after_two_spaces()
     {
-        Assert.Equal("  ^F1 Commands  ^Q Quit", PaletteCommands.HintRight.Text);
+        Assert.Equal("^F1 Commands  ^Q Quit", PaletteCommands.HintRight.Text);
     }
 
     [Fact]

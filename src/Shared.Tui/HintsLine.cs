@@ -7,14 +7,17 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Shared.Tui;
 
 /// <summary>
-/// The bar on the window's last row: key hints, or a transient message in their place. The row is drawn on the bar colours
-/// (<see cref="BarColors"/>). Each click target is drawn as a button, on the target colours, and the text outside the targets stays on
-/// the bar colours. A message is drawn bold and has no targets.
+/// The bar on the window's last row: key hints, or a transient message in their place. The row is drawn on the view's normal colours, as the
+/// rest of the window is. Each click target is drawn as a button on the target colours (<see cref="BarColors.TargetBackground"/> and
+/// <see cref="BarColors.TargetText"/>), and the text outside the targets stays on the normal colours. A message is drawn bold, on the same
+/// colours, and has no targets.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Layout.</b> The left text is cut at its right end to make room for the right part (see <see cref="Show(Hint, Hint)"/>), which stays
-/// at the right edge. A line narrower than the right part shows the start of it, at column zero, and no left text.
+/// at the right edge. The left text keeps a gap of <see cref="RightPartLayout.Gap"/> columns before the right part, and the gap has no
+/// click target. A line so narrow that no left text fits beside the gap shows the left text up to the right part, as it does without a
+/// gap. A line narrower than the right part shows the start of it, at column zero, and no left text.
 /// </para>
 /// <para>
 /// <b>Clicks.</b> A left button press on a target performs its key. The press is handled, not the release. The key is raised through the application's keyboard (<see cref="Terminal.Gui.App.IKeyboard.RaiseKeyDownEvent(Terminal.Gui.Input.Key)"/>), as a key press from the
@@ -55,8 +58,9 @@ public sealed class HintsLine : View
     }
 
     /// <summary>
-    /// Shows key hints: <paramref name="text"/> truncated at its right end to make room for <paramref name="right"/>, which stays at the
-    /// right edge. The targets of both are clickable.
+    /// Shows key hints: <paramref name="text"/> truncated at its right end to make room for <paramref name="right"/>, with a gap of
+    /// <see cref="RightPartLayout.Gap"/> columns before it, and <paramref name="right"/> stays at the right edge. The targets of both are
+    /// clickable.
     /// </summary>
     /// <param name="text">The left hint.</param>
     /// <param name="right">The right hint, such as the quit key.</param>
@@ -100,7 +104,8 @@ public sealed class HintsLine : View
     protected override bool OnDrawingContent(DrawContext? context)
     {
         int width = Viewport.Width;
-        var bar = new Attribute(BarColors.Text, BarColors.Background, _message ? TextStyle.Bold : TextStyle.None);
+        Attribute normal = GetAttributeForRole(VisualRole.Normal);
+        var bar = new Attribute(normal.Foreground, normal.Background, _message ? TextStyle.Bold : TextStyle.None);
         var button = new Attribute(BarColors.TargetText, BarColors.TargetBackground);
 
         // The graphemes of a run share one attribute: a run is drawn as a button while its cells have a key.
@@ -136,8 +141,9 @@ public sealed class HintsLine : View
     }
 
     /// <summary>
-    /// The graphemes as drawn in a line of <paramref name="width"/> columns: the left text in the columns the right part leaves, and the
-    /// right part at the right edge (or cut to the width when the line is narrower than it). Each column of the line is in one cell.
+    /// The graphemes as drawn in a line of <paramref name="width"/> columns: the left text in the columns the right part leaves less a gap
+    /// of <see cref="RightPartLayout.Gap"/> columns, the gap, and the right part at the right edge (or cut to the width when the line is
+    /// narrower than it). Each column of the line is in one cell. The gap has no key.
     /// </summary>
     private List<Cell> Place(int width)
     {
@@ -150,7 +156,11 @@ public sealed class HintsLine : View
 
         int rightWidth = TextWidth.Columns(_right);
         int rightStart = Math.Max(0, width - rightWidth);
-        AddPart(cells, _text, _textTargets, rightStart, 0);
+
+        // When no left text fits beside the gap, the left text is cut to the columns before the right part, as it was before the gap.
+        int leftColumns = rightStart - RightPartLayout.Gap > 0 ? rightStart - RightPartLayout.Gap : rightStart;
+        AddPart(cells, _text, _textTargets, leftColumns, 0);
+        AddPart(cells, string.Empty, [], rightStart - leftColumns, leftColumns);
         AddPart(cells, _right, _rightTargets, Math.Min(width, rightWidth), rightStart);
         return cells;
     }

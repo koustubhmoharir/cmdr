@@ -125,11 +125,75 @@ public sealed class HintsLineTests
         var line = new HintsLine();
         line.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter Start"), KeyHints.Bound(Key.F5, "F5 Restart")), Quit);
 
-        // At 20 columns the left part has 11 columns: "Enter Start" is cut inside its target, so the Enter target still covers column 0.
+        // At 20 columns the right part starts at column 11, and the left text has 9 columns before its gap: "Enter Start" is cut inside
+        // its target, so the Enter target still covers column 0.
         Assert.Equal((Key)Key.Enter, line.KeyAt(0, 20));
-        Assert.Null(line.KeyAt(11, 20));
+        Assert.Null(line.KeyAt(9, 20));
+        Assert.Null(line.KeyAt(10, 20));
         Assert.Equal((Key)Key.Q.WithCtrl, line.KeyAt(13, 20));
         Assert.Equal((Key)Key.Q.WithCtrl, line.KeyAt(19, 20));
+    }
+
+    [Fact]
+    public void The_left_text_keeps_a_gap_of_two_columns_before_a_right_part_that_it_is_cut_for()
+    {
+        var line = new HintsLine();
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+
+        // Twenty columns: the right part takes 12, so the left text has 6 columns, "Delet…", and two gap columns (6 and 7) before the right part.
+        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+
+        Assert.Equal("Delet…  ^F1 Commands", screen.Text(0));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(0, 20));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(5, 20));
+        Assert.Null(line.KeyAt(6, 20));
+        Assert.Null(line.KeyAt(7, 20));
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(8, 20));
+        AssertBar(screen, 6, "the first gap column");
+        AssertBar(screen, 7, "the second gap column");
+        AssertButton(screen, 5, "the ellipsis of the cut label, on a letter of its target");
+    }
+
+    [Fact]
+    public void Clicking_the_gap_before_the_right_part_performs_nothing()
+    {
+        var line = new HintsLine();
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+
+        Assert.True(line.HandleMouse(Press(6)));
+        Assert.True(line.HandleMouse(Press(7)));
+        Assert.Null(line.KeyAt(6, 20));
+        Assert.Null(line.KeyAt(7, 20));
+    }
+
+    [Fact]
+    public void Left_text_that_just_fits_beside_the_gap_is_not_cut()
+    {
+        var line = new HintsLine();
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+
+        // Twenty-five columns: the right part starts at 13, and "Delete rows" (11 columns) fills the columns before the gap.
+        TerminalScreen screen = TerminalHarness.Run(line, 25, 1)[0];
+
+        Assert.Equal("Delete rows  ^F1 Commands", screen.Text(0));
+        Assert.Equal((Key)Key.Delete, line.KeyAt(10, 25));
+        Assert.Null(line.KeyAt(11, 25));
+        Assert.Null(line.KeyAt(12, 25));
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(13, 25));
+    }
+
+    [Fact]
+    public void A_line_so_narrow_that_no_left_text_fits_beside_the_gap_cuts_the_left_text_as_before()
+    {
+        var line = new HintsLine();
+        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+
+        // Thirteen columns: the right part starts at column 1, so no left text fits with its gap. The left text is cut to that column, with no gap.
+        TerminalScreen screen = TerminalHarness.Run(line, 13, 1)[0];
+
+        Assert.Equal(13, screen.Text(0).Length);
+        Assert.EndsWith("^F1 Commands", screen.Text(0), StringComparison.Ordinal);
+        Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(1, 13));
     }
 
     [Fact]
@@ -152,11 +216,13 @@ public sealed class HintsLineTests
 
         TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
 
-        // The left part has 11 columns: "Enter Star" and an ellipsis. The ellipsis takes the colours of the character at its index,
-        // which is the "t" of "Enter Start", so it is a button too.
-        Assert.Equal("Enter Star…  ^Q Quit", screen.Text(0));
+        // The left part has 9 columns before its gap: "Enter St" and an ellipsis. The ellipsis takes the colours of the character at its
+        // index, which is the "a" of "Enter Start", so it is a button too. The two gap columns and the right part's own two spaces are the bar.
+        Assert.Equal("Enter St…    ^Q Quit", screen.Text(0));
         AssertButton(screen, 0, "Enter");
-        AssertButton(screen, 10, "the ellipsis");
+        AssertButton(screen, 8, "the ellipsis");
+        AssertBar(screen, 9, "the first gap column");
+        AssertBar(screen, 10, "the second gap column");
         AssertBar(screen, 11, "the spaces before the right part");
         AssertButton(screen, 13, "^");
         AssertButton(screen, 19, "the end of the quit key");
@@ -175,7 +241,23 @@ public sealed class HintsLineTests
     }
 
     [Fact]
-    public void A_message_is_bold_on_the_bar_colours_and_has_no_targets()
+    public void The_text_of_the_row_is_drawn_on_the_view_normal_colours_and_not_the_bar_colours()
+    {
+        var line = new HintsLine();
+        line.Show(Sample);
+
+        TerminalScreen screen = TerminalHarness.Run(line, 120, 1)[0];
+
+        // The check is meaningful only when the normal colours differ from the bar's, so that is asserted first.
+        Assert.False(screen.Normal.Background.Equals(BarColors.Background));
+        Assert.False(screen.Normal.Foreground.Equals(BarColors.Text));
+        Attribute level = screen.Cells[0][Sample.Text.IndexOf("level", StringComparison.Ordinal)].Attribute;
+        Assert.True(level.Background.Equals(screen.Normal.Background), "level background");
+        Assert.True(level.Foreground.Equals(screen.Normal.Foreground), "level text");
+    }
+
+    [Fact]
+    public void A_message_is_bold_on_the_normal_colours_and_has_no_targets()
     {
         var line = new HintsLine();
         line.Show("Saved ~/cmdr.json", message: true, right: "  ^Q Quit");
@@ -190,7 +272,8 @@ public sealed class HintsLineTests
         {
             Attribute cell = screen.Cells[0][column].Attribute;
             Assert.Equal(TextStyle.Bold, cell.Style);
-            Assert.True(cell.Background.Equals(BarColors.Background), $"column {column} background");
+            Assert.True(cell.Background.Equals(screen.Normal.Background), $"column {column} background");
+            Assert.True(cell.Foreground.Equals(screen.Normal.Foreground), $"column {column} text");
         }
 
         for (int column = 0; column < 40; column++)
@@ -223,7 +306,7 @@ public sealed class HintsLineTests
     private static void AssertBar(TerminalScreen screen, int column, string what)
     {
         Attribute cell = screen.Cells[0][column].Attribute;
-        Assert.True(cell.Background.Equals(BarColors.Background), $"{what} background");
-        Assert.True(cell.Foreground.Equals(BarColors.Text), $"{what} text");
+        Assert.True(cell.Background.Equals(screen.Normal.Background), $"{what} background");
+        Assert.True(cell.Foreground.Equals(screen.Normal.Foreground), $"{what} text");
     }
 }

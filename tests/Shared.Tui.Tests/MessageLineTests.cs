@@ -3,6 +3,7 @@ using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui.Tests;
 
@@ -39,6 +40,82 @@ public sealed class MessageLineTests
     public void Without_a_right_part_the_status_fills_the_row_as_before()
     {
         Assert.Equal("status    ", Draw(10, line => line.SetStatus("status")));
+    }
+
+    [Fact]
+    public void The_status_and_the_padding_are_drawn_on_the_bar_band_in_the_bar_text_colour()
+    {
+        var line = new MessageLine();
+        line.SetStatus("status");
+
+        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+
+        for (int column = 0; column < 20; column++)
+        {
+            Assert.True(screen.Cells[0][column].Attribute.Background.Equals(BarColors.Background), $"column {column} background");
+        }
+
+        for (int column = 0; column < 6; column++)
+        {
+            Attribute cell = screen.Cells[0][column].Attribute;
+            Assert.True(cell.Foreground.Equals(BarColors.Text), $"column {column} text");
+            Assert.Equal(TextStyle.None, cell.Style);
+        }
+    }
+
+    [Fact]
+    public void A_message_is_bold_in_the_bar_text_colour_on_the_band()
+    {
+        var line = new MessageLine();
+        line.SetStatus("status");
+        line.ShowMessage("Copied", error: false);
+
+        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+
+        Assert.Equal("Copied", screen.Text(0));
+        for (int column = 0; column < 6; column++)
+        {
+            Attribute cell = screen.Cells[0][column].Attribute;
+            Assert.Equal(TextStyle.Bold, cell.Style);
+            Assert.True(cell.Foreground.Equals(BarColors.Text), $"column {column} text");
+            Assert.True(cell.Background.Equals(BarColors.Background), $"column {column} background");
+        }
+    }
+
+    [Fact]
+    public void An_error_message_is_bold_in_the_error_colour_on_the_band()
+    {
+        var line = new MessageLine();
+        line.SetStatus("status");
+        line.ShowMessage("Failed", error: true);
+
+        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+
+        for (int column = 0; column < 6; column++)
+        {
+            Attribute cell = screen.Cells[0][column].Attribute;
+            Assert.Equal(TextStyle.Bold, cell.Style);
+            Assert.True(cell.Foreground.Equals(StatusColors.Error), $"column {column} text");
+            Assert.True(cell.Background.Equals(BarColors.Background), $"column {column} background");
+        }
+    }
+
+    [Fact]
+    public void The_right_part_is_drawn_in_the_bar_text_colour_while_a_message_is_shown()
+    {
+        var line = new MessageLine();
+        line.SetPosition("Top");
+        line.ShowMessage("Copied", error: false);
+
+        TerminalScreen screen = TerminalHarness.Run(line, 30, 1)[0];
+
+        for (int column = 27; column < 30; column++)
+        {
+            Attribute cell = screen.Cells[0][column].Attribute;
+            Assert.Equal(TextStyle.None, cell.Style);
+            Assert.True(cell.Foreground.Equals(BarColors.Text), $"column {column} text");
+            Assert.True(cell.Background.Equals(BarColors.Background), $"column {column} background");
+        }
     }
 
     [Fact]

@@ -3,8 +3,9 @@ using Terminal.Gui.Drawing;
 namespace Shared.Tui;
 
 /// <summary>
-/// The fixed colours of the bars: the key hints on the last row (<see cref="HintsLine"/>) and the status bar of logvu. They are fixed
-/// RGB values rather than the theme's roles, so the bars read the same on a dark terminal and on a light one.
+/// The fixed colours of the bars: the tab row and the title bar, the band of the message line (<see cref="MessageLine"/>), logvu's status bar,
+/// and the click targets of the key hints (<see cref="HintsLine"/>). They are fixed RGB values rather than the theme's roles, so the bars read
+/// the same on a dark terminal and on a light one. The key hints' own text is on the view's normal colours, not these.
 /// </summary>
 public static class BarColors
 {
