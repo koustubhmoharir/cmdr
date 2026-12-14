@@ -7,7 +7,7 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The new-file flow: a new file opens in edit mode, empty and dirty until its first save; Enter writes the platform newline; the first
-/// successful save creates the file and records it in the recent list, and a failed one records nothing; closing it unsaved creates nothing;
+/// successful save creates the file and runs the window's first-save action, and a failed one does not; closing it unsaved creates nothing;
 /// and the Create question creates nothing when it is cancelled.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -51,45 +51,45 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void The_recent_list_gets_the_new_file_only_after_its_first_successful_save()
+    public void The_first_successful_save_runs_the_first_save_action_once_and_only_after_the_save()
     {
         string folder = NewFolder();
         string path = Path.Combine(folder, "new.md");
-        string store = Path.Combine(folder, "recent.json");
+        int saves = 0;
 
         Session session = RunWith(
             NewFile(path),
             40,
             12,
             null,
-            MdeditHost.RecordOnFirstSave(path, () => RecentFiles.Load(store)),
-            (_, _) => Assert.Empty(RecentFiles.Load(store).Files),
+            () => saves++,
+            (_, _) => Assert.Equal(0, saves),
             (_, window) => Type(window, "# Hi"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl),
-            (_, _) => Assert.Equal(new[] { Path.GetFullPath(path) }, RecentFiles.Load(store).Files));
+            (_, _) => Assert.Equal(1, saves));
 
         Assert.Equal("# Hi", File.ReadAllText(path));
         Assert.StartsWith("Saved", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void A_save_into_a_missing_folder_shows_the_error_records_nothing_and_stays_dirty()
+    public void A_save_into_a_missing_folder_shows_the_error_runs_no_first_save_action_and_stays_dirty()
     {
         string folder = NewFolder();
         string path = Path.Combine(folder, "missing", "new.md");
-        string store = Path.Combine(folder, "recent.json");
+        int saves = 0;
 
         Session session = RunWith(
             NewFile(path),
             100,
             12,
             null,
-            MdeditHost.RecordOnFirstSave(path, () => RecentFiles.Load(store)),
+            () => saves++,
             (_, window) => Type(window, "# Hi"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
         Assert.False(File.Exists(path));
-        Assert.Empty(RecentFiles.Load(store).Files);
+        Assert.Equal(0, saves);
         Assert.Contains("does not exist", session.Screens[^1].Text(MessageRow), StringComparison.Ordinal);
         Assert.Contains("new.md * ▾ [edit]", session.Screens[^1].Text(0), StringComparison.Ordinal);
     }

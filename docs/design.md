@@ -13,7 +13,6 @@ Cmdr.slnx
 Directory.Build.props   version (maintained by hand)
 src/Cmdr.Core/          config, process supervision, output buffering/parsing, logging (no UI)
 src/Cmdr.Tui/           the windows, dialogs and controllers (Terminal.Gui), a library that termex hosts too
-src/Cmdr/               the executable: the command line and the start of the app
 tests/Cmdr.Core.Tests/  xUnit tests for Cmdr.Core
 tests/Cmdr.Tests/       xUnit tests for the app's pure UI logic
 ```

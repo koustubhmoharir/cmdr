@@ -1,3 +1,4 @@
+using System.Reflection;
 using Cmdr.Tui;
 
 namespace Termex.Tests;
@@ -12,6 +13,32 @@ public sealed class ProgramTests
         if (!OperatingSystem.IsLinux()) return;
 
         Assert.Equal(1, Program.Run(["--send-ctrl-c", "12"]));
+    }
+
+    [Fact]
+    public void Version_prints_termex_and_the_informational_version()
+    {
+        string version = typeof(Program).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown";
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+
+        int code = Program.Run(["--version"], stdout, stderr);
+
+        Assert.Equal(0, code);
+        Assert.Equal("termex " + version + Environment.NewLine, stdout.ToString());
+        Assert.Equal(string.Empty, stderr.ToString());
+    }
+
+    [Fact]
+    public void The_usage_lists_the_version_option_after_the_editor_line()
+    {
+        var stderr = new StringWriter();
+
+        int code = Program.Run(["--nope"], new StringWriter(), stderr);
+
+        Assert.Equal(2, code);
+        Assert.Contains("       termex --version" + Environment.NewLine, stderr.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

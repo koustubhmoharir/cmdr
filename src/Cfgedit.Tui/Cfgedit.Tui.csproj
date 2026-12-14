@@ -23,8 +23,6 @@
   </Target>
 
   <ItemGroup>
-    <!-- The executable (cfgedit) creates the TUI's windows and calls its internals; the tests call them too. -->
-    <InternalsVisibleTo Include="cfgedit" />
     <InternalsVisibleTo Include="Cfgedit.Tests" />
   </ItemGroup>
 

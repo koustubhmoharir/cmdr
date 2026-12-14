@@ -3,24 +3,19 @@
     <Project Path="src/Termex/Termex.csproj" />
     <Project Path="src/Cmdr.Core/Cmdr.Core.csproj" />
     <Project Path="src/Cmdr.Tui/Cmdr.Tui.csproj" />
-    <Project Path="src/Cmdr/Cmdr.csproj" />
     <Project Path="src/Shared.Core/Shared.Core.csproj" />
     <Project Path="src/Shared.Processes/Shared.Processes.csproj" />
     <Project Path="src/Shared.Tui/Shared.Tui.csproj" />
     <Project Path="src/Logvu.Core/Logvu.Core.csproj" />
     <Project Path="src/Logvu.Tui/Logvu.Tui.csproj" />
-    <Project Path="src/Logvu/Logvu.csproj" />
     <Project Path="src/Cfgedit.Core/Cfgedit.Core.csproj" />
     <Project Path="src/Cfgedit.Tui/Cfgedit.Tui.csproj" />
-    <Project Path="src/Cfgedit/Cfgedit.csproj" />
     <Project Path="src/Mdedit.Core/Mdedit.Core.csproj" />
     <Project Path="src/Mdedit.Tui/Mdedit.Tui.csproj" />
-    <Project Path="src/Mdedit/Mdedit.csproj" />
     <Project Path="src/Dbx.Core/Dbx.Core.csproj" />
     <Project Path="src/Dbx/Dbx.csproj" />
     <Project Path="src/Csvedit.Core/Csvedit.Core.csproj" />
     <Project Path="src/Csvedit.Tui/Csvedit.Tui.csproj" />
-    <Project Path="src/Csvedit/Csvedit.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Termex.Tests/Termex.Tests.csproj" />

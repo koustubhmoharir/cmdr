@@ -6,22 +6,20 @@ you did not edit stays byte-for-byte as it was: comments, blank lines, indentati
 encoding, byte order mark and line endings.
 
 Reads and writes XML, JSON, JSON with comments (JSONC), JSON5, `.env` files (dotenv), TOML and YAML files. Runs on Linux and Windows. Built from this
-repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10 SDK and the Terminal.Gui submodule.
+repository as one of termex's editors; see the main [README](../README.md#install) for the .NET 10 SDK and the Terminal.Gui submodule.
 
 ```sh
-dotnet run --project src/Cfgedit -- path/to/appsettings.json
-dotnet publish src/Cfgedit -c Release -r win-x64      # or linux-x64 → cfgedit(.exe)
+termex path/to/appsettings.json
+termex --as cfg path/to/settings.txt
 ```
 
-`./publish.ps1` publishes cmdr, logvu and cfgedit for the current platform and puts them on the PATH (see the README).
+cfgedit has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
 ## Usage
 
 ```sh
-cfgedit <file> [--format xml|json|jsonc|json5|env|toml|yaml] [--schema <path|url> | --no-schema]
-cfgedit --check <file> [--format …] [--schema <path|url> | --no-schema]
-cfgedit
-cfgedit --version
+termex <file>
+termex --as cfg <file>
 ```
 
 The format comes from the extension: `.json` and `.jsonc` are JSONC (comments and trailing commas are accepted when the
@@ -29,22 +27,13 @@ file has them, and never added), `.json5` is JSON5, and `.xml .config .csproj .p
 .xslt .svg` are XML. A file named `.env`, `.env.<anything>` (`.env.local`) or `<anything>.env` is a `.env` file. A known
 extension wins, so `.env.json` is JSONC. A `.toml` file is TOML 1.0 (`.env.toml` is TOML too, as the extension wins). A `.yaml`
 or `.yml` file is YAML (see [YAML files](#yaml-files)). Any other file is recognised by its first character (`<` is XML, `{`
-or `[` is JSON5). `--format` overrides this; `--format json` is strict JSON and refuses comments.
-
-A path that does not exist asks whether to create it; a new XML file asks for the name of its root element, and a file
+or `[` is JSON5). A path that does not exist asks whether to create it; a new XML file asks for the name of its root element, and a file
 whose format is not known from its name asks for the format (`.env`, `.toml` and `.yaml` are among the choices). The file is written
 on the first save.
 
-`cfgedit --check <file>` parses the file and, when it has a schema (see [Schemas](#schemas)), validates it: it prints
-nothing and exits 0 when all is well, and prints `path:line:col: message` for a parse error, or
-`path:line:col: error: message` / `…: warning: message` for each schema problem. It exits 1 for a parse error, a schema
-error or a schema that cannot be loaded; warnings alone exit 0. `--check` never downloads anything: a remote schema that
-is not in the cache is reported as not checked.
-
-Every file opened is remembered in `%LOCALAPPDATA%\cfgedit\recent.json` on Windows and `~/.local/share/cfgedit/recent.json`
-on Linux (`$XDG_DATA_HOME/cfgedit/recent.json` when set). `cfgedit` without arguments shows that list: Enter opens the
-selected file, a number selects by position, Del removes an entry, Ctrl+O opens a file through a file dialog
-that starts in the selected file's folder, or the current directory when the list is empty (its last row lists ← Up, Alt+←/→ back/forward, Ctrl+N new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q quits.
+termex keeps the list of recently used files for all its editors (see [termex](termex.md)). The settings file and the
+schema cache are kept in `%LOCALAPPDATA%\cfgedit` on Windows and `~/.local/share/cfgedit` on Linux (`$XDG_DATA_HOME/cfgedit`
+when set).
 
 ## Screen
 
@@ -128,7 +117,7 @@ keeps your edits as an undo step, except in text mode, where it discards the tex
 document as it is, and Ctrl+S then overwrites the file without asking again; it stays marked unsaved while it differs
 from the file on disk, even if you undo all your edits. If the file is deleted or moved, cfgedit asks whether to keep
 the document, which then becomes an unsaved new file that Ctrl+S creates again, or to close it.
-Close discards unsaved changes and returns to the recent-files list. The check waits while an inline editor, a dialog or
+Close discards unsaved changes and closes the file's tab. The check waits while an inline editor, a dialog or
 the picker is open, and is done as soon as they close.
 
 ## Schemas
@@ -139,14 +128,13 @@ stops an edit, a save or a quit. `.env` files have no schema.
 
 **Which schema.** The first of these that gives one:
 
-1. `--schema <path|url>` or `--no-schema` on the command line.
-2. Your pick for the file, made with Ctrl+K (stored in `settings.json`, see below).
-3. A reference in the file: a top-level `"$schema": "<url or path>"` in JSON; a
+1. Your pick for the file, made with Ctrl+K (stored in `settings.json`, see below).
+2. A reference in the file: a top-level `"$schema": "<url or path>"` in JSON; a
    `# yaml-language-server: $schema=<url or path>` comment or a top-level `$schema` key in YAML; a `#:schema <url or path>`
    line before the first key or a top-level `$schema` key in TOML; `xsi:noNamespaceSchemaLocation` or `xsi:schemaLocation`
    on the root element in XML. A relative path is taken from the file's folder. The top-level `$schema` key is not
    checked as data.
-4. A catalog listed in `settings.json` (SchemaStore's format: `name`, `fileMatch`, `url`, and `xmlNamespace` for XML).
+3. A catalog listed in `settings.json` (SchemaStore's format: `name`, `fileMatch`, `url`, and `xmlNamespace` for XML).
 
 JSON Schema drafts 4, 6, 7, 2019-09 and 2020-12 are supported (a schema without `$schema` is read as draft 7), and XSD 1.0.
 The cmdr and logvu config schemas are built in (their `$schema` URLs work offline).
@@ -193,11 +181,10 @@ downloaded schemas are cached and checked again after a week. Only `https` is us
 gets the app's own checks: the rules the app enforces when it loads the file and the schema does not state, such as two
 groups with the same name, a log path used by two commands, or an unknown time zone. Their problems appear with the
 schema's, in the same places and the same lists, and their messages start with `cmdr:` or `logvu:`. logvu reports one of
-its problems at a time (the first one it finds). `--check` prints them too (`path:line:col: error: cmdr: …`). They run
-only for a JSON-family file (JSON, JSONC, JSON5) and only when the file's schema is the app's, so `--no-schema` or another
-schema turns them off.
+its problems at a time (the first one it finds). They run
+only for a JSON-family file (JSON, JSONC, JSON5) and only when the file's schema is the app's, so another schema turns them off.
 
-**Settings.** `settings.json`, next to `recent.json`, holds your schema picks, catalogs, recent schemas and the
+**Settings.** `settings.json`, in the cfgedit folder, holds your schema picks, catalogs, recent schemas and the
 per-host answers. cfgedit edits it the way it edits any file, so comments you add there are kept, and it has a schema of
 its own, so opening it in cfgedit gives completion and help.
 

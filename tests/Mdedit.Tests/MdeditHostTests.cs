@@ -3,8 +3,8 @@ using Mdedit.Tui;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// The host without a terminal: the loader the picker uses (the file, or the message to show when it does not load), the load errors as
-/// the command line prints them, and the loop that runs documents in the order they were chosen.
+/// The host without a terminal: the load of a file as the editor makes it (the file, or the message to show when it does not load), the load
+/// errors as they are shown, and the display choices of a start mode.
 /// </summary>
 public sealed class MdeditHostTests : IDisposable
 {
@@ -75,46 +75,6 @@ public sealed class MdeditHostTests : IDisposable
         Assert.Equal("f.md:3:7: bad", MdeditHost.Describe(ex));
     }
 
-    [Fact]
-    public void Documents_run_in_the_order_they_were_chosen_and_the_loop_ends_with_the_first_run_that_chooses_nothing()
-    {
-        var first = Opened("a.md");
-        var second = Opened("b.md");
-        var third = Opened("c.md");
-        var ran = new List<string>();
-
-        MdeditHost.RunDocuments(new MdeditHost.Visit(first), (visit, _) =>
-        {
-            ran.Add(visit.File.Path);
-            return visit.File == first ? new MdeditHost.Visit(second) : visit.File == second ? new MdeditHost.Visit(third) : null;
-        });
-
-        Assert.Equal([first.Path, second.Path, third.Path], ran);
-    }
-
-    [Fact]
-    public void Documents_of_one_run_share_the_back_stack_and_each_visit_carries_its_fragment_and_restore_point()
-    {
-        var first = Opened("a.md");
-        var second = Opened("b.md");
-        var entry = new BackEntry(first.Path, 3, 0);
-        var seen = new List<(string File, string? Fragment, BackEntry? Restore, int Stack)>();
-
-        MdeditHost.RunDocuments(new MdeditHost.Visit(first), (visit, back) =>
-        {
-            seen.Add((visit.File.Path, visit.Fragment, visit.Restore, back.Count));
-            if (visit.File == first)
-            {
-                back.Push(entry);
-                return new MdeditHost.Visit(second, "Intro", entry);
-            }
-
-            return null;
-        });
-
-        Assert.Equal([(first.Path, null, null, 0), (second.Path, "Intro", entry, 1)], seen);
-    }
-
     [Theory]
     [InlineData("Read", true)]
     [InlineData("View", false)]
@@ -122,17 +82,6 @@ public sealed class MdeditHostTests : IDisposable
     public void The_run_is_in_read_mode_only_when_no_flag_chose_otherwise(string mode, bool readMode)
     {
         Assert.Equal(readMode, MdeditHost.StartDisplay(Enum.Parse<StartMode>(mode)).ReadMode);
-    }
-
-    [Fact]
-    public void Only_a_source_start_opens_the_first_window_in_the_source_editor()
-    {
-        OpenedFile file = Opened("a.md");
-
-        Assert.False(MdeditHost.FirstVisit(file, StartMode.Read).StartInSource);
-        Assert.False(MdeditHost.FirstVisit(file, StartMode.View).StartInSource);
-        Assert.True(MdeditHost.FirstVisit(file, StartMode.Source).StartInSource);
-        Assert.Same(file, MdeditHost.FirstVisit(file, StartMode.Read).File);
     }
 
     private OpenedFile Opened(string name)

@@ -9,9 +9,6 @@ namespace Cfgedit.Tui;
 /// </summary>
 internal static class CfgeditHints
 {
-    // The Open file hint of both pickers: Ctrl+O opens a file through a file dialog. Declared first, as the pickers use it.
-    private static Hint OpenFile { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Open");
-
     // The tree's hints: the left part of every tree variant, before the hints that the schema state adds. The standalone editor has Ctrl+O (open
     // another file); a hosted editor does not (see the hosting notes in docs/hosted-cfgedit-design.md, section 4), so the hosted list has no ^O.
     // T Table is shown only when the cursor's node can be shown as a table. Declared before the variants, as the static initialisers run in order.
@@ -154,23 +151,6 @@ internal static class CfgeditHints
     /// <summary>The right part of a hosted editor's hints while no field is open: the palette's key, then the quit key that goes back to the host.</summary>
     /// <param name="host">The host's name, as the title shows it.</param>
     public static Hint HostedRight(string host) => KeyHints.Join(CommandPalette.Hint, HostedQuit(host));
-
-    /// <summary>The key hints of the picker at startup. Esc and Ctrl+Q quit.</summary>
-    public static Hint Picker { get; } = KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
-        KeyHints.Bound(Key.Delete, "Del Remove"),
-        OpenFile,
-        KeyHints.Plain("0-9 Select"),
-        KeyHints.Concat(KeyHints.Bound(Key.Esc, "Esc"), KeyHints.Plain("/"), KeyHints.Bound(Key.Q.WithCtrl, "^Q"), KeyHints.Plain(" Quit")));
-
-    /// <summary>The key hints of the picker shown over the main window. Esc goes back to the document, and Ctrl+Q quits.</summary>
-    public static Hint OpenPicker { get; } = KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
-        KeyHints.Bound(Key.Delete, "Del Remove"),
-        OpenFile,
-        KeyHints.Plain("0-9 Select"),
-        KeyHints.Bound(Key.Esc, "Esc Back"),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     /// <summary>
     /// The commands of the palette in the tree, in the order they are listed. Each is one of the keys of the tree (see <see cref="TreeView"/> and

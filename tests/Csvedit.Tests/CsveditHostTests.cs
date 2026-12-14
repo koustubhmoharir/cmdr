@@ -1,7 +1,6 @@
 using System.Text;
 using Csvedit.Core.Document;
 using Csvedit.Tui;
-using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -11,9 +10,9 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tests;
 
 /// <summary>
-/// The open flow, through <see cref="CsveditHost.RunFlow"/> on a fake-driver application with a temporary layout store: a remembered layout opens
-/// without a dialog, an accepted guess opens without one, a guess that is not accepted shows the Layout dialog (and OK remembers its choice, Cancel
-/// exits from the command line or returns to the picker), Alt+L reopens the document in the same window with the cursor kept, and the frozen
+/// The open of a file, through <see cref="CsveditHost.ResolveOpening"/> and the grid's window on a fake-driver application with a temporary
+/// layout store: a remembered layout opens without a dialog, an accepted guess opens without one, a guess that is not accepted shows the Layout
+/// dialog (OK remembers its choice, Cancel opens no window), Alt+L reopens the document in the same window with the cursor kept, and the frozen
 /// columns are remembered and restored. Every dialog and window is answered by <see cref="ScriptedFlow"/>, which fails a test rather than hang.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -40,7 +39,7 @@ public sealed class CsveditHostTests : IDisposable
         int? frozen = null;
         int? skip = null;
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window on the remembered layout", (_, window) =>
             {
                 skip = window.Document.Layout.SkipLines;
@@ -58,7 +57,7 @@ public sealed class CsveditHostTests : IDisposable
         string path = WriteFile("data.csv", "id,name\n1,Ann\n");
         string store = StorePath();
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window on the accepted guess", (_, window) => window.NewKeyDownEvent(Key.Q.WithCtrl))));
 
         Assert.False(File.Exists(store));
@@ -72,7 +71,7 @@ public sealed class CsveditHostTests : IDisposable
         TerminalScreen? dialogScreen = null;
         string? messageLine = null;
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             DialogStep(app, "the Layout dialog with the reason", (_, dialog) =>
             {
                 dialogScreen = TerminalHarness.Snapshot(app, dialog, Width, Height);
@@ -96,29 +95,13 @@ public sealed class CsveditHostTests : IDisposable
     }
 
     [Fact]
-    public void Cancel_of_the_layout_from_the_command_line_exits_without_a_window_and_remembers_nothing()
+    public void Cancel_of_the_layout_opens_no_window_and_remembers_nothing()
     {
         string path = WriteFile("data.csv", Titled);
         string store = StorePath();
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             DialogStep(app, "the Layout dialog", (_, dialog) => Press(dialog, "Cancel"))));
-
-        Assert.False(File.Exists(store));
-    }
-
-    [Fact]
-    public void Cancel_of_a_file_from_the_picker_returns_to_the_picker_and_Esc_there_ends_the_run()
-    {
-        string path = WriteFile("data.csv", Titled);
-        string store = StorePath();
-        RecentFiles recent = RecentFiles.Load(Path.Combine(FolderOf(path), "recent.json"));
-        recent.Add(path);
-
-        WithApp(app => Run(app, file: null, exitOnCancel: false, store, recent,
-            new ScriptedFlow.Step("the picker", view => view is RecentPicker<OpenedCsv>, _ => app.Keyboard.RaiseKeyDownEvent(Key.Enter)),
-            DialogStep(app, "the Layout dialog", (_, dialog) => Press(dialog, "Cancel")),
-            new ScriptedFlow.Step("the picker again", view => view is RecentPicker<OpenedCsv>, _ => app.Keyboard.RaiseKeyDownEvent(Key.Esc))));
 
         Assert.False(File.Exists(store));
     }
@@ -133,7 +116,7 @@ public sealed class CsveditHostTests : IDisposable
         int? columns = null;
         char? delimiter = null;
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window before Alt+L", (_, window) =>
             {
                 window.NewKeyDownEvent(Key.CursorDown);
@@ -169,7 +152,7 @@ public sealed class CsveditHostTests : IDisposable
         string store = StorePath();
         int? columns = null;
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window before Alt+L", (_, window) => window.NewKeyDownEvent(MainWindow.LayoutKey)),
             DialogStep(app, "the Layout dialog, cancelled", (_, dialog) =>
             {
@@ -192,7 +175,7 @@ public sealed class CsveditHostTests : IDisposable
         string path = WriteFile("data.csv", "id;name;amount\n1;Ann;10.5\n");
         string store = StorePath();
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window that freezes", (_, window) =>
             {
                 window.NewKeyDownEvent(Key.CursorRight);
@@ -202,7 +185,7 @@ public sealed class CsveditHostTests : IDisposable
         Assert.Equal(2, LayoutStore.Load(store).Find(Path.GetFullPath(path))?.FrozenColumns);
 
         int? frozen = null;
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window that restores the frozen columns", (_, window) =>
             {
                 frozen = window.Model.Position.FrozenColumns;
@@ -220,7 +203,7 @@ public sealed class CsveditHostTests : IDisposable
         LayoutStore.Load(store).Remember(Path.GetFullPath(path), new StoredLayout(';', 0, true, 9, new Dictionary<int, int>()));
         int? frozen = null;
 
-        WithApp(app => Run(app, Opened(path), exitOnCancel: true, store, recent: null,
+        WithApp(app => Run(app, Opened(path), store,
             WindowReady(app, "the window with the clamped frozen columns", (_, window) =>
             {
                 frozen = window.Model.Position.FrozenColumns;
@@ -233,11 +216,25 @@ public sealed class CsveditHostTests : IDisposable
     // The row of the message line in the window of the run (the window is 72 by 30 with the title on row 0).
     private const int MainWindowLine = 28;
 
-    // Runs the open flow with the store at the path (a temporary one) and a fresh application around it.
-    private static void Run(IApplication app, OpenedCsv? file, bool exitOnCancel, string store, RecentFiles? recent, params ScriptedFlow.Step[] steps)
+    // Opens the file as the grid does: its layout is resolved (remembered, guessed, or chosen in the Layout dialog), and the window on that
+    // layout runs until it stops. No window runs when the Layout dialog is cancelled.
+    private static void Run(IApplication app, OpenedCsv file, string store, params ScriptedFlow.Step[] steps)
     {
         using var flow = new ScriptedFlow(app, steps);
-        CsveditHost.RunFlow(app, file, exitOnCancel, recent, new LayoutMemory(LayoutStore.Load(store)));
+        var layouts = new LayoutMemory(LayoutStore.Load(store));
+        CsveditHost.Opening? opening = CsveditHost.ResolveOpening(app, file, layouts);
+        if (opening is not null)
+        {
+            using var window = new MainWindow(
+                opening.File,
+                opening.Layout,
+                opening.FrozenColumns,
+                layouts,
+                () => (PickOutcome.Back, null),
+                action => app.Invoke(action));
+            app.Run(window);
+        }
+
         flow.Finish();
     }
 
@@ -286,8 +283,6 @@ public sealed class CsveditHostTests : IDisposable
         File.WriteAllText(path, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         return path;
     }
-
-    private static string FolderOf(string path) => Path.GetDirectoryName(path)!;
 
     /// <inheritdoc/>
     public void Dispose()

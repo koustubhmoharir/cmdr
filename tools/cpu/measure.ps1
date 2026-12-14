@@ -2,15 +2,15 @@
 # Works on Windows PowerShell 5.1 and pwsh 7 (Windows and Linux). See README.md.
 #
 #   .\measure.ps1 -Label before
-#   pwsh tools/cpu/measure.ps1 -Seconds 5 -Warmup 1 -Names Cmdr,python3 -Label test
-#   .\measure.ps1 -Label before -WslCmdr      (cmdr running inside WSL)
+#   pwsh tools/cpu/measure.ps1 -Seconds 5 -Warmup 1 -Names termex,python3 -Label test
+#   .\measure.ps1 -Label before -WslTermex      (termex running inside WSL)
 [CmdletBinding()]
 param(
     [int]$Seconds = 30,
     [int]$Warmup = 5,
     [string[]]$Names,
     [string]$Label = '',
-    [switch]$WslCmdr
+    [switch]$WslTermex
 )
 
 $ErrorActionPreference = 'Stop'
@@ -20,17 +20,17 @@ $onWindows = ([System.Environment]::OSVersion.Platform -eq [System.PlatformID]::
 
 if (-not $Names -or $Names.Count -eq 0) {
     if ($onWindows) {
-        $Names = @('WindowsTerminal', 'OpenConsole', 'conhost', 'Cmdr', 'wsl', 'wslhost')
+        $Names = @('WindowsTerminal', 'OpenConsole', 'conhost', 'termex', 'wsl', 'wslhost')
     } else {
-        $Names = @('Cmdr', 'gnome-terminal-server', 'konsole', 'kitty', 'alacritty', 'wezterm-gui', 'foot', 'xterm', 'tmux')
+        $Names = @('termex', 'gnome-terminal-server', 'konsole', 'kitty', 'alacritty', 'wezterm-gui', 'foot', 'xterm', 'tmux')
     }
 }
 # Accept "a,b" as well as "a", "b" (for callers that pass one string, e.g. cmd.exe).
 $Names = @($Names | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 
-if ($WslCmdr -and $onWindows -eq $false) {
-    Write-Warning '-WslCmdr is for running this script on Windows. Ignored here.'
-    $WslCmdr = $false
+if ($WslTermex -and $onWindows -eq $false) {
+    Write-Warning '-WslTermex is for running this script on Windows. Ignored here.'
+    $WslTermex = $false
 }
 
 # Reads the current CPU time of every matching process, keyed by PID. On Linux, PowerShell sometimes
@@ -58,9 +58,9 @@ function Get-Snapshot {
 }
 
 # Runs one shell line inside the default WSL distro and returns cumulative utime+stime ticks of
-# every process whose name is Cmdr, and the clock tick rate. Plain words only: no double quotes.
+# every process whose name is termex, and the clock tick rate. Plain words only: no double quotes.
 function Get-WslTicks {
-    $sh = 't=0; for d in /proc/[0-9]*; do c=$(cat $d/comm 2>/dev/null); case $c in Cmdr) set -- $(cat $d/stat 2>/dev/null); t=$((t+${14}+${15}));; esac; done; echo $t $(getconf CLK_TCK)'
+    $sh = 't=0; for d in /proc/[0-9]*; do c=$(cat $d/comm 2>/dev/null); case $c in termex) set -- $(cat $d/stat 2>/dev/null); t=$((t+${14}+${15}));; esac; done; echo $t $(getconf CLK_TCK)'
     $prevEA = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
@@ -72,7 +72,7 @@ function Get-WslTicks {
     $raw = ($raw -replace "`0", '').Trim()
     $parts = @($raw -split '\s+' | Where-Object { $_ -match '^\d+$' })
     if ($parts.Count -lt 2) {
-        Write-Warning ('WSL read failed (output: "{0}"). Is WSL installed and is cmdr running in it?' -f $raw)
+        Write-Warning ('WSL read failed (output: "{0}"). Is WSL installed and is termex running in it?' -f $raw)
         return $null
     }
     return @{ Ticks = [double]$parts[0]; Hz = [double]$parts[1] }
@@ -84,7 +84,7 @@ $cores = [Environment]::ProcessorCount
 if ($Warmup -gt 0) { [System.Threading.Thread]::Sleep($Warmup * 1000) }
 
 $wslStart = $null
-if ($WslCmdr) { $wslStart = Get-WslTicks }
+if ($WslTermex) { $wslStart = Get-WslTicks }
 
 # One record per process seen in the window. Cpu0 is its CPU time at the window start (0 when it
 # started inside the window); CpuLast is the last reading. An exited process keeps its last reading,
@@ -127,7 +127,7 @@ Update-Records
 $elapsed = $clock.Elapsed.TotalSeconds - $t0
 
 $wslEnd = $null
-if ($WslCmdr) { $wslEnd = Get-WslTicks }
+if ($WslTermex) { $wslEnd = Get-WslTicks }
 
 $rows = @()
 $total = 0.0
@@ -147,12 +147,12 @@ foreach ($k in $rec.Keys) {
     }
 }
 
-if ($WslCmdr) {
+if ($WslTermex) {
     if ($wslStart -and $wslEnd) {
         $wslCpu = ($wslEnd.Ticks - $wslStart.Ticks) / $wslEnd.Hz
         $total += $wslCpu
         $rows += [pscustomobject]@{
-            Name = 'Cmdr (in WSL)'; PID = '-'; Status = 'wsl'
+            Name = 'termex (in WSL)'; PID = '-'; Status = 'wsl'
             CpuSec = [Math]::Round($wslCpu, 2); PctCore = [Math]::Round(100.0 * $wslCpu / $elapsed, 1)
         }
     }

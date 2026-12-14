@@ -24,7 +24,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mdedit.Tests" />
-    <InternalsVisibleTo Include="mdedit" />
   </ItemGroup>
 
   <PropertyGroup>

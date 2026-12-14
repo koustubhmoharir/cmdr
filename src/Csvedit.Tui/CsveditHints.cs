@@ -5,12 +5,12 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tui;
 
 /// <summary>
-/// The key hints of the grid and of the picker, as data: the text each shows, and the keys its labels perform when clicked (see
+/// The key hints of the grid, as data: the text each shows, and the keys its labels perform when clicked (see
 /// <see cref="KeyHints"/>), and the commands of the palette (see <see cref="GridCommands"/>).
 /// </summary>
 internal static class CsveditHints
 {
-    // The Open file hint of both pickers: Ctrl+O opens a file through a file dialog. Declared first, as the pickers use it.
+    // The Open file hint: Ctrl+O opens a file through a file dialog.
     private static Hint OpenFile { get; } = KeyHints.Bound(Key.O.WithCtrl, "^O Open");
 
     /// <summary>
@@ -41,23 +41,6 @@ internal static class CsveditHints
 
     /// <summary>The right part of the window's hints: the palette's key, then the quit key.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, Quit);
-
-    /// <summary>The key hints of the picker at startup. Esc and Ctrl+Q quit.</summary>
-    public static Hint Picker { get; } = KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
-        KeyHints.Bound(Key.Delete, "Del Remove"),
-        OpenFile,
-        KeyHints.Plain("0-9 Select"),
-        KeyHints.Concat(KeyHints.Bound(Key.Esc, "Esc"), KeyHints.Plain("/"), KeyHints.Bound(Key.Q.WithCtrl, "^Q"), KeyHints.Plain(" Quit")));
-
-    /// <summary>The key hints of the picker shown over the grid. Esc goes back to the document, and Ctrl+Q quits.</summary>
-    public static Hint OpenPicker { get; } = KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
-        KeyHints.Bound(Key.Delete, "Del Remove"),
-        OpenFile,
-        KeyHints.Plain("0-9 Select"),
-        KeyHints.Bound(Key.Esc, "Esc Back"),
-        KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
 
     /// <summary>Commands shared by the palette and the column header menu.</summary>
     public static IReadOnlyList<PaletteCommand> ColumnCommands(bool pinned) =>

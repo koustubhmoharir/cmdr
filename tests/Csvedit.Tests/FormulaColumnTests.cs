@@ -1053,8 +1053,6 @@ public sealed class FormulaColumnTests : IDisposable
     {
         OpenedCsv first = _fixture.Opened("first.csv", Data);
         OpenedCsv second = _fixture.Opened("second.csv", Data);
-        var recent = RecentFiles.Load(Path.Combine(Path.GetDirectoryName(first.Path)!, "recent.json"));
-        recent.Add(second.Path);
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(72, 30);
@@ -1081,17 +1079,34 @@ public sealed class FormulaColumnTests : IDisposable
                 view => DialogButtons.Press((Dialog)view, "Discard")));
         }
 
-        steps.Add(new("the file picker", view => view is RecentPicker<OpenedCsv>, _ => Press(app, Key.Enter)));
-        steps.Add(new("the second window", view => view is MainWindow { Document.Index.Complete: true }, view =>
+        using var flow = new ScriptedFlow(app, steps.ToArray());
+        var layouts = new LayoutMemory(null);
+        OpenedCsv? next = RunGrid(app, first, layouts, () => (PickOutcome.Chosen, second));
+        flow.Finish();
+        Assert.NotNull(next);
+
+        using IApplication secondApp = Application.Create();
+        secondApp.Init("ansi");
+        secondApp.Driver!.SetScreenSize(72, 30);
+        using var secondFlow = new ScriptedFlow(secondApp, new ScriptedFlow.Step("the second window", view => view is MainWindow { Document.Index.Complete: true }, view =>
         {
             var window = (MainWindow)view;
             Assert.Equal(second.Path, window.Document.Path);
             Assert.Empty(window.Document.Formulas.Columns);
-            Press(app, Key.Q.WithCtrl);
+            Press(secondApp, Key.Q.WithCtrl);
         }));
-        using var flow = new ScriptedFlow(app, steps.ToArray());
-        CsveditHost.RunFlow(app, first, exitOnCancel: true, recent, new LayoutMemory(null));
-        flow.Finish();
+        RunGrid(secondApp, next, layouts, () => (PickOutcome.Back, null));
+        secondFlow.Finish();
+    }
+
+    // Opens a file as the grid does (its layout resolved, then its window) and runs the window until it stops. Returns the file that the
+    // window switched to, or null.
+    private static OpenedCsv? RunGrid(IApplication app, OpenedCsv file, LayoutMemory layouts, Func<(PickOutcome Outcome, OpenedCsv? File)> pick)
+    {
+        CsveditHost.Opening opening = CsveditHost.ResolveOpening(app, file, layouts)!;
+        using var window = new MainWindow(opening.File, opening.Layout, opening.FrozenColumns, layouts, pick, action => app.Invoke(action));
+        app.Run(window);
+        return window.SwitchTo;
     }
 
     /// <summary>Runs an action while the requested modal is open and ensures the modal closes on assertion failure.</summary>

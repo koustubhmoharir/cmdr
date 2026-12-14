@@ -25,7 +25,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Logvu.Tests" />
-    <InternalsVisibleTo Include="logvu" />
   </ItemGroup>
 
   <PropertyGroup>

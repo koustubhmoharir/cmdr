@@ -4,31 +4,25 @@ A terminal viewer for the log files of one application: a set of rotated files i
 chronological stream. It follows new events as they are written, keeps working through log rotation, and shows each event
 in detail, with stack traces made readable. It reads log4net text logs and Serilog and Go `slog` JSON logs.
 
-Runs on Linux and Windows. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the
+Runs on Linux and Windows. It is one of termex's editors; see the main [README](../README.md#install) for the
 .NET 10 SDK and the Terminal.Gui submodule.
 
 ```sh
-dotnet run --project src/Logvu -- path/to/logvu.json
-dotnet publish src/Logvu -c Release -r win-x64      # or linux-x64 → logvu(.exe)
+termex path/to/logvu.json
+termex --as logvu path/to/logs.json
 ```
 
-`./publish.ps1` publishes cmdr and logvu for the current platform into `publish/<rid>/` and puts them on the PATH (see the README); `-All` publishes for both platforms, `-NoInstall` skips the install.
+logvu has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
 ## Usage
 
 ```sh
-logvu <config.json>
-logvu
-logvu --version
+termex <config.json>
+termex --as logvu <config.json>
 ```
 
-A config that fails to load is reported with the offending field and logvu exits with status 1. Every config that opened
-successfully is remembered (the last 20) in `%LOCALAPPDATA%\logvu\recent.json` on Windows and `~/.local/share/logvu/recent.json`
-on Linux (`$XDG_DATA_HOME/logvu/recent.json` when set). `logvu` without arguments shows that list — also on first use, when it
-is empty: Enter opens the selected config, a number selects by position, F4 edits the selected config in cfgedit (the picker
-stays), Del removes an entry, Ctrl+O opens a config file through a file dialog that starts in the selected file's folder, or the current directory when the list is empty (its last row lists ← Up, Alt+←/→ back/forward, Ctrl+N
-new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q quits. The picker's last row lists these keys, and a click on a key's
-label performs it. A config that does not load shows its message; when its file exists the message ends with "Press F4 to edit it."
+A config that fails to load is reported with the offending field, and the tab does not open. termex keeps the list of
+recently used files for all its editors (see [termex](termex.md)).
 
 ## Configuration
 
@@ -65,7 +59,7 @@ Unknown settings are errors, so typos are reported.
 
 **Editing with cfgedit.** A configuration can name its schema with a top-level `"$schema"` member, for example `"$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/logvu-config.schema.json"`. cfgedit embeds that schema, so validation, completion and help work offline; VS Code reads the same URL. logvu reads the member and ignores it.
 
-**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline, the detail and the pickers, and logvu's own schema and checks apply. Ctrl+O does nothing in that editor, and the editor's Ctrl+Q returns to logvu. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), as Ctrl+O reopens a set, and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line (in a picker, as an error).
+**Editing the config.** F4 edits the running set's config in cfgedit, from the timeline and the detail, and logvu's own schema and checks apply. Ctrl+O does nothing in that editor, and the editor's Ctrl+Q returns to logvu. After a save the config is loaded again: if it loads, the set reopens with the active filter (its minimum level included), and the selected event is not kept; if it does not load, its error is shown and the set keeps running, so F4 can be pressed again. A config file that no longer exists is reported on the status line.
 
 ### Environment script
 
@@ -81,9 +75,8 @@ first, then at logvu's environment. A variable that is unset after that is an er
 set`), so that a missing value cannot silently give a different directory. An empty value is allowed. `${input:…}` is
 not supported in `envScript` or `logsDirectory`.
 
-While the script runs, logvu says so: at startup it prints `logvu: running envScript of <config>…` on stderr, and Ctrl+C
-stops the script and exits. In the pickers a "Running envScript…" window appears; Esc or Cancel stops the script and returns
-to the picker, which shows no error for a cancel.
+While the script runs, logvu shows a "Running envScript…" window; Esc or Cancel stops the script and shows no error for a
+cancel.
 
 For example, a build whose artifacts folder is found with `dotnet msbuild`:
 
@@ -109,18 +102,14 @@ $path = dotnet msbuild <project> -getProperty:ArtifactsPath
 
 A script runs only in a folder the user has trusted. When a config with an `envScript` is opened from a folder that is not
 trusted, logvu asks first, and shows the config's file name, the script's command line and the folder it would trust. The
-question comes on every path that runs the script: the command line, the pickers, a reload after F4, and a tab in termex.
+question comes on every path that runs the script: opening a config in a tab, and a reload after F4.
 In the window, "Trust and run" runs the script and trusts the folder; Cancel runs nothing, and the config does not open.
-
-On the command line the question is typed: `y` or `yes`, in any case, trusts, and any other answer cancels with
-`logvu: cancelled` and exit status 1. When the input or the error output is redirected, logvu does not ask. It exits with
-status 1 and names the folder, and a person has to open the config in a terminal once.
 
 A trust covers the config's folder and the folders below it. When the folder is inside a git repository, the trust goes to
 the closest folder that holds a `.git` entry, so trusting a repository covers its subfolders. A symbolic link is followed
 first: the trust goes to the folder the config really is in.
 
-The trusted folders are kept in `trusted.json` beside the recent list: `%LOCALAPPDATA%\logvu\trusted.json` on Windows, and
+The trusted folders are kept in `trusted.json` in the logvu folder: `%LOCALAPPDATA%\logvu\trusted.json` on Windows, and
 `$XDG_DATA_HOME/logvu/trusted.json` (or `~/.local/share/logvu/trusted.json`) on Linux. The file holds
 `{ "folders": [ ... ] }` with full paths. To take a trust back, remove its folder from the list; the next open of a config
 there with a script asks again. logvu reads the file for each question, so a change takes effect at once. If an answer
@@ -152,7 +141,7 @@ Ctrl+F1 (or a click on `^F1 Commands`) opens the command palette: the commands o
 | `-` or `_` / `=` or `+` | Lower / raise the minimum level (any → Debug → Info → Warn → Error → Fatal), keeping the rest of the filter |
 | Mouse | Wheel scrolls; a click selects (and pauses); dragging selects text within that row; a double-click opens the event's detail |
 | `c` | Copy the selected text, or without a selection the whole event as its detail shows it with everything expanded, with the indentation the lines share removed |
-| Ctrl+O | Open another log set from the recent configs (Esc returns, ^Q quits) |
+| Ctrl+O | Show the browser tab, to open another file (see [termex](termex.md#browser)) |
 | F4 | Edit the config in cfgedit; after a save, reopen the set with the active filter (see Editing the config) |
 | Esc | Clears a selection; without one, cancels a running scan |
 | Ctrl+F1 | Open the command palette |

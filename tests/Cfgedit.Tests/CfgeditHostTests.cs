@@ -1,24 +1,23 @@
 using Cfgedit.Core;
-using Cfgedit.Core.Files;
 using Cfgedit.Core.Model;
 using Cfgedit.Tui;
 
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The host without a terminal: the loader the picker uses (the file, or the message to show when it does not load), the load errors as
-/// the command line prints them, and the loop that runs documents in the order they were chosen.
+/// The host without a terminal: the load of a file as the editor makes it (the file, or the message to show when it does not load), and the
+/// load errors as they are shown.
 /// </summary>
 public sealed class CfgeditHostTests : IDisposable
 {
     private readonly List<string> _files = [];
 
     [Fact]
-    public void Try_load_gives_the_file_and_its_document_when_the_format_comes_from_the_extension()
+    public void Loading_gives_the_file_and_its_document_when_the_format_comes_from_the_extension()
     {
         string path = TempFile("settings.json", "{\"a\": 1}");
 
-        (OpenedFile? value, string? error) = CfgeditHost.TryLoad(path);
+        (OpenedFile? value, string? error) = LoadForEditor(path);
 
         Assert.Null(error);
         Assert.NotNull(value);
@@ -27,44 +26,44 @@ public sealed class CfgeditHostTests : IDisposable
     }
 
     [Fact]
-    public void Try_load_sniffs_a_file_with_an_unknown_extension()
+    public void Loading_sniffs_a_file_with_an_unknown_extension()
     {
         string path = TempFile("settings.dat", "  <settings/>");
 
-        (OpenedFile? value, string? error) = CfgeditHost.TryLoad(path);
+        (OpenedFile? value, string? error) = LoadForEditor(path);
 
         Assert.Null(error);
         Assert.Equal("xml", value!.File.Format.Name);
     }
 
     [Fact]
-    public void Try_load_reports_a_file_whose_format_cannot_be_told_and_gives_no_file()
+    public void Loading_reports_a_file_whose_format_cannot_be_told_and_gives_no_file()
     {
         string path = TempFile("notes.dat", "plain words");
 
-        (OpenedFile? value, string? error) = CfgeditHost.TryLoad(path);
+        (OpenedFile? value, string? error) = LoadForEditor(path);
 
         Assert.Null(value);
-        Assert.Equal($"cannot tell the format of {path}; use --format", error);
+        Assert.Equal($"cannot tell the format of {path}", error);
     }
 
     [Fact]
-    public void Try_load_reports_a_missing_file_with_its_path()
+    public void Loading_reports_a_missing_file_with_its_path()
     {
         string path = Path.Combine(Path.GetTempPath(), $"cfgedit-missing-{Guid.NewGuid():N}.xml");
 
-        (OpenedFile? value, string? error) = CfgeditHost.TryLoad(path);
+        (OpenedFile? value, string? error) = LoadForEditor(path);
 
         Assert.Null(value);
         Assert.Equal($"{path}: the file does not exist", error);
     }
 
     [Fact]
-    public void Try_load_opens_a_file_that_does_not_parse_with_its_parse_error_for_text_mode()
+    public void Loading_opens_a_file_that_does_not_parse_with_its_parse_error_for_text_mode()
     {
         string path = TempFile("broken.json", "{\n  \"a\": ,\n}");
 
-        (OpenedFile? value, string? error) = CfgeditHost.TryLoad(path);
+        (OpenedFile? value, string? error) = LoadForEditor(path);
 
         Assert.Null(error);
         Assert.NotNull(value);
@@ -114,40 +113,18 @@ public sealed class CfgeditHostTests : IDisposable
         Assert.Equal("f.json:3:7: bad", CfgeditHost.Describe(ex));
     }
 
-    [Fact]
-    public void Documents_run_in_the_order_they_were_chosen_and_the_loop_ends_with_the_first_run_that_chooses_nothing()
+    // The file as the editor's factory loads it: the file, or the message of the load error that the editor shows.
+    private static (OpenedFile? Value, string? Error) LoadForEditor(string path)
     {
-        var first = Unsaved("a.json");
-        var second = Unsaved("b.json");
-        var third = Unsaved("c.json");
-        var ran = new List<OpenedFile>();
-
-        CfgeditHost.RunDocuments(first, file =>
+        try
         {
-            ran.Add(file);
-            return file == first ? second : file == second ? third : null;
-        });
-
-        Assert.Equal([first, second, third], ran);
-    }
-
-    [Fact]
-    public void Choosing_the_document_that_is_open_runs_it_again()
-    {
-        var only = Unsaved("a.json");
-        var ran = new List<OpenedFile>();
-
-        CfgeditHost.RunDocuments(only, file =>
+            return (CfgeditHost.Load(path, null), null);
+        }
+        catch (CfgeditException ex)
         {
-            ran.Add(file);
-            return ran.Count == 1 ? only : null;
-        });
-
-        Assert.Equal([only, only], ran);
+            return (null, CfgeditHost.Describe(ex));
+        }
     }
-
-    // A document for a path that is not read: the new file of a format, which exists only in memory.
-    private static OpenedFile Unsaved(string name) => new(name, DocumentFile.CreateNew(name, Formats.ForPath(name)!, null));
 
     private string TempFile(string name, string content)
     {

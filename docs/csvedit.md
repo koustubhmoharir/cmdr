@@ -4,15 +4,15 @@ A terminal viewer and editor for CSV and TSV files. It shows the file as a grid,
 columns sized to their content, and it opens large files at once: rows appear while the rest of the file is still being
 read. Saving writes back every byte you did not change, so a diff of the file shows only your edits.
 
-Runs on Linux and Windows. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the
+Runs on Linux and Windows. It is one of termex's editors; see the main [README](../README.md#install) for the
 .NET 10 SDK and the Terminal.Gui submodule. Design: [csvedit-design.md](csvedit-design.md).
 
 ```sh
-dotnet run --project src/Csvedit -- path/to/data.csv
-dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit(.exe)
+termex path/to/data.csv
+termex --as csv path/to/data.txt
 ```
 
-`./publish.ps1` publishes csvedit with the other tools (see the README).
+csvedit has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
 > The first version is complete, with replace and column insert / delete; a filter view, then moving and sorting columns, come next (see
 > [csvedit-tracker.md](csvedit-tracker.md)).
@@ -20,18 +20,13 @@ dotnet publish src/Csvedit -c Release -r win-x64      # or linux-x64 → csvedit
 ## Usage
 
 ```sh
-csvedit <file>
-csvedit
-csvedit --version
+termex <file>
+termex --as csv <file>
 ```
 
-`csvedit <file>` opens the file. `csvedit` alone shows the recently used files: Enter opens the selected one, a number
-selects by position, Ctrl+O opens a file through a file dialog, and Ctrl+Q quits. A file that cannot be opened (missing,
-a folder, not valid UTF-8 or UTF-16, or an Excel workbook rather than a CSV file) is reported as
-`csvedit: <path>: <message>` and csvedit exits with status 1; a usage error exits with status 2.
-
-Every file opened is remembered in `%LOCALAPPDATA%\csvedit\recent.json` on Windows and
-`~/.local/share/csvedit/recent.json` on Linux (`$XDG_DATA_HOME/csvedit/recent.json` when set).
+A file that cannot be opened (missing, a folder, not valid UTF-8 or UTF-16, or an Excel workbook rather than a CSV
+file) is reported in termex and does not open. termex keeps the list of recently used files for all its editors (see
+[termex](termex.md)).
 
 ## Layout
 
@@ -43,10 +38,11 @@ The file opens straight away when that guess looks right: the first 100 rows all
 them is broken (an unclosed quote, say), and the file is at most 64 MB. Otherwise the **Layout** dialog opens first and
 says why (`Rows 1–3 have 1 field, row 4 has 9 fields.`). It shows the first lines of the file with their field counts,
 the skipped lines dimmed and the header line bold, and they change as you change the settings. OK opens the file with
-the layout chosen; Cancel goes back to the recent files (or exits, for a file given on the command line).
+the layout chosen; Cancel opens nothing.
 
 Alt+L opens the Layout dialog at any time. A layout you choose is remembered for that file, with the frozen columns, in
-`layouts.json` next to `recent.json`, so the file opens with it the next time.
+`layouts.json` in the csvedit folder (`%LOCALAPPDATA%\csvedit` on Windows, `~/.local/share/csvedit` on Linux, or
+`$XDG_DATA_HOME/csvedit` when set), so the file opens with it the next time.
 
 The skipped lines are kept in the file as they are; they are not part of the grid.
 
@@ -287,14 +283,14 @@ close the file.
 While a file is open, csvedit checks it every second. A file that changed and has no unsaved edits in csvedit is reloaded;
 with unsaved edits, csvedit asks Keep mine / Reload. A deleted file with unsaved edits asks Keep / Close: Keep goes on, and
 Ctrl+S writes the file again. A deleted file without edits can only be closed, since csvedit reads its rows from the file;
-Close goes back to the recent files.
+Close closes the file's tab.
 
 A file up to 64 MB whose time stamp changed but whose bytes did not (after `touch`, say) is not a change. A larger file
 is compared by its size and time stamp only, so a touch counts as a change there.
 
 ## New and read-only files
 
-`csvedit <path>` for a file that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
+Opening a path in termex that does not exist asks `Create <name>?`. The new file is UTF-8 with your system's line
 ending, comma-separated (tab for `.tsv` and `.tab`), with no header row, and starts with one empty row of one column; it
 is written at the first save and then added to the recent files. **Insert column right** (command palette) adds a
 second column, as does pasting a wider block. The folder must exist. A file you cannot write opens read-only: the title says `[read-only]`, and viewing, search and copy work

@@ -1,14 +1,13 @@
 # cmdr
 
-A terminal UI for running and watching the commands of a project: dev servers, watchers, builds and
+**cmdr**, one of termex's editors, is a terminal UI for running and watching the commands of a project: dev servers, watchers, builds and
 one-off tools. Commands are defined in a JSON file, grouped, and run in parallel or in sequence. Each
 command's output is kept and shown in color, and every command's whole process tree is supervised, so
 stopping a command stops everything it started.
 
 Runs on Linux and Windows.
 
-This repository also contains **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)),
-and **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), and **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)). It also contains **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL (see [docs/dbx.md](docs/dbx.md)), **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)), and **termex**, a tabbed workspace for these editors, for cmdr and logvu configurations and for plain text (see [docs/termex.md](docs/termex.md)).
+The application in this repository is **termex**, a tabbed terminal workspace (see [docs/termex.md](docs/termex.md)). It opens each file in an editor, in a tab: **cmdr** (above) for command configs, **logvu**, a terminal viewer for rotated application logs (see [docs/logvu.md](docs/logvu.md)), **cfgedit**, a tree editor for XML, JSON, `.env`, TOML and YAML config files that changes only what you edit (see [docs/cfgedit.md](docs/cfgedit.md)), **mdedit**, a terminal viewer and editor for Markdown files (see [docs/mdedit.md](docs/mdedit.md)), and **csvedit**, a terminal viewer and editor for CSV and TSV files that writes back only what you change (see [docs/csvedit.md](docs/csvedit.md)). Plain text opens in termex's own text editor. **dbx**, a terminal tool for exploring databases and running queries on SQL Server and PostgreSQL, is a separate application with its own executable (see [docs/dbx.md](docs/dbx.md)).
 
 ```
 ╭┤cmdr.json├───────────────────╮╭┤servers / web├─────────────────────────────╮
@@ -37,7 +36,7 @@ Enter Start  ^C Stop  F5 Restart  …  ^F1 Commands  ^Q Quit
 
 ## Install
 
-cmdr is built from source. It needs the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build,
+The applications are built from source. They need the [.NET 10 SDK](https://dotnet.microsoft.com/download) to build,
 and the .NET 10 runtime to run.
 
 Terminal.Gui is built from source from a fork in the `Terminal.Gui` submodule, so clone with
@@ -48,23 +47,23 @@ Build and run from the repository:
 
 ```sh
 dotnet build
-dotnet run --project src/Cmdr -- path/to/cmdr.json
+dotnet run --project src/Termex -- path/to/cmdr.json
 ```
 
-Publish a single executable (framework-dependent: the .NET 10 runtime must be installed):
+Publish a single executable for termex (framework-dependent: the .NET 10 runtime must be installed):
 
 ```sh
-dotnet publish src/Cmdr -c Release -r win-x64      # Windows → Cmdr.exe
-dotnet publish src/Cmdr -c Release -r linux-x64    # Linux   → Cmdr
+dotnet publish src/Termex -c Release -r win-x64      # Windows → termex.exe
+dotnet publish src/Termex -c Release -r linux-x64    # Linux   → termex
 ```
 
-The executable lands in `src/Cmdr/bin/Release/net10.0/<rid>/publish/`; add `-o <dir>` to choose the
-folder. `./publish.ps1` (PowerShell) publishes cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex for the current platform to `publish/<rid>/` and installs
-them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/cmdr`, `~/.local/bin/logvu`,
-`~/.local/bin/cfgedit`, `~/.local/bin/mdedit`, `~/.local/bin/csvedit`, `~/.local/bin/dbx` and `~/.local/bin/termex` to
-the executables. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install; `-NoRestore` skips the NuGet restore, which is usually unnecessary once a run has restored the same RIDs. It publishes all of
-them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run it unpacks one small native library of a dependency to `%TEMP%\.net\Cmdr\` on
-Windows or `~/.net/Cmdr/` on Linux (override with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
+The executable lands in `src/Termex/bin/Release/net10.0/<rid>/publish/`; add `-o <dir>` to choose the
+folder. `./publish.ps1` (PowerShell) publishes dbx and termex for the current platform to `publish/<rid>/` and installs
+them: on Windows it adds that folder to the user PATH, on Linux it links `~/.local/bin/dbx` and `~/.local/bin/termex` to
+the executables. It also removes the executables that earlier versions published for cmdr, logvu, cfgedit, mdedit and csvedit
+from `publish/<rid>/`, and the links to them in `~/.local/bin`. `-All` also publishes for `win-x64` and `linux-x64`; `-NoInstall` skips the install; `-NoRestore` skips the NuGet restore, which is usually unnecessary once a run has restored the same RIDs. It publishes all of
+them in one MSBuild run (`publish.proj`, which lists the applications), so shared projects are restored and built once. On first run a published executable unpacks one small native library of a dependency under `%TEMP%\.net\` on
+Windows or `~/.net/` on Linux (override with `DOTNET_BUNDLE_EXTRACT_BASE_DIR`).
 
 Run the tests with `dotnet test`.
 
@@ -73,32 +72,23 @@ The version is set by hand in `Directory.Build.props`.
 ## Usage
 
 ```sh
-cmdr [--edit] <config.json>
-cmdr
-cmdr --version
+termex <config.json>
+termex --as cmdr <config.json>
+termex --version
 ```
 
-`cmdr <config.json>` opens the config in run mode: commands can be started, stopped and restarted, and the tree
-cannot be edited. `cmdr --edit <config.json>` (or `cmdr <config.json> --edit`) opens it in edit mode: groups and
-commands can be added, changed, moved and removed, and nothing can be started. Ctrl+E switches between the two modes
-in the window. Switching to edit mode is refused, with a message, while commands are running or have leftover
+termex opens a cmdr config in a tab in run mode: commands can be started, stopped and restarted, and the tree
+cannot be edited. Ctrl+E switches the tab between the two modes, and edit mode lets groups and
+commands be added, changed, moved and removed, while nothing can be started. The mode is shown in the window. Switching to edit mode is refused, with a message, while commands are running or have leftover
 processes, while a sequence runs, while a restart is pending, or while environment scripts run before a start; stop
 them (Ctrl+C) and try again.
 
-If the config file does not exist, `cmdr <config.json>` asks whether to create it. Yes opens an empty list in edit
-mode, and the first save (Ctrl+S) creates the file. No shows the list of recent files. `cmdr --edit` with a missing
-file starts with an empty list, without asking.
+If the config file does not exist, termex asks whether to create it. Yes opens an empty list in edit
+mode, and the first save (Ctrl+S) creates the file. No opens nothing.
 
-Every config opened is added to a list of recently used files (the last 20), kept in
-`%LOCALAPPDATA%\cmdr\recent.json` on Windows and `~/.local/share/cmdr/recent.json` on Linux
-(`$XDG_DATA_HOME/cmdr/recent.json` when set). `cmdr` with no arguments shows that list, numbered: type a
-number to select an entry, Enter to open it in run mode, F2 to open it in edit mode, F4 to edit its config in cfgedit (the picker
-stays open afterwards; a file that does not exist is an error), Del to remove it from the list, Ctrl+O to open a config through a file dialog (it opens in run mode and is added to the list; its last row lists
-← Up, Alt+←/→ back/forward, Ctrl+N new folder, Ctrl+R rename and Del delete), Esc or Ctrl+Q to quit. The file dialog has no navigation buttons, no `..` row and no tree button; its Modified column shows the date and time in your locale's short format. Its icons are Nerd Font glyphs, drawn when the terminal's font is one: Windows Terminal's profile font is read from its settings (also when the app runs in WSL, through the Windows drive mount), and WezTerm, Ghostty and kitty are taken to have them. Set `CMDR_NERD_FONT=1` to draw the icons, or `CMDR_NERD_FONT=0` to leave them out, whatever the terminal. The selected row
-has a `>` in front and is bold; the directory is grey, and the name of the git
-repository the file is in is blue. Files that no longer exist are marked `(not found)`. Enter on one asks whether to
-create it, as above; F2 opens it in edit mode with an empty list. With no recent files, `cmdr` shows the empty picker,
-which says that Ctrl+O opens a config.
+termex keeps the list of recently used files, for all its editors. In a cmdr tab, Ctrl+O shows the browser tab, where another
+file can be opened; see [docs/termex.md](docs/termex.md).
+
 Commands and groups can be added and edited in the UI (in edit mode) or in the file.
 Changes made in the UI are saved only on Ctrl+S; unsaved changes are marked with `*` in the title. Without changes
 Ctrl+S leaves the file as it is, so its comments and layout are kept.
@@ -528,7 +518,7 @@ Both modes:
 | F3 / Shift+F3, or n / N in a pane | Next / previous match |
 | Ctrl+S | Save |
 | Ctrl+F1 | Open the command palette: the commands of the focused pane and row (as the bottom row shows them, and more), with their keys, under a filter field. Typing filters (every word typed must occur in a name or key), Enter or a double-click runs the selected command as its key would, Esc, Ctrl+F1 or a click on X beside the filter closes it. Opened from the search field, it lists the commands of the pane the search acts on and runs the chosen one there; Esc gives the focus back to the field. The `^F1 Commands` button at the right of the bottom row opens it too |
-| Ctrl+O | Open another config: asks about unsaved changes and running commands as Ctrl+Q does (its dialogs say Open), then shows the recent configs. Esc goes back to the config, Ctrl+Q quits |
+| Ctrl+O | Show the browser tab, to open another file (see [docs/termex.md](docs/termex.md#browser)) |
 | Ctrl+Q | Quit |
 
 Run mode:

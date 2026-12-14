@@ -1,6 +1,7 @@
 #!/usr/bin/env pwsh
-# Publishes cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex as single framework-dependent executables into publish/<rid>/
-# (Cmdr.exe, logvu.exe, cfgedit.exe, mdedit.exe, csvedit.exe, dbx.exe and termex.exe on Windows, Cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex on Linux), then installs them for the current user.
+# Publishes dbx and termex as single framework-dependent executables into publish/<rid>/ (dbx.exe and termex.exe on Windows, dbx and termex on
+# Linux), then installs them for the current user. termex hosts the editors cmdr, logvu, cfgedit, mdedit and csvedit, which have no executables
+# of their own; the executables that earlier versions published for them are removed from publish/<rid>.
 #
 #   ./publish.ps1             publish for the current platform only, then install
 #   ./publish.ps1 -All        publish for win-x64 and linux-x64 (and the current platform), then install
@@ -8,7 +9,8 @@
 #   ./publish.ps1 -NoRestore  skip the NuGet restore (usually unnecessary; needs an earlier restore of the same RIDs)
 #
 # Install: on Windows, publish/<rid> is added to the user PATH (new terminals pick it up). On Linux,
-# ~/.local/bin/cmdr, ~/.local/bin/logvu, ~/.local/bin/cfgedit, ~/.local/bin/mdedit, ~/.local/bin/csvedit, ~/.local/bin/dbx and ~/.local/bin/termex become symbolic links to the published executables.
+# ~/.local/bin/dbx and ~/.local/bin/termex become symbolic links to the published executables. Links that earlier versions made to the
+# executables of cmdr, logvu, cfgedit, mdedit and csvedit are removed, when they point into publish/.
 #
 # The applications are listed in publish.proj, which publishes them all in one MSBuild run.
 #
@@ -41,6 +43,10 @@ else {
 
 $rids = if ($All) { @('win-x64', 'linux-x64', $currentRid) | Select-Object -Unique } else { @($currentRid) }
 
+# The executables that earlier versions published for the applications that termex hosts now, by their file name without the .exe suffix.
+# The links in ~/.local/bin take the lower-case name.
+$retiredApps = @('Cmdr', 'logvu', 'cfgedit', 'mdedit', 'csvedit')
+
 git -C "$PSScriptRoot" submodule update --init --recursive
 if ($LASTEXITCODE -ne 0) {
     Write-Error "Could not fetch the Terminal.Gui submodule (see the git output above)."
@@ -53,6 +59,19 @@ $msbuildArgs = @("$PSScriptRoot/publish.proj", '-m', "-p:Rids=$($rids -join '%3B
 if (-not $NoRestore) { $msbuildArgs += '-restore' }
 dotnet msbuild @msbuildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# The executables of the retired applications are removed from each published RID, with or without the install.
+foreach ($rid in $rids) {
+    $ridDir = Join-Path $PSScriptRoot "publish/$rid"
+    $suffix = if ($rid.StartsWith('win-')) { '.exe' } else { '' }
+    foreach ($app in $retiredApps) {
+        $old = Join-Path $ridDir "$app$suffix"
+        if (Test-Path -LiteralPath $old -PathType Leaf) {
+            Remove-Item -LiteralPath $old -Force
+            Write-Host "Removed $old, an executable of an application that termex hosts now."
+        }
+    }
+}
 
 if ($NoInstall) {
     exit 0
@@ -70,13 +89,30 @@ if ($IsWindows) {
     else {
         [Environment]::SetEnvironmentVariable('Path', (($entries + $outputDir) -join ';'), 'User')
         $env:Path = "$env:Path;$outputDir"
-        Write-Host "Added $outputDir to the user PATH. Open a new terminal to use cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex."
+        Write-Host "Added $outputDir to the user PATH. Open a new terminal to use dbx and termex."
     }
 }
 else {
     $binDir = Join-Path $HOME '.local/bin'
     New-Item -ItemType Directory -Force -Path $binDir | Out-Null
-    $links = [ordered]@{ cmdr = 'Cmdr'; logvu = 'logvu'; cfgedit = 'cfgedit'; mdedit = 'mdedit'; csvedit = 'csvedit'; dbx = 'dbx'; termex = 'termex' }
+
+    # A link left by an earlier version is removed only when it is a symbolic link into this repository's publish/ folder. Anything else at
+    # that name is left alone.
+    $publishRoot = [System.IO.Path]::GetFullPath("$PSScriptRoot/publish").TrimEnd('/') + '/'
+    foreach ($app in $retiredApps) {
+        $oldLink = Join-Path $binDir $app.ToLowerInvariant()
+        $item = Get-Item -LiteralPath $oldLink -Force -ErrorAction SilentlyContinue
+        if (-not $item -or $item.LinkType -ne 'SymbolicLink') { continue }
+        $raw = @($item.Target)[0]
+        if (-not $raw) { continue }
+        $target = [System.IO.Path]::GetFullPath([System.IO.Path]::Combine($binDir, $raw))
+        if ($target.StartsWith($publishRoot, [StringComparison]::Ordinal)) {
+            Remove-Item -LiteralPath $oldLink -Force
+            Write-Host "Removed $oldLink, a link to an executable of an application that termex hosts now."
+        }
+    }
+
+    $links = [ordered]@{ dbx = 'dbx'; termex = 'termex' }
 
     # Check every link path first, so a blocked one leaves nothing half installed.
     foreach ($name in $links.Keys) {
@@ -101,6 +137,6 @@ else {
 
     $onPath = ($env:PATH -split ':') | Where-Object { $_.TrimEnd('/') -eq $binDir.TrimEnd('/') }
     if (-not $onPath) {
-        Write-Warning "$binDir is not on PATH; add it to use cmdr, logvu, cfgedit, mdedit, csvedit, dbx and termex by name."
+        Write-Warning "$binDir is not on PATH; add it to use dbx and termex by name."
     }
 }

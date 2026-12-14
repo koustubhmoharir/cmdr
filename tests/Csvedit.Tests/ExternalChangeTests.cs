@@ -223,19 +223,16 @@ public sealed class ExternalChangeTests : IDisposable
     }
 
     [Fact]
-    public void A_window_closed_on_a_deleted_file_returns_to_the_picker_as_at_startup()
+    public void A_window_closed_on_a_deleted_file_reports_that_it_returns_to_the_picker()
     {
         string path = _fixture.WriteFile("people.csv", "id,name\n1,Ann\n2,Bob\n");
-        string folder = Path.GetDirectoryName(path)!;
-        var recent = RecentFiles.Load(Path.Combine(folder, "recent.json"));
-        recent.Add(path);
-        var layouts = new LayoutMemory(null);
+        (OpenedCsv? opened, string? error) = CsveditHost.TryLoad(path);
+        Assert.Null(error);
 
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(72, 30);
-        (OpenedCsv? opened, string? error) = CsveditHost.TryLoad(path);
-        Assert.Null(error);
+        using var window = new MainWindow(opened!, opened!.Guess.Layout!, 0, new LayoutMemory(null), () => (PickOutcome.Back, null), action => app.Invoke(action));
         using var flow = new ScriptedFlow(
             app,
             new ScriptedFlow.Step("the window", view => view is MainWindow { Document.Index.Complete: true }, view =>
@@ -243,10 +240,11 @@ public sealed class ExternalChangeTests : IDisposable
                 File.Delete(path);
                 ((MainWindow)view).CheckExternalChange();
             }),
-            new ScriptedFlow.Step("the deleted question", view => view is Dialog { Title: DeletedTitle }, view => DialogButtons.Press((Dialog)view, "Close")),
-            new ScriptedFlow.Step("the picker", view => view is RecentPicker<OpenedCsv>, _ => app.Keyboard.RaiseKeyDownEvent(Key.Esc)));
-        CsveditHost.RunFlow(app, opened, exitOnCancel: true, recent, layouts);
+            new ScriptedFlow.Step("the deleted question", view => view is Dialog { Title: DeletedTitle }, view => DialogButtons.Press((Dialog)view, "Close")));
+        app.Run(window);
         flow.Finish();
+
+        Assert.True(window.ReturnToPicker);
     }
 
     [Fact]

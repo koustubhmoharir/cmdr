@@ -104,7 +104,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     // The host of a controller that is one of its tabs (see the internal constructor), or null when the controller is a window of its own.
     private readonly IEditorHost? _host;
 
-    // The end of the controller: a standalone window stops the application; a hosted one tells its session (see TuiHost.ShowMain and CommandEditorSession).
+    // The end of the controller: a standalone window stops the application; a hosted one tells its session (see CommandEditorSession).
     private readonly Action _done;
 
     // False while a hosted controller is hidden (see Deactivate): the ticks then draw and expire nothing.

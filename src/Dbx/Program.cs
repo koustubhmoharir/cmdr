@@ -65,7 +65,7 @@ internal static class Program
         catch (DbxConfigException ex)
         {
             stderr.WriteLine($"dbx: {ex.Message}");
-            stderr.WriteLine($"dbx: edit it with: cfgedit {path}");
+            stderr.WriteLine($"dbx: edit it with: termex {path}");
             return 1;
         }
 

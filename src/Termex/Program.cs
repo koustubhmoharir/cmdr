@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using Cfgedit.Tui;
 using Cmdr.Core.Config;
@@ -23,12 +24,24 @@ internal static class Program
     /// <summary>Whether <paramref name="id"/> names an editor that <c>--as</c> accepts.</summary>
     internal static bool IsEditorId(string id) => EditorIds.Contains(id, StringComparer.OrdinalIgnoreCase);
 
-    internal static int Run(string[] args)
+    internal static int Run(string[] args) => Run(args, Console.Out, Console.Error);
+
+    /// <summary>Runs the command line and the user interface. Returns the process exit code.</summary>
+    /// <param name="args">The command-line arguments.</param>
+    /// <param name="stdout">Receives the version.</param>
+    /// <param name="stderr">Receives the usage and the errors.</param>
+    internal static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
         // A stop of a command with Ctrl+C restarts this executable as the helper, so the helper is answered before anything else.
         if (CtrlCHelperArguments.TryRun(args, "termex") is { } helperExitCode)
         {
             return helperExitCode;
+        }
+
+        if (args is ["--version"])
+        {
+            stdout.WriteLine("termex " + Version());
+            return 0;
         }
 
         // The width measure is installed before any command output is parsed: cmdr's output is laid out by the widths it gives.
@@ -44,20 +57,21 @@ internal static class Program
             }
             else if (args[i].StartsWith('-'))
             {
-                Console.Error.WriteLine($"Usage: termex [--as {string.Join('|', EditorIds)}] [file ... | directory]");
+                stderr.WriteLine($"Usage: termex [--as {string.Join('|', EditorIds)}] [file ... | directory]");
+                stderr.WriteLine("       termex --version");
                 return 2;
             }
             else paths.Add(args[i]);
         }
         if (editor != null && (paths.Count != 1 || Directory.Exists(paths[0]) || !IsEditorId(editor)))
         {
-            Console.Error.WriteLine("termex: --as requires an editor and one file");
+            stderr.WriteLine("termex: --as requires an editor and one file");
             return 2;
         }
         string launch = Directory.GetCurrentDirectory();
         if (paths.Count > 1 && paths.Any(Directory.Exists))
         {
-            Console.Error.WriteLine("termex: a directory must be the only operand");
+            stderr.WriteLine("termex: a directory must be the only operand");
             return 2;
         }
         string directory = paths.Count == 1 && Directory.Exists(paths[0]) ? Path.GetFullPath(paths[0]) : launch;
@@ -90,4 +104,11 @@ internal static class Program
         }
         finally { app.Dispose(); }
     }
+
+    // The version set in Directory.Build.props.
+    private static string Version() =>
+        typeof(Program).Assembly
+            .GetCustomAttributes(typeof(AssemblyInformationalVersionAttribute), inherit: false)
+            .OfType<AssemblyInformationalVersionAttribute>()
+            .FirstOrDefault()?.InformationalVersion ?? "unknown";
 }

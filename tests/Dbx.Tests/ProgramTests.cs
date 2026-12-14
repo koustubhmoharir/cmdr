@@ -122,7 +122,7 @@ public sealed class ProgramTests
             Assert.Equal(1, code);
             Assert.False(started);
             Assert.Equal(
-                $"dbx: Configuration file '{full}': connection 'alpha': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql{Environment.NewLine}dbx: edit it with: cfgedit {path}{Environment.NewLine}",
+                $"dbx: Configuration file '{full}': connection 'alpha': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql{Environment.NewLine}dbx: edit it with: termex {path}{Environment.NewLine}",
                 stderr.ToString());
         });
     }
@@ -137,7 +137,7 @@ public sealed class ProgramTests
             int code = Program.Run([], new StringWriter(), stderr, _ => throw new InvalidOperationException("The user interface must not start."), () => path);
 
             Assert.Equal(1, code);
-            Assert.EndsWith($"dbx: edit it with: cfgedit {path}{Environment.NewLine}", stderr.ToString(), StringComparison.Ordinal);
+            Assert.EndsWith($"dbx: edit it with: termex {path}{Environment.NewLine}", stderr.ToString(), StringComparison.Ordinal);
         });
     }
 

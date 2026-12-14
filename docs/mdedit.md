@@ -6,37 +6,25 @@ rendered text editable, and Ctrl+E shows the source (edit mode), in the same win
 cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
 Ctrl+Q and Ctrl+O ask before they leave unsaved changes (see Saving).
 
-Runs on Linux and Windows. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10
+Runs on Linux and Windows. It is one of termex's editors; see the main [README](../README.md#install) for the .NET 10
 SDK and the Terminal.Gui submodule.
 
 ```sh
-dotnet run --project src/Mdedit -- path/to/notes.md
-dotnet publish src/Mdedit -c Release -r win-x64      # or linux-x64 → mdedit(.exe)
+termex path/to/notes.md
+termex --as md path/to/notes.txt
 ```
 
-`./publish.ps1` publishes cmdr, logvu, cfgedit and mdedit for the current platform and puts them on the PATH (see the README).
+mdedit has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
 ## Usage
 
 ```sh
-mdedit [-e | -s] <file>
-mdedit [-e | -s]
-mdedit --version
+termex <file>
+termex --as md <file>
 ```
 
-`mdedit <file>` opens the file in read mode (see Read mode). The flags choose the mode the run starts in: `-e` or `--edit`
-opens the editable view, and `-s` or `--source` opens edit mode, the source editor. A new file and a large file open in
-edit mode whatever the flag. A flag may come before or after the file, and with no file it sets the mode of the file that
-the picker opens. Two flags, or an unknown option, are a usage error. The mode then carries over to the next file of the
-session (see Read mode).
-
-A path that does not exist asks to create it (see New files). `mdedit` alone shows the
-recently used files: Enter opens the selected one, a number selects by position, Ctrl+O opens a file through a file dialog
-that starts in the selected file's folder, or the current directory when the list is empty, and Ctrl+Q quits. A file that cannot be read is reported as `mdedit: <path>: <message>` and mdedit exits with status 1; a
-usage error exits with status 2.
-
-Every file opened is remembered in `%LOCALAPPDATA%\mdedit\recent.json` on Windows and `~/.local/share/mdedit/recent.json`
-on Linux (`$XDG_DATA_HOME/mdedit/recent.json` when set).
+termex opens a Markdown file in read mode (see Read mode). A path that does not exist asks to create it (see New files).
+termex keeps the list of recently used files for all its editors (see [termex](termex.md)).
 
 ## Screen
 
@@ -112,7 +100,7 @@ A plain click on a link follows it, as Ctrl+click does in the editable view. A c
 
 The mode carries over. The next file of the session opens in the mode the last window was in: read mode after read mode,
 and the editable view or edit mode after either of those. A new or large file opens in edit mode and does not change the
-choice. The `-e` and `-s` flags start a run in the editable view or edit mode (see Usage).
+choice.
 
 ## Keys
 
@@ -296,15 +284,15 @@ If the file was changed by someone else since it was read or last saved, Ctrl+S 
 cancel. Overwrite is the default. Reload replaces the text with the file's text as one undo step, so Ctrl+Z goes back to the
 text before the reload, and it writes nothing. Cancel saves nothing.
 
-Ctrl+Q, and Ctrl+O once a file is chosen from the picker, ask "Save changes to <name>?" with Save, Discard and Cancel when the
+Ctrl+Q, and Ctrl+O once a file is chosen, ask "Save changes to <name>?" with Save, Discard and Cancel when the
 document has unsaved changes. Save is the default. A save that fails keeps the window open, with the error on the message
 line; Cancel keeps it open too, and Discard leaves it without saving.
 
 ## New files
 
-`mdedit <path>` for a path that does not exist asks "Create <name>?" with Create and Cancel. Create opens an empty document in
+Opening a path in termex that does not exist asks "Create <name>?" with Create and Cancel. Create opens an empty document in
 edit mode. Nothing is written until the first Ctrl+S, which creates the file. The folder must exist; a save into a folder that
-does not exist shows the error and writes nothing. The file is added to the recent list after its first successful save.
+does not exist shows the error and writes nothing. 
 Cancel exits without creating anything.
 
 ## Changes on disk while it is open
@@ -320,9 +308,9 @@ keeps your edits as an undo step. Keep mine leaves your document as it is, and C
 asking again. The document stays marked unsaved while it differs from the file on disk, even if you undo all your edits.
 
 If the file is deleted or moved, mdedit asks whether to keep the document, which then becomes an unsaved new file that Ctrl+S
-creates again, or to close it. Close discards unsaved changes and returns to the recent-files picker.
+creates again, or to close it. Close discards unsaved changes and closes the file's tab.
 
-The check waits while a dialog, the context menu or the picker is open, and is done as soon as they close. A file that cannot
+The check waits while a dialog or the context menu is open, and is done as soon as they close. A file that cannot
 be read is reported once on the message line, and not again until the file changes state.
 
 ## Editing in the view

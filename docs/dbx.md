@@ -28,7 +28,7 @@ The default config file is `%APPDATA%\dbx\dbx.json` on Windows and `~/.config/db
 (`$XDG_CONFIG_HOME/dbx/dbx.json` when set). It does not have to exist: dbx starts with no connections and creates the file
 on the first change. With no connections in it, dbx opens the add connection dialog at startup (see
 [Connections](#connections)). A config that does not load is reported with the offending member, and dbx exits with status 1;
-fix it with `cfgedit <path>`.
+fix it with `termex <path>`.
 
 ## Configuration
 

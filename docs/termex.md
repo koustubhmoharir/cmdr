@@ -13,9 +13,10 @@ termex
 termex folder/
 termex README.md data.csv config.json
 termex --as text file.json
+termex --version
 ```
 
-With no arguments termex shows the browser tab in the current directory. A directory must be the only
+`--version` prints `termex` and the version, and exits. With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
 resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr` or `logvu` and exactly
 one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
@@ -190,6 +191,6 @@ dotnet publish src/Termex -c Release -r linux-x64
 ```
 
 Use `win-x64` for Windows. The output is a framework-dependent single executable in
-`src/Termex/bin/Release/net10.0/<rid>/publish/`. `./publish.ps1` publishes and installs all applications
+`src/Termex/bin/Release/net10.0/<rid>/publish/`. `./publish.ps1` publishes and installs dbx and termex
 for the current platform. Use `-NoInstall` to publish without installing. See the [installation
 instructions](../README.md#install) for other options.

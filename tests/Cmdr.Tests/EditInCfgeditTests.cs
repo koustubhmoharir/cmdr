@@ -306,53 +306,6 @@ public sealed class EditInCfgeditTests
         Assert.Equal("fresh", group.Group.Name);
     }
 
-    [Fact]
-    public void The_picker_F4_gives_an_existing_file_to_the_editor_and_a_missing_one_an_error()
-    {
-        string dir = Directory.CreateTempSubdirectory("cmdr-picker-f4-").FullName;
-        try
-        {
-            string existing = Path.GetFullPath(Path.Combine(dir, "exists.json"));
-            string missing = Path.GetFullPath(Path.Combine(dir, "missing.json"));
-            File.WriteAllText(existing, "{}");
-            string store = Path.Combine(dir, "recent.json");
-            RecentFiles seed = RecentFiles.Load(store);
-            seed.Add(missing);
-            seed.Add(existing);
-            seed.TrySave();
-
-            using IApplication app = Application.Create();
-            app.Init("ansi");
-            var editor = new FakeEditor();
-            var errors = new List<string>();
-            using RecentPicker<CmdrSession> picker = TuiHost.CreatePicker(
-                app,
-                RecentFiles.Load(store),
-                editor.Edit,
-                (title, message) => errors.Add(title + ": " + message));
-
-            // The existing file is the first row (most recent): F4 gives it to the editor, with cmdr's options, and the picker stays.
-            Assert.True(picker.NewKeyDownEvent(Key.F4));
-            Assert.Equal(new[] { existing }, editor.Paths);
-            HostedEditorOptions options = Assert.Single(editor.Options);
-            Assert.Equal("cmdr", options.HostName);
-            Assert.Equal(new Uri(CmdrConfig.SchemaUri), options.Schema);
-            Assert.IsType<CmdrConfigCheck>(Assert.Single(options.Checks));
-            Assert.Null(picker.Opened);
-            Assert.Empty(errors);
-
-            // The second row is missing: F4 shows the error and does not call the editor.
-            Assert.True(picker.NewKeyDownEvent('2'));
-            Assert.True(picker.NewKeyDownEvent(Key.F4));
-            Assert.Equal(new[] { $"Configuration: {missing} does not exist." }, errors);
-            Assert.Single(editor.Paths);
-        }
-        finally
-        {
-            Directory.Delete(dir, recursive: true);
-        }
-    }
-
     /// <summary>A window over the session with the fake editor and dialogs.</summary>
     private static MainController Build(IApplication app, CmdrSession session, FakeEditor editor, FakeDialogs dialogs)
     {

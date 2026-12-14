@@ -24,7 +24,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Csvedit.Tests" />
-    <InternalsVisibleTo Include="csvedit" />
   </ItemGroup>
 
   <PropertyGroup>

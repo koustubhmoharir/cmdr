@@ -11,8 +11,8 @@ using Terminal.Gui.Views;
 namespace Cfgedit.Tests;
 
 /// <summary>
-/// The new-file flow: the Create prompt, the format choice, the XML root name, and the first save that creates the file, with the recent
-/// list recorded only then. Temporary folders and a temporary recent store are used.
+/// The new-file flow: the Create prompt, the format choice, the XML root name, and the first save that creates the file, which runs the
+/// window's first-save action only then. Temporary folders are used.
 /// </summary>
 public sealed partial class EditingWindowTests
 {
@@ -166,41 +166,40 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void The_recent_list_gets_the_file_only_after_its_first_save()
+    public void The_first_save_runs_the_first_save_action_once_and_only_after_the_save()
     {
         string folder = NewFolder();
         string path = Path.Combine(folder, "new.json");
-        string store = Path.Combine(folder, "recent.json");
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("json")!, null));
-        Action recordOnSave = CfgeditHost.RecordOnFirstSave(path, () => RecentFiles.Load(store));
+        int saves = 0;
 
         RunWith(
             file,
             80,
             24,
-            recordOnSave,
-            (_, _) => Assert.Empty(RecentFiles.Load(store).Files),
+            () => saves++,
+            (_, _) => Assert.Equal(0, saves),
             (_, w) => Keys(w, Key.S.WithCtrl),
-            (_, _) => Assert.Equal(new[] { Path.GetFullPath(path) }, RecentFiles.Load(store).Files));
+            (_, _) => Assert.Equal(1, saves));
     }
 
     [Fact]
-    public void A_save_that_fails_for_a_missing_folder_keeps_the_file_unwritten_and_unrecorded()
+    public void A_save_that_fails_for_a_missing_folder_keeps_the_file_unwritten_and_runs_no_first_save_action()
     {
         string folder = NewFolder();
         string path = Path.Combine(folder, "missing", "new.json");
-        string store = Path.Combine(folder, "recent.json");
         var file = new OpenedFile(path, DocumentFile.CreateNew(path, Formats.FromName("json")!, null));
+        int saves = 0;
 
         Session session = RunWith(
             file,
             80,
             24,
-            CfgeditHost.RecordOnFirstSave(path, () => RecentFiles.Load(store)),
+            () => saves++,
             (_, w) => Keys(w, Key.S.WithCtrl));
 
         Assert.False(File.Exists(path));
-        Assert.Empty(RecentFiles.Load(store).Files);
+        Assert.Equal(0, saves);
         Assert.Contains("does not exist", session.Screens[^1].Text(22), StringComparison.Ordinal);
     }
 

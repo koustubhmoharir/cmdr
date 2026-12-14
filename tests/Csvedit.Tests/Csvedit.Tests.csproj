@@ -20,10 +20,13 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Csvedit\Csvedit.csproj" />
+    <ProjectReference Include="..\..\src\Csvedit.Core\Csvedit.Core.csproj" />
+    <ProjectReference Include="..\..\src\Csvedit.Tui\Csvedit.Tui.csproj" />
+    <ProjectReference Include="..\..\src\Shared.Core\Shared.Core.csproj" />
+    <ProjectReference Include="..\..\src\Shared.Tui\Shared.Tui.csproj" />
     <!--
-      Referenced directly with the same properties as in Csvedit.csproj. Otherwise the SDK builds it a second time as a
-      transitive reference without them, which runs GitVersion and packs and pushes a package into ~/.nuget/packages.
+      Referenced directly with the same properties as the libraries reference it with (TerminalGuiBuildProperties in Directory.Build.props).
+      Otherwise the SDK builds it a second time as a transitive reference without them, which runs GitVersion and packs and pushes a package into ~/.nuget/packages.
     -->
     <ProjectReference Include="..\..\Terminal.Gui\Terminal.Gui\Terminal.Gui.csproj" AdditionalProperties="$(TerminalGuiBuildProperties)" />
   </ItemGroup>

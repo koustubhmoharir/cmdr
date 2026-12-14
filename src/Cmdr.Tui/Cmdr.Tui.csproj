@@ -25,7 +25,6 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Cmdr.Tests" />
-    <InternalsVisibleTo Include="Cmdr" />
   </ItemGroup>
 
   <PropertyGroup>
