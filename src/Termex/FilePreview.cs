@@ -1,0 +1,991 @@
+using System.Globalization;
+using System.Reflection;
+using System.Text;
+using Shared.Core;
+using Shared.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Editor;
+using Terminal.Gui.Editor.Document;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+
+namespace Termex;
+
+/// <summary>What a preview reads of a file: the text shown, and the file's state, for the checks of a later one.</summary>
+/// <param name="FilePath">The full path of the file.</param>
+/// <param name="Text">The text of the part read, decoded and without the line break that ends a cut part.</param>
+/// <param name="Cut">Whether the file is larger than the part read.</param>
+/// <param name="Length">The length of the file in bytes, when it was read.</param>
+/// <param name="Modified">The last write time of the file in UTC, when it was read.</param>
+/// <param name="Layout">The display of the text, with its long lines cut.</param>
+internal sealed record PreviewFile(string FilePath, string Text, bool Cut, long Length, DateTime Modified, PreviewLayout Layout);
+
+/// <summary>The result of a read: the file when it can be previewed, else the reason for the message.</summary>
+/// <param name="File">The file read, or null.</param>
+/// <param name="Refusal">The reason the file cannot be previewed, for the user, or null.</param>
+internal sealed record PreviewRead(PreviewFile? File, string? Refusal);
+
+/// <summary>
+/// The display of a text: its lines, with each line over <see cref="PreviewText.PieceLength"/> characters cut into pieces. For each display line
+/// the file's own line number and the characters of that line before the piece are kept, and the display offsets of the breaks that were
+/// inserted, so that the status and the copies can be read back in the file's terms.
+/// </summary>
+/// <param name="Display">The text shown, with a line break after each display line.</param>
+/// <param name="FileLineOfLine">The file's line number (from 1) of each display line.</param>
+/// <param name="ColumnBaseOfLine">The number of characters of its file line that come before each display line.</param>
+/// <param name="BreakOffsets">The offsets in <paramref name="Display"/> of the breaks that were inserted, in order.</param>
+/// <param name="FileLineCount">The number of lines of the file's text, as the file has them.</param>
+internal sealed record PreviewLayout(string Display, int[] FileLineOfLine, int[] ColumnBaseOfLine, int[] BreakOffsets, int FileLineCount);
+
+/// <summary>
+/// The pure parts of the file preview: which part of a file is read, how its long lines are cut for the display, what the display maps back to,
+/// and the copy of a selection. Pure apart from the file read in <see cref="ReadFile"/>.
+/// </summary>
+internal static class PreviewText
+{
+    /// <summary>The most a preview reads of a file, in bytes. A larger file is shown up to its last complete line inside this many bytes.</summary>
+    internal const int LimitBytes = 1024 * 1024;
+
+    /// <summary>The longest line piece the display shows. A line over this many characters is cut into pieces of at most this many.</summary>
+    internal const int PieceLength = 4_000;
+
+    /// <summary>
+    /// Lays out a text for the display. A line of at most <see cref="PieceLength"/> characters is one display line. A longer line is cut into
+    /// pieces, each the longest run of text elements that fits, so that no piece splits a surrogate pair or a grapheme; a single element longer
+    /// than a piece is cut before its surrogate pair when it has one.
+    /// </summary>
+    /// <param name="text">The text, with line breaks of <c>\n</c>, <c>\r\n</c>. A <c>\r</c> at a line's end is part of the line.</param>
+    internal static PreviewLayout Layout(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var display = new StringBuilder(text.Length + 16);
+        var fileLines = new List<int>();
+        var columns = new List<int>();
+        var breaks = new List<int>();
+        int line = 1;
+        int start = 0;
+        while (true)
+        {
+            int end = text.IndexOf('\n', start);
+            if (end < 0)
+            {
+                end = text.Length;
+            }
+
+            AppendLine(text, start, end, line, display, fileLines, columns, breaks);
+            if (end == text.Length)
+            {
+                break;
+            }
+
+            display.Append('\n');
+            start = end + 1;
+            line++;
+        }
+
+        // The empty line after a final line break counts, as it does in the editors, since the cursor can stand on it.
+        return new PreviewLayout(display.ToString(), fileLines.ToArray(), columns.ToArray(), breaks.ToArray(), line);
+    }
+
+    // The pieces of one file line, each a display line. A break between two pieces is an inserted one, and is recorded.
+    private static void AppendLine(
+        string text, int start, int end, int line, StringBuilder display, List<int> fileLines, List<int> columns, List<int> breaks)
+    {
+        int piece = start;
+        while (true)
+        {
+            int pieceEnd = PieceEnd(text, piece, end, PieceLength);
+            fileLines.Add(line);
+            columns.Add(piece - start);
+            display.Append(text, piece, pieceEnd - piece);
+            if (pieceEnd >= end)
+            {
+                return;
+            }
+
+            breaks.Add(display.Length);
+            display.Append('\n');
+            piece = pieceEnd;
+        }
+    }
+
+    /// <summary>
+    /// The end of the piece that starts at a position: the longest run of text elements from the start that is at most
+    /// <paramref name="maxLength"/> characters, and ends no later than the line. A piece never ends inside a surrogate pair or a grapheme cluster.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="start">The position where the piece starts.</param>
+    /// <param name="lineEnd">The end of the line the piece is in.</param>
+    /// <param name="maxLength">The most characters a piece has.</param>
+    internal static int PieceEnd(string text, int start, int lineEnd, int maxLength)
+    {
+        int limit = start + maxLength;
+        if (limit >= lineEnd)
+        {
+            return lineEnd;
+        }
+
+        int end = start;
+        while (end < limit)
+        {
+            int length = StringInfo.GetNextTextElementLength(text.AsSpan(end, lineEnd - end));
+            if (end + length > limit)
+            {
+                break;
+            }
+
+            end += length;
+        }
+
+        if (end > start)
+        {
+            return end;
+        }
+
+        // A single text element is longer than the piece: the piece ends before a surrogate pair that the limit would split.
+        return limit - 1 > start && char.IsHighSurrogate(text[limit - 1]) && char.IsLowSurrogate(text[limit]) ? limit - 1 : limit;
+    }
+
+    /// <summary>
+    /// The text of a selection of the display, without the breaks that were inserted into it, so that a copy holds the file's own text.
+    /// </summary>
+    /// <param name="display">The display text.</param>
+    /// <param name="start">The first offset of the selection.</param>
+    /// <param name="end">The offset after the selection.</param>
+    /// <param name="breaks">The offsets of the inserted breaks, in order.</param>
+    internal static string Copy(string display, int start, int end, IReadOnlyList<int> breaks)
+    {
+        var copy = new StringBuilder(Math.Max(0, end - start));
+        int next = 0;
+        for (int offset = start; offset < end; offset++)
+        {
+            while (next < breaks.Count && breaks[next] < offset)
+            {
+                next++;
+            }
+
+            if (next < breaks.Count && breaks[next] == offset)
+            {
+                continue;
+            }
+
+            copy.Append(display[offset]);
+        }
+
+        return copy.ToString();
+    }
+
+    /// <summary>
+    /// The number of bytes of a file's bytes that form the part shown. A file that was read to its end is all of them. A file that is larger
+    /// is cut after its last line break, not counting the break and a carriage return before it, and when it has no line break, at the limit,
+    /// before a character that the limit would split. A UTF-16 file is cut on a unit, and never before a surrogate pair's low half.
+    /// </summary>
+    /// <param name="bytes">The bytes read, which start with the byte order mark, if any.</param>
+    /// <param name="truncated">Whether the file is larger than the bytes read.</param>
+    internal static int PartLength(ReadOnlySpan<byte> bytes, bool truncated)
+    {
+        if (!truncated)
+        {
+            return bytes.Length;
+        }
+
+        if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+        {
+            return CutUtf16(bytes, 2, bigEndian: false);
+        }
+
+        if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        {
+            return CutUtf16(bytes, 2, bigEndian: true);
+        }
+
+        int bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+        return CutUtf8(bytes, bom);
+    }
+
+    private static int CutUtf8(ReadOnlySpan<byte> bytes, int bom)
+    {
+        if (bytes.Length <= bom)
+        {
+            return bytes.Length;
+        }
+
+        int newline = bytes.LastIndexOf((byte)'\n');
+        if (newline >= bom)
+        {
+            return newline > bom && bytes[newline - 1] == '\r' ? newline - 1 : newline;
+        }
+
+        // The last character may be cut by the limit: it is dropped when its lead byte says it has more bytes than were read.
+        int lead = bytes.Length - 1;
+        while (lead > bom && (bytes[lead] & 0xC0) == 0x80)
+        {
+            lead--;
+        }
+
+        return lead + SequenceLength(bytes[lead]) > bytes.Length ? lead : bytes.Length;
+    }
+
+    private static int CutUtf16(ReadOnlySpan<byte> bytes, int bom, bool bigEndian)
+    {
+        int units = (bytes.Length - bom) / 2;
+        for (int unit = units - 1; unit >= 0; unit--)
+        {
+            int at = bom + (2 * unit);
+            if (Unit(bytes, at, bigEndian) == '\n')
+            {
+                return at > bom && Unit(bytes, at - 2, bigEndian) == '\r' ? at - 2 : at;
+            }
+        }
+
+        int end = bom + (2 * units);
+        if (end - 2 >= bom && Unit(bytes, end - 2, bigEndian) is >= 0xD800 and <= 0xDBFF)
+        {
+            end -= 2;
+        }
+
+        return end;
+    }
+
+    private static int Unit(ReadOnlySpan<byte> bytes, int at, bool bigEndian) =>
+        bigEndian ? (bytes[at] << 8) | bytes[at + 1] : (bytes[at + 1] << 8) | bytes[at];
+
+    // The number of bytes of the UTF-8 sequence that a lead byte starts. A byte that is not a lead byte counts as one.
+    private static int SequenceLength(byte lead) => lead switch
+    {
+        < 0xC0 => 1,
+        < 0xE0 => 2,
+        < 0xF0 => 3,
+        _ => 4,
+    };
+
+    /// <summary>
+    /// Whether a path names a regular file. On Linux the file's identity is read without a stat that could block on a FIFO, as Logvu does; a
+    /// file with no identity is not regular then. Elsewhere the file must exist.
+    /// </summary>
+    /// <param name="path">The full path.</param>
+    internal static bool IsRegularFile(string path) => OperatingSystem.IsLinux() ? FileIdentity.TryGet(path) is not null : File.Exists(path);
+
+    /// <summary>
+    /// Reads the part of a file that a preview shows, and decodes it as the text editor does. The file is checked to be regular before it is
+    /// opened, since opening a FIFO would block. Nothing is read beyond the limit.
+    /// </summary>
+    /// <param name="path">The full path of the file.</param>
+    /// <param name="cancellation">Stops the read.</param>
+    internal static PreviewRead ReadFile(string path, CancellationToken cancellation)
+    {
+        string name = Path.GetFileName(path);
+        if (!File.Exists(path))
+        {
+            return new PreviewRead(null, $"{name} does not exist.");
+        }
+
+        if (!IsRegularFile(path))
+        {
+            return new PreviewRead(null, $"{name} is not a regular file, so it cannot be previewed.");
+        }
+
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        long length = stream.Length;
+        DateTime modified = File.GetLastWriteTimeUtc(path);
+        bool truncated = length > LimitBytes;
+        int wanted = (int)Math.Min(length, LimitBytes);
+        var bytes = new byte[wanted];
+        int filled = 0;
+        while (filled < wanted)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            int read = stream.Read(bytes, filled, wanted - filled);
+            if (read == 0)
+            {
+                break;
+            }
+
+            filled += read;
+        }
+
+        int part = PartLength(bytes.AsSpan(0, filled), truncated);
+        try
+        {
+            string text = TextEditorFactory.Decode(bytes[..part], path).Text;
+            return new PreviewRead(new PreviewFile(path, text, truncated, length, modified, Layout(text)), null);
+        }
+        catch (TextFileException ex)
+        {
+            return new PreviewRead(null, ex.Message);
+        }
+    }
+}
+
+/// <summary>
+/// The preview of a file in the browser's pane: its text in place of the listing, read-only and word-wrapped to the pane's width. Without the
+/// cursor the keys scroll it and the view itself has the focus; with the cursor (Space) the text has the focus, its caret and selection. The
+/// file is read on the thread pool; a read that is superseded, cancelled or late is dropped.
+/// </summary>
+/// <remarks>
+/// The text area is focusable only while the cursor shows, so that its caret is drawn only then: the editor sets its caret on every draw, so
+/// the caret cannot be hidden while the area has the focus. The area wraps only while the preview is shown, and the text is set with the wrap off,
+/// so that the editor computes the wrap once per load.
+/// </remarks>
+internal sealed class FilePreview : View
+{
+    /// <summary>Ctrl+F: finds in the previewed text, with the find bar's field focused.</summary>
+    internal static readonly Key FindKey = Key.F.WithCtrl;
+
+    /// <summary>Ctrl+C: copies the selection.</summary>
+    internal static readonly Key CopyKey = Key.C.WithCtrl;
+
+    /// <summary>Space: shows the cursor, or hides it when it is shown.</summary>
+    internal static readonly Key CursorKey = Key.Space;
+
+    /// <summary>The rows the wheel moves the text by, per notch.</summary>
+    private const int WheelRows = 3;
+
+    private readonly IApplication _app;
+    private readonly PreviewArea _area;
+    private readonly TextAreaSearch _find;
+    private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
+    private PreviewFile? _shown;
+    private string? _loading;
+    private bool _reloading;
+    private int _seq;
+    private CancellationTokenSource? _cancellation;
+    private bool _showCaret;
+    private bool _disposed;
+
+    /// <summary>Creates a preview with nothing shown. It is hidden until a file is shown.</summary>
+    /// <param name="app">The application, which runs the results of the reads on the UI thread.</param>
+    public FilePreview(IApplication app)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        _app = app;
+        CanFocus = true;
+        Visible = false;
+        _area = new PreviewArea(this)
+        {
+            X = 0,
+            Y = 0,
+            Width = Dim.Fill(),
+            Height = Dim.Fill(),
+            WordWrap = false,
+            TabInserts = false,
+            CanFocus = false,
+        };
+        _area.CaretChanged += (_, _) => Changed?.Invoke();
+        _find = new TextAreaSearch(() => _area, SetFindOpen);
+        _find.Bar.X = 0;
+        _find.Bar.Y = Pos.AnchorEnd(1);
+        _find.Bar.Width = Dim.Fill();
+        _find.Bar.Height = 1;
+        _find.Bar.Visible = false;
+
+        // The bar gives the focus to the text. Without the cursor the text cannot take it, so the preview takes it, and so does the bar when it closes.
+        _find.Bar.FocusPaneRequested += () => FocusWithoutCursor();
+        _find.Bar.Closed += () => FocusWithoutCursor();
+        // The bar is added by the owner, beside the preview and not inside it: while the field has the focus the preview counts as focused, and
+        // SetFocus would then do nothing, so the focus could not go back to the text.
+        Add(_area);
+    }
+
+    /// <summary>Raised when the state shown changed: the file, its position, the cursor, the find bar or the read. Raised on the UI thread.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised when a file is shown for the first time, after the listing is set aside. Raised on the UI thread.</summary>
+    public event Action? Shown;
+
+    /// <summary>Raised when the shown file is closed. Raised on the UI thread.</summary>
+    public event Action? Closed;
+
+    /// <summary>Raised with the reason when a file cannot be previewed, or when the shown file is gone. Raised on the UI thread.</summary>
+    public event Action<string>? Notice;
+
+    /// <summary>Raised with the path of the shown file when Enter is pressed. The owner closes the preview and opens the file.</summary>
+    public event Action<string>? OpenRequested;
+
+    /// <summary>Raised when Left is pressed without the cursor. The owner closes the preview.</summary>
+    public event Action? CloseRequested;
+
+    /// <summary>Whether a file is shown.</summary>
+    public bool IsShown => _shown is not null;
+
+    /// <summary>Whether a file is being read for the first time, with nothing shown yet.</summary>
+    public bool IsPending => _loading is not null && !_reloading;
+
+    /// <summary>The full path of the file shown, or null when none is shown.</summary>
+    public string? FilePath => _shown?.FilePath;
+
+    /// <summary>Whether the cursor is shown.</summary>
+    public bool ShowsCursor => _showCaret;
+
+    /// <summary>Whether the find bar is open.</summary>
+    public bool FindOpen => _find.IsOpen;
+
+    /// <summary>The writer of the terminal sequences for a copy, or null for the application's driver. A test sets it.</summary>
+    public Action<string>? WriteRaw
+    {
+        get => _area.WriteRaw;
+        set => _area.WriteRaw = value;
+    }
+
+    /// <summary>The function that reads a file. A test replaces it.</summary>
+    internal Func<string, CancellationToken, PreviewRead> Read
+    {
+        get => _read;
+        set => _read = value ?? throw new ArgumentNullException(nameof(value));
+    }
+
+    /// <summary>The text area that shows the text, for the tests.</summary>
+    internal TextArea Area => _area;
+
+    /// <summary>
+    /// The find bar. The owner adds it beside this view, and not inside it: while the field has the focus the preview counts as focused, so
+    /// <c>SetFocus</c> would do nothing and the focus could not go back to the text.
+    /// </summary>
+    internal SearchBar FindBar => _find.Bar;
+
+    /// <summary>The view that has the focus among the preview's parts: the text area while the cursor shows, else the preview.</summary>
+    internal View FocusedPart => _area.HasFocus ? _area : this;
+
+    /// <summary>The left part of the browser's hints while a file is shown, with or without the cursor.</summary>
+    /// <param name="cursor">Whether the cursor is shown.</param>
+    internal static Hint Hints(bool cursor) => cursor
+        ? KeyHints.Join(
+            KeyHints.Bound(Key.CursorDown, "↑↓←→ Move"),
+            KeyHints.Bound(CursorKey, "Space Hide cursor"),
+            KeyHints.Bound(FindKey, "^F Find"),
+            KeyHints.Bound(CopyKey, "^C Copy"),
+            KeyHints.Bound(Key.Enter, "Enter Open"),
+            KeyHints.Bound(Key.Esc, "Esc Back"))
+        : KeyHints.Join(
+            KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
+            KeyHints.Bound(CursorKey, "Space Cursor"),
+            KeyHints.Bound(FindKey, "^F Find"),
+            KeyHints.Bound(Key.Enter, "Enter Open"),
+            KeyHints.Bound(Key.CursorLeft, "← Back"));
+
+    /// <summary>
+    /// Starts reading a file for the first time. The listing stays until the read is applied, and <see cref="IsPending"/> is true meanwhile. A
+    /// read that is still running is superseded.
+    /// </summary>
+    /// <param name="path">The full path of the file.</param>
+    public void Begin(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        Load(path, reload: false);
+    }
+
+    /// <summary>Drops the read of a file that is not shown yet. Nothing changes when none is pending.</summary>
+    public void CancelPending()
+    {
+        if (!IsPending)
+        {
+            return;
+        }
+
+        CancelLoad();
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Reads the shown file again and keeps its scroll position and cursor, if there is a file shown. The F5 key does this.
+    /// </summary>
+    public void Reload()
+    {
+        if (_shown is { } shown)
+        {
+            Load(shown.FilePath, reload: true);
+        }
+    }
+
+    /// <summary>
+    /// Reads the shown file again when it changed on disk (its length or its last write time), and closes the preview when the file is gone. Does
+    /// nothing while a read is running, or when no file is shown.
+    /// </summary>
+    public void CheckDisk()
+    {
+        if (_shown is not { } shown || _loading is not null)
+        {
+            return;
+        }
+
+        if (!File.Exists(shown.FilePath))
+        {
+            Close();
+            Notice?.Invoke($"{Path.GetFileName(shown.FilePath)} does not exist. The preview is closed.");
+            return;
+        }
+
+        var info = new FileInfo(shown.FilePath);
+        if (info.Length != shown.Length || info.LastWriteTimeUtc != shown.Modified)
+        {
+            Load(shown.FilePath, reload: true);
+        }
+    }
+
+    /// <summary>Closes the shown file, or cancels the read that is pending. The find bar closes with it.</summary>
+    public void Close()
+    {
+        bool wasShown = IsShown;
+        CancelLoad();
+        if (_find.IsOpen)
+        {
+            _find.Close();
+        }
+
+        _showCaret = false;
+        _shown = null;
+        _area.WordWrap = false;
+        _area.LoadText(string.Empty);
+        _area.CanFocus = false;
+        Visible = false;
+        if (wasShown)
+        {
+            Closed?.Invoke();
+        }
+
+        Changed?.Invoke();
+    }
+
+    /// <summary>Opens the find bar with its field focused, or takes the focus to it when it is open. Ctrl+F does this.</summary>
+    public void OpenFind() => _find.Open(focusBar: true);
+
+    /// <summary>Closes the find bar and gives the focus back to the text.</summary>
+    public void CloseFind()
+    {
+        _find.Close();
+        FocusWithoutCursor();
+    }
+
+    /// <summary>The status of the preview: the position, with the file's lines, or the read in progress.</summary>
+    public string StatusText()
+    {
+        if (IsPending)
+        {
+            return "Reading…";
+        }
+
+        if (_shown is not { } shown)
+        {
+            return string.Empty;
+        }
+
+        string cut = shown.Cut ? $"first {PreviewText.LimitBytes / (1024 * 1024)} MB  " : string.Empty;
+        string position = _showCaret ? CaretLocation(shown.Layout) : ScrollPosition(_area.Viewport.Y, _area.VisualRows, _area.Viewport.Height);
+        int lines = shown.Layout.FileLineCount;
+        string count = lines == 1 ? "1 line" : $"{lines.ToString("N0", CultureInfo.InvariantCulture)} lines";
+        return $"preview  {cut}{position}  {count}";
+    }
+
+    /// <summary>The caret's place in the file: its line, and its column, both counted in the file's own text.</summary>
+    private string CaretLocation(PreviewLayout layout)
+    {
+        TextLocation caret = _area.Document!.GetLocation(_area.CaretOffset);
+        int index = Math.Clamp(caret.Line - 1, 0, layout.FileLineOfLine.Length - 1);
+        return $"{layout.FileLineOfLine[index]}:{layout.ColumnBaseOfLine[index] + caret.Column}";
+    }
+
+    // The scroll position, in the words of mdedit's status: All when every row fits, Top and Bot at the ends, else the percentage of the way down.
+    // Mdedit keeps its own copy of these words, which Termex cannot reference.
+    private static string ScrollPosition(int top, int rows, int pageRows)
+    {
+        int max = rows - pageRows;
+        if (max <= 0)
+        {
+            return "All";
+        }
+
+        if (top <= 0)
+        {
+            return "Top";
+        }
+
+        return top >= max ? "Bot" : $"{top * 100 / max}%";
+    }
+
+    /// <summary>The keys of the preview. The text area passes its keys here first, and so does the preview itself when it has the focus.</summary>
+    /// <param name="key">The key.</param>
+    /// <returns>True when the key is handled. A key that is not, goes on to the browser and the workspace.</returns>
+    internal bool HandleKey(Key key)
+    {
+        if (!IsShown)
+        {
+            return false;
+        }
+
+        if (key == FindKey)
+        {
+            OpenFind();
+            return true;
+        }
+
+        if (key == Key.F3 || key == Key.F3.WithShift)
+        {
+            _find.Find(next: key == Key.F3);
+            return true;
+        }
+
+        if (key == Key.F5)
+        {
+            Reload();
+            return true;
+        }
+
+        if (key == Key.Enter)
+        {
+            OpenRequested?.Invoke(FilePath!);
+            return true;
+        }
+
+        return _showCaret ? HandleCursorKey(key) : HandleScrollKey(key);
+    }
+
+    // The keys without the cursor: scroll, close with Left, and show the cursor with Space. Editing keys do nothing, and the rest go on.
+    private bool HandleScrollKey(Key key)
+    {
+        if (key.IsAlt)
+        {
+            return false;
+        }
+
+        Key bare = key.NoShift.NoCtrl;
+        int page = Math.Max(1, _area.Viewport.Height);
+        if (bare == Key.CursorUp)
+        {
+            ScrollBy(-1);
+            return true;
+        }
+
+        if (bare == Key.CursorDown)
+        {
+            ScrollBy(1);
+            return true;
+        }
+
+        if (bare == Key.PageUp)
+        {
+            ScrollBy(-page);
+            return true;
+        }
+
+        if (bare == Key.PageDown)
+        {
+            ScrollBy(page);
+            return true;
+        }
+
+        if (bare == Key.Home)
+        {
+            ScrollTo(0);
+            return true;
+        }
+
+        if (bare == Key.End)
+        {
+            ScrollTo(int.MaxValue);
+            return true;
+        }
+
+        if (bare == Key.CursorLeft)
+        {
+            CloseRequested?.Invoke();
+            return true;
+        }
+
+        if (bare == Key.CursorRight)
+        {
+            return true;
+        }
+
+        if (key == CursorKey)
+        {
+            ShowCursor();
+            return true;
+        }
+
+        if (key == Key.Delete || key == Key.Backspace || key == Key.InsertChar || key == CopyKey
+            || key == Key.X.WithCtrl || key == Key.V.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl)
+        {
+            return true;
+        }
+
+        Rune rune = key.AsRune;
+        return rune != default && !Rune.IsControl(rune);
+    }
+
+    // The keys with the cursor: Space hides it, and Ctrl+C copies the selection. The movement keys and the selection are the editor's.
+    private bool HandleCursorKey(Key key)
+    {
+        if (key == CursorKey)
+        {
+            HideCursor();
+            return true;
+        }
+
+        if (key == CopyKey)
+        {
+            CopySelection();
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>The mouse: the wheel scrolls the text. Without the cursor a click takes the focus and does nothing else.</summary>
+    /// <param name="mouse">The mouse event.</param>
+    /// <returns>True when the event is handled.</returns>
+    internal bool HandleMouse(Mouse mouse)
+    {
+        if (!IsShown)
+        {
+            return false;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.WheeledDown))
+        {
+            ScrollBy(WheelRows);
+            return true;
+        }
+
+        if (mouse.Flags.HasFlag(MouseFlags.WheeledUp))
+        {
+            ScrollBy(-WheelRows);
+            return true;
+        }
+
+        if (_showCaret)
+        {
+            return false;
+        }
+
+        FocusWithoutCursor();
+        return true;
+    }
+
+    /// <inheritdoc/>
+    protected override bool OnKeyDown(Key key) => HandleKey(key) || base.OnKeyDown(key);
+
+    /// <inheritdoc/>
+    protected override bool OnMouseEvent(Mouse mouse) => HandleMouse(mouse) || base.OnMouseEvent(mouse);
+
+    // Shows the cursor on the first visible row, without scrolling, and gives the text the focus.
+    private void ShowCursor()
+    {
+        _showCaret = true;
+        _area.CanFocus = true;
+        _area.CaretOffset = _area.OffsetOfTopRow();
+        _area.SetFocus();
+        Changed?.Invoke();
+    }
+
+    // Hides the cursor and drops the selection, without scrolling, and gives the preview the focus.
+    private void HideCursor()
+    {
+        _showCaret = false;
+        _area.ClearSelection();
+        FocusWithoutCursor();
+        _area.CanFocus = false;
+        Changed?.Invoke();
+    }
+
+    // Without the cursor the preview has the focus, since its text cannot take it.
+    private void FocusWithoutCursor()
+    {
+        if (!_showCaret)
+        {
+            SetFocus();
+        }
+    }
+
+    // Copies the selection to the clipboard and to the terminal, without the breaks that were inserted for the display.
+    private void CopySelection()
+    {
+        if (!_area.HasSelection || _shown is not { } shown)
+        {
+            return;
+        }
+
+        string text = PreviewText.Copy(shown.Layout.Display, _area.SelectionStart, _area.SelectionEnd, shown.Layout.BreakOffsets);
+        _app.Clipboard?.TrySetClipboardData(text);
+        if (Osc52.Fits(text))
+        {
+            Action<string> write = _area.WriteRaw ?? (sequence => _app.Driver?.WriteRaw(sequence));
+            write(Osc52.Build(text));
+        }
+    }
+
+    private void ScrollBy(int rows) => ScrollTo(_area.Viewport.Y + rows);
+
+    // Scrolls to a row, clamped to the rows of the text. The caret and the selection stay where they are.
+    private void ScrollTo(int top)
+    {
+        int max = Math.Max(0, _area.VisualRows - Math.Max(0, _area.Viewport.Height));
+        int y = Math.Clamp(top, 0, max);
+        if (y == _area.Viewport.Y)
+        {
+            return;
+        }
+
+        _area.Viewport = _area.Viewport with { Y = y };
+        Changed?.Invoke();
+    }
+
+    // Shows the find bar's row at the bottom of the preview, and takes it from the text.
+    private void SetFindOpen(bool open)
+    {
+        _find.Bar.Visible = open;
+        _area.Height = open ? Dim.Fill(1) : Dim.Fill();
+    }
+
+    // Starts a read of a file on the thread pool. The read is applied on the UI thread, when it is still the latest one.
+    private void Load(string path, bool reload)
+    {
+        CancelLoad();
+        int seq = _seq;
+        var cancellation = new CancellationTokenSource();
+        _cancellation = cancellation;
+        _loading = path;
+        _reloading = reload;
+        Changed?.Invoke();
+        Func<string, CancellationToken, PreviewRead> read = _read;
+        Task.Run(() => ReadOnThreadPool(read, path, seq, cancellation));
+    }
+
+    private void ReadOnThreadPool(Func<string, CancellationToken, PreviewRead> read, string path, int seq, CancellationTokenSource cancellation)
+    {
+        PreviewRead result;
+        try
+        {
+            result = read(path, cancellation.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            // Any failure of the read is a refusal: a read that throws must not leave the preview waiting for it.
+            result = new PreviewRead(null, $"{Path.GetFileName(path)} cannot be read: {ex.Message}");
+        }
+
+        if (cancellation.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _app.Invoke(() => Apply(seq, result));
+    }
+
+    // Shows a read file, or reports why it cannot be shown. A result of a read that is no longer the latest is dropped.
+    private void Apply(int seq, PreviewRead result)
+    {
+        if (_disposed || seq != _seq)
+        {
+            return;
+        }
+
+        _loading = null;
+        _reloading = false;
+        _cancellation = null;
+        if (result.File is not { } file)
+        {
+            if (IsShown)
+            {
+                Close();
+            }
+
+            Notice?.Invoke(result.Refusal ?? "The file cannot be previewed.");
+            Changed?.Invoke();
+            return;
+        }
+
+        bool first = !IsShown;
+        Visible = true;
+        ShowFile(file, keepPosition: !first);
+        if (first)
+        {
+            SetFocus();
+            Shown?.Invoke();
+        }
+
+        Changed?.Invoke();
+    }
+
+    // Sets the text of a file, once per load, with the wrap off so that the editor does not wrap the text before the highlighting is set. The
+    // wrap goes on afterwards, while the preview is shown. A reload keeps the scroll position and the caret, clamped to the new text.
+    private void ShowFile(PreviewFile file, bool keepPosition)
+    {
+        int top = _area.Viewport.Y;
+        int caret = _area.CaretOffset;
+        _area.WordWrap = false;
+        _area.LoadText(file.Layout.Display);
+        _area.HighlightingDefinition = SyntaxHighlighting.ForFile(file.FilePath, file.Text);
+        _shown = file;
+        _area.WordWrap = true;
+        if (keepPosition)
+        {
+            _area.CaretOffset = Math.Min(caret, _area.Document!.TextLength);
+            ScrollTo(top);
+        }
+    }
+
+    private void CancelLoad()
+    {
+        _seq++;
+        _cancellation?.Cancel();
+        _cancellation = null;
+        _loading = null;
+        _reloading = false;
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && !_disposed)
+        {
+            _disposed = true;
+            CancelLoad();
+            _area.WordWrap = false;
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// The text of the preview. Its keys are the preview's: a key that is not handled there goes on to the editor, which has no edits, as the
+    /// editor is read-only, and its selection and movement keys with the cursor.
+    /// </summary>
+    private sealed class PreviewArea : TextArea
+    {
+        // The name of the editor's method that maps a point of the viewport to a document offset.
+        private const string MousePositionMethodName = "MousePositionToOffset";
+
+        private readonly FilePreview _owner;
+
+        public PreviewArea(FilePreview owner)
+        {
+            _owner = owner;
+            ReadOnly = true;
+        }
+
+        /// <summary>The number of rows the text takes when wrapped to the width.</summary>
+        internal int VisualRows => GetContentHeight();
+
+        /// <summary>
+        /// The offset of the first character of the top row that is shown. The editor's method that maps a point of the viewport to an offset is
+        /// not public, so it is called by reflection, as the source editor calls its caret's row (see <c>SourceEditor</c>).
+        /// </summary>
+        internal int OffsetOfTopRow()
+        {
+            MethodInfo method = typeof(Editor).GetMethod(MousePositionMethodName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
+                ?? throw new InvalidOperationException($"Terminal.Gui.Editor no longer has the method '{MousePositionMethodName}'.");
+            return method.Invoke(this, [new System.Drawing.Point(0, 0)]) is int offset
+                ? offset
+                : throw new InvalidOperationException($"The method '{MousePositionMethodName}' of the editor does not return an integer.");
+        }
+
+        protected override bool OnKeyDown(Key key) => _owner.HandleKey(key) || base.OnKeyDown(key);
+
+        protected override bool OnMouseEvent(Mouse mouse) => _owner.HandleMouse(mouse) || base.OnMouseEvent(mouse);
+    }
+}

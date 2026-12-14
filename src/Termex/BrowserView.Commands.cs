@@ -2,6 +2,7 @@ using System.Globalization;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
+using Terminal.Gui.Input;
 using Terminal.Gui.Views;
 
 namespace Termex;
@@ -44,6 +45,7 @@ internal sealed partial class BrowserView
     // The menus: the groups of the context menu, which the palette lists as one. A group with no command is left out. They are for the active pane.
     private IReadOnlyList<PaletteCommand>[] CommandGroups()
     {
+        if (_active.IsPreviewing) return PreviewGroups();
         FileListView list = _active.List;
         IReadOnlyList<FolderEntry> targets = list.Selected;
         bool any = targets.Count > 0;
@@ -87,9 +89,36 @@ internal sealed partial class BrowserView
 
     private void ShowCommandPalette() => ShowPalette(CommandGroups().SelectMany(group => group).ToArray());
 
-    // Shift+F1: the copy items of the cursor's entry, beside its row.
+    // The commands of a shown preview, and the copy items of its file. The keys are the preview's, and each command raises its key.
+    private IReadOnlyList<PaletteCommand>[] PreviewGroups()
+    {
+        bool cursor = _active.Preview.ShowsCursor;
+        var view = new List<PaletteCommand>
+        {
+            new("Find", FilePreview.FindKey, "^F"),
+            new("Find next", Key.F3, "F3"),
+            new("Find previous", Key.F3.WithShift, "⇧F3"),
+            new(cursor ? "Hide cursor" : "Show cursor", FilePreview.CursorKey, "Space"),
+        };
+        if (cursor) view.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));
+        view.Add(new PaletteCommand("Open", Key.Enter, "Enter"));
+        view.Add(new PaletteCommand("Close", Key.Esc, "Esc"));
+        view.Add(new PaletteCommand("Refresh", Key.F5, "F5"));
+        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "^L"));
+        IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
+        IReadOnlyList<PaletteCommand>[] groups = [view, copy];
+        return groups.Where(group => group.Count > 0).ToArray();
+    }
+
+    // Shift+F1: the copy items of the cursor's entry, beside its row. While a preview shows, those of its file, beside the status.
     private void ShowCopyItemsOfCursor()
     {
+        if (_active.IsPreviewing)
+        {
+            ShowMenu(_active.StatusLabel.FrameToScreen(), [_host.CopyPathItems(_active.PreviewPath!)]);
+            return;
+        }
+
         FileListView list = _active.List;
         if (list.Current is not { } entry) return;
         ShowMenu(CursorAnchor(list), [_host.CopyPathItems(entry.FullPath)]);

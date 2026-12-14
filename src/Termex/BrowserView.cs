@@ -87,7 +87,7 @@ internal sealed partial class BrowserView : View
     public string Folder => _active.List.Folder.Length > 0 ? _active.List.Folder : _startFolder;
 
     /// <summary>The path of the cursor's entry in the active pane, or null when no row is shown.</summary>
-    public string? CurrentPath => _active.List.Current?.FullPath;
+    public string? CurrentPath => _active.IsPreviewing ? _active.PreviewPath : _active.List.Current?.FullPath;
 
     /// <summary>The pane that has the focus, or had it last. The commands act on it.</summary>
     internal BrowserPane Active => _active;
@@ -149,7 +149,7 @@ internal sealed partial class BrowserView : View
             RefreshAll();
         }
 
-        (_focusOnActivate ?? _active.List).SetFocus();
+        (_focusOnActivate ?? ActiveBody).SetFocus();
         _focusOnActivate = null;
         foreach (BrowserPane pane in _panes) pane.ShowFolderInPath();
         ReportFolder();
@@ -161,8 +161,11 @@ internal sealed partial class BrowserView : View
         _focusOnActivate = FocusedPart;
     }
 
-    /// <summary>Gives the focus to the active list, as when the browser is shown again.</summary>
-    public void FocusList() => _active.List.SetFocus();
+    /// <summary>Gives the focus to the active list, or to its preview while one shows, as when the browser is shown again.</summary>
+    public void FocusList() => ActiveBody.SetFocus();
+
+    // The part of the active pane that shows the folder or the file: its preview while one shows, else its list.
+    private View ActiveBody => _active.IsPreviewing ? _active.Preview.FocusedPart : _active.List;
 
     /// <summary>Reads the folders of both panes again, keeping the selections. Does nothing before the first activation.</summary>
     public void Refresh()
@@ -180,7 +183,7 @@ internal sealed partial class BrowserView : View
     internal View Divider => _divider;
 
     // The part of the active pane that has the focus: its path, its find field, or else its list.
-    private View FocusedPart => _active.PathBox.HasFocus ? _active.PathBox : _active.FindField.HasFocus ? _active.FindField : _active.List;
+    private View FocusedPart => _active.PathBox.HasFocus ? _active.PathBox : _active.FindField.HasFocus ? _active.FindField : ActiveBody;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -230,9 +233,10 @@ internal sealed partial class BrowserView : View
         // In a list of a split, Tab and Shift+Tab take the focus to the other pane's list.
         if (key == Key.Tab || key == Key.Tab.WithShift)
         {
-            if (_active.List.HasFocus && Other is { } other)
+            if ((_active.List.HasFocus || _active.IsPreviewing) && Other is { } other)
             {
-                other.List.SetFocus();
+                // The other pane's list is hidden while its preview shows, so the focus goes to the part that is shown.
+                (other.IsPreviewing ? other.Preview.FocusedPart : other.List).SetFocus();
                 return true;
             }
 
@@ -268,6 +272,8 @@ internal sealed partial class BrowserView : View
     // The keys that act on the active list's cursor, marks and folder. The list has the focus for these.
     private bool ListKey(Key key)
     {
+        // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
+        if (_active.IsPreviewing) return false;
         if (key == Key.N.WithCtrl) return Run(NewFolder);
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
         if (key == Key.Delete) return Run(Delete);
@@ -294,6 +300,8 @@ internal sealed partial class BrowserView : View
     // Tab and Shift+Tab move the focus through the path, the list and the find field (while it is shown) of the active pane.
     private bool CycleFocus(int step)
     {
+        // A shown preview has no path or find field, so there is nothing to cycle through in a single pane.
+        if (_active.IsPreviewing) return true;
         View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField] : [_active.PathBox, _active.List];
         int index = Array.IndexOf(order, FocusedPart);
         View next = order[(index + step + order.Length) % order.Length];
@@ -336,6 +344,9 @@ internal sealed partial class BrowserView : View
         };
         pane.Changed += ReportFolder;
         pane.List.Notice += _host.ShowInfo;
+        pane.Notice += _host.ShowInfo;
+        pane.PreviewOpenRequested += path => _host.OpenFile(path);
+        pane.PreviewChanged += ShowHints;
         pane.List.FileActivated += entry => _host.OpenFile(entry.FullPath);
         pane.List.ContextRequested += point => ShowContextMenu(point);
         pane.List.HeaderContextRequested += ShowFormatMenu;
@@ -351,6 +362,7 @@ internal sealed partial class BrowserView : View
         if (pane == _active) return;
         _active = pane;
         UpdateDimming();
+        ShowHints();
         ReportFolder();
     }
 
@@ -416,7 +428,7 @@ internal sealed partial class BrowserView : View
     // Reads the folders of both panes again, each keeping its selection. The active pane's folder is what the tab label shows.
     private void RefreshAll()
     {
-        foreach (BrowserPane pane in _panes) pane.List.Refresh();
+        foreach (BrowserPane pane in _panes) pane.Reread();
     }
 
     // The other pane's list, read again after a file operation. The active pane is read by the operation itself.
@@ -426,8 +438,16 @@ internal sealed partial class BrowserView : View
     }
 
     // All of them fit in 80 columns. The other keys are in the menu. A split has the copy and move keys in place of the find and mark keys.
+    // While the active pane shows a file, the hints are the preview's, with the cursor or without it. The right part is the same.
     private void ShowHints()
     {
+        Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        if (_active.IsPreviewing)
+        {
+            _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);
+            return;
+        }
+
         Hint middle = _panes.Count > 1
             ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
             : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.Space, "Space Mark"));
@@ -437,7 +457,6 @@ internal sealed partial class BrowserView : View
             middle,
             KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
             KeyHints.Bound(Key.Delete, "Del Delete"));
-        Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
         _hints.Show(left, right);
     }
 

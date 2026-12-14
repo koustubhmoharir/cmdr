@@ -158,8 +158,14 @@ public sealed partial class FileListView : View
     /// <summary>Raised when any of the state of the list changed. Raised on the UI thread.</summary>
     public event Action? Changed;
 
-    /// <summary>Raised when Enter, a double click, or Right is used on a file. The list does not open files itself.</summary>
+    /// <summary>Raised when Enter or a double click is used on a file. The list does not open files itself.</summary>
     public event Action<FolderEntry>? FileActivated;
+
+    /// <summary>
+    /// Raised when Right is pressed on a file that the cursor is on, while no folder is loading. The owner decides what to show of the file; the
+    /// list does nothing else with the key.
+    /// </summary>
+    public event Action<FolderEntry>? PreviewRequested;
 
     /// <summary>
     /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/> or Shift+F10) is pressed, and on a right click. The point is on the screen:

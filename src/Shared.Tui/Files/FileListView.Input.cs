@@ -87,9 +87,16 @@ public sealed partial class FileListView
 
         if (key == Key.CursorRight)
         {
-            if (!IsLoading && Current is { IsFolder: true } folder)
+            if (!IsLoading && Current is { } entry)
             {
-                Open(folder.FullPath);
+                if (entry.IsFolder)
+                {
+                    Open(entry.FullPath);
+                }
+                else
+                {
+                    PreviewRequested?.Invoke(entry);
+                }
             }
 
             return true;

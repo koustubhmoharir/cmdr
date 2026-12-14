@@ -2,7 +2,7 @@
 
 termex is a terminal workspace for Markdown, configuration, delimited data and plain text. Documents
 stay open in tabs, including unsaved changes and undo history, while you browse or work in another tab.
-The editors are also available as standalone commands. See [mdedit](mdedit.md), [cfgedit](cfgedit.md)
+The editors have guides of their own: [mdedit](mdedit.md), [cfgedit](cfgedit.md)
 and [csvedit](csvedit.md). cmdr and logvu configurations open in tabs too, see
 [Commands and logs configs](#commands-and-logs-configs).
 
@@ -50,8 +50,8 @@ reloading a grid with populated formulas warns even after a save. See [CSV formu
 
 ## Commands and logs configs
 
-A `.json` or `.jsonc` file whose `$schema` names the schema of cmdr or of logvu opens in a tab that shows the same
-window as the standalone command. termex reads the first 4 KB of a file to find the `$schema`. A file that does not
+A `.json` or `.jsonc` file whose `$schema` names the schema of cmdr or of logvu opens in a tab that runs its
+commands or shows its logs. termex reads the first 4 KB of a file to find the `$schema`. A file that does not
 load shows its error, and then the question of Open with.
 
 - Commands in a cmdr tab keep running while the tab is hidden. Programs can still be run from termex meanwhile.
@@ -74,7 +74,13 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 |---|---|
 | Enter or double-click | Open the file, or enter the folder |
 | Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
-| Right / Left or Alt+Up | Enter the folder / go up |
+| Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
+| Space, while a preview shows | Show or hide the cursor in the preview |
+| Up / Down, PgUp, PgDn, Home, End, wheel | Scroll the preview; with the cursor, move it |
+| Ctrl+F, F3, Shift+F3 | Find in the previewed text |
+| Ctrl+C, while the cursor shows in a preview | Copy the selection |
+| Enter, while a preview shows | Close the preview and open the file |
+| Esc, while a preview shows | Close its find bar, then the preview |
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
 | Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
@@ -107,6 +113,20 @@ On Windows a Blocked column appears when a file in the folder is marked as downl
 plus a margin, so the other columns stay where they are while the list scrolls.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
+
+### Preview
+
+Right on a file shows its text in place of the list, read-only and word-wrapped to the width of the pane. The status
+says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
+number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
+copies a selection. Esc closes a find bar first, then the preview; Ctrl+L closes it and types a path. Enter closes the
+preview and opens the file, as Enter in the list does. F5 reads the file again. A file that changed on disk is read again
+when the browser is shown, and a file that is gone closes the preview.
+
+Only a regular file that is text can be previewed: UTF-8, or UTF-8 or UTF-16 with a byte order mark, and without NUL
+characters. Other files are refused with the reason on the message line, as the text editor refuses them. A file larger
+than 1 MB shows its first complete lines inside 1 MB, and its status says `first 1 MB`. A line over 4,000 characters is
+shown in pieces of at most 4,000 characters, and the status counts the lines of the file. Devices and pipes are not read. The commands that change the list do not act while a preview shows.
 
 ### Columns and formats
 
@@ -166,7 +186,7 @@ comments, and JSON5), YAML, TOML, `.env`, shell scripts and Markdown. The langua
 of a script without a known extension. Files over 2 MB (2,097,152 characters), or with a line over 20,000 characters, are
 shown without colours.
 
-For editor-specific controls and format limits, see the linked standalone editor guides above.
+For editor-specific controls and format limits, see the linked editor guides above.
 
 ## Run a program
 

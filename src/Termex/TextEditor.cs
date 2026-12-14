@@ -29,7 +29,14 @@ public sealed class TextEditorFactory : IEditorFactory
         }
         catch (TextFileException ex) { throw new IOException(ex.Message, ex); }
     }
-    private static SourceText Decode(byte[] bytes, string path)
+    /// <summary>
+    /// Decodes the bytes of a text file: UTF-8 or a BOM-marked UTF-8 or UTF-16 text, with no NUL character. The text editor and the file
+    /// preview use it, so that both refuse the same files with the same messages.
+    /// </summary>
+    /// <param name="bytes">The bytes of the file, or of the part of it that is read.</param>
+    /// <param name="path">The path of the file, for the error.</param>
+    /// <exception cref="TextFileException">The bytes are not text, or contain a NUL character.</exception>
+    internal static SourceText Decode(byte[] bytes, string path)
     {
         SourceText text = SourceText.Decode(bytes, path);
         if (text.Text.Contains('\0')) throw new TextFileException("The file contains NUL characters and cannot be opened as text.") { Path = path };

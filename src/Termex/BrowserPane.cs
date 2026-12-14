@@ -15,6 +15,7 @@ internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Show
 /// <summary>
 /// One side of the browser tab: the path row, with the status at its right, the folder's list, and the find row while finding. A pane has its
 /// own folder, history, marks, search, sort and file type. The browser shows one pane, or two side by side, and decides which one is active.
+/// A file's preview takes the place of the list while it shows (see <see cref="FilePreview"/>).
 /// </summary>
 /// <remarks>
 /// The path shows the folder again once the user leaves it, and it is read-only while the pane is not the active one, so that the active pane is
@@ -28,8 +29,12 @@ internal sealed class BrowserPane : View
     private readonly Label _status;
     private readonly View _findRow;
     private readonly TextField _find;
+    private readonly FilePreview _preview;
     private readonly FolderNameCache _names = new();
     private bool _wasSearching;
+    private bool _isActive;
+    private bool _findRowWasVisible;
+    private ListState? _stateWhenRequested;
     private int _statusWidth = -1;
     private int _listReserve;
     private FileTypeFilter? _fileType;
@@ -44,6 +49,7 @@ internal sealed class BrowserPane : View
         CanFocus = true;
         _list = new FileListView(app, columns, readDetails) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _list.Changed += OnListChanged;
+        _list.PreviewRequested += OnPreviewRequested;
 
         _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
         var completion = new AppendAutocomplete(_path) { SuggestionGenerator = new PathCompletion(() => Folder, _names) };
@@ -64,12 +70,30 @@ internal sealed class BrowserPane : View
         _findRow = new View { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
         _findRow.Add(new Label { X = 0, Y = 0, Width = 6, Height = 1, Text = "Find: " }, _find);
 
-        Add(_path, _status, _list, _findRow);
+        // The preview takes the list's place, from the row below the path to the bottom of the pane, and its find bar takes the last row.
+        _preview = new FilePreview(app) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _preview.Changed += OnPreviewChanged;
+        _preview.Shown += OnPreviewShown;
+        _preview.Closed += OnPreviewClosed;
+        _preview.Notice += message => Notice?.Invoke(message);
+        _preview.OpenRequested += OnPreviewOpenRequested;
+        _preview.CloseRequested += ClosePreview;
+
+        Add(_path, _status, _list, _findRow, _preview, _preview.FindBar);
         UpdateStatus();
     }
 
     /// <summary>Raised after the list's folder, marks, search or status changed, once the pane has shown it. Raised on the UI thread.</summary>
     public event Action? Changed;
+
+    /// <summary>Raised when the preview shows or closes, so that the browser shows the hints of the pane's state. Raised on the UI thread.</summary>
+    public event Action? PreviewChanged;
+
+    /// <summary>Raised with a message that the browser shows, such as the reason a file cannot be previewed. Raised on the UI thread.</summary>
+    public event Action<string>? Notice;
+
+    /// <summary>Raised with the path of a file when Enter opens it from the preview, after the preview is closed. Raised on the UI thread.</summary>
+    public event Action<string>? PreviewOpenRequested;
 
     /// <summary>The folder shown, or an empty string before the first folder is opened.</summary>
     public string Folder => _list.Folder;
@@ -80,11 +104,18 @@ internal sealed class BrowserPane : View
     /// <summary>The file type the list shows, or null for every entry.</summary>
     public FileTypeFilter? FileType => _fileType;
 
+    /// <summary>Whether a file's preview shows in place of the list.</summary>
+    public bool IsPreviewing => _preview.IsShown;
+
+    /// <summary>The path of the file the preview shows, or null when none shows.</summary>
+    public string? PreviewPath => _preview.FilePath;
+
     // The parts, for the tests and the browser.
     internal TextField PathBox => _path;
     internal TextField FindField => _find;
     internal View FindRow => _findRow;
     internal Label StatusLabel => _status;
+    internal FilePreview Preview => _preview;
 
     /// <summary>Shows the list only for the file types the type shows. Null, or a type that shows every entry, lists all of them.</summary>
     /// <param name="type">The file type.</param>
@@ -97,12 +128,19 @@ internal sealed class BrowserPane : View
 
     /// <summary>Makes the path editable and the pane's path clear, or dims the path of a pane that is not the active one.</summary>
     /// <param name="active">Whether the pane is the active one.</param>
-    public void SetActive(bool active) => _path.Enabled = active;
+    public void SetActive(bool active)
+    {
+        _isActive = active;
+        UpdatePathEnabled();
+    }
+
+    // The path is editable only in the active pane, and not while a file's preview shows, which names the file in it.
+    private void UpdatePathEnabled() => _path.Enabled = _isActive && !_preview.IsShown;
 
     /// <summary>Puts the path's text in the field, unless the user is typing in it. The browser calls it when the folder shown may have changed.</summary>
     public void ShowFolderInPath()
     {
-        if (_path.HasFocus) return;
+        if (_path.HasFocus || _preview.IsShown) return;
         if (_path.Text != Folder)
         {
             PutPath(Folder);
@@ -121,27 +159,48 @@ internal sealed class BrowserPane : View
         _path.MoveEnd();
     }
 
-    /// <summary>Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder.</summary>
+    /// <summary>Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder. A shown preview closes first.</summary>
     public void FocusPath()
     {
+        if (_preview.IsShown) ClosePreview();
         _path.SetFocus();
         _path.SelectAll();
     }
 
-    /// <summary>Ctrl+F: shows the find row, or takes the focus back to it when it is shown.</summary>
+    /// <summary>Ctrl+F: shows the find row, or takes the focus back to it when it is shown. While a preview shows, it finds in the preview's text.</summary>
     public void ShowFind()
     {
+        if (_preview.IsShown)
+        {
+            _preview.OpenFind();
+            return;
+        }
+
         _findRow.Visible = true;
         UpdateListHeight();
         _find.SetFocus();
     }
 
     /// <summary>
-    /// One step of Esc in this pane, and whether there was one: the path restores the folder, the find row closes, a load or a running search is
-    /// cancelled, and the marks are cleared. False when there is nothing to undo.
+    /// One step of Esc in this pane, and whether there was one: a read of a preview is cancelled, the preview's find bar closes, then the
+    /// preview closes; the path restores the folder, the find row closes, a load or a running search is cancelled, and the marks are cleared.
+    /// False when there is nothing to undo.
     /// </summary>
     public bool EscapeStep()
     {
+        if (_preview.IsPending)
+        {
+            _preview.CancelPending();
+            return true;
+        }
+
+        if (_preview.IsShown)
+        {
+            if (_preview.FindOpen) _preview.CloseFind();
+            else ClosePreview();
+            return true;
+        }
+
         if (_path.HasFocus)
         {
             PutPath(Folder);
@@ -198,12 +257,74 @@ internal sealed class BrowserPane : View
     // closed here. Then the path, the status and the browser follow the list.
     private void OnListChanged()
     {
+        // A pending preview is dropped when the user did something with the list: the cursor, the folder, the marks, the sort or the search. The
+        // results of a search that is still running do not count.
+        if (_preview.IsPending && ListState.Of(_list) != _stateWhenRequested) _preview.CancelPending();
         bool searchEnded = _wasSearching && !_list.IsSearching;
         _wasSearching = _list.IsSearching;
         if (searchEnded && _findRow.Visible && _find.Text.Length > 0) CloseFindRow(focusList: false);
         ShowFolderInPath();
         UpdateStatus();
         Changed?.Invoke();
+    }
+
+    // Right on a file: its preview is read, and the list stays until the read is applied.
+    private void OnPreviewRequested(FolderEntry entry)
+    {
+        _stateWhenRequested = ListState.Of(_list);
+        _preview.Begin(entry.FullPath);
+    }
+
+    // The preview is shown: the list is set aside, with its find row, and the path names the file.
+    private void OnPreviewShown()
+    {
+        _findRowWasVisible = _findRow.Visible;
+        _findRow.Visible = false;
+        UpdateListHeight();
+        _list.Visible = false;
+        PutPath(_preview.FilePath ?? string.Empty);
+        UpdatePathEnabled();
+        UpdateStatus();
+        PreviewChanged?.Invoke();
+    }
+
+    // The preview is closed: the list is back with its state, and has the focus.
+    private void OnPreviewClosed()
+    {
+        _findRow.Visible = _findRowWasVisible;
+        UpdateListHeight();
+        _list.Visible = true;
+        PutPath(Folder);
+        UpdatePathEnabled();
+        _list.SetFocus();
+        UpdateStatus();
+        PreviewChanged?.Invoke();
+    }
+
+    private void OnPreviewChanged()
+    {
+        UpdateStatus();
+        PreviewChanged?.Invoke();
+    }
+
+    // Enter in the preview: the preview is closed, as the list closes a file it opens, and the file goes to the host.
+    private void OnPreviewOpenRequested(string path)
+    {
+        ClosePreview();
+        PreviewOpenRequested?.Invoke(path);
+    }
+
+    /// <summary>Closes the shown preview, and the list is back with the focus. Does nothing when no preview shows.</summary>
+    public void ClosePreview() => _preview.Close();
+
+    /// <summary>
+    /// Reads the folder again, keeping the selection, and the shown file again when it changed on disk, or closes its preview when it is gone. The
+    /// browser calls it when its tab is shown again.
+    /// </summary>
+    public void Reread()
+    {
+        _list.Refresh();
+        _preview.CheckDisk();
     }
 
     // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the
@@ -225,6 +346,7 @@ internal sealed class BrowserPane : View
 
     private string StatusText()
     {
+        if (_preview.IsPending || _preview.IsShown) return _preview.StatusText();
         if (_list.IsLoading) return "Reading…";
         var parts = new List<string>();
         string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
@@ -251,6 +373,16 @@ internal sealed class BrowserPane : View
         if (reserve == _listReserve) return;
         _listReserve = reserve;
         _list.Height = Dim.Fill(reserve);
+    }
+
+    /// <summary>
+    /// What the user can change in a list, for the pending preview: the cursor's entry, the folder, the marks, the sort and whether a search runs.
+    /// A change of it is an action on the list, and it cancels the preview that waits for the file.
+    /// </summary>
+    private sealed record ListState(string? Cursor, string Folder, int Marked, FolderSortColumn Sort, bool Ascending, bool Searching, bool Loading)
+    {
+        public static ListState Of(FileListView list) => new(
+            list.Current?.FullPath, list.Folder, list.MarkedCount, list.SortColumn, list.SortAscending, list.IsSearching, list.IsLoading);
     }
 
     /// <summary>
