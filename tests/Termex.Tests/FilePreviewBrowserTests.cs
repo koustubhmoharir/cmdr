@@ -149,6 +149,11 @@ public sealed class FilePreviewBrowserTests
         foreach (bool tick in UiScenario.Until(() => h.Active.Preview.IsShown, $"The preview of {name}")) yield return tick;
     }
 
+    // Waits until the list shows the details of every entry. They are read in the background after the rows appear, so a snapshot of the list taken
+    // earlier has blank Mode cells that are filled by the time the preview closes.
+    private static IEnumerable<bool> DetailsRead(Harness h) =>
+        UiScenario.Until(() => h.List.Entries.All(entry => entry.Details is not null), "The details of the list");
+
     private static string Row(Harness h, int row) => UiScenario.Row(h.App, row);
 
     // The screen and the focus, for the message of a failed assertion.
@@ -232,6 +237,7 @@ public sealed class FilePreviewBrowserTests
         IEnumerable<bool> Body(Harness h)
         {
             CursorTo(h, "text.txt");
+            foreach (bool tick in DetailsRead(h)) yield return tick;
             string[] before = Screen(h);
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
 
@@ -249,6 +255,7 @@ public sealed class FilePreviewBrowserTests
         IEnumerable<bool> Body(Harness h)
         {
             CursorTo(h, "text.txt");
+            foreach (bool tick in DetailsRead(h)) yield return tick;
             string[] before = Screen(h);
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
 
@@ -292,6 +299,7 @@ public sealed class FilePreviewBrowserTests
             Press(h, Key.Space);
             Assert.Equal(1, h.List.MarkedCount);
             CursorTo(h, "text.txt");
+            foreach (bool tick in DetailsRead(h)) yield return tick;
             string[] before = Screen(h);
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
 
@@ -321,6 +329,7 @@ public sealed class FilePreviewBrowserTests
             Press(h, Key.Enter);
             foreach (bool tick in UiScenario.Until(() => !h.List.IsSearchRunning && h.List.Entries.Count == 2, "The search")) yield return tick;
             CursorTo(h, "alpha2.txt");
+            foreach (bool tick in DetailsRead(h)) yield return tick;
             string[] before = Screen(h);
             foreach (bool tick in OpenPreview(h, "alpha2.txt")) yield return tick;
 
