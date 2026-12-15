@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Shared.Core.Tests" />
+    <InternalsVisibleTo Include="Termex.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

@@ -10,10 +10,16 @@ internal sealed class ScriptedHost : IFileJobHost
 
     public Func<string, string, string?> Refuse { get; set; } = (_, _) => null;
 
+    /// <summary>The answer to the question about set-aside items. False leaves them.</summary>
+    public Func<IReadOnlyList<FileJobError>, bool> DeleteSetAside { get; set; } = _ => false;
+
     public List<FileConflict> Conflicts { get; } = [];
 
     /// <summary>Each guard asked, as "operation:path".</summary>
     public List<string> Guards { get; } = [];
+
+    /// <summary>Each set-aside list the job asked about, in order.</summary>
+    public List<IReadOnlyList<FileJobError>> SetAsideAsked { get; } = [];
 
     public ConflictAnswer Resolve(FileConflict conflict)
     {
@@ -25,6 +31,12 @@ internal sealed class ScriptedHost : IFileJobHost
     {
         Guards.Add($"{operation}:{path}");
         return Refuse(operation, path);
+    }
+
+    public bool DeletePermanently(IReadOnlyList<FileJobError> setAside)
+    {
+        SetAsideAsked.Add(setAside);
+        return DeleteSetAside(setAside);
     }
 }
 
@@ -39,6 +51,9 @@ internal static class Job
 
     public static FileJobResult Delete(string[] sources, IFileJobHost? host = null, FileJobProgress? progress = null, CancellationToken token = default) =>
         Run(FileJobKind.Delete, sources, null, host, progress, token);
+
+    public static FileJobResult Trash(string[] sources, IFileJobHost? host = null, FileJobProgress? progress = null, CancellationToken token = default) =>
+        Run(FileJobKind.Trash, sources, null, host, progress, token);
 
     public static FileJobResult Run(FileJobKind kind, string[] sources, string? destination, IFileJobHost? host = null, FileJobProgress? progress = null, CancellationToken token = default) =>
         FileJob.Run(new FileJobRequest(kind, sources, destination), host ?? new ScriptedHost(), progress ?? new FileJobProgress(), token);

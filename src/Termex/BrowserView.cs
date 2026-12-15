@@ -41,6 +41,9 @@ internal sealed partial class BrowserView : View
     /// <summary>Asks a question with buttons, the first being the default. Returns the index of the button, or null. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> Choose { get; set; }
 
+    /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
+    internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
+
     /// <summary>Shows a context menu beside an anchor. Replaced by tests.</summary>
     internal Action<System.Drawing.Rectangle, IReadOnlyList<PaletteCommand>[]> ShowMenu { get; set; }
 
@@ -276,7 +279,8 @@ internal sealed partial class BrowserView : View
         if (_active.IsPreviewing) return false;
         if (key == Key.N.WithCtrl) return Run(NewFolder);
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
-        if (key == Key.Delete) return Run(Delete);
+        if (key == Key.Delete) return Run(() => Delete(permanent: false));
+        if (key == Key.Delete.WithShift) return Run(() => Delete(permanent: true));
         if (key == Key.C.WithAlt) return Run(() => CopyOrMove(FileJobKind.Copy));
         if (key == Key.M.WithAlt) return Run(() => CopyOrMove(FileJobKind.Move));
         if (key == Key.F5) return Run(_active.List.Refresh);

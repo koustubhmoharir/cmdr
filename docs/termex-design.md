@@ -204,6 +204,8 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.
   Quit asks when an operation is running. Apply the open-document check to the source of a move and to every
   overwritten target. A cancelled or failed move must never lose the source.
+  Delete goes to the Trash by default (Recycle Bin on Windows, the freedesktop.org Trash on Linux); Shift+Delete deletes permanently.
+  An item that cannot go to the Trash is named before the job and asked about once at its end.
 
 ### The fork
 

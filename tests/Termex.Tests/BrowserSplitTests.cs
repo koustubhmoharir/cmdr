@@ -61,6 +61,7 @@ public sealed class BrowserSplitTests
     // Runs the body in a browser over a new folder, which setup fills, at a size. The browser is activated before the body starts.
     private static void Scenario(Action<string> setup, Func<Harness, IEnumerable<bool>> body, int width = 80, int height = 12)
     {
+        using var homeTrash = new TestHomeTrash();
         string root = NewFolder();
         try
         {
@@ -466,7 +467,7 @@ public sealed class BrowserSplitTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, _) => 0;
+            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
             foreach (bool tick in Split(h)) yield return tick;
             Press(h, Key.Tab);
             yield return true;
@@ -487,7 +488,7 @@ public sealed class BrowserSplitTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, _) => 0;
+            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
             string sub = System.IO.Path.Combine(h.Root, "sub");
             foreach (bool tick in Split(h)) yield return tick;
             h.Other.List.Open(sub);

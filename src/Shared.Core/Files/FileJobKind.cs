@@ -11,4 +11,10 @@ public enum FileJobKind
 
     /// <summary>Deletes each source with everything in it. A link is removed without touching what it points to.</summary>
     Delete,
+
+    /// <summary>
+    /// Moves each source to the Trash (the Recycle Bin on Windows) as a whole. A source that cannot go there is set aside, and the host is
+    /// asked at the end whether to delete those permanently.
+    /// </summary>
+    Trash,
 }

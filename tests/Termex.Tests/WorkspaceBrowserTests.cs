@@ -102,6 +102,7 @@ public sealed class WorkspaceBrowserTests
         IEditorFactory[]? editors = null,
         RecentFiles? recent = null)
     {
+        using var homeTrash = new TestHomeTrash();
         string root = NewFolder(out string parent);
         try
         {
@@ -407,7 +408,7 @@ public sealed class WorkspaceBrowserTests
             Assert.True(Directory.Exists(System.IO.Path.Combine(c.Root, "made")));
             Assert.Equal("made", c.Browser.List.Current?.Name);
 
-            c.Browser.Choose = (_, _, _) => 0;
+            c.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
             c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
             c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
             Assert.Equal("d.txt", c.Browser.List.Current?.Name);
@@ -517,6 +518,7 @@ public sealed class WorkspaceBrowserTests
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills, and rethrows what a step threw. Jobs run for real.
     private static void RunSteps(Action<string> setup, Func<Context, IEnumerable<bool>> steps, int width = 80, int height = 20)
     {
+        using var homeTrash = new TestHomeTrash();
         string root = NewFolder(out string parent);
         try
         {

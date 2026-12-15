@@ -20,7 +20,7 @@ internal sealed partial class FileJobRun
     private const int WinErrorFileExists = 80;
     private const int WinErrorAlreadyExists = 183;
 
-    private enum RenameOutcome
+    internal enum RenameOutcome
     {
         Renamed,
 
@@ -36,7 +36,7 @@ internal sealed partial class FileJobRun
     /// is never replaced. A rename is never a copy.
     /// </summary>
     /// <exception cref="IOException">The rename failed for another reason.</exception>
-    private static RenameOutcome TryRename(string from, string to, bool replace) =>
+    internal static RenameOutcome TryRename(string from, string to, bool replace) =>
         OperatingSystem.IsWindows() ? RenameOnWindows(from, to, replace) : RenameOnLinux(from, to, replace);
 
     /// <summary>

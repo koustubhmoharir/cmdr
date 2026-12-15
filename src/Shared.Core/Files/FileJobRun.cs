@@ -20,6 +20,8 @@ internal sealed partial class FileJobRun
     private readonly List<string> _created = [];
     private int _done;
     private int _skipped;
+    private int _deleted;
+    private int _left;
 
     /// <summary>Every skip, nested or top-level. A folder whose subtree had a skip is not removed by a move.</summary>
     private int _skipEvents;
@@ -45,6 +47,12 @@ internal sealed partial class FileJobRun
 
     private bool Deleting => _request.Kind == FileJobKind.Delete;
 
+    /// <summary>Whether the sources have a destination folder. A delete and a move to the Trash have none.</summary>
+    private bool HasDestination => Copying || Moving;
+
+    /// <summary>Whether the walk removes entries: a delete does, and so does a Trash job's set-aside phase, once the host agrees.</summary>
+    private bool Removing => Deleting || _removingSetAside;
+
     private string Verb => _request.Kind switch
     {
         FileJobKind.Copy => "copy",
@@ -58,7 +66,10 @@ internal sealed partial class FileJobRun
     private static readonly PlaceResult TakenAgain = new(null, true);
     private static readonly PlaceResult Failed = new(null, false);
 
-    /// <summary>A folder whose entries are being handled. The counters say whether anything in its subtree failed or was skipped.</summary>
+    /// <summary>
+    /// A folder whose entries are being handled. The counters say whether anything in its subtree failed or was skipped. <c>Kinds</c>, when
+    /// set, has the kind of each name in <c>Names</c>, from the same listing; only a Windows delete sets it.
+    /// </summary>
     private sealed record Frame(
         string Source,
         string Target,
@@ -68,7 +79,8 @@ internal sealed partial class FileJobRun
         UnixFileMode? Mode,
         DateTime? Modified,
         int ErrorsAtStart,
-        int SkipsAtStart)
+        int SkipsAtStart,
+        IReadOnlyList<EntryKind>? Kinds = null)
     {
         public int Next { get; set; }
     }
@@ -79,7 +91,7 @@ internal sealed partial class FileJobRun
         bool cancelled = false;
         try
         {
-            if (!Deleting && !PrepareDestination())
+            if (HasDestination && !PrepareDestination())
             {
                 return Result(cancelled: false);
             }
@@ -89,6 +101,11 @@ internal sealed partial class FileJobRun
             foreach (string source in sources)
             {
                 ProcessTop(source);
+            }
+
+            if (Trashing)
+            {
+                SettleSetAside();
             }
         }
         catch (OperationCanceledException)
@@ -107,7 +124,7 @@ internal sealed partial class FileJobRun
         return Result(cancelled);
     }
 
-    private FileJobResult Result(bool cancelled) => new(_done, _skipped, _errors.ToArray(), cancelled, _created.ToArray());
+    private FileJobResult Result(bool cancelled) => new(_done, _skipped, _errors.ToArray(), cancelled, _created.ToArray(), _deleted, _left);
 
     private bool PrepareDestination()
     {
@@ -210,6 +227,12 @@ internal sealed partial class FileJobRun
     private void ProcessTop(string source)
     {
         _cancel.ThrowIfCancellationRequested();
+        if (Trashing)
+        {
+            TrashTop(source);
+            return;
+        }
+
         int errorsBefore = _errors.Count;
         int skipsBefore = _skipEvents;
         string? refusal = _request.Kind switch
@@ -264,10 +287,11 @@ internal sealed partial class FileJobRun
             if (frame.Next < frame.Names.Count)
             {
                 string child = Path.Join(frame.Source, frame.Names[frame.Next]);
+                EntryKind? known = frame.Kinds?[frame.Next];
                 frame.Next++;
-                if (Deleting)
+                if (Removing)
                 {
-                    DeleteEntry(child, stack);
+                    DeleteEntry(child, stack, known);
                 }
                 else
                 {
@@ -539,7 +563,7 @@ internal sealed partial class FileJobRun
     private void FinishFolder(Frame frame)
     {
         bool clean = _errors.Count == frame.ErrorsAtStart && _skipEvents == frame.SkipsAtStart;
-        if (Deleting)
+        if (Removing)
         {
             if (!clean)
             {

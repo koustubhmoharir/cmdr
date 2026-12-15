@@ -703,7 +703,7 @@ internal sealed class FilePreview : View
             return true;
         }
 
-        if (key == Key.Delete || key == Key.Backspace || key == Key.InsertChar || key == CopyKey
+        if (key == Key.Delete || key == Key.Delete.WithShift || key == Key.Backspace || key == Key.InsertChar || key == CopyKey
             || key == Key.X.WithCtrl || key == Key.V.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl)
         {
             return true;

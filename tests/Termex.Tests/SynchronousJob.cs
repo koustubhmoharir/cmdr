@@ -19,5 +19,7 @@ internal static class SynchronousJob
         public ConflictAnswer Resolve(FileConflict conflict) => new(ConflictChoice.Skip, false);
 
         public string? Guard(string operation, string path) => guard(operation, path);
+
+        public bool DeletePermanently(IReadOnlyList<FileJobError> setAside) => false;
     }
 }

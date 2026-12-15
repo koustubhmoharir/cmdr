@@ -12,6 +12,7 @@ public sealed class FileJobRunnerTests
 {
     private static readonly FileJobRequest Request = new(FileJobKind.Copy, ["/source/a.txt"], "/target");
     private static readonly FileConflict Conflict = new("/source/a.txt", "/target/a.txt", false, true, 10, null, 20, null);
+    private static readonly FileJobRequest TrashRequest = new(FileJobKind.Trash, ["/source/a.txt"], null);
 
     // Runs the steps on a UI loop of a real application, as the workspace does.
     private static void OnUi(Func<IApplication, IEnumerable<bool>> steps)
@@ -244,6 +245,79 @@ public sealed class FileJobRunnerTests
         }
     }
 
+    [Fact]
+    public void A_set_aside_question_is_held_until_it_is_answered_and_the_answer_reaches_the_job()
+    {
+        OnUi(Steps);
+
+        IEnumerable<bool> Steps(IApplication app)
+        {
+            bool? answer = null;
+            FileJobError[] items = [new FileJobError("/source/a.txt", "'/source/a.txt' cannot go to the Trash: its file system has no Trash you can write to.")];
+            using var runner = new FileJobRunner(app, (_, _) => null, (_, host, _, _) =>
+            {
+                answer = host.DeletePermanently(items);
+                return Returns(0);
+            });
+            bool done = false;
+            runner.Start(TrashRequest, _ => done = true);
+            foreach (bool tick in UiScenario.Until(() => runner.NeedsAnswer, "The question")) yield return tick;
+            Assert.Same(items, runner.SetAside);
+            Assert.Equal("Delete needs an answer", runner.Status);
+            Assert.Null(answer);
+            yield return true;
+            Assert.False(done);
+
+            runner.AnswerSetAside(true);
+            Assert.False(runner.NeedsAnswer);
+            Assert.Null(runner.SetAside);
+            foreach (bool tick in UiScenario.Until(() => done, "The completion")) yield return tick;
+            Assert.Equal(true, answer);
+        }
+    }
+
+    [Fact]
+    public void Cancel_while_a_set_aside_question_is_pending_leaves_the_items_and_the_job_ends_cancelled()
+    {
+        OnUi(Steps);
+
+        IEnumerable<bool> Steps(IApplication app)
+        {
+            bool? answer = null;
+            FileJobError[] items = [new FileJobError("/source/a.txt", "'/source/a.txt' cannot go to the Trash: a reason.")];
+            using var runner = new FileJobRunner(app, (_, _) => null, (_, host, _, token) =>
+            {
+                answer = host.DeletePermanently(items);
+                return Returns(0, cancelled: token.IsCancellationRequested);
+            });
+            FileJobResult? result = null;
+            runner.Start(TrashRequest, r => result = r);
+            foreach (bool tick in UiScenario.Until(() => runner.NeedsAnswer, "The question")) yield return tick;
+
+            runner.Cancel();
+            Assert.False(runner.NeedsAnswer);
+            Assert.Null(runner.SetAside);
+            foreach (bool tick in UiScenario.Until(() => result is not null, "The completion")) yield return tick;
+            Assert.Equal(false, answer);
+            Assert.True(result!.Cancelled);
+        }
+    }
+
+    [Fact]
+    public void AnswerSetAside_does_nothing_when_no_question_is_pending()
+    {
+        OnUi(Steps);
+
+        IEnumerable<bool> Steps(IApplication app)
+        {
+            using var runner = new FileJobRunner(app, (_, _) => null, (_, _, _, _) => Returns(0));
+            runner.AnswerSetAside(true);
+            Assert.False(runner.NeedsAnswer);
+            Assert.Null(runner.SetAside);
+            yield return true;
+        }
+    }
+
     [Theory]
     [InlineData(FileJobKind.Copy, 450L, 1000L, 0, null, "Copying 45%")]
     [InlineData(FileJobKind.Move, 0L, null, 1, 4, "Moving 25%")]
@@ -252,6 +326,7 @@ public sealed class FileJobRunnerTests
     [InlineData(FileJobKind.Copy, 2000L, 1000L, 0, null, "Copying 100%")]
     [InlineData(FileJobKind.Copy, 0L, 0L, 1, 2, "Copying 50%")]
     [InlineData(FileJobKind.Delete, 0L, null, 1234, null, "Deleting 1,234")]
+    [InlineData(FileJobKind.Trash, 0L, null, 3, null, "Deleting 3")]
     public void The_progress_text_is_by_bytes_then_by_items_then_plain(FileJobKind kind, long bytesDone, long? bytesTotal, int itemsDone, int? itemsTotal, string expected)
     {
         Assert.Equal(expected, FileJobRunner.ProgressText(kind, bytesDone, bytesTotal, itemsDone, itemsTotal));
@@ -261,6 +336,7 @@ public sealed class FileJobRunnerTests
     [InlineData(FileJobKind.Copy, "Copy")]
     [InlineData(FileJobKind.Move, "Move")]
     [InlineData(FileJobKind.Delete, "Delete")]
+    [InlineData(FileJobKind.Trash, "Delete")]
     public void The_verb_of_a_job_kind_is_the_word_the_status_and_the_menus_use(FileJobKind kind, string verb)
     {
         Assert.Equal(verb, FileJobRunner.Verb(kind));

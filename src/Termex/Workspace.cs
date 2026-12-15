@@ -57,6 +57,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private int _jobStatusWidth;
     // The conflict the user left unanswered with Esc: it is not asked again until the browser is shown again or the status is clicked.
     private FileConflict? _deferredQuestion;
+    // The same for the items a Trash job could not move to the Trash.
+    private IReadOnlyList<FileJobError>? _deferredSetAside;
     // What runs once the running job has ended, when the workspace is quitting and waits for the job to stop.
     private Action? _whenJobDone;
     // The timer that checks again for a question or a report that a dialog kept off the browser tab.
@@ -75,6 +77,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     /// <summary>Asks about a conflict that the job waits for. Returns the answer, or null when the question is left unanswered. Replaced by tests.</summary>
     internal Func<FileConflict, ConflictAnswer?> ConflictPrompt { get; set; }
+
+    /// <summary>
+    /// Asks whether to delete the items that a Trash job could not move to the Trash. Returns true to delete them, false to leave them, or null when
+    /// the question is left unanswered. Replaced by tests.
+    /// </summary>
+    internal Func<IReadOnlyList<FileJobError>, bool?> SetAsidePrompt { get; set; }
 
     /// <summary>Shows the problems of a job that ended with errors. Replaced by tests.</summary>
     internal Action<string, IReadOnlyList<FileJobError>> ProblemsPrompt { get; set; }
@@ -113,6 +121,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
         ConflictPrompt = conflict => ConflictDialog.Ask(app, conflict, _formats.Modified);
+        SetAsidePrompt = items => Confirm.Choose(app, "Delete", SetAsideQuestion(items), "Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them") switch
+        {
+            0 => true,
+            1 => false,
+            _ => null,
+        };
         ProblemsPrompt = (title, errors) => ProblemsDialog.Show(app, title, errors);
         StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         EditorPrompt = ChooseEditor;
@@ -506,6 +520,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
         // Coming back to the browser asks again about a question that was left unanswered.
         _deferredQuestion = null;
+        _deferredSetAside = null;
         ShowPending();
     }
 
@@ -792,6 +807,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         if (_jobs.NeedsAnswer || _jobs.Unseen is not null)
         {
             _deferredQuestion = null;
+            _deferredSetAside = null;
             Browse();
             ShowPending();
             return;
@@ -829,6 +845,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             return;
         }
 
+        if (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
+        {
+            bool? deletePermanently = SetAsidePrompt(setAside);
+            if (deletePermanently is null) _deferredSetAside = setAside;
+            else _jobs.AnswerSetAside(deletePermanently.Value);
+            return;
+        }
+
         if (_jobs.Unseen is { } unseen)
         {
             ProblemsPrompt($"{FileJobRunner.Verb(unseen.Kind)} problems", unseen.Result.Errors);
@@ -838,7 +862,30 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     // Whether a question is waiting to be asked, or a report to be shown.
     private bool HasPending() =>
-        (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion)) || _jobs.Unseen is not null;
+        (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
+        || (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
+        || _jobs.Unseen is not null;
+
+    /// <summary>
+    /// The question about the items that could not go to the Trash: one item by its name, with its reason, else the names of up to three and how many more.
+    /// Pure.
+    /// </summary>
+    internal static string SetAsideQuestion(IReadOnlyList<FileJobError> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        if (items.Count == 1)
+        {
+            // The message starts with the quoted full path; the dialog names the item, as the confirmation did.
+            FileJobError item = items[0];
+            string quoted = $"'{item.Path}'";
+            string message = item.Message.StartsWith(quoted, StringComparison.Ordinal) ? Path.GetFileName(item.Path) + item.Message[quoted.Length..] : item.Message;
+            return $"{message} Delete it permanently?";
+        }
+
+        string names = string.Join(", ", items.Take(3).Select(item => Path.GetFileName(item.Path)));
+        string more = items.Count > 3 ? $" and {items.Count - 3} more" : string.Empty;
+        return $"{Items(items.Count)} cannot go to the {TrashBin.Name}: {names}{more}. Delete them permanently?";
+    }
 
     private bool Recheck()
     {
@@ -864,6 +911,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(result);
+        if (request.Kind == FileJobKind.Trash) return TrashSummary(result);
         string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
         (string Capital, string Lower) past = request.Kind switch
         {
@@ -880,6 +928,19 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
         string done = result.Done == 0 ? $"Nothing was {past.Lower}" : $"{Items(result.Done)} {(result.Done == 1 ? "was" : "were")} {past.Lower}";
         return $"{FileJobRunner.Verb(request.Kind)} cancelled. {done}{skipped}.";
+    }
+
+    // A Trash job: what went to the Trash, what was deleted permanently, and what was left in place. A cancelled job says so first.
+    private static string TrashSummary(FileJobResult result)
+    {
+        string skipped = result.Skipped > 0 ? $", {result.Skipped.ToString("N0", CultureInfo.InvariantCulture)} skipped" : string.Empty;
+        var parts = new List<string>();
+        if (result.Done > 0) parts.Add($"moved {Items(result.Done)} to the {TrashBin.Name}");
+        if (result.Deleted > 0) parts.Add($"deleted {Items(result.Deleted)} permanently");
+        if (result.Left > 0) parts.Add($"left {Items(result.Left)} in place");
+        string done = parts.Count == 0 ? "Nothing was deleted" : string.Join(", ", parts);
+        done = char.ToUpperInvariant(done[0]) + done[1..];
+        return result.Cancelled ? $"Delete cancelled. {done}{skipped}." : $"{done}{skipped}";
     }
 
     private static string Items(int count) => count == 1 ? "1 item" : $"{count.ToString("N0", CultureInfo.InvariantCulture)} items";

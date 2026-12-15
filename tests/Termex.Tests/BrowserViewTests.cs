@@ -70,6 +70,7 @@ public sealed class BrowserViewTests
     // Runs the body in a browser over a new folder, which setup fills. The browser is activated before the body starts; prepare runs first.
     private static void Scenario(Action<string> setup, Func<Harness, IEnumerable<bool>> body, int width = 80, int height = 20, Action<Harness>? prepare = null)
     {
+        using var homeTrash = new TestHomeTrash();
         string root = NewFolder();
         try
         {
@@ -925,10 +926,11 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, choices) => { Assert.Equal(["_Delete", "_Cancel"], choices); return 1; };
+            h.Browser.Choose = (_, _, choices) => { Assert.Equal([$"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel"], choices); return 2; };
             Press(h, Key.Delete);
             yield return true;
             Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.Empty(h.Host.Jobs);
         }
     }
 
@@ -944,7 +946,7 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, _) => 0;
+            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -997,7 +999,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             // The file goes away after the confirmation, so its deletion fails and the next entry is not touched.
-            h.Browser.Choose = (_, _, _) => { File.Delete(System.IO.Path.Combine(h.Root, "a.txt")); return 0; };
+            h.Browser.Choose = (_, _, choices) => { File.Delete(System.IO.Path.Combine(h.Root, "a.txt")); return DeleteChoice.Permanently(choices); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -1026,6 +1028,162 @@ public sealed class BrowserViewTests
     }
 
     [Fact]
+    public void Del_offers_the_trash_first_and_Shift_Del_offers_the_permanent_delete_first()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var offered = new List<string[]>();
+            h.Browser.Choose = (_, _, choices) => { offered.Add(choices); return choices.Length - 1; };
+            Press(h, Key.Delete);
+            Press(h, Key.Delete.WithShift);
+            yield return true;
+            Assert.Equal(
+                new[]
+                {
+                    new[] { $"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel" },
+                    new[] { "Delete _permanently", $"Move to _{TrashBin.Name}", "_Cancel" },
+                },
+                offered);
+            Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.Empty(h.Host.Jobs);
+        }
+    }
+
+    [Fact]
+    public void Choosing_the_trash_moves_the_file_into_the_home_trash_and_the_listing_lets_it_go()
+    {
+        // The home trash hook is the freedesktop.org Trash; on Windows the file would go to the real Recycle Bin.
+        if (!OperatingSystem.IsLinux()) return;
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string trash = TrashBin.HomeTrashOverride.Value!;
+            h.Browser.Choose = (_, _, choices) => Array.IndexOf(choices, $"Move to _{TrashBin.Name}");
+            Press(h, Key.Delete);
+            foreach (bool tick in WaitFor(() => !h.List.Entries.Any(entry => entry.Name == "a.txt"), "The listing")) yield return tick;
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
+            Assert.True(File.Exists(System.IO.Path.Combine(trash, "files", "a.txt")));
+        }
+    }
+
+    [Fact]
+    public void Choosing_the_permanent_delete_with_Shift_Del_removes_the_file_and_puts_nothing_in_the_trash()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            string files = System.IO.Path.Combine(TrashBin.HomeTrashOverride.Value!, "files");
+            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            Press(h, Key.Delete.WithShift);
+            foreach (bool tick in WaitFor(() => !File.Exists(System.IO.Path.Combine(h.Root, "a.txt")), "The deletion")) yield return tick;
+            Assert.True(!Directory.Exists(files) || Directory.GetFileSystemEntries(files).Length == 0);
+        }
+    }
+
+    [Fact]
+    public void The_question_names_an_item_that_cannot_go_to_the_trash_and_still_offers_the_trash()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "a.txt"));
+            Touch(System.IO.Path.Combine(root, "b.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.TrashUnavailable = path => path.EndsWith("b.txt") ? "its file system has no Trash you can write to" : null;
+            string? message = null;
+            var offered = new List<string[]>();
+            h.Browser.Choose = (_, text, choices) => { message = text; offered.Add(choices); return choices.Length - 1; };
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Space);
+            Press(h, Key.Delete);
+            yield return true;
+            Assert.Equal("Delete 2 items: a.txt, b.txt?\n\nb.txt cannot go to the Trash: its file system has no Trash you can write to.", message);
+            Assert.Equal([$"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel"], offered.Single());
+        }
+    }
+
+    [Fact]
+    public void An_item_whose_trash_check_throws_gets_no_warning()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            h.Browser.TrashUnavailable = _ => throw new UnauthorizedAccessException("No access.");
+            string? message = null;
+            h.Browser.Choose = (_, text, choices) => { message = text; return choices.Length - 1; };
+            Press(h, Key.Delete);
+            yield return true;
+            Assert.Equal("Delete a.txt?", message);
+        }
+    }
+
+    [Fact]
+    public void The_palette_lists_Delete_permanently_with_Shift_Del_right_after_Delete()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
+            yield return true;
+            int at = commands.ToList().FindIndex(command => command.Name == "Delete");
+            Assert.Equal("Del", commands[at].KeyText);
+            Assert.Equal(("Delete permanently", "Shift+Del"), (commands[at + 1].Name, commands[at + 1].KeyText));
+        }
+    }
+
+    [Fact]
+    public void The_trash_warning_for_the_only_item_says_it_cannot_go()
+    {
+        const string reason = "its file system has no Trash you can write to";
+        Assert.Equal("It cannot go to the Trash: its file system has no Trash you can write to.", BrowserView.TrashWarning([(EntryNamed("a.txt"), reason)], 1, "Trash"));
+    }
+
+    [Fact]
+    public void The_trash_warning_names_one_of_several_and_gives_the_reason_once_for_the_same_reason()
+    {
+        const string reason = "its file system has no Trash you can write to";
+        FolderEntry a = EntryNamed("a.txt");
+        FolderEntry b = EntryNamed("b.txt");
+        FolderEntry c = EntryNamed("c.txt");
+        FolderEntry d = EntryNamed("d.txt");
+        FolderEntry e = EntryNamed("e.txt");
+
+        Assert.Equal("b.txt cannot go to the Trash: its file system has no Trash you can write to.", BrowserView.TrashWarning([(b, reason)], 2, "Trash"));
+        Assert.Equal(
+            "2 of them cannot go to the Trash: a.txt, b.txt. Its file system has no Trash you can write to.",
+            BrowserView.TrashWarning([(a, reason), (b, reason)], 3, "Trash"));
+        Assert.Equal(
+            "4 of them cannot go to the Trash: a.txt, b.txt, c.txt and 1 more. Its file system has no Trash you can write to.",
+            BrowserView.TrashWarning([(a, reason), (b, reason), (c, reason), (d, reason)], 5, "Trash"));
+        Assert.Equal(
+            "None of them can go to the Trash: its file system has no Trash you can write to.",
+            BrowserView.TrashWarning([(a, reason), (b, reason), (c, reason), (d, reason), (e, reason)], 5, "Trash"));
+    }
+
+    [Fact]
+    public void The_trash_warning_for_several_reasons_has_no_reason_sentence()
+    {
+        FolderEntry a = EntryNamed("a.txt");
+        FolderEntry b = EntryNamed("b.txt");
+        FolderEntry c = EntryNamed("c.txt");
+        Assert.Equal("2 of them cannot go to the Trash: a.txt, b.txt.", BrowserView.TrashWarning([(a, "one reason"), (b, "another")], 3, "Trash"));
+        Assert.Equal("None of them can go to the Trash.", BrowserView.TrashWarning([(a, "one reason"), (b, "another")], 2, "Trash"));
+        Assert.Equal("c.txt cannot go to the Recycle Bin: a reason.", BrowserView.TrashWarning([(c, "a reason")], 2, "Recycle Bin"));
+    }
+
+    private static FolderEntry EntryNamed(string name) =>
+        new(name, System.IO.Path.Combine(System.IO.Path.GetTempPath(), name), false, false, 1, null);
+
+    [Fact]
     public void The_context_menu_offers_nothing_on_an_empty_folder()
     {
         Scenario(_ => { }, Body);
@@ -1047,7 +1205,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1074,7 +1232,7 @@ public sealed class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
         }
     }
 

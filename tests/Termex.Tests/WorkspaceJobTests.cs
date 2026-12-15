@@ -97,6 +97,7 @@ public sealed class WorkspaceJobTests
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = _ => { };
             workspace.ConflictPrompt = _ => null;
+            workspace.SetAsidePrompt = _ => null;
             workspace.ProblemsPrompt = (title, errors) => context.Problems.Add((title, errors));
             workspace.StopPrompt = (_, message, _) => { context.Stops.Add(message); return 1; };
             UiScenario.Run(app, workspace, () => steps(context));
@@ -310,6 +311,92 @@ public sealed class WorkspaceJobTests
             Assert.Equal(1, answers);
         }
     }
+
+    // A Trash job that sets one item aside and then keeps it or deletes it by the answer. It moves nothing, so no test needs the real Trash.
+    private static JobFunc SetsAsideOne(Action<bool> answered) => (_, host, _, token) =>
+    {
+        bool deletePermanently = host.DeletePermanently([new FileJobError("/src/a.txt", "'/src/a.txt' cannot go to the Trash: a reason.")]);
+        answered(deletePermanently);
+        return new FileJobResult(0, 0, [], token.IsCancellationRequested, [], Deleted: deletePermanently ? 1 : 0, Left: deletePermanently ? 0 : 1);
+    };
+
+    private static FileJobRequest TrashOf(string path) => new(FileJobKind.Trash, [path], null);
+
+    [Fact]
+    public void A_set_aside_question_is_asked_on_the_browser_tab_and_its_answer_reaches_the_job()
+    {
+        bool? answered = null;
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps, SetsAsideOne(keep => answered = keep));
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            var asked = new List<string>();
+            bool onBrowser = false;
+            c.Workspace.SetAsidePrompt = items => { asked.Add(items[0].Path); onBrowser = c.Browser.Visible; return true; };
+            c.Workspace.Jobs.Start(TrashOf(System.IO.Path.Combine(c.Root, "a.txt")), _ => { });
+            foreach (bool tick in UiScenario.Until(() => answered is not null, "The answer")) yield return tick;
+            foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
+            Assert.Equal(["/src/a.txt"], asked);
+            Assert.True(onBrowser);
+            Assert.Equal(true, answered);
+        }
+    }
+
+    [Fact]
+    public void A_set_aside_question_left_unanswered_is_not_asked_again_until_the_status_is_clicked()
+    {
+        bool? answered = null;
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps, SetsAsideOne(keep => answered = keep));
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            c.Workspace.Browse();
+            int asks = 0;
+            c.Workspace.SetAsidePrompt = _ => { asks++; return asks == 1 ? null : true; };
+            c.Workspace.Jobs.Start(TrashOf(System.IO.Path.Combine(c.Root, "a.txt")), _ => { });
+            foreach (bool tick in UiScenario.Until(() => asks == 1, "The first question")) yield return tick;
+
+            for (int i = 0; i < 10; i++) yield return true;
+            Assert.Equal(1, asks);
+            Assert.True(c.Workspace.Jobs.NeedsAnswer);
+
+            Click(c, c.Status);
+            foreach (bool tick in UiScenario.Until(() => answered is not null, "The answer")) yield return tick;
+            Assert.Equal(2, asks);
+            Assert.Equal(true, answered);
+        }
+    }
+
+    [Fact]
+    public void The_set_aside_question_names_one_item_by_its_reason_or_several_by_name()
+    {
+        string trash = TrashBin.Name;
+        var one = new FileJobError("/src/a.txt", $"'/src/a.txt' cannot go to the {trash}: its file system has no Trash you can write to.");
+        Assert.Equal(
+            $"a.txt cannot go to the {trash}: its file system has no Trash you can write to. Delete it permanently?",
+            Workspace.SetAsideQuestion([one]));
+
+        FileJobError[] several = new[] { "a", "b", "c", "d" }.Select(name => new FileJobError($"/src/{name}.txt", "a reason")).ToArray();
+        Assert.Equal($"2 items cannot go to the {trash}: a.txt, b.txt. Delete them permanently?", Workspace.SetAsideQuestion(several[..2]));
+        Assert.Equal($"4 items cannot go to the {trash}: a.txt, b.txt, c.txt and 1 more. Delete them permanently?", Workspace.SetAsideQuestion(several));
+    }
+
+    [Fact]
+    public void The_summary_of_a_trash_job_says_what_went_to_the_trash_and_what_was_deleted_or_left()
+    {
+        string trash = TrashBin.Name;
+        Assert.Equal($"Moved 2 items to the {trash}", SummaryOfTrash(done: 2));
+        Assert.Equal($"Moved 2 items to the {trash}, deleted 1 item permanently", SummaryOfTrash(done: 2, deleted: 1));
+        Assert.Equal("Deleted 1 item permanently", SummaryOfTrash(deleted: 1));
+        Assert.Equal($"Moved 1 item to the {trash}, left 2 items in place", SummaryOfTrash(done: 1, left: 2));
+        Assert.Equal("Nothing was deleted", SummaryOfTrash());
+        Assert.Equal($"Delete cancelled. Moved 1 item to the {trash}.", SummaryOfTrash(done: 1, cancelled: true));
+        Assert.Equal("Delete cancelled. Nothing was deleted.", SummaryOfTrash(cancelled: true));
+    }
+
+    private static string SummaryOfTrash(int done = 0, int deleted = 0, int left = 0, bool cancelled = false) =>
+        Workspace.JobSummary(TrashOf("/src/a.txt"), new FileJobResult(done, 0, [], cancelled, [], deleted, left));
 
     [Fact]
     public void Cancel_copy_from_the_menu_stops_a_job_that_waits_for_an_answer()

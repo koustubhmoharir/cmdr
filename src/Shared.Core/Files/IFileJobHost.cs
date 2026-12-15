@@ -16,4 +16,11 @@ public interface IFileJobHost
     /// </summary>
     /// <returns>Null to allow it, or the reason to refuse. A refused item is recorded as an error and left alone.</returns>
     string? Guard(string operation, string path);
+
+    /// <summary>
+    /// Asked once, at the end of a Trash job that was not cancelled, when some sources could not go to the Trash. Each item's
+    /// <see cref="FileJobError.Message"/> says why.
+    /// </summary>
+    /// <returns>True to delete those items permanently, false to leave them where they are.</returns>
+    bool DeletePermanently(IReadOnlyList<FileJobError> setAside);
 }

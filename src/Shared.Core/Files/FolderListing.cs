@@ -139,6 +139,57 @@ public static class FolderListing
     internal static IEnumerable<string> Names(string folder) =>
         new FileSystemEnumerable<string>(folder, (ref FileSystemEntry item) => item.FileName.ToString(), AllEntries);
 
+    /// <summary>
+    /// The names and kinds of the entries in a folder, sorted by name in ordinal order as <see cref="Names"/> is. The kind comes from the
+    /// enumeration's attributes, without a call per entry: a folder is <see cref="EntryKind.Folder"/>, a folder with the reparse-point
+    /// attribute is <see cref="EntryKind.Link"/>, and anything else is <see cref="EntryKind.File"/>. Only meaningful on Windows, where
+    /// the attributes say what a link is; an entry whose attributes cannot be read gets <see cref="FileEntry.Kind"/> instead.
+    /// NOT VERIFIED ON WINDOWS: written without a Windows machine to run it on.
+    /// </summary>
+    /// <param name="folder">The full path of the folder.</param>
+    /// <exception cref="IOException">The folder cannot be read.</exception>
+    internal static List<(string Name, EntryKind Kind)> Kinds(string folder)
+    {
+        var entries = new FileSystemEnumerable<(string Name, EntryKind Kind)>(
+            folder,
+            (ref FileSystemEntry item) => KindOf(ref item),
+            AllEntries);
+        return entries.OrderBy(entry => entry.Name, StringComparer.Ordinal).ToList();
+    }
+
+    private static (string Name, EntryKind Kind) KindOf(ref FileSystemEntry item)
+    {
+        string name = item.FileName.ToString();
+        try
+        {
+            if (!item.IsDirectory)
+            {
+                return (name, EntryKind.File);
+            }
+
+            bool reparsePoint = (item.Attributes & FileAttributes.ReparsePoint) != 0;
+            return (name, reparsePoint ? EntryKind.Link : EntryKind.Folder);
+        }
+        catch (Exception ex) when (IsExpectedFailure(ex))
+        {
+            return (name, KindOrFile(item.ToFullPath()));
+        }
+    }
+
+    // The kind read by itself. An entry that cannot be read either is a leaf to the delete, which then reports its own failure, so that one
+    // entry does not fail the listing of its whole folder.
+    private static EntryKind KindOrFile(string path)
+    {
+        try
+        {
+            return FileEntry.Kind(path);
+        }
+        catch (Exception ex) when (IsExpectedFailure(ex))
+        {
+            return EntryKind.File;
+        }
+    }
+
     private static FolderEntry Describe(ref FileSystemEntry item, string path, bool withDetails)
     {
         bool isFolder = IsFolder(ref item);

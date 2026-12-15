@@ -67,11 +67,14 @@ internal sealed class FileJobRunner : IDisposable
         }
     }
 
-    /// <summary>Whether the running job waits for an answer to <see cref="Question"/>.</summary>
-    public bool NeedsAnswer => _run?.Question is not null;
+    /// <summary>Whether the running job waits for an answer to <see cref="Question"/> or <see cref="SetAside"/>.</summary>
+    public bool NeedsAnswer => _run?.Question is not null || _run?.SetAside is not null;
 
     /// <summary>The conflict the running job waits for, or null.</summary>
     public FileConflict? Question => _run?.Question?.Conflict;
+
+    /// <summary>The items that could not go to the Trash, which the running job waits to delete or keep, or null.</summary>
+    public IReadOnlyList<FileJobError>? SetAside => _run?.SetAside?.Items;
 
     /// <summary>The path of the entry the running job is handling, or null.</summary>
     public string? CurrentPath => _run?.Progress.Current;
@@ -116,6 +119,7 @@ internal sealed class FileJobRunner : IDisposable
         Run? run = _run;
         if (run is null || run.Stopping) return;
         run.Question = null;
+        run.SetAside = null;
         run.Cancellation.Cancel();
         Raise();
     }
@@ -127,6 +131,18 @@ internal sealed class FileJobRunner : IDisposable
         if (_run?.Question is not { } question) return;
         _run!.Question = null;
         question.Answer.TrySetResult(answer);
+        Raise();
+    }
+
+    /// <summary>
+    /// Gives the answer to <see cref="SetAside"/>: true to delete those items permanently, false to leave them. Does nothing when no question is
+    /// pending.
+    /// </summary>
+    public void AnswerSetAside(bool deletePermanently)
+    {
+        if (_run?.SetAside is not { } pending) return;
+        _run!.SetAside = null;
+        pending.Answer.TrySetResult(deletePermanently);
         Raise();
     }
 
@@ -149,6 +165,7 @@ internal sealed class FileJobRunner : IDisposable
         Run? run = _run;
         if (run is null) return;
         run.Question = null;
+        run.SetAside = null;
         run.Cancellation.Cancel();
         run.Thread?.Join(WorkerWait);
         Finish(run, new FileJobResult(0, 0, [], Cancelled: true, []));
@@ -207,12 +224,29 @@ internal sealed class FileJobRunner : IDisposable
         return answer.Task.GetAwaiter().GetResult();
     }
 
+    // Posts the items that could not go to the Trash to the UI thread, where they are held until AnswerSetAside, then waits for the answer. A cancel
+    // answers false: the items are left where they are.
+    private bool DeletePermanently(Run run, IReadOnlyList<FileJobError> setAside)
+    {
+        CancellationToken token = run.Cancellation.Token;
+        var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var registration = token.Register(() => answer.TrySetResult(false));
+        _app.Invoke(() =>
+        {
+            if (run.Finished || token.IsCancellationRequested) return;
+            run.SetAside = new PendingSetAside(setAside, answer);
+            Raise();
+        });
+        return answer.Task.GetAwaiter().GetResult();
+    }
+
     // Runs on the UI thread when the job has returned, or when the runner is disposed. It is done once.
     private void Finish(Run run, FileJobResult result)
     {
         if (run.Finished) return;
         run.Finished = true;
         run.Question = null;
+        run.SetAside = null;
         _run = null;
         if (result.Errors.Count > 0) _unseen = (run.Request.Kind, result);
         run.Completed(result);
@@ -237,18 +271,18 @@ internal sealed class FileJobRunner : IDisposable
     {
         FileJobKind kind = run.Request.Kind;
         if (run.Stopping) return "Cancelling…";
-        if (run.Question is not null) return $"{Verb(kind)} needs an answer";
+        if (run.Question is not null || run.SetAside is not null) return $"{Verb(kind)} needs an answer";
         FileJobProgress progress = run.Progress;
         return ProgressText(kind, progress.BytesDone, progress.BytesTotal, progress.ItemsDone, progress.ItemsTotal);
     }
 
     /// <summary>
     /// The progress of a running job as the status shows it: "Copying 45%" by bytes when the bytes are counted, else by items, else "Copying…"; a
-    /// delete counts the items removed. Pure.
+    /// delete or a move to the Trash counts the items removed. Pure.
     /// </summary>
     internal static string ProgressText(FileJobKind kind, long bytesDone, long? bytesTotal, int itemsDone, int? itemsTotal)
     {
-        if (kind == FileJobKind.Delete) return $"Deleting {itemsDone.ToString("N0", CultureInfo.InvariantCulture)}";
+        if (kind is FileJobKind.Delete or FileJobKind.Trash) return $"Deleting {itemsDone.ToString("N0", CultureInfo.InvariantCulture)}";
 
         string word = kind == FileJobKind.Copy ? "Copying" : "Moving";
         if (bytesTotal is > 0 and var bytes) return $"{word} {Percent(bytesDone, bytes)}%";
@@ -271,10 +305,13 @@ internal sealed class FileJobRunner : IDisposable
         public Thread? Thread { get; set; }
         public bool Finished { get; set; }
         public PendingQuestion? Question { get; set; }
+        public PendingSetAside? SetAside { get; set; }
         public bool Stopping => Cancellation.IsCancellationRequested;
     }
 
     private sealed record PendingQuestion(FileConflict Conflict, TaskCompletionSource<ConflictAnswer> Answer);
+
+    private sealed record PendingSetAside(IReadOnlyList<FileJobError> Items, TaskCompletionSource<bool> Answer);
 
     // The host the job asks. Its calls run on the job's thread and are answered through the runner.
     private sealed class Host(FileJobRunner runner, Run run) : IFileJobHost
@@ -282,5 +319,7 @@ internal sealed class FileJobRunner : IDisposable
         public ConflictAnswer Resolve(FileConflict conflict) => runner.Resolve(run, conflict);
 
         public string? Guard(string operation, string path) => runner.Guard(run, operation, path);
+
+        public bool DeletePermanently(IReadOnlyList<FileJobError> setAside) => runner.DeletePermanently(run, setAside);
     }
 }

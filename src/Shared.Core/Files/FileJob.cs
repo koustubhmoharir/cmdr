@@ -1,7 +1,7 @@
 namespace Shared.Core;
 
 /// <summary>
-/// Copies, moves or deletes files and folders for the file browser, on a worker thread. It has no UI: each question goes to the
+/// Copies, moves, deletes or trashes files and folders for the file browser, on a worker thread. It has no UI: each question goes to the
 /// <see cref="IFileJobHost"/>, and progress goes to a <see cref="FileJobProgress"/> that the UI polls.
 /// </summary>
 /// <remarks>
@@ -20,7 +20,7 @@ public static class FileJob
     /// <param name="progress">Receives the progress. It may be polled from another thread.</param>
     /// <param name="cancellation">Cancels the job. It is checked between items and at least every 64 KiB of a copied file.</param>
     /// <exception cref="ArgumentNullException">An argument or a source is null.</exception>
-    /// <exception cref="ArgumentException">A copy or move has no destination, or a delete has one.</exception>
+    /// <exception cref="ArgumentException">A copy or move has no destination, or a delete or a move to the Trash has one.</exception>
     public static FileJobResult Run(FileJobRequest request, IFileJobHost host, FileJobProgress progress, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -32,11 +32,11 @@ public static class FileJob
             ArgumentNullException.ThrowIfNull(source);
         }
 
-        if (request.Kind == FileJobKind.Delete)
+        if (request.Kind is FileJobKind.Delete or FileJobKind.Trash)
         {
             if (request.Destination is not null)
             {
-                throw new ArgumentException("A delete has no destination.", nameof(request));
+                throw new ArgumentException("A delete or a move to the Trash has no destination.", nameof(request));
             }
         }
         else if (request.Destination is null)

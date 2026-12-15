@@ -90,7 +90,8 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Ctrl+A | Mark all |
 | Ctrl+N | New folder |
 | Ctrl+R or F2 | Rename |
-| Delete | Delete the marked entries, or the one under the cursor |
+| Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
+| Shift+Delete | The same, with Delete permanently as the default |
 | Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
 | F6 | Split the browser in two, or close the side you are not in |
 | Tab, in a split's list | Go to the other side |
@@ -168,6 +169,13 @@ appear only on the browser tab; on other tabs the tab row says that something wa
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
 modified time and, on Linux, the permissions, but not the owner or extended attributes. A cancelled or failed
 move never loses a file: each is complete in the old place, the new place or both.
+
+Delete moves the marked entries, or the one under the cursor, to the Trash. A folder goes there as one item. The
+confirmation names what will go, and says which items cannot go to the Trash, such as an item on a drive with none.
+It offers Move to Trash, Delete permanently and Cancel. Shift+Delete offers the same, with Delete permanently as the
+default. When the job ends, termex asks once about the items that could not go to the Trash: delete them
+permanently, or leave them where they are. On Linux the Trash is the freedesktop.org one: `~/.local/share/Trash`, or
+`.Trash-<uid>` at the top of another file system.
 
 ## Text editor
 

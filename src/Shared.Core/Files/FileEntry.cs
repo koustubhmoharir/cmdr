@@ -108,6 +108,13 @@ internal static class FileEntry
         };
     }
 
+    /// <summary>
+    /// The device that the entry at <paramref name="path"/> is on, read without following a link. Null where the device cannot be read
+    /// (on Linux without statx, and on other systems).
+    /// </summary>
+    /// <exception cref="IOException">The entry cannot be read on Linux.</exception>
+    internal static long? Device(string path) => OperatingSystem.IsLinux() ? LinuxDevice(path) : null;
+
     private static long? LinuxDevice(string path)
     {
         RejectNul(path);

@@ -535,6 +535,7 @@ public sealed class FilePreviewBrowserTests
 
             Type(h, "x");
             Press(h, Key.Delete);
+            Press(h, Key.Delete.WithShift);
             Press(h, Key.Backspace);
             Press(h, Key.X.WithCtrl);
             Press(h, Key.V.WithCtrl);

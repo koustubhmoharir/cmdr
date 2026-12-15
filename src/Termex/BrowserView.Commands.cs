@@ -62,7 +62,8 @@ internal sealed partial class BrowserView
             string moveText = Other is null ? "Move…" : "Move to other side";
             change.Add(new PaletteCommand(copyText, () => CopyOrMove(FileJobKind.Copy), "Alt+C"));
             change.Add(new PaletteCommand(moveText, () => CopyOrMove(FileJobKind.Move), "Alt+M"));
-            change.Add(new PaletteCommand("Delete", Delete, "Del"));
+            change.Add(new PaletteCommand("Delete", () => Delete(false), "Del"));
+            change.Add(new PaletteCommand("Delete permanently", () => Delete(true), "Shift+Del"));
         }
 
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
@@ -390,15 +391,69 @@ internal sealed partial class BrowserView
         return entries.Where(entry => !IsInside(entry)).ToArray();
     }
 
-    // Every entry is guarded first: one refusal refuses all. The confirmation's default is Delete, which the user started. The deletion runs as a job,
-    // and the panes are read again when it ends.
-    private void Delete()
+    /// <summary>
+    /// The warning about the entries that cannot go to the Trash, as the question's last paragraph. <paramref name="unavailable"/> are the entries
+    /// that cannot, with the reason of each, out of <paramref name="total"/> entries. Pure.
+    /// </summary>
+    internal static string TrashWarning(IReadOnlyList<(FolderEntry Entry, string Reason)> unavailable, int total, string trashName)
+    {
+        if (total == 1) return $"It cannot go to the {trashName}: {unavailable[0].Reason}.";
+        if (unavailable.Count == 1) return $"{unavailable[0].Entry.Name} cannot go to the {trashName}: {unavailable[0].Reason}.";
+
+        bool sameReason = unavailable.All(item => item.Reason == unavailable[0].Reason);
+        if (unavailable.Count == total)
+        {
+            if (!sameReason) return $"None of them can go to the {trashName}.";
+            return $"None of them can go to the {trashName}: {unavailable[0].Reason}.";
+        }
+
+        string names = string.Join(", ", unavailable.Take(3).Select(item => item.Entry.Name));
+        string more = unavailable.Count > 3 ? $" and {unavailable.Count - 3} more" : string.Empty;
+        string lead = $"{unavailable.Count} of them cannot go to the {trashName}: {names}{more}.";
+        return sameReason ? $"{lead} {Capital(unavailable[0].Reason)}." : lead;
+    }
+
+    private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    // The entries that cannot go to the Trash, with the reason of each. An entry whose check throws is left out: the job reports its problem.
+    private List<(FolderEntry Entry, string Reason)> CannotGoToTrash(IReadOnlyList<FolderEntry> targets)
+    {
+        var unavailable = new List<(FolderEntry Entry, string Reason)>();
+        foreach (FolderEntry entry in targets)
+        {
+            try
+            {
+                if (TrashUnavailable(entry.FullPath) is { } reason) unavailable.Add((entry, reason));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // No warning for this entry.
+            }
+        }
+
+        return unavailable;
+    }
+
+    // Every entry is guarded first: one refusal refuses all. Del offers the Trash first and Shift+Del the permanent delete, each as the default, since the
+    // user started it with that key. The Trash is offered even when no entry can go to it: the warning says which cannot. The job runs as the choice
+    // says, and the panes are read again when it ends.
+    private void Delete(bool permanent)
     {
         IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
         if (targets.Count == 0) return;
         if (!Guarded("delete", targets)) return;
-        if (Choose("Delete", DeleteQuestion(targets), ["_Delete", "_Cancel"]) != 0) return;
-        StartJob(FileJobKind.Delete, targets, null);
+
+        string trash = $"Move to _{TrashBin.Name}";
+        const string deleteForever = "Delete _permanently";
+        string[] choices = permanent ? [deleteForever, trash, "_Cancel"] : [trash, deleteForever, "_Cancel"];
+        string message = DeleteQuestion(targets);
+        List<(FolderEntry Entry, string Reason)> unavailable = CannotGoToTrash(targets);
+        if (unavailable.Count > 0) message += $"\n\n{TrashWarning(unavailable, targets.Count, TrashBin.Name)}";
+
+        int? choice = Choose("Delete", message, choices);
+        string pressed = choice is { } index ? choices[index] : "_Cancel";
+        if (pressed == trash) StartJob(FileJobKind.Trash, targets, null);
+        else if (pressed == deleteForever) StartJob(FileJobKind.Delete, targets, null);
     }
 
     // Copies or moves the marked entries, or the cursor's, to the other pane's folder when split, else to a folder the user types. A move guards the
