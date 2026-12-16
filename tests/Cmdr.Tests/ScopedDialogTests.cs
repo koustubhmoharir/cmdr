@@ -16,8 +16,8 @@ namespace Cmdr.Tests;
 /// <summary>
 /// cmdr's dialogs in a dialog scope: the tab of a configuration is marked as the scope, as termex marks it, so the input, command, group,
 /// environment script and confirmation dialogs are hosted in that tab. Answering one continues its flow, Esc cancels it, and a validation
-/// error stacks over its dialog and returns the focus to it. The commands are real <c>sh</c> and <c>sleep</c> processes, so the tests that
-/// start them run on Linux only.
+/// error stacks over its dialog and returns the focus to it. Tab and Shift+Tab move through the input dialog's fields and then its buttons.
+/// The commands are real <c>sh</c> and <c>sleep</c> processes, so the tests that start them run on Linux only.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class ScopedDialogTests
@@ -76,6 +76,120 @@ public sealed class ScopedDialogTests
             Assert.False(File.Exists(output));
             Assert.Equal(ProcessState.NotStarted, State(scene.Session.AllEntries.Single()));
             Assert.Same(scene.Root, scene.App.TopRunnableView);
+        }
+    }
+
+    [Fact]
+    public void Tab_in_the_input_dialog_moves_from_the_field_to_OK_and_Cancel_and_back_to_the_field()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var scene = new Scene(SessionMode.Run, dir => [new GroupSpec { Name = "g", Items = { PrintsTheInput(dir) } }]);
+        string output = Path.Combine(scene.Dir, "out.txt");
+
+        scene.Run(Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            scene.FocusCommand("run");
+            Assert.True(scene.Controller.OnListKey(Key.Enter));
+            foreach (bool tick in Until(() => scene.Scope.TopDialog is InputDialog)) yield return tick;
+
+            var dialog = (InputDialog)scene.Scope.TopDialog!;
+            TextField field = Field<TextField[]>(dialog, "_fields")[0];
+            Button ok = ButtonLabelled(dialog, "OK");
+            Button cancel = ButtonLabelled(dialog, "Cancel");
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(field, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(ok, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(cancel, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(field, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(cancel, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(ok, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(field, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !scene.Scope.HasOpenDialog)) yield return tick;
+            Assert.False(File.Exists(output));
+        }
+    }
+
+    [Fact]
+    public void Tab_in_the_input_dialog_moves_through_every_field_then_the_buttons()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var scene = new Scene(SessionMode.Run, dir => [new GroupSpec { Name = "g", Items = { PrintsTwoInputs(dir) } }]);
+        string output = Path.Combine(scene.Dir, "out.txt");
+
+        scene.Run(Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            scene.FocusCommand("run");
+            Assert.True(scene.Controller.OnListKey(Key.Enter));
+            foreach (bool tick in Until(() => scene.Scope.TopDialog is InputDialog)) yield return tick;
+
+            var dialog = (InputDialog)scene.Scope.TopDialog!;
+            TextField[] fields = Field<TextField[]>(dialog, "_fields");
+            Button ok = ButtonLabelled(dialog, "OK");
+            Button cancel = ButtonLabelled(dialog, "Cancel");
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(fields[0], scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(fields[1], scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(ok, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(cancel, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(fields[0], scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(cancel, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(ok, scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(fields[1], scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+            foreach (bool tick in Settle()) yield return tick;
+            Assert.Same(fields[0], scene.Root.MostFocused);
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !scene.Scope.HasOpenDialog)) yield return tick;
+            Assert.False(File.Exists(output));
         }
     }
 
@@ -207,6 +321,14 @@ public sealed class ScopedDialogTests
         Args = new List<string> { "-c", "printf '%s' '${input:name}' > '" + Path.Combine(dir, "out.txt") + "'" },
     };
 
+    // A command with two inputs, for the Tab order through two fields.
+    private static CommandSpec PrintsTwoInputs(string dir) => new()
+    {
+        Name = "run",
+        Program = "sh",
+        Args = new List<string> { "-c", "printf '%s %s' '${input:a}' '${input:b}' > '" + Path.Combine(dir, "out.txt") + "'" },
+    };
+
     private static CommandSpec Sleeper(string name) => new() { Name = name, Program = "sleep", Args = new List<string> { "30" } };
 
     private static ProcessState State(CommandEntry entry) => entry.Process.Snapshot.State;
@@ -220,8 +342,19 @@ public sealed class ScopedDialogTests
     }
 
     // Presses the button of the dialog whose text, without its mnemonic underscore, is the label.
-    private static void Accept<T>(Dialog<T> dialog, string label) =>
-        dialog.Buttons.Single(button => button.Text.Replace("_", string.Empty) == label).InvokeCommand(Command.Accept);
+    private static void Accept<T>(Dialog<T> dialog, string label) => ButtonLabelled(dialog, label).InvokeCommand(Command.Accept);
+
+    // The button of the dialog whose text, without its mnemonic underscore, is the label.
+    private static Button ButtonLabelled<T>(Dialog<T> dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.Replace("_", string.Empty) == label);
+
+    // Yields three ticks: DialogScope pulls the focus back deferred, so a key's effect is seen after a few ticks.
+    private static IEnumerable<bool> Settle()
+    {
+        yield return true;
+        yield return true;
+        yield return true;
+    }
 
     private static IEnumerable<View> Descendants(View view) =>
         view.SubViews.SelectMany(child => new[] { child }.Concat(Descendants(child)));
