@@ -956,8 +956,15 @@ internal sealed class MainWindow : Window, ISearchHost
                 reference = ChooseSchemaFile();
                 break;
             case PickKind.Url:
-                reference = AskSchemaUrl();
-                break;
+                // The prompt is in the tab: the choice is stored when it is answered.
+                AskSchemaUrl(url =>
+                {
+                    if (!_sessionDisposed && url is not null)
+                    {
+                        FinishSchemaChoice(url, removePick: false, offerReference: true);
+                    }
+                });
+                return;
             default:
                 reference = row.Schema;
                 break;
@@ -1119,11 +1126,12 @@ internal sealed class MainWindow : Window, ISearchHost
         return file is null ? null : Path.GetFullPath(file);
     }
 
-    // The URL… prompt: the text is valid when it is a URI or a path (see SchemaReferences.ToUri). Returns the reference, or null when cancelled.
-    private string? AskSchemaUrl()
+    // The URL… prompt, in the window's tab: the text is valid when it is a URI or a path (see SchemaReferences.ToUri). The callback receives the
+    // reference, or null when cancelled.
+    private void AskSchemaUrl(Action<string?> done)
     {
         string? reference = null;
-        bool accepted = TextPromptDialog.Ask(Ui, "Schema URL", "URL", string.Empty, text =>
+        TextPromptDialog.Ask(Ui, this, "Schema URL", "URL", string.Empty, text =>
         {
             try
             {
@@ -1134,8 +1142,7 @@ internal sealed class MainWindow : Window, ISearchHost
             {
                 return ex.Message;
             }
-        });
-        return accepted ? reference : null;
+        }, accepted => done(accepted ? reference : null));
     }
 
     // ----- Text mode -----
@@ -1894,35 +1901,39 @@ internal sealed class MainWindow : Window, ISearchHost
         bool element = parent.Kind == NodeKind.XmlElement;
         IReadOnlyList<XmlElementSuggestion> suggestions = guide.Elements(parent.Path, index);
         IReadOnlyList<ListRow> rows = SuggestionRows.Elements(suggestions, element);
-        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
-        if (picked is not int chosen)
-        {
-            return true;
-        }
 
-        if (chosen < suggestions.Count)
+        // The list is in the window's tab: the choice is made when the list is answered.
+        ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, parent, null), rows, 0, picked =>
         {
-            XmlElementSuggestion suggestion = suggestions[chosen];
-            XmlSkeleton? skeleton = suggestion.Wildcard ? null : guide.Skeleton(parent.Path, suggestion);
-            if (skeleton is null)
+            if (_sessionDisposed || picked is not int chosen)
             {
-                AskAdd(parent, index, title, AddKind.XmlElement);
-            }
-            else
-            {
-                InsertXmlSkeleton(parent, index, skeleton);
+                return;
             }
 
-            return true;
-        }
+            if (chosen < suggestions.Count)
+            {
+                XmlElementSuggestion suggestion = suggestions[chosen];
+                XmlSkeleton? skeleton = suggestion.Wildcard ? null : guide.Skeleton(parent.Path, suggestion);
+                if (skeleton is null)
+                {
+                    AskAdd(parent, index, title, AddKind.XmlElement);
+                }
+                else
+                {
+                    InsertXmlSkeleton(parent, index, skeleton);
+                }
 
-        AddKind kind = SuggestionRows.ElementExtras(element)[chosen - suggestions.Count] switch
-        {
-            SuggestionRows.TextRow => AddKind.XmlText,
-            SuggestionRows.CommentRow => AddKind.XmlComment,
-            _ => AddKind.XmlElement,
-        };
-        AskAdd(parent, index, title, kind);
+                return;
+            }
+
+            AddKind kind = SuggestionRows.ElementExtras(element)[chosen - suggestions.Count] switch
+            {
+                SuggestionRows.TextRow => AddKind.XmlText,
+                SuggestionRows.CommentRow => AddKind.XmlComment,
+                _ => AddKind.XmlElement,
+            };
+            AskAdd(parent, index, title, kind);
+        });
         return true;
     }
 
@@ -1969,20 +1980,24 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         IReadOnlyList<ListRow> rows = SuggestionRows.Properties(children);
-        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
-        if (picked is not int chosen)
-        {
-            return true;
-        }
 
-        if (chosen == children.Suggestions.Count)
+        // The property list is in the window's tab: the add goes on when it is answered.
+        ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, parent, null), rows, 0, picked =>
         {
-            AskAdd(parent, index, title);
-            return true;
-        }
+            if (_sessionDisposed || picked is not int chosen)
+            {
+                return;
+            }
 
-        Cfgedit.Core.Schema.Suggestion suggestion = children.Suggestions[chosen];
-        AddFromHelp(guide, parent, index, pointer + "/" + SchemaPointers.Escape(suggestion.Name), suggestion.Name, suggestion.Help, title);
+            if (chosen == children.Suggestions.Count)
+            {
+                AskAdd(parent, index, title);
+                return;
+            }
+
+            Cfgedit.Core.Schema.Suggestion suggestion = children.Suggestions[chosen];
+            AddFromHelp(guide, parent, index, pointer + "/" + SchemaPointers.Escape(suggestion.Name), suggestion.Name, suggestion.Help, title);
+        });
         return true;
     }
 
@@ -1996,21 +2011,25 @@ internal sealed class MainWindow : Window, ISearchHost
         if (children.Variants.Count > 0)
         {
             IReadOnlyList<ListRow> rows = SuggestionRows.Variants(children);
-            int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, parent, null), rows);
-            if (picked is not int chosen)
-            {
-                return;
-            }
 
-            SchemaHelp variantHelp = children.Variants[chosen].Help;
-            NewValue? variant = guide.Skeleton(itemPointer, variantHelp);
-            if (variant is null)
+            // The variant list is in the window's tab: the variant is inserted when it is answered.
+            ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, parent, null), rows, 0, picked =>
             {
-                ShowMessage("the schema gives no value for that variant", error: true);
-                return;
-            }
+                if (_sessionDisposed || picked is not int chosen)
+                {
+                    return;
+                }
 
-            InsertSkeleton(parent, index, null, variant, new SkeletonSource(guide, itemPointer, variantHelp));
+                SchemaHelp variantHelp = children.Variants[chosen].Help;
+                NewValue? variant = guide.Skeleton(itemPointer, variantHelp);
+                if (variant is null)
+                {
+                    ShowMessage("the schema gives no value for that variant", error: true);
+                    return;
+                }
+
+                InsertSkeleton(parent, index, null, variant, new SkeletonSource(guide, itemPointer, variantHelp));
+            });
             return;
         }
 
@@ -2081,7 +2100,7 @@ internal sealed class MainWindow : Window, ISearchHost
         NodePath? added = null;
         bool fromSkeleton = false;
         string? note = null;
-        bool done = AddDialog.Ask(Ui, title, allowed, parent, request =>
+        AddDialog.Ask(Ui, this, title, allowed, parent, request =>
         {
             if (skeleton is { } value && skeletonKind is { } kind && request.Kind == kind)
             {
@@ -2103,16 +2122,20 @@ internal sealed class MainWindow : Window, ISearchHost
 
             added = result.Focus;
             return null;
-        }, name: key, initial: initial);
-        if (done && added is not null)
+        }, answered =>
         {
+            if (_sessionDisposed || !answered || added is null)
+            {
+                return;
+            }
+
             Refresh(added);
             FocusNew(added, fromSkeleton);
             if (note is not null)
             {
                 ShowMessage(note, error: false);
             }
-        }
+        }, name: key, initial: initial);
     }
 
     /// <summary>Inserts a skeleton at once, and puts the cursor on it: the editor on a scalar, the summary on a container.</summary>
@@ -2306,7 +2329,7 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         NodePath? added = null;
-        bool done = AddDialog.Ask(Ui, title, kinds, parent, request =>
+        AddDialog.Ask(Ui, this, title, kinds, parent, request =>
         {
             if (_controller.Apply(AddKinds.Build(parent, index, request), out string? error) is not { } result)
             {
@@ -2315,18 +2338,22 @@ internal sealed class MainWindow : Window, ISearchHost
 
             added = result.Focus;
             return null;
-        }, initial: kind is { } start && kinds.Contains(start) ? start : null);
-        if (done && added is not null)
+        }, answered =>
         {
+            if (_sessionDisposed || !answered || added is null)
+            {
+                return;
+            }
+
             Refresh(added);
             OpenFirstValue(added);
-        }
+        }, initial: kind is { } start && kinds.Contains(start) ? start : null);
     }
 
     /// <summary>Asks for an attribute's name, inserts the attribute with an empty value, and opens the value's editor.</summary>
     private void AskAttribute(DocNode element, int index)
     {
-        bool done = TextPromptDialog.Ask(Ui, "Add attribute", "Name", string.Empty, name =>
+        TextPromptDialog.Ask(Ui, this, "Add attribute", "Name", string.Empty, name =>
         {
             if (_controller.Apply(new InsertAttribute(element.Path, index, name, string.Empty), out string? error) is null)
             {
@@ -2334,13 +2361,15 @@ internal sealed class MainWindow : Window, ISearchHost
             }
 
             return null;
-        });
-        if (!done)
+        }, done =>
         {
-            return;
-        }
+            if (_sessionDisposed || !done)
+            {
+                return;
+            }
 
-        OpenAttributeValue(element, index);
+            OpenAttributeValue(element, index);
+        });
     }
 
     // The namespace of the xsi attributes (xsi:type, xsi:nil, xsi:schemaLocation, xsi:noNamespaceSchemaLocation).
@@ -2379,34 +2408,38 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         IReadOnlyList<ListRow> rows = SuggestionRows.Attributes(suggestions);
-        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, element, null), rows);
-        if (picked is not int chosen)
-        {
-            return;
-        }
 
-        if (chosen == suggestions.Suggestions.Count)
+        // The list is in the window's tab: the attribute is added when it is answered.
+        ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, element, null), rows, 0, picked =>
         {
-            AskAttribute(element, index);
-            return;
-        }
+            if (_sessionDisposed || picked is not int chosen)
+            {
+                return;
+            }
 
-        XmlAttributeSuggestion suggestion = suggestions.Suggestions[chosen];
-        if (suggestion.NeedsNamespace)
-        {
-            // A namespaced attribute needs a prefix, and the guide does not choose one: the name prompt takes it.
-            ShowMessage($"{suggestion.LocalName} is in a namespace with no prefix in scope: declare the prefix, or use {SuggestionRows.OtherAttribute}", error: false);
-            return;
-        }
+            if (chosen == suggestions.Suggestions.Count)
+            {
+                AskAttribute(element, index);
+                return;
+            }
 
-        string value = suggestion.Help.Default ?? suggestion.Help.Allowed.FirstOrDefault()?.Json ?? string.Empty;
-        if (_controller.Apply(new InsertAttribute(element.Path, index, suggestion.Name, value), out string? error) is null)
-        {
-            ShowMessage(error ?? "the attribute cannot be added", error: true);
-            return;
-        }
+            XmlAttributeSuggestion suggestion = suggestions.Suggestions[chosen];
+            if (suggestion.NeedsNamespace)
+            {
+                // A namespaced attribute needs a prefix, and the guide does not choose one: the name prompt takes it.
+                ShowMessage($"{suggestion.LocalName} is in a namespace with no prefix in scope: declare the prefix, or use {SuggestionRows.OtherAttribute}", error: false);
+                return;
+            }
 
-        OpenAttributeValue(element, index);
+            string value = suggestion.Help.Default ?? suggestion.Help.Allowed.FirstOrDefault()?.Json ?? string.Empty;
+            if (_controller.Apply(new InsertAttribute(element.Path, index, suggestion.Name, value), out string? error) is null)
+            {
+                ShowMessage(error ?? "the attribute cannot be added", error: true);
+                return;
+            }
+
+            OpenAttributeValue(element, index);
+        });
     }
 
     /// <summary>Moves the cursor to the value of the attribute at an index of an element, and opens its editor (the choice list for an enumeration).</summary>
@@ -2500,7 +2533,7 @@ internal sealed class MainWindow : Window, ISearchHost
     private void AskNestKey(DocNode node, MoveNodeTo move)
     {
         NodePath? moved = null;
-        bool done = TextPromptDialog.Ask(Ui, "Key for " + PathText.Format(_controller.Document, node, null), "Key", string.Empty, key =>
+        TextPromptDialog.Ask(Ui, this, "Key for " + PathText.Format(_controller.Document, node, null), "Key", string.Empty, key =>
         {
             if (_controller.Apply(move with { NewKey = key }, out string? error) is not { } result)
             {
@@ -2509,11 +2542,15 @@ internal sealed class MainWindow : Window, ISearchHost
 
             moved = result.Focus;
             return null;
-        });
-        if (done && moved is not null)
+        }, done =>
         {
+            if (_sessionDisposed || !done || moved is null)
+            {
+                return;
+            }
+
             Refresh(moved);
-        }
+        });
     }
 
     /// <summary>Alt+Left/Right: the attribute under the cursor moves among its element's attributes. At the end it says so.</summary>
@@ -2600,28 +2637,35 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         string target = PathText.Format(doc, node, null);
-        if (AskKind("Type of " + target, current, AllowedKindsOf(node.Path)) is not { } kind || kind == current)
-        {
-            return;
-        }
 
-        // An array of one element of the chosen kind unwraps: no value is given, and nothing is lost. Otherwise a change to an array keeps
-        // the children (the value is wrapped, or a null has none), and a change to anything else asks before they are dropped.
-        bool unwraps = doc.Unwraps(new ChangeJsonType(node.Path, kind, null));
-        bool container = node.Kind is NodeKind.JsonObject or NodeKind.JsonArray;
-        if (!unwraps && container && kind != JsonValueKind.Array && node.Children.Count > 0
-            && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+        // The menu is in the window's tab: the change is made when the menu is answered.
+        AskKind("Type of " + target, current, AllowedKindsOf(node.Path), picked =>
         {
-            return;
-        }
+            if (_sessionDisposed || picked is not { } kind || kind == current)
+            {
+                return;
+            }
 
-        string? value = unwraps ? null : kind switch
-        {
-            JsonValueKind.Number => NumberText(doc, node),
-            JsonValueKind.String => ScalarText(node) ?? string.Empty,
-            _ => null,
-        };
-        ApplyAndShow(new ChangeJsonType(node.Path, kind, value), node.Path);
+            ConfigDocument answered = _controller.Document;
+
+            // An array of one element of the chosen kind unwraps: no value is given, and nothing is lost. Otherwise a change to an array keeps
+            // the children (the value is wrapped, or a null has none), and a change to anything else asks before they are dropped.
+            bool unwraps = answered.Unwraps(new ChangeJsonType(node.Path, kind, null));
+            bool container = node.Kind is NodeKind.JsonObject or NodeKind.JsonArray;
+            if (!unwraps && container && kind != JsonValueKind.Array && node.Children.Count > 0
+                && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+            {
+                return;
+            }
+
+            string? value = unwraps ? null : kind switch
+            {
+                JsonValueKind.Number => NumberText(answered, node),
+                JsonValueKind.String => ScalarText(node) ?? string.Empty,
+                _ => null,
+            };
+            ApplyAndShow(new ChangeJsonType(node.Path, kind, value), node.Path);
+        });
     }
 
     private static readonly TomlNewKind[] TomlTypeKinds =
@@ -2653,46 +2697,63 @@ internal sealed class MainWindow : Window, ISearchHost
         ConfigDocument doc = _controller.Document;
         TomlNewKind current = CurrentTomlKind(node);
         string target = PathText.Format(doc, node, null);
-        if (AskTypeOf("Type of " + target, TomlTypeKinds, TomlTypeNames, current, AllowedTomlKindsOf(node.Path)) is not { } kind)
-        {
-            return;
-        }
 
-        if (kind == current && kind != TomlNewKind.DateTime)
+        // The menu is in the window's tab: the rest is done when it is answered (and, for a date-time, when its text is).
+        AskTypeOf("Type of " + target, TomlTypeKinds, TomlTypeNames, current, AllowedTomlKindsOf(node.Path), picked =>
         {
-            return;
-        }
-
-        // An array of one element of the chosen kind unwraps: the element keeps its own value, so none is asked for.
-        bool unwraps = doc.Unwraps(new ChangeTomlType(node.Path, kind, null));
-        string? value = null;
-        if (unwraps)
-        {
-            // No value: the element's text stays.
-        }
-        else if (kind == TomlNewKind.DateTime)
-        {
-            string text = ScalarText(node) ?? string.Empty;
-            if (!TextPromptDialog.Ask(Ui, "Date-time of " + target, "Value", text, entered =>
-                {
-                    value = entered;
-                    return null;
-                }))
+            if (_sessionDisposed || picked is not { } kind)
             {
                 return;
             }
-        }
-        else if (kind == TomlNewKind.String)
-        {
-            value = ScalarText(node) ?? string.Empty;
-        }
 
+            if (kind == current && kind != TomlNewKind.DateTime)
+            {
+                return;
+            }
+
+            // An array of one element of the chosen kind unwraps: the element keeps its own value, so none is asked for.
+            bool unwraps = _controller.Document.Unwraps(new ChangeTomlType(node.Path, kind, null));
+            if (!unwraps && kind == TomlNewKind.DateTime)
+            {
+                string text = ScalarText(node) ?? string.Empty;
+                string? entered = null;
+                TextPromptDialog.Ask(Ui, this, "Date-time of " + target, "Value", text, typed =>
+                {
+                    entered = typed;
+                    return null;
+                }, accepted =>
+                {
+                    if (!_sessionDisposed && accepted)
+                    {
+                        FinishTomlTypeChange(node, kind, unwraps, entered, target);
+                    }
+                });
+                return;
+            }
+
+            string? value = null;
+            if (unwraps)
+            {
+                // No value: the element's text stays.
+            }
+            else if (kind == TomlNewKind.String)
+            {
+                value = ScalarText(node) ?? string.Empty;
+            }
+
+            FinishTomlTypeChange(node, kind, unwraps, value, target);
+        });
+    }
+
+    // The rest of a TOML type change, once the kind and its value are known: the change is checked, the children are asked about, and the change is applied.
+    private void FinishTomlTypeChange(DocNode node, TomlNewKind kind, bool unwraps, string? value, string target)
+    {
         // The change is checked before anything is asked, so a refused change (a header table, say) says why and does not
         // ask to discard children it would not discard. Apply leaves the document as it is.
         var op = new ChangeTomlType(node.Path, kind, value);
         try
         {
-            _ = doc.Apply(op);
+            _ = _controller.Document.Apply(op);
         }
         catch (CfgeditException ex)
         {
@@ -2771,41 +2832,48 @@ internal sealed class MainWindow : Window, ISearchHost
         bool alias = node.Kind == NodeKind.YamlAlias;
         YamlNewKind current = alias ? YamlNewKind.Sequence : CurrentYamlKind(node);
         string target = PathText.Format(doc, node, null);
-        if (AskTypeOf("Type of " + target, YamlTypeKinds, YamlTypeNames, current, AllowedYamlKindsOf(node.Path)) is not { } kind)
-        {
-            return;
-        }
 
-        if (!alias && kind == current)
+        // The menu is in the window's tab: the change is made when the menu is answered.
+        AskTypeOf("Type of " + target, YamlTypeKinds, YamlTypeNames, current, AllowedYamlKindsOf(node.Path), picked =>
         {
-            return;
-        }
+            if (_sessionDisposed || picked is not { } kind)
+            {
+                return;
+            }
 
-        // A sequence of one element of the chosen kind unwraps: no value is given, and the element keeps its own.
-        bool unwraps = doc.Unwraps(new ChangeYamlType(node.Path, kind, null));
-        string? value = !unwraps && kind == YamlNewKind.String ? ScalarText(node) ?? string.Empty : null;
-        var op = new ChangeYamlType(node.Path, kind, value);
-        if (!PreflightYaml(doc, op))
-        {
-            return;
-        }
+            if (!alias && kind == current)
+            {
+                return;
+            }
 
-        // A change to a sequence keeps the children (a mapping is wrapped, a sequence stays), and an unwrap keeps the element, so nothing is discarded.
-        bool container = node.Kind is NodeKind.YamlMapping or NodeKind.YamlSequence;
-        if (!unwraps && container && kind != YamlNewKind.Sequence && node.Children.Count > 0
-            && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
-        {
-            return;
-        }
+            ConfigDocument answered = _controller.Document;
 
-        EditResult? result = _controller.Apply(op, out string? error);
-        if (result is null)
-        {
-            ShowMessage(error ?? "the type cannot be changed", error: false);
-            return;
-        }
+            // A sequence of one element of the chosen kind unwraps: no value is given, and the element keeps its own.
+            bool unwraps = answered.Unwraps(new ChangeYamlType(node.Path, kind, null));
+            string? value = !unwraps && kind == YamlNewKind.String ? ScalarText(node) ?? string.Empty : null;
+            var op = new ChangeYamlType(node.Path, kind, value);
+            if (!PreflightYaml(answered, op))
+            {
+                return;
+            }
 
-        Refresh(result.Focus ?? node.Path);
+            // A change to a sequence keeps the children (a mapping is wrapped, a sequence stays), and an unwrap keeps the element, so nothing is discarded.
+            bool container = node.Kind is NodeKind.YamlMapping or NodeKind.YamlSequence;
+            if (!unwraps && container && kind != YamlNewKind.Sequence && node.Children.Count > 0
+                && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+            {
+                return;
+            }
+
+            EditResult? result = _controller.Apply(op, out string? error);
+            if (result is null)
+            {
+                ShowMessage(error ?? "the type cannot be changed", error: false);
+                return;
+            }
+
+            Refresh(result.Focus ?? node.Path);
+        });
     }
 
     /// <summary>
@@ -2849,20 +2917,18 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The type menu, with <paramref name="current"/> chosen: the kind picked, or null when the menu was cancelled with Esc. Used for a node's
-    /// type in the tree and for a missing table cell's kind, so that both show the same menu.
-    /// </summary>
-    /// <summary>
     /// The type menu. With the kinds a schema allows (<paramref name="allowed"/>), those come first, then a separator, then the others; without
-    /// them every kind is listed in the usual order, with no separator. Returns the kind chosen, or null when the menu was cancelled.
+    /// them every kind is listed in the usual order, with no separator. The menu is shown in the window's tab, with <paramref name="current"/>
+    /// chosen; <paramref name="done"/> receives the kind picked, or null when the menu was cancelled with Esc. Used for a node's type in the tree
+    /// and for a missing table cell's kind, so that both show the same menu.
     /// </summary>
-    private JsonValueKind? AskKind(string title, JsonValueKind current, IReadOnlyCollection<JsonValueKind>? allowed = null)
+    private void AskKind(string title, JsonValueKind current, IReadOnlyCollection<JsonValueKind>? allowed, Action<JsonValueKind?> done)
     {
         List<JsonValueKind?> rows = TypeMenu.Order(TypeKinds, allowed ?? TypeKinds).ToList();
         var items = rows.Select(kind => kind is { } known ? TypeNames[Array.IndexOf(TypeKinds, known)] : string.Empty).ToList();
         int separator = rows.IndexOf(null);
-        int? choice = ChoiceDialog.Ask(Ui, title, items, rows.IndexOf(current), separator < 0 ? null : separator);
-        return choice is { } picked ? rows[picked] : null;
+        ChoiceDialog.Ask(Ui, this, title, items, rows.IndexOf(current), separator < 0 ? null : separator, choice =>
+            done(choice is { } picked ? rows[picked] : null));
     }
 
     /// <summary>The kinds the schema allows at a node's place, or null when there is no schema for it (the type menu then lists every kind).</summary>
@@ -2878,18 +2944,19 @@ internal sealed class MainWindow : Window, ISearchHost
         GuideAt(path) is { } at ? FormatKinds.YamlAllowed(at.Guide.Help(at.Pointer)) : null;
 
     /// <summary>
-    /// A format's type menu, with <paramref name="current"/> chosen: the kinds the schema allows first, then a separator, then the others, in the
-    /// menu's usual order (as <see cref="TypeMenu"/> orders them). Null when the menu is cancelled, or when the chosen row is the separator.
+    /// A format's type menu, in the window's tab, with <paramref name="current"/> chosen: the kinds the schema allows first, then a separator, then
+    /// the others, in the menu's usual order (as <see cref="TypeMenu"/> orders them). <paramref name="done"/> receives the kind picked, or null when
+    /// the menu is cancelled, or when the chosen row is the separator.
     /// </summary>
-    private T? AskTypeOf<T>(string title, IReadOnlyList<T> usual, IReadOnlyList<string> names, T current, IReadOnlyCollection<T>? allowed)
+    private void AskTypeOf<T>(string title, IReadOnlyList<T> usual, IReadOnlyList<string> names, T current, IReadOnlyCollection<T>? allowed, Action<T?> done)
         where T : struct
     {
         IReadOnlyList<T?> rows = TypeMenu.Order(usual, allowed ?? usual);
         List<T?> ordered = rows.ToList();
         var items = ordered.Select(kind => kind is { } known ? names[usual.ToList().IndexOf(known)] : string.Empty).ToList();
         int separator = ordered.IndexOf(null);
-        int? choice = ChoiceDialog.Ask(Ui, title, items, ordered.IndexOf(current), separator < 0 ? null : separator);
-        return choice is { } picked ? rows[picked] : null;
+        ChoiceDialog.Ask(Ui, this, title, items, ordered.IndexOf(current), separator < 0 ? null : separator, choice =>
+            done(choice is { } picked ? rows[picked] : null));
     }
 
     private static string NumberText(ConfigDocument doc, DocNode node)
@@ -3300,11 +3367,22 @@ internal sealed class MainWindow : Window, ISearchHost
     private void ChooseMissingKind(int row, int column, JsonValueKind columnKind)
     {
         (string path, _, _) = DescribeCell(row, column);
-        if (AskKind("Type of " + path, columnKind) is not { } kind)
-        {
-            return;
-        }
 
+        // The menu is in the window's tab: the kind is inserted when it is answered.
+        AskKind("Type of " + path, columnKind, null, picked =>
+        {
+            if (_sessionDisposed || _table is null || picked is not { } kind)
+            {
+                return;
+            }
+
+            InsertMissingKind(row, column, kind);
+        });
+    }
+
+    // Inserts the kind chosen for a missing cell, and opens the inline editor of a string or a number.
+    private void InsertMissingKind(int row, int column, JsonValueKind kind)
+    {
         string? text = kind switch
         {
             JsonValueKind.String => string.Empty,
@@ -3764,11 +3842,12 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// True when no inline editor is open, no save or close flow runs, and this window is the application's top runnable. A dialog, the
-    /// multi-line editor, the add dialog and the picker are each a runnable on top of it, so none of them is interrupted by a reload.
+    /// True when no inline editor is open, no save or close flow runs, no dialog of the window's tab is open (see <see cref="DialogScope"/>), and
+    /// this window is the application's top runnable. A dialog, the multi-line editor, the add dialog and the picker are each a runnable on top
+    /// of it, so none of them is interrupted by a reload. A hosted dialog is not the top runnable, so the tab's open dialogs are checked too.
     /// </summary>
     private bool IsIdle => !_flowing && !_tree.IsEditing && !_tableView.IsEditing
-        && (EditorHost is null || _sessionActive) && IsTopRunnableAncestor();
+        && (EditorHost is null || _sessionActive) && IsTopRunnableAncestor() && DialogScope.Of(this)?.HasOpenDialog != true;
 
     private bool IsTopRunnableAncestor()
     {
@@ -4459,19 +4538,23 @@ internal sealed class MainWindow : Window, ISearchHost
         var rows = choices.Select(choice => ValueRows.Row(choice)).ToList();
         rows.Add(new ListRow(ValueRows.EditAsText, Dim: false, Extra: true));
         int current = ValueRows.IndexOf(choices, ChoiceKindOf(node, part), part.Value);
-        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current));
-        if (picked is not int chosen)
-        {
-            return;
-        }
 
-        if (chosen == choices.Count)
+        // The list is in the window's tab: the value is committed, or the editor opened, when it is answered.
+        ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, node, part), rows, Math.Max(0, current), picked =>
         {
-            editAsText();
-            return;
-        }
+            if (_sessionDisposed || picked is not int chosen)
+            {
+                return;
+            }
 
-        commit(choices[chosen]);
+            if (chosen == choices.Count)
+            {
+                editAsText();
+                return;
+            }
+
+            commit(choices[chosen]);
+        });
     }
 
     /// <summary>
@@ -4698,11 +4781,15 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         var rows = suggestions.Select(choice => ValueRows.Row(choice)).ToList();
-        int? picked = ListRowsDialog.Ask(Ui, PathText.Format(_controller.Document, current.Node, current.Part), rows);
-        if (picked is int chosen)
+
+        // The list is in the window's tab, over the open field: the field takes the suggestion when it is answered, if it is still open.
+        ListRowsDialog.Ask(Ui, this, PathText.Format(_controller.Document, current.Node, current.Part), rows, 0, picked =>
         {
-            SetFieldText(suggestions[chosen].FieldText);
-        }
+            if (!_sessionDisposed && picked is int chosen && FieldTarget() is not null)
+            {
+                SetFieldText(suggestions[chosen].FieldText);
+            }
+        });
     }
 
     /// <summary>

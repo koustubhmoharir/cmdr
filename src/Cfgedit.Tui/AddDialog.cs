@@ -19,7 +19,7 @@ namespace Cfgedit.Tui;
 /// The kind is a single row, not a list, so that the key field, the text field and the error all fit a 40 by 12 screen: the list
 /// opens over the rows below the kind and is cut to the room the dialog has. The dialog is sized from the screen at every layout.
 /// </remarks>
-internal sealed class AddDialog : Dialog<bool>
+internal sealed class AddDialog : Dialog<bool>, IScopedDialog
 {
     /// <summary>The width limit: the dialog is no wider than this, and no wider than the screen.</summary>
     internal const int MaxWidth = 60;
@@ -50,9 +50,9 @@ internal sealed class AddDialog : Dialog<bool>
         _kinds = kinds;
         Title = title;
 
-        // Sized from the screen at every layout, so the dialog follows the terminal when it is resized.
-        Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, _app.Screen.Width)));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, _app.Screen.Height)));
+        // Sized at every layout, so the dialog follows the terminal (or its tab, when hosted in one) when it is resized.
+        Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, SuperView?.Viewport.Width ?? _app.Screen.Width)));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, SuperView?.Viewport.Height ?? _app.Screen.Height)));
 
         int initialIndex = initial is null ? 0 : kinds.ToList().IndexOf(initial.Value);
         _kindLabel = new Label { X = 0, Y = 0, Width = LabelWidth, Height = 1, Text = "Kind:" };
@@ -114,24 +114,35 @@ internal sealed class AddDialog : Dialog<bool>
     internal ChoicePicker KindPicker => _kind.Picker!;
 
     /// <summary>
-    /// Shows the dialog and returns when it closes. Returns true when the apply function accepted the request, and false when the
-    /// dialog was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> when it closes, with true when the
+    /// apply function accepted the request and false when the dialog was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title, such as "Add after $.items[1]".</param>
     /// <param name="kinds">The kinds the place allows, in the order they are offered. Must not be empty.</param>
     /// <param name="parent">The node the new node goes into. Its kind decides whether the kind takes a key.</param>
     /// <param name="apply">Applies the request. Returns the error to show, or null when it was applied.</param>
+    /// <param name="done">Receives true when the request was accepted, false when cancelled.</param>
     /// <param name="name">The key or name the name field starts with (empty when null). Used when the key was chosen before the dialog.</param>
     /// <param name="initial">The kind the dialog starts on (the first kind when null). Must be one of <paramref name="kinds"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="kinds"/> is empty, or <paramref name="initial"/> is not one of them.</exception>
-    public static bool Ask(
-        IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply, string? name = null, AddKind? initial = null)
+    public static void Ask(
+        IApplication app,
+        View? from,
+        string title,
+        IReadOnlyList<AddKind> kinds,
+        DocNode parent,
+        Func<AddRequest, string?> apply,
+        Action<bool> done,
+        string? name = null,
+        AddKind? initial = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(kinds);
         ArgumentNullException.ThrowIfNull(parent);
         ArgumentNullException.ThrowIfNull(apply);
+        ArgumentNullException.ThrowIfNull(done);
         if (kinds.Count == 0)
         {
             throw new ArgumentException("At least one kind is needed.", nameof(kinds));
@@ -142,9 +153,29 @@ internal sealed class AddDialog : Dialog<bool>
             throw new ArgumentException("The starting kind is not one of the kinds offered.", nameof(initial));
         }
 
-        using var dialog = new AddDialog(app, title, kinds, parent, apply, name, initial);
-        app.Run(dialog);
-        return dialog.Result == true;
+        DialogScope.Show(app, from, new AddDialog(app, title, kinds, parent, apply, name, initial), dialog => done(dialog.Result == true));
+    }
+
+    /// <summary>
+    /// The application-modal form, for the callers that run without a tab (the tests): it runs the dialog with <c>app.Run</c> and returns true
+    /// when the request was accepted.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="kinds"/> is empty, or <paramref name="initial"/> is not one of them.</exception>
+    public static bool Ask(
+        IApplication app, string title, IReadOnlyList<AddKind> kinds, DocNode parent, Func<AddRequest, string?> apply, string? name = null, AddKind? initial = null)
+    {
+        bool accepted = false;
+        Ask(app, null, title, kinds, parent, apply, result => accepted = result, name, initial);
+        return accepted;
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -173,7 +204,7 @@ internal sealed class AddDialog : Dialog<bool>
         if (error is null)
         {
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
             return;
         }
 
@@ -183,7 +214,7 @@ internal sealed class AddDialog : Dialog<bool>
     private void Cancel()
     {
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     // The name and text rows follow the kind. A row that a kind does not take is hidden, and the focus moves off a hidden field.

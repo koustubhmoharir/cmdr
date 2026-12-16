@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -10,7 +11,7 @@ namespace Cfgedit.Tui;
 /// apply function; an error it returns is shown above the buttons and the dialog stays open with the text as typed. Cancel and Esc close
 /// it. OK is the default.
 /// </summary>
-internal sealed class TextPromptDialog : Dialog<bool>
+internal sealed class TextPromptDialog : Dialog<bool>, IScopedDialog
 {
     /// <summary>The width limit: the dialog is no wider than this, and no wider than the screen.</summary>
     internal const int MaxWidth = 60;
@@ -29,9 +30,9 @@ internal sealed class TextPromptDialog : Dialog<bool>
         _apply = apply;
         Title = title;
 
-        // Sized from the screen at every layout, so the dialog follows the terminal when it is resized.
-        Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, _app.Screen.Width)));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, _app.Screen.Height)));
+        // Sized at every layout, so the dialog follows the terminal (or its tab, when hosted) when it is resized.
+        Width = Dim.Func(_ => Math.Max(1, Math.Min(MaxWidth, AvailableWidth)));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(WantedHeight, AvailableHeight)));
 
         var prompt = new Label { X = 0, Y = 0, Width = Math.Max(1, label.Length + 2), Height = 1, Text = label + ":" };
         _field = new TextField { X = Math.Max(1, label.Length + 2), Y = 0, Width = Dim.Fill(), Height = 1, Text = text };
@@ -62,24 +63,50 @@ internal sealed class TextPromptDialog : Dialog<bool>
     /// <summary>The field, for the tests.</summary>
     internal TextField Field => _field;
 
+    // The room the dialog has: the tab's layer when it is hosted in one (see DialogScope), else the screen.
+    private int AvailableWidth => SuperView?.Viewport.Width ?? _app.Screen.Width;
+    private int AvailableHeight => SuperView?.Viewport.Height ?? _app.Screen.Height;
+
     /// <summary>
-    /// Shows the dialog and returns when it closes. Returns true when the apply function accepted the text, and false when the dialog
-    /// was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> when it closes, with true when the
+    /// apply function accepted the text and false when the dialog was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title.</param>
     /// <param name="label">The field's label, such as "Name".</param>
     /// <param name="text">The text the field starts with.</param>
     /// <param name="apply">Applies the text. Returns the error to show, or null when the text was applied.</param>
-    public static bool Ask(IApplication app, string title, string label, string text, Func<string, string?> apply)
+    /// <param name="done">Receives true when the text was accepted, false when cancelled.</param>
+    public static void Ask(IApplication app, View? from, string title, string label, string text, Func<string, string?> apply, Action<bool> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(apply);
-        using var dialog = new TextPromptDialog(app, title, label, text, apply);
-        app.Run(dialog);
-        return dialog.Result == true;
+        ArgumentNullException.ThrowIfNull(done);
+        DialogScope.Show(app, from, new TextPromptDialog(app, title, label, text, apply), dialog => done(dialog.Result == true));
+    }
+
+    /// <summary>
+    /// The application-modal form, for the new-file flow that runs before the file's tab exists: it runs the dialog with <c>app.Run</c> and
+    /// returns its answer, true when the text was accepted. Equivalent to <see cref="Ask(IApplication, View?, string, string, string, Func{string, string?}, Action{bool})"/>
+    /// with no <c>from</c>, whose fallback calls back before it returns.
+    /// </summary>
+    public static bool Ask(IApplication app, string title, string label, string text, Func<string, string?> apply)
+    {
+        bool accepted = false;
+        Ask(app, null, title, label, text, apply, result => accepted = result);
+        return accepted;
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -102,7 +129,7 @@ internal sealed class TextPromptDialog : Dialog<bool>
         if (error is null)
         {
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
         }
         else
         {
@@ -115,6 +142,6 @@ internal sealed class TextPromptDialog : Dialog<bool>
     private void Cancel()
     {
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 }

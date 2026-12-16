@@ -27,7 +27,7 @@ internal sealed record ListRow(string Text, bool Dim, SchemaHelp? Help = null, s
 /// and End move in the list from the filter line. Enter picks the highlighted row (the dialog returns its index in the rows given) and Esc
 /// cancels. The dialog is sized by <see cref="ListRowsLayout"/>, so it never hides a row under its border or button row.
 /// </summary>
-internal sealed class ListRowsDialog : Dialog<bool>
+internal sealed class ListRowsDialog : Dialog<bool>, IScopedDialog
 {
     // The text the filter line shows while it is empty. It is dim.
     private const string FilterHint = "Type to filter";
@@ -127,25 +127,48 @@ internal sealed class ListRowsDialog : Dialog<bool>
     internal IReadOnlyList<string> VisibleTexts => _visible.Select(index => _rows[index].Text).ToList();
 
     /// <summary>
-    /// Shows the rows and returns the index, in the rows given, of the row Enter picked, or null when Esc closed the dialog.
+    /// Shows the rows in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> with the index, in the rows given, of the
+    /// row Enter picked, or null when Esc closed the dialog. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title, such as the path of the container.</param>
     /// <param name="rows">The rows, in order. Must not be empty.</param>
-    /// <param name="initial">The index of the row the list starts on (clamped to the rows). The first row by default.</param>
+    /// <param name="initial">The index of the row the list starts on (clamped to the rows).</param>
+    /// <param name="done">Receives the index chosen, or null when cancelled.</param>
     /// <exception cref="ArgumentException"><paramref name="rows"/> is empty.</exception>
-    public static int? Ask(IApplication app, string title, IReadOnlyList<ListRow> rows, int initial = 0)
+    public static void Ask(IApplication app, View? from, string title, IReadOnlyList<ListRow> rows, int initial, Action<int?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(done);
         if (rows.Count == 0)
         {
             throw new ArgumentException("At least one row is needed.", nameof(rows));
         }
 
-        using var dialog = new ListRowsDialog(app, title, rows, initial);
-        app.Run(dialog);
-        return dialog._chosen;
+        DialogScope.Show(app, from, new ListRowsDialog(app, title, rows, initial), dialog => done(dialog._chosen));
+    }
+
+    /// <summary>
+    /// The application-modal form, for the callers that run without a tab (the tests): it runs the dialog with <c>app.Run</c> and returns the
+    /// index chosen, or null when Esc closed it. The first row starts selected by default.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="rows"/> is empty.</exception>
+    public static int? Ask(IApplication app, string title, IReadOnlyList<ListRow> rows, int initial = 0)
+    {
+        int? chosen = null;
+        Ask(app, null, title, rows, initial, picked => chosen = picked);
+        return chosen;
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -160,11 +183,12 @@ internal sealed class ListRowsDialog : Dialog<bool>
         return base.OnKeyDown(key);
     }
 
-    // The layout at the screen's size. It is computed once per size: the parts ask for it at every layout.
+    // The layout at the room the dialog has: the tab's layer when hosted in one (see DialogScope), else the screen. It is computed once per
+    // size: the parts ask for it at every layout.
     private ListRowsLayout Current()
     {
-        int width = Math.Max(1, _app.Screen.Width);
-        int height = Math.Max(1, _app.Screen.Height);
+        int width = Math.Max(1, SuperView?.Viewport.Width ?? _app.Screen.Width);
+        int height = Math.Max(1, SuperView?.Viewport.Height ?? _app.Screen.Height);
         if (_layout is null || width != _layoutWidth || height != _layoutHeight)
         {
             _layout = ListRowsLayout.Compute(width, height, _rows, _hasDetail, _title);
@@ -230,14 +254,14 @@ internal sealed class ListRowsDialog : Dialog<bool>
 
         _chosen = index;
         Result = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     private void Cancel()
     {
         _chosen = null;
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     /// <summary>
