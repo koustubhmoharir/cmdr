@@ -230,7 +230,9 @@ public sealed class HintsLine : View
 
         if (KeyAt(position.X, Viewport.Width) is { } key)
         {
-            App?.Keyboard.RaiseKeyDownEvent(key);
+            // A subscriber that handles the key sets its Handled, and the keyboard drops a key that is already handled. The target
+            // keeps one Key instance for every click, so each click raises a fresh copy with Handled cleared.
+            App?.Keyboard.RaiseKeyDownEvent(new Key(key) { Handled = false });
         }
 
         return true;

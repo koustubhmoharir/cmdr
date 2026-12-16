@@ -1,7 +1,10 @@
+using System.Runtime.ExceptionServices;
 using Shared.Tui;
+using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
 using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui.Tests;
@@ -292,6 +295,65 @@ public sealed class HintsLineTests
         Assert.Equal(hint.Text, line.Shown.Text);
         Assert.Equal(hint.Targets, line.Shown.Targets);
         Assert.Equal(Quit.Text, line.ShownRight.Text);
+    }
+
+    /// <summary>
+    /// A subscriber that handles the key on the first click must not make the second click's key handled on arrival: each click raises
+    /// its own copy of the key. Each delivery is recorded with the Handled flag it arrives with.
+    /// </summary>
+    [Fact]
+    public void Each_click_on_a_target_delivers_its_key_unhandled_even_after_a_subscriber_handled_the_previous_one()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(60, 1);
+        var window = new Window { X = 0, Y = 0, Width = 60, Height = 1, BorderStyle = LineStyle.None };
+        var line = new HintsLine { X = 0, Y = 0, Width = 60, Height = 1 };
+        line.Show(Sample);
+        window.Add(line);
+
+        var arrivals = new List<bool>();
+        app.Keyboard.KeyDown += (_, key) =>
+        {
+            if (key == (Key)'f')
+            {
+                arrivals.Add(key.Handled);
+                key.Handled = true;
+            }
+        };
+
+        Exception? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                app.LayoutAndDraw();
+                var screen = line.FrameToScreen();
+                var position = new System.Drawing.Point(screen.X, screen.Y);
+                for (int i = 0; i < 2; i++)
+                {
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = position });
+                }
+
+                Assert.Equal(new[] { false, false }, arrivals);
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+            finally
+            {
+                app.RequestStop(window);
+            }
+
+            return false;
+        });
+        app.Run(window);
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
+        }
     }
 
     private static Mouse Press(int x) => new() { Flags = MouseFlags.LeftButtonPressed, Position = new(x, 0) };
