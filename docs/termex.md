@@ -179,6 +179,15 @@ and `docs/alpha.txt`, and `dx` finds `docs/x.txt`. The matching is fzf's: it ran
 or in the file name above one in the folders, and a word with an upper-case letter matches only that case. The
 best 1,000 matches are kept; the status says `first 1,000` when there are more.
 
+On Windows, when Everything (voidtools) is installed and running, Find takes the names it searches from Everything's
+index instead of walking the folder, and the status says `via Everything`. This applies when the folder is on a volume
+that Everything indexes. A folder on a volume it does not index, such as a network share, is walked, and so is any
+search while Everything is not running. The matches are the same either way, since the matching and the ranking are
+termex's own. Two differences remain: a file that Everything has not indexed yet is not found by an index search, and a file deleted a
+moment ago may still be listed until the index catches up. Where Everything cannot give a name's attributes, the name is
+shown as a file that is not a link. An
+index search takes at most 100,000 names, and the status says `first 100,000 candidates` when there were more.
+
 The results are grouped by folder, in the order of the best match of each group, and the matches of a group by
 score. A folder with three or more matches is a row of its own, marked ▾ when it is open and ▸ when it is closed,
 with its matches below it, indented. A folder with one or two matches is not a row: its matches show the part of

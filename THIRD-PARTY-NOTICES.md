@@ -1,6 +1,6 @@
 # Third-party notices
 
-cmdr, logvu and cfgedit are published as single executables that include the third-party components below. Each
+dbx and termex are published as single executables that include the third-party components below. Each
 component is used under its own licence, reproduced or referenced here. Build-only tools (compilers, analyzers, source
 link, GitVersion, the IL linker tasks) are not shipped and are not listed.
 
@@ -29,6 +29,7 @@ The versions are the ones the build resolves. When a dependency changes, update 
 | Tomlyn | 2.11.1 | BSD-2-Clause | Copyright (c) Alexandre Mutel | https://github.com/xoofx/Tomlyn |
 | Wcwidth | 4.0.1 | MIT | Patrik Svensson and contributors (authors) | https://github.com/spectreconsole/wcwidth |
 | YamlDotNet | 18.1.0 | MIT | Copyright (c) Antoine Aubry and contributors | https://github.com/aaubry/YamlDotNet |
+| Everything SDK (`Everything64.dll`, `EverythingARM64.dll`, in `third-party/everything-sdk`); Windows builds only, used when Everything is running | as vendored (no version recorded) | MIT | Copyright (C) 2022 David Carpenter | https://www.voidtools.com/support/everything/sdk/ |
 | JSON Schema meta-schemas (draft-04, -06, -07, 2019-09, 2020-12; embedded in cfgedit) | as fetched 2026-11-27 | BSD-3-Clause (offered as BSD-3-Clause or AFL-3.0; used under BSD-3-Clause) | Copyright (c) 2022 JSON Schema Specification Authors | https://github.com/json-schema-org/json-schema-spec |
 | W3C XML namespace schema, `xml.xsd` (embedded in cfgedit) | as fetched 2026-11-28 | W3C Document License (2023 version), unchanged copy | W3C (the file has no copyright line; the licence's notice form is Copyright © 2023 W3C®) | https://www.w3.org/2001/xml.xsd |
 

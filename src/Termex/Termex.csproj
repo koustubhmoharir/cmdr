@@ -31,6 +31,27 @@
     <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.UnfairSemaphoreSpinLimit" Value="0" />
   </ItemGroup>
 
+  <!--
+    The Everything SDK's DLL for the platform, used by the browser's Find when Everything is installed and running (see Shared.Core's
+    EverythingSource). A build for a RID takes that RID's DLL; a build without a RID takes the DLL for the host, so that a Windows build
+    run from the SDK has one. Other platforms get none, as Everything is a Windows program. The DLLs are native libraries, so a single-file
+    publish bundles them and extracts them on first run.
+  -->
+  <PropertyGroup>
+    <EverythingRuntime Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</EverythingRuntime>
+    <EverythingRuntime Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</EverythingRuntime>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(EverythingRuntime)' == 'win-x64'">
+    <None Include="$(MSBuildThisFileDirectory)../../third-party/everything-sdk/Everything64.dll"
+          Link="Everything64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(EverythingRuntime)' == 'win-arm64'">
+    <None Include="$(MSBuildThisFileDirectory)../../third-party/everything-sdk/EverythingARM64.dll"
+          Link="EverythingARM64.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- Framework-dependent single executable, with native dependencies extracted on first run. -->
   <PropertyGroup>
     <PublishSingleFile>true</PublishSingleFile>

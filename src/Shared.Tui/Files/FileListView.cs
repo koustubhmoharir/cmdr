@@ -101,6 +101,7 @@ public sealed partial class FileListView : View
     // user moved it, or the search is a repeat) or on the first row.
     private int _searchSeq;
     private CancellationTokenSource? _searchCts;
+    private FolderSearchRun? _searchRun;
     private bool _searchRunning;
     private bool _searchKeepsCursor;
 
@@ -147,7 +148,10 @@ public sealed partial class FileListView : View
         _readDetails = readDetails;
         Measure();
         _read = read ?? FolderListing.Read;
-        _searchFunction = search ?? ((folder, terms, excluded, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded }));
+        _searchFunction = search ?? ((folder, terms, excluded, filter) => FolderSearch.Start(
+            folder,
+            terms,
+            new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded, Source = CandidateSources.ForSearch() }));
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
         _publishInterval = publishInterval ?? DefaultPublishInterval;
@@ -262,6 +266,12 @@ public sealed partial class FileListView : View
 
     /// <summary>True when more matches exist than the search keeps (see <see cref="FolderSearchSnapshot.Truncated"/>).</summary>
     public bool IsSearchTruncated { get; private set; }
+
+    /// <summary>
+    /// Where the candidates of the current search come from, such as <c>via Everything</c>, or null when the folder walk supplies them. The
+    /// browser shows it in the status while a search runs.
+    /// </summary>
+    public string? SearchSourceNote => _searchRun?.SourceNote;
 
     /// <summary>
     /// The folder the search runs in: the folder shown, or the folder a directory row narrowed the search to (see <see cref="Narrow"/>). It is the
@@ -896,6 +906,7 @@ public sealed partial class FileListView : View
         IReadOnlyList<string> excluded = [.. _excluded];
         Func<FolderEntry, bool>? filter = _filter;
         FolderSearchRun search = _searchFunction(folder, terms, excluded, filter);
+        _searchRun = search;
         Task.Run(() => RunSearch(id, search, publishPartial, cancellation.Token), cancellation.Token);
     }
 

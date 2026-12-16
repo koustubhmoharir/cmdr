@@ -108,6 +108,12 @@ public sealed class FolderSearchRun
     }
 
     /// <summary>
+    /// Where the candidates came from, for the status (see <see cref="IFileCandidateSource.SourceNote"/>), or null. It is read after the candidates
+    /// have been given, so it is null before the run has begun to read them.
+    /// </summary>
+    public string? SourceNote => _source.SourceNote;
+
+    /// <summary>
     /// The results so far, best first, with the counts. It can be taken at any time, from any thread, and it is the final list once
     /// <see cref="FolderSearchSnapshot.Finished"/> is true.
     /// </summary>

@@ -369,6 +369,7 @@ internal sealed class BrowserPane : View
             parts.Add($"{_list.MatchCount.ToString("N0", CultureInfo.InvariantCulture)} found");
             if (_list.SearchScope != _list.Folder) parts.Add($"in {Path.GetRelativePath(_list.Folder, _list.SearchScope)}");
             if (_list.IsSearchRunning) parts.Add("searching…");
+            if (_list.SearchSourceNote is { } source) parts.Add(source);
             if (_list.IsSearchTruncated) parts.Add($"first {FolderSearch.DefaultMaxResults.ToString("N0", CultureInfo.InvariantCulture)}");
         }
         else
