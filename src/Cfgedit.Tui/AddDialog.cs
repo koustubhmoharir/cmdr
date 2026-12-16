@@ -93,6 +93,8 @@ internal sealed class AddDialog : Dialog<bool>, IScopedDialog
         {
             _kind.SetFocus();
         }
+
+        TabRing.Attach(this);
     }
 
     /// <summary>The kind the dialog has chosen, for the tests.</summary>

@@ -169,6 +169,7 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
 
         Refresh();
         _delimiter.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The delimiter choices, for the tests: the index into <see cref="Names"/>.</summary>

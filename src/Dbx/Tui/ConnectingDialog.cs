@@ -1,5 +1,6 @@
 using Dbx.Core;
 using Dbx.Core.Connections;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -68,6 +69,7 @@ internal sealed class ConnectingDialog : Dialog<ConnectingOutcome>
             RequestCancel();
         };
         AddButton(cancelButton);
+        TabRing.Attach(this);
     }
 
     /// <summary>True once the attempt has ended and the window has been closed by <see cref="Finish"/>.</summary>

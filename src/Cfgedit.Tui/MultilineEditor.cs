@@ -60,6 +60,7 @@ internal sealed class MultilineEditor : Dialog<bool>, IScopedDialog
         // Terminal.Gui makes the last button added the default; the OK button is the one Enter-style commits mean.
         ok.IsDefault = true;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>The error shown above the buttons, or empty when there is none. For the tests.</summary>

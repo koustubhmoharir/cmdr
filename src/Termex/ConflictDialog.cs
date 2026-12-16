@@ -49,6 +49,7 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>, IScopedDialog
         }
 
         Initialized += (_, _) => _buttons[0].SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>

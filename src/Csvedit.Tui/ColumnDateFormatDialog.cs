@@ -34,6 +34,7 @@ internal sealed class ColumnDateFormatDialog : Dialog<string?>, IScopedDialog
         _field.ValueChanged += (_, _) => _error.Text = string.Empty;
         Add(hint, _field, _error);
         _field.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>

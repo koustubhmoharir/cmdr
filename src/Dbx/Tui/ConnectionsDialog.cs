@@ -106,6 +106,8 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         {
             SetStatus(initialStatus);
         }
+
+        TabRing.Attach(this);
     }
 
     /// <summary>Raised after a change has been saved, with the configuration as saved. The owner replaces its configuration with it.</summary>

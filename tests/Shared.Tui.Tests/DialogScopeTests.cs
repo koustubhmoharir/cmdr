@@ -65,6 +65,7 @@ public sealed class DialogScopeTests
             Ok = new Button { Text = "OK" };
             AddButton(Cancel);
             AddButton(Ok);
+            TabRing.Attach(this);
         }
 
         public TextField First { get; }
@@ -346,12 +347,18 @@ public sealed class DialogScopeTests
             },
             () =>
             {
-                for (int i = 0; i < 4; i++)
+                // From OK, Tab wraps to the field and goes round the ring; the tab's root, which may bind Tab itself, never gets it.
+                View[] expected = [dialog.First, dialog.Cancel, dialog.Ok, dialog.First];
+                for (int i = 0; i < expected.Length; i++)
                 {
                     Press(app, Key.Tab);
-                    Assert.True(dialog.HasFocus, $"Tab {i + 1} left the dialog");
+                    Assert.True(expected[i].HasFocus, $"Tab {i + 1} did not focus {expected[i].Id ?? expected[i].Text}");
                     Assert.False(t.ContentA.HasFocus);
                 }
+
+                Press(app, Key.Tab.WithShift);
+                Assert.True(dialog.Ok.HasFocus);
+                Assert.DoesNotContain(t.Log, entry => entry.Contains("Tab", StringComparison.Ordinal));
 
                 Press(app, Key.Esc);
             });

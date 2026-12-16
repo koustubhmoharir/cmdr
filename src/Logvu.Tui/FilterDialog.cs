@@ -157,6 +157,7 @@ internal sealed class FilterDialog : Dialog<FilterEdit>, IScopedDialog
         apply.IsDefault = true;
         clear.IsDefault = false;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>

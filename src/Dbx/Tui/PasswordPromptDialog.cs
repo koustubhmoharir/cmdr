@@ -70,6 +70,7 @@ internal sealed class PasswordPromptDialog : Dialog<string?>
         ok.IsDefault = true;
         cancel.IsDefault = false;
         _password.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The secret field, for the tests.</summary>

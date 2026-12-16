@@ -5,6 +5,7 @@ using Cfgedit.Core.Model;
 using Cfgedit.Core.Schema;
 using Cfgedit.Tui;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -115,6 +116,26 @@ public sealed class ScopedDialogTests : IDisposable
     }
 
     [Fact]
+    public void Tab_moves_through_the_field_and_buttons_of_the_prompt_and_wraps_in_its_tab()
+    {
+        Scenario("tab-prompt.xml", Element, steps: Steps);
+
+        IEnumerable<bool> Steps(Rig rig)
+        {
+            rig.Window.NewKeyDownEvent(Key.CursorDown);
+            rig.Window.NewKeyDownEvent(new Key('+'));
+            TextPromptDialog prompt = Assert.IsType<TextPromptDialog>(rig.Scope.TopDialog);
+
+            View[] stops = [prompt.Field, .. prompt.Buttons];
+            foreach (bool tick in TabOrder.Steps(rig.App, stops)) yield return tick;
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the prompt closed")) yield return tick;
+            Assert.Equal(Element, DocumentText(rig.Window));
+        }
+    }
+
+    [Fact]
     public void Esc_on_the_attribute_prompt_cancels_it_in_its_tab()
     {
         Scenario("item-esc.xml", Element, steps: Steps);
@@ -193,6 +214,28 @@ public sealed class ScopedDialogTests : IDisposable
     }
 
     [Fact]
+    public void Tab_moves_through_the_fields_and_buttons_of_the_add_dialog_and_wraps_in_its_tab()
+    {
+        Scenario("add-tab.json", Member, steps: Steps);
+
+        IEnumerable<bool> Steps(Rig rig)
+        {
+            rig.Window.NewKeyDownEvent(Key.CursorDown);
+            rig.Window.NewKeyDownEvent(new Key('a'));
+            AddDialog add = Assert.IsType<AddDialog>(rig.Scope.TopDialog);
+
+            // The kind, then the fields the kind shows, then the buttons.
+            View[] fields = [add.NameField, add.TextField];
+            View[] stops = [add.KindView, .. fields.Where(field => field.Visible), .. add.Buttons];
+            foreach (bool tick in TabOrder.Steps(rig.App, stops)) yield return tick;
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the add dialog closed")) yield return tick;
+            Assert.Equal(Member, DocumentText(rig.Window));
+        }
+    }
+
+    [Fact]
     public void Esc_on_the_add_dialog_cancels_it_in_its_tab_and_adds_nothing()
     {
         Scenario("add-esc.json", Member, steps: Steps);
@@ -267,6 +310,26 @@ public sealed class ScopedDialogTests : IDisposable
             foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the editor closed")) yield return tick;
             foreach (bool tick in Until(() => DocumentText(rig.Window).Contains("second line", StringComparison.Ordinal), "the text was committed")) yield return tick;
             Assert.Same(rig.Outer, rig.App.TopRunnableView);
+        }
+    }
+
+    [Fact]
+    public void Tab_moves_through_the_text_and_buttons_of_the_multiline_editor_and_wraps_in_its_tab()
+    {
+        Scenario("multi-tab.json", Member, steps: Steps);
+
+        IEnumerable<bool> Steps(Rig rig)
+        {
+            rig.Window.NewKeyDownEvent(Key.CursorDown);
+            rig.Window.NewKeyDownEvent(Key.Enter.WithCtrl);
+            MultilineEditor editor = Assert.IsType<MultilineEditor>(rig.Scope.TopDialog);
+
+            View[] stops = [editor.Area, .. editor.Buttons];
+            foreach (bool tick in TabOrder.Steps(rig.App, stops)) yield return tick;
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the editor closed")) yield return tick;
+            Assert.Equal(Member, DocumentText(rig.Window));
         }
     }
 
@@ -553,6 +616,14 @@ public sealed class ScopedDialogTests : IDisposable
         }
 
         rig.Window.NewKeyDownEvent(Key.Enter);
+    }
+
+    // Yields three ticks: a key's effect is seen after DialogScope has pulled the focus back, a few ticks later.
+    private static IEnumerable<bool> Settle()
+    {
+        yield return true;
+        yield return true;
+        yield return true;
     }
 
     // Presses the button with the given label (its mnemonic underscore removed), as the user's Enter or click does.

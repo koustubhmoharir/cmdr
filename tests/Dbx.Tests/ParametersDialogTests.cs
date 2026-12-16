@@ -1,7 +1,9 @@
 using Dbx.Core.Config;
 using Dbx.Core.Execution;
 using Dbx.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Dbx.Tests;
@@ -52,6 +54,20 @@ public sealed class ParametersDialogTests : IDisposable
             }));
 
         Assert.Null(dialog.Result);
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        var fields = new List<ParameterField>
+        {
+            new("a", new ParameterSpec("a", ParameterType.Text, false, null, false)),
+            new("n", new ParameterSpec("n", ParameterType.Int, false, null, false)),
+        };
+        var dialog = new ParametersDialog(_app, fields, new Dictionary<string, ParameterEntry>(), _ => throw new InvalidOperationException("not run"));
+        View[] stops = [dialog.FieldOf("a")!, dialog.FieldOf("n")!, .. dialog.Buttons];
+
+        TabOrder.Run(_app, dialog, stops);
     }
 
     [Fact]

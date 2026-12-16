@@ -109,6 +109,7 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
 
         _find.SetFocus();
         _find.SelectAll();
+        TabRing.Attach(this);
     }
 
     /// <summary>The Find field, for the tests.</summary>

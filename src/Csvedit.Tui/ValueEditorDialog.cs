@@ -76,6 +76,7 @@ internal sealed class ValueEditorDialog : Dialog<bool>, IScopedDialog
         // Terminal.Gui makes the last button added the default; OK is the one a commit means.
         ok.IsDefault = true;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>The error shown above the buttons, or empty when there is none. For the tests.</summary>

@@ -4,7 +4,10 @@ using Cmdr.Core.Session;
 using Cmdr.Tui;
 using FileDialog = Cmdr.Tui.FileDialog;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 using CmdrSession = Cmdr.Core.Session.Session;
 
@@ -144,6 +147,25 @@ public sealed class FileDialogTests : IDisposable
         Assert.Equal(new[] { "IMPORTED" }, settings.BaseEnv);
         Assert.Equal(new[] { "TOKEN", "OTHER" }, settings.Secret);
         Assert.Null(settings.EnvScript);
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        using TempSession temp = TempSession.Sample(SessionMode.Edit);
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var dialog = new FileDialog(app, temp.Session.MainSource, _ => null);
+        View[] stops =
+        [
+            Private<TextArea>(dialog, "_env"),
+            DialogFitProbe.Descendants(dialog).OfType<Button>().Single(button => button.Text == "Env script…"),
+            Private<TextField>(dialog, "_baseEnv"),
+            Private<TextField>(dialog, "_secret"),
+            .. dialog.Buttons,
+        ];
+
+        TabOrder.Run(app, dialog, stops);
     }
 
     /// <summary>A file with every top-level setting, importing a base file: the same settings as the top-level settings tests use.</summary>

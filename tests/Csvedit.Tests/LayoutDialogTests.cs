@@ -1,8 +1,10 @@
+using System.Reflection;
 using System.Text;
 using Csvedit.Core.Csv;
 using Csvedit.Core.Document;
 using Csvedit.Tui;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -269,6 +271,31 @@ public sealed class LayoutDialogTests : IDisposable
 
     // The text of a row inside the dialog's border, with the spaces at its end removed.
     private static string Content(TerminalScreen screen, int row) => screen.Text(row).Trim('┃').TrimEnd();
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        string path = WriteFile("data.csv", "id,name\n");
+
+        // The default delimiter, a preset: the character field is disabled then, so it is not a stop, and the delimiter choice is.
+        Show(path, (',', 0, true), null, (app, dialog) =>
+        {
+            var preview = (View)typeof(LayoutDialog).GetField("_preview", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(dialog)!;
+            View[] stops = [dialog.DelimiterChoice, dialog.SkipField, dialog.HeaderBox, preview, .. dialog.Buttons];
+            stops[0].SetFocus();
+            foreach (int expected in TabOrder.ForwardStops(stops.Length))
+            {
+                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
+                TabOrder.AssertFocusOn(stops, expected);
+            }
+
+            foreach (int expected in TabOrder.BackStops(stops.Length))
+            {
+                app.Keyboard.RaiseKeyDownEvent(Key.Tab.WithShift);
+                TabOrder.AssertFocusOn(stops, expected);
+            }
+        });
+    }
 
     // Shows the dialog over the file on a fake screen, and returns the choices, or null when it was cancelled. The action runs while the dialog is
     // open; the dialog is closed afterwards if the action has not closed it.

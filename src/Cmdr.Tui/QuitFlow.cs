@@ -1,4 +1,5 @@
 using Cmdr.Core.Session;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -180,6 +181,7 @@ internal sealed class QuitFlow
             };
             AddButton(force);
             AddButton(new Button { Text = "_Cancel", IsDefault = true });
+            TabRing.Attach(this);
         }
 
         /// <summary>True when the dialog closed because no command remained active.</summary>

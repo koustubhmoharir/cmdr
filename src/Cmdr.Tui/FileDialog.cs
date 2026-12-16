@@ -108,6 +108,7 @@ internal sealed class FileDialog : Dialog<bool>, IScopedDialog
         // Terminal.Gui makes the last button added the default; Enter must mean OK.
         ok.IsDefault = true;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>OK, or Enter in a field: validate and commit, and close only when that succeeds.</summary>

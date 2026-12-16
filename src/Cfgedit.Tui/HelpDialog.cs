@@ -82,6 +82,7 @@ internal sealed class HelpDialog : Dialog<bool>, IScopedDialog
         };
         Add(_text);
         _text.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>

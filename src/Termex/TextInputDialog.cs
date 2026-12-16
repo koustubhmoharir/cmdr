@@ -18,6 +18,7 @@ internal sealed class TextInputDialog : Dialog<string?>, IScopedDialog
         ok.Accepting += (_, e) => { e.Handled = true; Accept(); };
         AddButton(ok);
         _field.SelectAll();
+        TabRing.Attach(this);
     }
 
     /// <summary>

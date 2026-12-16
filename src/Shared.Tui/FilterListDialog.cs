@@ -129,6 +129,7 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         };
 
         Add(_filter, _list);
+        TabRing.Attach(this);
         _filter.SetFocus();
     }
 

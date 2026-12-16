@@ -53,6 +53,7 @@ internal sealed class ChoiceDialog : Dialog<bool>, IScopedDialog
         };
         Add(_list);
         _list.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The list, for the tests.</summary>

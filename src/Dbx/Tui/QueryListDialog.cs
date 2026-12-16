@@ -94,6 +94,7 @@ internal sealed class QueryListDialog : Dialog<QueryListChoice?>
         Add(_filter, _list, _hints);
         ShowRows(string.Empty, initialEntry);
         _filter.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The filter field, for the tests.</summary>

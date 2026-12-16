@@ -56,6 +56,7 @@ internal sealed class SchemaPickDialog : Dialog<bool>, IScopedDialog
         Add(_filter, _list);
         ShowRows(string.Empty, initial);
         _filter.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The filter field, for the tests.</summary>

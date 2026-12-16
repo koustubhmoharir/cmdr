@@ -163,6 +163,7 @@ internal sealed class ParametersDialog : Dialog<ParameterAnswer?>
         cancel.IsDefault = false;
 
         FocusFirstEnabled();
+        TabRing.Attach(this);
     }
 
     /// <summary>The number of fields of the dialog, in order.</summary>

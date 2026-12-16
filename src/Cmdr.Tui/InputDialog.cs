@@ -176,6 +176,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
 
         _form.ViewportChanged += (_, _) => ResizeFields();
         ResizeFields();
+        TabRing.Attach(this);
     }
 
     /// <summary>
@@ -265,34 +266,6 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
         {
             _form.Viewport = new System.Drawing.Rectangle(_form.Viewport.X, focusedRow - _form.Viewport.Height + 1, _form.Viewport.Width, _form.Viewport.Height);
         }
-    }
-
-    /// <summary>
-    /// Tab and Shift+Tab (<see cref="TabBehavior.TabStop"/>) move focus along one ring: the fields in order, then the buttons (OK, Cancel),
-    /// wrapping at both ends. The fields sit in a tab group and the buttons in the dialog's button area, and each of those wraps among its
-    /// own views, so the dialog moves the focus itself. Other navigation (F6, the tab group) is left to the base class.
-    /// </summary>
-    protected override bool OnAdvancingFocus(NavigationDirection direction, TabBehavior? behavior)
-    {
-        if (behavior != TabBehavior.TabStop)
-        {
-            return base.OnAdvancingFocus(direction, behavior);
-        }
-
-        List<View> ring = _fields.Cast<View>().Concat(Buttons).Where(view => view.Visible && view.Enabled && view.CanFocus).ToList();
-        if (ring.Count == 0)
-        {
-            return base.OnAdvancingFocus(direction, behavior);
-        }
-
-        int current = ring.FindIndex(view => view.HasFocus);
-        int target = current switch
-        {
-            < 0 when direction == NavigationDirection.Forward => 0,
-            < 0 => ring.Count - 1,
-            _ => (current + (direction == NavigationDirection.Forward ? 1 : ring.Count - 1)) % ring.Count,
-        };
-        return ring[target].SetFocus();
     }
 
     /// <summary>OK, or Enter in a field: validate, and close only when the values are accepted.</summary>

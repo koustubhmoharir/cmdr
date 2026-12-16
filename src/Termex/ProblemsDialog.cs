@@ -41,6 +41,7 @@ internal sealed class ProblemsDialog : Dialog<bool>, IScopedDialog
         };
         AddButton(ok);
         ok.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>

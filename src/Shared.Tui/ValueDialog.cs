@@ -62,6 +62,7 @@ public sealed class ValueDialog : Dialog<bool>, IScopedDialog
         var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         hints.Show("Esc Close  ^C Copy", message: false);
         Add(hints);
+        TabRing.Attach(this);
     }
 
     /// <inheritdoc/>

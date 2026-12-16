@@ -2,6 +2,7 @@ using System.Reflection;
 using Cmdr.Core.Config;
 using Cmdr.Tui;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -116,6 +117,25 @@ public sealed class EnvScriptDialogTests
 
         Assert.True(dialog.Result == true);
         Assert.Null(dialog.Spec);
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        using var dialog = new EnvScriptDialog(app, "Environment script", Script());
+        View[] stops =
+        [
+            Private<TextField>(dialog, "_program"),
+            Private<TextArea>(dialog, "_args"),
+            Private<TextField>(dialog, "_cwd"),
+            Private<TextField>(dialog, "_timeout"),
+            Private<OptionSelector<EnvScriptRerun>>(dialog, "_rerun"),
+            .. dialog.Buttons,
+        ];
+
+        TabOrder.Run(app, dialog, stops);
     }
 
     private static T Private<T>(object target, string member) =>

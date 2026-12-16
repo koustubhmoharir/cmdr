@@ -44,6 +44,7 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>, IScopedDialog
             RequestCancel();
         };
         AddButton(cancelButton);
+        TabRing.Attach(this);
     }
 
     /// <summary>True once <see cref="Finish"/> has closed the window.</summary>

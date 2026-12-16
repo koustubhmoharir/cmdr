@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -55,6 +56,7 @@ internal sealed class NamePromptDialog : Dialog<bool>
         ok.IsDefault = true;
         cancel.IsDefault = false;
         _field.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The error shown under the field, or empty when there is none. For the tests.</summary>

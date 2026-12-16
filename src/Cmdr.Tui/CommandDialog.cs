@@ -241,6 +241,7 @@ internal sealed class CommandDialog : Dialog<bool>, IScopedDialog
         // Terminal.Gui makes the last button added the default; Enter must mean OK.
         ok.IsDefault = true;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>The group chosen in the dropdown, by its label (which identifies its option). The initial group when the choice cannot be found.</summary>

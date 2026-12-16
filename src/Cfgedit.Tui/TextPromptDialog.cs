@@ -55,6 +55,7 @@ internal sealed class TextPromptDialog : Dialog<bool>, IScopedDialog
         ok.IsDefault = true;
         cancel.IsDefault = false;
         _field.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The error shown above the buttons, or empty when there is none. For the tests.</summary>

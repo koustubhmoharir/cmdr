@@ -62,6 +62,7 @@ internal sealed class ConfirmDialog : Dialog, IScopedDialog
             args.Handled = true;
             d.RequestStop();
         };
+        TabRing.Attach(this);
     }
 
     /// <summary>

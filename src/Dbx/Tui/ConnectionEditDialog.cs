@@ -154,6 +154,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
         _okButton.IsDefault = true;
         _testButton.IsDefault = false;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>The name field.</summary>

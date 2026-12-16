@@ -118,6 +118,7 @@ internal sealed class ListRowsDialog : Dialog<bool>, IScopedDialog
         Add(_filter, _hint, _list, _detail, _rule);
         ShowRows(string.Empty, Math.Clamp(initial, 0, rows.Count - 1));
         _filter.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The list, for the tests.</summary>

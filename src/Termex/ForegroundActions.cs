@@ -173,6 +173,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
             AddButton(cancel);
             AddButton(run);
             _field.SetFocus();
+            TabRing.Attach(this);
         }
 
         /// <summary>The text of the field. Read once the dialog has closed.</summary>

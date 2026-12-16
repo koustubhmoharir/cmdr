@@ -3,6 +3,7 @@ using Csvedit.Core.Document;
 using Csvedit.Tui;
 using Shared.Tui;
 using Shared.Tui.Grid;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
@@ -92,6 +93,41 @@ public sealed class ScopedDialogTests : IDisposable
             foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the Replace dialog closed")) yield return tick;
             foreach (bool tick in Until(() => WindowFixture.Rows(rig.Window.Document)[0][1] == "omega", "the replace was applied")) yield return tick;
             Assert.Same(rig.Outer, rig.App.TopRunnableView);
+        }
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_of_the_replace_dialog_and_wraps()
+    {
+        Scenario("replace-tab.csv", Rows, Steps);
+
+        IEnumerable<bool> Steps(Rig rig)
+        {
+            rig.Window.NewKeyDownEvent(MainWindow.ReplaceKey);
+            ReplaceDialog dialog = Assert.IsType<ReplaceDialog>(rig.Scope.TopDialog);
+            View[] stops = [dialog.Find, dialog.Replacement, dialog.CaseBox, dialog.WordBox, dialog.RegexBox, .. dialog.Buttons];
+            foreach (bool tick in TabOrder.Steps(rig.App, stops)) yield return tick;
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the Replace dialog closed")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void Tab_moves_through_the_editor_and_its_buttons_and_wraps()
+    {
+        Scenario("editor-tab.csv", Multiline, Steps);
+
+        IEnumerable<bool> Steps(Rig rig)
+        {
+            rig.Window.NewKeyDownEvent(Key.CursorRight);
+            rig.Window.NewKeyDownEvent(MainWindow.MultilineKey);
+            ValueEditorDialog dialog = Assert.IsType<ValueEditorDialog>(rig.Scope.TopDialog);
+            View[] stops = [dialog.Area, .. dialog.Buttons];
+            foreach (bool tick in TabOrder.Steps(rig.App, stops)) yield return tick;
+
+            rig.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the editor closed")) yield return tick;
         }
     }
 

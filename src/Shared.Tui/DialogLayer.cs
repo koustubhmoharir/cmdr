@@ -48,8 +48,18 @@ internal sealed class DialogLayer : View
             return true;
         }
 
+        // Tab and Shift+Tab move within the dialog (see TabRing). They are taken here, as the other keys are, because the tab's content
+        // may bind Tab itself (cfgedit moves between the editable parts of its document), and it would get the key before the
+        // application's navigation does.
+        if (key == Key.Tab || key == Key.Tab.WithShift)
+        {
+            _dialog.AdvanceFocus(key == Key.Tab ? NavigationDirection.Forward : NavigationDirection.Backward, TabBehavior.TabStop);
+
+            return true;
+        }
+
         // The application's navigation, refresh and suspend bindings must still work from a dialog.
-        if (key == Key.Tab || key == Key.Tab.WithShift || key == Key.F6 || key == Key.F6.WithShift || key == Key.F5 || key == Key.Z.WithCtrl)
+        if (key == Key.F6 || key == Key.F6.WithShift || key == Key.F5 || key == Key.Z.WithCtrl)
         {
             return false;
         }

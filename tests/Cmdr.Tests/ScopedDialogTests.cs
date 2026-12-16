@@ -4,7 +4,9 @@ using Cmdr.Core.Config;
 using Cmdr.Core.Processes;
 using Cmdr.Core.Session;
 using Cmdr.Tui;
+using Shared.Processes;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -310,6 +312,90 @@ public sealed class ScopedDialogTests
             scene.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
             foreach (bool tick in Until(() => State(command) == ProcessState.Running)) yield return tick;
             Assert.False(scene.Scope.HasOpenDialog);
+        }
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_of_the_command_dialog_and_wraps()
+    {
+        using var scene = new Scene(SessionMode.Edit, _ => [new GroupSpec { Name = "g" }]);
+
+        scene.Run(Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            Assert.True(scene.Controller.OnListKey(Key.N.WithCtrl));
+            foreach (bool tick in Until(() => scene.Scope.TopDialog is CommandDialog)) yield return tick;
+
+            var dialog = (CommandDialog)scene.Scope.TopDialog!;
+
+            // The stops in ring order: the fields in the order they are added, then the buttons. The stop input is disabled until the stop
+            // method is Input, so it is not a stop here.
+            Assert.False(Field<TextField>(dialog, "_stopInput").Enabled);
+            View[] stops =
+            [
+                Field<DropDownList>(dialog, "_group"),
+                Field<TextField>(dialog, "_name"),
+                Field<TextField>(dialog, "_program"),
+                Field<TextField>(dialog, "_cwd"),
+                Field<TextArea>(dialog, "_description"),
+                Field<TextArea>(dialog, "_env"),
+                Field<TextArea>(dialog, "_args"),
+                Field<OptionSelector<StopMethod>>(dialog, "_method"),
+                Field<CheckBox>(dialog, "_logEnabled"),
+                Field<TextField>(dialog, "_logPath"),
+                Field<CheckBox>(dialog, "_detachLeftovers"),
+                Field<OptionSelector<StdinMode>>(dialog, "_stdin"),
+                Field<TextField>(dialog, "_readyPattern"),
+                Field<TextField>(dialog, "_busyPattern"),
+                Field<TextField>(dialog, "_secret"),
+                .. dialog.Buttons,
+            ];
+            foreach (bool tick in Settle()) yield return tick;
+
+            foreach (bool tick in TabOrder.Steps(scene.App, stops)) yield return tick;
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !scene.Scope.HasOpenDialog)) yield return tick;
+            Assert.Empty(scene.Session.AllEntries);
+        }
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_of_the_group_dialog_and_wraps()
+    {
+        using var scene = new Scene(SessionMode.Edit, _ => [new GroupSpec { Name = "g" }]);
+
+        scene.Run(Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            Assert.True(scene.Controller.OnListKey(Key.G.WithCtrl));
+            foreach (bool tick in Until(() => scene.Scope.TopDialog is GroupDialog)) yield return tick;
+
+            var dialog = (GroupDialog)scene.Scope.TopDialog!;
+            Button script = Descendants(dialog).OfType<Button>().Single(button => button.Text == "Env script…");
+
+            // The stops in ring order: the fields in the order they are added, the environment script button among them, then the buttons.
+            View[] stops =
+            [
+                Field<DropDownList>(dialog, "_parent"),
+                Field<TextField>(dialog, "_name"),
+                Field<OptionSelector<GroupMode>>(dialog, "_mode"),
+                Field<TextField>(dialog, "_cwd"),
+                Field<TextArea>(dialog, "_description"),
+                Field<TextArea>(dialog, "_env"),
+                Field<CheckBox>(dialog, "_expanded"),
+                script,
+                Field<TextField>(dialog, "_secret"),
+                .. dialog.Buttons,
+            ];
+
+            foreach (bool tick in TabOrder.Steps(scene.App, stops)) yield return tick;
+
+            scene.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            foreach (bool tick in Until(() => !scene.Scope.HasOpenDialog)) yield return tick;
+            Assert.Empty(scene.Session.AllEntries);
         }
     }
 

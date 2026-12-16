@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <Compile Include="..\SharedTuiLoader.cs" Link="SharedTuiLoader.cs" />
+    <Compile Include="..\TabOrder.cs" Link="TabOrder.cs" />
   </ItemGroup>
 
 </Project>

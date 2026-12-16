@@ -108,6 +108,7 @@ internal sealed class EnvScriptDialog : Dialog<bool>, IScopedDialog
         ok.IsDefault = true;
         remove.IsDefault = false;
         cancel.IsDefault = false;
+        TabRing.Attach(this);
     }
 
     /// <summary>The script to keep after OK, or null after Remove. Meaningful only when <see cref="Result"/> is true.</summary>

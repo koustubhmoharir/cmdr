@@ -51,6 +51,7 @@ internal sealed class GoToDialog : Dialog<GoToTarget?>, IScopedDialog
 
         Add(_label, _field, _error);
         _field.SetFocus();
+        TabRing.Attach(this);
     }
 
     /// <summary>The field that holds the text, for the tests.</summary>

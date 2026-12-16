@@ -4,6 +4,7 @@ using Logvu.Core.Parsing;
 using Logvu.Tui;
 using Shared.Core;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -507,6 +508,28 @@ public sealed class FilterDialogTests
         });
         app.Run(dialog);
         return dialog.Result;
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        using IApplication app = CreateApp();
+        using var dialog = new FilterDialog(app, null, Zone, () => Now);
+        View[] stops =
+        [
+            Control<OptionSelector>(dialog, "_level"),
+            Control<TextField>(dialog, "_file"),
+            Control<TextField>(dialog, "_text"),
+            Control<CheckBox>(dialog, "_caseSensitive"),
+            Control<CheckBox>(dialog, "_regex"),
+            Control<CheckBox>(dialog, "_wholeWord"),
+            Control<TextField>(dialog, "_from"),
+            Control<TextField>(dialog, "_to"),
+            Control<TextArea>(dialog, "_predicates"),
+            .. dialog.Buttons,
+        ];
+
+        TabOrder.Run(app, dialog, stops);
     }
 
     private static IApplication CreateApp()

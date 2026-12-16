@@ -2,6 +2,7 @@ using Dbx.Core.Config;
 using Dbx.Core.Connections;
 using Dbx.Core.Providers;
 using Dbx.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -759,6 +760,24 @@ public sealed class ConnectionsDialogTests : IDisposable
     }
 
     [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        using var edit = new ConnectionEditDialog(_app, Config(), null, _tester);
+        View[] stops =
+        [
+            edit.NameField,
+            edit.ProviderChoice,
+            edit.ConnectionField,
+            edit.ModeChoice,
+            edit.PasswordField,
+            edit.SavePasswordBox,
+            .. edit.Buttons,
+        ];
+
+        TabOrder.Run(_app, edit, stops);
+    }
+
+    [Fact]
     public void A_password_pasted_into_the_connection_string_moves_to_the_password_field_and_is_not_drawn()
     {
         const string password = "Pasted-1";
@@ -1019,6 +1038,48 @@ public sealed class ConnectionsDialogTests : IDisposable
             {
                 Assert.Equal("Server=sql;Database=g;User ID=sa", _tester.LastSpec.ConnectionString);
                 Assert.Equal("Typed-5", _tester.LastSpec.Password?.Value);
+                Press(Key.Esc);
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps_in_the_password_prompt()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+
+        DialogPlayer.Run(
+            _app,
+            dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.NameField.Text = "gamma";
+                edit.ConnectionField.Text = "Server=sql;Database=g;User ID=sa";
+                Choose(edit, "^T Test");
+            }),
+            PlayerStep.On<PasswordPromptDialog>(prompt =>
+            {
+                View[] stops = [prompt.PasswordField, .. prompt.Buttons];
+                stops[0].SetFocus();
+                foreach (int expected in TabOrder.ForwardStops(stops.Length))
+                {
+                    Press(Key.Tab);
+                    TabOrder.AssertFocusOn(stops, expected);
+                }
+
+                foreach (int expected in TabOrder.BackStops(stops.Length))
+                {
+                    Press(Key.Tab.WithShift);
+                    TabOrder.AssertFocusOn(stops, expected);
+                }
+
+                Choose(prompt, "Cancel");
+            }),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                Assert.Equal("Cancelled.", edit.Message);
+                Assert.Equal(0, _tester.Started);
                 Press(Key.Esc);
             }),
             PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));

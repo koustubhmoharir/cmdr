@@ -4,6 +4,7 @@ using Dbx.Core.Execution;
 using Dbx.Core.Queries;
 using Dbx.Tui;
 using Shared.Tui;
+using Shared.Tui.TestSupport;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -303,6 +304,35 @@ public sealed class SavedQueryTests : IDisposable
         QueryTab query = _window.Workspace.SelectedQueryTab!;
         Assert.True(query.IsModified);
         Assert.Equal("select 9", query.Text);
+    }
+
+    [Fact]
+    public void Tab_moves_through_every_field_and_button_and_wraps()
+    {
+        Run(
+            () => Open("alpha"),
+            () => Press(Key.N.WithCtrl),
+            () => Editor().Text = "select 3",
+            () => PressAndPlay(Key.S.WithCtrl, PlayerStep.On<NamePromptDialog>(prompt =>
+            {
+                View[] stops = [prompt.Field, .. prompt.Buttons];
+                stops[0].SetFocus();
+                foreach (int expected in TabOrder.ForwardStops(stops.Length))
+                {
+                    Press(Key.Tab);
+                    TabOrder.AssertFocusOn(stops, expected);
+                }
+
+                foreach (int expected in TabOrder.BackStops(stops.Length))
+                {
+                    Press(Key.Tab.WithShift);
+                    TabOrder.AssertFocusOn(stops, expected);
+                }
+
+                Choose(prompt, "Cancel");
+            })));
+
+        Assert.Equal(new[] { "Users", "Recent orders", "Counts", "Maybe" }, SavedNames());
     }
 
     [Fact]
