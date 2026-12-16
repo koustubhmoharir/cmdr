@@ -233,7 +233,7 @@ public sealed class MainControllerHostedTests
             Assert.False(window.AskToClose("Quit"));
 
             Assert.Equal(new[] { "scripts" }, ran);
-            Assert.Equal(1, temp.Session.ActiveEntries.Count);
+            Assert.Single(temp.Session.ActiveEntries);
         }
         finally
         {

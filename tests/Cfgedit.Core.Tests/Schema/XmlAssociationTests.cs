@@ -52,7 +52,7 @@ public sealed class XmlAssociationTests : IDisposable
 
         Assert.Equal(new Uri(Path.Combine(_files.Folder, "a.xsd")), choice.Uri);
         Assert.Equal(
-            new[] { ("urn:a", Path.Combine(_files.Folder, "a.xsd")), ("urn:b", Path.Combine(_files.Folder, "sub", "b.xsd")) },
+            new (string?, string)[] { ("urn:a", Path.Combine(_files.Folder, "a.xsd")), ("urn:b", Path.Combine(_files.Folder, "sub", "b.xsd")) },
             choice.Locations!.Select(item => (item.Namespace, item.Location.LocalPath)).ToArray());
     }
 

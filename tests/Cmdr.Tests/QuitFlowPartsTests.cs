@@ -73,7 +73,7 @@ public sealed class QuitFlowPartsTests
 
             Assert.False(flow.FinishRunning(choice));
             Assert.Empty(seen);
-            Assert.Equal(1, temp.Session.ActiveEntries.Count);
+            Assert.Single(temp.Session.ActiveEntries);
             Assert.Equal(ProcessState.Running, temp.Session.AllEntries.Single().Process.Snapshot.State);
         }
         finally
@@ -155,7 +155,7 @@ public sealed class QuitFlowPartsTests
             Assert.False(flow.FinishRunning(null));
             Assert.Single(asked);
             Assert.Empty(stops);
-            Assert.Equal(1, temp.Session.ActiveEntries.Count);
+            Assert.Single(temp.Session.ActiveEntries);
         }
         finally
         {
@@ -196,7 +196,7 @@ public sealed class QuitFlowPartsTests
             Assert.False(flow.FinishRunning(flow.AskAboutRunning()));
 
             Assert.Empty(stops);
-            Assert.Equal(1, temp.Session.ActiveEntries.Count);
+            Assert.Single(temp.Session.ActiveEntries);
         }
         finally
         {

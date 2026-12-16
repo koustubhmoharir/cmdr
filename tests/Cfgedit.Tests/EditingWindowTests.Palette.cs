@@ -158,7 +158,7 @@ public sealed partial class EditingWindowTests
             palette.Finish();
         });
 
-        Assert.NotEqual(Text(viaKey), PathDocument);
+        Assert.NotEqual(PathDocument, Text(viaKey));
         Assert.Equal(Text(viaKey), Text(viaPalette));
     }
 
@@ -218,7 +218,7 @@ public sealed partial class EditingWindowTests
             palette.Finish();
         });
 
-        Assert.NotEqual(Text(viaKey), PathDocument);
+        Assert.NotEqual(PathDocument, Text(viaKey));
         Assert.Equal(Text(viaKey), Text(viaPalette));
         Assert.StartsWith("Find: abc", viaPalette.Screens[^1].Text(BarRow), StringComparison.Ordinal);
     }

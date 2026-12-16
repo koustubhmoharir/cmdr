@@ -47,7 +47,7 @@ public sealed class ColumnsTests
     }
 
     [Fact]
-    public void Insert_transforms_the_header_as_well_as_the_data_rows()
+    public async Task Insert_transforms_the_header_as_well_as_the_data_rows()
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
@@ -56,7 +56,7 @@ public sealed class ColumnsTests
         Task<long> task = document.InsertColumnsAsync(1, 1);
         queue.Await(task);
 
-        Assert.Equal(3, task.Result);
+        Assert.Equal(3, await task);
         Assert.Equal(new[] { "a", "", "b" }, document.Rows.HeaderFields);
         Assert.Equal(new[] { new[] { "x", "", "y" }, new[] { "z", "", "w" } }, Rows(document));
         Assert.Equal("a,,b\nx,,y\nz,,w\n", Saved(document, queue));

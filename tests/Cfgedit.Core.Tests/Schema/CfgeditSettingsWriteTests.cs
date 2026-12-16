@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using Cfgedit.Core.Schema;
@@ -344,6 +345,7 @@ public sealed class CfgeditSettingsWriteTests : IDisposable
     }
 
     [SkippableFact]
+    [UnsupportedOSPlatform("windows")]
     public void A_settings_file_that_cannot_be_written_gives_a_message_and_no_exception()
     {
         Skip.IfNot(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The read-only modes are Unix modes.");

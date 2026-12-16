@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using Csvedit.Core.Formulas;
 using Csvedit.Core.Document;
 using Csvedit.Tui;
@@ -574,6 +575,7 @@ public sealed class ColumnCommandTests : IDisposable
     }
 
     [SkippableFact]
+    [UnsupportedOSPlatform("windows")]
     public void A_read_only_file_refuses_an_insert_with_its_message_and_changes_nothing()
     {
         var queue = new PostQueue();
@@ -1078,6 +1080,7 @@ public sealed class ColumnCommandTests : IDisposable
     }
 
     // The file of a path, made read-only as the editing tests make one. Skipped where the Unix mode does not make a file read-only.
+    [UnsupportedOSPlatform("windows")]
     private OpenedCsv ReadOnlyFile(string name)
     {
         Skip.IfNot(OperatingSystem.IsLinux(), "A read-only file is made with its Unix mode, which is only tested on Linux.");

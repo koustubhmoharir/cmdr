@@ -37,6 +37,7 @@ public sealed class TimelineControllerEditTests : IDisposable
         _app.Init("ansi");
         _store = new LogStore(_set.Config);
         _details = new HeldDetailSource(new LogStoreDetailSource(_store));
+        // The done callback runs only after a reload, which needs the controller, so the field is assigned by then.
         _controller = new TimelineController(
             _app,
             _store,
@@ -47,7 +48,7 @@ public sealed class TimelineControllerEditTests : IDisposable
             editFile: _editor.Edit,
             reload: (path, done) => done(Reload(path)),
             showError: (title, message) => _errors.Add((title, message)),
-            done: () => _app.RequestStop(_controller.Window));
+            done: () => _app.RequestStop(_controller!.Window));
         _controller.Start();
         _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");

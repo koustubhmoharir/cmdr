@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using System.Text;
 using System.Text.Json;
 using Cfgedit.Core.Files;
@@ -354,6 +355,7 @@ public sealed partial class EditingWindowTests
     }
 
     [SkippableFact]
+    [UnsupportedOSPlatform("windows")]
     public void A_settings_file_that_cannot_be_written_says_the_choice_is_for_this_session_only_and_still_applies()
     {
         Skip.IfNot(OperatingSystem.IsLinux() || OperatingSystem.IsMacOS(), "The read-only modes are Unix modes.");

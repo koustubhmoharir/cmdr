@@ -132,7 +132,7 @@ public sealed class CommandEditorFactoryTests
             session.Deactivate();
             session.Activate();
 
-            Assert.Equal(1, session.Model.ActiveEntries.Count);
+            Assert.Single(session.Model.ActiveEntries);
         }
         finally
         {

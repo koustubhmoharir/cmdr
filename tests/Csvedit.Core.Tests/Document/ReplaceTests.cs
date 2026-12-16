@@ -347,7 +347,7 @@ public sealed class ReplaceTests
     }
 
     [Fact]
-    public void The_document_is_busy_until_the_replace_completes_and_edits_are_refused_meanwhile()
+    public async Task The_document_is_busy_until_the_replace_completes_and_edits_are_refused_meanwhile()
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
@@ -364,11 +364,11 @@ public sealed class ReplaceTests
         queue.Await(task);
 
         Assert.False(document.IsBusy);
-        Assert.Equal(2, task.Result.CellsReplaced);
+        Assert.Equal(2, (await task).CellsReplaced);
     }
 
     [Fact]
-    public void The_document_is_busy_until_a_large_replace_completes()
+    public async Task The_document_is_busy_until_a_large_replace_completes()
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
@@ -382,7 +382,7 @@ public sealed class ReplaceTests
         queue.Await(task);
 
         Assert.False(document.IsBusy);
-        Assert.True(task.Result.AsGeneration);
+        Assert.True((await task).AsGeneration);
     }
 
     [Fact]
@@ -466,7 +466,7 @@ public sealed class ReplaceTests
     }
 
     [Fact]
-    public void The_progress_reports_the_rows_walked_on_the_ui_thread()
+    public async Task The_progress_reports_the_rows_walked_on_the_ui_thread()
     {
         using var dir = new TempFolder();
         var queue = new PostQueue();
@@ -478,7 +478,7 @@ public sealed class ReplaceTests
         queue.Await(task);
 
         Assert.Equal(new long[] { 0, 1000, 2000 }, reported);
-        Assert.Equal(2500, task.Result.CellsReplaced);
+        Assert.Equal(2500, (await task).CellsReplaced);
     }
 
     [Fact]
