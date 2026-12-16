@@ -44,10 +44,10 @@ public sealed class HintsLineClickTests : IDisposable
             _set.Config,
             new FakeEditorHost(_app),
             _posted.Post,
-            editFilter: _ =>
+            editFilter: (_, done) =>
             {
                 _editCalls++;
-                return null;
+                done(null);
             });
         _controller.WriteRaw = _written.Add;
         _controller.Start();

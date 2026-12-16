@@ -24,7 +24,7 @@ internal sealed record FilterEdit(EventFilter? Filter);
 /// The buttons are <b>Clear</b>, <b>Cancel</b> and <b>Apply</b>. Terminal.Gui makes the last button the default, and Enter must mean Apply, the
 /// action the user started the editor for.
 /// </remarks>
-internal sealed class FilterDialog : Dialog<FilterEdit>
+internal sealed class FilterDialog : Dialog<FilterEdit>, IScopedDialog
 {
     // The level row is about 60 columns wide, so the editor takes the full width of an 80-column terminal.
     private const int DialogWidth = 80;
@@ -147,7 +147,7 @@ internal sealed class FilterDialog : Dialog<FilterEdit>
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(clear);
         AddButton(cancel);
@@ -160,18 +160,28 @@ internal sealed class FilterDialog : Dialog<FilterEdit>
     }
 
     /// <summary>
-    /// Shows the editor pre-filled from the active filter, and returns what was applied: a result with the filter (or <c>null</c> for no
-    /// filter), or <c>null</c> when the editor was cancelled.
+    /// Shows the editor pre-filled from the active filter, in the tab of <paramref name="from"/>. <paramref name="done"/> receives what was
+    /// applied: a result with the filter (or <c>null</c> for no filter), or <c>null</c> when the editor was cancelled.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the editor, such as the timeline. May be <c>null</c>: then it runs application-modally.</param>
     /// <param name="active">The active filter, or <c>null</c>.</param>
     /// <param name="zone">The zone the times are in.</param>
-    public static FilterEdit? Ask(IApplication app, EventFilter? active, TimeZoneInfo zone)
+    /// <param name="done">Receives the result when the editor closes.</param>
+    public static void Ask(IApplication app, View? from, EventFilter? active, TimeZoneInfo zone, Action<FilterEdit?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
-        using var dialog = new FilterDialog(app, active, zone);
-        app.Run(dialog);
-        return dialog.Result;
+        ArgumentNullException.ThrowIfNull(done);
+        DialogScope.Show(app, from, new FilterDialog(app, active, zone), dialog => done(dialog.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <summary>The input as the fields hold it now.</summary>
@@ -236,11 +246,12 @@ internal sealed class FilterDialog : Dialog<FilterEdit>
         if (TryRead(out FilterEdit? edit, out string? error))
         {
             Result = edit;
-            _app.RequestStop(this);
+            RequestStop();
         }
         else
         {
-            MessageBox.ErrorQuery(_app, "Filter", error!, "_OK");
+            // The message stacks over the editor, in its tab, and the focus returns to the field that is wrong when it closes.
+            Confirm.Error(_app, this, "Filter", error!);
         }
 
         return true;

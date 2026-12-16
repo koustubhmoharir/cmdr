@@ -2,6 +2,7 @@ using Logvu.Core.Config;
 using Logvu.Tui;
 using Shared.Core;
 using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
 
 namespace Logvu.Tests;
 
@@ -47,7 +48,7 @@ public sealed class TryLoadTrustTests : IDisposable
 
     private string Marker => Path.Combine(_dir, "ran");
 
-    private EnvScriptTrust Trust => new(new TrustedFolders(Store), Ask);
+    private EnvScriptTrust Trust => LogvuHost.TrustFor(_app, null, new TrustedFolders(Store), Ask);
 
     [Fact]
     public void A_declined_question_gives_no_value_and_no_message_shows_no_dialog_and_stores_nothing()
@@ -134,7 +135,7 @@ public sealed class TryLoadTrustTests : IDisposable
         File.WriteAllText(Config, TrustFixtures.Config(Marker));
         _answer = false;
 
-        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(_app, Config, Trust);
+        (LogvuConfig? value, string? error) = TrustFixtures.Settle(done => LogvuHost.LoadConfig(_app, null, Config, Trust, done));
 
         Assert.Null(value);
         Assert.Null(error);
@@ -158,17 +159,23 @@ public sealed class TryLoadTrustTests : IDisposable
         Assert.All(lines, line => Assert.True(line.Length <= 80, $"the line is {line.Length} characters: {line}"));
     }
 
-    private bool Ask(TrustQuestion question)
+    private void Ask(IApplication app, View? from, TrustQuestion question, Action<bool> answered)
     {
         _asked.Add(question);
-        return _answer;
+        answered(_answer);
     }
 
     private (LogvuConfig? Value, string? Error) Load() =>
-        LogvuHost.TryLoad(
+        TrustFixtures.Settle(done => LogvuHost.TryLoad(
             _app,
+            null,
             Config,
             Trust,
+            done,
             onShown: _ => _shown++,
-            notify: (title, message) => _notices.Add((title, message)));
+            notify: (title, message, closed) =>
+            {
+                _notices.Add((title, message));
+                closed();
+            }));
 }

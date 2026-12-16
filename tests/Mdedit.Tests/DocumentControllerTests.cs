@@ -6,7 +6,8 @@ namespace Mdedit.Tests;
 
 /// <summary>
 /// The file decisions without a terminal: the save's bytes and its question about a changed file, the unsaved-changes flow of a quit or a
-/// switch, and the check for a change on disk with each answer. The answers are delegates, and a delegate that must not be asked fails the test.
+/// switch, and the check for a change on disk with each answer. The questions are callbacks that receive the answer; a callback that must
+/// not be asked fails the test. The helpers below run a flow whose answers are given at once and return its result.
 /// </summary>
 public sealed class DocumentControllerTests : IDisposable
 {
@@ -20,7 +21,7 @@ public sealed class DocumentControllerTests : IDisposable
         string path = Write("notes.md", Bom.Concat(Utf8("a\r\nb\r\n")).ToArray());
         var controller = Controller(path);
 
-        SaveResult result = controller.SaveFlow("a\r\nX\r\n", Unasked<ExternalChangeChoice>());
+        SaveResult result = Save(controller, "a\r\nX\r\n", UnaskedAnswer<ExternalChangeChoice>());
 
         Assert.Equal(SaveOutcome.Saved, result.Outcome);
         Assert.Null(result.Error);
@@ -36,10 +37,10 @@ public sealed class DocumentControllerTests : IDisposable
         File.WriteAllText(path, "someone else\n");
         int asked = 0;
 
-        SaveResult result = controller.SaveFlow("mine\n", () =>
+        SaveResult result = Save(controller, "mine\n", answered =>
         {
             asked++;
-            return ExternalChangeChoice.Overwrite;
+            answered(ExternalChangeChoice.Overwrite);
         });
 
         Assert.Equal(1, asked);
@@ -54,7 +55,7 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.WriteAllText(path, "someone else\n");
 
-        SaveResult result = controller.SaveFlow("mine\n", () => ExternalChangeChoice.Cancel);
+        SaveResult result = Save(controller, "mine\n", Answer(ExternalChangeChoice.Cancel));
 
         Assert.Equal(SaveOutcome.Cancelled, result.Outcome);
         Assert.Equal("someone else\n", File.ReadAllText(path));
@@ -67,11 +68,31 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.WriteAllText(path, "someone else\n");
 
-        SaveResult result = controller.SaveFlow("mine\n", () => ExternalChangeChoice.Reload);
+        SaveResult result = Save(controller, "mine\n", Answer(ExternalChangeChoice.Reload));
 
         Assert.Equal(SaveOutcome.Reloaded, result.Outcome);
         Assert.Equal("someone else\n", controller.File.Text.Text);
         Assert.Equal("someone else\n", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_save_whose_question_is_answered_later_finishes_only_then()
+    {
+        string path = Write("notes.md", Utf8("first\n"));
+        var controller = Controller(path);
+        File.WriteAllText(path, "someone else\n");
+        Action<ExternalChangeChoice>? pending = null;
+        SaveResult? result = null;
+
+        controller.SaveFlow("mine\n", answered => pending = answered, finished => result = finished);
+
+        Assert.Null(result);
+        Assert.Equal("someone else\n", File.ReadAllText(path));
+
+        pending!(ExternalChangeChoice.Overwrite);
+
+        Assert.Equal(SaveOutcome.Saved, result!.Outcome);
+        Assert.Equal("mine\n", File.ReadAllText(path));
     }
 
     [Fact]
@@ -80,7 +101,7 @@ public sealed class DocumentControllerTests : IDisposable
         string path = Path.Combine(_dir, "missing", "new.md");
         var controller = new DocumentController(TextFile.CreateNew(path, SourceText.Create(string.Empty, Utf8NoBom, hasBom: false)));
 
-        SaveResult result = controller.SaveFlow("text\n", Unasked<ExternalChangeChoice>());
+        SaveResult result = Save(controller, "text\n", UnaskedAnswer<ExternalChangeChoice>());
 
         Assert.Equal(SaveOutcome.Failed, result.Outcome);
         Assert.Contains("does not exist", result.Error, StringComparison.Ordinal);
@@ -97,7 +118,7 @@ public sealed class DocumentControllerTests : IDisposable
 
         Assert.True(controller.IsDirty(string.Empty));
 
-        controller.SaveFlow(string.Empty, Unasked<ExternalChangeChoice>());
+        Save(controller, string.Empty, UnaskedAnswer<ExternalChangeChoice>());
 
         Assert.False(controller.IsDirty(string.Empty));
         Assert.True(File.Exists(path));
@@ -110,7 +131,7 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.WriteAllText(path, "second\n");
 
-        ExternalResult result = controller.CheckExternal(() => false, Unasked<bool>(), Unasked<bool>());
+        ExternalResult result = Check(controller, () => false, UnaskedAnswer<bool>(), UnaskedAnswer<bool>());
 
         Assert.Equal(ExternalOutcome.Reloaded, result.Outcome);
         Assert.Equal("second\n", controller.File.Text.Text);
@@ -121,7 +142,7 @@ public sealed class DocumentControllerTests : IDisposable
     {
         string path = Write("notes.md", Utf8("first\n"));
 
-        ExternalResult result = Controller(path).CheckExternal(Unasked<bool>(), Unasked<bool>(), Unasked<bool>());
+        ExternalResult result = Check(Controller(path), Unasked<bool>(), UnaskedAnswer<bool>(), UnaskedAnswer<bool>());
 
         Assert.Equal(ExternalOutcome.None, result.Outcome);
     }
@@ -133,11 +154,11 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.WriteAllText(path, "second\n");
 
-        ExternalResult result = controller.CheckExternal(() => true, () => false, Unasked<bool>());
+        ExternalResult result = Check(controller, () => true, Answer(false), UnaskedAnswer<bool>());
 
         Assert.Equal(ExternalOutcome.KeptMine, result.Outcome);
         Assert.True(controller.IsDirty("edited\n"));
-        Assert.Equal(SaveOutcome.Saved, controller.SaveFlow("edited\n", Unasked<ExternalChangeChoice>()).Outcome);
+        Assert.Equal(SaveOutcome.Saved, Save(controller, "edited\n", UnaskedAnswer<ExternalChangeChoice>()).Outcome);
         Assert.Equal("edited\n", File.ReadAllText(path));
     }
 
@@ -148,7 +169,7 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.WriteAllText(path, "second\n");
 
-        ExternalResult result = controller.CheckExternal(() => true, () => true, Unasked<bool>());
+        ExternalResult result = Check(controller, () => true, Answer(true), UnaskedAnswer<bool>());
 
         Assert.Equal(ExternalOutcome.Reloaded, result.Outcome);
         Assert.Equal("second\n", controller.File.Text.Text);
@@ -161,12 +182,12 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.Delete(path);
 
-        ExternalResult result = controller.CheckExternal(() => true, Unasked<bool>(), () => true);
+        ExternalResult result = Check(controller, () => true, UnaskedAnswer<bool>(), Answer(true));
 
         Assert.Equal(ExternalOutcome.KeptDeleted, result.Outcome);
         Assert.False(controller.File.Exists);
         Assert.True(controller.IsDirty("first\n"));
-        Assert.Equal(SaveOutcome.Saved, controller.SaveFlow("first\n", Unasked<ExternalChangeChoice>()).Outcome);
+        Assert.Equal(SaveOutcome.Saved, Save(controller, "first\n", UnaskedAnswer<ExternalChangeChoice>()).Outcome);
         Assert.Equal("first\n", File.ReadAllText(path));
     }
 
@@ -177,7 +198,7 @@ public sealed class DocumentControllerTests : IDisposable
         var controller = Controller(path);
         File.Delete(path);
 
-        ExternalResult result = controller.CheckExternal(() => true, Unasked<bool>(), () => false);
+        ExternalResult result = Check(controller, () => true, UnaskedAnswer<bool>(), Answer(false));
 
         Assert.Equal(ExternalOutcome.Close, result.Outcome);
         Assert.True(controller.File.Exists);
@@ -191,8 +212,8 @@ public sealed class DocumentControllerTests : IDisposable
         File.Delete(path);
         Directory.CreateDirectory(path);
 
-        ExternalResult first = controller.CheckExternal(Unasked<bool>(), Unasked<bool>(), Unasked<bool>());
-        ExternalResult second = controller.CheckExternal(Unasked<bool>(), Unasked<bool>(), Unasked<bool>());
+        ExternalResult first = Check(controller, Unasked<bool>(), UnaskedAnswer<bool>(), UnaskedAnswer<bool>());
+        ExternalResult second = Check(controller, Unasked<bool>(), UnaskedAnswer<bool>(), UnaskedAnswer<bool>());
 
         Assert.Equal(ExternalOutcome.Failed, first.Outcome);
         Assert.Contains("is a folder", first.Error, StringComparison.Ordinal);
@@ -201,7 +222,27 @@ public sealed class DocumentControllerTests : IDisposable
 
     private DocumentController Controller(string path) => new(TextFile.Open(path, (bytes, full) => SourceText.Decode(bytes, full)));
 
+    // Runs a save whose question, if any, is answered at once, and returns its result.
+    private static SaveResult Save(DocumentController controller, string text, Action<Action<ExternalChangeChoice>> ask)
+    {
+        SaveResult? result = null;
+        controller.SaveFlow(text, ask, finished => result = finished);
+        return result ?? throw new InvalidOperationException("The save did not finish.");
+    }
+
+    // Runs a check whose questions, if any, are answered at once, and returns its result.
+    private static ExternalResult Check(DocumentController controller, Func<bool> isDirty, Action<Action<bool>> reload, Action<Action<bool>> keep)
+    {
+        ExternalResult? result = null;
+        controller.CheckExternal(isDirty, reload, keep, finished => result = finished);
+        return result ?? throw new InvalidOperationException("The check did not finish.");
+    }
+
+    private static Action<Action<T>> Answer<T>(T value) => answered => answered(value);
+
     private static Func<T> Unasked<T>() => () => throw new InvalidOperationException("This question must not be asked.");
+
+    private static Action<Action<T>> UnaskedAnswer<T>() => _ => throw new InvalidOperationException("This question must not be asked.");
 
     private static UTF8Encoding Utf8NoBom => new(encoderShouldEmitUTF8Identifier: false);
 

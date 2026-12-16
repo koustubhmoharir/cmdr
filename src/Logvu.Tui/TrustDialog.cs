@@ -1,6 +1,7 @@
 using Logvu.Core.Config;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
 
 namespace Logvu.Tui;
 
@@ -13,15 +14,19 @@ internal static class TrustDialog
     /// <summary>The most columns of a path or a command line the dialog shows.</summary>
     internal const int TextColumns = 60;
 
-    /// <summary>Asks the question. Trust and run is the default; Cancel and Esc decline.</summary>
-    /// <returns>True when the user trusts the folder.</returns>
-    public static bool Ask(IApplication app, TrustQuestion question)
+    /// <summary>
+    /// Asks the question, and calls <paramref name="answered"/> with true when the user trusts the folder. Trust and run is the default; Cancel and
+    /// Esc decline. The question is hosted in the tab of <paramref name="from"/>, so the other tabs stay usable while it is open. With no view
+    /// (the tab is not open yet), it runs application-modally, and <paramref name="answered"/> is called before this returns.
+    /// </summary>
+    public static void Ask(IApplication app, View? from, TrustQuestion question, Action<bool> answered)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(question);
+        ArgumentNullException.ThrowIfNull(answered);
 
         string message = Message(question);
-        return Confirm.Choose(app, "Trust folder", message, "_Trust and run", "_Cancel") == 0;
+        Confirm.Choose(app, from, "Trust folder", message, ["_Trust and run", "_Cancel"], choice => answered(choice == 0));
     }
 
     /// <summary>The text of the dialog, as the three lines of the question.</summary>

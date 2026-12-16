@@ -43,7 +43,7 @@ public sealed class TimelineControllerHostedTests : IDisposable
             _host,
             _posted.Post,
             editFile: EditFile,
-            reload: Reload,
+            reload: (path, done) => done(Reload(path)),
             done: () => _done++);
     }
 

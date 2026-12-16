@@ -17,9 +17,9 @@ public sealed class EnvScriptTrustTests
         using var dir = new ConfigTestDirectory();
         LogvuConfigFile file = Read(dir, envScript: null);
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(new TrustedFolders(dir.Full("trusted.json")), question => Record(asked, question, answer: false));
+        var trust = new EnvScriptTrust(new TrustedFolders(dir.Full("trusted.json")), Asking(asked, answer: false));
 
-        Assert.Equal(TrustDecision.Run, trust.Permit(file));
+        Assert.Equal(TrustDecision.Run, Permit(trust, file));
         Assert.Empty(asked);
     }
 
@@ -31,9 +31,9 @@ public sealed class EnvScriptTrustTests
         var store = new TrustedFolders(dir.Full("trusted.json"));
         Assert.True(store.TryTrust(TrustedFolders.FolderFor(file.ConfigPath)));
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(store, question => Record(asked, question, answer: false));
+        var trust = new EnvScriptTrust(store, Asking(asked, answer: false));
 
-        Assert.Equal(TrustDecision.Run, trust.Permit(file));
+        Assert.Equal(TrustDecision.Run, Permit(trust, file));
         Assert.Empty(asked);
     }
 
@@ -44,9 +44,9 @@ public sealed class EnvScriptTrustTests
         LogvuConfigFile file = Read(dir, Script);
         string store = dir.Full("trusted.json");
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(new TrustedFolders(store), question => Record(asked, question, answer: true));
+        var trust = new EnvScriptTrust(new TrustedFolders(store), Asking(asked, answer: true));
 
-        Assert.Equal(TrustDecision.Run, trust.Permit(file));
+        Assert.Equal(TrustDecision.Run, Permit(trust, file));
 
         TrustQuestion question = Assert.Single(asked);
         Assert.Equal("logvu.json", question.FileName);
@@ -63,9 +63,9 @@ public sealed class EnvScriptTrustTests
         LogvuConfigFile file = Read(dir, Script);
         string store = dir.Full("trusted.json");
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(new TrustedFolders(store), question => Record(asked, question, answer: false));
+        var trust = new EnvScriptTrust(new TrustedFolders(store), Asking(asked, answer: false));
 
-        Assert.Equal(TrustDecision.Declined, trust.Permit(file));
+        Assert.Equal(TrustDecision.Declined, Permit(trust, file));
 
         Assert.Single(asked);
         Assert.False(File.Exists(store));
@@ -78,10 +78,10 @@ public sealed class EnvScriptTrustTests
         using var dir = new ConfigTestDirectory();
         LogvuConfigFile file = Read(dir, Script);
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(new TrustedFolders(dir.Full("trusted.json")), question => Record(asked, question, answer: true));
+        var trust = new EnvScriptTrust(new TrustedFolders(dir.Full("trusted.json")), Asking(asked, answer: true));
 
-        trust.Permit(file);
-        Assert.Equal(TrustDecision.Run, trust.Permit(file));
+        Permit(trust, file);
+        Assert.Equal(TrustDecision.Run, Permit(trust, file));
 
         Assert.Single(asked);
     }
@@ -94,10 +94,10 @@ public sealed class EnvScriptTrustTests
         string store = dir.Full("store-is-a-folder");
         Directory.CreateDirectory(store);
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(new TrustedFolders(store), question => Record(asked, question, answer: true));
+        var trust = new EnvScriptTrust(new TrustedFolders(store), Asking(asked, answer: true));
 
-        Assert.Equal(TrustDecision.RunUnsaved, trust.Permit(file));
-        Assert.Equal(TrustDecision.RunUnsaved, trust.Permit(file));
+        Assert.Equal(TrustDecision.RunUnsaved, Permit(trust, file));
+        Assert.Equal(TrustDecision.RunUnsaved, Permit(trust, file));
 
         Assert.Equal(2, asked.Count);
     }
@@ -108,13 +108,32 @@ public sealed class EnvScriptTrustTests
         using var dir = new ConfigTestDirectory();
         LogvuConfigFile file = Read(dir, Script);
         var asked = new List<TrustQuestion>();
-        var trust = new EnvScriptTrust(folders: null, question => Record(asked, question, answer: true));
+        var trust = new EnvScriptTrust(folders: null, Asking(asked, answer: true));
 
-        Assert.Equal(TrustDecision.RunUnsaved, trust.Permit(file));
-        Assert.Equal(TrustDecision.RunUnsaved, trust.Permit(file));
+        Assert.Equal(TrustDecision.RunUnsaved, Permit(trust, file));
+        Assert.Equal(TrustDecision.RunUnsaved, Permit(trust, file));
 
         Assert.Equal(2, asked.Count);
         Assert.False(trust.IsTrusted(file));
+    }
+
+    [Fact]
+    public void A_question_answered_later_decides_only_when_it_is_answered()
+    {
+        using var dir = new ConfigTestDirectory();
+        LogvuConfigFile file = Read(dir, Script);
+        string store = dir.Full("trusted.json");
+        Action<bool>? answer = null;
+        var trust = new EnvScriptTrust(new TrustedFolders(store), (_, done) => answer = done);
+        var decisions = new List<TrustDecision>();
+
+        trust.Permit(file, decisions.Add);
+
+        Assert.Empty(decisions);
+        Assert.NotNull(answer);
+        answer!(true);
+        Assert.Equal([TrustDecision.Run], decisions);
+        Assert.True(new TrustedFolders(store).IsTrusted(file.ConfigPath));
     }
 
     [Fact]
@@ -134,11 +153,21 @@ public sealed class EnvScriptTrustTests
         Assert.Null(Read(dir, envScript: null).EnvScriptCommand);
     }
 
-    private static bool Record(List<TrustQuestion> asked, TrustQuestion question, bool answer)
+    // Permits with an answer that is given at once, and returns the decision the callback received.
+    private static TrustDecision Permit(EnvScriptTrust trust, LogvuConfigFile file)
     {
-        asked.Add(question);
-        return answer;
+        TrustDecision? decision = null;
+        trust.Permit(file, d => decision = d);
+        return decision ?? throw new InvalidOperationException("The decision was not given at once.");
     }
+
+    // A question that records each asked question and answers at once.
+    private static Action<TrustQuestion, Action<bool>> Asking(List<TrustQuestion> asked, bool answer) =>
+        (question, done) =>
+        {
+            asked.Add(question);
+            done(answer);
+        };
 
     private const string Script = "{ \"program\": \"sh\", \"args\": [\"-c\", \"echo x\"] }";
 

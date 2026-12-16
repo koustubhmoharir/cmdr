@@ -17,7 +17,7 @@ namespace Logvu.Tui;
 public sealed class LogEditorFactory : IEditorFactory
 {
     private readonly TrustedFolders? _folders;
-    private readonly Func<IApplication, TrustQuestion, bool>? _ask;
+    private readonly Action<IApplication, View?, TrustQuestion, Action<bool>>? _ask;
 
     /// <summary>Creates the factory with logvu's trusted folders in the user's profile.</summary>
     public LogEditorFactory()
@@ -26,8 +26,11 @@ public sealed class LogEditorFactory : IEditorFactory
     }
 
     /// <param name="folders">The trusted folders, or null when there is no store location: then every script asks.</param>
-    /// <param name="ask">Asks the trust question in the application. The dialog by default. Tests pass their own.</param>
-    internal LogEditorFactory(TrustedFolders? folders, Func<IApplication, TrustQuestion, bool>? ask)
+    /// <param name="ask">
+    /// Asks the trust question in the application, in the tab of the view given (or application-modally for none), and calls the answer it is
+    /// given. The dialog by default. Tests pass their own.
+    /// </param>
+    internal LogEditorFactory(TrustedFolders? folders, Action<IApplication, View?, TrustQuestion, Action<bool>>? ask)
     {
         _folders = folders;
         _ask = ask;
@@ -52,15 +55,21 @@ public sealed class LogEditorFactory : IEditorFactory
             throw new IOException($"{full} does not exist.");
         }
 
-        EnvScriptTrust trust = LogvuHost.TrustFor(host.App, _folders, _ask);
-        (LogvuConfig? config, string? error) = LogvuHost.TryLoad(host.App, full, trust);
+        // The tab does not exist yet, so the question and the wait run application-modally, and the result is there when TryLoad returns.
+        EnvScriptTrust trust = Trust(host.App, view: null);
+        LogvuConfig? config = null;
+        string? error = null;
+        LogvuHost.TryLoad(host.App, null, full, trust, result => (config, error) = result);
         if (error is not null)
         {
             throw new IOException(error);
         }
 
-        return config is null ? null : new LogEditorSession(host, config, trust);
+        return config is null ? null : new LogEditorSession(host, config, view => Trust(host.App, view));
     }
+
+    // The trust of a tab's config, asked in the tab of the view given, or application-modally for none.
+    private EnvScriptTrust Trust(IApplication app, View? view) => LogvuHost.TrustFor(app, view, _folders, _ask);
 }
 
 /// <summary>
@@ -72,7 +81,7 @@ public sealed class LogEditorFactory : IEditorFactory
 internal sealed class LogEditorSession : IEditorSession
 {
     private readonly IEditorHost _host;
-    private readonly EnvScriptTrust _trust;
+    private readonly Func<View?, EnvScriptTrust> _trustFor;
     private readonly string _path;
     private readonly View _view;
     private readonly TabConfigEditor _editor;
@@ -81,10 +90,11 @@ internal sealed class LogEditorSession : IEditorSession
     private long _revision;
     private bool _disposed;
 
-    internal LogEditorSession(IEditorHost host, LogvuConfig config, EnvScriptTrust trust)
+    /// <param name="trustFor">The trust of the config for a view's tab: a reload asks its question in this tab.</param>
+    internal LogEditorSession(IEditorHost host, LogvuConfig config, Func<View?, EnvScriptTrust> trustFor)
     {
         _host = host;
-        _trust = trust;
+        _trustFor = trustFor;
         _path = config.ConfigPath;
         _view = new View { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = true };
         _editor = new TabConfigEditor(host, _view);
@@ -170,7 +180,7 @@ internal sealed class LogEditorSession : IEditorSession
             post: null,
             initialFilter: carried,
             editFile: OpenEditor,
-            reload: path => LogvuHost.LoadConfig(_host.App, path, _trust),
+            reload: (path, done) => LogvuHost.LoadConfig(_host.App, _view, path, _trustFor(_view), done),
             host: _host,
             done: Replace);
 
@@ -216,6 +226,7 @@ internal sealed class LogEditorSession : IEditorSession
             task => ShowStopFailure(task.Exception!.GetBaseException().Message),
             TaskContinuationOptions.OnlyOnFaulted);
 
+    // Application-modal, not in the tab: the store belongs to a tab that was closed or replaced, and the failure can come after that tab is gone.
     private void ShowStopFailure(string message)
     {
         try

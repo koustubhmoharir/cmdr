@@ -17,7 +17,7 @@ public sealed class LogvuHostEditTests : IDisposable
     private bool _disposed;
 
     /// <summary>The trust these configs are loaded with: the store is in the test's folder, and no script is trusted or asked about.</summary>
-    private EnvScriptTrust Trust => new(new TrustedFolders(Path.Combine(_dir, "trusted.json")), _ => false);
+    private EnvScriptTrust Trust => new(new TrustedFolders(Path.Combine(_dir, "trusted.json")), (_, answered) => answered(false));
 
     [Fact]
     public void A_config_that_does_not_load_and_exists_has_its_message_end_with_the_F4_hint()
@@ -27,7 +27,7 @@ public sealed class LogvuHostEditTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, path, Trust);
+        (LogvuConfig? value, string? error) = TrustFixtures.Settle(done => LogvuHost.LoadConfig(app, null, path, Trust, done));
 
         Assert.Null(value);
         Assert.StartsWith("Malformed JSON in '", error, StringComparison.Ordinal);
@@ -40,8 +40,8 @@ public sealed class LogvuHostEditTests : IDisposable
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        (LogvuConfig? missingValue, string? missingError) = LogvuHost.LoadConfig(app, Path.Combine(_dir, "nothing.json"), Trust);
-        (LogvuConfig? value, string? error) = LogvuHost.LoadConfig(app, _first.Config.ConfigPath, Trust);
+        (LogvuConfig? missingValue, string? missingError) = TrustFixtures.Settle(done => LogvuHost.LoadConfig(app, null, Path.Combine(_dir, "nothing.json"), Trust, done));
+        (LogvuConfig? value, string? error) = TrustFixtures.Settle(done => LogvuHost.LoadConfig(app, null, _first.Config.ConfigPath, Trust, done));
 
         Assert.Null(missingValue);
         Assert.NotNull(missingError);

@@ -81,7 +81,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private readonly MessageLine _message;
     private readonly HintsLine _hintsLine;
     private readonly SearchController _search;
-    private readonly Func<EventFilter?, FilterEdit?> _editFilter;
+    private readonly Action<EventFilter?, Action<FilterEdit?>> _editFilter;
 
     // The host of the tab that shows the controller: Ctrl+Q quits it, and Ctrl+O browses its files. The done callback is called after a reload
     // by F4, and may be null.
@@ -91,7 +91,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     // F4 (see EditConfig): the editor, or null when the controller has none (only tests make such a controller), the reload of the config after a
     // save, and the error dialog. The check is kept by the controller, so that it lives as long as the window.
     private readonly Action<string, TabConfigEditorOptions, Action<bool>>? _editFile;
-    private readonly Func<string, (LogvuConfig? Value, string? Error)> _reload;
+    private readonly Action<string, Action<(LogvuConfig? Value, string? Error)>> _reload;
     private readonly Action<string, string> _showError;
     private readonly LogvuConfigCheck _check = new();
     private StoreStatus? _storeStatus;
@@ -128,8 +128,8 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <param name="source">The rows the timeline loads and searches. The store's by default; a test may supply its own.</param>
     /// <param name="compare">Orders the keys of <paramref name="source"/>. The store's order by default.</param>
     /// <param name="editFilter">
-    /// Shows the filter editor over the active filter and returns its edit, or <c>null</c> when it was cancelled. The editor is shown with
-    /// <see cref="FilterDialog.Ask(IApplication, EventFilter?, TimeZoneInfo)"/> by default.
+    /// Shows the filter editor over the active filter, and calls its callback with the edit, or <c>null</c> when it was cancelled. The editor is
+    /// shown in the timeline's tab with <see cref="FilterDialog.Ask(IApplication, View?, EventFilter?, TimeZoneInfo, Action{FilterEdit?})"/> by default.
     /// </param>
     /// <param name="initialFilter">
     /// The filter the timeline starts with, when a set is shown again after F4 reloaded its config. Without one the filter is the config's
@@ -139,10 +139,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// Shows the editor for the config file in the tab (F4) and calls its closed callback when it has gone. Null means F4 does nothing.
     /// </param>
     /// <param name="reload">
-    /// Loads the config file again after the editor saved it: the config, or the error to show (both null for a cancelled load). The
-    /// config's load in the tab by default (<see cref="LogvuHost.LoadConfig"/>).
+    /// Loads the config file again after the editor saved it, and calls its callback with the config, or the error to show (both null for a
+    /// cancelled load). The config's load in the tab by default (<see cref="LogvuHost.LoadConfig"/>).
     /// </param>
-    /// <param name="showError">Shows an error (title, message) for the editor or the reload. An error dialog by default.</param>
+    /// <param name="showError">Shows an error (title, message) for the editor or the reload, in the timeline's tab. An error dialog by default.</param>
     /// <param name="done">
     /// Called when the controller is done after F4 reloaded the config (see <see cref="SwitchTo"/>), so the host shows the set again. Nothing is
     /// called when it is <c>null</c>.
@@ -157,10 +157,10 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         Action<Action>? post = null,
         ITimelineSource? source = null,
         Comparison<RowKey>? compare = null,
-        Func<EventFilter?, FilterEdit?>? editFilter = null,
+        Action<EventFilter?, Action<FilterEdit?>>? editFilter = null,
         CarriedFilter? initialFilter = null,
         Action<string, TabConfigEditorOptions, Action<bool>>? editFile = null,
-        Func<string, (LogvuConfig? Value, string? Error)>? reload = null,
+        Action<string, Action<(LogvuConfig? Value, string? Error)>>? reload = null,
         Action<string, string>? showError = null,
         Action? done = null)
     {
@@ -175,12 +175,12 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _details = details;
         _config = config;
         _post = post ?? (action => app.Invoke(action));
-        _editFilter = editFilter ?? (current => FilterDialog.Ask(app, current, config.TimeZone));
+        _editFilter = editFilter ?? ((current, done) => FilterDialog.Ask(app, _view, current, config.TimeZone, done));
         _host = host;
         _done = done;
         _editFile = editFile;
-        _reload = reload ?? (path => LogvuHost.LoadConfig(app, path, LogvuHost.TrustFor(app, folders: null)));
-        _showError = showError ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
+        _reload = reload ?? ((path, done) => LogvuHost.LoadConfig(app, _view, path, LogvuHost.TrustFor(app, _view, folders: null), done));
+        _showError = showError ?? ((title, message) => Confirm.Error(app, _view, title, message));
         ITimelineSource timeline = source ?? new LogStoreTimelineSource(store);
         _filter = initialFilter is { } carried
             ? carried.Filter
@@ -590,21 +590,30 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return;
         }
 
-        (LogvuConfig? config, string? error) = _reload(path);
-        if (error is not null)
+        _reload(path, result =>
         {
-            _showError("Configuration", error);
-            return;
-        }
+            // The load may have waited for a dialog of the tab, so the controller may have been disposed since.
+            if (_disposed)
+            {
+                return;
+            }
 
-        if (config is null)
-        {
-            return;
-        }
+            (LogvuConfig? config, string? error) = result;
+            if (error is not null)
+            {
+                _showError("Configuration", error);
+                return;
+            }
 
-        SwitchFilter = new CarriedFilter(_filter);
-        SwitchTo = config;
-        _done?.Invoke();
+            if (config is null)
+            {
+                return;
+            }
+
+            SwitchFilter = new CarriedFilter(_filter);
+            SwitchTo = config;
+            _done?.Invoke();
+        });
     }
 
     /// <summary>
@@ -618,16 +627,24 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             return;
         }
 
-        FilterEdit? edit = _editFilter(_filter);
-        _view.SetFocus();
-        if (edit is { } applied)
+        // The editor is in the timeline's tab. Its answer applies when it closes, unless the controller was disposed meanwhile.
+        _editFilter(_filter, edit =>
         {
-            ApplyFilter(applied.Filter);
-        }
-        else
-        {
-            RefreshStatus();
-        }
+            if (_disposed)
+            {
+                return;
+            }
+
+            _view.SetFocus();
+            if (edit is { } applied)
+            {
+                ApplyFilter(applied.Filter);
+            }
+            else
+            {
+                RefreshStatus();
+            }
+        });
     }
 
     /// <summary>

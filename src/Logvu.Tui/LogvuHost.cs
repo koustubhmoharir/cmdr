@@ -4,6 +4,7 @@ using Logvu.Core.Config;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Logvu.Tui;
@@ -18,23 +19,30 @@ internal static class LogvuHost
     internal const string EditConfigHint = " Press F4 to edit it.";
 
     /// <summary>
-    /// Loads a config: the config, or the message to show when it does not load. A config with an <c>envScript</c> runs
-    /// it under an <see cref="EnvScriptWaitDialog"/>, so the window stays responsive and Esc or Cancel can stop the script.
-    /// A cancel returns no value and no message.
+    /// Loads a config, and calls <paramref name="done"/> with the config, or with the message to show when it does not load. A config with an
+    /// <c>envScript</c> runs it under an <see cref="EnvScriptWaitDialog"/>, so the window stays responsive and Esc or Cancel can stop the script.
+    /// A cancel gives no value and no message. The wait dialog and the notice about an unsaved trust are shown in the tab of
+    /// <paramref name="from"/>; with no tab (<c>null</c>), they run application-modally and <paramref name="done"/> is called before this returns.
     /// </summary>
-    /// <param name="app">The running application, which the wait dialog runs on.</param>
+    /// <param name="app">The running application, which the dialogs run on.</param>
+    /// <param name="from">The view of the tab that loads the config, or <c>null</c>.</param>
     /// <param name="path">The config file to load.</param>
     /// <param name="trust">Decides whether the config's script may run, asking the user when its folder is not trusted.</param>
-    /// <param name="onShown">Called with the wait dialog before it runs, when there is one. A test seam.</param>
-    /// <param name="notify">Shows (title, message) when a trust could not be saved. An error box by default. A test seam.</param>
+    /// <param name="done">Receives the config, or the message of the error, or nothing when the load was cancelled or the script is not trusted.</param>
+    /// <param name="onShown">Called with the wait dialog before it is shown, when there is one. A test seam.</param>
+    /// <param name="notify">Shows (title, message) and calls the closed callback when a trust could not be saved. An error box by default. A test seam.</param>
     /// <remarks>A script that the user does not trust is not run and gives no value and no message, as a cancelled script does.</remarks>
-    internal static (LogvuConfig? Value, string? Error) TryLoad(
+    internal static void TryLoad(
         IApplication app,
+        View? from,
         string path,
         EnvScriptTrust trust,
+        Action<(LogvuConfig? Value, string? Error)> done,
         Action<EnvScriptWaitDialog>? onShown = null,
-        Action<string, string>? notify = null)
+        Action<string, string, Action>? notify = null)
     {
+        ArgumentNullException.ThrowIfNull(done);
+
         LogvuConfigFile file;
         try
         {
@@ -42,36 +50,47 @@ internal static class LogvuHost
         }
         catch (LogvuConfigException ex)
         {
-            return (null, ex.Message);
+            done((null, ex.Message));
+            return;
         }
 
         if (!file.HasEnvScript)
         {
             // Completes at once without a script, so waiting for it blocks for no time.
-            return ResolveNow(file);
+            done(ResolveNow(file));
+            return;
         }
 
-        TrustDecision decision;
+        // The decision comes to Decided, once: at once, or when the question is answered. An IOException before the question is asked (the
+        // folder cannot be found) is the load's error; one after the decision is not, so it propagates.
+        bool decided = false;
+        void Decided(TrustDecision decision)
+        {
+            decided = true;
+            if (decision == TrustDecision.Declined)
+            {
+                done((null, null));
+                return;
+            }
+
+            if (decision == TrustDecision.RunUnsaved)
+            {
+                Action<string, string, Action> show = notify ?? ((title, message, closed) => Confirm.Error(app, from, title, message, closed));
+                show("Trust folder", UnsavedTrustMessage, () => ResolveWithWait(app, from, file, onShown, done));
+                return;
+            }
+
+            ResolveWithWait(app, from, file, onShown, done);
+        }
+
         try
         {
-            decision = trust.Permit(file);
+            trust.Permit(file, Decided);
         }
-        catch (IOException ex)
+        catch (IOException ex) when (!decided)
         {
-            return (null, ex.Message);
+            done((null, ex.Message));
         }
-
-        if (decision == TrustDecision.Declined)
-        {
-            return (null, null);
-        }
-
-        if (decision == TrustDecision.RunUnsaved)
-        {
-            (notify ?? ((title, message) => MessageBox.ErrorQuery(app, title, message, "_OK")))("Trust folder", UnsavedTrustMessage);
-        }
-
-        return ResolveWithWait(app, file, onShown);
     }
 
     /// <summary>What the user is told when a trust cannot be saved: the script runs this time, and the folder is asked about again.</summary>
@@ -94,17 +113,43 @@ internal static class LogvuHost
     // Runs the script of a config under the wait dialog. The dialog closes on the UI thread once the script's task has ended, and it
     // only stops then, so the task is complete when the dialog returns. A cancel gives no value and no message, even when the script
     // had already finished, because the user asked for it.
-    private static (LogvuConfig? Value, string? Error) ResolveWithWait(IApplication app, LogvuConfigFile file, Action<EnvScriptWaitDialog>? onShown)
+    private static void ResolveWithWait(
+        IApplication app,
+        View? from,
+        LogvuConfigFile file,
+        Action<EnvScriptWaitDialog>? onShown,
+        Action<(LogvuConfig? Value, string? Error)> done)
     {
-        using var cancel = new CancellationTokenSource();
+        var cancel = new CancellationTokenSource();
         Task<LogvuConfig> resolving = file.ResolveAsync(cancel.Token);
 
-        using var dialog = new EnvScriptWaitDialog(app, Path.GetFileName(file.ConfigPath), cancel);
+        var dialog = new EnvScriptWaitDialog(app, Path.GetFileName(file.ConfigPath), cancel);
+
         // The task ends on a thread-pool thread. Invoke queues the close for the UI thread, which runs it in the dialog's loop, even
         // when the script has already ended by the time the dialog runs.
         _ = resolving.ContinueWith(_ => app.Invoke(() => dialog.Finish()), TaskScheduler.Default);
         onShown?.Invoke(dialog);
-        app.Run(dialog);
+        DialogScope.Show(app, from, dialog, _ =>
+        {
+            (LogvuConfig? value, string? error) = Outcome(resolving, cancel);
+            if (resolving.IsCompleted)
+            {
+                cancel.Dispose();
+            }
+
+            done((value, error));
+        });
+    }
+
+    // The outcome of the script's task once the wait has closed: the config, or the message of the error. A cancel gives nothing. The wait closes
+    // only when the task has ended, or when the tab ends the wait early: then the script is cancelled and the load gives nothing.
+    private static (LogvuConfig? Value, string? Error) Outcome(Task<LogvuConfig> resolving, CancellationTokenSource cancel)
+    {
+        if (!resolving.IsCompleted)
+        {
+            cancel.Cancel();
+            return (null, null);
+        }
 
         if (cancel.IsCancellationRequested)
         {
@@ -126,23 +171,31 @@ internal static class LogvuHost
     }
 
     /// <summary>
-    /// The config for a file as the timeline's reload loads it: <see cref="TryLoad(IApplication, string, EnvScriptTrust, Action{EnvScriptWaitDialog}?)"/>,
-    /// and when the file exists and does not load, its message says that F4 edits it.
+    /// The config for a file as the timeline's reload loads it: <see cref="TryLoad"/>, and when the file exists and does not load, its message says
+    /// that F4 edits it. <paramref name="done"/> receives the result, as <c>TryLoad</c> does.
     /// </summary>
-    internal static (LogvuConfig? Value, string? Error) LoadConfig(IApplication app, string path, EnvScriptTrust trust)
+    internal static void LoadConfig(IApplication app, View? from, string path, EnvScriptTrust trust, Action<(LogvuConfig? Value, string? Error)> done)
     {
-        (LogvuConfig? value, string? error) = TryLoad(app, path, trust);
-        return error is not null && File.Exists(path) ? (null, error + EditConfigHint) : (value, error);
+        ArgumentNullException.ThrowIfNull(done);
+        TryLoad(app, from, path, trust, result =>
+        {
+            done(result.Error is not null && File.Exists(path) ? ((LogvuConfig?)null, result.Error + EditConfigHint) : result);
+        });
     }
 
     /// <summary>
     /// The trust of the scripts over the trusted folders (null: nothing is trusted, and every script asks). The question is asked with
-    /// <paramref name="ask"/> in <paramref name="app"/>, by <see cref="TrustDialog.Ask"/> by default.
+    /// <paramref name="ask"/> in <paramref name="app"/>, in the tab of <paramref name="from"/> (application-modally for none), by
+    /// <see cref="TrustDialog.Ask"/> by default.
     /// </summary>
-    internal static EnvScriptTrust TrustFor(IApplication app, TrustedFolders? folders, Func<IApplication, TrustQuestion, bool>? ask = null)
+    internal static EnvScriptTrust TrustFor(
+        IApplication app,
+        View? from,
+        TrustedFolders? folders,
+        Action<IApplication, View?, TrustQuestion, Action<bool>>? ask = null)
     {
-        Func<IApplication, TrustQuestion, bool> question = ask ?? TrustDialog.Ask;
-        return new EnvScriptTrust(folders, q => question(app, q));
+        Action<IApplication, View?, TrustQuestion, Action<bool>> question = ask ?? TrustDialog.Ask;
+        return new EnvScriptTrust(folders, (q, answered) => question(app, from, q, answered));
     }
 
     /// <summary>The trusted folders of logvu in the user's profile, or null when there is no store location.</summary>

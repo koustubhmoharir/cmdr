@@ -36,7 +36,7 @@ public sealed record FilterRow(int Item, string Label)
 /// The list itself is as wide as the dialog, so the selection and the separators reach both borders.
 /// </para>
 /// </remarks>
-public abstract class FilterListDialog : Dialog<int?>
+public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
 {
     /// <summary>The blank columns between the text and the side borders, one on each side.</summary>
     internal const int SidePadding = 2;
@@ -245,7 +245,16 @@ public abstract class FilterListDialog : Dialog<int?>
     private void Stop()
     {
         _closing = true;
-        _app.RequestStop(this);
+        RequestStop();
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     private int MenuWidth => Math.Clamp(WidthLimit, 1, Math.Max(1, _app.Screen.Width));

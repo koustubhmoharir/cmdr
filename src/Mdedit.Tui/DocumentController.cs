@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Shared.Core;
 
 namespace Mdedit.Tui;
@@ -41,34 +42,83 @@ internal sealed class DocumentController
     /// Cancel does nothing.
     /// </summary>
     /// <param name="text">The document's current text, which is written with the file's encoding and line breaks.</param>
-    /// <param name="askExternalChange">Asks Overwrite, Reload or Cancel. Only called when the file changed on disk.</param>
-    /// <returns>How the save ended. A failure has its error, and the file is unchanged.</returns>
-    public SaveResult SaveFlow(string text, Func<ExternalChangeChoice> askExternalChange)
+    /// <param name="askExternalChange">
+    /// Asks Overwrite, Reload or Cancel, and calls the answer it is given with the choice. Only called when the file changed on disk. The
+    /// question may be answered later, in a dialog of the tab.
+    /// </param>
+    /// <param name="done">
+    /// Receives how the save ended, exactly once: at once, or after the answer. A failure has its error, and the file is unchanged. When a file
+    /// operation throws an exception that is not a <see cref="TextFileException"/>, <paramref name="done"/> receives a failure with its message,
+    /// and then the exception propagates.
+    /// </param>
+    public void SaveFlow(string text, Action<Action<ExternalChangeChoice>> askExternalChange, Action<SaveResult> done)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(askExternalChange);
+        ArgumentNullException.ThrowIfNull(done);
 
+        bool changed;
         try
         {
-            if (File.ChangedOnDisk())
-            {
-                switch (askExternalChange())
-                {
-                    case ExternalChangeChoice.Cancel:
-                        return new SaveResult(SaveOutcome.Cancelled, null);
-                    case ExternalChangeChoice.Reload:
-                        File.Reload();
-                        return new SaveResult(SaveOutcome.Reloaded, null);
-                }
-            }
-
-            File.Save(File.Text.WithText(text));
-            return new SaveResult(SaveOutcome.Saved, null);
+            changed = File.ChangedOnDisk();
         }
-        catch (TextFileException ex)
+        catch (Exception ex)
         {
-            return new SaveResult(SaveOutcome.Failed, ex.Message);
+            Fail(done, SaveFailure, ex);
+            return;
         }
+
+        if (!changed)
+        {
+            Write(text, done);
+            return;
+        }
+
+        askExternalChange(choice => AnswerSave(text, choice, done));
+    }
+
+    // The save after the answer about a change on disk: Cancel does nothing, Reload reads the file again, and Overwrite writes the text.
+    private void AnswerSave(string text, ExternalChangeChoice choice, Action<SaveResult> done)
+    {
+        switch (choice)
+        {
+            case ExternalChangeChoice.Cancel:
+                done(new SaveResult(SaveOutcome.Cancelled, null));
+                return;
+
+            case ExternalChangeChoice.Reload:
+                try
+                {
+                    File.Reload();
+                }
+                catch (Exception ex)
+                {
+                    Fail(done, SaveFailure, ex);
+                    return;
+                }
+
+                done(new SaveResult(SaveOutcome.Reloaded, null));
+                return;
+
+            default:
+                Write(text, done);
+                return;
+        }
+    }
+
+    private void Write(string text, Action<SaveResult> done)
+    {
+        try
+        {
+            File.Save(File.Text.WithText(text));
+        }
+        catch (Exception ex)
+        {
+            Fail(done, SaveFailure, ex);
+            return;
+        }
+
+        done(new SaveResult(SaveOutcome.Saved, null));
     }
 
     /// <summary>
@@ -79,44 +129,132 @@ internal sealed class DocumentController
     /// <see cref="TextFile.PollDisk"/> once for each state of the file.
     /// </summary>
     /// <param name="isDirty">Whether the document has unsaved edits. Only called when the file changed.</param>
-    /// <param name="askReloadOverMine">Asks Reload (true) or Keep mine (false). Its default button is Keep mine.</param>
-    /// <param name="askKeepDeleted">Asks Keep (true) or Close (false). Its default button is Keep.</param>
-    public ExternalResult CheckExternal(Func<bool> isDirty, Func<bool> askReloadOverMine, Func<bool> askKeepDeleted)
+    /// <param name="askReloadOverMine">
+    /// Asks Reload (true) or Keep mine (false), by calling the answer it is given. Its default button is Keep mine. May be answered later.
+    /// </param>
+    /// <param name="askKeepDeleted">
+    /// Asks Keep (true) or Close (false), by calling the answer it is given. Its default button is Keep. May be answered later.
+    /// </param>
+    /// <param name="done">
+    /// Receives the result, exactly once: at once, or after the answer. An exception that is not a <see cref="TextFileException"/> is given to
+    /// <paramref name="done"/> as a failure, and then propagates.
+    /// </param>
+    public void CheckExternal(Func<bool> isDirty, Action<Action<bool>> askReloadOverMine, Action<Action<bool>> askKeepDeleted, Action<ExternalResult> done)
     {
         ArgumentNullException.ThrowIfNull(isDirty);
         ArgumentNullException.ThrowIfNull(askReloadOverMine);
         ArgumentNullException.ThrowIfNull(askKeepDeleted);
+        ArgumentNullException.ThrowIfNull(done);
+
+        DiskChange change;
+        try
+        {
+            change = File.PollDisk();
+        }
+        catch (Exception ex)
+        {
+            Fail(done, ExternalFailure, ex);
+            return;
+        }
+
+        switch (change)
+        {
+            case DiskChange.Deleted:
+                askKeepDeleted(keep => AnswerDeleted(keep, done));
+                return;
+
+            case DiskChange.Changed:
+                if (!isDirty())
+                {
+                    Reload(done);
+                    return;
+                }
+
+                askReloadOverMine(reload => AnswerChanged(reload, done));
+                return;
+
+            default:
+                done(new ExternalResult(ExternalOutcome.None, null));
+                return;
+        }
+    }
+
+    // The answer about a deleted file: Keep makes the document an unsaved new file, and Close changes nothing here.
+    private void AnswerDeleted(bool keep, Action<ExternalResult> done)
+    {
+        if (!keep)
+        {
+            done(new ExternalResult(ExternalOutcome.Close, null));
+            return;
+        }
 
         try
         {
-            switch (File.PollDisk())
-            {
-                case DiskChange.Deleted:
-                    if (!askKeepDeleted())
-                    {
-                        return new ExternalResult(ExternalOutcome.Close, null);
-                    }
-
-                    File.MarkMissing();
-                    return new ExternalResult(ExternalOutcome.KeptDeleted, null);
-
-                case DiskChange.Changed:
-                    if (isDirty() && !askReloadOverMine())
-                    {
-                        File.AcceptDiskState();
-                        return new ExternalResult(ExternalOutcome.KeptMine, null);
-                    }
-
-                    File.Reload();
-                    return new ExternalResult(ExternalOutcome.Reloaded, null);
-
-                default:
-                    return new ExternalResult(ExternalOutcome.None, null);
-            }
+            File.MarkMissing();
         }
-        catch (TextFileException ex)
+        catch (Exception ex)
         {
-            return new ExternalResult(ExternalOutcome.Failed, ex.Message);
+            Fail(done, ExternalFailure, ex);
+            return;
+        }
+
+        done(new ExternalResult(ExternalOutcome.KeptDeleted, null));
+    }
+
+    // The answer about a changed file that the document has edits to: Reload reads the file again, and Keep mine accepts the disk's content.
+    private void AnswerChanged(bool reload, Action<ExternalResult> done)
+    {
+        if (reload)
+        {
+            Reload(done);
+            return;
+        }
+
+        KeepMine(done);
+    }
+
+    private void KeepMine(Action<ExternalResult> done)
+    {
+        try
+        {
+            File.AcceptDiskState();
+        }
+        catch (Exception ex)
+        {
+            Fail(done, ExternalFailure, ex);
+            return;
+        }
+
+        done(new ExternalResult(ExternalOutcome.KeptMine, null));
+    }
+
+    private void Reload(Action<ExternalResult> done)
+    {
+        try
+        {
+            File.Reload();
+        }
+        catch (Exception ex)
+        {
+            Fail(done, ExternalFailure, ex);
+            return;
+        }
+
+        done(new ExternalResult(ExternalOutcome.Reloaded, null));
+    }
+
+    private static SaveResult SaveFailure(string message) => new(SaveOutcome.Failed, message);
+
+    private static ExternalResult ExternalFailure(string message) => new(ExternalOutcome.Failed, message);
+
+    // Gives done the failure of a file operation, once. A TextFileException is the failure, and the operation's caller goes on. Any other exception
+    // is given to done as a failure as well, and then propagates, as it did when the operation ran synchronously.
+    private static void Fail<TResult>(Action<TResult> done, Func<string, TResult> failure, Exception ex)
+    {
+        done(failure(ex.Message));
+        if (ex is not TextFileException)
+        {
+            ExceptionDispatchInfo.Throw(ex);
         }
     }
 }

@@ -6,6 +6,7 @@ using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Logvu.Tests;
@@ -319,10 +320,10 @@ public sealed class LogEditorFactoryTests : IDisposable
 
     private static string TrustStore(LogSet set) => Path.Combine(set.Folder, "trusted.json");
 
-    private bool Ask(IApplication app, TrustQuestion question)
+    private void Ask(IApplication app, View? from, TrustQuestion question, Action<bool> answered)
     {
         _asked.Add(question);
-        return _answer;
+        answered(_answer);
     }
 
     // Saves the open editor of the session, and returns whether the save succeeded.

@@ -43,12 +43,17 @@ internal sealed partial class MainWindow
     {
         int caret = _editing ? _editor.CaretOffset : _view.CursorOffset;
         int current = _editor.Buffer.GetLocation(caret).Line;
-        if (GoToLineDialog.Ask(Ui, current, _editor.Buffer.LineCount) is not { } line)
-        {
-            return;
-        }
 
-        ReleaseTypingFor(GoToLineKey);
-        GoToHeading(_editor.Buffer.GetLineByNumber(line).Offset);
+        // The dialog is in this window's tab. The buffer cannot change while it is open: its keys go to the dialog, and the external check waits.
+        GoToLineDialog.Ask(Ui, this, current, _editor.Buffer.LineCount, line =>
+        {
+            if (line is not { } chosen)
+            {
+                return;
+            }
+
+            ReleaseTypingFor(GoToLineKey);
+            GoToHeading(_editor.Buffer.GetLineByNumber(chosen).Offset);
+        });
     }
 }

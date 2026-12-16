@@ -57,7 +57,16 @@ internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
     public bool PrepareToLeave() => _window.PrepareSession();
     public void Activate() => _window.ActivateSession();
     public void Deactivate() => _window.DeactivateSession();
-    public void Save(Action<bool> completed) => completed(_window.PrepareSession() && _window.SaveSession());
+    public void Save(Action<bool> completed)
+    {
+        if (!_window.PrepareSession())
+        {
+            completed(false);
+            return;
+        }
+
+        _window.SaveSession(completed);
+    }
     public Action CapturePosition() => _window.CaptureSessionPosition();
     public void GoToFragment(string fragment) => _window.NavigateFragment(fragment);
     public void Dispose() { _window.SessionChanged -= OnChanged; _window.Dispose(); }

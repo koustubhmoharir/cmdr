@@ -40,7 +40,7 @@ public sealed class TimelineControllerHoldTests : IDisposable
             _posted.Post,
             _source,
             FakeTimelineSource.CompareKeys,
-            _ => null);
+            (_, done) => done(null));
         _controller.Start();
         _controller.Activate();
         _posted.PumpUntil(() => _controller.Model.VisibleRows.Count > 0, "the first rows");

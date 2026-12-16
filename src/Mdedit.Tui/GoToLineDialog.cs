@@ -1,4 +1,5 @@
 using System.Globalization;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -18,7 +19,7 @@ namespace Mdedit.Tui;
 /// the error clears when the text changes.
 /// </para>
 /// </remarks>
-internal sealed class GoToLineDialog : Dialog<int?>
+internal sealed class GoToLineDialog : Dialog<int?>, IScopedDialog
 {
     /// <summary>The message on the row below the field when the text is not a whole number.</summary>
     internal const string NotANumber = "Type a line number";
@@ -72,21 +73,32 @@ internal sealed class GoToLineDialog : Dialog<int?>
     internal Label Error => _error;
 
     /// <summary>
-    /// Shows the dialog and returns the line number chosen (clamped to the range of lines), or null when it was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the line number chosen
+    /// (clamped to the range of lines), or null when it was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="currentLine">The line the field is prefilled with: the caret's line, 1-based.</param>
     /// <param name="lineCount">The number of lines of the document, at least 1.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="app"/> is <c>null</c>.</exception>
+    /// <param name="done">Receives the line chosen, or null when cancelled.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="app"/> or <paramref name="done"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="lineCount"/> is less than 1.</exception>
-    public static int? Ask(IApplication app, int currentLine, int lineCount)
+    public static void Ask(IApplication app, View? from, int currentLine, int lineCount, Action<int?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(done);
         ArgumentOutOfRangeException.ThrowIfLessThan(lineCount, 1);
 
-        using var dialog = new GoToLineDialog(app, currentLine, lineCount);
-        app.Run(dialog);
-        return dialog.Result;
+        DialogScope.Show(app, from, new GoToLineDialog(app, currentLine, lineCount), dialog => done(dialog.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -154,7 +166,7 @@ internal sealed class GoToLineDialog : Dialog<int?>
     private void Stop()
     {
         _closing = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     // The field, which hands Enter and Esc to the dialog before it takes them itself.

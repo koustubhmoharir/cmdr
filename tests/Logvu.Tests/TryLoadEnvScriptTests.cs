@@ -31,10 +31,10 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     private bool _watchdogFired;
 
     /// <summary>The trust of the configs of these tests: every config's folder is trusted when it is written, and a question declines.</summary>
-    private EnvScriptTrust Trust => new(new TrustedFolders(_trustStore), _ =>
+    private EnvScriptTrust Trust => new(new TrustedFolders(_trustStore), (_, answered) =>
     {
         _asked++;
-        return false;
+        answered(false);
     });
 
     public TryLoadEnvScriptTests()
@@ -222,7 +222,7 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     {
         string path = Write(Config(envScript: null, "Logs"));
 
-        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, Trust, _ => _shown++);
+        (LogvuConfig? value, string? error) = TryLoad(path);
 
         Assert.NotNull(value);
         Assert.Null(error);
@@ -235,7 +235,7 @@ public sealed class TryLoadEnvScriptTests : IDisposable
     {
         string path = Write("{ not json");
 
-        (LogvuConfig? value, string? error) = LogvuHost.TryLoad(_app, path, Trust, _ => _shown++);
+        (LogvuConfig? value, string? error) = TryLoad(path);
 
         Assert.Null(value);
         Assert.StartsWith("Malformed JSON in '", error);
@@ -280,13 +280,15 @@ public sealed class TryLoadEnvScriptTests : IDisposable
         return (dialog.FrameToScreen(), buttonTop, text.FrameToScreen(), text.Text);
     }
 
-    /// <summary>Runs the picker's load in the application. The dialog is seen through the callback before it runs.</summary>
+    /// <summary>
+    /// Runs the picker's load in the application, with no tab, so application-modally. The dialog is seen through the callback before it runs.
+    /// </summary>
     private (LogvuConfig? Value, string? Error) TryLoad(string path) =>
-        LogvuHost.TryLoad(_app, path, Trust, dialog =>
+        TrustFixtures.Settle(done => LogvuHost.TryLoad(_app, null, path, Trust, done, dialog =>
         {
             _dialog = dialog;
             _shown++;
-        });
+        }));
 
     /// <summary>Runs the action once, on the application's thread, when the condition first holds while the dialog runs.</summary>
     private void When(Func<bool> condition, Action action)

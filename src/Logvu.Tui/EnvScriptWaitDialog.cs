@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -10,9 +11,8 @@ namespace Logvu.Tui;
 /// so; the window stays until the script has ended, so that it is dead before the load goes on. Its owner closes it with
 /// <see cref="Finish"/>, on the UI thread, when the script's task has completed.
 /// </summary>
-internal sealed class EnvScriptWaitDialog : Dialog<bool>
+internal sealed class EnvScriptWaitDialog : Dialog<bool>, IScopedDialog
 {
-    private readonly IApplication _app;
     private readonly CancellationTokenSource _cancel;
     private readonly Label _text;
 
@@ -22,7 +22,7 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>
     /// <param name="cancel">Cancelled by Esc and Cancel; the script stops when its resolution sees it.</param>
     public EnvScriptWaitDialog(IApplication app, string fileName, CancellationTokenSource cancel)
     {
-        _app = app;
+        App = app;
         _cancel = cancel;
 
         Title = "Open";
@@ -92,6 +92,24 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>
 
         Finished = true;
         Result = true;
-        _app.RequestStop(this);
+        RequestStop();
+    }
+
+    /// <summary>
+    /// Only <see cref="Finish"/> closes the window. A stop asked by the tab (its Esc, or the close of the tab) cancels the script instead, and the
+    /// window stays until the script has ended, as Cancel does.
+    /// </summary>
+    public override void RequestStop()
+    {
+        if (!Finished)
+        {
+            RequestCancel();
+            return;
+        }
+
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 }

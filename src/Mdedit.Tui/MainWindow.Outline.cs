@@ -16,7 +16,7 @@ namespace Mdedit.Tui;
 /// editor's.
 /// </para>
 /// <para>
-/// <b>External changes.</b> While the dialog runs it is the application's top runnable, so the external-change check waits (see
+/// <b>External changes.</b> While the dialog is open over the window in its tab, the external-change check waits (see
 /// <see cref="IsIdle"/>).
 /// </para>
 /// </remarks>
@@ -55,10 +55,15 @@ internal sealed partial class MainWindow
         }
 
         int caret = _editing ? _editor.CaretOffset : _view.CursorOffset;
-        if (OutlineDialog.Ask(Ui, outline, caret) is { } start)
+
+        // The outline is in this window's tab. The document cannot change while it is open: its keys go to the outline, and the external check waits.
+        OutlineDialog.Ask(Ui, this, outline, caret, start =>
         {
-            GoToHeading(start);
-        }
+            if (start is { } heading)
+            {
+                GoToHeading(heading);
+            }
+        });
     }
 
     /// <summary>

@@ -172,7 +172,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // True while the document is dirty (see DocumentController.IsDirty), kept up to date by RefreshDirty.
     private bool _dirty;
 
-    // True while a save or close flow runs (see InFlow). The external check waits for it.
+    // True while a save flow or an external check waits for the answer of its question (see Save and CheckExternalChange). The external check
+    // waits for it, and a save is refused meanwhile.
     private bool _flowing;
 
     // True while the tab shows this window and the session is active (see ActivateSession): the external check runs only then.
@@ -589,13 +590,16 @@ internal sealed partial class MainWindow : Window, ISearchHost
 
         if (_editing)
         {
-            ShowView();
-            if (_editing)
-            {
-                return;
-            }
+            // Read mode follows the view, once it is shown: a declined render of a large file leaves the edit mode and does not enter read mode.
+            ShowView(EnterReadMode);
+            return;
         }
 
+        EnterReadMode();
+    }
+
+    private void EnterReadMode()
+    {
         EndRun();
         _view.SetPending(null);
         SetReading(true);
@@ -645,19 +649,33 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// needs a render asks first, and stays in edit mode when the answer is no. The view keeps the caret visible; it does not keep the
     /// caret's screen row, which the editor does not report.
     /// </summary>
-    private void ShowView()
+    /// <param name="shown">Runs when the view is shown, which is after the question when there is one. Not run when the view is not shown.</param>
+    private void ShowView(Action? shown = null)
     {
         if (!_editing)
         {
             return;
         }
 
-        bool rendering = _renderedVersion != _editor.Version;
-        if (rendering && IsLarge && Confirm.Choose(Ui, LargeFileTitle, $"Render {_opened.File.Bytes.Length / (1024.0 * 1024.0):0.#} MB?", "Render", "Cancel") != 0)
+        if (_renderedVersion != _editor.Version && IsLarge)
         {
+            // The question is in this window's tab: the view is shown when it answers Render, and the edit mode stays when it does not.
+            Confirm.Choose(Ui, this, LargeFileTitle, $"Render {_opened.File.Bytes.Length / (1024.0 * 1024.0):0.#} MB?", ["Render", "Cancel"], choice =>
+            {
+                if (choice == 0 && _editing)
+                {
+                    ShowViewNow(shown);
+                }
+            });
             return;
         }
 
+        ShowViewNow(shown);
+    }
+
+    private void ShowViewNow(Action? shown)
+    {
+        bool rendering = _renderedVersion != _editor.Version;
         _search.Close();
         EndRun();
         _view.SetPending(null);
@@ -684,6 +702,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         ShowPosition();
         ShowHints();
         ShowStatus();
+        shown?.Invoke();
     }
 
     /// <summary>
@@ -1131,44 +1150,85 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // ----- Save -----
 
     /// <summary>
-    /// Ctrl+S: writes the text to the file, after the question about a change on disk. The result is shown.
+    /// Ctrl+S: writes the text to the file, after the question about a change on disk. The result is shown, and <paramref name="done"/> receives
+    /// whether the file was saved, once the question is answered. A save is refused while a question about the file is open over the window, or
+    /// while another save or external check waits for its answer: <paramref name="done"/> then receives false.
     /// </summary>
-    private bool Save()
+    /// <param name="done">Receives true when the file was saved. May be <c>null</c>.</param>
+    private void Save(Action<bool>? done = null)
     {
-        SaveResult result = InFlow(() => _controller.SaveFlow(_editor.Buffer.Text, AskExternalChange));
-        RefreshDirty();
-        switch (result.Outcome)
+        if (_flowing || DialogScope.Of(this)?.HasOpenDialog == true)
         {
-            case SaveOutcome.Saved:
-                ShowMessage(Saved, error: false);
-                break;
-            case SaveOutcome.Reloaded:
-                ReplaceBufferWithFile();
-                ShowMessage(Reloaded, error: false);
-                break;
-            case SaveOutcome.Failed:
-                ShowMessage(result.Error ?? "the file cannot be saved", error: true);
-                break;
+            done?.Invoke(false);
+            return;
         }
-        return result.Outcome == SaveOutcome.Saved;
+
+        RunHeld(release => _controller.SaveFlow(_editor.Buffer.Text, AskExternalChange, result =>
+        {
+            release();
+            RefreshDirty();
+            switch (result.Outcome)
+            {
+                case SaveOutcome.Saved:
+                    ShowMessage(Saved, error: false);
+                    break;
+                case SaveOutcome.Reloaded:
+                    ReplaceBufferWithFile();
+                    ShowMessage(Reloaded, error: false);
+                    break;
+                case SaveOutcome.Failed:
+                    ShowMessage(result.Error ?? "the file cannot be saved", error: true);
+                    break;
+            }
+
+            done?.Invoke(result.Outcome == SaveOutcome.Saved);
+        }));
     }
 
-    /// <summary>The question for a file that changed on disk before a save. Overwrite is the default, and Esc cancels.</summary>
-    private ExternalChangeChoice AskExternalChange()
+    // Runs a flow of the controller with the external check held off until the flow's done calls release. A flow that throws before done releases
+    // the hold itself, so that no later save or check is refused for good. The exception propagates. A release is given once.
+    private void RunHeld(Action<Action> flow)
     {
-        int? choice = Confirm.Choose(
+        bool released = false;
+        void Release()
+        {
+            if (!released)
+            {
+                released = true;
+                _flowing = false;
+            }
+        }
+
+        _flowing = true;
+        try
+        {
+            flow(Release);
+        }
+        catch
+        {
+            Release();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// The question for a file that changed on disk before a save, in this window's tab. Overwrite is the default, and Esc cancels. The answer
+    /// is given to <paramref name="answered"/> when the question closes.
+    /// </summary>
+    private void AskExternalChange(Action<ExternalChangeChoice> answered)
+    {
+        Confirm.Choose(
             Ui,
+            this,
             "Save",
             $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
-            "Overwrite",
-            "Reload",
-            "Cancel");
-        return choice switch
-        {
-            0 => ExternalChangeChoice.Overwrite,
-            1 => ExternalChangeChoice.Reload,
-            _ => ExternalChangeChoice.Cancel,
-        };
+            ["Overwrite", "Reload", "Cancel"],
+            choice => answered(choice switch
+            {
+                0 => ExternalChangeChoice.Overwrite,
+                1 => ExternalChangeChoice.Reload,
+                _ => ExternalChangeChoice.Cancel,
+            }));
     }
 
     // ----- Text and file -----
@@ -1226,7 +1286,17 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return;
         }
 
-        ExternalResult result = _controller.CheckExternal(() => _dirty, AskReloadOverMine, AskKeepDeleted);
+        // The questions may be open over the window for a while: the external check waits for them (see IsIdle).
+        RunHeld(release => _controller.CheckExternal(() => _dirty, AskReloadOverMine, AskKeepDeleted, result =>
+        {
+            release();
+            ShowExternalResult(result);
+        }));
+    }
+
+    // Shows what the check for a change on disk did: a reload, a kept state, a close of the document, or an error.
+    private void ShowExternalResult(ExternalResult result)
+    {
         switch (result.Outcome)
         {
             case ExternalOutcome.Reloaded:
@@ -1260,10 +1330,11 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// True when no save flow runs, no dialog or table cell field is open, and the session is active in its tab with this window in the
-    /// application's top runnable. A dialog is a runnable on top of it, so none of them is interrupted by a reload.
+    /// True when no save or external flow runs, no table cell field is open, no dialog is open over this window in its tab, and the session is
+    /// active in its tab with this window in the application's top runnable. A dialog is a runnable on top of it, or a layer of the tab (see
+    /// <see cref="DialogScope"/>), so none of them is interrupted by a reload.
     /// </summary>
-    private bool IsIdle => !_flowing && _cellField is null && _active && HasTopAncestor();
+    private bool IsIdle => !_flowing && _cellField is null && _active && HasTopAncestor() && DialogScope.Of(this)?.HasOpenDialog != true;
 
     private bool HasTopAncestor()
     {
@@ -1274,29 +1345,20 @@ internal sealed partial class MainWindow : Window, ISearchHost
         return false;
     }
 
-    /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
-    private T InFlow<T>(Func<T> flow)
+    /// <summary>
+    /// The question for a file changed on disk while the document is dirty, in this window's tab. Keep mine is the default; the answer is true
+    /// for Reload and false for Keep mine. Esc keeps mine.
+    /// </summary>
+    private void AskReloadOverMine(Action<bool> answered)
     {
-        _flowing = true;
-        try
-        {
-            return flow();
-        }
-        finally
-        {
-            _flowing = false;
-        }
+        Confirm.Choose(Ui, this, "Changed on disk", $"{FileName} changed on disk. Reload it or keep your changes?", ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
-    /// <summary>The question for a file changed on disk while the document is dirty. Keep mine is the default; true means Reload.</summary>
-    private bool AskReloadOverMine()
-    {
-        int? choice = Confirm.Choose(Ui, "Changed on disk", $"{FileName} changed on disk. Reload it or keep your changes?", "Keep mine", "Reload");
-        return choice == 1;
-    }
-
-    /// <summary>The question for a deleted or moved file. Keep is the default; true means Keep.</summary>
-    private bool AskKeepDeleted()
+    /// <summary>
+    /// The question for a deleted or moved file, in this window's tab. Keep is the default; the answer is true for Keep and false for Close. Esc
+    /// keeps.
+    /// </summary>
+    private void AskKeepDeleted(Action<bool> answered)
     {
         string message = $"{FileName} was deleted or moved on disk.";
         if (_dirty)
@@ -1304,7 +1366,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             message += " Close discards your unsaved changes.";
         }
 
-        return Confirm.Choose(Ui, "Deleted on disk", message, "Keep", "Close") != 1;
+        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     private bool OnExternalTick()
@@ -1341,7 +1403,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _active = false;
         StopExternalTimer();
     }
-    internal bool SaveSession() => Save();
+    internal void SaveSession(Action<bool> done) => Save(done);
     internal bool PrepareSession()
     {
         if (_cellField is null) return true;

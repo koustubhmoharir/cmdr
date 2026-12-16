@@ -26,16 +26,21 @@ public enum TrustDecision
 /// without a question. Any other file is put to <c>ask</c>, and a yes is saved to the trusted folders. Every path that runs a script asks
 /// here first: the command line, the pickers, the reload after an edit, and a hosted session.
 /// </summary>
-/// <remarks>The trusted folders are read again for each question, so that applications running at the same time see each other's answers.</remarks>
+/// <remarks>
+/// The trusted folders are read again for each question, so that applications running at the same time see each other's answers. The question
+/// may be answered later, for example in a dialog of a tab: the decision then comes to the caller's callback, once.
+/// </remarks>
 public sealed class EnvScriptTrust
 {
     private readonly TrustedFolders? _folders;
-    private readonly Func<TrustQuestion, bool> _ask;
+    private readonly Action<TrustQuestion, Action<bool>> _ask;
 
     /// <param name="folders">The trusted folders, or null when there is no store location: nothing is trusted and no answer is saved.</param>
-    /// <param name="ask">Asks the question. True means the user trusts the folder and the script runs.</param>
+    /// <param name="ask">
+    /// Asks the question, and calls the answer it is given: true means the user trusts the folder and the script runs. The answer may come later.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="ask"/> is <c>null</c>.</exception>
-    public EnvScriptTrust(TrustedFolders? folders, Func<TrustQuestion, bool> ask)
+    public EnvScriptTrust(TrustedFolders? folders, Action<TrustQuestion, Action<bool>> ask)
     {
         ArgumentNullException.ThrowIfNull(ask);
         _folders = folders;
@@ -63,23 +68,34 @@ public sealed class EnvScriptTrust
 
     /// <summary>
     /// Decides whether the file's script may run. Asks only when the file has a script and its folder is not trusted; a yes is then saved.
+    /// The decision goes to <paramref name="done"/>, exactly once: at once when no question is needed, or after the answer.
     /// </summary>
     /// <param name="file">The configuration file as read.</param>
-    /// <exception cref="IOException">The folder of the file cannot be found: a link cannot be resolved, or a folder cannot be searched.</exception>
-    public TrustDecision Permit(LogvuConfigFile file)
+    /// <param name="done">Receives the decision, exactly once.</param>
+    /// <exception cref="IOException">
+    /// The folder of the file cannot be found: a link cannot be resolved, or a folder cannot be searched. Thrown before any question is asked, and
+    /// <paramref name="done"/> is not called.
+    /// </exception>
+    /// <exception cref="ArgumentNullException"><paramref name="done"/> is <c>null</c>.</exception>
+    public void Permit(LogvuConfigFile file, Action<TrustDecision> done)
     {
+        ArgumentNullException.ThrowIfNull(done);
         if (!file.HasEnvScript || IsTrusted(file))
         {
-            return TrustDecision.Run;
+            done(TrustDecision.Run);
+            return;
         }
 
         string folder = FolderOf(file);
-        bool trusted = _ask(new TrustQuestion(Path.GetFileName(file.ConfigPath), file.EnvScriptCommand!, folder));
-        if (!trusted)
+        _ask(new TrustQuestion(Path.GetFileName(file.ConfigPath), file.EnvScriptCommand!, folder), trusted =>
         {
-            return TrustDecision.Declined;
-        }
+            if (!trusted)
+            {
+                done(TrustDecision.Declined);
+                return;
+            }
 
-        return _folders is not null && _folders.TryTrust(folder) ? TrustDecision.Run : TrustDecision.RunUnsaved;
+            done(_folders is not null && _folders.TryTrust(folder) ? TrustDecision.Run : TrustDecision.RunUnsaved);
+        });
     }
 }

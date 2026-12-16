@@ -45,7 +45,7 @@ public sealed class TimelineControllerEditTests : IDisposable
             new FakeEditorHost(_app),
             _posted.Post,
             editFile: _editor.Edit,
-            reload: Reload,
+            reload: (path, done) => done(Reload(path)),
             showError: (title, message) => _errors.Add((title, message)),
             done: () => _app.RequestStop(_controller.Window));
         _controller.Start();

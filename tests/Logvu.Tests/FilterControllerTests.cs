@@ -57,10 +57,10 @@ public sealed class FilterControllerTests : IDisposable
             _posted.Post,
             _source,
             FakeTimelineSource.CompareKeys,
-            current =>
+            (current, done) =>
             {
                 _editorInputs.Add(current);
-                return _nextEdit;
+                done(_nextEdit);
             });
         _controller.Start();
         _controller.Activate();

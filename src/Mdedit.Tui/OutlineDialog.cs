@@ -1,6 +1,7 @@
 using Mdedit.Core.Render;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.ViewBase;
 
 namespace Mdedit.Tui;
 
@@ -30,24 +31,28 @@ internal sealed class OutlineDialog : FilterListDialog
     }
 
     /// <summary>
-    /// Shows the outline and returns the start offset of the heading chosen, or null when it was cancelled.
+    /// Shows the outline in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the start offset of the heading
+    /// chosen, or null when it was cancelled. Without a usable scope it runs application-modally, and <paramref name="done"/> is called before
+    /// this returns.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the outline, such as the window. May be <c>null</c>.</param>
     /// <param name="entries">The headings, in document order. Must not be empty.</param>
     /// <param name="caret">The caret's offset, which selects the section it is in at the start.</param>
+    /// <param name="done">Receives the start offset of the heading chosen, or null.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="entries"/> is empty.</exception>
-    public static int? Ask(IApplication app, IReadOnlyList<OutlineEntry> entries, int caret)
+    public static void Ask(IApplication app, View? from, IReadOnlyList<OutlineEntry> entries, int caret, Action<int?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(entries);
+        ArgumentNullException.ThrowIfNull(done);
         if (entries.Count == 0)
         {
             throw new ArgumentException("The outline needs at least one heading.", nameof(entries));
         }
 
-        using var dialog = new OutlineDialog(app, entries, caret);
-        app.Run(dialog);
-        return dialog.Result is { } index ? entries[index].Start : null;
+        DialogScope.Show(app, from, new OutlineDialog(app, entries, caret), dialog =>
+            done(dialog.Result is { } index ? entries[index].Start : null));
     }
 }
