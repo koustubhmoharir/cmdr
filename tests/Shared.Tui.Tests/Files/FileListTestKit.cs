@@ -201,8 +201,8 @@ internal sealed class EnumeratedSource : IFileCandidateSource
 internal static class Search
 {
     /// <summary>A search function that searches the entries the source gives, with the filter the list gives it.</summary>
-    public static Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Over(IFileCandidateSource source) =>
-        (folder, terms, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, Source = source });
+    public static Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> Over(IFileCandidateSource source) =>
+        (folder, terms, excluded, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, Source = source, ExcludedFolders = excluded });
 }
 
 /// <summary>Builds a list with the seams the tests use. Without a grace period given, a read finishes within the grace, so the list applies it at once.</summary>
@@ -211,7 +211,7 @@ internal static class Make
     public static FileListView View(
         IApplication app,
         Func<string, CancellationToken, FolderContents>? read = null,
-        Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun>? search = null,
+        Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun>? search = null,
         Action<Action>? post = null,
         TimeSpan? grace = null,
         TestClock? clock = null,

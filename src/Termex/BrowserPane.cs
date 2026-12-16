@@ -366,7 +366,8 @@ internal sealed class BrowserPane : View
         string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
         if (_list.IsSearching)
         {
-            parts.Add($"{count} found");
+            parts.Add($"{_list.MatchCount.ToString("N0", CultureInfo.InvariantCulture)} found");
+            if (_list.SearchScope != _list.Folder) parts.Add($"in {Path.GetRelativePath(_list.Folder, _list.SearchScope)}");
             if (_list.IsSearchRunning) parts.Add("searching…");
             if (_list.IsSearchTruncated) parts.Add($"first {FolderSearch.DefaultMaxResults.ToString("N0", CultureInfo.InvariantCulture)}");
         }

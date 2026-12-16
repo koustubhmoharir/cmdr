@@ -135,7 +135,11 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
 | Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
-| Ctrl+F | Find by name in the folder and below. Enter moves to the results, Esc closes the search |
+| Ctrl+F | Find by name in the folder and below, by fuzzy match (see Find below). Enter moves to the results, Esc closes the search |
+| Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
+| Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
+| Alt+Left or Backspace, Alt+Right or Shift+Backspace, in the results | Search the folder searched before, or after, in this find |
+| Ctrl+D, in the results, on a folder row or a folder | Hide that folder, and what is below it, from the rest of this find |
 | Space, Insert, Ctrl+click | Mark or unmark an entry |
 | Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
 | Ctrl+A | Mark all |
@@ -166,6 +170,28 @@ On Windows a Blocked column appears when a file in the folder is marked as downl
 plus a margin, so the other columns stay where they are while the list scrolls.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
+
+### Find
+
+Ctrl+F finds by name below the folder. The words are separated by spaces, and each word must match: its letters
+must occur in the relative path in the same order, with other characters between them, so `alp` finds `alpha.txt`
+and `docs/alpha.txt`, and `dx` finds `docs/x.txt`. The matching is fzf's: it ranks a match at the start of a word
+or in the file name above one in the folders, and a word with an upper-case letter matches only that case. The
+best 1,000 matches are kept; the status says `first 1,000` when there are more.
+
+The results are grouped by folder, in the order of the best match of each group, and the matches of a group by
+score. A folder with three or more matches is a row of its own, marked ▾ when it is open and ▸ when it is closed,
+with its matches below it, indented. A folder with one or two matches is not a row: its matches show the part of
+the path below the search, such as `sub/deep/x9.txt`. A folder with no matches of its own, and one folder with
+three or more matches below it, is one row, such as `src/Lib`. A folder whose own name matches is its row, or,
+when it has none, a result like a file. The matched characters are bold and underlined, the folder part of a name
+is in the folder colour, and the file name in the file colour.
+
+A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. In the results, Left
+and Right move through the tree and never change the folder, and Alt+Up does nothing. Enter on a folder narrows
+the search to it: the same words are searched in that folder, and the status says `in` the folder. Alt+Left and
+Alt+Right go back and forward between the folders that this find has searched. Ctrl+D hides a folder from the
+rest of the find. Esc closes the find.
 
 ### Preview
 

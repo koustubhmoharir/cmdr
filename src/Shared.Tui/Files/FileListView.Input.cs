@@ -28,6 +28,11 @@ public sealed partial class FileListView
             return RaiseContextAtCursor();
         }
 
+        if (IsSearching && FindKey(key))
+        {
+            return true;
+        }
+
         if (key == Key.CursorUp.WithAlt)
         {
             Up();
@@ -241,7 +246,51 @@ public sealed partial class FileListView
         return false;
     }
 
-    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. Nothing happens while a folder is loading.
+    // The keys of a find session that differ from a listing's: Left and Right move in the tree of results and never change the folder, Alt+Left and
+    // Alt+Right and Backspace move between the folders the search has been in, Alt+Up does nothing, and Ctrl+D hides the folder under the cursor.
+    // Returns false for the other keys, which a listing handles as it does.
+    private bool FindKey(Key key)
+    {
+        if (key == Key.CursorLeft.WithAlt || key == Key.Backspace)
+        {
+            ScopeBack();
+            return true;
+        }
+
+        if (key == Key.CursorRight.WithAlt || key == Key.Backspace.WithShift)
+        {
+            ScopeForward();
+            return true;
+        }
+
+        if (key == Key.CursorUp.WithAlt)
+        {
+            return true;
+        }
+
+        if (key == Key.CursorLeft)
+        {
+            LeftInFind();
+            return true;
+        }
+
+        if (key == Key.CursorRight)
+        {
+            RightInFind();
+            return true;
+        }
+
+        if (key == Key.D.WithCtrl)
+        {
+            HideCurrent();
+            return true;
+        }
+
+        return false;
+    }
+
+    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find session a folder narrows the search to it
+    // instead. Nothing happens while a folder is loading.
     private void Activate()
     {
         if (IsLoading || Current is not { } entry)
@@ -251,7 +300,14 @@ public sealed partial class FileListView
 
         if (entry.IsFolder)
         {
-            Open(entry.FullPath);
+            if (IsSearching)
+            {
+                Narrow(entry.FullPath);
+            }
+            else
+            {
+                Open(entry.FullPath);
+            }
         }
         else
         {

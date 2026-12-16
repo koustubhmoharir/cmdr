@@ -28,7 +28,7 @@ internal sealed class GatedSearch : IFileCandidateSource
     }
 
     /// <summary>The search function to give the list.</summary>
-    public Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Function => Search.Over(this);
+    public Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> Function => Search.Over(this);
 
     /// <summary>The entries, given one at a time as the test releases them.</summary>
     public IEnumerable<FolderEntry> Candidates(string folder, FuzzyQuery query, IReadOnlyList<string> excludedFolders, CancellationToken cancellation) =>
@@ -124,7 +124,7 @@ public sealed class FileListViewSearchTests
         using IApplication app = Host.Start(80, 12);
         FileListView view = Make.View(
             app,
-            search: (folder, terms, filter) => runs++ == 0 ? Fixed(results)(folder, terms, filter) : second.Function(folder, terms, filter),
+            search: (folder, terms, excluded, filter) => runs++ == 0 ? Fixed(results)(folder, terms, excluded, filter) : second.Function(folder, terms, excluded, filter),
             post: queue.Post,
             publishInterval: TimeSpan.FromMilliseconds(1));
 
@@ -244,7 +244,7 @@ public sealed class FileListViewSearchTests
     }
 
     [Fact]
-    public void Enter_on_a_folder_result_opens_that_folder_and_ends_the_search()
+    public void Enter_on_a_folder_result_narrows_the_search_to_it_and_stays_in_the_find()
     {
         using var temp = new TempFolder();
         string sub = temp.AddFolder("sub");
@@ -263,10 +263,15 @@ public sealed class FileListViewSearchTests
             () => queue.WaitForPost(),
             () => queue.Drain(),
             () => Assert.Equal("sub", view.Current!.Name),
-            () => Assert.True(Host.Key(view, Key.Enter)));
+            () => Assert.True(Host.Key(view, Key.Enter)),
+            () => queue.WaitForPost(),
+            () => queue.Drain());
 
-        Assert.Equal(sub, view.Folder);
-        Assert.False(view.IsSearching);
+        Assert.Equal(temp.Root, view.Folder);
+        Assert.Equal(sub, view.SearchScope);
+        Assert.True(view.IsSearching);
+        Assert.Equal("s", view.SearchTerms);
+        Assert.True(view.CanScopeBack);
     }
 
     [Fact]
@@ -395,6 +400,6 @@ public sealed class FileListViewSearchTests
     }
 
     /// <summary>A search that answers from a list, the way the real one does: by the fuzzy match of the words, and with the filter applied.</summary>
-    private static Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Fixed(params FolderEntry[] results) =>
+    private static Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> Fixed(params FolderEntry[] results) =>
         Search.Over(new EnumeratedSource(results));
 }

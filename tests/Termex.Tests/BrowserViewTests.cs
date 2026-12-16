@@ -13,7 +13,7 @@ using Termex;
 namespace Termex.Tests;
 
 /// <summary>The browser tab alone, with a fake host: its layout, path, find, keys, commands and menus.</summary>
-public sealed class BrowserViewTests
+public sealed partial class BrowserViewTests
 {
     private sealed class FakeHost : IBrowserHost
     {
@@ -640,7 +640,7 @@ public sealed class BrowserViewTests
     }
 
     [Fact]
-    public void The_find_row_hides_when_the_list_opens_a_folder_result_by_itself()
+    public void Enter_on_a_folder_result_narrows_the_find_to_it_and_keeps_its_text()
     {
         Scenario(root => { Directory.CreateDirectory(System.IO.Path.Combine(root, "inner")); Touch(System.IO.Path.Combine(root, "inner", "x.txt")); }
             , Body);
@@ -657,10 +657,12 @@ public sealed class BrowserViewTests
             yield return true;
             Assert.True(h.List.HasFocus);
             Press(h, Key.Enter);
-            foreach (bool tick in WaitFor(() => h.List.Folder == System.IO.Path.Combine(h.Root, "inner") && !h.List.IsLoading, "The folder")) yield return tick;
-            Assert.False(h.Browser.FindRow.Visible);
-            Assert.Equal(string.Empty, h.Find.Text);
-            Assert.Equal(System.IO.Path.Combine(h.Root, "inner"), h.Path.Text);
+            foreach (bool tick in WaitFor(() => h.List.SearchScope == System.IO.Path.Combine(h.Root, "inner") && !h.List.IsSearchRunning, "The narrowed search")) yield return tick;
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.Equal("inn", h.Find.Text);
+            Assert.True(h.List.IsSearching);
+            Assert.Equal(h.Root, h.List.Folder);
+            Assert.Equal(h.Root, h.Path.Text);
         }
     }
 

@@ -167,16 +167,34 @@ public sealed partial class FileListView
         }
 
         _raw = raw;
-        for (int i = 0; i < _entries.Length; i++)
-        {
-            if (byPath.TryGetValue(_entries[i].FullPath, out FileDetails? details))
-            {
-                _entries[i] = _entries[i] with { Details = details };
-            }
-        }
-
+        _results = [.. _results.Select(result => byPath.TryGetValue(result.Entry.FullPath, out FileDetails? details)
+            ? result with { Entry = result.Entry with { Details = details } }
+            : result)];
+        _listed = [.. _listed.Select(row => byPath.TryGetValue(row.Entry.FullPath, out FileDetails? details)
+            ? row with { Entry = row.Entry with { Details = details } }
+            : row)];
+        ShowRows();
         Measure();
         Notify();
+    }
+
+    // The results of a search that is published again keep the details they had, by path, as the entries do.
+    private void CarryDetails(FolderSearchResult[] results)
+    {
+        Dictionary<string, FileDetails>? known = null;
+        for (int i = 0; i < results.Length; i++)
+        {
+            if (results[i].Entry.Details is not null)
+            {
+                continue;
+            }
+
+            known ??= KnownDetails();
+            if (known.TryGetValue(results[i].Entry.FullPath, out FileDetails? details))
+            {
+                results[i] = results[i] with { Entry = results[i].Entry with { Details = details } };
+            }
+        }
     }
 
     // The results of a search that is published again keep the details they had, by path, so a result is read once.

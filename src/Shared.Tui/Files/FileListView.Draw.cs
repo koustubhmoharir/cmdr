@@ -208,12 +208,10 @@ public sealed partial class FileListView
             int nameWidth = Math.Max(0, layout.NameWidth - NameGutter);
             if (nameWidth > 0)
             {
-                string label = TextWidth.Truncate(list.NameCell(entry), nameWidth);
                 Move(NameGutter, y);
-                SetAttribute(NameAttribute(isCursor, marked, focused, band, rowStyle, colors.Cells.NameOf(entry)));
-                AddStr(label);
+                int drawn = DrawName(list.NameLineOf(row), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
                 SetAttribute(bandAttribute);
-                AddStr(new string(' ', Math.Max(0, nameWidth - TextWidth.Columns(label))));
+                AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }
 
             var separator = new Attribute(SeparatorColor, band);
@@ -232,6 +230,68 @@ public sealed partial class FileListView
                     AddStr(text);
                 }
             }
+        }
+
+        // Draws a name in at most the width, cut as TextWidth.Truncate cuts text. Runs of characters with the same tone and match are drawn together,
+        // each with its look (see NameLook). It returns the columns drawn, which the caller pads to the width.
+        private int DrawName(
+            NameLine line,
+            int width,
+            FileListColors cells,
+            bool isCursor,
+            bool marked,
+            bool focused,
+            Color band,
+            TextStyle rowStyle,
+            Attribute bandAttribute)
+        {
+            string label = TextWidth.Truncate(line.Text, width);
+            bool cut = TextWidth.Columns(line.Text) > width;
+            int kept = cut ? label.Length - 1 : line.Text.Length;
+            int index = 0;
+            while (index < kept)
+            {
+                int end = index + 1;
+                while (end < kept && line.Tones[end] == line.Tones[index] && line.Matched[end] == line.Matched[index])
+                {
+                    end++;
+                }
+
+                SetAttribute(NameLook(line.Tones[index], line.Matched[index], cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                AddStr(line.Text.Substring(index, end - index));
+                index = end;
+            }
+
+            if (cut)
+            {
+                SetAttribute(NameLook(line.Tones[kept], false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                AddStr(label[kept..]);
+            }
+
+            return TextWidth.Columns(label);
+        }
+
+        // The look of a character of a name: the indent is drawn on the band, and a folder's or a file's part as NameAttribute gives its colour. A
+        // matched character is bold and underlined as well, as the matches of the choice lists are.
+        private static Attribute NameLook(
+            NameTone tone,
+            bool matched,
+            FileListColors cells,
+            bool isCursor,
+            bool marked,
+            bool focused,
+            Color band,
+            TextStyle rowStyle,
+            Attribute bandAttribute)
+        {
+            if (tone == NameTone.Plain)
+            {
+                return bandAttribute;
+            }
+
+            Color colour = tone == NameTone.Folder ? cells.FolderName : cells.FileName;
+            Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
+            return matched ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold | TextStyle.Underline) : look;
         }
 
         // The pieces of a cell, from left to right: its parts with their colours and weights, cut to the width and padded. A cell that is wider than the

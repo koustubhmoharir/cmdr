@@ -360,7 +360,7 @@ internal sealed partial class BrowserView : View
             Width = Dim.Fill(),
             Height = Dim.Fill(1),
         };
-        pane.Changed += ReportFolder;
+        pane.Changed += OnPaneChanged;
         pane.List.Notice += _host.ShowInfo;
         pane.Notice += _host.ShowInfo;
         pane.PreviewOpenRequested += path => _host.OpenFile(path);
@@ -381,6 +381,13 @@ internal sealed partial class BrowserView : View
         _active = pane;
         UpdateDimming();
         ShowHints();
+        ReportFolder();
+    }
+
+    // A list changed: its hints follow a find session that starts or ends, and the host is told of the folder.
+    private void OnPaneChanged()
+    {
+        if (_hints is not null) ShowHints();
         ReportFolder();
     }
 
@@ -469,12 +476,19 @@ internal sealed partial class BrowserView : View
         Hint middle = _panes.Count > 1
             ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
             : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.Space, "Space Mark"));
-        Hint left = KeyHints.Join(
-            KeyHints.Bound(Key.Enter, "Enter Open"),
-            KeyHints.Bound(Key.CursorLeft, "← Up"),
-            middle,
-            KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
-            KeyHints.Bound(Key.Delete, "Del Delete"));
+        Hint left = _active.List.IsSearching
+            ? KeyHints.Join(
+                KeyHints.Bound(Key.Enter, "Enter Open"),
+                KeyHints.Bound(Key.CursorLeft, "← → Tree"),
+                KeyHints.Bound(Key.D.WithCtrl, "^D Hide"),
+                KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
+                KeyHints.Bound(Key.Delete, "Del Delete"))
+            : KeyHints.Join(
+                KeyHints.Bound(Key.Enter, "Enter Open"),
+                KeyHints.Bound(Key.CursorLeft, "← Up"),
+                middle,
+                KeyHints.Bound(Key.R.WithCtrl, "^R Rename"),
+                KeyHints.Bound(Key.Delete, "Del Delete"));
         _hints.Show(left, right);
     }
 

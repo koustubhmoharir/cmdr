@@ -31,7 +31,9 @@ namespace Shared.Tui.Files;
 /// </para>
 /// <para>
 /// <b>Search.</b> The search runs below the folder on the thread pool and its results are published on the UI thread at most every publish
-/// interval, and at the end. While the cursor has not moved it stays on the first row; once the user moves it, it follows its entry.
+/// interval, and at the end. While the cursor has not moved it stays on the first row; once the user moves it, it follows its entry. The
+/// results are shown grouped by folder (see <see cref="FindRows"/>). A find session keeps the folders it has searched, the folders hidden from it
+/// and the directory rows collapsed until the search ends (see the find partial, <c>FileListView.Find.cs</c>).
 /// </para>
 /// </remarks>
 public sealed partial class FileListView : View
@@ -47,7 +49,7 @@ public sealed partial class FileListView : View
     private readonly IApplication _app;
     private IReadOnlyList<FileListColumn> _columns;
     private readonly Func<string, CancellationToken, FolderContents> _read;
-    private readonly Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> _searchFunction;
+    private readonly Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> _searchFunction;
     private readonly Action<Action> _post;
     private readonly TimeSpan _grace;
     private readonly TimeSpan _publishInterval;
@@ -68,6 +70,18 @@ public sealed partial class FileListView : View
     private FolderEntry[] _entries = [];
     private int[] _widest = [];
     private bool[] _present = [];
+
+    // The search results as they were found, best first; the rows they are listed as, all of them; and the rows shown, which leave out those below
+    // a collapsed folder (see FindRows). A plain listing has one row per entry, and _shown is parallel to _entries.
+    private IReadOnlyList<FolderSearchResult> _results = [];
+    private IReadOnlyList<FindRow> _listed = [];
+    private FindRow[] _shown = [];
+
+    // The find session: the directory rows collapsed, the folders left out of the search, and the folders searched in order, with the one searched now.
+    private readonly HashSet<string> _collapsed = new(PathComparison.Comparer);
+    private readonly List<string> _excluded = [];
+    private readonly List<string> _scopes = [];
+    private int _scopeIndex;
 
     // The width the name region is kept at, gutter included, with its margin: zero until the rows have been fitted. See FitName.
     private int _nameWanted;
@@ -119,7 +133,7 @@ public sealed partial class FileListView : View
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
         Func<string, CancellationToken, FolderContents>? read,
-        Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun>? search,
+        Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun>? search,
         Action<Action>? post,
         TimeSpan? grace,
         TimeSpan? publishInterval,
@@ -133,7 +147,7 @@ public sealed partial class FileListView : View
         _readDetails = readDetails;
         Measure();
         _read = read ?? FolderListing.Read;
-        _searchFunction = search ?? ((folder, terms, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter }));
+        _searchFunction = search ?? ((folder, terms, excluded, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded }));
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
         _publishInterval = publishInterval ?? DefaultPublishInterval;
@@ -184,14 +198,18 @@ public sealed partial class FileListView : View
     /// <summary>The folder shown, as a full path. Empty until a folder is opened.</summary>
     public string Folder { get; private set; } = string.Empty;
 
-    /// <summary>The entries shown, after the filter and the sort (the search results while searching).</summary>
+    /// <summary>
+    /// The entries of the rows shown, after the filter and the sort. While searching the rows are the results grouped by folder (see
+    /// <see cref="FindRows"/>), which include a directory row for each folder with results, and leave out the rows below a collapsed one.
+    /// </summary>
     public IReadOnlyList<FolderEntry> Entries => _entries;
 
     /// <summary>The entry under the cursor, or null when no row is shown.</summary>
     public FolderEntry? Current => _cursor >= 0 && _cursor < _entries.Length ? _entries[_cursor] : null;
 
     /// <summary>
-    /// The entries to act on: the marked ones in the order shown. When nothing is marked, the cursor's entry alone, or none when no row is shown.
+    /// The entries to act on: the marked ones in the order listed, including those under a collapsed folder. When nothing is marked, the cursor's
+    /// entry alone, or none when no row is shown.
     /// </summary>
     public IReadOnlyList<FolderEntry> Selected
     {
@@ -202,7 +220,7 @@ public sealed partial class FileListView : View
                 return Current is { } current ? [current] : [];
             }
 
-            return _entries.Where(entry => _marks.Contains(entry.FullPath)).ToArray();
+            return _listed.Select(row => row.Entry).Where(entry => _marks.Contains(entry.FullPath)).ToArray();
         }
     }
 
@@ -224,6 +242,9 @@ public sealed partial class FileListView : View
     /// <summary>True while the search shown is still looking for results.</summary>
     public bool IsSearchRunning => IsSearching && _searchRunning;
 
+    /// <summary>The number of matches of the search shown, whether or not their folder is collapsed. Directory rows are not counted apart from the matches.</summary>
+    public int MatchCount { get; private set; }
+
     /// <summary>The screen area of the cursor's row, to open a menu beside it, or null when the row is not on the screen.</summary>
     public System.Drawing.Rectangle? CursorBounds
     {
@@ -241,6 +262,18 @@ public sealed partial class FileListView : View
 
     /// <summary>True when more matches exist than the search keeps (see <see cref="FolderSearchSnapshot.Truncated"/>).</summary>
     public bool IsSearchTruncated { get; private set; }
+
+    /// <summary>
+    /// The folder the search runs in: the folder shown, or the folder a directory row narrowed the search to (see <see cref="Narrow"/>). It is the
+    /// folder shown when no search runs.
+    /// </summary>
+    public string SearchScope => IsSearching && _scopes.Count > 0 ? _scopes[_scopeIndex] : Folder;
+
+    /// <summary>True while a search can go back to the folder it searched before the one shown (see <see cref="ScopeBack"/>).</summary>
+    public bool CanScopeBack => IsSearching && _scopeIndex > 0;
+
+    /// <summary>True while a search can go forward to a folder it searched before (see <see cref="ScopeForward"/>).</summary>
+    public bool CanScopeForward => IsSearching && _scopeIndex + 1 < _scopes.Count;
 
     /// <summary>The column the entries are sorted by.</summary>
     public FolderSortColumn SortColumn => _sortColumn;
@@ -327,7 +360,7 @@ public sealed partial class FileListView : View
                 return;
             }
 
-            Replace(_raw, Current?.FullPath, 0);
+            Reapply(Current?.FullPath, 0);
             if (IsSearching)
             {
                 RepeatSearch();
@@ -455,7 +488,7 @@ public sealed partial class FileListView : View
 
         _sortColumn = column;
         _sortAscending = ascending;
-        Replace(_raw, Current?.FullPath, 0);
+        Reapply(Current?.FullPath, 0);
         Notify();
     }
 
@@ -488,6 +521,13 @@ public sealed partial class FileListView : View
         if (!IsSearching)
         {
             _memos[Folder] = CaptureMemo();
+
+            // A new find session starts in the folder shown, with no folder hidden and no directory row collapsed.
+            _collapsed.Clear();
+            _excluded.Clear();
+            _scopes.Clear();
+            _scopes.Add(Folder);
+            _scopeIndex = 0;
         }
 
         IsSearching = true;
@@ -496,7 +536,7 @@ public sealed partial class FileListView : View
         Error = null;
         _searchKeepsCursor = false;
         ResetNameWidth();
-        Replace([], null, 0);
+        ReplaceResults([], null, 0);
         StartSearchWorker(publishPartial: true);
         Notify();
     }
@@ -747,11 +787,44 @@ public sealed partial class FileListView : View
         _raw = raw;
         Func<FolderEntry, bool>? filter = _filter;
         IEnumerable<FolderEntry> visible = filter is null ? raw : raw.Where(filter);
+        PutRows(FindRows.Plain(FolderSort.Sort(visible, _sortColumn, _sortAscending)), keepPath, fallbackRow);
+    }
 
-        // A search lists its results by score, the order the search gives them, so the sort by a column does not apply to them.
-        _entries = IsSearching ? visible.ToArray() : FolderSort.Sort(visible, _sortColumn, _sortAscending);
-        var shown = new HashSet<string>(_entries.Select(entry => entry.FullPath), PathComparison.Comparer);
-        _marks.RemoveWhere(path => !shown.Contains(path));
+    // Puts search results in place, best first, grouped by folder (see FindRows). A result in a hidden folder, or one the filter refuses, is not listed.
+    // The cursor goes as in Replace.
+    private void ReplaceResults(IReadOnlyList<FolderSearchResult> results, string? keepPath, int fallbackRow)
+    {
+        _results = results;
+        _raw = [.. results.Select(result => result.Entry)];
+        Func<FolderEntry, bool>? filter = _filter;
+        FolderSearchResult[] kept = results
+            .Where(result => !IsHidden(result.Entry.FullPath) && (filter is null || filter(result.Entry)))
+            .ToArray();
+        MatchCount = kept.Length;
+        PutRows(FindRows.Group(kept), keepPath, fallbackRow);
+    }
+
+    // Puts the same entries or results in place again, after the filter, the sort or the hidden folders changed.
+    private void Reapply(string? keepPath, int fallbackRow)
+    {
+        if (IsSearching)
+        {
+            ReplaceResults(_results, keepPath, fallbackRow);
+        }
+        else
+        {
+            Replace(_raw, keepPath, fallbackRow);
+        }
+    }
+
+    // Puts rows in place: the marks that are still listed are kept, and the cursor goes to the entry with the path, else to the fallback row (clamped),
+    // else to the first row when there is no fallback row. The rows shown are those not below a collapsed folder.
+    private void PutRows(List<FindRow> listed, string? keepPath, int fallbackRow)
+    {
+        _listed = listed;
+        ShowRows();
+        var listedPaths = new HashSet<string>(_listed.Select(row => row.Entry.FullPath), PathComparison.Comparer);
+        _marks.RemoveWhere(path => !listedPaths.Contains(path));
         _run = null;
 
         int index = keepPath is null ? -1 : IndexOfPath(keepPath);
@@ -762,6 +835,16 @@ public sealed partial class FileListView : View
         FitName();
         QueueDetails();
     }
+
+    // Derives the rows shown, and their entries, from the rows listed and the folders collapsed. The cursor is not moved by it.
+    private void ShowRows()
+    {
+        _shown = [.. FindRows.Visible(_listed, _collapsed)];
+        _entries = [.. _shown.Select(row => row.Entry)];
+    }
+
+    // Whether a folder is left out of the search, or is below one that is.
+    private bool IsHidden(string path) => _excluded.Any(folder => FindRows.IsUnder(path, folder));
 
     // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished.
     private void RepeatSearch()
@@ -808,10 +891,11 @@ public sealed partial class FileListView : View
         int id = _searchSeq;
         var cancellation = new CancellationTokenSource();
         _searchCts = cancellation;
-        string folder = Folder;
+        string folder = SearchScope;
         string terms = SearchTerms;
+        IReadOnlyList<string> excluded = [.. _excluded];
         Func<FolderEntry, bool>? filter = _filter;
-        FolderSearchRun search = _searchFunction(folder, terms, filter);
+        FolderSearchRun search = _searchFunction(folder, terms, excluded, filter);
         Task.Run(() => RunSearch(id, search, publishPartial, cancellation.Token), cancellation.Token);
     }
 
@@ -837,7 +921,7 @@ public sealed partial class FileListView : View
 
                 finished = final;
                 published = snapshot.Matched;
-                FolderEntry[] results = [.. snapshot.Results.Select(result => result.Entry)];
+                FolderSearchResult[] results = [.. snapshot.Results];
                 bool truncated = snapshot.Truncated;
                 _post(() => ApplySearch(id, results, truncated, final, error));
             }
@@ -861,7 +945,7 @@ public sealed partial class FileListView : View
     }
 
     // Shows the results published so far, on the UI thread. They are in the order of their score, so they are not sorted by a column.
-    private void ApplySearch(int id, FolderEntry[] results, bool truncated, bool final, string? error)
+    private void ApplySearch(int id, FolderSearchResult[] results, bool truncated, bool final, string? error)
     {
         if (_disposed || id != _searchSeq || !IsSearching)
         {
@@ -876,7 +960,7 @@ public sealed partial class FileListView : View
         }
 
         CarryDetails(results);
-        Replace(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
+        ReplaceResults(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
         Notify();
     }
 
@@ -949,20 +1033,6 @@ public sealed partial class FileListView : View
     private static bool SameFolder(string a, string b) =>
         PathComparison.Comparer.Equals(Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b));
 
-    // The name column's text for an entry: its name, or its path below the folder while searching.
-    private string NameText(FolderEntry entry) =>
-        IsSearching ? Path.GetRelativePath(Folder, entry.FullPath) : entry.Name;
-
-    // The name as drawn after the gutter: its Nerd Font icon when there are icons, then its text, printable. Without icons the colour of the name tells
-    // a folder from a file.
-    private string NameCell(FolderEntry entry)
-    {
-        string icon = !UseNerdIcons ? string.Empty : _icons.GetIconWithOptionalSpace(entry.IsFolder
-            ? Files.DirectoryInfo.New(entry.FullPath)
-            : Files.FileInfo.New(entry.FullPath));
-        return FileListText.Printable(icon + NameText(entry));
-    }
-
     // The header of the name column, with the arrow when the list is sorted by it.
     private string NameTitle => "  Name" + SortMark(FolderSortColumn.Name);
 
@@ -1019,7 +1089,7 @@ public sealed partial class FileListView : View
         int end = Math.Min(_entries.Length, top + _rows.Viewport.Height);
         for (int row = top; row < end; row++)
         {
-            need = Math.Max(need, NameGutter + TextWidth.Columns(NameCell(_entries[row])));
+            need = Math.Max(need, NameGutter + TextWidth.Columns(NameCell(row)));
         }
 
         if (need <= _nameWanted)

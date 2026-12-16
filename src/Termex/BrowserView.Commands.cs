@@ -75,6 +75,7 @@ internal sealed partial class BrowserView
             new("Refresh", list.Refresh, "F5"),
             _panes.Count > 1 ? new PaletteCommand("Close split", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
         ];
+        if (list.IsSearching) view.AddRange(FindCommands(list));
         if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
         var terminal = new List<PaletteCommand>
         {
@@ -83,6 +84,14 @@ internal sealed partial class BrowserView
         };
         IReadOnlyList<PaletteCommand>[] groups = [open, change, copy, view, terminal];
         return groups.Where(group => group.Count > 0).ToArray();
+    }
+
+    // The commands of a find session: hiding the folder under the cursor, and going to the folders the search was in. They are listed while it runs.
+    private static IEnumerable<PaletteCommand> FindCommands(FileListView list)
+    {
+        if (list.Current is { IsFolder: true }) yield return new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D");
+        if (list.CanScopeBack) yield return new PaletteCommand("Search the previous folder", list.ScopeBack, "Alt+←");
+        if (list.CanScopeForward) yield return new PaletteCommand("Search the next folder", list.ScopeForward, "Alt+→");
     }
 
     private void ShowContextMenu(System.Drawing.Point point) =>
@@ -137,8 +146,9 @@ internal sealed partial class BrowserView
         if (targets.Count == 1)
         {
             FolderEntry entry = targets[0];
-            if (entry.IsFolder) list.Open(entry.FullPath);
-            else _host.OpenFile(entry.FullPath);
+            if (!entry.IsFolder) _host.OpenFile(entry.FullPath);
+            else if (list.IsSearching) list.Narrow(entry.FullPath);
+            else list.Open(entry.FullPath);
             return;
         }
 
