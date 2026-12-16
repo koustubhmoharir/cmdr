@@ -150,13 +150,21 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _editFile = editFile;
         _dialogs = dialogs ?? new EditDialogs(
             (title, message, choices) => Confirm.Choose(app, title, message, choices),
-            (title, message) => MessageBox.ErrorQuery(app, title, message, "_OK"));
+            (title, message) => Confirm.Error(app, _window, title, message),
+            (title, message, choices, chosen) => Confirm.Choose(app, _window, title, message, choices, chosen));
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _done = done ?? (() => { });
     }
 
-    /// <summary>The dialogs of the edit flow: a choice (the index of the button, or null when cancelled) and an error message.</summary>
-    internal sealed record EditDialogs(Func<string, string, string[], int?> Choose, Action<string, string> ShowError);
+    /// <summary>
+    /// The dialogs of the edit flow. <see cref="Choose"/> is the synchronous choice of the close flow (<see cref="QuitFlow"/>), which is
+    /// application-modal by design: the index of the button, or null when cancelled. <see cref="ChooseIn"/> is the same question in cmdr's
+    /// tab, and gives the answer to a callback. <see cref="ShowError"/> is an error box in cmdr's tab.
+    /// </summary>
+    internal sealed record EditDialogs(
+        Func<string, string, string[], int?> Choose,
+        Action<string, string> ShowError,
+        Action<string, string, string[], Action<int?>> ChooseIn);
 
     /// <summary>
     /// The place of a row in the list, for the selection to survive a reload: a file row by its path, a group or a command by the names from the top
@@ -536,15 +544,42 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         // The reload would discard unsaved changes in either mode, so they are asked about in either mode.
-        if (_session.IsDirty && (_dialogs.Choose("Edit file", "Save changes before editing the file?", ["Save", "Cancel"]) != 0 || !Save()))
+        if (!_session.IsDirty)
         {
+            OpenInCfgedit(target);
             return;
         }
 
+        _dialogs.ChooseIn("Edit file", "Save changes before editing the file?", ["Save", "Cancel"], choice =>
+        {
+            // Nothing is saved or opened after a cancelled question, or once the window is closed (its tab was closed meanwhile).
+            if (choice != 0 || _closed)
+            {
+                return;
+            }
+
+            // The question may have been open for a while: the file is checked again before it is saved and opened.
+            string? stillBlocked = PreparingBlockerReason() ?? _session.ReplaceBlocker();
+            if (stillBlocked is not null)
+            {
+                ShowMessage("Cannot edit the file: " + stillBlocked);
+                return;
+            }
+
+            if (Save())
+            {
+                OpenInCfgedit(target);
+            }
+        });
+    }
+
+    // Opens the file in cfgedit, after the unsaved changes are settled. The editor's own failure is shown.
+    private void OpenInCfgedit(string target)
+    {
         string label = FocusedRow is FileRow { Source.IsBase: true } baseFile ? baseFile.Source.DisplayPath : Path.GetFileName(_session.ConfigPath);
         try
         {
-            _editFile(target, EditOptions(_check, label), FinishEdit);
+            _editFile!(target, EditOptions(_check, label), FinishEdit);
         }
         catch (CfgeditException ex)
         {
@@ -1113,7 +1148,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             {
                 string text = "The configuration has errors:\n" + string.Join("\n", _session.LoadErrors)
                     + "\n\nFix them here or in the file; Ctrl+S reports them again.";
-                MessageBox.ErrorQuery(_app, "Configuration", text, "_OK");
+                Confirm.Error(_app, _window, "Configuration", text);
             }
         }
 
@@ -1887,22 +1922,47 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// The input dialog of a start, then its environment scripts and the start. A cancelled dialog starts nothing. <paramref name="choices"/> are
-    /// the listed values of the inputs (null when none were listed).
+    /// the listed values of the inputs (null when none were listed). The rest of the start runs in the dialog's callback (see
+    /// <see cref="ContinueActivation"/>).
     /// </summary>
     private void AskAndStart(ActionTarget target, PreparedActivation prepared, IReadOnlyDictionary<string, InputChoicesOutcome>? choices)
     {
+        if (prepared.Requests.Count == 0)
+        {
+            ContinueActivation(prepared, null);
+            return;
+        }
+
         try
         {
-            IReadOnlyDictionary<string, string>? inputs = null;
-            if (prepared.Requests.Count > 0)
+            InputDialog.Ask(_app, _window, TargetTitle(target), prepared.Requests, choices, inputs =>
             {
-                inputs = InputDialog.Ask(_app, TargetTitle(target), prepared.Requests, choices);
-                if (inputs is null)
+                if (inputs is not null)
                 {
-                    return;
+                    ContinueActivation(prepared, inputs);
                 }
-            }
+            });
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            ShowMessage(ex.Message, error: true);
+        }
+    }
 
+    /// <summary>
+    /// Carries on a start with the input values (null when it needs none): its environment scripts, then the start. The decision was made
+    /// when Enter was pressed; the start carries it out with the commands as they are now (see <c>Session.Activate</c>), so processes that
+    /// changed while the dialog was open are handled there. Does nothing once the window is closed.
+    /// </summary>
+    private void ContinueActivation(PreparedActivation prepared, IReadOnlyDictionary<string, string>? inputs)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
+        try
+        {
             // A refused start runs no script (it only reports why), and a start that needs none is made at once, as before.
             if (!prepared.Refused && _session.NeedsEnvScripts(prepared.Startable))
             {
@@ -2223,14 +2283,42 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         // A second F5 while a restart of these commands is still waiting: most likely impatience or a slip, so ask rather
-        // than start another restart or cancel the pending one.
-        if (AskAboutPendingRestart(targetCommands))
+        // than start another restart or cancel the pending one. Without a pending restart, the restart is asked about at once.
+        AskAboutPendingRestart(targetCommands, () => ConfirmRestart(target, count));
+    }
+
+    /// <summary>The restart's own question. Its answer continues in <see cref="StartRestart"/>, once it is given.</summary>
+    private void ConfirmRestart(ActionTarget target, int count)
+    {
+        Confirm.Ask(_app, _window, "Restart", $"Restart {count} command(s)?", yes =>
+        {
+            if (yes)
+            {
+                StartRestart(target);
+            }
+        });
+    }
+
+    /// <summary>
+    /// Carries on a confirmed restart: its inputs are asked for, then its environment scripts and the restart. The commands are looked up again,
+    /// since the question was open for a while. Does nothing once the window is closed.
+    /// </summary>
+    private void StartRestart(ActionTarget target)
+    {
+        if (_closed)
         {
             return;
         }
 
-        if (!Confirm.Ask(_app, "Restart", $"Restart {count} command(s)?"))
+        IReadOnlyList<CommandEntry> targetCommands = CommandsOf(target);
+        if (targetCommands.Count == 0)
         {
+            return;
+        }
+
+        if (AnyPreparing(targetCommands))
+        {
+            ShowMessage(AnyListing(targetCommands) ? AlreadyListingMessage : AlreadyPreparingMessage);
             return;
         }
 
@@ -2257,23 +2345,46 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// The input dialog of a restart, then its environment scripts and the restart. A cancelled dialog restarts nothing. <paramref name="choices"/>
-    /// are the listed values of the inputs (null when none were listed).
+    /// are the listed values of the inputs (null when none were listed). The rest runs in the dialog's callback (see <see cref="ContinueRestartWith"/>).
     /// </summary>
     private void ContinueRestart(ActionTarget target, IReadOnlyList<InputRequest> requests, IReadOnlyDictionary<string, InputChoicesOutcome>? choices)
     {
-        IReadOnlyDictionary<string, string>? inputs = null;
+        if (requests.Count == 0)
+        {
+            ContinueRestartWith(target, null);
+            return;
+        }
+
+        try
+        {
+            InputDialog.Ask(_app, _window, TargetTitle(target), requests, choices, inputs =>
+            {
+                if (inputs is not null)
+                {
+                    ContinueRestartWith(target, inputs);
+                }
+            });
+        }
+        catch (ArgumentException ex)
+        {
+            ShowMessage(ex.Message, error: true);
+        }
+    }
+
+    /// <summary>
+    /// Carries on a restart with the input values (null when it needs none): the commands that restart now are looked up, then their environment
+    /// scripts run, then the restart. Does nothing once the window is closed.
+    /// </summary>
+    private void ContinueRestartWith(ActionTarget target, IReadOnlyDictionary<string, string>? inputs)
+    {
+        if (_closed)
+        {
+            return;
+        }
+
         IReadOnlyList<CommandEntry> starts;
         try
         {
-            if (requests.Count > 0)
-            {
-                inputs = InputDialog.Ask(_app, TargetTitle(target), requests, choices);
-                if (inputs is null)
-                {
-                    return;
-                }
-            }
-
             starts = target is GroupTarget startsGroup
                 ? _session.RestartStarts(startsGroup.Group)
                 : _session.RestartStarts(((CommandsTarget)target).Commands);
@@ -2349,11 +2460,11 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// When a pending restart already covers some of <paramref name="commands"/>, asks whether to keep waiting for it (the
-    /// default) or to force-kill what it waits for so that it restarts now, and returns true: this F5 is then handled.
-    /// Returns false when no restart is pending for them.
+    /// When a pending restart already covers some of <paramref name="commands"/>, asks whether to keep waiting for it (the default) or to
+    /// force-kill what it waits for so that it restarts now. The question is then the whole F5: <paramref name="proceed"/> (the restart's own
+    /// question) runs only when no restart is pending for them. Otherwise the answer is handled in the question's callback.
     /// </summary>
-    private bool AskAboutPendingRestart(IReadOnlyList<CommandEntry> commands)
+    private void AskAboutPendingRestart(IReadOnlyList<CommandEntry> commands, Action proceed)
     {
         IReadOnlyList<PendingRestart> pending;
         try
@@ -2363,35 +2474,41 @@ internal sealed class MainController : IDisposable, IListSearchHost
         catch (ArgumentException ex)
         {
             ShowMessage(ex.Message, error: true);
-            return true;
+            return;
         }
 
         if (pending.Count == 0)
         {
-            return false;
+            proceed();
+            return;
         }
 
         string names = pending.Count == 1 ? $"'{pending[0].Command.Spec.Name}' is" : $"{pending.Count} commands are";
         string them = pending.Count == 1 ? "it" : "them";
-        int? choice = Confirm.Choose(
+        Confirm.Choose(
             _app,
+            _window,
             "Restart already pending",
             $"{names} already restarting: waiting for {them} to stop.",
-            "_Keep waiting",
-            "_Force kill now");
-        if (choice == 1)
-        {
-            try
+            ["_Keep waiting", "_Force kill now"],
+            choice =>
             {
-                _session.ForceKillForPendingRestart(pending);
-            }
-            catch (ArgumentException ex)
-            {
-                ShowMessage(ex.Message, error: true);
-            }
-        }
+                // The handles of a restart that ended meanwhile match nothing any more, so such a force kill kills nothing (see
+                // Session.ForceKillForPendingRestart).
+                if (choice != 1 || _closed)
+                {
+                    return;
+                }
 
-        return true;
+                try
+                {
+                    _session.ForceKillForPendingRestart(pending);
+                }
+                catch (ArgumentException ex)
+                {
+                    ShowMessage(ex.Message, error: true);
+                }
+            });
     }
 
     private void ToggleLog(ListRow? focused)
@@ -2619,12 +2736,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
         catch (InvalidOperationException ex)
         {
-            MessageBox.ErrorQuery(_app, "Save", "Nothing was saved. Fix these first:\n" + ex.Message, "_OK");
+            Confirm.Error(_app, _window, "Save", "Nothing was saved. Fix these first:\n" + ex.Message);
             return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            MessageBox.ErrorQuery(_app, "Save", $"Could not save {file}:\n" + ex.Message, "_OK");
+            Confirm.Error(_app, _window, "Save", $"Could not save {file}:\n" + ex.Message);
             return false;
         }
 
@@ -2649,7 +2766,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         CommandEntry? added = null;
-        using var dialog = new CommandDialog(
+        var dialog = new CommandDialog(
             _app,
             _session,
             "Add command",
@@ -2669,10 +2786,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 }
             });
 
-        if (RunDialog(dialog) && added is not null)
+        RunDialog(dialog, () =>
         {
-            FocusKey(added);
-        }
+            if (added is not null)
+            {
+                FocusKey(added);
+            }
+        });
     }
 
     /// <summary>Ctrl+G: a new group. Its parent starts as the parent of the focused group or of the focused command's group.</summary>
@@ -2686,7 +2806,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
 
         GroupEntry? added = null;
-        using var dialog = new GroupDialog(
+        var dialog = new GroupDialog(
             _app,
             _session,
             "Add group",
@@ -2706,10 +2826,13 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 }
             });
 
-        if (RunDialog(dialog) && added is not null)
+        RunDialog(dialog, () =>
         {
-            FocusKey(added);
-        }
+            if (added is not null)
+            {
+                FocusKey(added);
+            }
+        });
     }
 
     private void EditFocused(ListRow? focused)
@@ -2732,7 +2855,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     private void EditCommand(CommandEntry entry)
     {
-        using var dialog = new CommandDialog(
+        var dialog = new CommandDialog(
             _app,
             _session,
             "Edit command",
@@ -2752,10 +2875,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 }
             });
 
-        if (RunDialog(dialog))
-        {
-            FocusKey(entry);
-        }
+        RunDialog(dialog, () => FocusKey(entry));
     }
 
     /// <summary>
@@ -2770,7 +2890,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        using var dialog = new FileDialog(
+        var dialog = new FileDialog(
             _app,
             file,
             commit: settings =>
@@ -2786,15 +2906,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 }
             });
 
-        if (RunDialog(dialog))
-        {
-            FocusKey(file);
-        }
+        RunDialog(dialog, () => FocusKey(file));
     }
 
     private void EditGroup(GroupEntry group)
     {
-        using var dialog = new GroupDialog(
+        var dialog = new GroupDialog(
             _app,
             _session,
             "Edit group",
@@ -2822,10 +2939,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
                 }
             });
 
-        if (RunDialog(dialog))
-        {
-            FocusKey(group);
-        }
+        RunDialog(dialog, () => FocusKey(group));
     }
 
     /// <summary>
@@ -2860,33 +2974,67 @@ internal sealed class MainController : IDisposable, IListSearchHost
             switch (focused)
             {
                 case CommandRow command:
-                    if (Confirm.Ask(_app, "Delete", $"Delete command '{command.Entry.Spec.Name}'?"))
+                    Confirm.Ask(_app, _window, "Delete", $"Delete command '{command.Entry.Spec.Name}'?", yes =>
                     {
-                        _session.RemoveCommand(command.Entry);
-                    }
-
+                        if (yes)
+                        {
+                            RemoveConfirmed(() => _session.RemoveCommand(command.Entry));
+                        }
+                    });
                     break;
 
                 case GroupRow group:
-                    if (Confirm.Ask(_app, "Delete", GroupTree.DeleteQuestion(group.Group)))
+                    Confirm.Ask(_app, _window, "Delete", GroupTree.DeleteQuestion(group.Group), yes =>
                     {
-                        _session.RemoveGroup(group.Group);
-                    }
-
+                        if (yes)
+                        {
+                            RemoveConfirmed(() => _session.RemoveGroup(group.Group));
+                        }
+                    });
                     break;
             }
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
         {
-            MessageBox.ErrorQuery(_app, "Delete", ex.Message, "_OK");
+            Confirm.Error(_app, _window, "Delete", ex.Message);
         }
     }
 
-    /// <summary>Runs an add or edit dialog. Returns true when it committed.</summary>
-    private bool RunDialog(Dialog<bool> dialog)
+    /// <summary>
+    /// Removes what the user confirmed. The question was open for a while, so a refusal (the item is gone, or the session says no) is shown as an
+    /// error. Does nothing once the window is closed.
+    /// </summary>
+    private void RemoveConfirmed(Action remove)
     {
-        _app.Run(dialog);
-        return dialog.Result == true;
+        if (_closed)
+        {
+            return;
+        }
+
+        try
+        {
+            remove();
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+        {
+            Confirm.Error(_app, _window, "Delete", ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// Runs an add or edit dialog in the window's tab (see <see cref="DialogScope.Show{TDialog}"/>). <paramref name="committed"/> runs once it
+    /// closes, only when it committed.
+    /// </summary>
+    private void RunDialog<TDialog>(TDialog dialog, Action committed)
+        where TDialog : Dialog<bool>, IScopedDialog
+    {
+        DialogScope.Show(_app, _window, dialog, closed =>
+        {
+            if (closed.Result == true)
+            {
+                committed();
+            }
+        });
     }
 
     /// <summary>Moves the focus to the row of a group or command, if it is in the list. A hidden row gives the focus to its header.</summary>

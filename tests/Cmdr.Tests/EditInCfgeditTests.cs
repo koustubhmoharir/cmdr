@@ -386,7 +386,7 @@ public sealed class EditInCfgeditTests
         /// <summary>The index answered for every question, or null for cancelled.</summary>
         public int? Answer { get; init; }
 
-        public MainController.EditDialogs Dialogs => new(Choose, ShowError);
+        public MainController.EditDialogs Dialogs => new(Choose, ShowError, (title, message, choices, chosen) => chosen(Choose(title, message, choices)));
 
         private int? Choose(string title, string message, string[] choices)
         {

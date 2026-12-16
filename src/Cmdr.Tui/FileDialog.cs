@@ -19,7 +19,7 @@ namespace Cmdr.Tui;
 /// is read-only when the file has no <c>base</c>. A value that cannot be written in its form (see <see cref="EnvText.CanEdit"/> and
 /// <see cref="NameListText.CanEdit"/>) is read-only and kept exactly: edit it in the JSON.
 /// </remarks>
-internal sealed class FileDialog : Dialog<bool>
+internal sealed class FileDialog : Dialog<bool>, IScopedDialog
 {
     private const int DialogWidth = 70;
     private const int DialogHeight = 16;
@@ -100,7 +100,7 @@ internal sealed class FileDialog : Dialog<bool>
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(ok);
         AddButton(cancel);
@@ -116,22 +116,36 @@ internal sealed class FileDialog : Dialog<bool>
         args.Handled = true;
         if (TryCommit())
         {
-            _app.RequestStop(this);
+            RequestStop();
         }
 
         return true;
     }
 
-    /// <summary>Opens the environment script dialog. Its result replaces the script of the dialog, when OK or Remove was chosen.</summary>
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
+    }
+
+    /// <summary>
+    /// Opens the environment script dialog over this one. Its result replaces the script of the dialog, when OK or Remove was chosen, once it
+    /// closes.
+    /// </summary>
     private void EditEnvScript()
     {
-        using var dialog = new EnvScriptDialog(_app, "Environment script", _envScript);
-        _app.Run(dialog);
-        if (dialog.Result == true)
+        var dialog = new EnvScriptDialog(_app, "Environment script", _envScript);
+        DialogScope.Show(_app, this, dialog, closed =>
         {
-            _envScript = dialog.Spec;
-            _envScriptSummary.Text = EnvScriptForm.Summary(_envScript, LeftWidth);
-        }
+            if (closed.Result == true)
+            {
+                _envScript = closed.Spec;
+                _envScriptSummary.Text = EnvScriptForm.Summary(_envScript, LeftWidth);
+            }
+        });
     }
 
     /// <summary>Validates and commits. Returns true when the dialog should close.</summary>
@@ -150,14 +164,14 @@ internal sealed class FileDialog : Dialog<bool>
         IReadOnlyList<string> errors = FileForm.Validate(values);
         if (errors.Count > 0)
         {
-            MessageBox.ErrorQuery(_app, "File settings", string.Join("\n", errors), "_OK");
+            Confirm.Error(_app, this, "File settings", string.Join("\n", errors));
             return false;
         }
 
         string? error = _commit(FileForm.Build(values));
         if (error is not null)
         {
-            MessageBox.ErrorQuery(_app, "File settings", error, "_OK");
+            Confirm.Error(_app, this, "File settings", error);
             return false;
         }
 

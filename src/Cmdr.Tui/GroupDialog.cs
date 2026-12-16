@@ -23,7 +23,7 @@ namespace Cmdr.Tui;
 /// comma-separated field (see <see cref="NameListText"/>), read-only and kept exactly when they cannot be written that way. The
 /// environment script is set in its own dialog (see <see cref="EnvScriptDialog"/>), with a one-line summary beside its button.
 /// </remarks>
-internal sealed class GroupDialog : Dialog<bool>
+internal sealed class GroupDialog : Dialog<bool>, IScopedDialog
 {
     private const int DialogWidth = 70;
     private const int DialogHeight = 17;
@@ -174,7 +174,7 @@ internal sealed class GroupDialog : Dialog<bool>
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(ok);
         AddButton(cancel);
@@ -190,7 +190,7 @@ internal sealed class GroupDialog : Dialog<bool>
         args.Handled = true;
         if (TryCommit())
         {
-            _app.RequestStop(this);
+            RequestStop();
         }
 
         return true;
@@ -203,16 +203,30 @@ internal sealed class GroupDialog : Dialog<bool>
         return index >= 0 ? _parentOptions[index] : _parentOptions[0];
     }
 
-    /// <summary>Opens the environment script dialog. Its result replaces the script of the group, when OK or Remove was chosen.</summary>
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
+    }
+
+    /// <summary>
+    /// Opens the environment script dialog over this one. Its result replaces the script of the group, when OK or Remove was chosen, once it
+    /// closes.
+    /// </summary>
     private void EditEnvScript()
     {
-        using var dialog = new EnvScriptDialog(_app, "Environment script", _envScript);
-        _app.Run(dialog);
-        if (dialog.Result == true)
+        var dialog = new EnvScriptDialog(_app, "Environment script", _envScript);
+        DialogScope.Show(_app, this, dialog, closed =>
         {
-            _envScript = dialog.Spec;
-            _envScriptSummary.Text = EnvScriptForm.Summary(_envScript, RightWidth);
-        }
+            if (closed.Result == true)
+            {
+                _envScript = closed.Spec;
+                _envScriptSummary.Text = EnvScriptForm.Summary(_envScript, RightWidth);
+            }
+        });
     }
 
     private bool TryCommit()
@@ -238,14 +252,14 @@ internal sealed class GroupDialog : Dialog<bool>
         IReadOnlyList<string> errors = GroupForm.Validate(values, GroupForm.SiblingNames(siblings, _editing));
         if (errors.Count > 0)
         {
-            MessageBox.ErrorQuery(_app, "Group", string.Join("\n", errors), "_OK");
+            Confirm.Error(_app, this, "Group", string.Join("\n", errors));
             return false;
         }
 
         string? error = _commit(parent.Group, GroupForm.Build(values));
         if (error is not null)
         {
-            MessageBox.ErrorQuery(_app, "Group", error, "_OK");
+            Confirm.Error(_app, this, "Group", error);
             return false;
         }
 

@@ -24,7 +24,7 @@ namespace Cmdr.Tui;
 /// value that is not edited is saved exactly; only edited text is trimmed. The secret names are a comma-separated field (see
 /// <see cref="NameListText"/>), read-only and kept exactly when they cannot be written that way.
 /// </remarks>
-internal sealed class CommandDialog : Dialog<bool>
+internal sealed class CommandDialog : Dialog<bool>, IScopedDialog
 {
     private const int DialogWidth = 78;
     private const int DialogHeight = 20;
@@ -233,7 +233,7 @@ internal sealed class CommandDialog : Dialog<bool>
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(ok);
         AddButton(cancel);
@@ -291,13 +291,22 @@ internal sealed class CommandDialog : Dialog<bool>
         StdinJson: _stdinJson,
         InputChoices: _inputChoices);
 
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
+    }
+
     /// <summary>OK, or Enter in a field: validate and commit, and close only when that succeeds.</summary>
     protected override bool OnAccepting(CommandEventArgs args)
     {
         args.Handled = true;
         if (TryCommit())
         {
-            _app.RequestStop(this);
+            RequestStop();
         }
 
         return true;
@@ -331,6 +340,6 @@ internal sealed class CommandDialog : Dialog<bool>
 
     private void ShowError(string message)
     {
-        MessageBox.ErrorQuery(_app, "Command", message, "_OK");
+        Confirm.Error(_app, this, "Command", message);
     }
 }

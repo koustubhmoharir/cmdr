@@ -24,7 +24,7 @@ namespace Cmdr.Tui;
 /// has the focus. OK then accepts only a listed value, or an empty one when the input allows it. An input whose listing failed is
 /// free text, and the failure is shown under the fields. A hidden input is always free text: its choices are not shown.
 /// </remarks>
-internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
+internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>, IScopedDialog
 {
     private const int MinFieldWidth = 30;
     private const int MaxFieldWidth = 60;
@@ -46,7 +46,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
     // The picker of each pick field, by request index; null for free text. At most one popup is shown at a time: the one of the focused field.
     private readonly ChoicePicker?[] _pickers;
 
-    /// <param name="app">The application, for the message boxes and the screen size.</param>
+    /// <param name="app">The application, for the error boxes and the screen size.</param>
     /// <param name="what">What is being started, shown in the title: a command name, a group path or "N commands".</param>
     /// <param name="requests">The inputs, in order. Must not be empty.</param>
     /// <param name="choices">The outcomes of listing the inputs' values, by input name, or null when none were listed (see <see cref="Ask"/>).</param>
@@ -142,7 +142,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(ok);
         AddButton(cancel);
@@ -165,25 +165,39 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
     }
 
     /// <summary>
-    /// Shows the dialog and returns the values by input name, or null when it was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (see <see cref="DialogScope.Show{TDialog}"/>) and gives the values by input
+    /// name to <paramref name="done"/> when it closes, or null when it was cancelled. Nothing starts before that.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog: the controller's window. May be <c>null</c> (application-modal).</param>
     /// <param name="what">What is being started, shown in the title.</param>
     /// <param name="requests">The inputs, in order. Must not be empty.</param>
     /// <param name="choices">
     /// The outcomes of listing the inputs' values (see <see cref="Cmdr.Core.Session.Session.RunInputChoicesAsync"/>), by input name. An
     /// input without an outcome is free text. Null when nothing was listed.
     /// </param>
-    public static IReadOnlyDictionary<string, string>? Ask(
+    /// <param name="done">Receives the values, or null when cancelled.</param>
+    public static void Ask(
         IApplication app,
+        View? from,
         string what,
         IReadOnlyList<InputRequest> requests,
-        IReadOnlyDictionary<string, InputChoicesOutcome>? choices = null)
+        IReadOnlyDictionary<string, InputChoicesOutcome>? choices,
+        Action<IReadOnlyDictionary<string, string>?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
-        using var dialog = new InputDialog(app, what, requests, choices);
-        app.Run(dialog);
-        return dialog.Result;
+        ArgumentNullException.ThrowIfNull(done);
+        var dialog = new InputDialog(app, what, requests, choices);
+        DialogScope.Show(app, from, dialog, closed => done(closed.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <summary>The listed values the popup shows now, in order: empty when it is closed. For the tests.</summary>
@@ -250,7 +264,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
 
         if (TryAccept())
         {
-            _app.RequestStop(this);
+            RequestStop();
         }
 
         return true;
@@ -265,7 +279,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>
             .ToList();
         if (errors.Count > 0)
         {
-            MessageBox.ErrorQuery(_app, "Inputs", string.Join("\n", errors), "_OK");
+            Confirm.Error(_app, this, "Inputs", string.Join("\n", errors));
             return false;
         }
 

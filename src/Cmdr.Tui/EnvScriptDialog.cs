@@ -18,7 +18,7 @@ namespace Cmdr.Tui;
 /// A value that cannot be written in its single-line or line form is read-only and kept exactly (see <see cref="FieldDraft"/>
 /// and <see cref="ArgsText"/>).
 /// </remarks>
-internal sealed class EnvScriptDialog : Dialog<bool>
+internal sealed class EnvScriptDialog : Dialog<bool>, IScopedDialog
 {
     private const int DialogWidth = 70;
     private const int DialogHeight = 15;
@@ -93,12 +93,12 @@ internal sealed class EnvScriptDialog : Dialog<bool>
             e.Handled = true;
             Spec = null;
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         cancel.Accepting += (_, e) =>
         {
             e.Handled = true;
-            _app.RequestStop(this);
+            RequestStop();
         };
         AddButton(ok);
         AddButton(remove);
@@ -113,13 +113,22 @@ internal sealed class EnvScriptDialog : Dialog<bool>
     /// <summary>The script to keep after OK, or null after Remove. Meaningful only when <see cref="Result"/> is true.</summary>
     public EnvScriptSpec? Spec { get; private set; }
 
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
+    }
+
     /// <summary>OK, or Enter in a field: validate and keep the script, and close only when that succeeds.</summary>
     protected override bool OnAccepting(CommandEventArgs args)
     {
         args.Handled = true;
         if (TryCommit())
         {
-            _app.RequestStop(this);
+            RequestStop();
         }
 
         return true;
@@ -141,7 +150,7 @@ internal sealed class EnvScriptDialog : Dialog<bool>
         IReadOnlyList<string> errors = EnvScriptForm.Validate(values);
         if (errors.Count > 0)
         {
-            MessageBox.ErrorQuery(_app, "Environment script", string.Join("\n", errors), "_OK");
+            Confirm.Error(_app, this, "Environment script", string.Join("\n", errors));
             return false;
         }
 

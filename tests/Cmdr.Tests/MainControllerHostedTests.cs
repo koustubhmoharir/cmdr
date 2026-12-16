@@ -224,7 +224,7 @@ public sealed class MainControllerHostedTests
                 Complete(controller!, Activation(), "scripts", ran);
                 Assert.Empty(ran);
                 return Cancel;
-            }, (_, _) => { });
+            }, (_, _) => { }, (_, _, _, _) => { });
             using MainController window = Build(app, temp.Session, new FakeEditorHost(app), () => { }, dialogs);
             controller = window;
             window.Activate();
@@ -313,12 +313,16 @@ public sealed class MainControllerHostedTests
     }
 
     /// <summary>The dialogs of the close steps: every question is answered with <paramref name="button"/> and recorded.</summary>
-    private static MainController.EditDialogs Answer(List<string> asked, int button) =>
-        new((_, message, _) =>
+    private static MainController.EditDialogs Answer(List<string> asked, int button)
+    {
+        int? Choose(string _, string message, string[] __)
         {
             asked.Add(message);
             return button;
-        }, (_, _) => { });
+        }
+
+        return new MainController.EditDialogs(Choose, (_, _) => { }, (title, message, choices, chosen) => chosen(Choose(title, message, choices)));
+    }
 
     private static CommandSpec Sleeper(string name) => new() { Name = name, Program = "sleep", Args = new List<string> { "30" } };
 
