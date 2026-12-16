@@ -311,7 +311,7 @@ internal sealed class ListRowsDialog : Dialog<bool>, IScopedDialog
             }
 
             // ListView has set the row's colours for its selection; a dim row keeps them and adds the faint style. The entry attribute is
-            // restored after the row, as RecentRowsSource does, so the rows below are not drawn in this row's style.
+            // restored after the row, so the rows below are not drawn in this row's style.
             Attribute entry = listView.GetCurrentAttribute();
             try
             {

@@ -435,7 +435,7 @@ public sealed class BrowserSplitTests
             string hints = Row(h, 11);
             Assert.Contains("Alt+C Copy  Alt+M Move", hints);
             Assert.DoesNotContain("^F Find", hints);
-            Assert.Contains("F10 Menu  ^Q Quit", hints);
+            Assert.Contains("^P Recent  F10 Menu  ^Q Quit", hints);
             Assert.Equal(80, hints.Length);
 
             List<string> names = PaletteNames(h);

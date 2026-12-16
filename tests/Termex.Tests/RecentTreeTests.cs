@@ -274,7 +274,7 @@ public sealed class RecentTreeTests
         RecentGroup elsewhere = Group(Build(files, Proj), RecentGroupKind.Elsewhere);
 
         Assert.Equal("Elsewhere", elsewhere.Header);
-        Assert.Equal(new[] { Drive + "srv/data/x.md" }, FileNames(elsewhere.Root));
+        Assert.Equal(new[] { (OperatingSystem.IsWindows() ? "C:" : string.Empty) + "/srv/data/x.md" }, FileNames(elsewhere.Root));
     }
 
     [Fact]

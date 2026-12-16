@@ -194,11 +194,10 @@ internal static class RecentTree
 
         string root = Path.GetPathRoot(full) ?? string.Empty;
         var steps = new List<(string Name, string FullPath)>();
+        // The root is the first step, so that the path shown starts at it: the drive on Windows ("C:"), and on Unix a step with an empty name, which
+        // the "/" that joins it to the next name turns into the leading "/" (/tmp/x.txt).
         string drive = Slashes(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (drive.Length > 0)
-        {
-            steps.Add((drive, root));
-        }
+        steps.Add((drive, root));
 
         steps.AddRange(DirectorySteps(root, full[root.Length..]));
         return steps;

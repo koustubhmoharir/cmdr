@@ -40,6 +40,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab |
 | Ctrl+S | Save the active document |
+| Ctrl+P | Recent files: the popup of the files opened lately (see [Recent files](#recent-files)) |
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
@@ -47,6 +48,34 @@ The menu lists the browser and the open documents, then Reveal active file and r
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
+
+## Recent files
+
+Ctrl+P, or Recent files in the F10 menu, opens the files opened lately, the most recent first, as a tree. The list is
+one for the whole of termex, keeps the last 100 files, and a file that is opened goes to its front.
+
+The groups are relative to the folder of the shown document, or to the browser's folder when the browser is shown.
+A group with no files is left out.
+
+- **In** the folder: the files under it, headed by `In` and the folder's path (`~` for the home folder).
+- **In repository**: when the folder is inside a git repository other than at its root, the files under the root,
+  headed by `In repository` and the root's name.
+- **Elsewhere**: every other file, with its path from the home folder (`~`) or from the top of the file system.
+
+Inside a group the files are placed by their folders. A folder with fewer than three files has no node: its files
+show under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is
+another folder is merged with it into one node (for example `src/Termex`). The files of a node are in rows of
+columns, most recent first.
+
+- Up and Down move between the rows, and Left and Right along them. Left and Right on a folder collapse and expand it.
+  Collapsed folders stay collapsed when the popup opens again in the same session.
+- Enter opens the file under the cursor, or collapses or expands a folder. The popup closes when a file opens.
+- Del removes the file from the list, and the list is saved.
+- Typing filters the files by name, ignoring case, and every folder is shown expanded while a filter is typed.
+  Clearing the filter restores the folders as they were.
+- The line under the list shows the full path of the file under the cursor. A file that no longer exists is shown
+  as `(not found)`, and Enter on it shows an error and keeps the popup open.
+- Esc closes the popup.
 
 ## Commands and logs configs
 

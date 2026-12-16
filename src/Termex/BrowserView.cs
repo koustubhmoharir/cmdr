@@ -459,7 +459,7 @@ internal sealed partial class BrowserView : View
     // While the active pane shows a file, the hints are the preview's, with the cursor or without it. The right part is the same.
     private void ShowHints()
     {
-        Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        Hint right = KeyHints.Join(KeyHints.Bound(Key.P.WithCtrl, "^P Recent"), KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
         if (_active.IsPreviewing)
         {
             _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);

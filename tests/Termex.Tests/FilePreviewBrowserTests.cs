@@ -224,8 +224,8 @@ public sealed class FilePreviewBrowserTests
             Assert.False(h.PathBox.Enabled);
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
-            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Enter Open  ← Back", hints);
-            Assert.EndsWith("F10 Menu  ^Q Quit", hints.TrimEnd());
+            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Enter Open", hints);
+            Assert.EndsWith("^P Recent  F10 Menu  ^Q Quit", hints.TrimEnd());
         }
     }
 
@@ -829,7 +829,8 @@ public sealed class FilePreviewBrowserTests
     [Fact]
     public void The_hints_follow_the_active_pane_in_a_split()
     {
-        Scenario(root => Write(root, "text.txt", Text()), Body);
+        // Wide enough for the Back hint beside the longer right part of the hints.
+        Scenario(root => Write(root, "text.txt", Text()), Body, width: 110);
 
         IEnumerable<bool> Body(Harness h)
         {

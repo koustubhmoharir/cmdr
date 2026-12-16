@@ -511,6 +511,77 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
+    public void The_menu_shows_the_recent_files_key()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
+            Assert.Contains(rows, row => row.Contains("Recent files", StringComparison.Ordinal) && row.Contains("^P", StringComparison.Ordinal));
+        });
+    }
+
+    [Fact]
+    public void Ctrl_P_opens_the_recent_files_dialog_from_the_browser()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            Assert.True(InRecentFiles(c.App, _ => { }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+        });
+    }
+
+    [Fact]
+    public void Ctrl_P_opens_the_recent_files_dialog_from_a_document()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+            Assert.True(InRecentFiles(c.App, _ => { }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+        });
+    }
+
+    [Fact]
+    public void A_collapsed_folder_stays_collapsed_when_the_recent_files_dialog_opens_again()
+    {
+        // The recent list is a store of its own, so the files opened in the workspace are in the dialog.
+        string store = Path.Combine(Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        try
+        {
+            Run(root =>
+            {
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+                foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Touch(System.IO.Path.Combine(root, "sub", name));
+            }, c =>
+            {
+                // A folder with fewer than three files has no node, so the folder has three. The last file opened is the most recent, and the cursor
+                // starts on it, in the folder's node. The browser is shown, so the groups are relative to the root.
+                foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
+                c.Workspace.Browse();
+                var counts = new List<int>();
+
+                Assert.True(InRecentFiles(c.App, dialog =>
+                {
+                    counts.Add(dialog.TreeLayout.Rows.Count);
+                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                    counts.Add(dialog.TreeLayout.Rows.Count);
+                }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+
+                Assert.True(InRecentFiles(c.App, dialog => counts.Add(dialog.TreeLayout.Rows.Count), () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+
+                Assert.Equal(3, counts.Count);
+                Assert.True(counts[1] < counts[0]);
+                Assert.Equal(counts[1], counts[2]);
+            }, recent: RecentFiles.Load(store));
+        }
+        finally
+        {
+            File.Delete(store);
+        }
+    }
+
+    [Fact]
     public void Terminal_actions_start_in_the_browser_folder_when_it_is_shown()
     {
         var started = new List<(TerminalAction Action, string Directory)>();
@@ -529,6 +600,22 @@ public sealed class WorkspaceBrowserTests
             ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
             Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
         });
+    }
+
+    // Presses the key that opens the Recent files dialog, runs the steps while it is open, then closes it with Esc. Returns whether it opened.
+    private static bool InRecentFiles(IApplication app, Action<RecentFilesDialog> steps, Action press)
+    {
+        bool opened = false;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (app.TopRunnableView is not RecentFilesDialog dialog) return true;
+            opened = true;
+            steps(dialog);
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            return false;
+        });
+        press();
+        return opened;
     }
 
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills, and rethrows what a step threw. Jobs run for real.

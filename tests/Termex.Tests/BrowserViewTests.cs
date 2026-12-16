@@ -186,7 +186,7 @@ public sealed class BrowserViewTests
         {
             int last = h.App.Screen.Height - 1;
             Assert.Contains("Enter Open  ← Up  ^F Find  Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.EndsWith("^P Recent  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
             yield return true;
         }
     }
@@ -269,7 +269,8 @@ public sealed class BrowserViewTests
 
         static IEnumerable<bool> Body(Harness h)
         {
-            Assert.Matches(@"Del Delete\s+F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            // The left part is cut at the width; the right part stays at the edge.
+            Assert.Matches(@"\^P Recent  F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }

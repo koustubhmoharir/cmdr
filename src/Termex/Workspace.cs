@@ -47,6 +47,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private bool _browserEverShown;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
+    // The keys of the Recent files nodes that are collapsed. They last for the session, so a folder stays collapsed when the popup opens again.
+    private readonly HashSet<string> _recentCollapsed = [];
     // The settings the browser's formats are saved in, and the formats the browser's columns show.
     private readonly TermexSettings _settings;
     private FileListFormats _formats;
@@ -170,7 +172,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
+        // Ctrl+P is free in every editor termex hosts (it is dbx's Open, but dbx is not hosted). It takes over the lists' emacs-style Ctrl+P (Up),
+        // which the arrow keys cover.
         if (key == Key.O.WithCtrl) Browse();
+        else if (key == Key.P.WithCtrl) ShowRecent();
         else if (key == Key.Q.WithCtrl) Quit();
         else if (key == Key.F4.WithCtrl && _active != null) Close(_active.Session);
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
@@ -588,14 +593,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     }
 
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
+    // The groups are relative to the shown document's folder, or to the browser's folder when the browser is shown.
     private bool ShowRecent()
     {
-        using var picker = new RecentPicker<string>(App, _recent,
-            path => !File.Exists(path) ? (null, $"File no longer exists: {path}") : OpenFromBrowser(path) ? (path, null) : (null, null),
-            "Recent files", KeyHints.Plain("Enter Open  Del Remove  Esc Back  ^Q Quit"), false, itemsName: "files", errorTitle: "Open file");
-        App.Run(picker);
-        if (picker.QuitRequested) Quit();
-        return picker.Opened != null;
+        string context = _active is { } shown && !_browserShown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
+        return RecentFilesDialog.Show(App, _recent, _recentCollapsed, context, directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry), path => OpenFromBrowser(path)) != null;
     }
     private void RunTerminalAction(TerminalAction action, string directory)
     {
@@ -690,7 +692,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))));
         var files = new List<PaletteCommand>();
         if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
-        files.Add(new PaletteCommand("Recent files", () => ShowRecent()));
+        files.Add(new PaletteCommand("Recent files", () => ShowRecent(), "^P"));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>
         {

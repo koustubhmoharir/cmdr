@@ -4,9 +4,9 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Shared.Tui;
 
 /// <summary>
-/// The fixed colours of the picker screens (<see cref="RecentRowsSource"/> and the file dialog) and of the file lists. The number is faint on the
-/// normal foreground, and the rest of the row uses the normal foreground; these are the coloured parts. They are fixed RGB values rather than the
-/// theme's roles, so the rows read the same on a dark terminal and on a light one.
+/// The fixed colours of the file lists and of the file pickers: the Open file dialog, and termex's recent files popup. The coloured parts of a row
+/// are these; the rest of the row uses the normal foreground. They are fixed RGB values rather than the theme's roles, so the rows read the same
+/// on a dark terminal and on a light one.
 /// </summary>
 public static class PickerColors
 {
@@ -21,8 +21,8 @@ public static class PickerColors
     public static readonly Color Directory = new(0x8A, 0x8F, 0x98);
 
     /// <summary>
-    /// The blue accent: the name of the outermost repository folder in the directory of a recent file (see <see cref="RecentRowsSource"/>). It is
-    /// clearly apart from the grey directory, and from the names (see <see cref="Name"/>).
+    /// The blue accent: the name of the outermost repository folder in the directory of a recent file, in the recent files popup. It is clearly
+    /// apart from the grey directory, and from the names (see <see cref="Name"/>).
     /// </summary>
     public static readonly Color Repo = new(0x61, 0xAF, 0xEF);
 

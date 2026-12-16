@@ -29,21 +29,12 @@ public sealed record FilterRow(int Item, string Label)
 /// </para>
 /// <para>
 /// <b>Size.</b> The height is sized to the item count, so that filtering does not resize the dialog; the width is the smaller of the limit and the
-/// screen.
-/// </para>
-/// <para>
-/// <b>Padding.</b> A blank column separates the text of the filter, the close mark and the rows from each side border (see <see cref="SidePadding"/>).
-/// The list itself is as wide as the dialog, so the selection and the separators reach both borders.
+/// screen. The frame, the filter field and the padding are those of <see cref="FilterDialogBase{TResult}"/>.
 /// </para>
 /// </remarks>
-public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
+public abstract class FilterListDialog : FilterDialogBase<int?>
 {
-    /// <summary>The blank columns between the text and the side borders, one on each side.</summary>
-    internal const int SidePadding = 2;
-
-    private readonly IApplication _app;
     private readonly Func<string, int, IReadOnlyList<FilterRow>> _rowsFor;
-    private readonly TextField _filter;
     private readonly ListView _list;
     private IReadOnlyList<FilterRow> _rows = [];
 
@@ -51,10 +42,6 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
     private string _rowsFilter = string.Empty;
     private int _rowsWidth = -1;
 
-    // Set once the dialog has chosen or cancelled: a key that arrives while it is stopping does not change the result.
-    private bool _closing;
-    /// <summary>Outer width limit, including the dialog border.</summary>
-    protected int WidthLimit { get; init; }
     private readonly int _itemCount;
     private readonly bool _grouped;
 
@@ -77,26 +64,16 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         Func<string, int, IReadOnlyList<FilterRow>> rowsFor,
         bool singleClickAccepts = false,
         bool grouped = false)
+        : base(app, title, maxWidth)
     {
-        ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(rowsFor);
 
-        _app = app;
-        WidthLimit = maxWidth;
         _itemCount = itemCount;
         _grouped = grouped;
         _rowsFor = rowsFor;
-        Title = title;
-
-        // Sized from the screen at every layout, and tall enough for every item, so that a filter does not resize it.
-        Width = Dim.Func(_ => MenuWidth);
-        Height = Dim.Func(_ => MenuHeight);
 
         if (MenuAnchor.Focused(app) is { } location) AnchorTo(location);
-        _filter = new FilterField(OnFieldKey) { X = 1, Y = 0, Width = Dim.Fill(SidePadding) };
         _list = new PaletteList(this, grouped) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(), MousePositionTracking = true };
-        Add(new CloseView(Cancel) { X = Pos.AnchorEnd(SidePadding), Y = 0, Width = 1, Height = 1, Text = "X" });
         _list.Accepting += (_, e) =>
         {
             e.Handled = true;
@@ -117,7 +94,7 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         }
 
         ShowRows(string.Empty, initialRow, null);
-        _filter.ValueChanged += (_, _) => ShowRows(_filter.Text, 0, null);
+        Filter.ValueChanged += (_, _) => ShowRows(Filter.Text, 0, null);
 
         // The rows depend on the width, which is known only once the list is laid out. A change of it recomputes them, keeping the selection.
         _list.ViewportChanged += (_, _) =>
@@ -128,13 +105,9 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
             }
         };
 
-        Add(_filter, _list);
-        TabRing.Attach(this);
-        _filter.SetFocus();
+        Add(_list);
+        Filter.SetFocus();
     }
-
-    /// <summary>The filter field, for the tests.</summary>
-    internal TextField Filter => _filter;
 
     /// <summary>The list, for the tests.</summary>
     internal ListView List => _list;
@@ -142,29 +115,9 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
     /// <summary>The rows the list shows, for the tests.</summary>
     internal IReadOnlyList<FilterRow> Rows => _rows;
 
-    /// <summary>Cancels the dialog: its result is null. Nothing happens once it has chosen or cancelled.</summary>
-    protected void Cancel()
-    {
-        if (_closing)
-        {
-            return;
-        }
-
-        Result = null;
-        Stop();
-    }
-
-    /// <inheritdoc/>
-    protected override bool OnKeyDown(Key key)
-    {
-        if (key == Key.Esc)
-        {
-            Cancel();
-            return true;
-        }
-
-        return base.OnKeyDown(key);
-    }
+    /// <summary>The height of the list: one row for each item, and the filter's row.</summary>
+    /// <param name="available">The height available. Not used: the height is the item count, and the base limits it.</param>
+    protected override int DesiredHeight(int available) => _itemCount + 1 + GetAdornmentsThickness().Vertical;
 
     // Shows the rows of a filter and selects a row: the row at rowIndex when it is given, else the row whose item is the given one, else the
     // first row. Nothing is selected when the filter leaves no row.
@@ -204,19 +157,13 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         return null;
     }
 
-    // The keys the field passes to the list, and Enter and Esc, which the field would otherwise take or leave for the dialog. Returns true for a
-    // key it handled.
-    private bool OnFieldKey(Key key)
+    // The keys the field passes to the list, and Enter, which the field would otherwise take for itself. Returns true for a key it handled.
+    /// <inheritdoc/>
+    protected override bool OnFilterKey(Key key)
     {
         if (key == Key.Enter)
         {
             Choose();
-            return true;
-        }
-
-        if (key == Key.Esc)
-        {
-            Cancel();
             return true;
         }
 
@@ -234,56 +181,12 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
     // Ends the dialog with the selected row's item. Nothing happens when no row is selected.
     private void Choose()
     {
-        if (_closing || _list.SelectedItem is not int index || index < 0 || index >= _rows.Count || _rows[index].Item < 0)
+        if (_list.SelectedItem is not int index || index < 0 || index >= _rows.Count || _rows[index].Item < 0)
         {
             return;
         }
 
-        Result = _rows[index].Item;
-        Stop();
-    }
-
-    private void Stop()
-    {
-        _closing = true;
-        RequestStop();
-    }
-
-    /// <inheritdoc/>
-    public override void RequestStop()
-    {
-        if (!DialogScope.Stop(this))
-        {
-            base.RequestStop();
-        }
-    }
-
-    // Limited to the screen when run, and to the layer of its tab when hosted (see DialogScope).
-    private int MenuWidth => Math.Clamp(WidthLimit, 1, Math.Max(1, SuperView?.Viewport.Width ?? _app.Screen.Width));
-    // The filter occupies one row above the list.
-    private int MenuHeight => Math.Clamp(_itemCount + 1 + GetAdornmentsThickness().Vertical, 1, Math.Max(1, SuperView?.Viewport.Height ?? _app.Screen.Height));
-
-    /// <summary>
-    /// Positions the dialog relative to an anchor in screen coordinates. Run, the dialog is placed on the screen; hosted in a tab (see
-    /// <see cref="DialogScope"/>), it is placed inside its layer, whose origin is not the screen's.
-    /// </summary>
-    public void AnchorTo(System.Drawing.Rectangle anchor)
-    {
-        X = Pos.Func(_ => Placed(anchor).X);
-        Y = Pos.Func(_ => Placed(anchor).Y);
-    }
-
-    // The position in the superview's viewport: the anchor is moved into the layer's coordinates and the dialog kept inside it when hosted.
-    private System.Drawing.Point Placed(System.Drawing.Rectangle anchor)
-    {
-        if (SuperView is not { } parent)
-        {
-            return MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height, MenuWidth, MenuHeight);
-        }
-
-        System.Drawing.Point origin = parent.ViewportToScreen(System.Drawing.Point.Empty);
-        var local = new System.Drawing.Rectangle(anchor.X - origin.X, anchor.Y - origin.Y, anchor.Width, anchor.Height);
-        return MenuAnchor.Place(local, parent.Viewport.Width, parent.Viewport.Height, MenuWidth, MenuHeight);
+        Finish(_rows[index].Item);
     }
 
     private bool MoveGrouped(Key key)
@@ -354,20 +257,5 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         protected override bool OnKeyDown(Key key) =>
             grouped && IsListKey(key) ? owner.MoveGrouped(key) : base.OnKeyDown(key);
 
-    }
-
-    private sealed class CloseView(Action close) : View
-    {
-        protected override bool OnMouseEvent(Mouse mouse)
-        {
-            if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)) close();
-            return true;
-        }
-    }
-
-    // The filter field, which hands the list's keys to the dialog before it takes them itself: a TextField would move its caret on Home and End.
-    private sealed class FilterField(Func<Key, bool> onKey) : TextField
-    {
-        protected override bool OnKeyDown(Key key) => onKey(key) || base.OnKeyDown(key);
     }
 }

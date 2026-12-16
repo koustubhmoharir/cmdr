@@ -120,7 +120,7 @@ or quit, or no scope is marked (dbx, the apps' tests). So a close flow never wai
 or quitting first cancels a target's open dialogs, as Esc does, which ends each flow by its normal cancel path; when a
 callback opens another dialog, the close stops with that tab selected. Workspace-level dialogs stay app-modal because they
 belong to no single tab: the close-document and quit questions, `IEditorRunningWork.AskToClose`, the open-with choice, the
-recent files picker, open errors and a factory's question before its tab exists (Create the file?). Menus and the command
+recent files popup, open errors and a factory's question before its tab exists (Create the file?). Menus and the command
 palette are popups, not dialogs, and stay app-modal.
 
 Code that checks whether a dialog is open over its own content uses `DialogScope.Of(view)?.HasOpenDialog` besides
