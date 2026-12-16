@@ -26,10 +26,11 @@ public sealed class RecentLayoutTests
         IReadOnlySet<string>? collapsed = null,
         bool expandAll = false,
         string filter = "",
-        Func<string, bool>? exists = null)
+        Func<string, bool>? exists = null,
+        IReadOnlySet<string>? pinned = null)
     {
         IReadOnlyList<RecentGroup> groups = RecentTree.Build(
-            files.ToList(), Proj, _ => null, exists ?? (_ => true), _ => true, new HashSet<string>(), Home, filter);
+            files.ToList(), Proj, _ => null, exists ?? (_ => true), _ => true, pinned ?? new HashSet<string>(), Home, filter);
         return RecentLayout.Build(groups, width, collapsed ?? new HashSet<string>(), expandAll);
     }
 
@@ -209,12 +210,27 @@ public sealed class RecentLayoutTests
     }
 
     [Fact]
-    public void Enter_toggles_a_node_and_does_nothing_on_a_file()
+    public void Toggle_collapses_a_node_and_does_nothing_on_a_file()
     {
         RecentLayout layout = Layout(FiveFiles, TwoColumns);
 
         Assert.Equal(RecentEffect.Collapse, layout.Toggle(new RecentCursor(1, -1)).Effect);
         Assert.Equal(RecentEffect.None, layout.Toggle(new RecentCursor(2, 0)).Effect);
+    }
+
+    [Fact]
+    public void A_node_with_a_pinned_file_reserves_the_marker_room_in_every_column_and_the_pinned_file_comes_first()
+    {
+        // The marker takes two columns, so a column is the widest file plus the marker and the gap: 9 columns, two of them in 22.
+        RecentLayout layout = Layout(FiveFiles, 22, pinned: new HashSet<string> { FiveFiles[1] });
+
+        RecentRow first = layout.Rows[2];
+        Assert.Equal(new[] { "a2.cs", "a1.cs" }, first.Cells.Select(cell => cell.File.FileName));
+        Assert.Equal(9, first.ColumnWidth);
+        Assert.Equal(new[] { 4, 13 }, first.Cells.Select(cell => cell.Column));
+        Assert.Equal(new[] { 6, 15 }, first.Cells.Select(cell => cell.Text));
+        Assert.True(first.Cells[0].File.Pinned);
+        Assert.False(first.Cells[1].File.Pinned);
     }
 
     [Fact]

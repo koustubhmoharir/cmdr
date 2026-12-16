@@ -153,27 +153,27 @@ internal static class RecentTree
         }
 
         var groups = new List<RecentGroup>();
-        AddGroup(groups, RecentGroupKind.Folder, "In " + ShortenHome(folder, homeFolder), folderGroup, folderExists);
+        AddGroup(groups, RecentGroupKind.Folder, "In " + ShortenHome(folder, homeFolder), folderGroup, folder, folderExists);
         if (repository is not null)
         {
-            AddGroup(groups, RecentGroupKind.Repository, "In repository " + NameOf(repository), repositoryGroup, folderExists);
+            AddGroup(groups, RecentGroupKind.Repository, "In repository " + NameOf(repository), repositoryGroup, repository, folderExists);
         }
 
-        AddGroup(groups, RecentGroupKind.Elsewhere, "Elsewhere", elsewhereGroup, folderExists);
+        AddGroup(groups, RecentGroupKind.Elsewhere, "Elsewhere", elsewhereGroup, null, folderExists);
         return groups;
     }
 
     // A group's trie. Its key is the kind's name, which is also the key of the group's node.
     private static Trie NewGroup(RecentGroupKind kind) => new(kind.ToString(), kind.ToString());
 
-    private static void AddGroup(List<RecentGroup> groups, RecentGroupKind kind, string header, Trie group, Func<string, bool> folderExists)
+    private static void AddGroup(List<RecentGroup> groups, RecentGroupKind kind, string header, Trie group, string? baseFolder, Func<string, bool> folderExists)
     {
         if (group.Files.Count == 0 && group.Children.Count == 0 && !group.Pinned)
         {
             return;
         }
 
-        groups.Add(new RecentGroup(kind, header, Flatten(group, header, groupRoot: true, folderExists)));
+        groups.Add(new RecentGroup(kind, header, Flatten(group, header, groupRoot: true, folderExists), baseFolder));
     }
 
     // The node of a trie node, flattened: its children are built first (bottom-up), then the merge with a single child is decided.

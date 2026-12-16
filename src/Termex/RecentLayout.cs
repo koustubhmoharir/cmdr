@@ -15,10 +15,11 @@ internal enum RecentRowKind
     Files,
 }
 
-/// <summary>A file in a grid row: the file and the column its text starts at.</summary>
+/// <summary>A file in a grid row: the file, the column its cell starts at, and the column its text starts at.</summary>
 /// <param name="File">The file.</param>
-/// <param name="Column">The column the file starts at, counted from the left of the list.</param>
-internal sealed record RecentCell(RecentFileItem File, int Column);
+/// <param name="Column">The column the cell starts at, counted from the left of the list. A pinned file's marker is drawn here.</param>
+/// <param name="Text">The column the file's directory and name start at: the cell's column, plus the marker room when the node has a pinned file.</param>
+internal sealed record RecentCell(RecentFileItem File, int Column, int Text);
 
 /// <summary>
 /// A row of the Recent files tree. A header or node row holds the node and whether it is expanded; a grid row holds the files of its node's grid
@@ -92,6 +93,9 @@ internal sealed class RecentLayout
 {
     /// <summary>The blank columns between two grid columns, and the minimum room a grid column needs beyond its widest file.</summary>
     internal const int Gap = 2;
+
+    /// <summary>The columns a pin marker takes: the marker and the blank after it. A node with a pinned file reserves them in each of its columns.</summary>
+    internal const int PinMarker = 2;
 
     // The columns one level of indentation takes.
     private const int Step = 2;
@@ -325,7 +329,7 @@ internal sealed class RecentLayout
             : new RecentMove(cursor, RecentEffect.None);
     }
 
-    /// <summary>Enter on a header or node row: it toggles the row (see <see cref="Expandable"/>). Nothing happens on a file.</summary>
+    /// <summary>Toggles a header or node row, from a click on its glyph (see <see cref="Expandable"/>). Nothing happens on a file.</summary>
     /// <param name="cursor">The current place.</param>
     public RecentMove Toggle(RecentCursor cursor)
     {
@@ -424,7 +428,9 @@ internal sealed class RecentLayout
             return;
         }
 
-        int widest = node.Files.Max(file => TextWidth.Columns(file.Directory + file.FileName));
+        // A node with a pinned file reserves the marker's room in every column, so that the names line up whether or not they are pinned.
+        int marker = node.Files.Any(file => file.Pinned) ? PinMarker : 0;
+        int widest = node.Files.Max(file => TextWidth.Columns(file.Directory + file.FileName)) + marker;
         int slot = widest + Gap;
         int columns = Math.Max(1, (width - indent + Gap) / slot);
         for (int start = 0; start < node.Files.Count; start += columns)
@@ -433,7 +439,8 @@ internal sealed class RecentLayout
             var cells = new List<RecentCell>(end - start);
             for (int file = start; file < end; file++)
             {
-                cells.Add(new RecentCell(node.Files[file], indent + (file - start) * slot));
+                int column = indent + (file - start) * slot;
+                cells.Add(new RecentCell(node.Files[file], column, column + marker));
             }
 
             _rows.Add(new RecentRow(RecentRowKind.Files, node, indent, false, owner, slot, cells));

@@ -1,3 +1,4 @@
+using System.Text;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -9,18 +10,26 @@ namespace Termex;
 
 /// <summary>
 /// The Recent files dialog: the recent files as the groups of <see cref="RecentTree"/>, in a tree (see <see cref="RecentFilesView"/>). It is the
-/// popup of the menu's Recent files entry, styled as the command palette (see <see cref="FilterDialogBase{TResult}"/>). Typing filters the files by
-/// name, and the keys move the cursor over the tree (see <see cref="RecentLayout"/>). Enter opens a file or toggles a node, Del removes a file from
-/// the recent list, and Esc closes the dialog.
+/// popup of the menu's Recent files entry, styled as the command palette (see <see cref="FilterDialogBase{TResult}"/>). The tree has the focus when
+/// the dialog opens, on the most recent file. Its keys move the cursor over the tree (see <see cref="RecentLayout"/>): Enter opens a file or shows a
+/// folder in the browser, Space pins or unpins a file or folder, Del removes a file from the recent list, and Esc closes the dialog. A printable key
+/// moves the focus to the filter field and types it there, where the files are filtered by name. Down and Tab move the focus back to the tree, and
+/// Esc clears the filter and does that too.
 /// </summary>
 /// <remarks>
 /// <para>
 /// <b>Result.</b> The result is the path of the file that was opened, or null when the dialog was closed without opening one. Opening a file
-/// records it at the front of the recent list through the open function, which is the application's own open path. Removals are saved here.
+/// records it at the front of the recent list through the open function, which is the application's own open path. Removals and pins are saved
+/// here. A folder shown in the browser closes the dialog without a result.
 /// </para>
 /// <para>
 /// <b>Collapsed nodes.</b> The collapsed state is the set of node keys the application keeps (see <see cref="Show"/>), so it lasts for the session.
 /// A filter shows every node expanded, and the state comes back when the filter is cleared.
+/// </para>
+/// <para>
+/// <b>Folders.</b> Enter on a folder node shows that folder. On a group's header it shows the group's folder: the context for the Folder group, the
+/// repository root for the Repository group. The Elsewhere header has no folder, so Enter does nothing there. A folder that no longer exists shows an
+/// error and the dialog stays open.
 /// </para>
 /// </remarks>
 internal sealed class RecentFilesDialog : FilterDialogBase<string?>
@@ -36,7 +45,9 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     private readonly string _home;
     private readonly Func<string, string?> _repoRootOf;
     private readonly Func<string, bool> _exists;
+    private readonly Func<string, bool> _folderExists;
     private readonly Func<string, bool> _open;
+    private readonly Func<string, bool> _showFolder;
     private readonly Action<string> _showError;
     private readonly HashSet<string> _collapsed;
     private readonly RecentFilesView _tree;
@@ -44,6 +55,7 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     private readonly Label _empty;
     private readonly HintsLine _hints;
 
+    private IReadOnlyList<RecentGroup> _groups = [];
     private RecentLayout _layout = RecentLayout.Build([], 0, new HashSet<string>(), expandAll: false);
     private RecentCursor? _cursor;
     private int _layoutWidth = -1;
@@ -58,7 +70,10 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     /// <param name="home">The home folder, shown as <c>~</c>. Not empty.</param>
     /// <param name="repoRootOf">The nearest repository root at or above a folder, or null when there is none.</param>
     /// <param name="exists">Whether a file exists. A file that does not is shown as missing.</param>
+    /// <param name="folderExists">Whether a folder exists. Enter on one that does not shows an error.</param>
     /// <param name="open">Opens a file, as the application does for a file chosen in the browser. Returns true when it opened, and the dialog then closes.</param>
+    /// <param name="showFolder">Shows a folder in the browser, as the application does for the browser's own folders. Returns true when it did, and the
+    /// dialog then closes.</param>
     /// <param name="showError">Shows an error message, such as that a file no longer exists.</param>
     /// <exception cref="ArgumentNullException">A reference argument is <c>null</c>.</exception>
     internal RecentFilesDialog(
@@ -69,7 +84,9 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         string home,
         Func<string, string?> repoRootOf,
         Func<string, bool> exists,
+        Func<string, bool> folderExists,
         Func<string, bool> open,
+        Func<string, bool> showFolder,
         Action<string> showError)
         : base(app, "Recent files", MaxWidth)
     {
@@ -78,7 +95,9 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         ArgumentException.ThrowIfNullOrEmpty(home);
         ArgumentNullException.ThrowIfNull(repoRootOf);
         ArgumentNullException.ThrowIfNull(exists);
+        ArgumentNullException.ThrowIfNull(folderExists);
         ArgumentNullException.ThrowIfNull(open);
+        ArgumentNullException.ThrowIfNull(showFolder);
         ArgumentNullException.ThrowIfNull(showError);
 
         _recent = recent;
@@ -87,10 +106,13 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         _home = home;
         _repoRootOf = repoRootOf;
         _exists = exists;
+        _folderExists = folderExists;
         _open = open;
+        _showFolder = showFolder;
         _showError = showError;
 
         _tree = new RecentFilesView { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(2) };
+        _tree.Chosen = Activate;
         _tree.Clicked = OnClicked;
         _tree.Opened = cursor =>
         {
@@ -102,11 +124,12 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         _hints = new HintsLine { X = 1, Y = Pos.AnchorEnd(1), Width = Dim.Fill(SidePadding), Height = 1 };
         _hints.Show(KeyHints.Join(
             KeyHints.Bound(Key.Enter, "Enter Open"),
+            KeyHints.Bound(Key.Space, "Space Pin"),
             KeyHints.Bound(Key.Delete, "Del Remove"),
             KeyHints.Bound(Key.Esc, "Esc Close")));
 
         Add(_tree, _path, _empty, _hints);
-        Filter.SetFocus();
+        _tree.SetFocus();
 
         // The rows depend on the width, which is known only once the tree is laid out. A change of it makes the layout again, keeping the cursor.
         _tree.ViewportChanged += (_, _) =>
@@ -128,6 +151,12 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
 
     /// <summary>The tree, for the tests.</summary>
     internal RecentFilesView Tree => _tree;
+
+    /// <summary>Whether the tree has the focus, for the tests. The filter field has it otherwise.</summary>
+    internal bool TreeHasFocus => _tree.HasFocus;
+
+    /// <summary>Whether the filter field has the focus, for the tests.</summary>
+    internal bool FilterHasFocus => Filter.HasFocus;
 
     /// <summary>The line below the tree that shows the selected path, for the tests.</summary>
     internal Label PathLine => _path;
@@ -155,12 +184,20 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     /// <param name="context">The folder the groups are relative to. Not empty.</param>
     /// <param name="repoRootOf">The nearest repository root at or above a folder, or null when there is none.</param>
     /// <param name="open">Opens a file. Returns true when it opened.</param>
+    /// <param name="showFolder">Shows a folder in the browser. Returns true when it did.</param>
     /// <returns>The path of the file opened, or null.</returns>
-    public static string? Show(IApplication app, RecentFiles? recent, HashSet<string> collapsed, string context, Func<string, string?> repoRootOf, Func<string, bool> open)
+    public static string? Show(
+        IApplication app,
+        RecentFiles? recent,
+        HashSet<string> collapsed,
+        string context,
+        Func<string, string?> repoRootOf,
+        Func<string, bool> open,
+        Func<string, bool> showFolder)
     {
         ArgumentNullException.ThrowIfNull(app);
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        using var dialog = new RecentFilesDialog(app, recent, collapsed, context, home, repoRootOf, File.Exists, open,
+        using var dialog = new RecentFilesDialog(app, recent, collapsed, context, home, repoRootOf, File.Exists, Directory.Exists, open, showFolder,
             message => MessageBox.ErrorQuery(app, "Open file", message, "_OK"));
         app.Run(dialog);
         return dialog.Result;
@@ -172,8 +209,80 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     /// <inheritdoc/>
     protected override int DesiredWidth(int available) => Math.Min(MaxWidth, Math.Max(1, available - ScreenMargin));
 
+    /// <summary>Esc in the filter clears the filter and goes to the tree, so that it does not close the dialog. Esc in the tree closes it.</summary>
+    protected override bool CancelOnFilterEsc => false;
+
     /// <inheritdoc/>
+    protected override bool OnKeyDown(Key key)
+    {
+        if (_tree.HasFocus && OnTreeKey(key))
+        {
+            return true;
+        }
+
+        return base.OnKeyDown(key);
+    }
+
+    /// <summary>The keys of the filter field that the dialog handles. The field keeps the rest, such as the text editing keys and the caret.</summary>
+    /// <param name="key">The key.</param>
     protected override bool OnFilterKey(Key key)
+    {
+        if (key == Key.Esc)
+        {
+            Filter.Text = string.Empty;
+            _tree.SetFocus();
+        }
+        else if (key == Key.CursorDown)
+        {
+            _tree.SetFocus();
+        }
+        else if (key == Key.Enter)
+        {
+            Activate();
+        }
+        else
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    // The keys of the tree: the movements, Space, Del, and a printable key, which moves the focus to the filter field and is typed there. Enter is the
+    // tree's Accept command (see the constructor).
+    private bool OnTreeKey(Key key)
+    {
+        if (key == Key.Space)
+        {
+            TogglePin();
+            return true;
+        }
+
+        if (key == Key.Delete)
+        {
+            Remove();
+            return true;
+        }
+
+        if (Move(key))
+        {
+            return true;
+        }
+
+        Rune rune = key.AsRune;
+        if (key.IsCtrl || key.IsAlt || rune == default || Rune.IsControl(rune) || rune == new Rune(' '))
+        {
+            return false;
+        }
+
+        Filter.SetFocus();
+        Filter.Text += rune.ToString();
+        Filter.MoveEnd();
+        return true;
+    }
+
+    // The movements of the cursor over the tree. Returns false for any other key.
+    private bool Move(Key key)
     {
         int page = Math.Max(1, _tree.Viewport.Height);
         if (key == Key.CursorUp)
@@ -207,14 +316,6 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         else if (key == Key.End)
         {
             MoveTo(_ => _layout.Last());
-        }
-        else if (key == Key.Enter)
-        {
-            Activate();
-        }
-        else if (key == Key.Delete)
-        {
-            Remove();
         }
         else
         {
@@ -266,7 +367,7 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         Relayout(keep: id, index: null);
     }
 
-    // Enter: a file opens; a header or node toggles.
+    // Enter: a file opens; a folder node, or a group's header, shows its folder in the browser. The Elsewhere header has no folder.
     private void Activate()
     {
         if (_cursor is not { } cursor)
@@ -280,7 +381,40 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
             return;
         }
 
-        ApplyMove(_layout.Toggle(cursor));
+        RecentRow row = _layout.Rows[cursor.Row];
+        string? folder = row.Kind == RecentRowKind.Header
+            ? _groups.FirstOrDefault(group => ReferenceEquals(group.Root, row.Node))?.Base
+            : row.Node.Key;
+        if (folder is not null)
+        {
+            ShowFolder(folder);
+        }
+    }
+
+    // Space: pins or unpins the file or folder under the cursor, and saves the list. A group's header has no pin, so Space does nothing there.
+    private void TogglePin()
+    {
+        if (_cursor is not { } cursor || _recent is null || _layout.Rows[cursor.Row].Kind == RecentRowKind.Header)
+        {
+            return;
+        }
+
+        string path = _layout.IdOf(cursor);
+        int index = _layout.IndexOf(cursor);
+        if (_recent.IsPinned(path))
+        {
+            _recent.Unpin(path);
+        }
+        else
+        {
+            _recent.Pin(path);
+        }
+
+        _recent.TrySave();
+
+        // A pinned file moves to the front of its node, so the cursor is found again by its path. An unpinned empty folder goes away: the cursor is then
+        // put where it was.
+        Relayout(keep: path, index: index);
     }
 
     // A click on a glyph toggles its node; a click on anything else selects that place.
@@ -317,6 +451,22 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         }
     }
 
+    // Shows a folder in the browser: a folder that no longer exists shows an error and stays; otherwise the application shows it, and the dialog closes
+    // when it did.
+    private void ShowFolder(string folder)
+    {
+        if (!_folderExists(folder))
+        {
+            _showError($"Folder no longer exists: {folder}");
+            return;
+        }
+
+        if (_showFolder(folder))
+        {
+            Finish(null);
+        }
+    }
+
     // Removes the selected file from the recent list and saves it. The cursor moves to the item that takes the removed file's place, or the last one.
     private void Remove()
     {
@@ -338,9 +488,9 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
         string filter = Filter.Text;
         IReadOnlyList<string> files = _recent?.Files ?? [];
         IReadOnlySet<string> pinned = _recent?.Pinned ?? new HashSet<string>();
-        IReadOnlyList<RecentGroup> groups = RecentTree.Build(files, _context, _repoRootOf, _exists, Directory.Exists, pinned, _home, filter);
+        _groups = RecentTree.Build(files, _context, _repoRootOf, _exists, _folderExists, pinned, _home, filter);
         int width = _tree.Viewport.Width;
-        _layout = RecentLayout.Build(groups, width, _collapsed, expandAll: filter.Length > 0);
+        _layout = RecentLayout.Build(_groups, width, _collapsed, expandAll: filter.Length > 0);
         _layoutWidth = width;
 
         RecentCursor? cursor = keep is null ? null : _layout.Find(keep);

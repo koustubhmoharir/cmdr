@@ -542,6 +542,38 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
+    public void Enter_on_a_folder_node_shows_that_folder_in_the_browser_and_closes_the_dialog()
+    {
+        string store = Path.Combine(Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        try
+        {
+            Run(root =>
+            {
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "sub"));
+                foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Touch(System.IO.Path.Combine(root, "sub", name));
+            }, c =>
+            {
+                // The three files are in sub, which is a node of its own. The cursor starts on the most recent file, and Up goes to the node.
+                foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
+                c.Workspace.Browse();
+
+                Assert.True(InRecentFiles(c.App, _ =>
+                {
+                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
+                    c.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+
+                Assert.IsNotType<RecentFilesDialog>(c.App.TopRunnableView);
+                Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
+            }, recent: RecentFiles.Load(store));
+        }
+        finally
+        {
+            File.Delete(store);
+        }
+    }
+
+    [Fact]
     public void A_collapsed_folder_stays_collapsed_when_the_recent_files_dialog_opens_again()
     {
         // The recent list is a store of its own, so the files opened in the workspace are in the dialog.
@@ -611,7 +643,9 @@ public sealed class WorkspaceBrowserTests
             if (app.TopRunnableView is not RecentFilesDialog dialog) return true;
             opened = true;
             steps(dialog);
-            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+
+            // A step may have closed the dialog already, as Enter on a folder does.
+            if (app.TopRunnableView == dialog) app.Keyboard.RaiseKeyDownEvent(Key.Esc);
             return false;
         });
         press();

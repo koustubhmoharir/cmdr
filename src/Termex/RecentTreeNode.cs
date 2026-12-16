@@ -17,7 +17,9 @@ internal enum RecentGroupKind
 /// <param name="Kind">Which group this is.</param>
 /// <param name="Header">The header text, for example <c>In ~/src</c>, <c>In repository cmdr</c> or <c>Elsewhere</c>.</param>
 /// <param name="Root">The group's node. Its key is the group kind's name, and its name is the header.</param>
-internal sealed record RecentGroup(RecentGroupKind Kind, string Header, RecentTreeNode Root);
+/// <param name="Base">The folder the group is relative to: the context for Folder, the repository root for Repository, and null for Elsewhere,
+/// which has no single folder of its own.</param>
+internal sealed record RecentGroup(RecentGroupKind Kind, string Header, RecentTreeNode Root, string? Base);
 
 /// <summary>
 /// A folder node of the Recent files list, or the node of a group. It holds the files whose folder is this node, in recency order, and its

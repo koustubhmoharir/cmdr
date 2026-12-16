@@ -91,6 +91,12 @@ public abstract class FilterDialogBase<TResult> : Dialog<TResult>, IScopedDialog
     /// <param name="key">The key.</param>
     protected abstract bool OnFilterKey(Key key);
 
+    /// <summary>
+    /// Whether Esc in the filter field cancels the dialog. The default is true. A dialog that uses Esc for something else in the field's own
+    /// keys returns false, and then Esc goes to <see cref="OnFilterKey"/> like any other key of the field.
+    /// </summary>
+    protected virtual bool CancelOnFilterEsc => true;
+
     /// <summary>Cancels the dialog: its result is null. Nothing happens once it has chosen or cancelled.</summary>
     protected void Cancel() => Finish(default);
 
@@ -158,10 +164,10 @@ public abstract class FilterDialogBase<TResult> : Dialog<TResult>, IScopedDialog
         return MenuAnchor.Place(local, parent.Viewport.Width, parent.Viewport.Height, MenuWidth, MenuHeight);
     }
 
-    // Enter and the other keys go to the derived dialog; Esc cancels here, so that the field never leaves it.
+    // Enter and the other keys go to the derived dialog; Esc cancels here, so that the field never leaves it, unless the dialog keeps Esc for itself.
     private bool OnFilterFieldKey(Key key)
     {
-        if (key == Key.Esc)
+        if (key == Key.Esc && CancelOnFilterEsc)
         {
             Cancel();
             return true;

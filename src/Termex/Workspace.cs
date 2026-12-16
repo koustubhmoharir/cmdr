@@ -597,7 +597,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private bool ShowRecent()
     {
         string context = _active is { } shown && !_browserShown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
-        return RecentFilesDialog.Show(App, _recent, _recentCollapsed, context, directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry), path => OpenFromBrowser(path)) != null;
+        return RecentFilesDialog.Show(App, _recent, _recentCollapsed, context, directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry), path => OpenFromBrowser(path), ShowFolderInBrowser) != null;
+    }
+
+    // Shows a folder in the browser, which is shown first. Returns false when the browser could not be shown (see Browse).
+    private bool ShowFolderInBrowser(string folder)
+    {
+        Browse();
+        if (!_browserShown) return false;
+        _browser.List.Open(folder);
+        return true;
     }
     private void RunTerminalAction(TerminalAction action, string directory)
     {

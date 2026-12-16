@@ -15,13 +15,21 @@ namespace Termex;
 /// node or open a file: a click or a double click is reported to the dialog, which does those things.
 /// </summary>
 /// <remarks>
-/// A missing file is drawn faint throughout. The view is not focusable: the dialog's filter field keeps the focus, and the keys reach the tree
-/// through the dialog.
+/// <para>
+/// A pinned file or folder node has a marker before its name, in <see cref="PickerColors.Repo"/>. A missing file, and a missing pinned folder, is
+/// drawn faint throughout.
+/// </para>
+/// <para>
+/// The view can take the focus: the dialog gives it to the tree, whose keys the dialog handles (see <see cref="RecentFilesDialog"/>).
+/// </para>
 /// </remarks>
 internal sealed class RecentFilesView : View
 {
     // The rows a wheel notch scrolls.
     private const int WheelRows = 3;
+
+    // The marker of a pinned file or folder, and the blank after it (see RecentLayout.PinMarker).
+    private const string PinMark = "•";
 
     // The colour of an extension: the browser's Type colour of the file, which depends on the name and the extension only.
     private static readonly FileSystemColorProvider TypeColors = new();
@@ -37,8 +45,18 @@ internal sealed class RecentFilesView : View
     /// <summary>Creates the view. It shows nothing until it is given a layout (see <see cref="Show"/>).</summary>
     public RecentFilesView()
     {
-        CanFocus = false;
+        CanFocus = true;
+
+        // Enter is Accept, which the dialog would take and close on without a result. The tree answers Accept itself, so the dialog's does not run.
+        AddCommand(Command.Accept, () =>
+        {
+            Chosen?.Invoke();
+            return true;
+        });
     }
+
+    /// <summary>Called on Enter, which the dialog answers: a file opens, or a folder is shown in the browser.</summary>
+    public Action? Chosen { get; set; }
 
     /// <summary>
     /// Called on a left click on a place, with the place and whether the click was on the glyph of a header or node row. The dialog moves the cursor
@@ -217,10 +235,19 @@ internal sealed class RecentFilesView : View
             }
             else
             {
+                // A pinned folder has its marker before the name; a missing one is faint, as a missing file is.
+                TextStyle style = line.Node.Missing ? TextStyle.Faint : TextStyle.None;
+                int nameColumn = line.Indent + 2;
+                if (line.Node.Pinned)
+                {
+                    Put(nameColumn, y, PinMark, new Attribute(PickerColors.Repo, normal.Background, style), width);
+                    nameColumn += RecentLayout.PinMarker;
+                }
+
                 Attribute node = selected
-                    ? SelectionColors.OnOwnColor(folder, TextStyle.Bold, dimmed: false)
-                    : new Attribute(folder, normal.Background, TextStyle.None);
-                Put(line.Indent + 2, y, line.Node.Name + "/", node, width);
+                    ? SelectionColors.OnOwnColor(folder, TextStyle.Bold, dimmed: line.Node.Missing)
+                    : new Attribute(folder, normal.Background, style);
+                Put(nameColumn, y, line.Node.Name + "/", node, width);
             }
 
             return;
@@ -233,8 +260,8 @@ internal sealed class RecentFilesView : View
         }
     }
 
-    // Draws a file: its directory in the folder colour, its name without the extension in the name colour (on its own colour when selected), and its
-    // extension in the browser's colour for the file's type. A missing file is faint throughout.
+    // Draws a file: a pinned file's marker, its directory in the folder colour, its name without the extension in the name colour (on its own colour
+    // when selected), and its extension in the browser's colour for the file's type. A missing file is faint throughout.
     private void DrawFile(RecentCell cell, int y, bool selected, Attribute normal, Color name, Color folder, int width)
     {
         RecentFileItem file = cell.File;
@@ -243,7 +270,12 @@ internal sealed class RecentFilesView : View
         Color type = TypeColors.GetColor(FileSystem.FileInfo.New(file.FullPath)) ?? name;
         TextStyle style = file.Missing ? TextStyle.Faint : TextStyle.None;
 
-        int x = cell.Column;
+        if (file.Pinned)
+        {
+            Put(cell.Column, y, PinMark, new Attribute(PickerColors.Repo, normal.Background, style), width);
+        }
+
+        int x = cell.Text;
         x += Put(x, y, file.Directory, new Attribute(folder, normal.Background, style), width);
         Attribute stemStyle = selected
             ? SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: file.Missing)

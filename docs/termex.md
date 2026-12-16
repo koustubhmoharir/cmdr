@@ -65,16 +65,38 @@ A group with no files is left out.
 Inside a group the files are placed by their folders. A folder with fewer than three files has no node: its files
 show under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is
 another folder is merged with it into one node (for example `src/Termex`). The files of a node are in rows of
-columns, most recent first.
+columns, the pinned files first and then the others, most recent first.
 
-- Up and Down move between the rows, and Left and Right along them. Left and Right on a folder collapse and expand it.
-  Collapsed folders stay collapsed when the popup opens again in the same session.
-- Enter opens the file under the cursor, or collapses or expands a folder. The popup closes when a file opens.
-- Del removes the file from the list, and the list is saved.
+The tree has the focus when the popup opens, on the most recent file. The keys in the tree, and in the filter field
+above it:
+
+| Key | In the tree | In the filter field |
+| --- | --- | --- |
+| Up, Down, Page Up, Page Down, Home, End | Move the cursor between the rows | Down moves the focus to the tree; the others move the caret |
+| Left, Right | Move along the rows; on a folder, collapse and expand it | Move the caret |
+| Letters and digits | Move the focus to the filter field and type there | Filter the files by name |
+| Enter | Open the file, or show the folder in the browser | Do the same for the selected item (after typing, the first match) |
+| Space | Pin or unpin the file or folder | Types a space |
+| Del | Remove the file from the list | Deletes text |
+| Tab | Move the focus to the filter field | Move the focus to the tree |
+| Esc | Close the popup | Clear the filter and move the focus to the tree |
+
+- Clicking the filter field focuses it. Collapsed folders stay collapsed when the popup opens again in the same session.
+- Enter on a file opens it, and the popup closes. A file that no longer exists is shown as `(not found)`, and Enter on
+  it shows an error and keeps the popup open.
+- Enter on a folder shows that folder in the browser, and the popup closes. On the `In` header it shows the folder the
+  list is relative to, and on the `In repository` header the repository's root. The `Elsewhere` header has no folder,
+  so Enter does nothing there. A folder that no longer exists shows an error, and the popup stays open.
+- Del removes the file from the list, with its pin, and the list is saved.
+- Space pins a file or folder, and a pinned row shows `•` before its name. The pins are saved with the list:
+  - A pinned file comes first in its folder, and the list's 100-file limit never drops it.
+  - A pinned folder always has its node, even with no files, is never folded or merged with another folder, and
+    comes first among its siblings. A pinned folder that no longer exists is shown dimmed.
+  - While a filter is typed, only the pinned folders with a matching file are shown.
+  - Space on a group's header does nothing.
 - Typing filters the files by name, ignoring case, and every folder is shown expanded while a filter is typed.
   Clearing the filter restores the folders as they were.
-- The line under the list shows the full path of the file under the cursor. A file that no longer exists is shown
-  as `(not found)`, and Enter on it shows an error and keeps the popup open.
+- The line under the list shows the full path of the file or folder under the cursor.
 - Esc closes the popup.
 
 ## Commands and logs configs

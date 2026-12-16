@@ -48,13 +48,27 @@ public sealed class FilterDialogBaseTests
         Assert.Equal(30, width);
     }
 
+    [Fact]
+    public void Esc_in_the_filter_goes_to_the_derived_dialog_when_the_dialog_keeps_Esc()
+    {
+        Probe probe = Run(20, 5, (app, _) =>
+        {
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+        }, escGoesToFilter: true);
+
+        // Esc is handed to the derived dialog and taken there, so the dialog is still open for Enter to choose.
+        Assert.Equal([Key.Esc, Key.Enter], probe.Keys);
+        Assert.Equal("chosen", probe.Result);
+    }
+
     // Runs the probe over a screen of the given width, with the steps running once it is open. Returns the probe after it closed.
-    private static Probe Run(int screenWidth, int screenHeight, Action<IApplication, Probe> whileOpen, int maxWidth = 60)
+    private static Probe Run(int screenWidth, int screenHeight, Action<IApplication, Probe> whileOpen, int maxWidth = 60, bool escGoesToFilter = false)
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(screenWidth, screenHeight);
-        var probe = new Probe(app, maxWidth);
+        var probe = new Probe(app, maxWidth) { EscGoesToFilter = escGoesToFilter };
         probe.FocusFilter();
 
         bool opened = false;
@@ -110,14 +124,24 @@ public sealed class FilterDialogBaseTests
     {
         public List<Key> Keys { get; } = [];
 
+        // Whether Esc in the filter goes to the derived dialog, which takes it, instead of cancelling.
+        public bool EscGoesToFilter { get; init; }
+
         // The derived dialog focuses the filter once its content is added, as the base requires.
         public void FocusFilter() => Filter.SetFocus();
 
         protected override int DesiredHeight(int available) => 5;
 
+        protected override bool CancelOnFilterEsc => !EscGoesToFilter;
+
         protected override bool OnFilterKey(Key key)
         {
             Keys.Add(key);
+            if (key == Key.Esc)
+            {
+                return true;
+            }
+
             if (key != Key.Enter)
             {
                 return false;
