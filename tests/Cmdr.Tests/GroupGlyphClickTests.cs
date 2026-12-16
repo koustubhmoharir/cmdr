@@ -1,6 +1,7 @@
 using System.Drawing;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using Cmdr.Core.Config;
 using Cmdr.Core.Session;
 using Cmdr.Tui;
 using Terminal.Gui.App;
@@ -9,7 +10,10 @@ using Terminal.Gui.ViewBase;
 
 namespace Cmdr.Tests;
 
-/// <summary>A plain click on the ▾ or ▸ of a file row or a group header toggles it; a click anywhere else, and Ctrl+click, do not.</summary>
+/// <summary>
+/// A plain click on the ▾ or ▸ of a file row or a group header toggles it; a click anywhere else, and Ctrl+click, do not. After the wheel has
+/// scrolled the selection off screen, a click selects or toggles the row under the pointer without scrolling back to the old selection first.
+/// </summary>
 [Collection("Terminal GUI")]
 public sealed class GroupGlyphClickTests
 {
@@ -183,6 +187,83 @@ public sealed class GroupGlyphClickTests
             Assert.Equal(new[] { "top", "first", "mid", "m1", "deep", "d1", "last", "other", "oc" }, Names(controller));
         });
     }
+
+    [Fact]
+    public void A_click_on_a_command_after_the_wheel_has_scrolled_its_selection_off_screen_selects_the_command_under_the_pointer()
+    {
+        using TempSession temp = TempSession.Open(LongTree());
+
+        RunLaidOut(temp, (app, controller) =>
+        {
+            Click(app, controller, Row(controller, "c00"), 0);
+            Wheel(app, controller, 40);
+
+            CommandListView list = ListOf(controller);
+            int top = list.Viewport.Y;
+            Assert.True(top > 2, "The first command should be above the viewport after the wheel.");
+
+            // A click must not scroll back to c00 on the press; the command under the pointer is selected and nothing moves.
+            Click(app, controller, Row(controller, "c24"), 0);
+
+            Assert.Equal("c24", FocusedName(controller));
+            Assert.Equal(top, list.Viewport.Y);
+        });
+    }
+
+    [Fact]
+    public void A_click_on_the_glyph_of_a_header_after_the_wheel_has_scrolled_its_selection_off_screen_toggles_it_without_scrolling_back()
+    {
+        using TempSession temp = TempSession.Open(LongTree());
+
+        RunLaidOut(temp, (app, controller) =>
+        {
+            Click(app, controller, Row(controller, "c00"), 0);
+
+            // Each command takes two lines, so the header "tail" is at line 122: the wheel brings it into view and takes c00 off it.
+            Wheel(app, controller, 110);
+
+            CommandListView list = ListOf(controller);
+            int top = list.Viewport.Y;
+            int tailLine = Field<CommandListSource>(controller, "_source").Lines.RowToLine(Row(controller, "tail"));
+            Assert.True(top > 2, "The first command should be above the viewport after the wheel.");
+            Assert.InRange(tailLine, top, top + list.Viewport.Height - 1);
+
+            Click(app, controller, Row(controller, "tail"), TopGlyphColumn);
+
+            Assert.DoesNotContain("t", Names(controller));
+            Assert.Equal("tail", FocusedName(controller));
+            Assert.Equal(top, list.Viewport.Y);
+        });
+    }
+
+    /// <summary>
+    /// Three top-level groups, the first and last with 60 commands each and "tail" with one command between them, so the list is
+    /// longer than the viewport and the header "tail" sits in its middle after the wheel has scrolled down.
+    /// </summary>
+    private static GroupSpec[] LongTree() =>
+    [
+        new GroupSpec { Name = "big", Items = Commands("c", 60) },
+        new GroupSpec { Name = "tail", Items = Commands("t", 1) },
+        new GroupSpec { Name = "rest", Items = Commands("r", 60) },
+    ];
+
+    private static List<ItemSpec> Commands(string prefix, int count) =>
+        Enumerable.Range(0, count).Select(i => (ItemSpec)new CommandSpec { Name = $"{prefix}{i:00}", Program = "sh" }).ToList();
+
+    /// <summary>Scrolls the list down by <paramref name="notches"/> wheel steps, with the pointer over the list.</summary>
+    private static void Wheel(IApplication app, MainController controller, int notches)
+    {
+        Rectangle screen = ListOf(controller).FrameToScreen();
+        var position = new Point(screen.X + 1, screen.Y + 1);
+        for (int i = 0; i < notches; i++)
+        {
+            app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.WheeledDown, ScreenPosition = position });
+        }
+
+        app.LayoutAndDraw();
+    }
+
+    private static CommandListView ListOf(MainController controller) => Field<CommandListView>(controller, "_list");
 
     /// <summary>
     /// A left click at the cell of the shown row (by its index) and column, through the application's mouse routing. A terminal

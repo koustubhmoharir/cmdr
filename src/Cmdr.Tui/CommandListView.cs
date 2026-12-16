@@ -108,8 +108,8 @@ internal sealed class CommandListView : ListView
 
     protected override bool OnMouseEvent(Mouse mouse)
     {
-        bool click = mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed);
-        if (click && mouse.Flags.HasFlag(MouseFlags.Ctrl))
+        bool press = mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed);
+        if (press && mouse.Flags.HasFlag(MouseFlags.Ctrl))
         {
             // The mark goes to the row under the pointer, whatever the focus was before the click.
             int clicked = RowAt(mouse);
@@ -124,23 +124,33 @@ internal sealed class CommandListView : ListView
             return handled;
         }
 
-        int glyphRow = click ? GroupGlyphRowAt(mouse) : -1;
+        int glyphRow = press ? GroupGlyphRowAt(mouse) : -1;
         if (glyphRow >= 0)
         {
             // The toggle is on the press, as a row's selection is not: the controller focuses the header before it toggles the group.
+            // The controller reveals the header it focuses. Revealing the old selection here would first scroll back to it, so the
+            // click would land on a row other than the glyph's.
             bool handled = base.OnMouseEvent(mouse);
-            RevealFocusedBlock();
             _controller.OnGroupGlyphClick(glyphRow);
             return handled;
         }
 
-        bool result = base.OnMouseEvent(mouse);
-        if (click)
+        return base.OnMouseEvent(mouse);
+    }
+
+    /// <summary>
+    /// Reveals the selection after a mouse click has selected a row. A click selects through the Activate binding, after this view's
+    /// mouse handling, so the reveal cannot be made in <see cref="OnMouseEvent"/>: it would scroll to the old selection first, and
+    /// the click would then select a row of that scrolled-back view when the wheel has moved the selection off screen.
+    /// </summary>
+    protected override void OnActivated(ICommandContext? ctx)
+    {
+        base.OnActivated(ctx);
+
+        if (ctx?.Binding is MouseBinding)
         {
             RevealFocusedBlock();
         }
-
-        return result;
     }
 
     /// <summary>The row under a mouse position in this view (a detail line counts as its command), or -1.</summary>
