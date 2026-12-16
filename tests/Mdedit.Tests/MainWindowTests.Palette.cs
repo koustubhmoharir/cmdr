@@ -252,7 +252,7 @@ public sealed partial class MainWindowTests
                 using var palette = WatchPalette(app, _ => opened = true);
 
                 // The right part starts at column 59 of the 80-column row, so column 60 is on the palette's key.
-                window.Hints.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, Position = new(80 - PaletteRight.Length + 1, 0) });
+                window.Hints.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonClicked, Position = new(80 - PaletteRight.Length + 1, 0) });
                 palette.Finish();
             });
 

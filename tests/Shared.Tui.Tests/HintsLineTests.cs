@@ -10,8 +10,8 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Shared.Tui.Tests;
 
 /// <summary>
-/// The hints line as drawn and as clicked: a left press performs the key under it, through the application's keyboard, and the view takes
-/// no focus. A press on text with no target does nothing.
+/// The hints line as drawn and as clicked: a left click performs the key under it, through the application's keyboard, and the view takes
+/// no focus. A press alone performs nothing, and a click on text with no target does nothing.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class HintsLineTests
@@ -21,6 +21,8 @@ public sealed class HintsLineTests
         KeyHints.Bound('f', "f filter"),
         KeyHints.Concat(KeyHints.Bound('-', "-"), KeyHints.Plain("/"), KeyHints.Bound('+', "+"), KeyHints.Plain(" level")),
         KeyHints.Bound(Key.Q.WithCtrl, "^Q quit"));
+
+    private static readonly Hint DeleteRows = KeyHints.Bound(Key.Delete, "Delete rows");
 
     [Fact]
     public void The_line_cannot_take_the_focus()
@@ -44,25 +46,61 @@ public sealed class HintsLineTests
     }
 
     [Fact]
-    public void A_left_press_on_text_without_a_target_is_consumed_and_performs_nothing()
+    public void A_left_click_on_text_without_a_target_is_consumed_and_performs_nothing()
     {
         var line = new HintsLine();
         line.Show(Sample);
 
         // "level" has no target.
         int column = Sample.Text.IndexOf("level", StringComparison.Ordinal);
-        Assert.True(line.HandleMouse(Press(column)));
+        Assert.True(line.HandleMouse(At(column, MouseFlags.LeftButtonClicked)));
         Assert.Null(line.KeyAt(column, 200));
+        Assert.Empty(KeysRaisedBy(Sample, column, MouseFlags.LeftButtonClicked));
     }
 
     [Fact]
-    public void A_press_past_the_text_and_a_release_are_not_key_presses()
+    public void A_press_alone_does_not_perform_the_key_but_is_handled()
     {
         var line = new HintsLine();
         line.Show(Sample);
 
-        Assert.True(line.HandleMouse(Press(200)));
-        Assert.False(line.HandleMouse(new Mouse { Flags = MouseFlags.LeftButtonReleased, Position = new(0, 0) }));
+        Assert.True(line.HandleMouse(At(0, MouseFlags.LeftButtonPressed)));
+        Assert.Empty(KeysRaisedBy(Sample, 0, MouseFlags.LeftButtonPressed));
+    }
+
+    [Fact]
+    public void A_press_and_release_on_the_line_are_handled_and_a_press_past_the_text_performs_nothing()
+    {
+        var line = new HintsLine();
+        line.Show(Sample);
+
+        Assert.True(line.HandleMouse(At(200, MouseFlags.LeftButtonPressed)));
+        Assert.True(line.HandleMouse(At(0, MouseFlags.LeftButtonReleased)));
+        Assert.Empty(KeysRaisedBy(Sample, 0, MouseFlags.LeftButtonReleased));
+    }
+
+    [Fact]
+    public void A_press_release_and_click_perform_the_key_exactly_once()
+    {
+        var raised = KeysRaisedBy(Sample, 0, MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked);
+
+        Assert.Equal(new[] { ((Key)'f', false) }, raised);
+    }
+
+    [Fact]
+    public void A_quick_second_click_reported_as_a_double_click_performs_the_key_for_that_click()
+    {
+        var raised = KeysRaisedBy(
+            Sample,
+            0,
+            MouseFlags.LeftButtonPressed,
+            MouseFlags.LeftButtonReleased,
+            MouseFlags.LeftButtonClicked,
+            MouseFlags.LeftButtonPressed,
+            MouseFlags.LeftButtonReleased,
+            MouseFlags.LeftButtonDoubleClicked);
+
+        Assert.Equal(new[] { ((Key)'f', false), ((Key)'f', false) }, raised);
     }
 
     [Fact]
@@ -161,10 +199,10 @@ public sealed class HintsLineTests
     public void Clicking_the_gap_before_the_right_part_performs_nothing()
     {
         var line = new HintsLine();
-        line.Show(KeyHints.Bound(Key.Delete, "Delete rows"), KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
+        line.Show(DeleteRows, KeyHints.Bound(CommandPalette.OpenKey, "^F1 Commands"));
 
-        Assert.True(line.HandleMouse(Press(6)));
-        Assert.True(line.HandleMouse(Press(7)));
+        Assert.True(line.HandleMouse(At(6, MouseFlags.LeftButtonClicked)));
+        Assert.True(line.HandleMouse(At(7, MouseFlags.LeftButtonClicked)));
         Assert.Null(line.KeyAt(6, 20));
         Assert.Null(line.KeyAt(7, 20));
     }
@@ -304,22 +342,31 @@ public sealed class HintsLineTests
     [Fact]
     public void Each_click_on_a_target_delivers_its_key_unhandled_even_after_a_subscriber_handled_the_previous_one()
     {
+        var raised = KeysRaisedBy(Sample, 0, MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonClicked, MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonClicked);
+
+        Assert.Equal(new[] { ((Key)'f', false), ((Key)'f', false) }, raised);
+    }
+
+    /// <summary>
+    /// Shows <paramref name="hint"/> on a 60-column line in an application, raises the flags of a mouse event at display column
+    /// <paramref name="column"/> of the line, one after another, and returns each key the application's keyboard raised, with the Handled flag
+    /// it arrived with. The subscriber handles every key, as a key handler does.
+    /// </summary>
+    private static List<(Key Key, bool HandledOnArrival)> KeysRaisedBy(Hint hint, int column, params MouseFlags[] flags)
+    {
         using IApplication app = Application.Create();
         app.Init("ansi");
         app.Driver!.SetScreenSize(60, 1);
         var window = new Window { X = 0, Y = 0, Width = 60, Height = 1, BorderStyle = LineStyle.None };
         var line = new HintsLine { X = 0, Y = 0, Width = 60, Height = 1 };
-        line.Show(Sample);
+        line.Show(hint);
         window.Add(line);
 
-        var arrivals = new List<bool>();
+        var raised = new List<(Key Key, bool HandledOnArrival)>();
         app.Keyboard.KeyDown += (_, key) =>
         {
-            if (key == (Key)'f')
-            {
-                arrivals.Add(key.Handled);
-                key.Handled = true;
-            }
+            raised.Add((key, key.Handled));
+            key.Handled = true;
         };
 
         Exception? failure = null;
@@ -329,14 +376,11 @@ public sealed class HintsLineTests
             {
                 app.LayoutAndDraw();
                 var screen = line.FrameToScreen();
-                var position = new System.Drawing.Point(screen.X, screen.Y);
-                for (int i = 0; i < 2; i++)
+                var position = new System.Drawing.Point(screen.X + column, screen.Y);
+                foreach (MouseFlags flag in flags)
                 {
-                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
-                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = position });
+                    app.Mouse.RaiseMouseEvent(new Mouse { Flags = flag, ScreenPosition = position });
                 }
-
-                Assert.Equal(new[] { false, false }, arrivals);
             }
             catch (Exception ex)
             {
@@ -354,9 +398,11 @@ public sealed class HintsLineTests
         {
             ExceptionDispatchInfo.Throw(failure);
         }
+
+        return raised;
     }
 
-    private static Mouse Press(int x) => new() { Flags = MouseFlags.LeftButtonPressed, Position = new(x, 0) };
+    private static Mouse At(int x, MouseFlags flags) => new() { Flags = flags, Position = new(x, 0) };
 
     private static void AssertButton(TerminalScreen screen, int column, string what)
     {

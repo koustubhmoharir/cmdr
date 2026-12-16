@@ -1519,7 +1519,7 @@ public sealed class BrowserViewTests
             int column = text.IndexOf("^R Rename", StringComparison.Ordinal) + 2;
             var asked = new List<string>();
             h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done(null); };
-            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = new System.Drawing.Point(column, last) });
+            h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new System.Drawing.Point(column, last) });
             yield return true;
             Assert.Equal(["a.txt"], asked);
         }

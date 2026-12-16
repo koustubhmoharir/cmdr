@@ -20,8 +20,10 @@ namespace Shared.Tui;
 /// gap. A line narrower than the right part shows the start of it, at column zero, and no left text.
 /// </para>
 /// <para>
-/// <b>Clicks.</b> A left button press on a target performs its key. The press is handled, not the release. The key is raised through the application's keyboard (<see cref="Terminal.Gui.App.IKeyboard.RaiseKeyDownEvent(Terminal.Gui.Input.Key)"/>), as a key press from the
-/// terminal is: the focused view takes it first, then the window. A press on text with no target, on a message, or past the text, does nothing.
+/// <b>Clicks.</b> A left click on a target performs its key, not the press: a key may open a menu, and the release and the click that follow the
+/// press would then arrive outside the menu and close it. The press and the release on the line are handled, not passed on, and a quick second
+/// click, which the fork reports as a double click, performs the key too. The key is raised through the application's keyboard (<see cref="Terminal.Gui.App.IKeyboard.RaiseKeyDownEvent(Terminal.Gui.Input.Key)"/>), as a key press from the
+/// terminal is: the focused view takes it first, then the window. A click on text with no target, on a message, or past the text, does nothing.
 /// </para>
 /// <para>
 /// <b>Focus.</b> The line cannot take the focus, so a press leaves the focused view and its selection as they are. The mapping of a press
@@ -216,19 +218,29 @@ public sealed class HintsLine : View
         return null;
     }
 
+    private const MouseFlags LeftPressOrRelease = MouseFlags.LeftButtonPressed | MouseFlags.LeftButtonReleased;
+
+    /// <summary>The left click flags: a single, a double and a triple click, each sent once for its release.</summary>
+    private const MouseFlags LeftClick = MouseFlags.LeftButtonClicked | MouseFlags.LeftButtonDoubleClicked | MouseFlags.LeftButtonTripleClicked;
+
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse) => HandleMouse(mouse) || base.OnMouseEvent(mouse);
 
-    /// <summary>Performs the key under a left press. Returns <c>true</c> for a left press on the line, whether or not it had a target.</summary>
+    /// <summary>
+    /// Performs the key under a left click, the click of the release. The key is not performed on the press: a key may open a menu, and the
+    /// release and the click that Terminal.Gui synthesizes from it would then arrive after the menu is open, outside it, and close it. A
+    /// quick second click arrives as a double click, which performs the key once for that click. A left press, release or click on the line
+    /// returns <c>true</c>, whether or not it had a target.
+    /// </summary>
     /// <param name="mouse">The mouse event.</param>
     internal bool HandleMouse(Mouse mouse)
     {
-        if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed) || mouse.Position is not { } position)
+        if ((mouse.Flags & (LeftPressOrRelease | LeftClick)) == 0 || mouse.Position is not { } position)
         {
             return false;
         }
 
-        if (KeyAt(position.X, Viewport.Width) is { } key)
+        if ((mouse.Flags & LeftClick) != 0 && KeyAt(position.X, Viewport.Width) is { } key)
         {
             // A subscriber that handles the key sets its Handled, and the keyboard drops a key that is already handled. The target
             // keeps one Key instance for every click, so each click raises a fresh copy with Handled cleared.
