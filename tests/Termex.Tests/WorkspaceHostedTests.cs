@@ -97,7 +97,7 @@ public sealed class WorkspaceHostedTests
     // The factory of logvu with the trust store and the answer of the test: a declined question, as a user who says no gives.
     private static LogEditorFactory DecliningLogvu(TrustedFolders folders)
     {
-        Func<IApplication, TrustQuestion, bool> declined = (_, _) => false;
+        Action<IApplication, View?, TrustQuestion, Action<bool>> declined = (_, _, _, answered) => answered(false);
         object?[] arguments = [folders, declined];
         return (LogEditorFactory)Activator.CreateInstance(
             typeof(LogEditorFactory), BindingFlags.Instance | BindingFlags.NonPublic, null, arguments, null)!;
