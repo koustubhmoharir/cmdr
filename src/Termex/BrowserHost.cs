@@ -34,8 +34,8 @@ internal interface IBrowserHost
     /// <summary>Shows a message on the last row until the next key or click.</summary>
     void ShowInfo(string text);
 
-    /// <summary>Shows an error the user must dismiss.</summary>
-    void ShowError(string message);
+    /// <summary>Shows an error the user must dismiss, over the browser's tab. <paramref name="closed"/> runs once it is dismissed.</summary>
+    void ShowError(string message, Action? closed = null);
 
     /// <summary>Leaves the browser for the document that was active last, or the last tab.</summary>
     void LeaveBrowser();

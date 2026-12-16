@@ -33,7 +33,7 @@ public sealed class BrowserViewTests
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
         public void RunTerminalAction(TerminalAction action, string directory) => Terminal.Add((action, directory));
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message) => Errors.Add(message);
+        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
         public void LeaveBrowser() => LeaveCount++;
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {System.IO.Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() => ChangedCount++;
@@ -817,7 +817,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<string>();
-            h.Browser.AskName = (_, initial) => { asked.Add(initial); return "newdir"; };
+            h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done("newdir"); };
             Press(h, Key.N.WithCtrl);
             yield return true;
             Assert.Equal(new[] { string.Empty }, asked);
@@ -835,7 +835,7 @@ public sealed class BrowserViewTests
         {
             var answers = new Queue<string?>(["a/b", "ok"]);
             var asked = new List<string>();
-            h.Browser.AskName = (_, initial) => { asked.Add(initial); return answers.Dequeue(); };
+            h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done(answers.Dequeue()); };
             Press(h, Key.N.WithCtrl);
             yield return true;
             Assert.Equal(2, asked.Count);
@@ -853,7 +853,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var answers = new Queue<string?>(["a.txt", "note.md"]);
-            h.Browser.AskName = (_, _) => answers.Dequeue();
+            h.Browser.AskName = (_, _, done) => done(answers.Dequeue());
             RunCommand(h, "New file…");
             yield return true;
             Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.Opened);
@@ -875,7 +875,7 @@ public sealed class BrowserViewTests
         {
             CursorTo(h, "b.txt");
             string? asked = null;
-            h.Browser.AskName = (_, initial) => { asked = initial; return "renamed.txt"; };
+            h.Browser.AskName = (_, initial, done) => { asked = initial; done("renamed.txt"); };
             Press(h, Key.F2);
             yield return true;
             Assert.Equal("b.txt", asked);
@@ -894,7 +894,7 @@ public sealed class BrowserViewTests
         {
             h.Host.Guard = (_, path) => $"Cannot rename: {path} is open.";
             bool asked = false;
-            h.Browser.AskName = (_, _) => { asked = true; return "x.txt"; };
+            h.Browser.AskName = (_, _, done) => { asked = true; done("x.txt"); };
             Press(h, Key.R.WithCtrl);
             yield return true;
             Assert.False(asked);
@@ -910,7 +910,7 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.AskName = (_, _) => null;
+            h.Browser.AskName = (_, _, done) => done(null);
             Press(h, Key.F2);
             yield return true;
             Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
@@ -926,7 +926,7 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, choices) => { Assert.Equal([$"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel"], choices); return 2; };
+            h.Browser.Choose = (_, _, choices, chosen) => { Assert.Equal([$"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel"], choices); chosen(2); };
             Press(h, Key.Delete);
             yield return true;
             Assert.True(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
@@ -946,7 +946,7 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -974,7 +974,7 @@ public sealed class BrowserViewTests
         {
             h.Host.Guard = (_, path) => path.EndsWith("b.txt") ? "Cannot delete: b.txt is open." : null;
             bool asked = false;
-            h.Browser.Choose = (_, _, _) => { asked = true; return 0; };
+            h.Browser.Choose = (_, _, _, chosen) => { asked = true; chosen(0); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -999,7 +999,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             // The file goes away after the confirmation, so its deletion fails and the next entry is not touched.
-            h.Browser.Choose = (_, _, choices) => { File.Delete(System.IO.Path.Combine(h.Root, "a.txt")); return DeleteChoice.Permanently(choices); };
+            h.Browser.Choose = (_, _, choices, chosen) => { File.Delete(System.IO.Path.Combine(h.Root, "a.txt")); chosen(DeleteChoice.Permanently(choices)); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -1035,7 +1035,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var offered = new List<string[]>();
-            h.Browser.Choose = (_, _, choices) => { offered.Add(choices); return choices.Length - 1; };
+            h.Browser.Choose = (_, _, choices, chosen) => { offered.Add(choices); chosen(choices.Length - 1); };
             Press(h, Key.Delete);
             Press(h, Key.Delete.WithShift);
             yield return true;
@@ -1061,7 +1061,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             string trash = TrashBin.HomeTrashOverride.Value!;
-            h.Browser.Choose = (_, _, choices) => Array.IndexOf(choices, $"Move to _{TrashBin.Name}");
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(Array.IndexOf(choices, $"Move to _{TrashBin.Name}"));
             Press(h, Key.Delete);
             foreach (bool tick in WaitFor(() => !h.List.Entries.Any(entry => entry.Name == "a.txt"), "The listing")) yield return tick;
             Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "a.txt")));
@@ -1077,7 +1077,7 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             string files = System.IO.Path.Combine(TrashBin.HomeTrashOverride.Value!, "files");
-            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
             Press(h, Key.Delete.WithShift);
             foreach (bool tick in WaitFor(() => !File.Exists(System.IO.Path.Combine(h.Root, "a.txt")), "The deletion")) yield return tick;
             Assert.True(!Directory.Exists(files) || Directory.GetFileSystemEntries(files).Length == 0);
@@ -1098,7 +1098,7 @@ public sealed class BrowserViewTests
             h.Browser.TrashUnavailable = path => path.EndsWith("b.txt") ? "its file system has no Trash you can write to" : null;
             string? message = null;
             var offered = new List<string[]>();
-            h.Browser.Choose = (_, text, choices) => { message = text; offered.Add(choices); return choices.Length - 1; };
+            h.Browser.Choose = (_, text, choices, chosen) => { message = text; offered.Add(choices); chosen(choices.Length - 1); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -1118,7 +1118,7 @@ public sealed class BrowserViewTests
         {
             h.Browser.TrashUnavailable = _ => throw new UnauthorizedAccessException("No access.");
             string? message = null;
-            h.Browser.Choose = (_, text, choices) => { message = text; return choices.Length - 1; };
+            h.Browser.Choose = (_, text, choices, chosen) => { message = text; chosen(choices.Length - 1); };
             Press(h, Key.Delete);
             yield return true;
             Assert.Equal("Delete a.txt?", message);
@@ -1249,7 +1249,7 @@ public sealed class BrowserViewTests
         {
             string sub = System.IO.Path.Combine(h.Root, "sub");
             var asked = new List<(string Title, string Initial)>();
-            h.Browser.AskName = (title, initial) => { asked.Add((title, initial)); return "sub"; };
+            h.Browser.AskName = (title, initial, done) => { asked.Add((title, initial)); done("sub"); };
             Press(h, Key.CursorDown);
             yield return true;
             Assert.Equal("a.txt", h.List.Current?.Name);
@@ -1277,10 +1277,10 @@ public sealed class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             var asked = new List<string>();
-            h.Browser.AskName = (_, initial) =>
+            h.Browser.AskName = (_, initial, done) =>
             {
                 asked.Add(initial);
-                return asked.Count == 1 ? "missing" : "sub";
+                done(asked.Count == 1 ? "missing" : "sub");
             };
             Press(h, Key.CursorDown);
             yield return true;
@@ -1306,7 +1306,7 @@ public sealed class BrowserViewTests
         {
             h.Host.Guard = (operation, path) => operation == "move" && path.EndsWith("b.txt") ? "Cannot move: b.txt is open." : null;
             bool asked = false;
-            h.Browser.AskName = (_, _) => { asked = true; return h.Root; };
+            h.Browser.AskName = (_, _, done) => { asked = true; done(h.Root); };
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
@@ -1335,7 +1335,7 @@ public sealed class BrowserViewTests
         {
             string sub = System.IO.Path.Combine(h.Root, "sub");
             string? title = null;
-            h.Browser.AskName = (asked, _) => { title = asked; return sub; };
+            h.Browser.AskName = (asked, _, done) => { title = asked; done(sub); };
             Press(h, Key.CursorDown);
             Press(h, Key.Space);
             Press(h, Key.CursorDown);
@@ -1457,7 +1457,7 @@ public sealed class BrowserViewTests
             string text = Row(h, last);
             int column = text.IndexOf("^R Rename", StringComparison.Ordinal) + 2;
             var asked = new List<string>();
-            h.Browser.AskName = (_, initial) => { asked.Add(initial); return null; };
+            h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done(null); };
             h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = new System.Drawing.Point(column, last) });
             yield return true;
             Assert.Equal(["a.txt"], asked);
@@ -1545,7 +1545,7 @@ public sealed class BrowserViewTests
         {
             var asked = new List<(string Title, string Initial)>();
             var answers = new Queue<string?>(["  abc  ", "  dd.MM.yyyy  "]);
-            h.Browser.AskName = (title, initial) => { asked.Add((title, initial)); return answers.Dequeue(); };
+            h.Browser.AskName = (title, initial, done) => { asked.Add((title, initial)); done(answers.Dequeue()); };
             List<PaletteCommand> menu = MenuOf(h, "Date format…");
             yield return true;
             menu[^1].Execute!();
@@ -1564,7 +1564,7 @@ public sealed class BrowserViewTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.AskName = (_, _) => null;
+            h.Browser.AskName = (_, _, done) => done(null);
             List<PaletteCommand> menu = MenuOf(h, "Date format…");
             yield return true;
             menu[^1].Execute!();

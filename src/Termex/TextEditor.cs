@@ -68,52 +68,120 @@ internal sealed class TextEditorSession : IEditorSession
     public string? LossWarning => null;
     public event Action? Changed;
     public bool PrepareToLeave() => true;
-    public void Activate() { CheckDisk(); _view.Area.SetFocus(); }
-    public void Deactivate() { }
-    private bool CheckDisk()
+    public void Activate()
     {
+        // The focus is set first, so that a question about a change on disk, shown over the editor, returns the focus here when it closes.
+        _view.Area.SetFocus();
+        CheckDisk(_ => { });
+    }
+    public void Deactivate() { }
+
+    // Asks what to do about a change on disk, then calls done with whether the document may go on: a reload or a cancel do not. A file error is shown
+    // and done gets false. The question is shown over the editor, in its tab.
+    private void CheckDisk(Action<bool> done)
+    {
+        bool changed;
         try
         {
-            if (!_file.ChangedOnDisk()) return true;
-            int? choice = Confirm.Choose(_host.App, "Changed on disk", $"{Path} changed on disk.", "Cancel", "Reload", "Keep mine");
-            if (choice == 1)
-            {
-                _file.Reload(); _format = _file.Text; _baseline = _format.Text;
-                _loading = true;
-                try { _view.Reload(_format); } finally { _loading = false; }
-                _dirty = false; _revision++; Changed?.Invoke();
-                return false;
-            }
-            if (choice != 2) return false;
-            if (File.Exists(Path))
-            {
-                _file.AcceptDiskState();
-                _baseline = _file.Text.Text;
-                _dirty = _view.Area.Text != _baseline;
-            }
-            else
-            {
-                _file.MarkMissing();
-            }
-            Changed?.Invoke();
-            return true;
+            changed = _file.ChangedOnDisk();
         }
-        catch (TextFileException ex) { Confirm.Choose(_host.App, "File error", ex.Message, "OK"); return false; }
+        catch (TextFileException ex)
+        {
+            FileError(ex.Message, done);
+            return;
+        }
+
+        if (!changed)
+        {
+            done(true);
+            return;
+        }
+
+        Confirm.Choose(_host.App, _view, "Changed on disk", $"{Path} changed on disk.", ["Cancel", "Reload", "Keep mine"], choice => AnswerChangedOnDisk(choice, done));
     }
+
+    private void AnswerChangedOnDisk(int? choice, Action<bool> done)
+    {
+        bool mayGoOn;
+        try
+        {
+            mayGoOn = ChangedOnDiskChoice(choice);
+        }
+        catch (TextFileException ex)
+        {
+            FileError(ex.Message, done);
+            return;
+        }
+
+        done(mayGoOn);
+    }
+
+    // The effect of the answer to the question about a change on disk, and whether the document may go on after it.
+    private bool ChangedOnDiskChoice(int? choice)
+    {
+        if (choice == 1)
+        {
+            _file.Reload(); _format = _file.Text; _baseline = _format.Text;
+            _loading = true;
+            try { _view.Reload(_format); } finally { _loading = false; }
+            _dirty = false; _revision++; Changed?.Invoke();
+            return false;
+        }
+        if (choice != 2) return false;
+        if (File.Exists(Path))
+        {
+            _file.AcceptDiskState();
+            _baseline = _file.Text.Text;
+            _dirty = _view.Area.Text != _baseline;
+        }
+        else
+        {
+            _file.MarkMissing();
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    private void FileError(string message, Action<bool> done) => Confirm.Choose(_host.App, _view, "File error", message, ["OK"], _ => done(false));
+
     public void Save(Action<bool> completed)
     {
-        bool success = false;
-        try
+        // A question about the file is open over the editor, and its answer decides the save: the save is refused meanwhile.
+        if (DialogScope.Of(_view)?.HasOpenDialog == true)
         {
-            if (!CheckDisk()) return;
-            SourceText text = _format.WithText(_view.Area.Text);
-            if (text.Text.Contains('\0')) throw new TextFileException("Text contains a NUL character.");
-            if (text.Encoding.GetByteCount(text.Text) + (text.HasBom ? (text.Encoding.CodePage == 65001 ? 3 : 2) : 0) > TextEditorFactory.MaxBytes)
-                throw new TextFileException("The text exceeds the 16 MiB limit.");
-            _file.Save(text); _format = text; _baseline = text.Text; _dirty = false; success = true; Changed?.Invoke();
+            completed(false);
+            return;
         }
-        catch (TextFileException ex) { Confirm.Choose(_host.App, "Save error", ex.Message, "OK"); }
-        finally { completed(success); }
+
+        CheckDisk(ok =>
+        {
+            if (!ok)
+            {
+                completed(false);
+                return;
+            }
+
+            bool success = false;
+            bool asked = false;
+            try
+            {
+                SourceText text = _format.WithText(_view.Area.Text);
+                if (text.Text.Contains('\0')) throw new TextFileException("Text contains a NUL character.");
+                if (text.Encoding.GetByteCount(text.Text) + (text.HasBom ? (text.Encoding.CodePage == 65001 ? 3 : 2) : 0) > TextEditorFactory.MaxBytes)
+                    throw new TextFileException("The text exceeds the 16 MiB limit.");
+                _file.Save(text); _format = text; _baseline = text.Text; _dirty = false; success = true; Changed?.Invoke();
+            }
+            catch (TextFileException ex)
+            {
+                // The error box answers the save: completed is called when it closes, once.
+                asked = true;
+                Confirm.Choose(_host.App, _view, "Save error", ex.Message, ["OK"], _ => completed(false));
+            }
+            finally
+            {
+                if (!asked) completed(success);
+            }
+        });
     }
     public void Dispose() => _view.Dispose();
 }
@@ -280,13 +348,16 @@ internal sealed class TextEditorView : View
     {
         if (key == GoToLineKey)
         {
-            string? input = TextInputDialog.Ask(_host.App, "Go to line");
-            if (int.TryParse(input, out int line))
+            // The caret moves when the question closes with a number. The dialog is in this editor's tab.
+            TextInputDialog.Ask(_host.App, this, "Go to line", string.Empty, input =>
             {
-                Area.CaretOffset = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount)).Offset;
-            }
+                if (int.TryParse(input, out int line))
+                {
+                    Area.CaretOffset = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount)).Offset;
+                }
 
-            UpdatePosition();
+                UpdatePosition();
+            });
             return true;
         }
 
@@ -351,19 +422,30 @@ internal sealed class TextEditorView : View
             return;
         }
 
-        int? choice = Confirm.Choose(_host.App, "Replace", matches.Count == 1 ? "Replace 1 match?" : $"Replace in {matches.Count} matches?", "Replace next", "Replace all", "Cancel");
-        if (choice is not (0 or 1))
+        // The question and the replacement text are asked in this editor's tab, one after the other. The document cannot change while they are open: keys
+        // go to the dialogs, so the matches still hold when the replacement is given.
+        Confirm.Choose(_host.App, this, "Replace", matches.Count == 1 ? "Replace 1 match?" : $"Replace in {matches.Count} matches?", ["Replace next", "Replace all", "Cancel"], choice =>
         {
-            return;
-        }
+            if (choice is not (0 or 1))
+            {
+                return;
+            }
 
-        string? replacement = TextInputDialog.Ask(_host.App, "Replace with");
-        if (replacement is null)
-        {
-            return;
-        }
+            TextInputDialog.Ask(_host.App, this, "Replace with", string.Empty, replacement =>
+            {
+                if (replacement is null)
+                {
+                    return;
+                }
 
-        replacement = replacement.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", Area.LineBreak);
+                ReplaceMatches(matches, choice.Value, replacement.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", Area.LineBreak));
+            });
+        });
+    }
+
+    // Replaces the next match after the caret or selection, or all of them, with the replacement in the line break of the file.
+    private void ReplaceMatches(IReadOnlyList<SearchMatch> matches, int choice, string replacement)
+    {
         if (choice == 0)
         {
             int origin = Area.HasSelection ? Area.SelectionStart : Area.CaretOffset;

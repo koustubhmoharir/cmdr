@@ -66,8 +66,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private object? _recheck;
     private bool _quitting;
     private bool _disposed;
-    /// <summary>Receives terminal actions and their working directory.</summary>
-    internal Action<TerminalAction, string>? TerminalActionRequested { get; set; }
+    /// <summary>Receives terminal actions, their working directory, and the view of the tab they act for (the browser or the shown document).</summary>
+    internal Action<TerminalAction, string, View?>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
     internal IEditorSession? Active => _active?.Session;
@@ -75,17 +75,20 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     internal Action<string>? ReportError { get; set; }
     internal FileJobRunner Jobs => _jobs;
 
-    /// <summary>Asks about a conflict that the job waits for. Returns the answer, or null when the question is left unanswered. Replaced by tests.</summary>
-    internal Func<FileConflict, ConflictAnswer?> ConflictPrompt { get; set; }
+    /// <summary>
+    /// Asks about a conflict that the job waits for, in the browser's tab. The callback receives the answer, or null when the question is left
+    /// unanswered. Replaced by tests.
+    /// </summary>
+    internal Action<FileConflict, Action<ConflictAnswer?>> ConflictPrompt { get; set; }
 
     /// <summary>
-    /// Asks whether to delete the items that a Trash job could not move to the Trash. Returns true to delete them, false to leave them, or null when
-    /// the question is left unanswered. Replaced by tests.
+    /// Asks, in the browser's tab, whether to delete the items that a Trash job could not move to the Trash. The callback receives true to delete them,
+    /// false to leave them, or null when the question is left unanswered. Replaced by tests.
     /// </summary>
-    internal Func<IReadOnlyList<FileJobError>, bool?> SetAsidePrompt { get; set; }
+    internal Action<IReadOnlyList<FileJobError>, Action<bool?>> SetAsidePrompt { get; set; }
 
-    /// <summary>Shows the problems of a job that ended with errors. Replaced by tests.</summary>
-    internal Action<string, IReadOnlyList<FileJobError>> ProblemsPrompt { get; set; }
+    /// <summary>Shows, in the browser's tab, the problems of a job that ended with errors, and calls the callback when they are closed. Replaced by tests.</summary>
+    internal Action<string, IReadOnlyList<FileJobError>, Action> ProblemsPrompt { get; set; }
 
     /// <summary>Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled. Replaced by tests.</summary>
     internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, IEditorFactory?> EditorPrompt { get; set; }
@@ -120,14 +123,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
-        ConflictPrompt = conflict => ConflictDialog.Ask(app, conflict, _formats.Modified);
-        SetAsidePrompt = items => Confirm.Choose(app, "Delete", SetAsideQuestion(items), "Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them") switch
-        {
-            0 => true,
-            1 => false,
-            _ => null,
-        };
-        ProblemsPrompt = (title, errors) => ProblemsDialog.Show(app, title, errors);
+        // The job's questions and report are shown over the browser tab, which is the tab that started the job (see ShowPending).
+        ConflictPrompt = (conflict, answered) => ConflictDialog.Ask(app, _browser, conflict, _formats.Modified, answered);
+        SetAsidePrompt = (items, answered) => Confirm.Choose(app, _browser, "Delete", SetAsideQuestion(items), ["Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them"], choice =>
+            answered(choice switch
+            {
+                0 => true,
+                1 => false,
+                _ => null,
+            }));
+        ProblemsPrompt = (title, errors, closed) => ProblemsDialog.Show(app, _browser, title, errors, closed);
         StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         EditorPrompt = ChooseEditor;
         X = 0;
@@ -589,7 +594,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     }
     private void RunTerminalAction(TerminalAction action, string directory)
     {
-        if (TerminalActionRequested != null) TerminalActionRequested(action, directory);
+        // The action is for the shown tab: its questions and errors are shown over it.
+        if (TerminalActionRequested != null) TerminalActionRequested(action, directory, _browserShown ? _browser : _active?.Session.View);
         else Error("Terminal actions are unavailable in this session.");
     }
 
@@ -849,26 +855,34 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             return;
         }
 
+        // Each question is answered in its callback, which runs once its dialog has closed. The job goes on from there, and the next question or report
+        // is shown by the job's own change notice. While the dialog is open, the check above waits for it.
         if (_jobs.Question is { } question && !ReferenceEquals(question, _deferredQuestion))
         {
-            ConflictAnswer? answer = ConflictPrompt(question);
-            if (answer is null) _deferredQuestion = question;
-            else _jobs.Answer(answer);
+            ConflictPrompt(question, answer =>
+            {
+                if (answer is null) _deferredQuestion = question;
+                else if (ReferenceEquals(_jobs.Question, question)) _jobs.Answer(answer);
+            });
             return;
         }
 
         if (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
         {
-            bool? deletePermanently = SetAsidePrompt(setAside);
-            if (deletePermanently is null) _deferredSetAside = setAside;
-            else _jobs.AnswerSetAside(deletePermanently.Value);
+            SetAsidePrompt(setAside, deletePermanently =>
+            {
+                if (deletePermanently is null) _deferredSetAside = setAside;
+                else if (ReferenceEquals(_jobs.SetAside, setAside)) _jobs.AnswerSetAside(deletePermanently.Value);
+            });
             return;
         }
 
         if (_jobs.Unseen is { } unseen)
         {
-            ProblemsPrompt($"{FileJobRunner.Verb(unseen.Kind)} problems", unseen.Result.Errors);
-            _jobs.MarkSeen();
+            ProblemsPrompt($"{FileJobRunner.Verb(unseen.Kind)} problems", unseen.Result.Errors, () =>
+            {
+                if (!_disposed) _jobs.MarkSeen();
+            });
         }
     }
 
@@ -971,7 +985,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
     void IBrowserHost.ShowInfo(string text) => ShowInfo(text);
-    void IBrowserHost.ShowError(string message) => ShowError(message);
+    void IBrowserHost.ShowError(string message, Action? closed)
+    {
+        if (ReportError != null) { ReportError(message); closed?.Invoke(); }
+        else Confirm.Error(App, _browser, "Termex", message, closed);
+    }
     void IBrowserHost.LeaveBrowser() => LeaveBrowser();
     IReadOnlyList<PaletteCommand> IBrowserHost.CopyPathItems(string path) =>
         FilePathMenu.Commands(App, path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));

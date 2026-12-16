@@ -315,7 +315,7 @@ public sealed class WorkspaceDialogScopeTests
         };
         using var workspace = new Workspace(app, [factory], Directory.GetCurrentDirectory(), null, job);
         var asked = new List<string>();
-        workspace.ConflictPrompt = conflict => { asked.Add(conflict.Target); return new ConflictAnswer(ConflictChoice.Skip, false); };
+        workspace.ConflictPrompt = (conflict, answered) => { asked.Add(conflict.Target); answered(new ConflictAnswer(ConflictChoice.Skip, false)); };
         UiScenario.Run(app, workspace, Steps);
 
         IEnumerable<bool> Steps()

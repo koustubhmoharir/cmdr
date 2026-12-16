@@ -282,7 +282,12 @@ public sealed class TextEditorTests
     {
         OpenInWorkspace("one\ntwo", (app, session) =>
         {
-            Assert.True(Opens<TextInputDialog>(app, TextEditorView.GoToLineKey));
+            // The question is hosted in the editor's tab, so the workspace stays the top runnable (see TabDialogTests).
+            var view = Assert.IsType<TextEditorView>(session.View);
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.GoToLineKey);
+            Assert.IsType<TextInputDialog>(DialogScope.Of(view)!.TopDialog);
+            Assert.IsNotType<TextInputDialog>(app.TopRunnableView);
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
         });
     }
 

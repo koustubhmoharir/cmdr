@@ -14,17 +14,15 @@ namespace Termex;
 /// choice is selected. Enter or a click picks one; Esc leaves the question unanswered. The buttons have no letter keys, so a letter typed by accident
 /// picks nothing.
 /// </summary>
-internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
+internal sealed class ConflictDialog : Dialog<ConflictAnswer?>, IScopedDialog
 {
     /// <summary>The width of the dialog's content, inside its frame.</summary>
     internal const int ContentWidth = 38;
 
-    private readonly IApplication _app;
     private readonly List<Button> _buttons = [];
 
-    private ConflictDialog(IApplication app, FileConflict conflict, string? dateFormat)
+    private ConflictDialog(FileConflict conflict, string? dateFormat)
     {
-        _app = app;
         Title = "Already exists";
         Width = ContentWidth + 2;
         Height = 12;
@@ -43,7 +41,7 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
             {
                 e.Handled = true;
                 Result = answer;
-                _app.RequestStop(this);
+                RequestStop();
             };
             _buttons.Add(button);
             Add(button);
@@ -53,17 +51,31 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
         Initialized += (_, _) => _buttons[0].SetFocus();
     }
 
-    /// <summary>Shows the question and returns the answer, or null when it is left unanswered.</summary>
+    /// <summary>
+    /// Shows the question in the scope of <paramref name="from"/> (see <see cref="DialogScope.Show{TDialog}"/>) and gives the answer to
+    /// <paramref name="done"/> when it closes, or null when it is left unanswered.
+    /// </summary>
     /// <param name="app">The application the dialog runs in.</param>
+    /// <param name="from">The view that asks, such as the browser. May be <c>null</c> (application-modal).</param>
     /// <param name="conflict">The conflict.</param>
     /// <param name="dateFormat">The date format of the modified times (see <see cref="ModifiedText"/>), or null for Automatic.</param>
-    internal static ConflictAnswer? Ask(IApplication app, FileConflict conflict, string? dateFormat)
+    /// <param name="done">Receives the answer, or null when the question is left unanswered.</param>
+    internal static void Ask(IApplication app, View? from, FileConflict conflict, string? dateFormat, Action<ConflictAnswer?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(conflict);
-        using var dialog = new ConflictDialog(app, conflict, dateFormat);
-        app.Run(dialog);
-        return dialog.Result;
+        ArgumentNullException.ThrowIfNull(done);
+        var dialog = new ConflictDialog(conflict, dateFormat);
+        DialogScope.Show(app, from, dialog, closed => done(closed.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <summary>
@@ -124,7 +136,7 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>
     {
         if (key == Key.Esc)
         {
-            _app.RequestStop(this);
+            RequestStop();
             return true;
         }
 

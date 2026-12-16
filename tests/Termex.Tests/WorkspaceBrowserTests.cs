@@ -403,12 +403,12 @@ public sealed class WorkspaceBrowserTests
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
-            c.Browser.AskName = (_, _) => "made";
+            c.Browser.AskName = (_, _, done) => done("made");
             c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl);
             Assert.True(Directory.Exists(System.IO.Path.Combine(c.Root, "made")));
             Assert.Equal("made", c.Browser.List.Current?.Name);
 
-            c.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            c.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
             c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
             c.App.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
             Assert.Equal("d.txt", c.Browser.List.Current?.Name);
@@ -427,7 +427,7 @@ public sealed class WorkspaceBrowserTests
             c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt"));
             c.Workspace.Browse();
             bool asked = false;
-            c.Browser.AskName = (_, _) => { asked = true; return "b.txt"; };
+            c.Browser.AskName = (_, _, done) => { asked = true; done("b.txt"); };
             c.App.Keyboard.RaiseKeyDownEvent(Key.F2);
             Assert.False(asked);
             Assert.Single(c.Errors);
@@ -504,7 +504,7 @@ public sealed class WorkspaceBrowserTests
             Touch(System.IO.Path.Combine(root, "sub", "x.txt"));
         }, c =>
         {
-            c.Workspace.TerminalActionRequested = (action, directory) => started.Add((action, directory));
+            c.Workspace.TerminalActionRequested = (action, directory, _) => started.Add((action, directory));
             c.Workspace.Browse();
             c.Browser.List.Open(System.IO.Path.Combine(c.Root, "sub"));
             c.App.LayoutAndDraw();

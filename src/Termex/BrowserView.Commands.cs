@@ -280,17 +280,22 @@ internal sealed partial class BrowserView
     }
 
     // Asks for a name until the attempt succeeds or the user cancels. The attempt returns the message for a refused name, which is shown before the
-    // name is asked for again, with the text that was typed.
-    private void AskUntilDone(string title, string initial, Func<string, string?> attempt)
+    // name is asked for again, with the text that was typed. done runs once the attempt succeeds; a cancel runs nothing.
+    private void AskUntilDone(string title, string initial, Func<string, string?> attempt, Action? done = null)
     {
-        string text = initial;
-        while (AskName(title, text) is { } typed)
+        AskName(title, initial, typed =>
         {
+            if (typed is null) return;
             string? refusal = attempt(typed);
-            if (refusal is null) return;
-            _host.ShowError(refusal);
-            text = typed;
-        }
+            if (refusal is null)
+            {
+                done?.Invoke();
+                return;
+            }
+
+            // Asked again once the error is dismissed: shown over the browser, the error would otherwise lie under the new question.
+            _host.ShowError(refusal, () => AskUntilDone(title, typed, attempt, done));
+        });
     }
 
     // The new folder is selected in the active pane, and the other pane is read again, since it may show the parent folder.
@@ -312,11 +317,13 @@ internal sealed partial class BrowserView
             {
                 return ex.Message;
             }
+        }, () =>
+        {
+            if (created is null) return;
+            if (pane.List.IsSearching) pane.List.Refresh();
+            else pane.List.Reveal(created);
+            RefreshOther();
         });
-        if (created is null) return;
-        if (pane.List.IsSearching) pane.List.Refresh();
-        else pane.List.Reveal(created);
-        RefreshOther();
     }
 
     // A new file is opened in its editor, which creates it when it is saved. A name that is taken is refused: the editor would open that file.
@@ -366,11 +373,13 @@ internal sealed partial class BrowserView
             {
                 return ex.Message;
             }
+        }, () =>
+        {
+            if (renamed is null) return;
+            if (pane.List.IsSearching) pane.List.Refresh();
+            else pane.List.Reveal(renamed);
+            RefreshOther();
         });
-        if (renamed is null) return;
-        if (pane.List.IsSearching) pane.List.Refresh();
-        else pane.List.Reveal(renamed);
-        RefreshOther();
     }
 
     /// <summary>The entries without those inside another of the entries, which go with it. Search results can have both. Pure.</summary>
@@ -450,10 +459,12 @@ internal sealed partial class BrowserView
         List<(FolderEntry Entry, string Reason)> unavailable = CannotGoToTrash(targets);
         if (unavailable.Count > 0) message += $"\n\n{TrashWarning(unavailable, targets.Count, TrashBin.Name)}";
 
-        int? choice = Choose("Delete", message, choices);
-        string pressed = choice is { } index ? choices[index] : "_Cancel";
-        if (pressed == trash) StartJob(FileJobKind.Trash, targets, null);
-        else if (pressed == deleteForever) StartJob(FileJobKind.Delete, targets, null);
+        Choose("Delete", message, choices, choice =>
+        {
+            string pressed = choice is { } index ? choices[index] : "_Cancel";
+            if (pressed == trash) StartJob(FileJobKind.Trash, targets, null);
+            else if (pressed == deleteForever) StartJob(FileJobKind.Delete, targets, null);
+        });
     }
 
     // Copies or moves the marked entries, or the cursor's, to the other pane's folder when split, else to a folder the user types. A move guards the
@@ -464,26 +475,26 @@ internal sealed partial class BrowserView
         if (targets.Count == 0) return;
         if (kind == FileJobKind.Move && !Guarded("move", targets)) return;
         string verb = FileJobRunner.Verb(kind);
-        string? destination;
         if (Other is { } other)
         {
-            destination = other.Folder;
+            string destination = other.Folder;
             string subject = targets.Count == 1 ? targets[0].Name : $"{targets.Count} items";
 
             // The button has no hot key: it would be Alt+C or Alt+M, so holding the key that asks the question would also answer it.
-            if (Choose(verb, $"{verb} {subject} to {destination}?", [verb, "_Cancel"]) != 0) return;
+            Choose(verb, $"{verb} {subject} to {destination}?", [verb, "_Cancel"], choice =>
+            {
+                if (choice == 0) StartJob(kind, targets, destination);
+            });
         }
         else
         {
-            destination = AskDestination($"{verb} to", _active.List.Folder);
-            if (destination is null) return;
+            AskDestination($"{verb} to", _active.List.Folder, destination => StartJob(kind, targets, destination));
         }
-
-        StartJob(kind, targets, destination);
     }
 
-    // The folder the user types, resolved as the path field resolves it. A name that is not an existing folder is refused and asked again.
-    private string? AskDestination(string title, string folder)
+    // The folder the user types, resolved as the path field resolves it. A name that is not an existing folder is refused and asked again. The
+    // folder is given to chosen once one is settled; a cancel gives none.
+    private void AskDestination(string title, string folder, Action<string> chosen)
     {
         string? destination = null;
         AskUntilDone(title, folder, typed =>
@@ -492,8 +503,10 @@ internal sealed partial class BrowserView
             if (resolved is null || !Directory.Exists(resolved)) return $"'{typed}' is not an existing folder.";
             destination = resolved;
             return null;
+        }, () =>
+        {
+            if (destination is not null) chosen(destination);
         });
-        return destination;
     }
 
     // The first refusal is shown, and no entry is changed. True when every entry may go ahead.

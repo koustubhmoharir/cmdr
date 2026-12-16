@@ -25,7 +25,7 @@ public sealed class BrowserSplitTests
         public string? GuardFileOperation(string operation, string path) => null;
         public void RunTerminalAction(TerminalAction action, string directory) { }
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message) => Errors.Add(message);
+        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [];
         public void BrowserChanged() { }
@@ -372,7 +372,7 @@ public sealed class BrowserSplitTests
             CursorTo(h, "a.txt");
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            h.Browser.Choose = (title, message, choices) => { asked.Add((title, message, choices)); return 0; };
+            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
             Press(h, Key.C.WithAlt);
             yield return true;
             Assert.Equal(new[] { ("Copy", $"Copy a.txt to {sub}?", new[] { "Copy", "_Cancel" }) }, asked);
@@ -405,7 +405,7 @@ public sealed class BrowserSplitTests
             Press(h, Key.Space);
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            h.Browser.Choose = (title, message, choices) => { asked.Add((title, message, choices)); return 0; };
+            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
             Press(h, Key.M.WithAlt);
             yield return true;
             Assert.Equal(new[] { ("Move", $"Move 2 items to {sub}?", new[] { "Move", "_Cancel" }) }, asked);
@@ -467,7 +467,7 @@ public sealed class BrowserSplitTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
             foreach (bool tick in Split(h)) yield return tick;
             Press(h, Key.Tab);
             yield return true;
@@ -488,7 +488,7 @@ public sealed class BrowserSplitTests
 
         IEnumerable<bool> Body(Harness h)
         {
-            h.Browser.Choose = (_, _, choices) => DeleteChoice.Permanently(choices);
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
             string sub = System.IO.Path.Combine(h.Root, "sub");
             foreach (bool tick in Split(h)) yield return tick;
             h.Other.List.Open(sub);

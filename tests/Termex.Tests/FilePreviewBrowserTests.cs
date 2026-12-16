@@ -49,7 +49,7 @@ public sealed class FilePreviewBrowserTests
         public string? GuardFileOperation(string operation, string path) => null;
         public void RunTerminalAction(TerminalAction action, string directory) { }
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message) => Errors.Add(message);
+        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() { }
@@ -102,8 +102,8 @@ public sealed class FilePreviewBrowserTests
                 // A menu, a palette, a name and a choice are modal and would stop the loop the scenario runs on, so the tests replace them.
                 ShowMenu = (_, _) => { },
                 ShowPalette = _ => { },
-                AskName = (title, _) => { host.Asked.Add(title); return null; },
-                Choose = (title, _, _) => { host.Chosen.Add(title); return null; },
+                AskName = (title, _, done) => { host.Asked.Add(title); done(null); },
+                Choose = (title, _, _, chosen) => { host.Chosen.Add(title); chosen(null); },
             };
             host.AfterJob = browser.Refresh;
             window.Add(browser);

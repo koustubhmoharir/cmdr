@@ -96,9 +96,9 @@ public sealed class WorkspaceJobTests
             var context = new Context { App = app, Workspace = workspace, Factory = factory, Root = root, Parent = parent };
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = _ => { };
-            workspace.ConflictPrompt = _ => null;
-            workspace.SetAsidePrompt = _ => null;
-            workspace.ProblemsPrompt = (title, errors) => context.Problems.Add((title, errors));
+            workspace.ConflictPrompt = (_, answered) => answered(null);
+            workspace.SetAsidePrompt = (_, answered) => answered(null);
+            workspace.ProblemsPrompt = (title, errors, closed) => { context.Problems.Add((title, errors)); closed(); };
             workspace.StopPrompt = (_, message, _) => { context.Stops.Add(message); return 1; };
             UiScenario.Run(app, workspace, () => steps(context));
         }
@@ -163,7 +163,7 @@ public sealed class WorkspaceJobTests
             Directory.CreateDirectory(c.Destination);
             c.Workspace.Browse();
             var asked = new List<(string Title, string Initial)>();
-            c.Browser.AskName = (title, initial) => { asked.Add((title, initial)); return c.Destination; };
+            c.Browser.AskName = (title, initial, done) => { asked.Add((title, initial)); done(c.Destination); };
             Press(c, Key.C.WithAlt);
             foreach (bool tick in UiScenario.Until(() => File.Exists(System.IO.Path.Combine(c.Destination, "a.txt")), "The copy")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -191,7 +191,7 @@ public sealed class WorkspaceJobTests
             foreach (bool tick in UiScenario.Until(() => c.Browser.List.Current?.Name == "a.txt", "The cursor")) yield return tick;
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            c.Browser.Choose = (title, message, choices) => { asked.Add((title, message, choices)); return 0; };
+            c.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
             Press(c, Key.M.WithAlt);
             foreach (bool tick in UiScenario.Until(() => File.Exists(System.IO.Path.Combine(c.Destination, "a.txt")), "The move")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -227,8 +227,8 @@ public sealed class WorkspaceJobTests
             Assert.True(c.Workspace.Open(existing));
             c.Workspace.Browse();
             var conflicts = new List<string>();
-            c.Workspace.ConflictPrompt = conflict => { conflicts.Add(conflict.Target); return new ConflictAnswer(ConflictChoice.Overwrite, false); };
-            c.Browser.AskName = (_, _) => c.Destination;
+            c.Workspace.ConflictPrompt = (conflict, answered) => { conflicts.Add(conflict.Target); answered(new ConflictAnswer(ConflictChoice.Overwrite, false)); };
+            c.Browser.AskName = (_, _, done) => done(c.Destination);
             Press(c, Key.Space);
             Press(c, Key.CursorDown);
             Press(c, Key.Space);
@@ -257,7 +257,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             int asked = 0;
-            c.Workspace.ConflictPrompt = _ => { asked++; return new ConflictAnswer(ConflictChoice.Skip, false); };
+            c.Workspace.ConflictPrompt = (_, answered) => { asked++; answered(new ConflictAnswer(ConflictChoice.Skip, false)); };
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
             Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
@@ -290,11 +290,11 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             var asked = new List<ConflictAnswer?>();
-            c.Workspace.ConflictPrompt = _ =>
+            c.Workspace.ConflictPrompt = (_, answered) =>
             {
                 ConflictAnswer? answer = asked.Count == 0 ? null : new ConflictAnswer(ConflictChoice.Skip, false);
                 asked.Add(answer);
-                return answer;
+                answered(answer);
             };
             c.Workspace.Browse();
             Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
@@ -333,7 +333,7 @@ public sealed class WorkspaceJobTests
             c.Workspace.Browse();
             var asked = new List<string>();
             bool onBrowser = false;
-            c.Workspace.SetAsidePrompt = items => { asked.Add(items[0].Path); onBrowser = c.Browser.Visible; return true; };
+            c.Workspace.SetAsidePrompt = (items, answered) => { asked.Add(items[0].Path); onBrowser = c.Browser.Visible; answered(true); };
             c.Workspace.Jobs.Start(TrashOf(System.IO.Path.Combine(c.Root, "a.txt")), _ => { });
             foreach (bool tick in UiScenario.Until(() => answered is not null, "The answer")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -353,7 +353,7 @@ public sealed class WorkspaceJobTests
         {
             c.Workspace.Browse();
             int asks = 0;
-            c.Workspace.SetAsidePrompt = _ => { asks++; return asks == 1 ? null : true; };
+            c.Workspace.SetAsidePrompt = (_, answered) => { asks++; answered(asks == 1 ? null : true); };
             c.Workspace.Jobs.Start(TrashOf(System.IO.Path.Combine(c.Root, "a.txt")), _ => { });
             foreach (bool tick in UiScenario.Until(() => asks == 1, "The first question")) yield return tick;
 
@@ -694,7 +694,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             int asked = 0;
-            c.Workspace.ConflictPrompt = _ => { asked++; return new ConflictAnswer(ConflictChoice.Skip, false); };
+            c.Workspace.ConflictPrompt = (_, answered) => { asked++; answered(new ConflictAnswer(ConflictChoice.Skip, false)); };
             c.Workspace.StopPrompt = (_, _, _) =>
             {
                 // The question arrives while the quit is being decided.

@@ -35,11 +35,17 @@ internal sealed partial class BrowserView : View
     private bool _activated;
     private View? _focusOnActivate;
 
-    /// <summary>Asks for a name. The title and the text it starts with. Null when cancelled. Replaced by tests.</summary>
-    internal Func<string, string, string?> AskName { get; set; }
+    /// <summary>
+    /// Asks for a name, in the browser's tab: the title, the text it starts with, and the callback that receives the name, or null when cancelled.
+    /// Replaced by tests.
+    /// </summary>
+    internal Action<string, string, Action<string?>> AskName { get; set; }
 
-    /// <summary>Asks a question with buttons, the first being the default. Returns the index of the button, or null. Replaced by tests.</summary>
-    internal Func<string, string, string[], int?> Choose { get; set; }
+    /// <summary>
+    /// Asks a question with buttons, the first being the default, in the browser's tab: the title, the message, the buttons, and the callback that
+    /// receives the index of the button, or null when cancelled. Replaced by tests.
+    /// </summary>
+    internal Action<string, string, string[], Action<int?>> Choose { get; set; }
 
     /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
     internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
@@ -62,8 +68,8 @@ internal sealed partial class BrowserView : View
         _host = host;
         _columns = FileListColumns.ForThisSystem(formats: host.Formats);
         _startFolder = Path.GetFullPath(startFolder);
-        AskName = (title, initial) => TextInputDialog.Ask(app, title, initial);
-        Choose = (title, message, choices) => Confirm.Choose(app, title, message, choices);
+        AskName = (title, initial, done) => TextInputDialog.Ask(app, this, title, initial, done);
+        Choose = (title, message, choices, chosen) => Confirm.Choose(app, this, title, message, choices, chosen);
         ShowMenu = (anchor, groups) => CommandPalette.ShowContext(app, anchor, groups);
         ShowPalette = commands => CommandPalette.Show(app, commands);
         CanFocus = true;

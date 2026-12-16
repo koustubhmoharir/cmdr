@@ -27,11 +27,11 @@ public class ForegroundTests
         string? error = null;
         var actions = new ForegroundActions(app, workspace)
         {
-            ConfirmShell = _ => true,
+            ConfirmShell = (_, answered) => answered(true),
             ReportError = message => error = message,
             ReleaseTerminal = () => throw new NotSupportedException("unsupported test driver")
         };
-        actions.Request(TerminalAction.OpenShell, Path.GetTempPath());
+        actions.Request(TerminalAction.OpenShell, Path.GetTempPath(), null);
         Assert.Contains("Could not run program", error);
     }
 

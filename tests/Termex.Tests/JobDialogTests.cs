@@ -40,7 +40,9 @@ public sealed class JobDialogTests
             app.Keyboard.RaiseKeyDownEvent(script.Count > 0 ? script.Dequeue() : Key.Esc);
             return true;
         });
-        return ConflictDialog.Ask(app, conflict, null);
+        ConflictAnswer? answer = null;
+        ConflictDialog.Ask(app, null, conflict, null, result => answer = result);
+        return answer;
     }
 
     [Fact]
@@ -176,7 +178,9 @@ public sealed class JobDialogTests
             });
             return false;
         });
-        Assert.Equal(new ConflictAnswer(ConflictChoice.KeepBoth, false), ConflictDialog.Ask(app, Overwritable, null));
+        ConflictAnswer? answer = null;
+        ConflictDialog.Ask(app, null, Overwritable, null, result => answer = result);
+        Assert.Equal(new ConflictAnswer(ConflictChoice.KeepBoth, false), answer);
     }
 
     [Fact]
