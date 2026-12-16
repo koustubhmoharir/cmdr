@@ -91,6 +91,12 @@ public class RecentFilesTests
     }
 
     [Fact]
+    public void MaxEntries_IsOneHundred()
+    {
+        Assert.Equal(100, RecentFiles.MaxEntries);
+    }
+
+    [Fact]
     public void Load_TruncatesToMaxEntries()
     {
         using var dir = new TempDir();

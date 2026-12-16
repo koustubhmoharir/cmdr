@@ -33,6 +33,29 @@ public sealed class RepoRootTests
     }
 
     [Fact]
+    public void Nearest_gives_the_repository_closest_to_the_directory()
+    {
+        string inner = Path.Combine(Repo, "vendor", "lib");
+        string deepest = Path.Combine(inner, "src");
+
+        string? found = RepoRoot.Nearest(deepest, folder => folder == Repo || folder == inner);
+
+        Assert.Equal(inner, found);
+    }
+
+    [Fact]
+    public void Nearest_gives_null_when_no_folder_has_git()
+    {
+        Assert.Null(RepoRoot.Nearest(Path.Combine(Repo, "docs"), _ => false));
+    }
+
+    [Fact]
+    public void Nearest_of_an_empty_directory_is_null()
+    {
+        Assert.Null(RepoRoot.Nearest(string.Empty, _ => true));
+    }
+
+    [Fact]
     public void A_directory_with_git_is_its_own_root_when_nothing_encloses_it()
     {
         Assert.Equal(Repo, RepoRoot.Outermost(Repo, folder => folder == Repo));

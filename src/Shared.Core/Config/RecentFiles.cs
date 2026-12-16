@@ -8,8 +8,11 @@ namespace Shared.Core;
 /// </summary>
 public sealed class RecentFiles
 {
-    /// <summary>The maximum number of entries kept.</summary>
-    public const int MaxEntries = 20;
+    /// <summary>
+    /// The maximum number of entries kept. Termex groups its recent files by folder and repository, which needs a long list to be useful;
+    /// the other applications keep the same bound.
+    /// </summary>
+    public const int MaxEntries = 100;
 
     private readonly List<string> _files;
 
