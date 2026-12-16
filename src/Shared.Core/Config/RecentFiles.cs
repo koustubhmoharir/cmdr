@@ -4,22 +4,31 @@ namespace Shared.Core;
 
 /// <summary>
 /// The list of recently opened configuration files, most recent first, kept in the user's profile
-/// (see <see cref="DefaultStorePathFor"/>). Has no user interface.
+/// (see <see cref="DefaultStorePathFor"/>), and the set of pinned paths, which are files of the list or folders. Has no user interface.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Pins.</b> A pinned file is never dropped by <see cref="MaxEntries"/>: the limit counts only the unpinned files. The Recent files tree keeps
+/// pinned folders even when no recent file is under them. A pinned path that is not in <see cref="Files"/> is taken as a folder by the tree, so a
+/// pin is made for a file of the list or for a folder. <see cref="Remove"/> also unpins the path.
+/// </para>
+/// </remarks>
 public sealed class RecentFiles
 {
     /// <summary>
-    /// The maximum number of entries kept. Termex groups its recent files by folder and repository, which needs a long list to be useful;
+    /// The maximum number of unpinned entries kept. Termex groups its recent files by folder and repository, which needs a long list to be useful;
     /// the other applications keep the same bound.
     /// </summary>
     public const int MaxEntries = 100;
 
     private readonly List<string> _files;
+    private readonly HashSet<string> _pinned;
 
-    private RecentFiles(string storePath, List<string> files)
+    private RecentFiles(string storePath, List<string> files, HashSet<string> pinned)
     {
         StorePath = storePath;
         _files = files;
+        _pinned = pinned;
     }
 
     /// <summary>
@@ -43,9 +52,16 @@ public sealed class RecentFiles
     public IReadOnlyList<string> Files => _files.AsReadOnly();
 
     /// <summary>
+    /// The pinned paths: files of the list and folders, compared as <see cref="PathComparison"/> compares paths. Pinning and unpinning
+    /// change this set directly. It is not in any order.
+    /// </summary>
+    public IReadOnlySet<string> Pinned => _pinned;
+
+    /// <summary>
     /// Reads the store. Never throws for a missing, unreadable or malformed file, or a JSON null: those yield an empty list.
     /// Entries that are null, blank or not fully qualified are dropped; duplicates (compared as <see cref="PathComparison"/> compares
-    /// paths) keep the first occurrence; the list is truncated to <see cref="MaxEntries"/>.
+    /// paths) keep the first occurrence. The pinned paths are read first, so every pinned file is kept, and the unpinned files are truncated
+    /// to <see cref="MaxEntries"/>. A store without a pinned list has no pins.
     /// </summary>
     /// <param name="storePath">The store file. It need not exist.</param>
     public static RecentFiles Load(string storePath)
@@ -54,45 +70,52 @@ public sealed class RecentFiles
 
         string fullPath = Path.GetFullPath(storePath);
         var files = new List<string>();
+        var pinned = new HashSet<string>(PathComparison.Comparer);
         RecentFilesData? data = ReadData(fullPath);
 
-        if (data?.Files is not null)
+        if (data?.Pinned is not null)
         {
-            StringComparer comparer = PathComparison.Comparer;
-            var seen = new HashSet<string>(comparer);
-            foreach (string? entry in data.Files)
+            foreach (string? entry in data.Pinned)
             {
-                if (files.Count >= MaxEntries)
+                if (FullPathOf(entry) is { } normalized)
                 {
-                    break;
-                }
-
-                if (string.IsNullOrWhiteSpace(entry) || !Path.IsPathFullyQualified(entry))
-                {
-                    continue;
-                }
-
-                try
-                {
-                    string normalized = Path.GetFullPath(entry);
-                    if (seen.Add(normalized))
-                    {
-                        files.Add(normalized);
-                    }
-                }
-                catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
-                {
-                    // A malformed entry should not prevent other recent files from loading.
+                    pinned.Add(Path.TrimEndingDirectorySeparator(normalized));
                 }
             }
         }
 
-        return new RecentFiles(fullPath, files);
+        if (data?.Files is not null)
+        {
+            var seen = new HashSet<string>(PathComparison.Comparer);
+            int unpinned = 0;
+            foreach (string? entry in data.Files)
+            {
+                if (FullPathOf(entry) is not { } normalized || !seen.Add(normalized))
+                {
+                    continue;
+                }
+
+                // A pinned file is kept whatever its place in the store, and only the unpinned ones count toward MaxEntries.
+                if (!pinned.Contains(normalized))
+                {
+                    if (unpinned == MaxEntries)
+                    {
+                        continue;
+                    }
+
+                    unpinned++;
+                }
+
+                files.Add(normalized);
+            }
+        }
+
+        return new RecentFiles(fullPath, files, pinned);
     }
 
     /// <summary>
     /// Moves or inserts <paramref name="path"/> (as its full path) at the front. An existing equal entry is removed first, and the
-    /// list is truncated to <see cref="MaxEntries"/>. Does not save.
+    /// oldest unpinned entries are dropped beyond <see cref="MaxEntries"/>. Does not save.
     /// </summary>
     public void Add(string path)
     {
@@ -102,16 +125,12 @@ public sealed class RecentFiles
         StringComparer comparer = PathComparison.Comparer;
         _files.RemoveAll(entry => comparer.Equals(entry, fullPath));
         _files.Insert(0, fullPath);
-
-        if (_files.Count > MaxEntries)
-        {
-            _files.RemoveRange(MaxEntries, _files.Count - MaxEntries);
-        }
+        TrimToLimit();
     }
 
     /// <summary>
-    /// Removes the entry equal to the full path of <paramref name="path"/>.
-    /// Returns whether an entry was removed. Does not save.
+    /// Removes the entry equal to the full path of <paramref name="path"/>, and unpins that path.
+    /// Returns whether an entry was removed from the list. Does not save.
     /// </summary>
     public bool Remove(string path)
     {
@@ -119,7 +138,36 @@ public sealed class RecentFiles
 
         string fullPath = Path.GetFullPath(path);
         StringComparer comparer = PathComparison.Comparer;
+        _pinned.Remove(PinKey(path));
         return _files.RemoveAll(entry => comparer.Equals(entry, fullPath)) > 0;
+    }
+
+    /// <summary>
+    /// Pins <paramref name="path"/>, a file of the list or a folder. Returns whether it was not pinned before. Does not save.
+    /// </summary>
+    public bool Pin(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        return _pinned.Add(PinKey(path));
+    }
+
+    /// <summary>
+    /// Unpins <paramref name="path"/>. Returns whether it was pinned. Does not save.
+    /// </summary>
+    public bool Unpin(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        return _pinned.Remove(PinKey(path));
+    }
+
+    /// <summary>Whether <paramref name="path"/> is pinned.</summary>
+    public bool IsPinned(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        return _pinned.Contains(PinKey(path));
     }
 
     /// <summary>
@@ -132,7 +180,7 @@ public sealed class RecentFiles
     {
         try
         {
-            var data = new RecentFilesData { Files = new List<string?>(_files) };
+            var data = new RecentFilesData { Files = new List<string?>(_files), Pinned = new List<string?>(_pinned) };
             byte[] json = JsonSerializer.SerializeToUtf8Bytes(data, RecentFilesJsonContext.Default.RecentFilesData);
             AtomicFile.Write(StorePath, json);
 
@@ -145,6 +193,50 @@ public sealed class RecentFiles
         catch (UnauthorizedAccessException)
         {
             return false;
+        }
+    }
+
+    // Drops the oldest unpinned files beyond MaxEntries. Pinned files are never dropped, and they do not count toward the limit.
+    private void TrimToLimit()
+    {
+        var kept = new List<string>(_files.Count);
+        int unpinned = 0;
+        foreach (string entry in _files)
+        {
+            if (_pinned.Contains(entry))
+            {
+                kept.Add(entry);
+            }
+            else if (unpinned < MaxEntries)
+            {
+                unpinned++;
+                kept.Add(entry);
+            }
+        }
+
+        _files.Clear();
+        _files.AddRange(kept);
+    }
+
+    // The key a pinned path is stored under: its full path, without a trailing separator, so that a folder pinned with or without one is the same.
+    private static string PinKey(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    // The full path of a store entry, or null for an entry that is null, blank, not fully qualified or malformed.
+    private static string? FullPathOf(string? entry)
+    {
+        if (string.IsNullOrWhiteSpace(entry) || !Path.IsPathFullyQualified(entry))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Path.GetFullPath(entry);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            // A malformed entry should not prevent other entries from loading.
+            return null;
         }
     }
 
@@ -180,8 +272,11 @@ public sealed class RecentFiles
     }
 }
 
-// The on-disk shape: { "files": [ ... ] }. Entries are nullable so that a null entry in the file can be read and dropped.
+// The on-disk shape: { "files": [ ... ], "pinned": [ ... ] }. Entries are nullable so that a null entry in the file can be read and dropped.
+// A store written before pins existed has no "pinned" list, and loads with no pins.
 internal sealed class RecentFilesData
 {
     public List<string?>? Files { get; set; }
+
+    public List<string?>? Pinned { get; set; }
 }

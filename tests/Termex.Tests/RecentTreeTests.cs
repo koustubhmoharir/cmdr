@@ -1,3 +1,4 @@
+using Shared.Core;
 using Termex;
 
 namespace Termex.Tests;
@@ -31,8 +32,18 @@ public sealed class RecentTreeTests
         string context,
         Func<string, string?>? repoRootOf = null,
         Func<string, bool>? exists = null,
-        string filter = "") =>
-        RecentTree.Build(files.ToList(), context, repoRootOf ?? (_ => null), exists ?? (_ => true), Home, filter);
+        string filter = "",
+        IEnumerable<string>? pinned = null,
+        Func<string, bool>? folderExists = null) =>
+        RecentTree.Build(
+            files.ToList(),
+            context,
+            repoRootOf ?? (_ => null),
+            exists ?? (_ => true),
+            folderExists ?? (_ => true),
+            new HashSet<string>(pinned ?? [], PathComparison.Comparer),
+            Home,
+            filter);
 
     [Fact]
     public void The_three_groups_come_in_order_with_their_headers()
@@ -369,6 +380,215 @@ public sealed class RecentTreeTests
 
         Assert.Equal(new[] { "t/n1.md", "t/n2.md" }, FileNames(root));
         Assert.Empty(root.Folders);
+    }
+
+    [Fact]
+    public void Pinned_files_come_first_in_their_node_and_recency_is_kept_in_each_part()
+    {
+        string[] files =
+        {
+            Path.Combine(Proj, "x1.md"),
+            Path.Combine(Proj, "x2.md"),
+            Path.Combine(Proj, "x3.md"),
+            Path.Combine(Proj, "x4.md"),
+        };
+
+        RecentTreeNode root = Build(files, Proj, pinned: new[] { files[2], files[3] }).Single().Root;
+
+        Assert.Equal(new[] { "x3.md", "x4.md", "x1.md", "x2.md" }, FileNames(root));
+        Assert.Equal(new[] { true, true, false, false }, root.Files.Select(file => file.Pinned));
+    }
+
+    [Fact]
+    public void A_pinned_folder_with_one_file_keeps_its_node()
+    {
+        string[] files = { Path.Combine(Proj, "sub", "a.md"), Path.Combine(Proj, "b.md") };
+
+        RecentTreeNode root = Build(files, Proj, pinned: new[] { Path.Combine(Proj, "sub") }).Single().Root;
+
+        RecentTreeNode sub = Folder(root, "sub");
+        Assert.True(sub.Pinned);
+        Assert.Equal(new[] { "a.md" }, FileNames(sub));
+        Assert.Equal(new[] { "b.md" }, FileNames(root));
+    }
+
+    [Fact]
+    public void An_empty_pinned_folder_shows_in_its_group_and_makes_that_group_visible()
+    {
+        string docs = Path.Combine(Proj, "docs");
+        string[] files = { Path.Combine(docs, "a.md") };
+
+        IReadOnlyList<RecentGroup> groups = Build(files, docs, RepoAt(Proj), pinned: new[] { Path.Combine(Proj, "src") });
+
+        Assert.Equal(new[] { RecentGroupKind.Folder, RecentGroupKind.Repository }, groups.Select(group => group.Kind));
+        RecentTreeNode src = Assert.Single(Group(groups, RecentGroupKind.Repository).Root.Folders);
+        Assert.Equal("src", src.Name);
+        Assert.True(src.Pinned);
+        Assert.Empty(src.Files);
+        Assert.Empty(src.Folders);
+        Assert.False(src.Missing);
+    }
+
+    [Fact]
+    public void A_pinned_folder_is_not_merged_with_its_child()
+    {
+        string[] files =
+        {
+            Path.Combine(Proj, "src", "Termex", "1.md"),
+            Path.Combine(Proj, "src", "Termex", "2.md"),
+            Path.Combine(Proj, "src", "Termex", "3.md"),
+        };
+
+        RecentTreeNode root = Build(files, Proj, pinned: new[] { Path.Combine(Proj, "src") }).Single().Root;
+
+        RecentTreeNode src = Assert.Single(root.Folders);
+        Assert.Equal("src", src.Name);
+        Assert.True(src.Pinned);
+        Assert.Empty(src.Files);
+        RecentTreeNode termex = Assert.Single(src.Folders);
+        Assert.Equal("Termex", termex.Name);
+        Assert.False(termex.Pinned);
+    }
+
+    [Fact]
+    public void An_unpinned_chain_above_a_pinned_folder_merges_only_down_to_its_parent()
+    {
+        string pinned = Path.Combine(Proj, "a", "b", "p");
+
+        RecentTreeNode root = Build(new[] { Path.Combine(Proj, "a.md") }, Proj, pinned: new[] { pinned }).Single().Root;
+
+        RecentTreeNode merged = Assert.Single(root.Folders);
+        Assert.Equal("a/b", merged.Name);
+        Assert.Equal(Path.Combine(Proj, "a", "b"), merged.Key);
+        Assert.False(merged.Pinned);
+        RecentTreeNode p = Assert.Single(merged.Folders);
+        Assert.Equal("p", p.Name);
+        Assert.True(p.Pinned);
+    }
+
+    [Fact]
+    public void Pinned_folders_come_first_among_siblings_and_an_empty_one_follows_the_others_by_path()
+    {
+        string[] files =
+        {
+            Path.Combine(Proj, "a", "1.md"),
+            Path.Combine(Proj, "a", "2.md"),
+            Path.Combine(Proj, "a", "3.md"),
+        };
+        string[] pinned = { Path.Combine(Proj, "z"), Path.Combine(Proj, "m"), Path.Combine(Proj, "a") };
+
+        RecentTreeNode root = Build(files, Proj, pinned: pinned).Single().Root;
+
+        Assert.Equal(new[] { "a", "m", "z" }, root.Folders.Select(folder => folder.Name));
+        Assert.All(root.Folders, folder => Assert.True(folder.Pinned));
+    }
+
+    [Fact]
+    public void A_pinned_ancestor_of_the_context_goes_to_Elsewhere()
+    {
+        string docs = Path.Combine(Proj, "docs");
+
+        IReadOnlyList<RecentGroup> groups = Build(new[] { Path.Combine(docs, "a.md") }, docs, pinned: new[] { Proj });
+
+        Assert.Equal(new[] { RecentGroupKind.Folder, RecentGroupKind.Elsewhere }, groups.Select(group => group.Kind));
+        Assert.Empty(Group(groups, RecentGroupKind.Folder).Root.Folders);
+        RecentTreeNode home = Assert.Single(Group(groups, RecentGroupKind.Elsewhere).Root.Folders);
+        Assert.Equal("~", home.Name);
+        RecentTreeNode proj = Assert.Single(home.Folders);
+        Assert.Equal("proj", proj.Name);
+        Assert.True(proj.Pinned);
+    }
+
+    [Fact]
+    public void A_pinned_ancestor_of_the_context_under_the_repository_goes_to_Elsewhere_not_the_repository_group()
+    {
+        string docs = Path.Combine(Proj, "docs");
+        string[] files = { Path.Combine(docs, "a.md"), Path.Combine(Home, "x.md") };
+
+        IReadOnlyList<RecentGroup> groups = Build(files, docs, RepoAt(Home), pinned: new[] { Proj });
+
+        Assert.Equal(
+            new[] { RecentGroupKind.Folder, RecentGroupKind.Repository, RecentGroupKind.Elsewhere },
+            groups.Select(group => group.Kind));
+        Assert.Equal(new[] { "x.md" }, FileNames(Group(groups, RecentGroupKind.Repository).Root));
+        RecentTreeNode home = Assert.Single(Group(groups, RecentGroupKind.Elsewhere).Root.Folders);
+        Assert.True(Assert.Single(home.Folders).Pinned);
+    }
+
+    [Fact]
+    public void A_pinned_repository_root_is_the_root_of_the_repository_group_with_nothing_extra()
+    {
+        string docs = Path.Combine(Proj, "docs");
+
+        IReadOnlyList<RecentGroup> groups = Build(new[] { Path.Combine(docs, "a.md") }, docs, RepoAt(Proj), pinned: new[] { Proj });
+
+        Assert.Equal(new[] { RecentGroupKind.Folder, RecentGroupKind.Repository }, groups.Select(group => group.Kind));
+        RecentTreeNode repository = Group(groups, RecentGroupKind.Repository).Root;
+        Assert.False(repository.Pinned);
+        Assert.Empty(repository.Files);
+        Assert.Empty(repository.Folders);
+    }
+
+    [Fact]
+    public void A_pinned_context_shows_its_group_with_nothing_extra()
+    {
+        IReadOnlyList<RecentGroup> groups = Build(Array.Empty<string>(), Proj, pinned: new[] { Proj });
+
+        RecentGroup folder = Assert.Single(groups);
+        Assert.Equal(RecentGroupKind.Folder, folder.Kind);
+        Assert.Empty(folder.Root.Files);
+        Assert.Empty(folder.Root.Folders);
+    }
+
+    [Fact]
+    public void A_pinned_folder_that_does_not_exist_is_shown_as_missing()
+    {
+        string gone = Path.Combine(Proj, "gone");
+        string here = Path.Combine(Proj, "here");
+
+        RecentTreeNode root = Build(
+            new[] { Path.Combine(Proj, "a.md") },
+            Proj,
+            pinned: new[] { gone, here },
+            folderExists: path => path != gone).Single().Root;
+
+        Assert.Collection(
+            root.Folders,
+            folder =>
+            {
+                Assert.Equal("gone", folder.Name);
+                Assert.True(folder.Pinned);
+                Assert.True(folder.Missing);
+            },
+            folder =>
+            {
+                Assert.Equal("here", folder.Name);
+                Assert.True(folder.Pinned);
+                Assert.False(folder.Missing);
+            });
+    }
+
+    [Fact]
+    public void A_filter_hides_empty_pinned_folders_and_shows_pinned_folders_with_matching_files()
+    {
+        string[] files = { Path.Combine(Proj, "box", "note.md"), Path.Combine(Proj, "other", "x.md") };
+        string[] pinned = { Path.Combine(Proj, "empty"), Path.Combine(Proj, "box"), Path.Combine(Proj, "other") };
+
+        IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "note", pinned: pinned);
+
+        RecentGroup folder = Assert.Single(groups);
+        RecentTreeNode box = Assert.Single(folder.Root.Folders);
+        Assert.Equal("box", box.Name);
+        Assert.True(box.Pinned);
+        Assert.Equal(new[] { "note.md" }, FileNames(box));
+    }
+
+    [Fact]
+    public void A_filter_does_not_show_the_group_of_a_pinned_context_alone()
+    {
+        IReadOnlyList<RecentGroup> groups = Build(new[] { Path.Combine(Proj, "a.md") }, Proj, filter: "zzz", pinned: new[] { Proj });
+
+        Assert.Empty(groups);
     }
 
     // The separator of the displayed headers is "/" on every platform.

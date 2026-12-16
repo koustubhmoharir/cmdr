@@ -337,7 +337,8 @@ internal sealed class RecentFilesDialog : FilterDialogBase<string?>
     {
         string filter = Filter.Text;
         IReadOnlyList<string> files = _recent?.Files ?? [];
-        IReadOnlyList<RecentGroup> groups = RecentTree.Build(files, _context, _repoRootOf, _exists, _home, filter);
+        IReadOnlySet<string> pinned = _recent?.Pinned ?? new HashSet<string>();
+        IReadOnlyList<RecentGroup> groups = RecentTree.Build(files, _context, _repoRootOf, _exists, Directory.Exists, pinned, _home, filter);
         int width = _tree.Viewport.Width;
         _layout = RecentLayout.Build(groups, width, _collapsed, expandAll: filter.Length > 0);
         _layoutWidth = width;

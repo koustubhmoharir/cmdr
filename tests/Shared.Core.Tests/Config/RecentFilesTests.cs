@@ -314,5 +314,126 @@ public class RecentFilesTests
     }
 
     // A JSON string literal for a path, so that paths with backslashes (Windows) are escaped.
+    [Fact]
+    public void Pin_and_Unpin_return_whether_anything_changed()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+
+        Assert.True(recent.Pin(dir.Path));
+        Assert.False(recent.Pin(dir.Path));
+        Assert.True(recent.IsPinned(dir.Path));
+        Assert.True(recent.Unpin(dir.Path));
+        Assert.False(recent.Unpin(dir.Path));
+        Assert.False(recent.IsPinned(dir.Path));
+    }
+
+    [Fact]
+    public void Pinned_paths_are_normalized_like_files()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+
+        Assert.True(recent.Pin(Path.Combine(dir.Path, "sub", "..", "a.json")));
+        Assert.False(recent.Pin(dir.File("a.json")));
+        Assert.True(recent.IsPinned(dir.File("a.json")));
+        Assert.True(recent.Pin(dir.Path + Path.DirectorySeparatorChar));
+        Assert.True(recent.IsPinned(dir.Path));
+        Assert.Equal(2, recent.Pinned.Count);
+    }
+
+    [Fact]
+    public void Pins_are_saved_and_loaded_with_the_files()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("recent.json");
+        var recent = RecentFiles.Load(path);
+        recent.Add(dir.File("a.json"));
+        recent.Pin(dir.File("a.json"));
+        recent.Pin(dir.File("folder"));
+
+        Assert.True(recent.TrySave());
+
+        RecentFiles reloaded = RecentFiles.Load(path);
+        Assert.Equal(new[] { dir.File("a.json") }, reloaded.Files);
+        Assert.True(reloaded.IsPinned(dir.File("a.json")));
+        Assert.True(reloaded.IsPinned(dir.File("folder")));
+        Assert.Equal(2, reloaded.Pinned.Count);
+    }
+
+    [Fact]
+    public void A_store_without_pins_loads_with_none()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("recent.json");
+        File.WriteAllText(path, "{ \"files\": [" + Quote(dir.File("a.json")) + "] }");
+
+        RecentFiles recent = RecentFiles.Load(path);
+
+        Assert.Equal(new[] { dir.File("a.json") }, recent.Files);
+        Assert.Empty(recent.Pinned);
+    }
+
+    [Fact]
+    public void Load_normalizes_pinned_paths_and_drops_invalid_ones()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("recent.json");
+        string alias = Path.Combine(dir.Path, "sub", "..", "folder") + Path.DirectorySeparatorChar;
+        File.WriteAllText(path, "{ \"pinned\": [null, \"\", \"relative/x\", " + Quote(alias) + ", " + Quote(dir.File("folder")) + "] }");
+
+        RecentFiles recent = RecentFiles.Load(path);
+
+        Assert.Equal(new[] { dir.File("folder") }, recent.Pinned);
+    }
+
+    [Fact]
+    public void A_pinned_file_is_kept_when_more_than_MaxEntries_unpinned_files_are_added_after_it()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("keep.json"));
+        recent.Pin(dir.File("keep.json"));
+
+        for (int i = 0; i < RecentFiles.MaxEntries + 5; i++)
+        {
+            recent.Add(dir.File($"f{i}.json"));
+        }
+
+        Assert.Equal(RecentFiles.MaxEntries + 1, recent.Files.Count);
+        Assert.Equal(dir.File("keep.json"), recent.Files[^1]);
+        Assert.Equal(dir.File($"f{RecentFiles.MaxEntries + 4}.json"), recent.Files[0]);
+    }
+
+    [Fact]
+    public void Load_keeps_a_pinned_file_beyond_the_limit_and_truncates_only_the_unpinned_ones()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("recent.json");
+        var entries = Enumerable.Range(0, RecentFiles.MaxEntries + 20).Select(i => dir.File($"f{i}.json")).ToList();
+        string pinned = entries[RecentFiles.MaxEntries + 10];
+        File.WriteAllText(path, JsonSerializer.Serialize(new { files = entries, pinned = new[] { pinned } }));
+
+        RecentFiles recent = RecentFiles.Load(path);
+
+        Assert.Equal(RecentFiles.MaxEntries + 1, recent.Files.Count);
+        Assert.Contains(pinned, recent.Files);
+        Assert.Equal(entries.Take(RecentFiles.MaxEntries), recent.Files.Where(file => file != pinned));
+    }
+
+    [Fact]
+    public void Remove_also_unpins_the_path()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("a.json"));
+        recent.Pin(dir.File("a.json"));
+
+        Assert.True(recent.Remove(dir.File("a.json")));
+
+        Assert.False(recent.IsPinned(dir.File("a.json")));
+        Assert.Empty(recent.Pinned);
+    }
+
     private static string Quote(string value) => JsonSerializer.Serialize(value);
 }

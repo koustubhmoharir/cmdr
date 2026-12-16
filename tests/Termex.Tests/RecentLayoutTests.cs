@@ -28,7 +28,8 @@ public sealed class RecentLayoutTests
         string filter = "",
         Func<string, bool>? exists = null)
     {
-        IReadOnlyList<RecentGroup> groups = RecentTree.Build(files.ToList(), Proj, _ => null, exists ?? (_ => true), Home, filter);
+        IReadOnlyList<RecentGroup> groups = RecentTree.Build(
+            files.ToList(), Proj, _ => null, exists ?? (_ => true), _ => true, new HashSet<string>(), Home, filter);
         return RecentLayout.Build(groups, width, collapsed ?? new HashSet<string>(), expandAll);
     }
 
