@@ -15,7 +15,8 @@ internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Show
 /// <summary>
 /// One side of the browser tab: the path row, with the status at its right, the folder's list, and the find row while finding. A pane has its
 /// own folder, history, marks, search, sort and file type. The browser shows one pane, or two side by side, and decides which one is active.
-/// A file's preview takes the place of the list while it shows (see <see cref="FilePreview"/>).
+/// A file's preview takes the place of the list while it shows (see <see cref="FilePreview"/>), and its header takes the place of the path row
+/// (see <see cref="PreviewHeader"/>).
 /// </summary>
 /// <remarks>
 /// The path shows the folder again once the user leaves it, and it is read-only while the pane is not the active one, so that the active pane is
@@ -27,6 +28,7 @@ internal sealed class BrowserPane : View
     private readonly FileListView _list;
     private readonly TextField _path;
     private readonly Label _status;
+    private readonly PreviewHeader _previewHeader;
     private readonly View _findRow;
     private readonly TextField _find;
     private readonly FilePreview _preview;
@@ -62,6 +64,9 @@ internal sealed class BrowserPane : View
 
         _status = new Label { X = 0, Y = 0, Width = 0, Height = 1 };
 
+        // Shown in place of the path and the status while a preview shows, so that the row is not taken for the file's first line.
+        _previewHeader = new PreviewHeader { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = false };
+
         _find = new TextField { X = 6, Y = 0, Width = Dim.Fill(), Height = 1 };
         _find.Autocomplete = null;
         _find.ValueChanged += (_, e) => _list.Search(e.NewValue ?? string.Empty);
@@ -79,7 +84,7 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(_path, _status, _list, _findRow, _preview, _preview.FindBar);
+        Add(_path, _status, _previewHeader, _list, _findRow, _preview, _preview.FindBar);
         UpdateStatus();
     }
 
@@ -115,6 +120,7 @@ internal sealed class BrowserPane : View
     internal TextField FindField => _find;
     internal View FindRow => _findRow;
     internal Label StatusLabel => _status;
+    internal PreviewHeader PreviewHeaderView => _previewHeader;
     internal FilePreview Preview => _preview;
 
     /// <summary>Shows the list only for the file types the type shows. Null, or a type that shows every entry, lists all of them.</summary>
@@ -134,7 +140,7 @@ internal sealed class BrowserPane : View
         UpdatePathEnabled();
     }
 
-    // The path is editable only in the active pane, and not while a file's preview shows, which names the file in it.
+    // The path is editable only in the active pane, and not while a file's preview shows, when the header names the file instead.
     private void UpdatePathEnabled() => _path.Enabled = _isActive && !_preview.IsShown;
 
     /// <summary>Puts the path's text in the field, unless the user is typing in it. The browser calls it when the folder shown may have changed.</summary>
@@ -275,25 +281,30 @@ internal sealed class BrowserPane : View
         _preview.Begin(entry.FullPath);
     }
 
-    // The preview is shown: the list is set aside, with its find row, and the path names the file.
+    // The preview is shown: the list is set aside, with its find row, and the header takes the path row's place, which names the file.
     private void OnPreviewShown()
     {
         _findRowWasVisible = _findRow.Visible;
         _findRow.Visible = false;
         UpdateListHeight();
         _list.Visible = false;
-        PutPath(_preview.FilePath ?? string.Empty);
+        _path.Visible = false;
+        _status.Visible = false;
+        _previewHeader.Visible = true;
         UpdatePathEnabled();
         UpdateStatus();
         PreviewChanged?.Invoke();
     }
 
-    // The preview is closed: the list is back with its state, and has the focus.
+    // The preview is closed: the list is back with its state, and has the focus. The path row is the path field again.
     private void OnPreviewClosed()
     {
         _findRow.Visible = _findRowWasVisible;
         UpdateListHeight();
         _list.Visible = true;
+        _previewHeader.Visible = false;
+        _path.Visible = true;
+        _status.Visible = true;
         PutPath(Folder);
         UpdatePathEnabled();
         _list.SetFocus();
@@ -342,6 +353,9 @@ internal sealed class BrowserPane : View
         }
 
         if (_status.Text != text) _status.Text = text;
+
+        // While the preview shows, the header carries the same status and the file's path.
+        if (_preview.IsShown) _previewHeader.Set(_preview.FilePath ?? string.Empty, text);
     }
 
     private string StatusText()

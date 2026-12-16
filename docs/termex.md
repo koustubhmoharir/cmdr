@@ -117,7 +117,8 @@ Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open 
 
 ### Preview
 
-Right on a file shows its text in place of the list, read-only and word-wrapped to the width of the pane. The status
+Right on a file shows its text in place of the list, read-only and word-wrapped to the width of the pane. The path row
+becomes a header on the bar colours: the file's full path, with its name in the active tab's yellow. The status
 says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
 number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
 copies a selection. Esc closes a find bar first, then the preview; Ctrl+L closes it and types a path. Enter closes the

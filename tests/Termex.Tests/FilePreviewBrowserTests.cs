@@ -156,6 +156,21 @@ public sealed class FilePreviewBrowserTests
 
     private static string Row(Harness h, int row) => UiScenario.Row(h.App, row);
 
+    // The cell at a row and a column, as the driver holds it after a layout and draw.
+    private static Terminal.Gui.Drawing.Attribute Cell(Harness h, int row, int column)
+    {
+        h.App.LayoutAndDraw();
+        return h.App.Driver!.Contents![row, column].Attribute ?? default;
+    }
+
+    // The row of the header: the one that shows the preview's status, which only the header shows while a preview is shown.
+    private static int HeaderRow(Harness h)
+    {
+        int row = Enumerable.Range(0, h.App.Screen.Height).FirstOrDefault(row => Row(h, row).Contains("preview  ", StringComparison.Ordinal), -1);
+        Assert.True(row >= 0, "The header shows the preview's status");
+        return row;
+    }
+
     // The screen and the focus, for the message of a failed assertion.
     private static string Dump(Harness h, string when) =>
         $"{when}: preview focus {h.Preview.HasFocus}, area focus {h.Preview.Area.HasFocus}, shown {h.Active.IsPreviewing}, find {h.Preview.FindOpen}\n"
@@ -193,7 +208,7 @@ public sealed class FilePreviewBrowserTests
     // Point 1: Right on a file shows its text, and Right on a folder enters it.
 
     [Fact]
-    public void Right_on_a_file_shows_its_text_in_place_of_the_list_with_the_path_and_the_status_of_the_preview()
+    public void Right_on_a_file_shows_its_text_in_place_of_the_list_with_the_header_of_the_preview()
     {
         Scenario(root => Write(root, "text.txt", Text()), Body);
 
@@ -202,7 +217,8 @@ public sealed class FilePreviewBrowserTests
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
 
             Assert.False(h.List.Visible);
-            Assert.Equal(Path.Combine(h.Root, "text.txt"), h.PathBox.Text);
+            Assert.True(h.Active.PreviewHeaderView.Visible);
+            Assert.False(h.PathBox.Visible);
             Assert.False(h.PathBox.Enabled);
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
@@ -902,8 +918,178 @@ public sealed class FilePreviewBrowserTests
             Assert.False(h.Active.IsPreviewing);
             Assert.True(h.PathBox.HasFocus);
             Assert.True(h.PathBox.Enabled);
+            Assert.True(h.PathBox.Visible);
+            Assert.False(h.Active.PreviewHeaderView.Visible);
             yield return true;
         }
+    }
+
+    // The header takes the path row while the preview shows, and the path and the status come back when it closes.
+
+    [Fact]
+    public void The_header_takes_the_path_row_while_the_preview_shows_and_the_path_and_status_come_back_when_it_closes()
+    {
+        Scenario(root => Write(root, "text.txt", Text()), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Assert.False(h.Active.PreviewHeaderView.Visible);
+            Assert.True(h.PathBox.Visible);
+            Assert.True(h.Active.StatusLabel.Visible);
+
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+
+            Assert.True(h.Active.PreviewHeaderView.Visible);
+            Assert.False(h.PathBox.Visible);
+            Assert.False(h.Active.StatusLabel.Visible);
+
+            Press(h, Key.CursorLeft);
+
+            Assert.False(h.Active.IsPreviewing);
+            Assert.False(h.Active.PreviewHeaderView.Visible);
+            Assert.True(h.PathBox.Visible);
+            Assert.True(h.Active.StatusLabel.Visible);
+            Assert.Equal(h.Root, h.PathBox.Text);
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void The_header_shows_the_full_path_and_the_status_with_the_file_name_in_the_tab_colour()
+    {
+        Scenario(root => Write(root, "text.txt", Text()), Body, width: 160);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+
+            string path = Path.Combine(h.Root, "text.txt");
+            int row = HeaderRow(h);
+            string text = Row(h, row);
+            int start = text.IndexOf(path, StringComparison.Ordinal);
+            Assert.True(start >= 0, $"The header shows the full path: {text}");
+            Assert.Contains("preview  Top  61 lines", text, StringComparison.Ordinal);
+
+            // The directory part, with its separator, is in the bar's text colour; the file name is bold in the active tab's colour.
+            int nameStart = start + path.Length - "text.txt".Length;
+            for (int column = start; column < nameStart; column++)
+            {
+                Terminal.Gui.Drawing.Attribute cell = Cell(h, row, column);
+                Assert.Equal(BarColors.Text, cell.Foreground);
+                Assert.Equal(BarColors.Background, cell.Background);
+            }
+
+            for (int column = nameStart; column < start + path.Length; column++)
+            {
+                Terminal.Gui.Drawing.Attribute cell = Cell(h, row, column);
+                Assert.Equal(TabBar.SelectedBackground, cell.Foreground);
+                Assert.Equal(BarColors.Background, cell.Background);
+                Assert.True((cell.Style & TextStyle.Bold) != 0, $"The file name is bold at column {column}");
+            }
+
+            // The status is in the bar's text colour, and the last cell of the row is painted on the bar's background.
+            int statusStart = text.IndexOf("preview", StringComparison.Ordinal);
+            Assert.Equal(BarColors.Text, Cell(h, row, statusStart).Foreground);
+            Assert.Equal(BarColors.Background, Cell(h, row, statusStart).Background);
+            Assert.Equal(BarColors.Background, Cell(h, row, h.App.Screen.Width - 1).Background);
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void The_header_cuts_the_directory_in_the_middle_and_keeps_the_file_name_and_the_status_when_narrow()
+    {
+        Scenario(root => Write(root, "text.txt", Text()), Body, width: 60);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+
+            string text = Row(h, HeaderRow(h));
+            Assert.Contains("…", text, StringComparison.Ordinal);
+            Assert.Contains("text.txt", text, StringComparison.Ordinal);
+            Assert.Contains("preview  Top  61 lines", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(Path.Combine(h.Root, "text.txt"), text, StringComparison.Ordinal);
+            yield return true;
+        }
+    }
+
+    // The layout of the header's row, as the view draws it, without a screen.
+
+    [Fact]
+    public void Layout_shows_the_whole_path_and_the_status_when_they_fit()
+    {
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/home/me/docs/notes.txt", "preview  Top  3 lines", 80);
+
+        Assert.Equal("/home/me/docs/", layout.Directory);
+        Assert.Equal("notes.txt", layout.Name);
+        Assert.Equal("preview  Top  3 lines", layout.Status);
+    }
+
+    [Fact]
+    public void Layout_cuts_the_directory_in_the_middle_and_keeps_the_name_whole()
+    {
+        // The row has 26 columns: the status takes 7 and its gap 2, the name 8, so the directory has 9 for "/very/long/dir/".
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/very/long/dir/name.txt", "preview", 26);
+
+        Assert.Equal("/ver…dir/", layout.Directory);
+        Assert.Equal("name.txt", layout.Name);
+        Assert.Equal("preview", layout.Status);
+    }
+
+    [Fact]
+    public void Layout_cuts_the_name_at_its_right_end_when_it_does_not_fit_alone()
+    {
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/d/averyveryverylongname.txt", string.Empty, 12);
+
+        Assert.Equal(string.Empty, layout.Directory);
+        Assert.Equal(TextWidth.Truncate("averyveryverylongname.txt", 12), layout.Name);
+        Assert.StartsWith("averyvery", layout.Name, StringComparison.Ordinal);
+        Assert.True(TextWidth.Columns(layout.Name) <= 12);
+    }
+
+    [Fact]
+    public void Layout_leaves_the_gap_between_the_path_and_a_wide_status()
+    {
+        // The status is 6 columns wide and the gap 2, so the path has 20 - 6 - 2 = 12 columns: the name 5 and the directory 5.
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/a/b/c.txt", "日本語", 20);
+
+        Assert.Equal("/a/b/", layout.Directory);
+        Assert.Equal("c.txt", layout.Name);
+        Assert.Equal("日本語", layout.Status);
+        Assert.True(TextWidth.Columns(layout.Directory + layout.Name) + 2 + TextWidth.Columns(layout.Status) <= 20);
+    }
+
+    [Fact]
+    public void Layout_drops_the_path_when_no_room_is_left_after_the_status_and_the_gap()
+    {
+        string status = "preview  Top  3 lines";
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/a/b/c.txt", status, TextWidth.Columns(status) + 1);
+
+        Assert.Equal(string.Empty, layout.Directory);
+        Assert.Equal(string.Empty, layout.Name);
+        Assert.Equal(status, layout.Status);
+    }
+
+    [Fact]
+    public void Layout_cuts_a_status_wider_than_the_row_and_shows_no_path()
+    {
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/a/b.txt", "0123456789abcdef", 10);
+
+        Assert.Equal(string.Empty, layout.Directory);
+        Assert.Equal(string.Empty, layout.Name);
+        Assert.Equal(TextWidth.Truncate("0123456789abcdef", 10), layout.Status);
+        Assert.True(TextWidth.Columns(layout.Status) <= 10);
+    }
+
+    [Fact]
+    public void Layout_gives_the_whole_row_to_the_path_when_there_is_no_status()
+    {
+        PreviewHeaderLayout layout = PreviewHeader.Layout("/a/b/c.txt", string.Empty, 12);
+
+        Assert.Equal("/a/b/", layout.Directory);
+        Assert.Equal("c.txt", layout.Name);
+        Assert.Equal(string.Empty, layout.Status);
     }
 
     // Point 11: F5 and Activate read the file again when it changed, and close the preview when it is gone.
