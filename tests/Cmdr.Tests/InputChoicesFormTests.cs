@@ -90,6 +90,30 @@ public sealed class InputChoicesFormTests
     }
 
     [Fact]
+    public void The_group_details_mark_a_suggest_input_choice_and_not_a_search_one()
+    {
+        var choices = new Dictionary<string, InputChoicesSpec>
+        {
+            ["scenario"] = new InputChoicesSpec { Program = "sh", Args = new List<string> { "-c", "echo hi" }, Mode = InputChoicesMode.Suggest },
+            ["other"] = new InputChoicesSpec { Program = "sh", Args = new List<string> { "-c", "echo hi" }, Mode = InputChoicesMode.Search },
+        };
+        string suggestLine = "scenario: " + CommandLineFormatter.Format("sh", new[] { "-c", "echo hi" }, powerShell: false) + " (suggest)";
+        string searchLine = "other: " + CommandLineFormatter.Format("sh", new[] { "-c", "echo hi" }, powerShell: false);
+        using TempSession temp = TempSession.Open(new GroupSpec
+        {
+            Name = "g",
+            InputChoices = choices,
+            Items = { new CommandSpec { Name = "run", Program = "tool", Args = { "${input:scenario}" } } },
+        });
+        string configDir = Path.GetFullPath(temp.Session.ConfigDir);
+
+        IReadOnlyList<string> group = DetailsText.Plain(DetailsText.GroupLines(temp.Session.AllEntries.Single().Group, configDir, windows: false));
+
+        Assert.Contains(suggestLine, group);
+        Assert.Contains(searchLine, group);
+    }
+
+    [Fact]
     public void The_file_details_show_the_input_choices_of_the_file()
     {
         string dir = Directory.CreateTempSubdirectory("cmdr-input-choices-").FullName;

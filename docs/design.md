@@ -306,7 +306,8 @@ and branches included. A command whose owner has no values fails to start (`env 
   `EnvScriptRunner.RunChoicesAsync`, which shares the env script run (process tree, bounded capture, timeout, kill)
   and parses a JSON array of strings. The program runs in the declaring level's environment including its own `env`
   but without env script values (`CommandLaunch.ForInputChoices`, `GroupEnvironment`). The controller lists before
-  opening the input dialog; a failure leaves the field free text.
+  opening the input dialog; a failure leaves the field free text. `"mode": "suggest"` makes the values suggestions: the
+  outcome carries `Suggest`, the field's `ChoicePicker` opens with no highlight, and the dialog's validation skips the input.
 - Ctrl+C on a group cancels every run at or below it and gracefully stops everything running below.
   On a command, it cancels the innermost run containing it (which then fails upward) and stops the
   command if it is running; on a queued command, whatever that run is currently running keeps going.

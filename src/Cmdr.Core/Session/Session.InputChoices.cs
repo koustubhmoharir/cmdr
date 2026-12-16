@@ -61,7 +61,7 @@ public sealed partial class Session
                 {
                     LaunchSpec launch = BuildChoicesLaunch(declaration);
                     TimeSpan timeout = TimeSpan.FromSeconds(declaration.Spec.TimeoutSeconds ?? EnvScriptSpec.DefaultTimeoutSeconds);
-                    pending.Add(new PendingChoices(name, launch, timeout));
+                    pending.Add(new PendingChoices(name, launch, timeout, declaration.Spec.Mode == InputChoicesMode.Suggest));
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -168,7 +168,7 @@ public sealed partial class Session
     {
         InputChoicesResult result = await EnvRunner.RunChoicesAsync(item.Launch, item.Timeout, cancellationToken).ConfigureAwait(false);
         return result.Choices is { } choices
-            ? InputChoicesOutcome.Listed(choices)
+            ? InputChoicesOutcome.Listed(choices, item.Suggest)
             : InputChoicesOutcome.Failed(FailureMessage(result));
     }
 
@@ -189,6 +189,6 @@ public sealed partial class Session
     /// <summary>The declaration of an input: its program, the file it is declared in, and the group or command it is declared at (both null for the file).</summary>
     private sealed record ChoicesDeclaration(InputChoicesSpec Spec, ConfigSource Source, GroupEntry? Group, CommandEntry? Command);
 
-    /// <summary>A program to run for an input: its launch, and its timeout.</summary>
-    private sealed record PendingChoices(string Name, LaunchSpec Launch, TimeSpan Timeout);
+    /// <summary>A program to run for an input: its launch, its timeout, and whether its declaration is in suggest mode.</summary>
+    private sealed record PendingChoices(string Name, LaunchSpec Launch, TimeSpan Timeout, bool Suggest);
 }

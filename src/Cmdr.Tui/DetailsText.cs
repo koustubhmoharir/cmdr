@@ -467,10 +467,19 @@ internal static class DetailsText
         lines.Add(Line(new DetailsSpan("input choices:", DetailsStyle.Label)));
         foreach (KeyValuePair<string, InputChoicesSpec> choice in choices)
         {
-            lines.Add(Line(
-                new DetailsSpan(choice.Key, DetailsStyle.EnvName),
-                new DetailsSpan(": ", DetailsStyle.Faint),
-                new DetailsSpan(CommandLineFormatter.Format(choice.Value.Program, choice.Value.Args, windows), DetailsStyle.Normal)));
+            // A suggest entry is marked after its program, since its values are only suggestions.
+            var spans = new List<DetailsSpan>
+            {
+                new(choice.Key, DetailsStyle.EnvName),
+                new(": ", DetailsStyle.Faint),
+                new(CommandLineFormatter.Format(choice.Value.Program, choice.Value.Args, windows), DetailsStyle.Normal),
+            };
+            if (choice.Value.Mode == InputChoicesMode.Suggest)
+            {
+                spans.Add(new DetailsSpan(" (suggest)", DetailsStyle.Faint));
+            }
+
+            lines.Add(Line(spans.ToArray()));
         }
 
         return lines;

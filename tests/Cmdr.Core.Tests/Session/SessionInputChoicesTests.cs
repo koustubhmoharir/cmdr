@@ -302,4 +302,62 @@ public class SessionInputChoicesTests
         Assert.False(session.HasInputChoices(new[] { Cmd(session, "c") }, new[] { "other" }));
         Assert.False(session.HasInputChoices(Array.Empty<CommandEntry>(), new[] { "x" }));
     }
+
+    [Fact]
+    public async Task SuggestDeclaration_GivesAOutcomeMarkedSuggest()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        InputChoicesSpec spec = Listing("a", "b");
+        spec.Mode = InputChoicesMode.Suggest;
+        using CmdrSession session = Open(dir, new CmdrConfig
+        {
+            Groups = { G("g", Choices("x", spec), UsesInput("c", "x")) },
+        });
+
+        IReadOnlyDictionary<string, InputChoicesOutcome> outcomes =
+            await session.RunInputChoicesAsync(new[] { Cmd(session, "c") }, new[] { "x" }, CancellationToken.None);
+
+        Assert.True(outcomes["x"].Succeeded, outcomes["x"].Failure);
+        Assert.True(outcomes["x"].Suggest);
+        Assert.Equal(new[] { "a", "b" }, outcomes["x"].Choices);
+    }
+
+    [Fact]
+    public async Task SearchDeclaration_GivesAOutcomeNotMarkedSuggest()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        InputChoicesSpec spec = Listing("a", "b");
+        spec.Mode = InputChoicesMode.Search;
+        using CmdrSession session = Open(dir, new CmdrConfig
+        {
+            Groups = { G("g", Choices("x", spec), UsesInput("c", "x")) },
+        });
+
+        IReadOnlyDictionary<string, InputChoicesOutcome> outcomes =
+            await session.RunInputChoicesAsync(new[] { Cmd(session, "c") }, new[] { "x" }, CancellationToken.None);
+
+        Assert.True(outcomes["x"].Succeeded, outcomes["x"].Failure);
+        Assert.False(outcomes["x"].Suggest);
+    }
+
+    [Fact]
+    public async Task DefaultDeclaration_GivesAOutcomeNotMarkedSuggest()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        using var dir = new TempDir();
+        using CmdrSession session = Open(dir, new CmdrConfig
+        {
+            Groups = { G("g", Choices("x", Listing("a")), UsesInput("c", "x")) },
+        });
+
+        IReadOnlyDictionary<string, InputChoicesOutcome> outcomes =
+            await session.RunInputChoicesAsync(new[] { Cmd(session, "c") }, new[] { "x" }, CancellationToken.None);
+
+        Assert.False(outcomes["x"].Suggest);
+    }
 }

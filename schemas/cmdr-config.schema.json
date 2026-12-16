@@ -166,6 +166,16 @@
           "minimum": 1,
           "default": 30,
           "description": "Seconds the program may run. When it runs longer, it is killed and no values are offered. Must be greater than 0."
+        },
+        "mode": {
+          "type": "string",
+          "enum": [ "search", "suggest" ],
+          "enumDescriptions": [
+            "The input accepts only the listed values.",
+            "The listed values are only suggestions: the input accepts any value."
+          ],
+          "default": "search",
+          "description": "How the listed values are used. 'suggest' offers them without requiring one of them."
         }
       }
     },

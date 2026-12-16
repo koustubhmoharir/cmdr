@@ -323,6 +323,16 @@ the inputs are given. Its arguments may use `${env:NAME}`, `${cwd}`, `${configDi
 If it fails or times out (default 30 seconds), the field takes any text and the dialog shows why. A secret
 input never shows a list. `inputChoices` needs `"version": 4`.
 
+An entry may set `"mode": "suggest"` (default `"search"`, the behaviour above). Then the values are only suggestions:
+the dialog shows them the same way, but nothing is highlighted until Down (Up highlights the last), Enter or Tab
+with nothing highlighted acts as in a plain field, and any value is accepted:
+
+```json
+"inputChoices": {
+  "branch": { "program": "git", "args": ["branch", "--format=%(refname:short)"], "mode": "suggest" }
+}
+```
+
 ### Input on stdin
 
 A program that takes passwords or other values on its input can get them from `stdinJson`: when the command

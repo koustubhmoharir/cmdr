@@ -365,6 +365,109 @@ public sealed class ChoicePickerTests
         });
     }
 
+    [Fact]
+    public void Suggest_typing_opens_the_popup_with_nothing_highlighted()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+
+            fields[0].Text = "BET";
+
+            Assert.True(picker.IsOpen);
+            Assert.Equal(new[] { "beta", "Gamma-BETA" }, picker.Shown);
+            Assert.Null(picker.Highlighted);
+        });
+    }
+
+    [Fact]
+    public void Suggest_Down_highlights_the_first_value_and_Up_from_nothing_the_last()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+            fields[0].Text = "BET";
+
+            Assert.True(fields[0].NewKeyDownEvent(Key.CursorDown));
+            Assert.Equal("beta", picker.Highlighted);
+
+            // Typing again refreshes the popup with nothing highlighted, so Up highlights the last one.
+            fields[0].Text = "BETA";
+            Assert.Null(picker.Highlighted);
+            Assert.True(fields[0].NewKeyDownEvent(Key.CursorUp));
+            Assert.Equal("Gamma-BETA", picker.Highlighted);
+        });
+    }
+
+    [Fact]
+    public void Suggest_Down_on_an_empty_closed_field_opens_all_values_with_the_first_highlighted()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+
+            Assert.True(fields[0].NewKeyDownEvent(Key.CursorDown));
+
+            Assert.Equal(Values, picker.Shown);
+            Assert.Equal("alpha", picker.Highlighted);
+        });
+    }
+
+    [Fact]
+    public void Suggest_Enter_with_nothing_highlighted_closes_the_popup_and_is_not_taken()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+            var accepted = new List<int>();
+            picker.Accepted += accepted.Add;
+            fields[0].Text = "BET";
+
+            Assert.False(fields[0].NewKeyDownEvent(Key.Enter));
+
+            Assert.False(picker.IsOpen);
+            Assert.Equal("BET", fields[0].Text);
+            Assert.Empty(accepted);
+        });
+    }
+
+    [Fact]
+    public void Suggest_Tab_with_nothing_highlighted_closes_the_popup_and_is_not_taken()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+            var accepted = new List<int>();
+            picker.Accepted += accepted.Add;
+            fields[0].Text = "al";
+
+            Assert.False(fields[0].NewKeyDownEvent(Key.Tab));
+
+            Assert.False(picker.IsOpen);
+            Assert.Equal("al", fields[0].Text);
+            Assert.Empty(accepted);
+        });
+    }
+
+    [Fact]
+    public void Suggest_Enter_after_Down_accepts_the_highlighted_value()
+    {
+        Run(20, new[] { 0, 5 }, (_, window, fields) =>
+        {
+            ChoicePicker picker = ChoicePicker.ForField(window, fields[0], Values, suggest: true);
+            var accepted = new List<int>();
+            picker.Accepted += accepted.Add;
+            fields[0].Text = "BET";
+            fields[0].NewKeyDownEvent(Key.CursorDown);
+
+            Assert.True(fields[0].NewKeyDownEvent(Key.Enter));
+
+            Assert.Equal("beta", fields[0].Text);
+            Assert.False(picker.IsOpen);
+            Assert.Equal(new[] { 1 }, accepted);
+        });
+    }
+
     private static string[] Twenty() => Enumerable.Range(1, 20).Select(i => $"value{i:00}").ToArray();
 
     /// <summary>The popup of the window: the only list the picker adds to its host.</summary>

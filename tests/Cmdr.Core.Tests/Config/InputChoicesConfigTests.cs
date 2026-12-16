@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Cmdr.Core.Config;
 using Shared.Core;
 
@@ -211,5 +212,95 @@ public class InputChoicesConfigTests
 
         Assert.Empty(loaded.InputChoices!["x"].Args);
         Assert.Empty(loaded.ValidateProblems());
+    }
+
+    [Fact]
+    public void Load_ModeSuggest_IsSuggest()
+    {
+        using var dir = new TempDir();
+        Write(dir, "cmdr.json", """{ "version": 4, "inputChoices": { "x": { "program": "p", "mode": "suggest" } } }""");
+
+        CmdrConfig loaded = ConfigStore.Load(dir.File("cmdr.json"));
+
+        Assert.Equal(InputChoicesMode.Suggest, loaded.InputChoices!["x"].Mode);
+    }
+
+    [Fact]
+    public void Load_ModeSearch_IsSearch()
+    {
+        using var dir = new TempDir();
+        Write(dir, "cmdr.json", """{ "version": 4, "inputChoices": { "x": { "program": "p", "mode": "search" } } }""");
+
+        CmdrConfig loaded = ConfigStore.Load(dir.File("cmdr.json"));
+
+        Assert.Equal(InputChoicesMode.Search, loaded.InputChoices!["x"].Mode);
+    }
+
+    [Fact]
+    public void Load_ModeOmitted_IsNull()
+    {
+        using var dir = new TempDir();
+        Write(dir, "cmdr.json", """{ "version": 4, "inputChoices": { "x": { "program": "p" } } }""");
+
+        CmdrConfig loaded = ConfigStore.Load(dir.File("cmdr.json"));
+
+        Assert.Null(loaded.InputChoices!["x"].Mode);
+    }
+
+    [Fact]
+    public void Load_UnknownMode_IsAConfigError_NamingTheFile()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("cmdr.json");
+        Write(dir, "cmdr.json", """{ "version": 4, "inputChoices": { "x": { "program": "p", "mode": "free" } } }""");
+
+        ConfigException ex = Assert.Throws<ConfigException>(() => ConfigStore.Load(path));
+
+        Assert.Contains(path, ex.Message);
+        Assert.Contains("inputChoices.x.mode", ex.Message);
+    }
+
+    [Fact]
+    public void RoundTrips_ModeSuggest()
+    {
+        using var dir = new TempDir();
+        string path = dir.File("cmdr.json");
+        var config = new CmdrConfig
+        {
+            Version = 4,
+            InputChoices = Choices("x", new InputChoicesSpec { Program = "list", Mode = InputChoicesMode.Suggest }),
+            Groups = { Group("g", null) },
+        };
+
+        ConfigStore.Save(config, path);
+        CmdrConfig loaded = ConfigStore.Load(path);
+
+        Assert.Equal(InputChoicesMode.Suggest, loaded.InputChoices!["x"].Mode);
+        Assert.Equal("suggest", ChoiceEntry(File.ReadAllBytes(path)).GetProperty("mode").GetString());
+    }
+
+    [Fact]
+    public void Serialize_OmitsMode_WhenNull()
+    {
+        JsonElement entry = ChoiceEntry(ConfigStore.Serialize(TopLevel(Program("list"))));
+
+        Assert.False(entry.TryGetProperty("mode", out _));
+    }
+
+    // The top-level entry "x" of a serialized configuration. Its text is not searched for "mode", since groups always write a mode.
+    private static JsonElement ChoiceEntry(byte[] bytes)
+    {
+        using JsonDocument document = JsonDocument.Parse(bytes);
+        return document.RootElement.GetProperty("inputChoices").GetProperty("x").Clone();
+    }
+
+    [Fact]
+    public void Clone_CopiesMode()
+    {
+        var spec = new InputChoicesSpec { Program = "list", Mode = InputChoicesMode.Suggest };
+
+        InputChoicesSpec copy = spec.Clone();
+
+        Assert.Equal(InputChoicesMode.Suggest, copy.Mode);
     }
 }

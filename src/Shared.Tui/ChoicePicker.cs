@@ -13,7 +13,8 @@ namespace Shared.Tui;
 /// shows all the values with the current one highlighted, opened by Down or by a click on the anchor, and accepting a value only raises
 /// <see cref="Accepted"/>. In both, Down opens the popup while it is closed; while it is open Up and Down move the highlight, Enter and Tab
 /// accept it, and Esc closes it. A click on a row accepts that row. The anchor losing the focus closes the popup. The popup shows up to
-/// <see cref="MaxRows"/> values and scrolls to the highlighted one. UI thread only.
+/// <see cref="MaxRows"/> values and scrolls to the highlighted one. In suggest mode (see <see cref="ForField"/>) the popup opens with no
+/// row highlighted, and Enter and Tab then close it without accepting anything. UI thread only.
 /// </summary>
 public sealed class ChoicePicker
 {
@@ -44,6 +45,9 @@ public sealed class ChoicePicker
     // The index of the value highlighted when a list-mode picker opens; null in text mode.
     private readonly Func<int>? _current;
 
+    // True in suggest mode: the popup opens with no row highlighted, and Enter and Tab with none highlighted are not taken.
+    private readonly bool _suggest;
+
     // The popup of the values. It never has the focus: the anchor keeps it, and its keys come to the picker through the anchor.
     private readonly ListView _popup;
 
@@ -54,7 +58,7 @@ public sealed class ChoicePicker
     // True while a value is put into the field by the popup, so that the change does not reopen the popup.
     private bool _accepting;
 
-    private ChoicePicker(View host, View anchor, IReadOnlyList<string> values, TextField? field, Func<int>? current)
+    private ChoicePicker(View host, View anchor, IReadOnlyList<string> values, TextField? field, Func<int>? current, bool suggest)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(anchor);
@@ -64,6 +68,7 @@ public sealed class ChoicePicker
         _values = values;
         _field = field;
         _current = current;
+        _suggest = suggest;
 
         // Added last to the host, so that it is drawn over the other subviews the host has.
         _popup = new PopupList(this) { X = 0, Y = 0, Width = 1, Height = 1, CanFocus = false, Visible = false, MousePositionTracking = true };
@@ -135,16 +140,22 @@ public sealed class ChoicePicker
     public event Action<int>? Accepted;
 
     /// <summary>
-    /// Makes a text field's popup: the values that contain the field's text, ignoring case, are shown as the text is typed, with the first
-    /// one highlighted, and closed when nothing matches. Accepting a value puts it into the field, with the cursor at its end.
+    /// Makes a text field's popup: the values that contain the field's text, ignoring case, are shown as the text is typed, and closed when
+    /// nothing matches. Accepting a value puts it into the field, with the cursor at its end.
     /// </summary>
+    /// <remarks>
+    /// In search mode (<paramref name="suggest"/> false) the first match is highlighted as the text is typed, so Enter takes it. In suggest
+    /// mode the values are only suggestions: no row is highlighted until Down (the first) or Up (the last) is pressed, and Enter or Tab with
+    /// no row highlighted closes the popup and is not taken, so the field keeps the text typed and the key does its usual work.
+    /// </remarks>
     /// <param name="host">The view the popup is added to, drawn over its other subviews. Its viewport is the room the popup has.</param>
     /// <param name="field">The text field the values are picked for. Its keys and focus drive the popup.</param>
     /// <param name="values">The values to pick from, in the order they are shown.</param>
-    public static ChoicePicker ForField(View host, TextField field, IReadOnlyList<string> values)
+    /// <param name="suggest">True for suggest mode (see the remarks); false, the default, for search mode.</param>
+    public static ChoicePicker ForField(View host, TextField field, IReadOnlyList<string> values, bool suggest = false)
     {
         ArgumentNullException.ThrowIfNull(field);
-        var picker = new ChoicePicker(host, field, values, field, null);
+        var picker = new ChoicePicker(host, field, values, field, null, suggest);
         field.TextChanged += (_, _) =>
         {
             if (!picker._accepting)
@@ -172,7 +183,7 @@ public sealed class ChoicePicker
     public static ChoicePicker ForList(View host, View anchor, IReadOnlyList<string> values, Func<int> current)
     {
         ArgumentNullException.ThrowIfNull(current);
-        var picker = new ChoicePicker(host, anchor, values, null, current);
+        var picker = new ChoicePicker(host, anchor, values, null, current, suggest: false);
 
         // The click only, not the release before it: the terminal sends both, and the popup would open and close at once.
         anchor.MouseEvent += (_, mouse) =>
@@ -198,8 +209,8 @@ public sealed class ChoicePicker
 
     /// <summary>
     /// Opens the popup with the values that match the field's text (all of them in list mode), or refreshes it when it is open, with the
-    /// first match highlighted (in list mode, the one the current index names). Closes it when nothing matches. True when the popup is open
-    /// afterwards.
+    /// first match highlighted (in list mode, the one the current index names; in suggest mode, none). Closes it when nothing matches. True
+    /// when the popup is open afterwards.
     /// </summary>
     public bool Open()
     {
@@ -216,7 +227,7 @@ public sealed class ChoicePicker
         _shownPositions = positions;
         _shown = positions.Select(position => _values[position]).ToList();
         _popup.Source = new ChoiceListSource(_shown, text);
-        _popup.SelectedItem = _field is null ? InitialRow(positions.Count) : 0;
+        _popup.SelectedItem = _field is null ? InitialRow(positions.Count) : InitialFieldRow();
         PlacePopup(_shown.Count);
         _popup.Visible = true;
         _popup.SetNeedsDraw();
@@ -238,34 +249,67 @@ public sealed class ChoicePicker
         return current >= 0 && current < count ? current : 0;
     }
 
+    // The row a text-field popup highlights when it opens: the first match in search mode, none in suggest mode.
+    private int? InitialFieldRow() => _suggest ? null : 0;
+
     // The row of the highlighted value in the popup, or null when the popup is closed.
     private int? HighlightedRow => IsOpen && _popup.SelectedItem is int row && row >= 0 && row < _shown.Count ? row : null;
 
     /// <summary>
     /// The keys of the picker. Returns true when the key is taken: Down opens the popup, and with the popup open Up and Down move, Enter
-    /// and Tab accept, Esc closes it.
+    /// and Tab accept, Esc closes it. In suggest mode with no row highlighted, Down highlights the first row and Up the last, and Enter and
+    /// Tab close the popup without being taken.
     /// </summary>
     private bool HandleKey(Key key)
     {
         if (!IsOpen)
         {
-            return key == Key.CursorDown && Open();
+            if (key != Key.CursorDown || !Open())
+            {
+                return false;
+            }
+
+            // Down asks for the list, so its first value is highlighted even in suggest mode.
+            if (_suggest)
+            {
+                _popup.SelectedItem = 0;
+            }
+
+            return true;
         }
 
         if (key == Key.CursorDown)
         {
+            if (_suggest && HighlightedRow is null)
+            {
+                _popup.SelectedItem = 0;
+                return true;
+            }
+
             _popup.MoveDown();
             return true;
         }
 
         if (key == Key.CursorUp)
         {
+            if (_suggest && HighlightedRow is null)
+            {
+                _popup.SelectedItem = _shown.Count - 1;
+                return true;
+            }
+
             _popup.MoveUp();
             return true;
         }
 
         if (key == Key.Enter || key == Key.Tab)
         {
+            if (_suggest && HighlightedRow is null)
+            {
+                Close();
+                return false;
+            }
+
             AcceptHighlighted();
             return true;
         }

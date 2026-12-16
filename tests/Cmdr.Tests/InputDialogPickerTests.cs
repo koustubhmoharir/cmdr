@@ -218,6 +218,51 @@ public sealed class InputDialogPickerTests
     }
 
     [Fact]
+    public void Suggest_OK_accepts_a_value_that_is_not_listed()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Suggested(Values)));
+        TextField field = Fields(dialog)[0];
+
+        field.Text = "delta";
+
+        Assert.True(TryAccept(dialog));
+        Assert.Equal("delta", dialog.Result!["scenario"]);
+    }
+
+    [Fact]
+    public void Suggest_typing_shows_the_values_with_nothing_highlighted()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Suggested(Values)));
+
+        Fields(dialog)[0].Text = "BET";
+
+        Assert.Equal(new[] { "beta", "Gamma-BETA" }, dialog.PopupValues);
+        Assert.Null(dialog.PopupHighlighted);
+    }
+
+    [Fact]
+    public void Suggest_Enter_with_nothing_highlighted_keeps_the_typed_text_and_OK_accepts_it()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        using InputDialog dialog = Create(app, new[] { Scenario }, Choices(Suggested(Values)));
+        TextField field = Fields(dialog)[0];
+        field.Text = "bet";
+
+        field.NewKeyDownEvent(Key.Enter);
+
+        // The popup does not put "beta" in the field, whatever Enter does next.
+        Assert.Equal("bet", field.Text);
+        Assert.Empty(dialog.PopupValues);
+        Assert.True(TryAccept(dialog));
+        Assert.Equal("bet", dialog.Result!["scenario"]);
+    }
+
+    [Fact]
     public void An_empty_pick_field_is_refused_unless_the_input_allows_empty()
     {
         using var app = Application.Create();
@@ -389,7 +434,11 @@ public sealed class InputDialogPickerTests
 
     // The outcomes are built as the session builds them (the constructors are internal to Cmdr.Core).
     private static InputChoicesOutcome Listed(params string[] values) =>
-        (InputChoicesOutcome)Factory("Listed", new object[] { values });
+        (InputChoicesOutcome)Factory("Listed", new object[] { values, false });
+
+    // The outcome of a listing whose declaration is in suggest mode.
+    private static InputChoicesOutcome Suggested(params string[] values) =>
+        (InputChoicesOutcome)Factory("Listed", new object[] { values, true });
 
     private static InputChoicesOutcome Failed(string failure) => (InputChoicesOutcome)Factory("Failed", new object[] { failure });
 

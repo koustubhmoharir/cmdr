@@ -23,6 +23,8 @@ namespace Cmdr.Tui;
 /// matching part of each value is underlined and bold, and the highlighted value is drawn in the focus colors although the popup never
 /// has the focus. OK then accepts only a listed value, or an empty one when the input allows it. An input whose listing failed is
 /// free text, and the failure is shown under the fields. A hidden input is always free text: its choices are not shown.
+/// An input in suggest mode (see <c>inputChoices</c>) shows its values the same way, but nothing is highlighted until Down is pressed
+/// (Up highlights the last value), Enter or Tab with nothing highlighted act as in a plain field, and OK accepts any value.
 /// Tab and Shift+Tab move through the fields and then the buttons, and wrap from the last button to the first field and back.
 /// </remarks>
 internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>, IScopedDialog
@@ -41,8 +43,15 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
     // The blank rows added below the form for the popup: the longest listed list, up to ChoicePicker.MaxRows; 0 without a pick field.
     private readonly int _extraRows;
 
-    // The listed values of each pick field, by request index; null for free text.
+    // The listed values of each pick field, by request index, as shown; null for free text.
     private readonly IReadOnlyList<string>?[] _listed;
+
+    // The listed values each pick field is checked against on OK, by request index. Null for free text, and for a suggest input,
+    // which accepts any value.
+    private readonly IReadOnlyList<string>?[] _enforced;
+
+    // Whether each pick field is in suggest mode (see InputChoicesOutcome.Suggest), by request index.
+    private readonly bool[] _suggest;
 
     // The picker of each pick field, by request index; null for free text. At most one popup is shown at a time: the one of the focused field.
     private readonly ChoicePicker?[] _pickers;
@@ -75,6 +84,8 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
 
         // A hidden input is never a pick field. A listing that failed is shown under the fields, one line each.
         _listed = new IReadOnlyList<string>?[requests.Count];
+        _enforced = new IReadOnlyList<string>?[requests.Count];
+        _suggest = new bool[requests.Count];
         var notes = new List<string>();
         for (int i = 0; i < requests.Count; i++)
         {
@@ -86,6 +97,8 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
             if (outcome.Succeeded)
             {
                 _listed[i] = outcome.Choices;
+                _enforced[i] = outcome.Suggest ? null : outcome.Choices;
+                _suggest[i] = outcome.Suggest;
             }
             else if (outcome.Failure is { } failure)
             {
@@ -157,7 +170,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
         {
             if (_listed[i] is not null)
             {
-                _pickers[i] = ChoicePicker.ForField(this, _fields[i], _listed[i]!);
+                _pickers[i] = ChoicePicker.ForField(this, _fields[i], _listed[i]!, _suggest[i]);
             }
         }
 
@@ -304,7 +317,7 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
     {
         IReadOnlyList<string> values = _fields.Select(field => field.Text).ToList();
         IReadOnlyList<string> errors = InputForm.Validate(_requests, values)
-            .Concat(InputForm.ValidateChoices(_requests, values, _listed))
+            .Concat(InputForm.ValidateChoices(_requests, values, _enforced))
             .ToList();
         if (errors.Count > 0)
         {
