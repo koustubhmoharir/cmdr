@@ -25,9 +25,8 @@ internal static class CfgeditHost
     }).ToList();
 
     /// <summary>
-    /// The questions of a new file: "Create &lt;name&gt;?" with Cancel and Create (Create is the default), then the format when neither
-    /// <paramref name="format"/> nor the extension gives one (a choice of json, jsonc, json5, xml, .env, .toml and .yaml), then the root element's name for
-    /// XML (validated with <see cref="XmlSyntax.IsValidQName"/>). Returns null when any question is cancelled.
+    /// The questions of a new file: "Create &lt;name&gt;?" with Cancel and Create (Create is the default), then <see cref="AskNewFileDetails"/>.
+    /// Returns null when any question is cancelled.
     /// </summary>
     /// <param name="app">The running application.</param>
     /// <param name="path">The path of the file to create.</param>
@@ -39,6 +38,20 @@ internal static class CfgeditHost
             return null;
         }
 
+        return AskNewFileDetails(app, path, format);
+    }
+
+    /// <summary>
+    /// The questions of a new file after its creation is settled: the format when neither <paramref name="format"/> nor the extension gives one
+    /// (a choice of json, jsonc, json5, xml, .env, .toml and .yaml), then the root element's name for XML (validated with
+    /// <see cref="XmlSyntax.IsValidQName"/>). Returns null when any question is cancelled. A new file the user asked for needs no
+    /// "Create" question, so the editor asks only these.
+    /// </summary>
+    /// <param name="app">The running application.</param>
+    /// <param name="path">The path of the file to create.</param>
+    /// <param name="format">The format to use whatever the extension names, or null.</param>
+    internal static NewFileChoice? AskNewFileDetails(IApplication app, string path, IConfigFormat? format)
+    {
         IConfigFormat? resolved = format ?? Formats.ForPath(path);
         if (resolved is null)
         {

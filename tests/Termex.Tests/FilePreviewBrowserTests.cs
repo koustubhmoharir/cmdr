@@ -43,6 +43,8 @@ public sealed class FilePreviewBrowserTests
             return true;
         }
 
+        public bool OpenNewFile(string path) { Opened.Add(path); return true; }
+
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add(path); return true; }
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;

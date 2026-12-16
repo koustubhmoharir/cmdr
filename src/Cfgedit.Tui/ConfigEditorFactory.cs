@@ -16,15 +16,17 @@ public sealed class ConfigEditorFactory(IReadOnlyList<IConfigCheck> checks) : IE
     public string Name => "Configuration";
     public bool Matches(string path) => Formats.ForPath(path) is not null;
 
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         ArgumentNullException.ThrowIfNull(host);
         try
         {
             OpenedFile file;
-            if (create && !File.Exists(path))
+            if (creation != FileCreation.None && !File.Exists(path))
             {
-                NewFileChoice? choice = CfgeditHost.AskNewFile(host.App, path, null);
+                NewFileChoice? choice = creation == FileCreation.Ask
+                    ? CfgeditHost.AskNewFile(host.App, path, null)
+                    : CfgeditHost.AskNewFileDetails(host.App, path, null);
                 if (choice is null) return null;
                 file = new OpenedFile(path, DocumentFile.CreateNew(path, choice.Format, choice.RootName));
             }

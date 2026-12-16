@@ -61,7 +61,7 @@ public sealed class CommandEditorFactoryTests
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        IOException error = Assert.Throws<IOException>(() => new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false));
+        IOException error = Assert.Throws<IOException>(() => new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None));
 
         Assert.Contains(path, error.Message, StringComparison.Ordinal);
     }
@@ -74,7 +74,7 @@ public sealed class CommandEditorFactoryTests
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
 
         Assert.Equal(path, session.Path);
         Assert.False(session.IsDirty);
@@ -94,7 +94,7 @@ public sealed class CommandEditorFactoryTests
         app.Init("ansi");
         AnswerQuestion(app, "No");
 
-        Assert.Null(new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: true));
+        Assert.Null(new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.Ask));
 
         Assert.False(File.Exists(path));
     }
@@ -108,10 +108,24 @@ public sealed class CommandEditorFactoryTests
         app.Init("ansi");
         AnswerQuestion(app, "Yes");
 
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: true)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.Ask)!;
 
         Assert.Equal(SessionMode.Edit, session.Model.Mode);
         Assert.False(session.IsDirty);
+    }
+
+    [Fact]
+    public void Confirmed_creation_opens_the_new_config_in_edit_mode_without_the_create_question()
+    {
+        using var folder = new Folder();
+        string path = folder.File("new.json");
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        AnswerQuestion(app, "No");
+
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, FileCreation.Confirmed)!;
+
+        Assert.Equal(SessionMode.Edit, session.Model.Mode);
     }
 
     [Fact]
@@ -123,7 +137,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         try
         {
             session.Activate();
@@ -147,7 +161,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         int changes = 0;
         session.Changed += () => changes++;
 
@@ -174,7 +188,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         var results = new List<bool>();
 
         session.Save(results.Add);
@@ -190,7 +204,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"), Sleeper("b"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         int changes = 0;
         session.Changed += () => changes++;
         CmdrSession before = session.Model;
@@ -219,7 +233,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         CmdrSession before = session.Model;
         Assert.True(OnGlobalKey(session, Key.F4));
         Assert.True(SaveEditor(session));
@@ -240,7 +254,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        using var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         Assert.True(OnGlobalKey(session, Key.F4));
         IEditorSession editor = session.Editor.Session!;
         long revision = session.Revision;
@@ -268,7 +282,7 @@ public sealed class CommandEditorFactoryTests
         string path = WriteConfig(folder, Sleeper("a"));
         using IApplication app = Application.Create();
         app.Init("ansi");
-        var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, create: false)!;
+        var session = (CommandEditorSession)new CommandEditorFactory().Open(new FakeEditorHost(app), path, creation: FileCreation.None)!;
         Assert.True(OnGlobalKey(session, Key.F4));
 
         session.Dispose();

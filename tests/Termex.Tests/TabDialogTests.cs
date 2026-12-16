@@ -122,6 +122,60 @@ public sealed class TabDialogTests
     }
 
     [Fact]
+    public void The_New_prompt_has_File_or_Folder_as_its_default_by_key_and_a_button_picks_the_other_kind()
+    {
+        string folder = NewFolder(("a.txt", "one"));
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 25);
+            var errors = new List<string>();
+            using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null) { ReportError = errors.Add };
+            UiScenario.Run(app, workspace, Steps);
+
+            IEnumerable<bool> Steps()
+            {
+                workspace.Browse();
+                BrowserView browser = Descendants(workspace).OfType<BrowserView>().Single();
+                DialogScope scope = DialogScope.Of(browser)!;
+
+                // Ctrl+N: File is the default, so Enter opens the new file in its editor without creating it.
+                Press(app, Key.N.WithCtrl);
+                View file = scope.TopDialog!;
+                Assert.IsType<TextInputDialog>(file);
+                Assert.Equal("_File", ((TextInputDialog)file).Buttons.Single(button => button.IsDefault).Text);
+                TypeAndAccept(app, file, "note.txt");
+                foreach (bool tick in UiScenario.Until(() => !scope.HasOpenDialog, "The new file")) yield return tick;
+                Assert.Equal(Path.Combine(folder, "note.txt"), workspace.Active!.Path);
+                Assert.False(File.Exists(Path.Combine(folder, "note.txt")));
+
+                // Ctrl+Shift+N: Folder is the default, so Enter creates the folder.
+                workspace.Browse();
+                Press(app, Key.N.WithCtrl.WithShift);
+                View folderDialog = scope.TopDialog!;
+                Assert.Equal("F_older", ((TextInputDialog)folderDialog).Buttons.Single(button => button.IsDefault).Text);
+                TypeAndAccept(app, folderDialog, "newdir");
+                foreach (bool tick in UiScenario.Until(() => Directory.Exists(Path.Combine(folder, "newdir")) && !scope.HasOpenDialog, "The folder")) yield return tick;
+
+                // Pressing the Folder button picks Folder whatever the default is: the folder is created.
+                workspace.Browse();
+                Press(app, Key.N.WithCtrl);
+                View byButton = scope.TopDialog!;
+                TextField field = Descendants(byButton).OfType<TextField>().Single();
+                field.Text = "clicked";
+                ((TextInputDialog)byButton).Buttons.Single(button => button.Text == "F_older").InvokeCommand(Command.Accept);
+                foreach (bool tick in UiScenario.Until(() => Directory.Exists(Path.Combine(folder, "clicked")) && !scope.HasOpenDialog, "The folder by button")) yield return tick;
+                Assert.Empty(errors);
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, true);
+        }
+    }
+
+    [Fact]
     public void Switching_to_a_document_and_back_keeps_the_rename_question_open_in_the_browser()
     {
         string folder = NewFolder(("a.txt", "one"), ("doc.txt", "two"));

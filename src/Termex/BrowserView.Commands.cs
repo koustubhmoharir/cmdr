@@ -54,7 +54,7 @@ internal sealed partial class BrowserView
         if (any) open.Add(new PaletteCommand("Open", OpenSelected, "Enter"));
         if (single && !targets[0].IsFolder) open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
 
-        var change = new List<PaletteCommand> { new("New folder…", NewFolder, "^N"), new("New file…", NewFile) };
+        var change = new List<PaletteCommand> { new("New file…", () => NewItem(FileButton), "^N"), new("New folder…", () => NewItem(FolderButton), "^Shift+N") };
         if (single) change.Add(new PaletteCommand("Rename…", Rename, "^R"));
         if (any)
         {
@@ -281,12 +281,20 @@ internal sealed partial class BrowserView
 
     // Asks for a name until the attempt succeeds or the user cancels. The attempt returns the message for a refused name, which is shown before the
     // name is asked for again, with the text that was typed. done runs once the attempt succeeds; a cancel runs nothing.
-    private void AskUntilDone(string title, string initial, Func<string, string?> attempt, Action? done = null)
+    private void AskUntilDone(string title, string initial, Func<string, string?> attempt, Action? done = null) =>
+        AskUntil((text, _, answered) => AskName(title, text, typed => answered(typed is null ? null : new TextInputDialog.Answer(typed, 0))),
+            initial, 0, answer => attempt(answer.Text), done);
+
+    // The general form of AskUntilDone, for a question with buttons: ask shows the question with the text it starts with and the index of its default
+    // button, and gives the answer, or null when cancelled. A refused answer is shown, and the question is asked again with what was answered and
+    // the button that was pressed as the default.
+    private void AskUntil(Action<string, int, Action<TextInputDialog.Answer?>> ask, string initial, int defaultButton,
+        Func<TextInputDialog.Answer, string?> attempt, Action? done = null)
     {
-        AskName(title, initial, typed =>
+        ask(initial, defaultButton, answer =>
         {
-            if (typed is null) return;
-            string? refusal = attempt(typed);
+            if (answer is not { } given) return;
+            string? refusal = attempt(given);
             if (refusal is null)
             {
                 done?.Invoke();
@@ -294,20 +302,36 @@ internal sealed partial class BrowserView
             }
 
             // Asked again once the error is dismissed: shown over the browser, the error would otherwise lie under the new question.
-            _host.ShowError(refusal, () => AskUntilDone(title, typed, attempt, done));
+            _host.ShowError(refusal, () => AskUntil(ask, given.Text, given.Button, attempt, done));
         });
     }
 
-    // The new folder is selected in the active pane, and the other pane is read again, since it may show the parent folder.
-    private void NewFolder()
+    // The buttons of the New prompt: File is the first, Folder the second. The prompt reports the index of the button pressed.
+    private static readonly string[] NewItemButtons = ["_File", "F_older"];
+    private const int FileButton = 0;
+    private const int FolderButton = 1;
+
+    // The New prompt: a new file or folder, with the button of the kind that the key asked for as the default. The name is checked as a rename's is.
+    // A new file is opened in its editor, which creates it without asking again; a name that is taken is refused, since the editor would open that
+    // file. A new folder is created and selected in the active pane, and the other pane is read again, since it may show the parent folder.
+    private void NewItem(int defaultButton)
     {
         BrowserPane pane = _active;
         string parent = pane.List.Folder;
         string? created = null;
-        AskUntilDone("New folder", string.Empty, name =>
+        AskUntil(AskNewItem, string.Empty, defaultButton, answer =>
         {
+            string name = answer.Text;
             string? problem = FileOperations.CheckName(name);
             if (problem is not null) return problem;
+            if (answer.Button == FileButton)
+            {
+                string path = Path.Join(parent, name);
+                if (File.Exists(path) || Directory.Exists(path)) return $"'{name}' already exists in '{parent}'.";
+                _host.OpenNewFile(path);
+                return null;
+            }
+
             try
             {
                 created = FileOperations.CreateFolder(parent, name);
@@ -323,21 +347,6 @@ internal sealed partial class BrowserView
             if (pane.List.IsSearching) pane.List.Refresh();
             else pane.List.Reveal(created);
             RefreshOther();
-        });
-    }
-
-    // A new file is opened in its editor, which creates it when it is saved. A name that is taken is refused: the editor would open that file.
-    private void NewFile()
-    {
-        string parent = _active.List.Folder;
-        AskUntilDone("New file", string.Empty, name =>
-        {
-            string? problem = FileOperations.CheckName(name);
-            if (problem is not null) return problem;
-            string path = Path.Join(parent, name);
-            if (File.Exists(path) || Directory.Exists(path)) return $"'{name}' already exists in '{parent}'.";
-            _host.OpenFile(path);
-            return null;
         });
     }
 

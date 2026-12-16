@@ -88,7 +88,8 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Space, Insert, Ctrl+click | Mark or unmark an entry |
 | Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
 | Ctrl+A | Mark all |
-| Ctrl+N | New folder |
+| Ctrl+N | New file or folder: a prompt with File as the default. Enter creates the file, which opens in its editor |
+| Ctrl+Shift+N | The same prompt with Folder as the default. A terminal that cannot send Ctrl+Shift+N sends Ctrl+N: choose Folder in the prompt |
 | Ctrl+R or F2 | Rename |
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
 | Shift+Delete | The same, with Delete permanently as the default |
@@ -103,7 +104,7 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Esc | Stop or close a search, then clear the marks, then return to the last document |
 
 When entries are marked, commands act on the marked entries only. Marks end when you go to another folder or
-start a search. The menu also has Open with, New file, File types, the format items and the terminal actions. A typed path may be
+start a search. The menu also has Open with, New file, New folder, File types, the format items and the terminal actions. A typed path may be
 relative to the folder shown, or start with `~`. Deleting a link deletes only the link. Entries open in a tab,
 and folders that contain one, cannot be renamed, moved, deleted or overwritten. On a narrow terminal the columns at the right are
 left out. The browser's state lasts for the current process. Recent files are stored separately for termex.

@@ -60,8 +60,11 @@ public interface IEditorFactory
     string Id { get; }
     string Name { get; }
     bool Matches(string path);
-    /// <summary>Open a path, returning null on cancellation and throwing IOException for expected load errors.</summary>
-    IEditorSession? Open(IEditorHost host, string path, bool create);
+    /// <summary>
+    /// Open a path, returning null on cancellation and throwing IOException for expected load errors. A missing file is handled as
+    /// <paramref name="creation"/> says (see <see cref="FileCreation"/>).
+    /// </summary>
+    IEditorSession? Open(IEditorHost host, string path, FileCreation creation);
 }
 
 /// <summary>Optional document navigation for links and history.</summary>

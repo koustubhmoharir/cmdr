@@ -19,15 +19,15 @@ public sealed class CsvEditorFactory : IEditorFactory
     public string Name => "CSV";
     public bool Matches(string path) => new[] { ".csv", ".tsv", ".tab" }.Contains(System.IO.Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         ArgumentNullException.ThrowIfNull(host);
         string full = System.IO.Path.GetFullPath(path);
         OpenedCsv file;
-        if (create)
+        if (creation != FileCreation.None)
         {
             if (!Directory.Exists(System.IO.Path.GetDirectoryName(full))) throw new IOException($"{full}: directory does not exist");
-            if (!CsveditHost.AskNewFile(host.App, full)) return null;
+            if (creation == FileCreation.Ask && !CsveditHost.AskNewFile(host.App, full)) return null;
             file = CsveditHost.NewFile(full);
         }
         else

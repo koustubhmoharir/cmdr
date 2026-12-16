@@ -143,13 +143,43 @@ public sealed class TextEditorTests
             using var workspace = new Workspace(app, [new TextEditorFactory()], Path.GetDirectoryName(path)!, null);
             var factory = new TextEditorFactory();
             File.WriteAllBytes(path, [0xff]);
-            Assert.Throws<IOException>(() => factory.Open(workspace, path, false));
+            Assert.Throws<IOException>(() => factory.Open(workspace, path, FileCreation.None));
             File.WriteAllBytes(path, [0]);
-            Assert.Throws<IOException>(() => factory.Open(workspace, path, false));
+            Assert.Throws<IOException>(() => factory.Open(workspace, path, FileCreation.None));
             using (var stream = File.OpenWrite(path)) stream.SetLength(TextEditorFactory.MaxBytes + 1L);
-            Assert.Throws<IOException>(() => factory.Open(workspace, path, false));
+            Assert.Throws<IOException>(() => factory.Open(workspace, path, FileCreation.None));
         }
         finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void A_confirmed_new_file_is_opened_as_a_new_document_without_the_create_question()
+    {
+        string folder = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null);
+            string path = Path.Combine(folder, "note.txt");
+
+            // The question would be a dialog of the application: it is answered No, so a question makes the open fail.
+            bool asked = false;
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (app.TopRunnable is not { } question) return true;
+                asked = true;
+                app.RequestStop(question);
+                return false;
+            });
+
+            using IEditorSession? session = new TextEditorFactory().Open(workspace, path, FileCreation.Confirmed);
+
+            Assert.False(asked);
+            Assert.NotNull(session);
+            Assert.Equal(path, session.Path);
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     [Fact]

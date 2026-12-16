@@ -18,6 +18,7 @@ public sealed class BrowserViewTests
     private sealed class FakeHost : IBrowserHost
     {
         public List<string> Opened { get; } = [];
+        public List<string> OpenedNew { get; } = [];
         public List<(string Path, System.Drawing.Rectangle? Anchor)> OpenedWith { get; } = [];
         public List<FileListFormats> Chosen { get; } = [];
         public FileListFormats Formats { get; set; } = FileListFormats.Default;
@@ -28,6 +29,7 @@ public sealed class BrowserViewTests
         public int ChangedCount { get; set; }
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
+        public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
         public void SetFormats(FileListFormats formats) { Chosen.Add(formats); Formats = formats; }
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
@@ -809,56 +811,115 @@ public sealed class BrowserViewTests
         }
     }
 
+    // The buttons of the New prompt: File is index 0 and Folder is index 1.
+    private const int FileChoice = 0;
+    private const int FolderChoice = 1;
+
     [Fact]
-    public void Ctrl_N_asks_for_a_folder_name_creates_it_and_selects_it()
+    public void Ctrl_N_asks_with_File_as_the_default_and_opens_the_new_file_in_the_host_without_creating_it()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
-            var asked = new List<string>();
-            h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done("newdir"); };
+            var asked = new List<(string Text, int Default)>();
+            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(new TextInputDialog.Answer("note.md", FileChoice)); };
             Press(h, Key.N.WithCtrl);
             yield return true;
-            Assert.Equal(new[] { string.Empty }, asked);
-            Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
-            Assert.Equal("newdir", h.List.Current?.Name);
+            Assert.Equal(new[] { (string.Empty, FileChoice) }, asked);
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
+            Assert.Empty(h.Host.Opened);
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+            Assert.Empty(h.Host.Errors);
         }
     }
 
     [Fact]
-    public void A_refused_folder_name_is_reported_and_asked_again_with_the_text_typed()
+    public void Ctrl_Shift_N_asks_with_Folder_as_the_default_and_creates_the_folder_and_selects_it()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
-            var answers = new Queue<string?>(["a/b", "ok"]);
-            var asked = new List<string>();
-            h.Browser.AskName = (_, initial, done) => { asked.Add(initial); done(answers.Dequeue()); };
-            Press(h, Key.N.WithCtrl);
+            var asked = new List<int>();
+            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("newdir", FolderChoice)); };
+            Press(h, Key.N.WithCtrl.WithShift);
             yield return true;
-            Assert.Equal(2, asked.Count);
-            Assert.Equal("a/b", asked[1]);
+            Assert.Equal(new[] { FolderChoice }, asked);
+            Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
+            Assert.Equal("newdir", h.List.Current?.Name);
+            Assert.Empty(h.Host.OpenedNew);
+        }
+    }
+
+    [Fact]
+    public void A_refused_folder_name_is_reported_and_asked_again_with_the_text_typed_and_the_kind_chosen()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var answers = new Queue<TextInputDialog.Answer?>([new TextInputDialog.Answer("a/b", FolderChoice), new TextInputDialog.Answer("ok", FolderChoice)]);
+            var asked = new List<(string Text, int Default)>();
+            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(answers.Dequeue()); };
+            Press(h, Key.N.WithCtrl.WithShift);
+            yield return true;
+            Assert.Equal(new[] { (string.Empty, FolderChoice), ("a/b", FolderChoice) }, asked);
             Assert.Single(h.Host.Errors);
             Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "ok")));
         }
     }
 
     [Fact]
-    public void New_file_takes_a_checked_name_and_opens_it_in_the_host_without_creating_it()
+    public void A_refused_file_name_is_reported_and_asked_again_with_the_text_typed_and_the_file_default()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
-            var answers = new Queue<string?>(["a.txt", "note.md"]);
-            h.Browser.AskName = (_, _, done) => done(answers.Dequeue());
+            var answers = new Queue<TextInputDialog.Answer?>([new TextInputDialog.Answer("a.txt", FileChoice), new TextInputDialog.Answer("note.md", FileChoice)]);
+            var asked = new List<(string Text, int Default)>();
+            h.Browser.AskNewItem = (initial, defaultButton, done) => { asked.Add((initial, defaultButton)); done(answers.Dequeue()); };
+            Press(h, Key.N.WithCtrl);
+            yield return true;
+            Assert.Equal(new[] { (string.Empty, FileChoice), ("a.txt", FileChoice) }, asked);
+            Assert.Single(h.Host.Errors);
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
+            Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+        }
+    }
+
+    [Fact]
+    public void New_file_from_the_menu_asks_with_File_as_the_default_and_opens_the_file_in_the_host()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var asked = new List<int>();
+            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("note.md", FileChoice)); };
             RunCommand(h, "New file…");
             yield return true;
-            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.Opened);
-            Assert.Single(h.Host.Errors);
+            Assert.Equal(new[] { FileChoice }, asked);
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "note.md") }, h.Host.OpenedNew);
             Assert.False(File.Exists(System.IO.Path.Combine(h.Root, "note.md")));
+        }
+    }
+
+    [Fact]
+    public void New_folder_from_the_menu_asks_with_Folder_as_the_default_and_creates_the_folder()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var asked = new List<int>();
+            h.Browser.AskNewItem = (_, defaultButton, done) => { asked.Add(defaultButton); done(new TextInputDialog.Answer("newdir", FolderChoice)); };
+            RunCommand(h, "New folder…");
+            yield return true;
+            Assert.Equal(new[] { FolderChoice }, asked);
+            Assert.True(Directory.Exists(System.IO.Path.Combine(h.Root, "newdir")));
+            Assert.Empty(h.Host.OpenedNew);
         }
     }
 
@@ -1192,7 +1253,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New folder…", "New file…", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New file…", "New folder…", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1205,7 +1266,7 @@ public sealed class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New folder…", "New file…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1232,7 +1293,7 @@ public sealed class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New folder…", "New file…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
         }
     }
 

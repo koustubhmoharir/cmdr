@@ -67,7 +67,18 @@ public sealed class LogEditorFactoryTests : IDisposable
         LogSet set = NewSet();
         string missing = Path.Combine(set.Folder, "missing.json");
 
-        IOException error = Assert.Throws<IOException>(() => Factory(set).Open(_host, missing, create: true));
+        IOException error = Assert.Throws<IOException>(() => Factory(set).Open(_host, missing, creation: FileCreation.Ask));
+
+        Assert.Equal(Path.GetFullPath(missing) + " does not exist.", error.Message);
+    }
+
+    [Fact]
+    public void A_confirmed_new_config_is_refused_with_the_path_as_well_since_logvu_cannot_create_one()
+    {
+        LogSet set = NewSet();
+        string missing = Path.Combine(set.Folder, "missing.json");
+
+        IOException error = Assert.Throws<IOException>(() => Factory(set).Open(_host, missing, creation: FileCreation.Confirmed));
 
         Assert.Equal(Path.GetFullPath(missing) + " does not exist.", error.Message);
     }
@@ -79,7 +90,7 @@ public sealed class LogEditorFactoryTests : IDisposable
         string broken = Path.Combine(set.Folder, "broken.json");
         File.WriteAllText(broken, "{ not json");
 
-        IOException error = Assert.Throws<IOException>(() => Factory(set).Open(_host, broken, create: false));
+        IOException error = Assert.Throws<IOException>(() => Factory(set).Open(_host, broken, creation: FileCreation.None));
 
         Assert.StartsWith("Malformed JSON in '", error.Message, StringComparison.Ordinal);
         Assert.DoesNotContain("F4", error.Message, StringComparison.Ordinal);
@@ -99,7 +110,7 @@ public sealed class LogEditorFactoryTests : IDisposable
         File.WriteAllText(path, TrustFixtures.Config(marker));
         _answer = false;
 
-        IEditorSession? session = Factory(set).Open(_host, path, create: false);
+        IEditorSession? session = Factory(set).Open(_host, path, creation: FileCreation.None);
 
         Assert.Null(session);
         Assert.Single(_asked);
@@ -122,14 +133,14 @@ public sealed class LogEditorFactoryTests : IDisposable
         _answer = true;
         var factory = Factory(set);
 
-        IEditorSession? first = factory.Open(_host, path, create: false);
+        IEditorSession? first = factory.Open(_host, path, creation: FileCreation.None);
         Assert.NotNull(first);
         Assert.True(File.Exists(marker));
         Assert.Single(_asked);
         first.Dispose();
         File.Delete(marker);
 
-        IEditorSession? second = factory.Open(_host, path, create: false);
+        IEditorSession? second = factory.Open(_host, path, creation: FileCreation.None);
         Assert.NotNull(second);
         Assert.Single(_asked);
         Assert.True(File.Exists(marker));
@@ -140,7 +151,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public async Task A_hidden_session_reads_nothing_until_it_is_shown_and_then_catches_up()
     {
         LogSet set = NewSet();
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
 
         await Task.Delay(TimeSpan.FromMilliseconds(300));
         Assert.Empty((await session.Store.ReadNewestAsync(100, null, null, CancellationToken.None)).Rows);
@@ -154,7 +165,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public void A_hosted_session_sends_Ctrl_Q_to_the_host_and_Ctrl_O_browses_and_its_hint_says_so()
     {
         LogSet set = NewSet();
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
 
         Assert.True(session.Timeline.Window.NewKeyDownEvent(Key.Q.WithCtrl));
         Assert.True(session.Timeline.Window.NewKeyDownEvent(Key.O.WithCtrl));
@@ -170,7 +181,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public void F4_saves_and_reloads_the_config_into_the_same_tab_carrying_the_filter()
     {
         LogSet set = NewSet("warning");
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
         TimelineController before = session.Timeline;
         var changes = new List<int>();
         session.Changed += () => changes.Add(1);
@@ -201,7 +212,7 @@ public sealed class LogEditorFactoryTests : IDisposable
         }
 
         LogSet set = NewSet();
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
         TimelineController before = session.Timeline;
         string marker = Path.Combine(set.Folder, "ran");
         _answer = false;
@@ -224,7 +235,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public void Dispose_can_be_called_twice()
     {
         LogSet set = NewSet();
-        IEditorSession session = Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        IEditorSession session = Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
 
         session.Dispose();
         session.Dispose();
@@ -234,7 +245,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public void While_the_editor_is_open_IsDirty_SavePath_and_Save_are_the_editors()
     {
         LogSet set = NewSet();
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
         Assert.True(session.Timeline.Window.NewKeyDownEvent(Key.F4));
         IEditorSession editor = session.Editor.Session!;
         Assert.False(session.IsDirty);
@@ -258,7 +269,7 @@ public sealed class LogEditorFactoryTests : IDisposable
     public void F4_saved_edit_whose_reload_fails_shows_the_error_and_keeps_the_timeline()
     {
         LogSet set = NewSet();
-        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, create: false)!;
+        var session = (LogEditorSession)Factory(set).Open(_host, set.Config.ConfigPath, creation: FileCreation.None)!;
         TimelineController before = session.Timeline;
         Assert.True(before.Window.NewKeyDownEvent(Key.F4));
         Assert.True(SaveEditor(session));

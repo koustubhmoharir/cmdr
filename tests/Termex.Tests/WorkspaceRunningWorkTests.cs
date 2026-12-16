@@ -71,7 +71,7 @@ public sealed class WorkspaceRunningWorkTests
         public bool Matches(string path) => true;
         public List<Running> Opened { get; } = [];
 
-        public IEditorSession Open(IEditorHost host, string path, bool create)
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation)
         {
             var session = new Running(System.IO.Path.GetFileNameWithoutExtension(path), log);
             Opened.Add(session);

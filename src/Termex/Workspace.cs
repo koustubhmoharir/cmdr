@@ -181,7 +181,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         key.Handled = true;
     }
 
-    public bool Open(string path, string? editor = null, bool select = true)
+    /// <summary>
+    /// Opens a path in its editor, or selects the tab that has it. A missing file is created: with <paramref name="newFile"/> without a question,
+    /// since the user asked for a new file of that name, else after the editor asks.
+    /// </summary>
+    public bool Open(string path, string? editor = null, bool select = true, bool newFile = false)
     {
         if (_closing) return false;
         _openError = false;
@@ -203,7 +207,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             bool create = !File.Exists(full);
             if (create && !Directory.Exists(Path.GetDirectoryName(full))) { Error($"Directory does not exist: {Path.GetDirectoryName(full)}"); return false; }
             if (select && _active != null && !_active.Session.PrepareToLeave()) return false;
-            IEditorSession? session = factory.Open(this, full, create);
+            FileCreation creation = !create ? FileCreation.None : newFile ? FileCreation.Confirmed : FileCreation.Ask;
+            IEditorSession? session = factory.Open(this, full, creation);
             if (session == null) return false;
             var tab = new Tab(session, factory, key);
             _tabs.Add(tab);
@@ -549,9 +554,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         if (target != null) Select(target);
     }
 
-    private bool OpenFromBrowser(string path, string? editor = null)
+    private bool OpenFromBrowser(string path, string? editor = null, bool newFile = false)
     {
-        if (Open(path, editor)) return true;
+        if (Open(path, editor, newFile: newFile)) return true;
         if (_openError && editor == null && File.Exists(path) && Confirm.Choose(App, "Open file", $"Could not open {path}. Choose another editor?", "Open _with", "_Cancel") == 0)
             return OpenWith(path, null);
         return false;
@@ -973,6 +978,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     // The members the browser uses, as the workspace offers them to it.
     bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
+    bool IBrowserHost.OpenNewFile(string path) => OpenFromBrowser(path, newFile: true);
     bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
     FileListFormats IBrowserHost.Formats => _formats;
 

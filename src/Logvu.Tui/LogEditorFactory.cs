@@ -43,14 +43,14 @@ public sealed class LogEditorFactory : IEditorFactory
 
     /// <summary>
     /// Opens the config as a tab. It loads as the timeline's reload does, so the question about its script comes first, and a cancel returns null.
-    /// A config that does not load throws <see cref="IOException"/> with its message. logvu cannot create a config, so with <paramref name="create"/>
-    /// and no file, this throws too.
+    /// A config that does not load throws <see cref="IOException"/> with its message. logvu cannot create a config, so with a
+    /// <paramref name="creation"/> other than <see cref="FileCreation.None"/> and no file, this throws too.
     /// </summary>
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         ArgumentNullException.ThrowIfNull(host);
         string full = Path.GetFullPath(path);
-        if (create && !File.Exists(full))
+        if (creation != FileCreation.None && !File.Exists(full))
         {
             throw new IOException($"{full} does not exist.");
         }

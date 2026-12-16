@@ -21,7 +21,7 @@ public sealed class ConfigEditorSessionTests
             app.Driver!.SetScreenSize(80, 24);
             var host = new Host(app);
             var factory = new ConfigEditorFactory([]);
-            using IEditorSession session = factory.Open(host, path, false)!;
+            using IEditorSession session = factory.Open(host, path, FileCreation.None)!;
             var window = (MainWindow)session.View;
             using var parent = new Window();
             window.Width = Dim.Fill();
@@ -58,7 +58,7 @@ public sealed class ConfigEditorSessionTests
             using IApplication app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(80, 24);
-            using IEditorSession session = new ConfigEditorFactory([]).Open(new Host(app), path, false)!;
+            using IEditorSession session = new ConfigEditorFactory([]).Open(new Host(app), path, FileCreation.None)!;
             var window = (MainWindow)session.View;
             using var parent = new Window { BorderStyle = LineStyle.None };
             window.Width = Dim.Fill();
@@ -84,7 +84,61 @@ public sealed class ConfigEditorSessionTests
         Assert.True(factory.Matches(".env.local"));
         Assert.False(factory.Matches("notes.txt"));
         string path = Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.json");
-        Assert.Contains(path, Assert.Throws<IOException>(() => factory.Open(new Host(app), path, false)).Message);
+        Assert.Contains(path, Assert.Throws<IOException>(() => factory.Open(new Host(app), path, FileCreation.None)).Message);
+    }
+
+    [Fact]
+    public void A_confirmed_new_file_with_a_known_format_is_opened_without_any_question()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"confirmed-{Guid.NewGuid():N}.json");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+
+            // A question would be a dialog of the application: it is cancelled, so a question makes the open fail.
+            bool asked = false;
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (app.TopRunnable is not { } question) return true;
+                asked = true;
+                app.RequestStop(question);
+                return false;
+            });
+
+            using IEditorSession? session = new ConfigEditorFactory([]).Open(new Host(app), path, FileCreation.Confirmed);
+
+            Assert.False(asked);
+            Assert.NotNull(session);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void A_confirmed_new_file_with_an_unknown_extension_still_asks_the_format()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"confirmed-{Guid.NewGuid():N}.unknownext");
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+
+        // The format question is cancelled, so no session is opened.
+        bool asked = false;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (app.TopRunnable is not { } question) return true;
+            asked = true;
+            app.RequestStop(question);
+            return false;
+        });
+
+        IEditorSession? session = new ConfigEditorFactory([]).Open(new Host(app), path, FileCreation.Confirmed);
+
+        Assert.True(asked);
+        Assert.Null(session);
+        Assert.False(File.Exists(path));
     }
 
     private sealed class Host(IApplication app) : IEditorHost

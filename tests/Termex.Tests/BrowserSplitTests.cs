@@ -19,6 +19,8 @@ public sealed class BrowserSplitTests
         public List<string> Info { get; } = [];
         public List<string> Errors { get; } = [];
         public bool OpenFile(string path) { Opened.Add(path); return true; }
+        public List<string> OpenedNew { get; } = [];
+        public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;

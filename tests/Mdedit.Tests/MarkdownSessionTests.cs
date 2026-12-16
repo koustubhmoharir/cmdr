@@ -11,6 +11,39 @@ namespace Mdedit.Tests;
 public sealed class MarkdownSessionTests
 {
     [Fact]
+    public void A_confirmed_new_markdown_file_is_opened_without_the_create_question()
+    {
+        string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString());
+        Directory.CreateDirectory(directory);
+        string path = System.IO.Path.Combine(directory, "new.md");
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 20);
+
+            // The question would be a dialog of the application: it is cancelled, so a question makes the open fail.
+            bool asked = false;
+            app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (app.TopRunnable is not { } question) return true;
+                asked = true;
+                app.RequestStop(question);
+                return false;
+            });
+
+            using IEditorSession? session = new MarkdownEditorFactory().Open(new FakeEditorHost(app), path, FileCreation.Confirmed);
+
+            Assert.False(asked);
+            Assert.NotNull(session);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
     public void A_tab_takes_the_line_number_choice_of_another_tab_when_it_is_shown()
     {
         string directory = System.IO.Path.Combine(System.IO.Path.GetTempPath(), Guid.NewGuid().ToString());
@@ -26,8 +59,8 @@ public sealed class MarkdownSessionTests
             app.Driver!.SetScreenSize(80, 20);
             var host = new FakeEditorHost(app);
             var factory = new MarkdownEditorFactory();
-            using IEditorSession a = factory.Open(host, first, false)!;
-            using IEditorSession b = factory.Open(host, second, false)!;
+            using IEditorSession a = factory.Open(host, first, FileCreation.None)!;
+            using IEditorSession b = factory.Open(host, second, FileCreation.None)!;
             var window = new Window { BorderStyle = LineStyle.None };
             window.Add(a.View, b.View);
             b.View.Visible = false;
@@ -74,8 +107,8 @@ public sealed class MarkdownSessionTests
             app.Driver!.SetScreenSize(80, 20);
             var host = new FakeEditorHost(app);
             var factory = new MarkdownEditorFactory();
-            using IEditorSession a = factory.Open(host, first, false)!;
-            using IEditorSession b = factory.Open(host, second, false)!;
+            using IEditorSession a = factory.Open(host, first, FileCreation.None)!;
+            using IEditorSession b = factory.Open(host, second, FileCreation.None)!;
             var window = new Window { BorderStyle = LineStyle.None };
             window.Add(a.View, b.View);
             b.View.Visible = false;
@@ -104,7 +137,7 @@ public sealed class MarkdownSessionTests
             using IApplication app = Application.Create();
             app.Init("ansi");
             app.Driver!.SetScreenSize(80, 20);
-            using IEditorSession session = new MarkdownEditorFactory().Open(new FakeEditorHost(app), path, false)!;
+            using IEditorSession session = new MarkdownEditorFactory().Open(new FakeEditorHost(app), path, FileCreation.None)!;
             using var window = new Window { BorderStyle = LineStyle.None };
             window.Add(session.View);
             TerminalScreen screen = TerminalHarness.RunWindow(app, window, 80, 20, () => session.Activate())[0];

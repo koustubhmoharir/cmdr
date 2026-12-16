@@ -14,14 +14,14 @@ public sealed class TextEditorFactory : IEditorFactory
     public string Id => "text";
     public string Name => "Text";
     public bool Matches(string path) => false;
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         try
         {
             TextFile file;
-            if (create && !File.Exists(path))
+            if (creation != FileCreation.None && !File.Exists(path))
             {
-                if (Confirm.Choose(host.App, "New file", $"Create {path}?", "Create", "Cancel") != 0) return null;
+                if (creation == FileCreation.Ask && Confirm.Choose(host.App, "New file", $"Create {path}?", "Create", "Cancel") != 0) return null;
                 file = TextFile.CreateNew(path, SourceText.Create("", Encoding.UTF8, false), Decode, MaxBytes);
             }
             else file = TextFile.Open(path, Decode, MaxBytes);

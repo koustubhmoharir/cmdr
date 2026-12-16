@@ -23,17 +23,18 @@ public sealed class CommandEditorFactory : IEditorFactory
     public bool Matches(string path) => JsonSchemaReference.IsConfigFile(path, CmdrConfig.SchemaUri);
 
     /// <summary>
-    /// Opens the file in run mode. With <paramref name="create"/> and no file, asks whether to create it, and then opens it in edit mode; No
-    /// returns null. A file that does not load throws <see cref="IOException"/> with its message.
+    /// Opens the file in run mode. With a <paramref name="creation"/> other than <see cref="FileCreation.None"/> and no file, creates it in edit
+    /// mode, after asking whether to create it when it is <see cref="FileCreation.Ask"/>; No returns null. A file that does not load throws
+    /// <see cref="IOException"/> with its message.
     /// </summary>
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         ArgumentNullException.ThrowIfNull(host);
         string full = System.IO.Path.GetFullPath(path);
         SessionMode mode = SessionMode.Run;
-        if (create && !File.Exists(full))
+        if (creation != FileCreation.None && !File.Exists(full))
         {
-            if (!TuiHost.AskCreate(host.App, full))
+            if (creation == FileCreation.Ask && !TuiHost.AskCreate(host.App, full))
             {
                 return null;
             }

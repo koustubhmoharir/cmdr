@@ -19,10 +19,12 @@ public sealed class WorkspaceBrowserTests
         public string Name => "Test";
         public bool Matches(string path) => true;
         public List<Session> Opened { get; } = [];
-        public IEditorSession Open(IEditorHost host, string path, bool create)
+        public List<FileCreation> Creations { get; } = [];
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation)
         {
             var session = new Session(path);
             Opened.Add(session);
+            Creations.Add(creation);
             return session;
         }
     }
@@ -56,7 +58,7 @@ public sealed class WorkspaceBrowserTests
         public string Name => name;
         public bool Matches(string path) => matches(path);
         public List<Session> Opened { get; } = [];
-        public IEditorSession Open(IEditorHost host, string path, bool create)
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation)
         {
             var session = new Session(path);
             Opened.Add(session);
@@ -403,8 +405,8 @@ public sealed class WorkspaceBrowserTests
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
-            c.Browser.AskName = (_, _, done) => done("made");
-            c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl);
+            c.Browser.AskNewItem = (_, _, done) => done(new TextInputDialog.Answer("made", 1));
+            c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl.WithShift);
             Assert.True(Directory.Exists(System.IO.Path.Combine(c.Root, "made")));
             Assert.Equal("made", c.Browser.List.Current?.Name);
 
@@ -417,6 +419,20 @@ public sealed class WorkspaceBrowserTests
             foreach (bool tick in UiScenario.Until(() => !c.Browser.List.Entries.Any(entry => entry.Name == "d.txt"), "The listing")) yield return tick;
             Assert.DoesNotContain("d.txt", c.Browser.List.Entries.Select(entry => entry.Name));
         }
+    }
+
+    [Fact]
+    public void A_new_file_named_in_the_browser_reaches_its_editor_as_confirmed_so_the_editor_does_not_ask_again()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.Browser.AskNewItem = (_, _, done) => done(new TextInputDialog.Answer("note.txt", 0));
+            c.App.Keyboard.RaiseKeyDownEvent(Key.N.WithCtrl);
+            Assert.Equal(new[] { FileCreation.Confirmed }, c.Factory.Creations);
+            Assert.Equal(System.IO.Path.Combine(c.Root, "note.txt"), c.Factory.Opened[^1].Path);
+            Assert.False(File.Exists(System.IO.Path.Combine(c.Root, "note.txt")));
+        });
     }
 
     [Fact]

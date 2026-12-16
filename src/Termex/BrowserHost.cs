@@ -14,6 +14,12 @@ internal interface IBrowserHost
     bool OpenFile(string path);
 
     /// <summary>
+    /// Creates the file the user named and opens it in its editor, which does not ask again whether to create it. Returns false when it could
+    /// not be opened.
+    /// </summary>
+    bool OpenNewFile(string path);
+
+    /// <summary>
     /// Opens a file in an editor the user chooses, from a menu beside the anchor, or from a centred one when there is no anchor. Returns false when
     /// nothing was opened.
     /// </summary>

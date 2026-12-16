@@ -21,7 +21,7 @@ public sealed class WorkspaceDialogScopeTests
         public string Name => "Test";
         public bool Matches(string path) => true;
         public List<Session> Opened { get; } = [];
-        public IEditorSession Open(IEditorHost host, string path, bool create)
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation)
         {
             var session = new Session(app, path);
             Opened.Add(session);

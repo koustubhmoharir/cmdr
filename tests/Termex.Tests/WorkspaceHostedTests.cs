@@ -33,7 +33,7 @@ public sealed class WorkspaceHostedTests
         public bool Matches(string path) => new ConfigEditorFactory([]).Matches(path);
         public List<string> Opened { get; } = [];
 
-        public IEditorSession Open(IEditorHost host, string path, bool create)
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation)
         {
             Opened.Add(path);
             return new PlainSession(path);

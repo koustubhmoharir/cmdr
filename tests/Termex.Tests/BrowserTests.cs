@@ -13,7 +13,7 @@ public sealed class BrowserTests
         public string Id => "test";
         public string Name => "Test";
         public bool Matches(string path) => true;
-        public IEditorSession Open(IEditorHost host, string path, bool create) => new Session(path);
+        public IEditorSession Open(IEditorHost host, string path, FileCreation creation) => new Session(path);
     }
     private sealed class Session(string path) : IEditorSession
     {

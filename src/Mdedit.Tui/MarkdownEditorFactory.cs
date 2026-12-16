@@ -14,20 +14,20 @@ public sealed class MarkdownEditorFactory : IEditorFactory
     public string Name => "Markdown";
     public bool Matches(string path) => System.IO.Path.GetExtension(path).ToLowerInvariant() is ".md" or ".markdown" or ".mdown" or ".mkd";
 
-    public IEditorSession? Open(IEditorHost host, string path, bool create)
+    public IEditorSession? Open(IEditorHost host, string path, FileCreation creation)
     {
         path = System.IO.Path.GetFullPath(path);
         OpenedFile file;
         try
         {
-            if (create && MdeditHost.Missing(path))
+            if (creation != FileCreation.None && MdeditHost.Missing(path))
             {
                 if (!Directory.Exists(System.IO.Path.GetDirectoryName(path)))
                 {
                     throw new IOException("The parent directory does not exist.");
                 }
 
-                if (!MdeditHost.AskNewFile(host.App, path)) return null;
+                if (creation == FileCreation.Ask && !MdeditHost.AskNewFile(host.App, path)) return null;
                 file = new OpenedFile(path, TextFile.CreateNew(path, SourceText.Create(string.Empty, new UTF8Encoding(false), hasBom: false)));
             }
             else file = MdeditHost.Load(path);

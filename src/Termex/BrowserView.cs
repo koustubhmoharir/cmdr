@@ -42,6 +42,12 @@ internal sealed partial class BrowserView : View
     internal Action<string, string, Action<string?>> AskName { get; set; }
 
     /// <summary>
+    /// Asks for the name of a new file or folder, in the browser's tab: the text it starts with, the index of the default button (File or Folder,
+    /// see <see cref="NewItemButtons"/>), and the callback that receives the answer, or null when cancelled. Replaced by tests.
+    /// </summary>
+    internal Action<string, int, Action<TextInputDialog.Answer?>> AskNewItem { get; set; }
+
+    /// <summary>
     /// Asks a question with buttons, the first being the default, in the browser's tab: the title, the message, the buttons, and the callback that
     /// receives the index of the button, or null when cancelled. Replaced by tests.
     /// </summary>
@@ -69,6 +75,7 @@ internal sealed partial class BrowserView : View
         _columns = FileListColumns.ForThisSystem(formats: host.Formats);
         _startFolder = Path.GetFullPath(startFolder);
         AskName = (title, initial, done) => TextInputDialog.Ask(app, this, title, initial, done);
+        AskNewItem = (initial, defaultButton, done) => TextInputDialog.AskWithButtons(app, this, "New file or folder", initial, NewItemButtons, defaultButton, done);
         Choose = (title, message, choices, chosen) => Confirm.Choose(app, this, title, message, choices, chosen);
         ShowMenu = (anchor, groups) => CommandPalette.ShowContext(app, anchor, groups);
         ShowPalette = commands => CommandPalette.Show(app, commands);
@@ -283,7 +290,8 @@ internal sealed partial class BrowserView : View
     {
         // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
         if (_active.IsPreviewing) return false;
-        if (key == Key.N.WithCtrl) return Run(NewFolder);
+        if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
+        if (key == Key.N.WithCtrl.WithShift) return Run(() => NewItem(FolderButton));
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
         if (key == Key.Delete) return Run(() => Delete(permanent: false));
         if (key == Key.Delete.WithShift) return Run(() => Delete(permanent: true));
