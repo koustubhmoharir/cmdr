@@ -21,9 +21,9 @@ public sealed class FilePathsTests
         Assert.Equal(
             new[]
             {
-                new FilePathEntry("Relative to repository cmdr", "docs/readme.md"),
-                new FilePathEntry("Absolute", Path.GetFullPath(file).Replace('\\', '/')),
-                new FilePathEntry("Name", "readme.md"),
+                new FilePathEntry(FilePathKind.Relative, "docs/readme.md"),
+                new FilePathEntry(FilePathKind.Absolute, Path.GetFullPath(file).Replace('\\', '/')),
+                new FilePathEntry(FilePathKind.Name, "readme.md"),
             },
             rows);
     }
@@ -36,7 +36,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, Root, Repos(Repo, inner));
 
-        Assert.Equal("Relative to repository cmdr", rows[0].Label);
+        Assert.Equal(FilePathKind.Relative, rows[0].Kind);
         Assert.Equal("vendor/lib/src/a.cs", rows[0].Text);
     }
 
@@ -47,7 +47,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, Root, Repos(Repo));
 
-        Assert.Equal(new FilePathEntry("Relative to repository cmdr", "Cmdr.slnx"), rows[0]);
+        Assert.Equal(new FilePathEntry(FilePathKind.Relative, "Cmdr.slnx"), rows[0]);
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, cwd, Repos());
 
-        Assert.Equal(new FilePathEntry("Relative to current directory", "notes/todo.json"), rows[0]);
+        Assert.Equal(new FilePathEntry(FilePathKind.Relative, "notes/todo.json"), rows[0]);
         Assert.Equal(3, rows.Count);
     }
 
@@ -69,7 +69,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, Path.Combine(Root, "work"), Repos());
 
-        Assert.Equal(new[] { "Absolute", "Name" }, rows.Select(row => row.Label));
+        Assert.Equal(new[] { FilePathKind.Absolute, FilePathKind.Name }, rows.Select(row => row.Kind));
         Assert.Equal("app.json", rows[1].Text);
     }
 
@@ -80,7 +80,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, Repo, Repos(Repo));
 
-        Assert.Equal("Relative to repository cmdr", rows[0].Label);
+        Assert.Equal(FilePathKind.Relative, rows[0].Kind);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, cwd, Repos());
 
-        Assert.Equal(new FilePathEntry("Relative to current directory", "..notes.txt"), rows[0]);
+        Assert.Equal(new FilePathEntry(FilePathKind.Relative, "..notes.txt"), rows[0]);
     }
 
     [Fact]
@@ -125,7 +125,7 @@ public sealed class FilePathsTests
 
         IReadOnlyList<FilePathEntry> rows = FilePaths.Describe(file, cwd, Repos());
 
-        Assert.Equal("Relative to current directory", rows[0].Label);
+        Assert.Equal(FilePathKind.Relative, rows[0].Kind);
         Assert.Equal("sub/q.json", rows[0].Text);
     }
 

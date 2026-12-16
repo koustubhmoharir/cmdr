@@ -43,7 +43,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Reveal active file and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items show `Copy` and a path, such as `Copy docs/readme.md`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Reveal active file and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).

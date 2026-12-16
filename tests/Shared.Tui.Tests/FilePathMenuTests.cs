@@ -5,63 +5,70 @@ namespace Shared.Tui.Tests;
 
 /// <summary>
 /// The file path menu's items (<see cref="FilePathMenu.Commands(IApplication, IReadOnlyList{FilePathEntry}, Action{string}, Action{string, bool})"/>):
-/// <c>Copy</c> and a path with no labels, one item for each different text, a path cut in the middle when the row is narrow while the filter still
-/// matches it whole, and the copy (OSC 52, the clipboard and the report).
+/// <c>Copy name</c>, <c>Copy relative path</c> and <c>Copy full path</c>, in that order, with the relative item left out when it is the name, and the
+/// copy (OSC 52, the clipboard and the report).
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class FilePathMenuTests
 {
-    private static readonly FilePathEntry Relative = new("Relative to repository cmdr", "docs/readme.md");
-    private static readonly FilePathEntry Absolute = new("Absolute", "/home/me/cmdr/docs/readme.md");
-    private static readonly FilePathEntry Name = new("Name", "readme.md");
+    // The folders are built with Path.Combine, so the same tests run with the platform's separator.
+    private static readonly string Root = Path.Combine(Path.GetTempPath(), "fpm-test");
+    private static readonly string Repo = Path.Combine(Root, "srv", "cmdr");
+
+    private static readonly FilePathEntry Relative = new(FilePathKind.Relative, "docs/readme.md");
+    private static readonly FilePathEntry Absolute = new(FilePathKind.Absolute, "/home/me/cmdr/docs/readme.md");
+    private static readonly FilePathEntry Name = new(FilePathKind.Name, "readme.md");
 
     private static IReadOnlyList<PaletteCommand> Items(IApplication app, IReadOnlyList<FilePathEntry> entries, List<string>? written = null, List<(string, bool)>? reports = null) =>
         FilePathMenu.Commands(app, entries, (written ?? []).Add, (text, error) => (reports ?? []).Add((text, error)));
 
     [Fact]
-    public void Each_path_is_an_item_that_says_Copy_and_the_path_with_no_label()
+    public void The_items_are_name_then_relative_path_then_full_path_and_each_copies_its_text()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
+        var written = new List<string>();
+        var reports = new List<(string, bool)>();
 
-        Assert.Equal(["Copy docs/readme.md", "Copy /home/me/cmdr/docs/readme.md", "Copy readme.md"], Items(app, [Relative, Absolute, Name]).Select(c => c.Name));
+        // The entries come in any order: the menu's order is name, relative, absolute.
+        IReadOnlyList<PaletteCommand> items = Items(app, [Absolute, Relative, Name], written, reports);
+        Assert.Equal(["Copy name", "Copy relative path", "Copy full path"], items.Select(c => c.Name));
+
+        foreach (PaletteCommand item in items)
+        {
+            item.Execute!();
+        }
+
+        Assert.Equal([Osc52.Build("readme.md"), Osc52.Build("docs/readme.md"), Osc52.Build(Absolute.Text)], written);
+        Assert.Equal(
+            [(FilePathMenu.Copied("readme.md"), false), (FilePathMenu.Copied("docs/readme.md"), false), (FilePathMenu.Copied(Absolute.Text), false)],
+            reports);
     }
 
     [Fact]
-    public void The_same_text_is_one_item()
+    public void A_file_outside_every_repository_and_the_current_directory_has_no_relative_item()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
 
-        // A file with no folder: the absolute path and the name can be the same text.
-        Assert.Equal(["Copy readme.md"], Items(app, [new FilePathEntry("Absolute", "readme.md"), Name]).Select(c => c.Name));
+        IReadOnlyList<FilePathEntry> entries = FilePaths.Describe(Path.Combine(Root, "other", "app.json"), Path.Combine(Root, "work"), _ => false);
+
+        Assert.Equal(["Copy name", "Copy full path"], Items(app, entries).Select(c => c.Name));
     }
 
     [Fact]
-    public void A_narrow_row_cuts_the_path_in_the_middle_and_keeps_the_verb()
+    public void A_file_at_a_repository_root_has_no_relative_item_because_its_relative_path_is_its_name()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
-        PaletteCommand command = Items(app, [Absolute])[0];
+        var written = new List<string>();
 
-        string label = CommandPaletteRows.Label(command, 20);
-        Assert.Equal(20, TextWidth.Columns(label));
-        Assert.StartsWith("Copy /home", label, StringComparison.Ordinal);
-        Assert.Contains("…", label, StringComparison.Ordinal);
-        Assert.EndsWith("me.md", label.TrimEnd(), StringComparison.Ordinal);
-    }
+        IReadOnlyList<FilePathEntry> entries = FilePaths.Describe(Path.Combine(Repo, "Cmdr.slnx"), Root, folder => folder == Repo);
+        IReadOnlyList<PaletteCommand> items = Items(app, entries, written);
 
-    [Fact]
-    public void The_filter_matches_the_whole_path_even_where_the_row_shows_it_cut()
-    {
-        using IApplication app = Application.Create();
-        app.Init("ansi");
-        IReadOnlyList<PaletteCommand> items = Items(app, [Absolute, Name]);
-
-        // "cmdr/docs" is in the cut part of the narrow row, and still selects the absolute path.
-        IReadOnlyList<FilterRow> rows = CommandPaletteRows.Rows(items, "cmdr/docs", 20);
-        Assert.Single(rows);
-        Assert.Equal(0, rows[0].Item);
+        Assert.Equal(["Copy name", "Copy full path"], items.Select(c => c.Name));
+        items[0].Execute!();
+        Assert.Equal([Osc52.Build("Cmdr.slnx")], written);
     }
 
     [Fact]
@@ -85,7 +92,7 @@ public sealed class FilePathMenuTests
         app.Init("ansi");
         var written = new List<string>();
         var reports = new List<(string, bool)>();
-        var huge = new FilePathEntry("Absolute", "/" + new string('a', Osc52.MaxBytes + 1));
+        var huge = new FilePathEntry(FilePathKind.Absolute, "/" + new string('a', Osc52.MaxBytes + 1));
 
         Items(app, [huge], written, reports)[0].Execute!();
 

@@ -7,16 +7,16 @@ namespace Cfgedit.Tests;
 
 /// <summary>
 /// The file path menu of the window: Shift+F1 and a left click on the clickable title (the file name and the ▾ glyph) open it, Enter copies the first item
-/// (the absolute path) with OSC 52 and says so, Esc copies nothing, Shift+F1 does nothing in an open field, Shift+F1 is not the F1 help, and a click on the
+/// (the file's name) with OSC 52 and says so, Esc copies nothing, Shift+F1 does nothing in an open field, Shift+F1 is not the F1 help, and a click on the
 /// title bar outside the clickable title does nothing.
 /// </summary>
 public sealed partial class EditingWindowTests
 {
     private const string PathDocument = "{\n  \"a\": \"x\"\n}";
 
-    // The path of the first item of the menu (Copy and the path): the absolute path with "/" as the separator. The temp folder is in no git repository and not under the folder the
-    // tests run in, so the relative items are not offered.
-    private static string FirstPathRow(string path) => Path.GetFullPath(path).Replace('\\', '/');
+    // The text of the first item of the menu, Copy name: the file's name. The temp folder is in no git repository and not under the folder the
+    // tests run in, so the relative item is not offered either.
+    private static string FirstPathRow(string path) => Path.GetFileName(path);
 
     [Fact]
     public void Shift_F1_opens_the_file_path_menu_and_Enter_copies_the_first_item_and_says_so()

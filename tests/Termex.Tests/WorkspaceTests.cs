@@ -261,7 +261,7 @@ public sealed class WorkspaceTests
             Assert.Equal(2, stage);
 
             // The Copy items are the first group, directly above the close commands.
-            int copy = items.FindIndex(item => item.Contains("Copy ") && item.Contains("first.test"));
+            int copy = items.FindIndex(item => item.Contains("Copy name"));
             int close = items.FindIndex(item => item.Contains("Close others"));
             Assert.InRange(copy, 0, close - 1);
             Assert.DoesNotContain(items, item => item.Contains("File path"));
@@ -301,7 +301,7 @@ public sealed class WorkspaceTests
             app.Keyboard.RaiseKeyDownEvent(Key.F1.WithShift);
             Assert.True(opened);
             Assert.DoesNotContain(items, item => item.Contains("Close"));
-            Assert.Contains(items, item => item.Contains("Copy ") && item.Contains("second.test"));
+            Assert.Contains(items, item => item.Contains("Copy name"));
             Assert.Single(written);
             Assert.Contains("Copied", Row(app, 24));
 

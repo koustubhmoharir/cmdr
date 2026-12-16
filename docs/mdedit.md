@@ -116,7 +116,7 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Ctrl+G | Go to a line (see Go to line) |
 | Alt+L | Hide or show the line numbers, in both modes |
 | Ctrl+F1 | Open the command palette, in both modes (see Command palette) |
-| Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy` and a path, for the path relative to the outermost git repository holding the file (or to the current directory, when the file is inside it), the absolute path with `/`, and the name. Typing filters by the whole path. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
+| Shift+F1 | Not taken by the editor, so termex opens the tab's file path menu, in both modes: `Copy name`, `Copy relative path` (relative to the outermost git repository holding the file, or to the current directory when the file is inside it; left out when that is the name) and `Copy full path` (absolute, with `/`). Typing filters the items by their labels. Enter copies the chosen path (to the terminal and the clipboard) and says `Copied …`; Esc closes. The palette's `File path` entry sends the same key |
 | Shift with a movement key | Extend the selection. The selection is the text from where the movement started up to the caret, not including the character the caret is before: Shift+Right three times selects three characters |
 | Ctrl+F | Find in the rendered text. Enter goes to the first match after the cursor; Esc closes the bar |
 | F3 / Shift+F3 | Next / previous match, wrapping at the ends with a message |

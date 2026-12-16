@@ -1,9 +1,22 @@
 namespace Shared.Tui;
 
-/// <summary>One path of a file: what it is relative to (the label) and its text, which the file path menu shows and copies.</summary>
-/// <param name="Label">The label of the row, such as <c>Relative to repository cmdr</c> or <c>Absolute</c>.</param>
-/// <param name="Text">The path as the menu shows it and copies it: with <c>/</c> as the separator.</param>
-public sealed record FilePathEntry(string Label, string Text);
+/// <summary>What a path of a file is: the file's name, its path relative to a folder, or its absolute path.</summary>
+public enum FilePathKind
+{
+    /// <summary>The file's name.</summary>
+    Name,
+
+    /// <summary>The path relative to the outermost git repository that holds the file, or else to the current directory.</summary>
+    Relative,
+
+    /// <summary>The full path.</summary>
+    Absolute,
+}
+
+/// <summary>One path of a file: its kind and its text, which the file path menu copies.</summary>
+/// <param name="Kind">What the path is (see <see cref="FilePathKind"/>). The menu's item is named for it.</param>
+/// <param name="Text">The path as the menu copies it: with <c>/</c> as the separator.</param>
+public sealed record FilePathEntry(FilePathKind Kind, string Text);
 
 /// <summary>
 /// The paths of a file that the file path menu offers (see <see cref="FilePathMenu"/>): relative to the outermost git repository that holds the file (or else to the current
@@ -15,7 +28,8 @@ public static class FilePaths
     /// <summary>
     /// The paths of a file, in order: the relative path (only when the file is in a git repository, or lies inside
     /// <paramref name="currentDirectory"/>), the absolute path and the file name. Relative paths are taken from the outermost repository
-    /// (see <see cref="RepoRoot.Outermost"/>), so a file in a nested repository is relative to the outer one.
+    /// (see <see cref="RepoRoot.Outermost"/>), so a file in a nested repository is relative to the outer one. The relative path is given even
+    /// when it is the name; the file path menu leaves that item out.
     /// </summary>
     /// <param name="path">The file's path, relative or absolute.</param>
     /// <param name="currentDirectory">The current directory, that a file outside every repository is relative to when it lies inside it.</param>
@@ -35,8 +49,8 @@ public static class FilePaths
             entries.Add(relative);
         }
 
-        entries.Add(new FilePathEntry("Absolute", Slashes(full)));
-        entries.Add(new FilePathEntry("Name", Path.GetFileName(full)));
+        entries.Add(new FilePathEntry(FilePathKind.Absolute, Slashes(full)));
+        entries.Add(new FilePathEntry(FilePathKind.Name, Path.GetFileName(full)));
         return entries;
     }
 
@@ -47,19 +61,13 @@ public static class FilePaths
         string? directory = Path.GetDirectoryName(full);
         if (directory is not null && RepoRoot.Outermost(directory, hasGit) is { } repository)
         {
-            string name = Path.GetFileName(repository);
-            if (name.Length == 0)
-            {
-                name = repository;
-            }
-
             return Inside(repository, full) is { } inRepository
-                ? new FilePathEntry($"Relative to repository {name}", Slashes(inRepository))
+                ? new FilePathEntry(FilePathKind.Relative, Slashes(inRepository))
                 : null;
         }
 
         string cwd = Path.TrimEndingDirectorySeparator(Path.GetFullPath(currentDirectory));
-        return Inside(cwd, full) is { } inCwd ? new FilePathEntry("Relative to current directory", Slashes(inCwd)) : null;
+        return Inside(cwd, full) is { } inCwd ? new FilePathEntry(FilePathKind.Relative, Slashes(inCwd)) : null;
     }
 
     // The path of a file relative to a folder, when the file is inside the folder: the relative path is neither rooted nor climbs out with a

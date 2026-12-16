@@ -21,7 +21,7 @@ public sealed record PaletteCommand(string Name, Key Key, string KeyText)
 
     /// <summary>
     /// Cuts the name to a width when the row is narrower than the name, instead of the cut at its end (see <see cref="TextWidth.Truncate"/>): the
-    /// file path menu cuts a path in the middle (see <see cref="FilePaths.CutMiddle"/>). The filter still matches the whole name.
+    /// running job's path is cut in the middle (see <see cref="FilePaths.CutMiddle"/>). The filter still matches the whole name.
     /// </summary>
     public Func<string, int, string>? Cut { get; init; }
 }

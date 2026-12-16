@@ -3,10 +3,10 @@ using Terminal.Gui.App;
 namespace Shared.Tui;
 
 /// <summary>
-/// The file path menu: the context menu (see <see cref="CommandPalette.ShowContext"/>) that copies a file's path. It has one item for each path of
-/// the file (see <see cref="FilePaths.Describe"/>), <c>Copy docs/readme.md</c>, <c>Copy /home/me/cmdr/docs/readme.md</c> and <c>Copy readme.md</c>, and
-/// the same text twice is shown once. A path that is too wide for the menu is shown cut in the middle, and the filter still matches the whole path.
-/// A chosen item writes the whole path to the terminal (OSC 52) and to the application's clipboard, and reports what it did.
+/// The file path menu: the context menu (see <see cref="CommandPalette.ShowContext"/>) that copies a file's path. It has an item for each kind of
+/// path (see <see cref="FilePaths.Describe"/>), in the order <c>Copy name</c>, <c>Copy relative path</c> and <c>Copy full path</c>. The labels say
+/// what is copied, not the path itself, so the menu stays narrow. The relative item is left out when the relative path is the name, as for a file
+/// at a repository's root. A chosen item writes its path to the terminal (OSC 52) and to the application's clipboard, and reports what it did.
 /// </summary>
 public static class FilePathMenu
 {
@@ -18,8 +18,8 @@ public static class FilePathMenu
     public static string Copied(string text) => $"Copied {text}";
 
     /// <summary>
-    /// The items of the menu for a file: <c>Copy</c> and a path, for each different path. The paths are relative to the outermost git repository or
-    /// to the current directory, absolute, and the file's name.
+    /// The items of the menu for a file (see <see cref="FilePaths.Describe"/> for the paths, and <see cref="Commands(IApplication, IReadOnlyList{FilePathEntry}, Action{string}, Action{string, bool})"/>
+    /// for the items).
     /// </summary>
     /// <param name="app">The application, whose clipboard receives the copy.</param>
     /// <param name="path">The file's path.</param>
@@ -29,7 +29,10 @@ public static class FilePathMenu
     public static IReadOnlyList<PaletteCommand> Commands(IApplication app, string path, Action<string> writeRaw, Action<string, bool> report) =>
         Commands(app, FilePaths.Describe(path, Environment.CurrentDirectory, RepoRoot.HasGitEntry), writeRaw, report);
 
-    /// <summary>The items of the menu for the given paths. The texts of the entries are what the items show, filter on and copy.</summary>
+    /// <summary>
+    /// The items of the menu for the given paths, in the order name, relative path and full path. Each item copies the text of its entry. A
+    /// relative entry whose text is the name's is left out: the relative path would only repeat the name.
+    /// </summary>
     /// <param name="app">The application, whose clipboard receives the copy.</param>
     /// <param name="entries">The paths (see <see cref="FilePaths.Describe"/>).</param>
     /// <param name="writeRaw">Writes a raw sequence to the terminal.</param>
@@ -42,17 +45,21 @@ public static class FilePathMenu
         ArgumentNullException.ThrowIfNull(writeRaw);
         ArgumentNullException.ThrowIfNull(report);
 
-        const string verb = "Copy ";
-        return entries
-            .Select(entry => entry.Text)
-            .Distinct()
-            .Select(text => new PaletteCommand(verb + text, () => Copy(app, text, writeRaw, report))
-            {
-                // The verb stays and the path is cut in its middle, so both ends of the path are visible.
-                Cut = (name, columns) => columns >= TextWidth.Columns(name) ? name : verb[..Math.Min(verb.Length, columns)] + FilePaths.CutMiddle(text, columns - verb.Length),
-            })
+        string? name = entries.FirstOrDefault(entry => entry.Kind == FilePathKind.Name)?.Text;
+        return new[] { FilePathKind.Name, FilePathKind.Relative, FilePathKind.Absolute }
+            .SelectMany(kind => entries.Where(entry => entry.Kind == kind))
+            .Where(entry => entry.Kind != FilePathKind.Relative || entry.Text != name)
+            .Select(entry => new PaletteCommand(Label(entry.Kind), () => Copy(app, entry.Text, writeRaw, report)))
             .ToArray();
     }
+
+    // The item's name: what it copies. The path itself is not shown, so the item is short and does not read as if it copies the file.
+    private static string Label(FilePathKind kind) => kind switch
+    {
+        FilePathKind.Name => "Copy name",
+        FilePathKind.Relative => "Copy relative path",
+        _ => "Copy full path",
+    };
 
     /// <summary>Shows the menu for a file under an anchor.</summary>
     /// <param name="app">The application.</param>
