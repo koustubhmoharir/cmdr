@@ -295,7 +295,9 @@ Opening a path in termex that does not exist asks `Create <name>?`. The new file
 ending, comma-separated (tab for `.tsv` and `.tab`), with no header row, and starts with one empty row of one column; it
 is written at the first save and then added to the recent files. **Insert column right** (command palette) adds a
 second column, as does pasting a wider block. The folder must exist. A file you cannot write opens read-only: the message line says `[read-only]` before the position, and viewing, search and
-copy work but nothing can be changed.
+copy work but nothing can be changed. The file is checked again each second while it is read-only, so when another program
+lets go of it (Excel, say, closes it) the mark goes and the message line says `The file can be written again`. A writable
+file is not checked for write access, so csvedit does not hold it open for writing.
 
 ## Search
 

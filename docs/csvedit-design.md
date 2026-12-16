@@ -325,9 +325,7 @@ F2 Edit  Ins Row  ^D Dup  ^Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S Save  
 ```
 
 - **No pane border**, as mdedit: the grid takes every column between the title bar and the message line.
-- **Title bar:** the file name, ` *` while dirty, ` [read-only]` when the file cannot be written; on the right the
-  cursor's row and the row count (`indexing…` while the scan runs) and its column. A click on the name opens the file
-  path dialog (Shift+F1), as mdedit.
+- **Title bar:** the file name, ` *` while dirty. A click on the name opens the file path dialog (Shift+F1), as mdedit.
 - **Header row:** the column names, kept at the top. A click selects the column (dbx), which scopes Find and Replace.
 - **Gutter:** the data row number, 1-based, after the header and the skipped lines (**Assumption**: data rows rather than
   physical lines; Ctrl+G accepts both, `1204` and `L1210`). `⚠` marks a malformed record, `+` an inserted row.
@@ -337,7 +335,9 @@ F2 Edit  Ins Row  ^D Dup  ^Del Delete  ^F Find  ^C Copy  Alt+L Layout  ^S Save  
 - **Columns:** width from the sample, capped at 40 (dbx's `MaxColumnWidth`), at least the header's width up to that cap.
   Click a header separator or press Alt+Z to freeze through the current file column.
 - **Message line:** the cursor cell's column name and full value (`customer: Brightside & Co`; a long or multi-line value
-  is cut, Ctrl+Enter shows it whole), as cfgedit's table editor's detail line. Messages replace it for a few seconds.
+  is cut, Ctrl+Enter shows it whole), as cfgedit's table editor's detail line. Messages replace it for a few seconds. Its right
+  part is the ` [read-only]` mark when the file cannot be written, then the cursor's row and the row count (`indexing…` while
+  the scan runs) and its column.
 - **Hints line**, per state.
 
 ## Keys
@@ -492,7 +492,10 @@ As mdedit, adapted to files that are not held in memory:
   Reload (Keep mine by default; the snapshot makes Keep mine safe); a deleted file asks Keep / Close when there are
   unsaved edits, and offers only Close otherwise, since a clean document reads its rows from the file (2026-12-08).
 - Quitting, Ctrl+O and a layout change with unsaved edits ask Save / Discard / Cancel, Save by default.
-- A file that cannot be written opens read-only: editing keys say so on the message line.
+- A file that cannot be written opens read-only: editing keys say so on the message line. A read-only file is checked again on
+  each tick (after the disk check, and only when nothing else happened), and it becomes writable when it can be opened for
+  writing; a writable file is not checked, since the check opens it for writing (another program that opens it then would
+  fall back to read-only itself).
 
 ## Engineering rules
 

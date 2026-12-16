@@ -7,7 +7,7 @@ namespace Csvedit.Tui;
 /// <summary>
 /// The file on disk while the window runs: the one-second check of its stat (a clean document reloads, a dirty one asks Keep mine or Reload, a
 /// deleted one asks Keep or Close), the new file that is not written until its first save, and the read-only state of a file that cannot be
-/// written.
+/// written, which the check lifts when the file can be written again (a program that held it, Excel say, has closed it).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -18,6 +18,12 @@ namespace Csvedit.Tui;
 /// <b>Deleted.</b> A clean document reads its rows from the file, which is gone, so it cannot go on: only Close is offered, and it closes the tab.
 /// A dirty document has its own copy of the base, so Keep is offered too; Keep makes the next save write the file again.
 /// </para>
+/// <para>
+/// <b>Read-only.</b> A file that cannot be written is checked again on each tick, after the disk check, and it becomes writable when it can be
+/// opened for writing (the message says so, and the mark goes). A writable file is not checked: each check opens the file for writing for an
+/// instant, and another program that opens the file at that moment (Excel, say) would then fall back to read-only itself. A reload checks the
+/// write access anyway (see <c>OpenDocument</c>), so the read-only check runs only when nothing else happened.
+/// </para>
 /// </remarks>
 internal sealed partial class MainWindow
 {
@@ -26,6 +32,9 @@ internal sealed partial class MainWindow
 
     /// <summary>The message of a refused edit or save of a file that cannot be written.</summary>
     internal const string ReadOnlyMessage = "The file is read-only.";
+
+    /// <summary>The message of a read-only file that can be written again: the editing commands work, and the read-only mark goes.</summary>
+    internal const string WritableAgainMessage = "The file can be written again";
 
     /// <summary>The message of a reload of a clean document whose file changed on disk.</summary>
     internal const string ReloadedFromDisk = "Reloaded: the file changed on disk";
@@ -123,7 +132,24 @@ internal sealed partial class MainWindow
             case DiskChange.Deleted:
                 AskDeleted();
                 break;
+            case DiskChange.Unchanged when _readOnly && !_isNew:
+                CheckWritableAgain();
+                break;
         }
+    }
+
+    // Whether a read-only file can be written now: when it can, the read-only state goes and the message line says so. The check is made only
+    // while the file is read-only (see the class remarks), so a writable file is not opened for writing on each tick.
+    private void CheckWritableAgain()
+    {
+        if (!CanWrite(_opened.Path))
+        {
+            return;
+        }
+
+        _readOnly = false;
+        RefreshBars();
+        ShowMessage(WritableAgainMessage, error: false);
     }
 
     // The question for a file changed on disk while the document is dirty, in the window's tab: Keep mine is the default (and Esc), Reload discards
