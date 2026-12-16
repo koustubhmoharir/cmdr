@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -11,7 +12,7 @@ namespace Cfgedit.Tui;
 /// searched by typing. Enter picks the highlighted row, Esc cancels; Up and Down move through the rows from the filter. The dialog has no buttons,
 /// and its size follows the screen at every layout, so no row is hidden under them.
 /// </summary>
-internal sealed class SchemaPickDialog : Dialog<bool>
+internal sealed class SchemaPickDialog : Dialog<bool>, IScopedDialog
 {
     // The rows the dialog takes beyond its items: the two borders.
     private const int ChromeRows = 2;
@@ -32,9 +33,10 @@ internal sealed class SchemaPickDialog : Dialog<bool>
         _rows = rows;
         Title = title;
 
-        // Sized from the screen at every layout: as wide as the screen, and as tall as the rows, up to the screen.
-        Width = Dim.Func(_ => Math.Max(1, _app.Screen.Width));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rows.Count + ChromeRows + FilterRows, _app.Screen.Height)));
+        // Sized at every layout: as wide as the screen (or the tab's layer when hosted in one, see DialogScope), and as tall as the rows, up to
+        // that height.
+        Width = Dim.Func(_ => Math.Max(1, SuperView?.Viewport.Width ?? _app.Screen.Width));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(_rows.Count + ChromeRows + FilterRows, SuperView?.Viewport.Height ?? _app.Screen.Height)));
 
         _filter = new FilterField { X = 0, Y = 0, Width = Dim.Fill(), Height = 1 };
         _filter.Changed += (_, _) => ApplyFilter();
@@ -66,25 +68,36 @@ internal sealed class SchemaPickDialog : Dialog<bool>
     internal IReadOnlyList<string> VisibleTexts => _visible.Select(index => _rows[index].Text).ToList();
 
     /// <summary>
-    /// Shows the rows and returns the row Enter picked, or null when Esc closed the dialog.
+    /// Shows the rows in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> with the row Enter picked, or null when
+    /// Esc closed the dialog. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the picker, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title.</param>
     /// <param name="rows">The rows, in order. Must not be empty.</param>
     /// <param name="initial">The index of the row the list starts on (the current pick).</param>
+    /// <param name="done">Receives the row chosen, or null when cancelled.</param>
     /// <exception cref="ArgumentException"><paramref name="rows"/> is empty.</exception>
-    public static PickRow? Ask(IApplication app, string title, IReadOnlyList<PickRow> rows, int initial)
+    public static void Ask(IApplication app, View? from, string title, IReadOnlyList<PickRow> rows, int initial, Action<PickRow?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(done);
         if (rows.Count == 0)
         {
             throw new ArgumentException("At least one row is needed.", nameof(rows));
         }
 
-        using var dialog = new SchemaPickDialog(app, title, rows, Math.Clamp(initial, 0, rows.Count - 1));
-        app.Run(dialog);
-        return dialog._chosen;
+        DialogScope.Show(app, from, new SchemaPickDialog(app, title, rows, Math.Clamp(initial, 0, rows.Count - 1)), dialog => done(dialog._chosen));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -137,13 +150,13 @@ internal sealed class SchemaPickDialog : Dialog<bool>
 
         _chosen = _rows[_visible[position]];
         Result = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     private void Cancel()
     {
         _chosen = null;
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 }

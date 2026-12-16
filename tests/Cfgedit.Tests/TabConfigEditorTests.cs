@@ -218,6 +218,60 @@ public sealed class TabConfigEditorTests
     }
 
     [Fact]
+    public void Leave_with_unsaved_changes_asks_in_the_tab_and_Discard_goes_back_to_the_covered_view()
+    {
+        TabFixture.RunScoped(fixture => Steps(fixture));
+
+        static IEnumerable<bool> Steps(TabFixture fixture)
+        {
+            string path = fixture.Write(TabFixture.Document);
+            fixture.Open(path);
+            TabFixture.EditFirstValue(fixture.Window);
+            fixture.Editor.Leave();
+
+            // The question is hosted in the tab: the window is still the editor, and the host's view is still covered.
+            DialogScope scope = DialogScope.Of(fixture.Container)!;
+            Dialog question = Assert.IsAssignableFrom<Dialog>(scope.TopDialog);
+            Assert.Equal("Config", question.Title);
+            Assert.Same(fixture.Root, fixture.App.TopRunnableView);
+            Assert.NotNull(fixture.Editor.Session);
+            Press(question, "Discard");
+
+            foreach (bool tick in ScopedDialogTests.Until(() => !scope.HasOpenDialog, "the question closed")) yield return tick;
+            Assert.Null(fixture.Editor.Session);
+            Assert.True(fixture.Covered.Visible);
+            Assert.Equal([false], fixture.Closed);
+            Assert.Equal(TabFixture.Document, File.ReadAllText(path));
+        }
+    }
+
+    [Fact]
+    public void Leave_with_unsaved_changes_asks_in_the_tab_and_Cancel_keeps_the_editor_open()
+    {
+        TabFixture.RunScoped(fixture => Steps(fixture));
+
+        static IEnumerable<bool> Steps(TabFixture fixture)
+        {
+            fixture.Open(fixture.Write(TabFixture.Document));
+            TabFixture.EditFirstValue(fixture.Window);
+            fixture.Editor.Leave();
+
+            DialogScope scope = DialogScope.Of(fixture.Container)!;
+            Dialog question = Assert.IsAssignableFrom<Dialog>(scope.TopDialog);
+            Assert.Equal("Config", question.Title);
+            Press(question, "Cancel");
+
+            foreach (bool tick in ScopedDialogTests.Until(() => !scope.HasOpenDialog, "the question closed")) yield return tick;
+            Assert.NotNull(fixture.Editor.Session);
+            Assert.False(fixture.Covered.Visible);
+            Assert.Empty(fixture.Closed);
+        }
+    }
+
+    private static void Press(Dialog dialog, string label) =>
+        dialog.Buttons.Single(button => button.Text.TrimStart('_') == label).InvokeCommand(Command.Accept);
+
+    [Fact]
     public void Leave_with_no_editor_open_does_nothing()
     {
         TabFixture.Run(80, 24, fixture =>
@@ -317,6 +371,24 @@ internal sealed class TabFixture : IDisposable
         app.Driver!.SetScreenSize(width, height);
         using TabFixture fixture = new(app);
         return TerminalHarness.RunWindow(app, fixture.Root, width, height, steps.Select(step => (Action)(() => step(fixture))).ToArray());
+    }
+
+    /// <summary>
+    /// Runs the steps on the application's loop, with the tab's container marked as the scope of its dialogs (see <see cref="DialogScope"/>), so the
+    /// unsaved-changes question of the editor's way back is hosted in the tab. The steps yield between their waits (see <see cref="ScopedDialogTests"/>).
+    /// </summary>
+    public static void RunScoped(Func<TabFixture, IEnumerable<bool>> steps)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        using TabFixture fixture = new(app);
+        fixture.Root.X = 0;
+        fixture.Root.Y = 0;
+        fixture.Root.Width = 80;
+        fixture.Root.Height = 24;
+        DialogScope.Mark(fixture.Container);
+        ScopedDialogTests.RunScenario(app, fixture.Root, () => steps(fixture));
     }
 
     /// <summary>Writes a configuration with the given text beside the host's schema, and returns its path.</summary>

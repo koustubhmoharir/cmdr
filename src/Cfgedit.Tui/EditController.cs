@@ -448,6 +448,26 @@ public sealed class EditController
     {
         ArgumentNullException.ThrowIfNull(askReloadOverMine);
         ArgumentNullException.ThrowIfNull(askKeepDeleted);
+        return Answered<ExternalResult>(done => CheckExternalThen(
+            focus,
+            (discardsText, answer) => answer(askReloadOverMine(discardsText)),
+            answer => answer(askKeepDeleted()),
+            done));
+    }
+
+    /// <summary>
+    /// The callback form of <see cref="CheckExternal(NodePath?, Func{bool, bool}, Func{bool})"/>: the questions are asked through callbacks, so a
+    /// question may be answered later (in a dialog of the window's tab). <paramref name="done"/> runs exactly once, with the result.
+    /// </summary>
+    /// <param name="focus">The path the UI has focused, which is focused again after a reload when it still resolves.</param>
+    /// <param name="askReloadOverMine">Asks Reload (true) or Keep mine (false), then calls the answer. Its argument says whether the reload would discard text.</param>
+    /// <param name="askKeepDeleted">Asks Keep (true) or Close (false), then calls the answer.</param>
+    /// <param name="done">Receives the result.</param>
+    public void CheckExternalThen(NodePath? focus, Action<bool, Action<bool>> askReloadOverMine, Action<Action<bool>> askKeepDeleted, Action<ExternalResult> done)
+    {
+        ArgumentNullException.ThrowIfNull(askReloadOverMine);
+        ArgumentNullException.ThrowIfNull(askKeepDeleted);
+        ArgumentNullException.ThrowIfNull(done);
 
         DiskChange change;
         try
@@ -457,27 +477,45 @@ public sealed class EditController
         catch (CfgeditException ex)
         {
             Message = ex.Message;
-            return new ExternalResult(ExternalOutcome.Failed, Quiet: false, DiscardedText: false, Focus: null, ex.Message);
+            done(new ExternalResult(ExternalOutcome.Failed, Quiet: false, DiscardedText: false, Focus: null, ex.Message));
+            return;
         }
 
         switch (change)
         {
             case DiskChange.Deleted:
-                return askKeepDeleted() ? KeepDeleted() : new ExternalResult(ExternalOutcome.Close, Quiet: false, DiscardedText: false, null, null);
+                askKeepDeleted(keep => done(keep ? KeepDeleted() : new ExternalResult(ExternalOutcome.Close, Quiet: false, DiscardedText: false, null, null)));
+                return;
 
             case DiskChange.Changed:
                 bool dirty = IsDirty;
                 bool discardsText = dirty && Mode == EditMode.Text;
-                if (dirty && !askReloadOverMine(discardsText))
+                if (dirty)
                 {
-                    return KeepMine();
+                    askReloadOverMine(discardsText, reload => done(reload ? ReloadFromDisk(focus, discardsText) : KeepMine()));
+                    return;
                 }
 
-                return ReloadFromDisk(focus, discardsText);
+                done(ReloadFromDisk(focus, discardsText));
+                return;
 
             default:
-                return new ExternalResult(ExternalOutcome.None, Quiet: false, DiscardedText: false, Focus: null, Error: null);
+                done(new ExternalResult(ExternalOutcome.None, Quiet: false, DiscardedText: false, Focus: null, Error: null));
+                return;
         }
+    }
+
+    // Runs a callback flow that answers synchronously (the questions passed by the synchronous forms answer at once) and returns its result.
+    private static T Answered<T>(Action<Action<T>> flow)
+    {
+        T? value = default;
+        bool answered = false;
+        flow(result =>
+        {
+            value = result;
+            answered = true;
+        });
+        return answered ? value! : throw new InvalidOperationException("The flow did not finish: its question was not answered.");
     }
 
     /// <summary>
@@ -559,7 +597,24 @@ public sealed class EditController
     /// <param name="confirmReload">Asks whether the reload may discard the undo history. Only called after Reload is chosen.</param>
     public SaveResult SaveFlow(Func<ExternalChangeChoice> askExternalChange, Func<bool> confirmReload)
     {
-        return SaveWith(askExternalChange, confirmReload, Save);
+        ArgumentNullException.ThrowIfNull(askExternalChange);
+        ArgumentNullException.ThrowIfNull(confirmReload);
+        return Answered<SaveResult>(done => SaveFlowThen(
+            answer => answer(askExternalChange()),
+            answer => answer(confirmReload()),
+            done));
+    }
+
+    /// <summary>
+    /// The callback form of <see cref="SaveFlow"/>: the questions are asked through callbacks, so they may be answered later. Tree mode.
+    /// <paramref name="done"/> runs exactly once, with the result.
+    /// </summary>
+    /// <param name="askExternalChange">Asks Overwrite, Reload or Cancel, then calls the answer. Only called when the file changed on disk.</param>
+    /// <param name="confirmReload">Asks whether the reload may discard the undo history, then calls the answer. Only called after Reload is chosen.</param>
+    /// <param name="done">Receives the result.</param>
+    public void SaveFlowThen(Action<Action<ExternalChangeChoice>> askExternalChange, Action<Action<bool>> confirmReload, Action<SaveResult> done)
+    {
+        SaveWithThen(askExternalChange, confirmReload, Save, done);
     }
 
     /// <summary>
@@ -578,19 +633,49 @@ public sealed class EditController
         ArgumentNullException.ThrowIfNull(askExternalChange);
         ArgumentNullException.ThrowIfNull(confirmReload);
         ArgumentNullException.ThrowIfNull(confirmUnparsed);
+        return Answered<SaveResult>(done => TextSaveFlowThen(
+            answer => answer(askExternalChange()),
+            answer => answer(confirmReload()),
+            (error, answer) => answer(confirmUnparsed(error)),
+            done));
+    }
+
+    /// <summary>
+    /// The callback form of <see cref="TextSaveFlow"/>: the questions are asked through callbacks, so they may be answered later.
+    /// <paramref name="done"/> runs exactly once, with the result.
+    /// </summary>
+    /// <param name="askExternalChange">Passed to the save check. Only called when the file changed on disk.</param>
+    /// <param name="confirmReload">Passed to the save check.</param>
+    /// <param name="confirmUnparsed">Asks whether to save text that does not parse, then calls the answer.</param>
+    /// <param name="done">Receives the result.</param>
+    public void TextSaveFlowThen(
+        Action<Action<ExternalChangeChoice>> askExternalChange,
+        Action<Action<bool>> confirmReload,
+        Action<CfgeditException, Action<bool>> confirmUnparsed,
+        Action<SaveResult> done)
+    {
+        ArgumentNullException.ThrowIfNull(askExternalChange);
+        ArgumentNullException.ThrowIfNull(confirmReload);
+        ArgumentNullException.ThrowIfNull(confirmUnparsed);
+        ArgumentNullException.ThrowIfNull(done);
 
         Reparse(out CfgeditException? error);
         if (error is null)
         {
-            return SaveFlow(askExternalChange, confirmReload);
+            SaveFlowThen(askExternalChange, confirmReload, done);
+            return;
         }
 
-        if (!confirmUnparsed(error))
+        confirmUnparsed(error, save =>
         {
-            return new SaveResult(SaveOutcome.Cancelled, null);
-        }
+            if (!save)
+            {
+                done(new SaveResult(SaveOutcome.Cancelled, null));
+                return;
+            }
 
-        return SaveWith(askExternalChange, confirmReload, SaveText);
+            SaveWithThen(askExternalChange, confirmReload, SaveText, done);
+        });
     }
 
     /// <summary>
@@ -612,32 +697,78 @@ public sealed class EditController
         Func<CfgeditException, bool>? confirmUnparsed = null)
     {
         ArgumentNullException.ThrowIfNull(askUnsaved);
-        if (!IsDirty)
-        {
-            return new CloseResult(CloseOutcome.Closed, null);
-        }
-
-        switch (askUnsaved())
-        {
-            case UnsavedChoice.Discard:
-                return new CloseResult(CloseOutcome.Closed, null);
-            case UnsavedChoice.Save:
-                SaveResult save = Mode == EditMode.Tree
-                    ? SaveFlow(askExternalChange, confirmReload)
-                    : TextSaveFlow(askExternalChange, confirmReload, confirmUnparsed ?? (_ => false));
-                return save.Outcome switch
-                {
-                    SaveOutcome.Saved => new CloseResult(CloseOutcome.Closed, null),
-                    SaveOutcome.Reloaded => new CloseResult(CloseOutcome.Reloaded, null),
-                    SaveOutcome.Failed => new CloseResult(CloseOutcome.Failed, save.Error),
-                    _ => new CloseResult(CloseOutcome.Cancelled, null),
-                };
-            default:
-                return new CloseResult(CloseOutcome.Cancelled, null);
-        }
+        return Answered<CloseResult>(done => CloseFlowThen(
+            answer => answer(askUnsaved()),
+            answer => answer(askExternalChange()),
+            answer => answer(confirmReload()),
+            confirmUnparsed is null ? null : (error, answer) => answer(confirmUnparsed(error)),
+            done));
     }
 
-    private SaveResult SaveWith(Func<ExternalChangeChoice> askExternalChange, Func<bool> confirmReload, Func<string?> write)
+    /// <summary>
+    /// The callback form of <see cref="CloseFlow"/>: the questions are asked through callbacks, so they may be answered later.
+    /// <paramref name="done"/> runs exactly once, with the result. A clean file calls it at once.
+    /// </summary>
+    /// <param name="askUnsaved">Asks Save, Discard or Cancel, then calls the answer. Only called when the file is dirty.</param>
+    /// <param name="askExternalChange">Passed to the save flow.</param>
+    /// <param name="confirmReload">Passed to the save flow.</param>
+    /// <param name="confirmUnparsed">
+    /// Passed to <see cref="TextSaveFlowThen"/> in text mode. Null refuses (Cancel), so text that does not parse is never saved without the user
+    /// agreeing.
+    /// </param>
+    /// <param name="done">Receives the result.</param>
+    public void CloseFlowThen(
+        Action<Action<UnsavedChoice>> askUnsaved,
+        Action<Action<ExternalChangeChoice>> askExternalChange,
+        Action<Action<bool>> confirmReload,
+        Action<CfgeditException, Action<bool>>? confirmUnparsed,
+        Action<CloseResult> done)
+    {
+        ArgumentNullException.ThrowIfNull(askUnsaved);
+        ArgumentNullException.ThrowIfNull(done);
+        if (!IsDirty)
+        {
+            done(new CloseResult(CloseOutcome.Closed, null));
+            return;
+        }
+
+        askUnsaved(choice =>
+        {
+            switch (choice)
+            {
+                case UnsavedChoice.Discard:
+                    done(new CloseResult(CloseOutcome.Closed, null));
+                    return;
+                case UnsavedChoice.Save:
+                    Action<SaveResult> saved = save => done(save.Outcome switch
+                    {
+                        SaveOutcome.Saved => new CloseResult(CloseOutcome.Closed, null),
+                        SaveOutcome.Reloaded => new CloseResult(CloseOutcome.Reloaded, null),
+                        SaveOutcome.Failed => new CloseResult(CloseOutcome.Failed, save.Error),
+                        _ => new CloseResult(CloseOutcome.Cancelled, null),
+                    });
+                    if (Mode == EditMode.Tree)
+                    {
+                        SaveFlowThen(askExternalChange, confirmReload, saved);
+                    }
+                    else
+                    {
+                        TextSaveFlowThen(askExternalChange, confirmReload, confirmUnparsed ?? ((_, answer) => answer(false)), saved);
+                    }
+
+                    return;
+                default:
+                    done(new CloseResult(CloseOutcome.Cancelled, null));
+                    return;
+            }
+        });
+    }
+
+    private void SaveWithThen(
+        Action<Action<ExternalChangeChoice>> askExternalChange,
+        Action<Action<bool>> confirmReload,
+        Func<string?> write,
+        Action<SaveResult> done)
     {
         ArgumentNullException.ThrowIfNull(askExternalChange);
         ArgumentNullException.ThrowIfNull(confirmReload);
@@ -650,33 +781,51 @@ public sealed class EditController
         catch (CfgeditException ex)
         {
             Message = ex.Message;
-            return new SaveResult(SaveOutcome.Failed, ex.Message);
+            done(new SaveResult(SaveOutcome.Failed, ex.Message));
+            return;
         }
 
-        if (changed)
+        if (!changed)
         {
-            ExternalChangeChoice choice = askExternalChange();
+            Write();
+            return;
+        }
+
+        askExternalChange(choice =>
+        {
             if (choice == ExternalChangeChoice.Cancel)
             {
-                return new SaveResult(SaveOutcome.Cancelled, null);
+                done(new SaveResult(SaveOutcome.Cancelled, null));
+                return;
             }
 
-            if (choice == ExternalChangeChoice.Reload)
+            if (choice != ExternalChangeChoice.Reload)
             {
-                if (!confirmReload())
+                Write();
+                return;
+            }
+
+            confirmReload(reload =>
+            {
+                if (!reload)
                 {
-                    return new SaveResult(SaveOutcome.Cancelled, null);
+                    done(new SaveResult(SaveOutcome.Cancelled, null));
+                    return;
                 }
 
                 string? reloadError = Reload();
-                return reloadError is null
+                done(reloadError is null
                     ? new SaveResult(SaveOutcome.Reloaded, null)
-                    : new SaveResult(SaveOutcome.Failed, reloadError);
-            }
-        }
+                    : new SaveResult(SaveOutcome.Failed, reloadError));
+            });
+        });
 
-        string? error = write();
-        return error is null ? new SaveResult(SaveOutcome.Saved, null) : new SaveResult(SaveOutcome.Failed, error);
+        // Writes the document (or the text) and finishes the flow with the result.
+        void Write()
+        {
+            string? error = write();
+            done(error is null ? new SaveResult(SaveOutcome.Saved, null) : new SaveResult(SaveOutcome.Failed, error));
+        }
     }
 
     /// <summary>The message of a parse error: <c>line:col: message</c> when it has a position, else the message.</summary>

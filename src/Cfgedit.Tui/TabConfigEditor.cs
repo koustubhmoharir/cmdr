@@ -118,21 +118,36 @@ public sealed class TabConfigEditor : IDisposable
             return;
         }
 
-        if (editor.IsDirty)
+        if (!editor.IsDirty)
         {
-            int? choice = Confirm.Choose(_host.App, "Config", $"Save changes to {Path.GetFileName(editor.Path)}?", "Save", "Discard", "Cancel");
-            if (choice is null or 2)
-            {
-                return;
-            }
-
-            if (choice == 0 && !SaveEditor(editor))
-            {
-                return;
-            }
+            Close();
+            return;
         }
 
-        Close();
+        // The question is in the editor's own tab (it is asked from the editor's content), so the way back waits for the answer. The editor must
+        // still be the open one when the answer comes.
+        Confirm.Choose(_host.App, editor.View, "Config", $"Save changes to {Path.GetFileName(editor.Path)}?", ["Save", "Discard", "Cancel"], choice =>
+        {
+            if (choice is null or 2 || !ReferenceEquals(_editor, editor))
+            {
+                return;
+            }
+
+            if (choice == 1)
+            {
+                Close();
+                return;
+            }
+
+            // A save that fails keeps the editor open, as Cancel does.
+            editor.Save(saved =>
+            {
+                if (saved && ReferenceEquals(_editor, editor))
+                {
+                    Close();
+                }
+            });
+        });
     }
 
     /// <summary>Disposes the editor if one is open. Its <c>closed</c> callback is not called.</summary>
@@ -149,14 +164,6 @@ public sealed class TabConfigEditor : IDisposable
         _closed = null;
         _container.Remove(editor.View);
         editor.Dispose();
-    }
-
-    // Saves the editor and returns whether the save succeeded.
-    private static bool SaveEditor(ConfigEditorSession editor)
-    {
-        bool saved = false;
-        editor.Save(ok => saved = ok);
-        return saved;
     }
 
     // Closes the editor: the tab's view comes back and gets the focus, and the editor is disposed after the key that closed it, as the key is still

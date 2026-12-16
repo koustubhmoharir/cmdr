@@ -83,9 +83,30 @@ internal sealed class ConfigEditorSession : IEditorSession
     public void Save(Action<bool> completed)
     {
         ArgumentNullException.ThrowIfNull(completed);
-        bool success = false;
-        try { success = _window.SaveSession(); }
-        finally { completed(success); }
+
+        // The save may end later (after a question of the window's tab is answered), so completed is called once, when it ends, or here when the
+        // save throws.
+        bool called = false;
+        void Once(bool success)
+        {
+            if (called)
+            {
+                return;
+            }
+
+            called = true;
+            completed(success);
+        }
+
+        try
+        {
+            _window.SaveSession(Once);
+        }
+        catch
+        {
+            Once(false);
+            throw;
+        }
     }
     public void Dispose()
     {

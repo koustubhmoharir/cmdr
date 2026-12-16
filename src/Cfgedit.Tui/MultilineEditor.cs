@@ -11,7 +11,7 @@ namespace Cfgedit.Tui;
 /// and F2 commit as OK does, and Esc cancels. Commit runs the apply function; when it returns an error, the error is shown above the
 /// buttons and the dialog stays open with the text as typed. Enter adds a line, as the text area needs.
 /// </summary>
-internal sealed class MultilineEditor : Dialog<bool>
+internal sealed class MultilineEditor : Dialog<bool>, IScopedDialog
 {
     private readonly IApplication _app;
     private readonly TextArea _area;
@@ -24,10 +24,10 @@ internal sealed class MultilineEditor : Dialog<bool>
         _apply = apply;
         Title = title;
 
-        // Sized from the screen at every layout, so the dialog follows the terminal when it is resized. The height is the whole
-        // screen: the frame and the button area take five rows, and the text area and the error label take the rest.
-        Width = Dim.Func(_ => Math.Max(1, _app.Screen.Width - 2));
-        Height = Dim.Func(_ => Math.Max(1, _app.Screen.Height));
+        // Sized at every layout, so the dialog follows the terminal (or its tab, when hosted in one) when it is resized. The height is the
+        // whole area: the frame and the button area take five rows, and the text area and the error label take the rest.
+        Width = Dim.Func(_ => Math.Max(1, AvailableWidth - 2));
+        Height = Dim.Func(_ => Math.Max(1, AvailableHeight));
 
         _area = new TextArea
         {
@@ -68,21 +68,36 @@ internal sealed class MultilineEditor : Dialog<bool>
     /// <summary>The text area, for the tests.</summary>
     internal TextArea Area => _area;
 
+    // The room the editor has: the tab's layer when it is hosted in one (see DialogScope), else the screen.
+    private int AvailableWidth => SuperView?.Viewport.Width ?? _app.Screen.Width;
+    private int AvailableHeight => SuperView?.Viewport.Height ?? _app.Screen.Height;
+
     /// <summary>
-    /// Shows the editor and returns when it closes. Returns true when the text was committed (or the apply found nothing to change), and
-    /// false when it was cancelled.
+    /// Shows the editor in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> when it closes, with true when the
+    /// text was committed (or the apply found nothing to change) and false when it was cancelled. Without a usable scope it runs
+    /// application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the editor, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title, such as "Edit string $.name".</param>
     /// <param name="text">The text the area starts with.</param>
     /// <param name="apply">Applies the committed text. Returns the error to show, or null when the text was applied.</param>
-    public static bool Ask(IApplication app, string title, string text, Func<string, string?> apply)
+    /// <param name="done">Receives true when the text was committed, false when cancelled.</param>
+    public static void Ask(IApplication app, View? from, string title, string text, Func<string, string?> apply, Action<bool> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(apply);
-        using var dialog = new MultilineEditor(app, title, text, apply);
-        app.Run(dialog);
-        return dialog.Result == true;
+        ArgumentNullException.ThrowIfNull(done);
+        DialogScope.Show(app, from, new MultilineEditor(app, title, text, apply), dialog => done(dialog.Result == true));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -109,7 +124,7 @@ internal sealed class MultilineEditor : Dialog<bool>
         if (error is null)
         {
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
             return;
         }
 
@@ -119,6 +134,6 @@ internal sealed class MultilineEditor : Dialog<bool>
     private void Cancel()
     {
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 }

@@ -2,6 +2,7 @@ using System.Globalization;
 using Shared.Tui.Files;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Shared.Tui;
@@ -39,23 +40,70 @@ public static class OpenFileDialog
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(fileTypes);
-        using var dialog = new OpenDialog
-        {
-            AllowedTypes = [.. fileTypes],
-            OpenMode = OpenMode.File,
-            AllowsMultipleSelection = false,
-            MustExist = true,
-        };
+        using var dialog = new OpenDialog();
+        Configure(dialog, fileTypes, startFolder);
+        app.Run(dialog);
+        return ChosenPath(dialog);
+    }
+
+    /// <summary>
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> with the file chosen, or null when it was
+    /// cancelled. It is shown, set up and sized as <see cref="Ask(IApplication, IReadOnlyList{IAllowedType}, string?)"/> does; without a usable
+    /// scope it runs application-modally first.
+    /// </summary>
+    /// <param name="app">The application the dialog runs in.</param>
+    /// <param name="from">The view that opens the dialog, such as a scoped dialog or the tab's content. May be <c>null</c>.</param>
+    /// <param name="fileTypes">The file types the dialog lists, and the first one is selected.</param>
+    /// <param name="startFolder">The folder the dialog starts in (see <see cref="Ask(IApplication, IReadOnlyList{IAllowedType}, string?)"/>).</param>
+    /// <param name="done">Receives the file chosen, or null when cancelled.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="from"/> is null.</exception>
+    public static void Ask(IApplication app, View? from, IReadOnlyList<IAllowedType> fileTypes, string? startFolder, Action<string?> done)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentNullException.ThrowIfNull(fileTypes);
+        ArgumentNullException.ThrowIfNull(done);
+        var dialog = new ScopedOpenDialog();
+        Configure(dialog, fileTypes, startFolder);
+        DialogScope.Show(app, from, dialog, shown => done(ChosenPath(shown)));
+    }
+
+    // The file types, the folder and the picker's settings of both forms, in the order they always had.
+    private static void Configure(OpenDialog dialog, IReadOnlyList<IAllowedType> fileTypes, string? startFolder)
+    {
+        dialog.AllowedTypes = [.. fileTypes];
+        dialog.OpenMode = OpenMode.File;
+        dialog.AllowsMultipleSelection = false;
+        dialog.MustExist = true;
         if (startFolder is not null && Directory.Exists(startFolder))
         {
             dialog.Path = startFolder;
         }
 
         Setup(dialog);
-        app.Run(dialog);
+    }
 
+    private static string? ChosenPath(OpenDialog dialog)
+    {
         string? path = dialog.FilePaths.FirstOrDefault();
         return string.IsNullOrWhiteSpace(path) ? null : path;
+    }
+
+    /// <summary>
+    /// The open dialog shown in a scope. Its accept and cancel stop it through the scope when it is hosted in a tab, and as usual when it is run.
+    /// </summary>
+    private sealed class ScopedOpenDialog : OpenDialog, IScopedDialog
+    {
+        /// <inheritdoc/>
+        protected override bool StopsOnFinish => true;
+
+        /// <inheritdoc/>
+        public override void RequestStop()
+        {
+            if (!DialogScope.Stop(this))
+            {
+                base.RequestStop();
+            }
+        }
     }
 
     /// <summary>Applies the shared file picker appearance.</summary>

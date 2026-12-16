@@ -12,7 +12,7 @@ namespace Cfgedit.Tui;
 /// <see cref="ChoiceDialog"/> it is as wide as the screen, since a row holds a path and a message: each row is cut with an ellipsis to the width
 /// the screen allows.
 /// </summary>
-internal sealed class ProblemsDialog : Dialog<bool>
+internal sealed class ProblemsDialog : Dialog<bool>, IScopedDialog
 {
     // The rows the dialog takes beyond its items: the two borders.
     private const int ChromeRows = 2;
@@ -29,9 +29,10 @@ internal sealed class ProblemsDialog : Dialog<bool>
         _app = app;
         Title = title;
 
-        // Sized from the screen at every layout. The rows are cut to the screen's width when the dialog opens.
-        Width = Dim.Func(_ => Math.Max(1, _app.Screen.Width));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(items.Count + ChromeRows, _app.Screen.Height)));
+        // Sized at every layout, to the screen or to the tab's layer when hosted in one (see DialogScope). The rows are cut to the screen's
+        // width when the dialog opens.
+        Width = Dim.Func(_ => Math.Max(1, SuperView?.Viewport.Width ?? _app.Screen.Width));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(items.Count + ChromeRows, SuperView?.Viewport.Height ?? _app.Screen.Height)));
 
         int width = Math.Max(1, app.Screen.Width - ChromeColumns);
         _list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
@@ -47,24 +48,35 @@ internal sealed class ProblemsDialog : Dialog<bool>
     }
 
     /// <summary>
-    /// Shows the list and returns the index of the item Enter picked, or null when Esc closed it.
+    /// Shows the list in the scope of <paramref name="from"/> (its tab) and calls <paramref name="done"/> with the index of the item Enter picked,
+    /// or null when Esc closed it. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the list, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title.</param>
     /// <param name="items">The rows, in order. Must not be empty.</param>
+    /// <param name="done">Receives the index chosen, or null when cancelled.</param>
     /// <exception cref="ArgumentException"><paramref name="items"/> is empty.</exception>
-    public static int? Ask(IApplication app, string title, IReadOnlyList<string> items)
+    public static void Ask(IApplication app, View? from, string title, IReadOnlyList<string> items, Action<int?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(items);
+        ArgumentNullException.ThrowIfNull(done);
         if (items.Count == 0)
         {
             throw new ArgumentException("At least one problem is needed.", nameof(items));
         }
 
-        using var dialog = new ProblemsDialog(app, title, items);
-        app.Run(dialog);
-        return dialog._chosen;
+        DialogScope.Show(app, from, new ProblemsDialog(app, title, items), dialog => done(dialog._chosen));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -88,13 +100,13 @@ internal sealed class ProblemsDialog : Dialog<bool>
 
         _chosen = index;
         Result = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     private void Cancel()
     {
         _chosen = null;
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 }

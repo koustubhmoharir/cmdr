@@ -795,10 +795,13 @@ internal sealed class MainWindow : Window, ISearchHost
         var rows = all
             .Select(problem => $"{PathText.Format(_controller.Document, problem.Node, problem.Part)}  {ProblemMarks.MarkOf(problem.Severity)} {problem.Message}")
             .ToList();
-        if (ProblemsDialog.Ask(Ui, "Problems", rows) is { } chosen)
+        ProblemsDialog.Ask(Ui, this, "Problems", rows, chosen =>
         {
-            RevealProblem(all[chosen]);
-        }
+            if (!_sessionDisposed && chosen is { } index)
+            {
+                RevealProblem(all[index]);
+            }
+        });
     }
 
     /// <summary>Puts the cursor on a problem's part (or on its node, for a message about the node), with its ancestors expanded.</summary>
@@ -937,8 +940,13 @@ internal sealed class MainWindow : Window, ISearchHost
             _schema.CatalogEntries(path),
             settings.RecentSchemas,
             Math.Max(1, Ui.Screen.Width - PickerChromeColumns));
-        PickRow? row = SchemaPickDialog.Ask(Ui, PickerTitle, list.Rows, list.Initial);
-        if (row is null)
+        SchemaPickDialog.Ask(Ui, this, PickerTitle, list.Rows, list.Initial, row => ChoosePickRow(row));
+    }
+
+    // The picker's choice: the row picked, or null when the picker was cancelled. The file dialog and the URL prompt are the picker's own (see ChooseSchemaFile).
+    private void ChoosePickRow(PickRow? row)
+    {
+        if (_sessionDisposed || row is null)
         {
             return;
         }
@@ -953,8 +961,15 @@ internal sealed class MainWindow : Window, ISearchHost
                 FinishSchemaChoice(null, removePick: false, offerReference: false);
                 return;
             case PickKind.ChooseFile:
-                reference = ChooseSchemaFile();
-                break;
+                // The file dialog is in the tab: the choice is stored when a file is chosen.
+                ChooseSchemaFile(file =>
+                {
+                    if (!_sessionDisposed && file is not null)
+                    {
+                        FinishSchemaChoice(file, removePick: false, offerReference: true);
+                    }
+                });
+                return;
             case PickKind.Url:
                 // The prompt is in the tab: the choice is stored when it is answered.
                 AskSchemaUrl(url =>
@@ -984,8 +999,6 @@ internal sealed class MainWindow : Window, ISearchHost
     {
         var notes = new List<string>();
         bool error = false;
-        EditResult? edit = null;
-        bool written = false;
         if (offerReference && schema is not null && _controller.File.Format is JsonFormat or YamlFormat or TomlFormat or XmlFormat)
         {
             string? text = ReferenceTextOf(schema);
@@ -1016,15 +1029,37 @@ internal sealed class MainWindow : Window, ISearchHost
             }
 
             // A YAML scalar root takes no modeline: Write gives null and the question is not offered.
-            else if (op is not null && Confirm.Choose(Ui, ReferenceTitle, $"Write {ReferenceLine(text, targetNamespace)} into the file? Its reference then decides, and the pick is removed.", "_No", "_Yes") == 1)
+            else if (op is not null)
             {
-                edit = _controller.Apply(op, out string? applyError);
-                written = edit is not null;
-                if (!written)
-                {
-                    notes.Add("the reference is not written: " + applyError);
-                    error = true;
-                }
+                // The question is in the tab: the rest of the choice is done when it is answered.
+                Confirm.Choose(Ui, this, ReferenceTitle, $"Write {ReferenceLine(text, targetNamespace)} into the file? Its reference then decides, and the pick is removed.", ["_No", "_Yes"], answer =>
+                    CompleteSchemaChoice(schema, removePick, notes, error, answer == 1 ? op : null));
+                return;
+            }
+        }
+
+        CompleteSchemaChoice(schema, removePick, notes, error, null);
+    }
+
+    // The rest of a schema choice, once the reference question is answered: the reference is written when the user agreed (referenceOp is not null),
+    // the pick is stored, and what happened is shown.
+    private void CompleteSchemaChoice(string? schema, bool removePick, List<string> notes, bool error, EditOp? referenceOp)
+    {
+        if (_sessionDisposed)
+        {
+            return;
+        }
+
+        EditResult? edit = null;
+        bool written = false;
+        if (referenceOp is not null)
+        {
+            edit = _controller.Apply(referenceOp, out string? applyError);
+            written = edit is not null;
+            if (!written)
+            {
+                notes.Add("the reference is not written: " + applyError);
+                error = true;
             }
         }
 
@@ -1116,14 +1151,13 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
-    // The file dialog of Choose file…: the shared Open file dialog, filtered to the schema kind (.xsd for XML, else .json), started in the document's folder.
-    // Returns the full path chosen, or null when the dialog was cancelled.
-    private string? ChooseSchemaFile()
+    // The file dialog of Choose file…: the shared Open file dialog, filtered to the schema kind (.xsd for XML, else .json), started in the document's folder,
+    // and hosted in the window's tab. The callback receives the full path chosen, or null when the dialog was cancelled.
+    private void ChooseSchemaFile(Action<string?> done)
     {
         string folder = Path.GetDirectoryName(Path.GetFullPath(_opened.Path)) ?? Path.GetFullPath(".");
         AllowedType schemaType = _controller.File.Format is XmlFormat ? new AllowedType("XSD schemas", ".xsd") : new AllowedType("JSON schemas", ".json");
-        string? file = OpenFileDialog.Ask(Ui, [schemaType], folder);
-        return file is null ? null : Path.GetFullPath(file);
+        OpenFileDialog.Ask(Ui, this, [schemaType], folder, file => done(file is null ? null : Path.GetFullPath(file)));
     }
 
     // The URL… prompt, in the window's tab: the text is valid when it is a URI or a path (see SchemaReferences.ToUri). The callback receives the
@@ -1292,12 +1326,20 @@ internal sealed class MainWindow : Window, ISearchHost
     /// Ctrl+S in text mode: the save flow of the text. The text parses, or the user agrees to save it as it is, which is then asked for
     /// with the error in the question.
     /// </summary>
-    private bool SaveFromText()
+    private void SaveFromText(Action<bool>? done = null)
     {
-        SaveResult result = InFlow(() => _controller.TextSaveFlow(AskExternalChange, ConfirmReload, AskUnparsedSave));
-        ShowSaveResult(result);
-        SyncMode();
-        return result.Outcome == SaveOutcome.Saved;
+        InFlow<SaveResult>(
+            finished => _controller.TextSaveFlowThen(AskExternalChange, ConfirmReload, AskUnparsedSave, finished),
+            result =>
+            {
+                if (!_sessionDisposed)
+                {
+                    ShowSaveResult(result);
+                    SyncMode();
+                }
+
+                done?.Invoke(result.Outcome == SaveOutcome.Saved);
+            });
     }
 
     /// <summary>
@@ -1313,12 +1355,12 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>The question for text that does not parse. The cursor goes to the error, and Save is the default.</summary>
-    private bool AskUnparsedSave(CfgeditException error)
+    private void AskUnparsedSave(CfgeditException error, Action<bool> answered)
     {
         string description = EditController.Describe(error);
         MoveTextCursor(ErrorOffset(error));
         ShowMessage(description, error: true);
-        return Confirm.Choose(Ui, "Save", $"{description}. Save anyway?", "Cancel", "Save") == 1;
+        Confirm.Choose(Ui, this, "Save", $"{description}. Save anyway?", ["Cancel", "Save"], choice => answered(choice == 1));
     }
 
     private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
@@ -1528,10 +1570,13 @@ internal sealed class MainWindow : Window, ISearchHost
             int column = _tableView.CursorColumn;
             string tableText = _tableView.EditorText!;
             CloseInline();
-            if (!OpenTableMultiline(row, column, tableText))
+            OpenTableMultiline(row, column, tableText, committed =>
             {
-                OpenInline(tableText);
-            }
+                if (!committed && !_sessionDisposed)
+                {
+                    OpenInline(tableText);
+                }
+            });
 
             return;
         }
@@ -1540,20 +1585,24 @@ internal sealed class MainWindow : Window, ISearchHost
         DocPart part = _tree.CursorDocPart!;
         string text = _tree.EditorText!;
         CloseInline();
-        if (!OpenMultiline(node, part, text))
+        OpenMultiline(node, part, text, committed =>
         {
-            OpenInline(text);
-        }
+            if (!committed && !_sessionDisposed)
+            {
+                OpenInline(text);
+            }
+        });
     }
 
     /// <summary>
-    /// Shows the multi-line editor for a part. Returns true when it committed (or found nothing to change), and false when it was cancelled.
+    /// Shows the multi-line editor for a part, in the tab. <paramref name="done"/> (when given) receives true when it committed (or found nothing to
+    /// change), and false when it was cancelled.
     /// </summary>
-    private bool OpenMultiline(DocNode node, DocPart part, string text)
+    private void OpenMultiline(DocNode node, DocPart part, string text, Action<bool>? done = null)
     {
         _search.Close();
         string title = $"Edit {PathText.KindName(node, part)} {PathText.Format(_controller.Document, node, part)}";
-        return MultilineEditor.Ask(Ui, title, text, value =>
+        MultilineEditor.Ask(Ui, this, title, text, value =>
         {
             string? error = SetValue(node.Path, part, value, out NodePath? focus);
             if (error is null && focus is not null)
@@ -1562,7 +1611,7 @@ internal sealed class MainWindow : Window, ISearchHost
             }
 
             return error;
-        });
+        }, committed => done?.Invoke(committed));
     }
 
     /// <summary>
@@ -2652,19 +2701,31 @@ internal sealed class MainWindow : Window, ISearchHost
             // the children (the value is wrapped, or a null has none), and a change to anything else asks before they are dropped.
             bool unwraps = answered.Unwraps(new ChangeJsonType(node.Path, kind, null));
             bool container = node.Kind is NodeKind.JsonObject or NodeKind.JsonArray;
-            if (!unwraps && container && kind != JsonValueKind.Array && node.Children.Count > 0
-                && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+            void ApplyKind()
             {
+                string? value = unwraps ? null : kind switch
+                {
+                    JsonValueKind.Number => NumberText(answered, node),
+                    JsonValueKind.String => ScalarText(node) ?? string.Empty,
+                    _ => null,
+                };
+                ApplyAndShow(new ChangeJsonType(node.Path, kind, value), node.Path);
+            }
+
+            if (!unwraps && container && kind != JsonValueKind.Array && node.Children.Count > 0)
+            {
+                // The question is in the tab: the change is made only when Change is answered.
+                Confirm.Choose(Ui, this, "Type", $"Discard the {node.Children.Count} children of {target}?", ["Change", "Cancel"], answer =>
+                {
+                    if (answer == 0 && !_sessionDisposed)
+                    {
+                        ApplyKind();
+                    }
+                });
                 return;
             }
 
-            string? value = unwraps ? null : kind switch
-            {
-                JsonValueKind.Number => NumberText(answered, node),
-                JsonValueKind.String => ScalarText(node) ?? string.Empty,
-                _ => null,
-            };
-            ApplyAndShow(new ChangeJsonType(node.Path, kind, value), node.Path);
+            ApplyKind();
         });
     }
 
@@ -2762,21 +2823,33 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         // A change to an array keeps the children (the value is wrapped), and an unwrap keeps the element, so nothing is discarded.
+        void Apply()
+        {
+            EditResult? result = _controller.Apply(op, out string? error);
+            if (result is null)
+            {
+                ShowMessage(error ?? "the type cannot be changed", error: false);
+                return;
+            }
+
+            Refresh(result.Focus ?? node.Path);
+        }
+
         bool container = node.Kind is NodeKind.TomlTable or NodeKind.TomlArray;
-        if (!unwraps && container && kind != TomlNewKind.Array && node.Children.Count > 0
-            && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+        if (!unwraps && container && kind != TomlNewKind.Array && node.Children.Count > 0)
         {
+            // The question is in the tab: the change is made only when Change is answered.
+            Confirm.Choose(Ui, this, "Type", $"Discard the {node.Children.Count} children of {target}?", ["Change", "Cancel"], answer =>
+            {
+                if (answer == 0 && !_sessionDisposed)
+                {
+                    Apply();
+                }
+            });
             return;
         }
 
-        EditResult? result = _controller.Apply(op, out string? error);
-        if (result is null)
-        {
-            ShowMessage(error ?? "the type cannot be changed", error: false);
-            return;
-        }
-
-        Refresh(result.Focus ?? node.Path);
+        Apply();
     }
 
     /// <summary>The TOML type a node has now: its table or array, or the kind of its scalar (a date-time of any form is a date-time).</summary>
@@ -2858,21 +2931,33 @@ internal sealed class MainWindow : Window, ISearchHost
             }
 
             // A change to a sequence keeps the children (a mapping is wrapped, a sequence stays), and an unwrap keeps the element, so nothing is discarded.
+            void Apply()
+            {
+                EditResult? result = _controller.Apply(op, out string? error);
+                if (result is null)
+                {
+                    ShowMessage(error ?? "the type cannot be changed", error: false);
+                    return;
+                }
+
+                Refresh(result.Focus ?? node.Path);
+            }
+
             bool container = node.Kind is NodeKind.YamlMapping or NodeKind.YamlSequence;
-            if (!unwraps && container && kind != YamlNewKind.Sequence && node.Children.Count > 0
-                && Confirm.Choose(Ui, "Type", $"Discard the {node.Children.Count} children of {target}?", "Change", "Cancel") != 0)
+            if (!unwraps && container && kind != YamlNewKind.Sequence && node.Children.Count > 0)
             {
+                // The question is in the tab: the change is made only when Change is answered.
+                Confirm.Choose(Ui, this, "Type", $"Discard the {node.Children.Count} children of {target}?", ["Change", "Cancel"], answer =>
+                {
+                    if (answer == 0 && !_sessionDisposed)
+                    {
+                        Apply();
+                    }
+                });
                 return;
             }
 
-            EditResult? result = _controller.Apply(op, out string? error);
-            if (result is null)
-            {
-                ShowMessage(error ?? "the type cannot be changed", error: false);
-                return;
-            }
-
-            Refresh(result.Focus ?? node.Path);
+            Apply();
         });
     }
 
@@ -3411,11 +3496,14 @@ internal sealed class MainWindow : Window, ISearchHost
         }
     }
 
-    /// <summary>Shows the multi-line editor for a cell. Returns true when it committed, and false when it was cancelled.</summary>
-    private bool OpenTableMultiline(int row, int column, string text)
+    /// <summary>
+    /// Shows the multi-line editor for a cell, in the tab. <paramref name="done"/> (when given) receives true when it committed, and false when it was
+    /// cancelled.
+    /// </summary>
+    private void OpenTableMultiline(int row, int column, string text, Action<bool>? done = null)
     {
         (string path, string kind, _) = DescribeCell(row, column);
-        return MultilineEditor.Ask(Ui, $"Edit {kind} {path}", text, value => SetTableCell(row, column, value));
+        MultilineEditor.Ask(Ui, this, $"Edit {kind} {path}", text, value => SetTableCell(row, column, value), committed => done?.Invoke(committed));
     }
 
     /// <summary>Commits the open field to its cell. Returns true when the field closed; an error keeps it open, and shows the error.</summary>
@@ -3732,11 +3820,21 @@ internal sealed class MainWindow : Window, ISearchHost
         Refresh(focus ?? _tree.CursorNode?.Path);
     }
 
-    private bool Save()
+    // Saves the document in tree mode. done (when given) receives true when the save succeeded; it is called once, when the save ends, which is
+    // after the questions of the save (a changed file, a reload) are answered.
+    private void Save(Action<bool>? done = null)
     {
-        SaveResult result = InFlow(() => _controller.SaveFlow(AskExternalChange, ConfirmReload));
-        ShowSaveResult(result);
-        return result.Outcome == SaveOutcome.Saved;
+        InFlow<SaveResult>(
+            finished => _controller.SaveFlowThen(AskExternalChange, ConfirmReload, finished),
+            result =>
+            {
+                if (!_sessionDisposed)
+                {
+                    ShowSaveResult(result);
+                }
+
+                done?.Invoke(result.Outcome == SaveOutcome.Saved);
+            });
     }
 
     internal void InitializeSessionState()
@@ -3747,7 +3845,29 @@ internal sealed class MainWindow : Window, ISearchHost
 
     internal bool PrepareSession() => !FieldOpen || CommitInline();
 
-    internal bool SaveSession() => PrepareSession() && (_controller.Mode == EditMode.Text ? SaveFromText() : Save());
+    /// <summary>
+    /// Saves the session, for the host (Ctrl+S of a host's close, or the workspace's save). <paramref name="completed"/> is called exactly once with
+    /// true when the save succeeded: at once when nothing waits, else when the save's questions are answered (a dialog of the tab, or an application-modal
+    /// one when the tab cannot show it).
+    /// </summary>
+    internal void SaveSession(Action<bool> completed)
+    {
+        ArgumentNullException.ThrowIfNull(completed);
+        if (!PrepareSession())
+        {
+            completed(false);
+            return;
+        }
+
+        if (_controller.Mode == EditMode.Text)
+        {
+            SaveFromText(completed);
+        }
+        else
+        {
+            Save(completed);
+        }
+    }
 
     internal void ActivateSession()
     {
@@ -3812,7 +3932,18 @@ internal sealed class MainWindow : Window, ISearchHost
         }
 
         NodePath? focus = _controller.Mode == EditMode.Tree && !InTable ? _tree.CursorNode?.Path : null;
-        ExternalResult result = _controller.CheckExternal(focus, AskReloadOverMine, AskKeepDeleted);
+        _controller.CheckExternalThen(focus, AskReloadOverMine, AskKeepDeleted, result =>
+        {
+            if (!_sessionDisposed)
+            {
+                ShowExternalResult(result);
+            }
+        });
+    }
+
+    // Shows what a check of the file on disk did (see CheckExternalChange).
+    private void ShowExternalResult(ExternalResult result)
+    {
         switch (result.Outcome)
         {
             case ExternalOutcome.Reloaded:
@@ -3857,24 +3988,33 @@ internal sealed class MainWindow : Window, ISearchHost
         return false;
     }
 
-    /// <summary>Runs a save or close flow, with the external check held off while it runs.</summary>
-    private T InFlow<T>(Func<T> flow)
+    /// <summary>
+    /// Runs a save or close flow, with the external check held off while it runs. The flow calls <paramref name="finished"/> once, at its end
+    /// (which is after its questions are answered); <paramref name="done"/> then receives the result.
+    /// </summary>
+    private void InFlow<T>(Action<Action<T>> flow, Action<T> done)
     {
         _flowing = true;
         SessionChanged?.Invoke();
         try
         {
-            return flow();
+            flow(result =>
+            {
+                _flowing = false;
+                SessionChanged?.Invoke();
+                done(result);
+            });
         }
-        finally
+        catch
         {
             _flowing = false;
             SessionChanged?.Invoke();
+            throw;
         }
     }
 
-    /// <summary>The question for a changed file. Keep mine is the default, and Esc keeps the document.</summary>
-    private bool AskReloadOverMine(bool discardsText)
+    /// <summary>The question for a changed file. Keep mine is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Reload.</summary>
+    private void AskReloadOverMine(bool discardsText, Action<bool> answered)
     {
         string message = $"{FileName} changed on disk. Reload it or keep your changes?";
         if (discardsText)
@@ -3882,11 +4022,11 @@ internal sealed class MainWindow : Window, ISearchHost
             message += " Reloading discards the text you typed.";
         }
 
-        return Confirm.Choose(Ui, "Changed on disk", message, "Keep mine", "Reload") == 1;
+        Confirm.Choose(Ui, this, "Changed on disk", message, ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
-    /// <summary>The question for a deleted file. Keep is the default, and Esc keeps the document. True for Keep.</summary>
-    private bool AskKeepDeleted()
+    /// <summary>The question for a deleted file. Keep is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Keep.</summary>
+    private void AskKeepDeleted(Action<bool> answered)
     {
         string message = $"{FileName} was deleted or moved on disk.";
         if (_controller.IsDirty)
@@ -3894,7 +4034,7 @@ internal sealed class MainWindow : Window, ISearchHost
             message += " Close discards your unsaved changes.";
         }
 
-        return Confirm.Choose(Ui, "Deleted on disk", message, "Keep", "Close") != 1;
+        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     // The timer runs while the window runs: it starts when the window starts running and stops when it stops.
@@ -3990,14 +4130,24 @@ internal sealed class MainWindow : Window, ISearchHost
 
         CheckCurrent();
         changed |= StartAllowedFetches();
-        while (IsIdle && !Stopped && NextUnansweredHost() is { } host)
+        AskUnansweredHosts(changed);
+    }
+
+    // Asks the question of each host with no decision, one at a time: the next is asked when the last is answered, while the window is still idle.
+    // Then the revalidation of a stale cached schema, and the title. changed says whether anything changed before the questions.
+    private void AskUnansweredHosts(bool changed)
+    {
+        if (IsIdle && !Stopped && NextUnansweredHost() is { } host)
         {
-            AskAboutHost(host);
-            changed = true;
-            changed |= StartAllowedFetches();
+            AskAboutHost(host, () =>
+            {
+                StartAllowedFetches();
+                AskUnansweredHosts(changed: true);
+            });
+            return;
         }
 
-        if (IsIdle && !Stopped && _schema.SchemaUri is { } root && IsRemoteHttp(root) && PolicyOf(root.Host) == HostPolicy.Allow
+        if (IsIdle && !Stopped && _remote is not null && _schema.SchemaUri is { } root && IsRemoteHttp(root) && PolicyOf(root.Host) == HostPolicy.Allow
             && _remote.FirstStaleCheck(root) && _remote.Cache.TryRead(root) is { IsStale: true } stale)
         {
             _remote.StartRevalidation(root, stale);
@@ -4095,9 +4245,24 @@ internal sealed class MainWindow : Window, ISearchHost
     /// The question for one host: Fetch (the default, since the user opened the file that needs it), Not now (this session only), or Never for
     /// this host (kept in the settings as deny). Fetch stores allow. Esc is Not now.
     /// </summary>
-    private void AskAboutHost(string host)
+    // The answer is recorded when the question is answered (in the tab, see DialogScope); answered runs after it, also when the window was disposed
+    // meanwhile, so the caller's loop stops there.
+    private void AskAboutHost(string host, Action answered)
     {
-        int? answer = Confirm.Choose(Ui, FetchQuestionTitle, $"Fetch the schema from {host}?", "Fetch", "Not now", "Never for this host");
+        Confirm.Choose(Ui, this, FetchQuestionTitle, $"Fetch the schema from {host}?", ["Fetch", "Not now", "Never for this host"], answer =>
+        {
+            if (_sessionDisposed || _remote is null)
+            {
+                return;
+            }
+
+            RecordHostAnswer(host, answer);
+            answered();
+        });
+    }
+
+    private void RecordHostAnswer(string host, int? answer)
+    {
         if (answer == 0)
         {
             _remote!.SetSessionPolicy(host, HostPolicy.Allow);
@@ -4158,10 +4323,13 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        if (CloseOrKeep("Quit") == CloseOutcome.Closed)
+        CloseOrKeep("Quit", outcome =>
         {
-            Stop();
-        }
+            if (outcome == CloseOutcome.Closed)
+            {
+                Stop();
+            }
+        });
     }
 
     // Ctrl+O: the host's file browser, in a tab. Nested, the host owns the file list, and the key does nothing.
@@ -4170,71 +4338,79 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The unsaved-changes flow of a quit. Closed means the file may be left; otherwise the window stays, and a reload or a failed save is shown.
     /// </summary>
-    private CloseOutcome CloseOrKeep(string action)
+    private void CloseOrKeep(string action, Action<CloseOutcome> done)
     {
         // The controller reports a save that closed the file as Closed, the same as a discard, so the choice is noted to tell them apart.
         bool saveChosen = false;
-        CloseResult result = InFlow(() => _controller.CloseFlow(
-            () =>
+        InFlow<CloseResult>(
+            finished => _controller.CloseFlowThen(
+                answer => AskUnsaved(action, choice =>
+                {
+                    saveChosen = choice == UnsavedChoice.Save;
+                    answer(choice);
+                }),
+                AskExternalChange,
+                ConfirmReload,
+                AskUnparsedSave,
+                finished),
+            result =>
             {
-                UnsavedChoice choice = AskUnsaved(action);
-                saveChosen = choice == UnsavedChoice.Save;
-                return choice;
-            },
-            AskExternalChange,
-            ConfirmReload,
-            AskUnparsedSave));
-        if (result.Outcome == CloseOutcome.Closed && saveChosen)
-        {
-            Saved = true;
-        }
+                if (_sessionDisposed)
+                {
+                    done(result.Outcome);
+                    return;
+                }
 
-        switch (result.Outcome)
-        {
-            case CloseOutcome.Reloaded:
-                ShowMode(null);
-                ShowMessage("Reloaded", error: false);
-                break;
-            case CloseOutcome.Failed:
-                UpdateTitle();
-                ShowMessage(result.Error ?? "the file cannot be saved", error: true);
-                break;
-        }
+                if (result.Outcome == CloseOutcome.Closed && saveChosen)
+                {
+                    Saved = true;
+                }
 
-        SyncMode();
-        return result.Outcome;
+                switch (result.Outcome)
+                {
+                    case CloseOutcome.Reloaded:
+                        ShowMode(null);
+                        ShowMessage("Reloaded", error: false);
+                        break;
+                    case CloseOutcome.Failed:
+                        UpdateTitle();
+                        ShowMessage(result.Error ?? "the file cannot be saved", error: true);
+                        break;
+                }
+
+                SyncMode();
+                done(result.Outcome);
+            });
     }
 
-    private UnsavedChoice AskUnsaved(string action)
+    private void AskUnsaved(string action, Action<UnsavedChoice> answered)
     {
-        int? choice = Confirm.Choose(Ui, action, $"Save changes to {FileName}?", "Save", "Discard", "Cancel");
-        return choice switch
+        Confirm.Choose(Ui, this, action, $"Save changes to {FileName}?", ["Save", "Discard", "Cancel"], choice => answered(choice switch
         {
             0 => UnsavedChoice.Save,
             1 => UnsavedChoice.Discard,
             _ => UnsavedChoice.Cancel,
-        };
+        }));
     }
 
-    private ExternalChangeChoice AskExternalChange()
+    private void AskExternalChange(Action<ExternalChangeChoice> answered)
     {
-        int? choice = Confirm.Choose(
+        Confirm.Choose(
             Ui,
+            this,
             "Save",
             $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
-            "Overwrite",
-            "Reload",
-            "Cancel");
-        return choice switch
-        {
-            0 => ExternalChangeChoice.Overwrite,
-            1 => ExternalChangeChoice.Reload,
-            _ => ExternalChangeChoice.Cancel,
-        };
+            ["Overwrite", "Reload", "Cancel"],
+            choice => answered(choice switch
+            {
+                0 => ExternalChangeChoice.Overwrite,
+                1 => ExternalChangeChoice.Reload,
+                _ => ExternalChangeChoice.Cancel,
+            }));
     }
 
-    private bool ConfirmReload() =>
-        Confirm.Choose(Ui, "Reload", "Reloading discards the undo history. Reload anyway?", "Reload", "Cancel") == 0;
+    private void ConfirmReload(Action<bool> answered) =>
+        Confirm.Choose(Ui, this, "Reload", "Reloading discards the undo history. Reload anyway?", ["Reload", "Cancel"], choice => answered(choice == 0));
 
     private void Stop()
     {
@@ -4910,7 +5086,7 @@ internal sealed class MainWindow : Window, ISearchHost
         (DocNode? focusedNode, DocPart? part) = FocusedPlace();
         if (ValueChoiceOf(focusedNode, part) is { } choice && choice.Description is { } description)
         {
-            HelpDialog.Show(Ui, title, width => HelpContent.ValueLines(choice.Display, description, width));
+            HelpDialog.Show(Ui, this, title, width => HelpContent.ValueLines(choice.Display, description, width));
             return;
         }
 
@@ -4921,7 +5097,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return;
         }
 
-        HelpDialog.Show(Ui, title, width => HelpContent.Lines(help, width));
+        HelpDialog.Show(Ui, this, title, width => HelpContent.Lines(help, width));
     }
 
     /// <summary>True while F1 has something to show: a Ready schema with a guide (a JSON document, or an XML document with an XSD).</summary>

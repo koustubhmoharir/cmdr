@@ -61,14 +61,12 @@ internal sealed record HelpDialogLayout(int DialogWidth, int DialogHeight, bool 
 /// has no filter line and no highlight. When it is taller than the dialog, Up, Down, Page Up, Page Down, Home and End scroll it, with a vertical scroll
 /// bar. Esc, Enter, F1, <c>?</c> and <c>q</c> close the dialog. The size is <see cref="HelpDialogLayout"/>'s, so no line is hidden under the border.
 /// </summary>
-internal sealed class HelpDialog : Dialog<bool>
+internal sealed class HelpDialog : Dialog<bool>, IScopedDialog
 {
-    private readonly IApplication _app;
     private readonly HelpView _text;
 
-    private HelpDialog(IApplication app, string title, IReadOnlyList<string> lines, HelpDialogLayout layout)
+    private HelpDialog(string title, IReadOnlyList<string> lines, HelpDialogLayout layout)
     {
-        _app = app;
         Title = title;
         X = Pos.Center();
         Y = Pos.Center();
@@ -87,21 +85,33 @@ internal sealed class HelpDialog : Dialog<bool>
     }
 
     /// <summary>
-    /// Shows the help in a dialog and returns when it is closed. The text is wrapped by <paramref name="linesAt"/> to the width the dialog gives it,
-    /// so the lines are the ones shown.
+    /// Shows the help in the scope of <paramref name="from"/> (its tab) and returns when it is closed. The text is wrapped by
+    /// <paramref name="linesAt"/> to the width the dialog gives it, so the lines are the ones shown. The dialog is sized to the tab's area
+    /// <paramref name="from"/> is laid out in (the screen when <paramref name="from"/> is null or has no area yet).
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the help, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title, such as the path of the place.</param>
     /// <param name="linesAt">The lines of the text wrapped to a width (see <see cref="HelpContent.Lines"/> and <see cref="HelpContent.ValueLines"/>).</param>
     /// <exception cref="ArgumentNullException">A parameter is null.</exception>
-    public static void Show(IApplication app, string title, Func<int, IReadOnlyList<string>> linesAt)
+    public static void Show(IApplication app, View? from, string title, Func<int, IReadOnlyList<string>> linesAt)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(linesAt);
-        HelpDialogLayout layout = HelpDialogLayout.Compute(app.Screen.Width, app.Screen.Height, width => linesAt(width).Count);
-        using var dialog = new HelpDialog(app, title, linesAt(layout.TextWidth), layout);
-        app.Run(dialog);
+        int areaWidth = from is { Viewport.Width: > 0 } ? from.Viewport.Width : app.Screen.Width;
+        int areaHeight = from is { Viewport.Height: > 0 } ? from.Viewport.Height : app.Screen.Height;
+        HelpDialogLayout layout = HelpDialogLayout.Compute(areaWidth, areaHeight, width => linesAt(width).Count);
+        DialogScope.Show(app, from, new HelpDialog(title, linesAt(layout.TextWidth), layout), _ => { });
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -111,7 +121,7 @@ internal sealed class HelpDialog : Dialog<bool>
         if (key == Key.Esc || key == Key.Enter || key == Key.F1 || IsPlainChar(key, '?') || IsPlainChar(key, 'q'))
         {
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
             return true;
         }
 

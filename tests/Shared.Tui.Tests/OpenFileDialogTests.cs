@@ -1,6 +1,7 @@
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
 namespace Shared.Tui.Tests;
@@ -140,5 +141,98 @@ public sealed class OpenFileDialogTests : IDisposable
         Assert.True(dialog.Style.ColorTypeOnly);
         Assert.Equal(name, dialog.Style.FilenameForeground);
         Assert.Equal(SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: false), dialog.Style.SelectedFilenameAttribute);
+    }
+
+    [Fact]
+    public void Hosted_in_a_tab_Esc_answers_null_and_the_dialog_is_sized_to_the_tab()
+    {
+        var result = RunHosted(chooseFile: null);
+
+        Assert.True(result.Appeared, "The open dialog did not appear in the tab.");
+        Assert.True(result.TabStillTop, "The tab is not the application's top runnable while the dialog is open.");
+        Assert.True(result.FitsTab, "The dialog is larger than the tab.");
+        Assert.True(result.Answered, "The callback did not run.");
+        Assert.Null(result.Chosen);
+    }
+
+    [Fact]
+    public void Hosted_in_a_tab_choosing_a_file_answers_its_path()
+    {
+        string file = Path.Combine(_folder, "chosen.json");
+
+        var result = RunHosted(chooseFile: file);
+
+        Assert.True(result.Appeared, "The open dialog did not appear in the tab.");
+        Assert.True(result.TabStillTop, "The tab is not the application's top runnable while the dialog is open.");
+        Assert.True(result.Answered, "The callback did not run.");
+        Assert.Equal(Path.GetFullPath(file), Path.GetFullPath(result.Chosen!));
+    }
+
+    // Runs the dialog hosted in a 40 by 12 tab (a window marked as a scope) from the application's loop. On the first tick the dialog is shown with the
+    // callback, then the next tick finds it in the tab, checks it, and either chooses the file or cancels with Esc. The run ends after the callback.
+    // A dialog that never appears ends the run after a while, so the test fails instead of hanging.
+    private (bool Appeared, bool TabStillTop, bool FitsTab, bool Answered, string? Chosen) RunHosted(string? chooseFile)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 24);
+        var tab = new Window { X = 0, Y = 0, Width = 40, Height = 12, BorderStyle = LineStyle.None };
+        DialogScope scope = DialogScope.Mark(tab);
+        bool started = false;
+        bool appeared = false;
+        bool tabTop = false;
+        bool fits = false;
+        bool answered = false;
+        string? chosen = null;
+        int ticks = 0;
+        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+        {
+            if (++ticks > 200)
+            {
+                app.RequestStop(tab);
+                return false;
+            }
+
+            if (!started)
+            {
+                started = true;
+                OpenFileDialog.Ask(app, tab, [new AllowedType("Config files", ".json")], _folder, path =>
+                {
+                    chosen = path;
+                    answered = true;
+                });
+                return true;
+            }
+
+            if (!appeared && scope.TopDialog is OpenDialog dialog)
+            {
+                appeared = true;
+                tabTop = app.TopRunnableView == tab;
+                app.LayoutAndDraw();
+                fits = dialog.Frame.Width <= tab.Viewport.Width && dialog.Frame.Height <= tab.Viewport.Height;
+                if (chooseFile is null)
+                {
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                }
+                else
+                {
+                    dialog.Path = chooseFile;
+                    dialog.NewKeyDownEvent(Key.Enter);
+                }
+
+                return true;
+            }
+
+            if (answered)
+            {
+                app.RequestStop(tab);
+                return false;
+            }
+
+            return true;
+        });
+
+        app.Run(tab);
+        return (appeared, tabTop, fits, answered, chosen);
     }
 }
