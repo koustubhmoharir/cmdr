@@ -205,7 +205,7 @@ public sealed class FileListViewDetailsTests
         var reader = new RecordingReader();
         var gate = new ManualResetEventSlim(false);
         var queue = new UiQueue();
-        IEnumerable<FolderEntry> Found(string folder, string terms, Func<FolderEntry, bool>? filter, CancellationToken cancellation)
+        IEnumerable<FolderEntry> Found()
         {
             yield return new FolderEntry("first.txt", first, false, false, 1, null);
             gate.Wait();
@@ -213,7 +213,7 @@ public sealed class FileListViewDetailsTests
         }
 
         using IApplication app = Host.Start(80, 12);
-        FileListView view = Make.View(app, search: Found, post: queue.Post, details: reader.Read, publishInterval: TimeSpan.FromMilliseconds(1));
+        FileListView view = Make.View(app, search: Search.Over(new EnumeratedSource(Found)), post: queue.Post, details: reader.Read, publishInterval: TimeSpan.FromMilliseconds(1));
 
         Host.Run(
             app,

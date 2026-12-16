@@ -1,0 +1,194 @@
+namespace Shared.Core;
+
+/// <summary>
+/// One search below a folder, from <see cref="FolderSearch.Start"/>. <see cref="Run"/> walks the whole source and keeps the best matches as it
+/// goes; <see cref="Snapshot"/> reads what has been kept so far, from any thread, while the run goes on.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The search keeps the best <see cref="FolderSearchOptions.MaxResults"/> matches in a bounded heap, with the worst of them at the top, so a match
+/// that is better than the worst kept one replaces it. It keeps no more than that, however many entries match, and it does not stop at the limit:
+/// a match found late can still be better than the ones found early, so the whole source is walked.
+/// </para>
+/// <para>
+/// The ranking is by score, highest first. A tie goes to the shorter relative path, and then to the earlier one in ordinal order. The order is
+/// therefore the same whatever order the source gives the entries in.
+/// </para>
+/// <para>
+/// A run can be run once. Its snapshots are taken under a lock that is held only while the results are copied, so a snapshot is never a
+/// half-updated list.
+/// </para>
+/// </remarks>
+public sealed class FolderSearchRun
+{
+    private static readonly IComparer<FolderSearchResult> Rank = Comparer<FolderSearchResult>.Create(CompareRank);
+
+    private readonly string? _root;
+    private readonly FuzzyQuery _query;
+    private readonly int _maxResults;
+    private readonly IReadOnlyList<string> _excluded;
+    private readonly Func<FolderEntry, bool>? _filter;
+    private readonly IFileCandidateSource _source;
+    private readonly Func<FolderEntry, FolderEntry> _readDetails;
+
+    // The kept matches, with the worst at the top (Rank puts the best highest, so the queue's minimum is the one to drop).
+    private readonly PriorityQueue<FolderSearchResult, FolderSearchResult> _best = new(Rank);
+
+    // The details read for the kept results, by full path. A snapshot replaces it with the details of what it keeps, so an evicted result drops out.
+    private Dictionary<string, FolderEntry> _details = new(PathComparison.Comparer);
+    private readonly Lock _gate = new();
+    private long _candidates;
+    private long _matched;
+    private bool _finished;
+    private int _started;
+
+    internal FolderSearchRun(string? root, FuzzyQuery query, FolderSearchOptions options)
+    {
+        _root = root;
+        _query = query;
+        _maxResults = options.MaxResults;
+        _excluded = options.ExcludedFolders;
+        _filter = options.Filter;
+        _source = options.Source ?? FolderWalk.Default;
+        _readDetails = options.ReadDetails ?? FolderListing.WithDetails;
+    }
+
+    /// <summary>
+    /// Walks the whole source and keeps the best matches. Nothing is read when the search is only started, so this is where the folder is read.
+    /// Call <see cref="Snapshot"/> from another thread to show the results while this runs.
+    /// </summary>
+    /// <param name="cancellation">Checked before each candidate, so that a long search can be stopped.</param>
+    /// <exception cref="InvalidOperationException">The run has already been run.</exception>
+    /// <exception cref="OperationCanceledException">Cancellation was requested. The results kept so far remain readable, but are not final.</exception>
+    public void Run(CancellationToken cancellation = default)
+    {
+        if (Interlocked.Exchange(ref _started, 1) != 0)
+        {
+            throw new InvalidOperationException("A search runs once. Start another search to search again.");
+        }
+
+        // A blank search, or a folder that cannot be given a full path, has nothing to walk.
+        if (_root is null || _query.IsEmpty)
+        {
+            Finish();
+            return;
+        }
+
+        foreach (FolderEntry entry in _source.Candidates(_root, _query, _excluded, cancellation))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            lock (_gate)
+            {
+                _candidates++;
+            }
+
+            // A source may give more than the folders it was asked for, so the exclusions are checked here as well.
+            if (ExcludedFolders.IsBelow(entry.FullPath, _excluded))
+            {
+                continue;
+            }
+
+            // The name is matched as a path below the folder, with the name's own start known, so that a match in the name ranks higher.
+            string relative = Path.GetRelativePath(_root, entry.FullPath).Replace(Path.DirectorySeparatorChar, '/');
+            int nameStart = relative.LastIndexOf('/') + 1;
+            if (!FuzzyMatch.TryMatch(_query, relative, nameStart, out FuzzyResult? match))
+            {
+                continue;
+            }
+
+            if (_filter is not null && !_filter(entry))
+            {
+                continue;
+            }
+
+            Offer(new FolderSearchResult(entry, relative, match.Score, match.Positions));
+        }
+
+        Finish();
+    }
+
+    /// <summary>
+    /// The results so far, best first, with the counts. It can be taken at any time, from any thread, and it is the final list once
+    /// <see cref="FolderSearchSnapshot.Finished"/> is true.
+    /// </summary>
+    public FolderSearchSnapshot Snapshot()
+    {
+        lock (_gate)
+        {
+            var kept = new List<FolderSearchResult>(_best.Count);
+            foreach ((FolderSearchResult result, _) in _best.UnorderedItems)
+            {
+                kept.Add(result);
+            }
+
+            kept.Sort((x, y) => Rank.Compare(y, x));
+
+            // The details are read for the kept results only, and each once: a result read by an earlier snapshot is taken from the cache.
+            // The cache is rebuilt from what is kept now, so a result that has been evicted leaves it.
+            var details = new Dictionary<string, FolderEntry>(PathComparison.Comparer);
+            var results = new List<FolderSearchResult>(kept.Count);
+            foreach (FolderSearchResult result in kept)
+            {
+                string path = result.Entry.FullPath;
+                if (!_details.TryGetValue(path, out FolderEntry? entry))
+                {
+                    entry = _readDetails(result.Entry);
+                }
+
+                details[path] = entry;
+                results.Add(result with { Entry = entry });
+            }
+
+            _details = details;
+            return new FolderSearchSnapshot(results, _candidates, _matched, _matched > _maxResults, _finished);
+        }
+    }
+
+    private void Offer(FolderSearchResult result)
+    {
+        lock (_gate)
+        {
+            _matched++;
+            if (_maxResults == 0)
+            {
+                return;
+            }
+
+            if (_best.Count < _maxResults)
+            {
+                _best.Enqueue(result, result);
+            }
+            else if (Rank.Compare(result, _best.Peek()) > 0)
+            {
+                _best.Dequeue();
+                _best.Enqueue(result, result);
+            }
+        }
+    }
+
+    private void Finish()
+    {
+        lock (_gate)
+        {
+            _finished = true;
+        }
+    }
+
+    // A higher result ranks higher: a better score, then a shorter relative path, then the earlier one in ordinal order.
+    private static int CompareRank(FolderSearchResult x, FolderSearchResult y)
+    {
+        int byScore = x.Score.CompareTo(y.Score);
+        if (byScore != 0)
+        {
+            return byScore;
+        }
+
+        int byLength = y.RelativePath.Length.CompareTo(x.RelativePath.Length);
+        if (byLength != 0)
+        {
+            return byLength;
+        }
+
+        return string.CompareOrdinal(y.RelativePath, x.RelativePath);
+    }
+}

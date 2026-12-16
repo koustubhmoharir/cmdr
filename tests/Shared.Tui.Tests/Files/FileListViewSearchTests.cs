@@ -6,10 +6,10 @@ using Terminal.Gui.Input;
 namespace Shared.Tui.Tests.Files;
 
 /// <summary>
-/// A search that yields its results one at a time, and waits between them, so a test decides when each result is published. Built for a single
-/// run: the search function returns the same run each time.
+/// A candidate source that gives its entries one at a time, and waits between them, so a test decides when each result is published. Built for a
+/// single run: the search function returns the same run each time.
 /// </summary>
-internal sealed class GatedSearch
+internal sealed class GatedSearch : IFileCandidateSource
 {
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(10);
 
@@ -28,8 +28,11 @@ internal sealed class GatedSearch
     }
 
     /// <summary>The search function to give the list.</summary>
-    public Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>> Function =>
-        (_, _, _, cancellation) => Run();
+    public Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Function => Search.Over(this);
+
+    /// <summary>The entries, given one at a time as the test releases them.</summary>
+    public IEnumerable<FolderEntry> Candidates(string folder, FuzzyQuery query, IReadOnlyList<string> excludedFolders, CancellationToken cancellation) =>
+        Run();
 
     /// <summary>Waits until the search has begun, so that it is running.</summary>
     public void WaitStarted() => Wait(_started);
@@ -83,13 +86,14 @@ public sealed class FileListViewSearchTests
         using IApplication app = Host.Start(80, 12);
         FileListView view = Make.View(app, search: search.Function, post: queue.Post, publishInterval: TimeSpan.FromMilliseconds(1));
 
+        // By score, "alpha" has the "a" at the start of its name, and "beta" and "zeta" tie, so "beta" comes first.
         Host.Run(
             app,
             80,
             12,
             [view],
             () => view.Open(root),
-            () => view.Search("x"),
+            () => view.Search("a"),
             () => search.Start(),
 
             // The search is held after its first result: it is shown although no other result has come.
@@ -120,7 +124,7 @@ public sealed class FileListViewSearchTests
         using IApplication app = Host.Start(80, 12);
         FileListView view = Make.View(
             app,
-            search: (folder, terms, filter, cancellation) => runs++ == 0 ? results : second.Function(folder, terms, filter, cancellation),
+            search: (folder, terms, filter) => runs++ == 0 ? Fixed(results)(folder, terms, filter) : second.Function(folder, terms, filter),
             post: queue.Post,
             publishInterval: TimeSpan.FromMilliseconds(1));
 
@@ -317,7 +321,8 @@ public sealed class FileListViewSearchTests
     public void A_search_that_reaches_the_result_limit_is_truncated()
     {
         using var temp = new TempFolder();
-        FolderEntry[] results = Enumerable.Range(0, FolderSearch.DefaultMaxResults)
+        // One more match than the search keeps, so that it reports that the results are truncated.
+        FolderEntry[] results = Enumerable.Range(0, FolderSearch.DefaultMaxResults + 1)
             .Select(i => Entries.File(temp.Root, $"f{i}.txt"))
             .ToArray();
         var queue = new UiQueue();
@@ -389,8 +394,7 @@ public sealed class FileListViewSearchTests
             () => Assert.Equal(["b1.txt", "c1.txt"], view.Entries.Select(e => e.Name)));
     }
 
-    /// <summary>A search that answers from a list, the way the real one does: by the words in the name, and with the filter applied.</summary>
-    private static Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>> Fixed(params FolderEntry[] results) =>
-        (_, terms, filter, _) => results.Where(entry =>
-            entry.Name.Contains(terms, StringComparison.OrdinalIgnoreCase) && (filter is null || filter(entry)));
+    /// <summary>A search that answers from a list, the way the real one does: by the fuzzy match of the words, and with the filter applied.</summary>
+    private static Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Fixed(params FolderEntry[] results) =>
+        Search.Over(new EnumeratedSource(results));
 }

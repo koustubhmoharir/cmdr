@@ -303,6 +303,36 @@ public static class FolderListing
         }
     }
 
+    /// <summary>
+    /// The entry with its size and modified time read from the file system, by its path. A search reads these only for the results it keeps, so
+    /// that a large tree is not stat'ed file by file. A link has the details of its target, as <see cref="Scan"/> gives them. A detail that cannot
+    /// be read is null, and the entry is returned as it was when even its path cannot be read.
+    /// </summary>
+    /// <param name="entry">An entry from <see cref="Scan"/>, which has no details yet.</param>
+    internal static FolderEntry WithDetails(FolderEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+
+        try
+        {
+            FileSystemInfo item = entry.IsFolder ? new DirectoryInfo(entry.FullPath) : new FileInfo(entry.FullPath);
+            if (entry.IsReparsePoint)
+            {
+                item = ResolveTarget(item);
+            }
+
+            DateTime? modified = ReadModified(item);
+
+            // As Scan gives it: a folder has no size, and neither has a file whose time cannot be read.
+            long? size = entry.IsFolder || modified is null ? null : ReadSize(item);
+            return entry with { Size = size, Modified = modified };
+        }
+        catch (Exception ex) when (IsExpectedFailure(ex))
+        {
+            return entry with { Size = null, Modified = null };
+        }
+    }
+
     private static string? FullPathOrNull(string path)
     {
         try

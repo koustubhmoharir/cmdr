@@ -178,13 +178,40 @@ internal static class Host
     public static bool Key(FileListView view, Terminal.Gui.Input.Key key) => view.NewKeyDownEvent(key);
 }
 
+/// <summary>A candidate source that gives the entries of an enumeration, so that a test can hold a search between its results.</summary>
+internal sealed class EnumeratedSource : IFileCandidateSource
+{
+    private readonly Func<IEnumerable<FolderEntry>> _entries;
+
+    public EnumeratedSource(Func<IEnumerable<FolderEntry>> entries)
+    {
+        _entries = entries;
+    }
+
+    public EnumeratedSource(params FolderEntry[] entries)
+        : this(() => entries)
+    {
+    }
+
+    public IEnumerable<FolderEntry> Candidates(string folder, FuzzyQuery query, IReadOnlyList<string> excludedFolders, CancellationToken cancellation) =>
+        _entries();
+}
+
+/// <summary>The search functions a list is given in the tests.</summary>
+internal static class Search
+{
+    /// <summary>A search function that searches the entries the source gives, with the filter the list gives it.</summary>
+    public static Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> Over(IFileCandidateSource source) =>
+        (folder, terms, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter, Source = source });
+}
+
 /// <summary>Builds a list with the seams the tests use. Without a grace period given, a read finishes within the grace, so the list applies it at once.</summary>
 internal static class Make
 {
     public static FileListView View(
         IApplication app,
         Func<string, CancellationToken, FolderContents>? read = null,
-        Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>>? search = null,
+        Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun>? search = null,
         Action<Action>? post = null,
         TimeSpan? grace = null,
         TestClock? clock = null,

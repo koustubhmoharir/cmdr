@@ -47,7 +47,7 @@ public sealed partial class FileListView : View
     private readonly IApplication _app;
     private IReadOnlyList<FileListColumn> _columns;
     private readonly Func<string, CancellationToken, FolderContents> _read;
-    private readonly Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>> _searchFunction;
+    private readonly Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun> _searchFunction;
     private readonly Action<Action> _post;
     private readonly TimeSpan _grace;
     private readonly TimeSpan _publishInterval;
@@ -109,7 +109,7 @@ public sealed partial class FileListView : View
     /// <param name="app">The application the list runs in.</param>
     /// <param name="columns">The columns after the name, or null for the standard ones.</param>
     /// <param name="read">Reads a folder. Null reads the disk with <see cref="FolderListing.Read"/>.</param>
-    /// <param name="search">Searches below a folder. Null searches with <see cref="FolderSearch.Find"/>.</param>
+    /// <param name="search">Starts a search below a folder for the words, with the filter. Null starts it with <see cref="FolderSearch.Start"/>.</param>
     /// <param name="post">Runs an action on the UI thread. Null invokes it on the application's UI thread.</param>
     /// <param name="grace">How long the UI waits for a read before it returns. Null uses 50 ms.</param>
     /// <param name="publishInterval">How often search results are published. Null uses 250 ms.</param>
@@ -119,7 +119,7 @@ public sealed partial class FileListView : View
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
         Func<string, CancellationToken, FolderContents>? read,
-        Func<string, string, Func<FolderEntry, bool>?, CancellationToken, IEnumerable<FolderEntry>>? search,
+        Func<string, string, Func<FolderEntry, bool>?, FolderSearchRun>? search,
         Action<Action>? post,
         TimeSpan? grace,
         TimeSpan? publishInterval,
@@ -133,8 +133,7 @@ public sealed partial class FileListView : View
         _readDetails = readDetails;
         Measure();
         _read = read ?? FolderListing.Read;
-        _searchFunction = search ?? ((folder, terms, filter, cancellation) =>
-            FolderSearch.Find(folder, terms, filter, FolderSearch.DefaultMaxResults, cancellation));
+        _searchFunction = search ?? ((folder, terms, filter) => FolderSearch.Start(folder, terms, new FolderSearchOptions { Filter = filter }));
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
         _publishInterval = publishInterval ?? DefaultPublishInterval;
@@ -240,7 +239,7 @@ public sealed partial class FileListView : View
         }
     }
 
-    /// <summary>True when the search stopped at <see cref="FolderSearch.DefaultMaxResults"/> results.</summary>
+    /// <summary>True when more matches exist than the search keeps (see <see cref="FolderSearchSnapshot.Truncated"/>).</summary>
     public bool IsSearchTruncated { get; private set; }
 
     /// <summary>The column the entries are sorted by.</summary>
@@ -461,7 +460,7 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// Searches below the folder for the words (see <see cref="FolderSearch.Find"/>). Blank words end the search and show the folder again, with
+    /// Searches below the folder for the words (see <see cref="FolderSearch"/>). Blank words end the search and show the folder again, with
     /// the selection it had when the search started. A new search replaces the old one.
     /// </summary>
     /// <param name="terms">The words to search for.</param>
@@ -747,7 +746,10 @@ public sealed partial class FileListView : View
     {
         _raw = raw;
         Func<FolderEntry, bool>? filter = _filter;
-        _entries = FolderSort.Sort(filter is null ? raw : raw.Where(filter), _sortColumn, _sortAscending);
+        IEnumerable<FolderEntry> visible = filter is null ? raw : raw.Where(filter);
+
+        // A search lists its results by score, the order the search gives them, so the sort by a column does not apply to them.
+        _entries = IsSearching ? visible.ToArray() : FolderSort.Sort(visible, _sortColumn, _sortAscending);
         var shown = new HashSet<string>(_entries.Select(entry => entry.FullPath), PathComparison.Comparer);
         _marks.RemoveWhere(path => !shown.Contains(path));
         _run = null;
@@ -809,16 +811,17 @@ public sealed partial class FileListView : View
         string folder = Folder;
         string terms = SearchTerms;
         Func<FolderEntry, bool>? filter = _filter;
-        Task.Run(() => RunSearch(id, folder, terms, filter, publishPartial, cancellation.Token), cancellation.Token);
+        FolderSearchRun search = _searchFunction(folder, terms, filter);
+        Task.Run(() => RunSearch(id, search, publishPartial, cancellation.Token), cancellation.Token);
     }
 
-    // The search on the thread pool. A timer publishes the results found since the last time, so that a match is shown also when the search goes on
-    // for long without finding another. The posts are made under the lock, so none can follow the final one.
-    private void RunSearch(int id, string folder, string terms, Func<FolderEntry, bool>? filter, bool publishPartial, CancellationToken cancellation)
+    // The search on the thread pool. A timer publishes the best results so far whenever the number of matches has changed since the last time, so
+    // that a match is shown also when the search goes on for long without finding another. The posts are made under the lock, so none can follow
+    // the final one.
+    private void RunSearch(int id, FolderSearchRun search, bool publishPartial, CancellationToken cancellation)
     {
         var gate = new Lock();
-        var found = new List<FolderEntry>();
-        int published = 0;
+        long published = -1;
         bool finished = false;
         string? error = null;
 
@@ -826,29 +829,24 @@ public sealed partial class FileListView : View
         {
             lock (gate)
             {
-                if (finished || (!final && found.Count == published))
+                FolderSearchSnapshot snapshot = search.Snapshot();
+                if (finished || (!final && snapshot.Matched == published))
                 {
                     return;
                 }
 
                 finished = final;
-                published = found.Count;
-                FolderEntry[] results = [.. found];
-                _post(() => ApplySearch(id, results, final, error));
+                published = snapshot.Matched;
+                FolderEntry[] results = [.. snapshot.Results.Select(result => result.Entry)];
+                bool truncated = snapshot.Truncated;
+                _post(() => ApplySearch(id, results, truncated, final, error));
             }
         }
 
         using Timer? timer = publishPartial ? new Timer(_ => Publish(final: false), null, _publishInterval, _publishInterval) : null;
         try
         {
-            foreach (FolderEntry entry in _searchFunction(folder, terms, filter, cancellation))
-            {
-                cancellation.ThrowIfCancellationRequested();
-                lock (gate)
-                {
-                    found.Add(entry);
-                }
-            }
+            search.Run(cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -862,8 +860,8 @@ public sealed partial class FileListView : View
         Publish(final: true);
     }
 
-    // Shows the results published so far, on the UI thread.
-    private void ApplySearch(int id, FolderEntry[] results, bool final, string? error)
+    // Shows the results published so far, on the UI thread. They are in the order of their score, so they are not sorted by a column.
+    private void ApplySearch(int id, FolderEntry[] results, bool truncated, bool final, string? error)
     {
         if (_disposed || id != _searchSeq || !IsSearching)
         {
@@ -873,7 +871,7 @@ public sealed partial class FileListView : View
         if (final)
         {
             _searchRunning = false;
-            IsSearchTruncated = results.Length >= FolderSearch.DefaultMaxResults;
+            IsSearchTruncated = truncated;
             Error = error;
         }
 
