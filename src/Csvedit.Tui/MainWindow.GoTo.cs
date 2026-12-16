@@ -31,22 +31,26 @@ internal sealed partial class MainWindow
         string reading = _document.Index.Complete ? string.Empty : ", reading";
         string label = $"Row (1–{layout.RowCount:N0}{reading}):";
         long current = layout.RowCount == 0 ? 1 : _model.Position.Row + 1L;
-        GoToTarget? target = GoToDialog.Ask(Ui, current, label, text =>
-            CsvGoTo.Parse(text, _model.Data.RowCount, _model.Data.ColumnCount, _model.Data.ColumnRawName, _document.Index.Complete));
-        if (target is not { } chosen)
-        {
-            return;
-        }
 
-        _model.Position.ClearRange();
-        _model.Position.Row = chosen.Row;
-        if (chosen.ViewColumn is { } column)
-        {
-            _model.Position.Column = column;
-            _model.Selection.ClearOtherArea(column, _model.Layout.AreaBoundary);
-        }
+        // The dialog is in this window's tab: the cursor moves when it answers, and the answer comes after it has closed.
+        GoToDialog.Ask(Ui, this, current, label, text =>
+            CsvGoTo.Parse(text, _model.Data.RowCount, _model.Data.ColumnCount, _model.Data.ColumnRawName, _document.Index.Complete), target =>
+            {
+                if (_disposed || target is not { } chosen)
+                {
+                    return;
+                }
 
-        _grid.Redraw();
-        RefreshBars();
+                _model.Position.ClearRange();
+                _model.Position.Row = chosen.Row;
+                if (chosen.ViewColumn is { } column)
+                {
+                    _model.Position.Column = column;
+                    _model.Selection.ClearOtherArea(column, _model.Layout.AreaBoundary);
+                }
+
+                _grid.Redraw();
+                RefreshBars();
+            });
     }
 }

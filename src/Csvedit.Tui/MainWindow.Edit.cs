@@ -360,10 +360,21 @@ internal sealed partial class MainWindow
 
     // Opens the multi-line editor over a cell (row -1 for the header) with its value. The dialog's OK writes it; an error stays in the dialog. Its
     // Ctrl+S writes it and then saves the document, when the write succeeds.
+    // The editor is in this window's tab: the commit and the save follow its answer. A refused commit stays in the editor with its error.
     private void EditInDialog(int row, int column, string value)
     {
         string title = row < 0 ? $"Rename column {_model.Layout.Data.Header(column)}" : $"Edit {_model.Layout.Data.Header(column)}";
-        ValueEditorOutcome outcome = ValueEditorDialog.Ask(Ui, title, value, _document.Layout.Newline, text => WriteValue(row, column, text, out _));
+        ValueEditorDialog.Ask(Ui, this, title, value, _document.Layout.Newline, text => WriteValue(row, column, text, out _), EndValueEdit);
+    }
+
+    // The window after a multi-line editor closed: the document is shown as it is, and Ctrl+S in the editor saves it.
+    private void EndValueEdit(ValueEditorOutcome outcome)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         DocumentChanged();
         if (outcome == ValueEditorOutcome.Saved)
         {
@@ -470,12 +481,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        ValueEditorOutcome outcome = ValueEditorDialog.Ask(Ui, SkippedTitle, original, _document.Layout.Newline, text => text == original ? null : TryEdit(o => o.SetSkippedText(text), out _));
-        DocumentChanged();
-        if (outcome == ValueEditorOutcome.Saved)
-        {
-            RequestSave(then: null);
-        }
+        ValueEditorDialog.Ask(Ui, this, SkippedTitle, original, _document.Layout.Newline, text => text == original ? null : TryEdit(o => o.SetSkippedText(text), out _), EndValueEdit);
     }
 
     // F2 on the header: renames the cursor's column in the inline field over its header cell, or in the multi-line editor.

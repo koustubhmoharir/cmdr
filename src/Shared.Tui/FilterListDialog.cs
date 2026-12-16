@@ -257,17 +257,32 @@ public abstract class FilterListDialog : Dialog<int?>, IScopedDialog
         }
     }
 
-    private int MenuWidth => Math.Clamp(WidthLimit, 1, Math.Max(1, _app.Screen.Width));
+    // Limited to the screen when run, and to the layer of its tab when hosted (see DialogScope).
+    private int MenuWidth => Math.Clamp(WidthLimit, 1, Math.Max(1, SuperView?.Viewport.Width ?? _app.Screen.Width));
     // The filter occupies one row above the list.
-    private int MenuHeight => Math.Clamp(_itemCount + 1 + GetAdornmentsThickness().Vertical, 1, Math.Max(1, _app.Screen.Height));
+    private int MenuHeight => Math.Clamp(_itemCount + 1 + GetAdornmentsThickness().Vertical, 1, Math.Max(1, SuperView?.Viewport.Height ?? _app.Screen.Height));
 
-    /// <summary>Positions the dialog relative to an anchor in screen coordinates.</summary>
+    /// <summary>
+    /// Positions the dialog relative to an anchor in screen coordinates. Run, the dialog is placed on the screen; hosted in a tab (see
+    /// <see cref="DialogScope"/>), it is placed inside its layer, whose origin is not the screen's.
+    /// </summary>
     public void AnchorTo(System.Drawing.Rectangle anchor)
     {
-        X = Pos.Func(_ => MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height,
-            MenuWidth, MenuHeight).X);
-        Y = Pos.Func(_ => MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height,
-            MenuWidth, MenuHeight).Y);
+        X = Pos.Func(_ => Placed(anchor).X);
+        Y = Pos.Func(_ => Placed(anchor).Y);
+    }
+
+    // The position in the superview's viewport: the anchor is moved into the layer's coordinates and the dialog kept inside it when hosted.
+    private System.Drawing.Point Placed(System.Drawing.Rectangle anchor)
+    {
+        if (SuperView is not { } parent)
+        {
+            return MenuAnchor.Place(anchor, _app.Screen.Width, _app.Screen.Height, MenuWidth, MenuHeight);
+        }
+
+        System.Drawing.Point origin = parent.ViewportToScreen(System.Drawing.Point.Empty);
+        var local = new System.Drawing.Rectangle(anchor.X - origin.X, anchor.Y - origin.Y, anchor.Width, anchor.Height);
+        return MenuAnchor.Place(local, parent.Viewport.Width, parent.Viewport.Height, MenuWidth, MenuHeight);
     }
 
     private bool MoveGrouped(Key key)

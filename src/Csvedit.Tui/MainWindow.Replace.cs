@@ -100,7 +100,7 @@ internal sealed partial class MainWindow
     private void CancelRunningReplace() => _replaceCancel?.Cancel();
 
     // Shows the Replace dialog over the scope of the grid, and runs the replace it answers. Refused with its message while the file is read-only, or a
-    // job or another replace runs; a file whose index failed cannot be replaced.
+    // job or another replace runs; a file whose index failed cannot be replaced. The dialog is in this window's tab: the answer comes after it closes.
     private void ShowReplaceDialog()
     {
         ReplaceTarget target = CurrentTarget();
@@ -114,35 +114,54 @@ internal sealed partial class MainWindow
             return;
         }
 
-        if (_readOnly)
+        if (ReplaceRefusal() is { } refusal)
         {
-            ShowMessage(ReadOnlyMessage, error: true);
-            return;
-        }
-
-        if (BusyMessage() is { } busy)
-        {
-            ShowMessage(busy, error: true);
-            return;
-        }
-
-        if (_savePending)
-        {
-            ShowMessage(BusySaving, error: true);
-            return;
-        }
-
-        if (_document.Index.Failure is { } failure)
-        {
-            ShowMessage(failure.Message, error: true);
+            ShowMessage(refusal, error: true);
             return;
         }
 
         // The dialog starts with the query the search uses now (the last one, when the bar is closed), and steps through the bar's terms.
-        (SearchQuery Query, string Replacement)? answer = ReplaceDialog.Ask(Ui, _search.CurrentQuery, ScopeText(target), _search.Bar.History);
+        ReplaceDialog.Ask(Ui, this, _search.CurrentQuery, ScopeText(target), _search.Bar.History, answer => ReplaceAnswered(target, fileColumns, answer));
+    }
+
+    // The message that refuses a replace now, or null when it may run: the file is read-only, a job runs or a save waits, or the index failed.
+    private string? ReplaceRefusal()
+    {
+        if (_readOnly)
+        {
+            return ReadOnlyMessage;
+        }
+
+        if (BusyMessage() is { } busy)
+        {
+            return busy;
+        }
+
+        if (_savePending)
+        {
+            return BusySaving;
+        }
+
+        return _document.Index.Failure?.Message;
+    }
+
+    // The replace that the dialog answered. The index and the jobs ran while the dialog was open, so the refusals are checked again.
+    private void ReplaceAnswered(ReplaceTarget target, IReadOnlyList<int>? fileColumns, (SearchQuery Query, string Replacement)? answer)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         RefreshBars();
         if (answer is not { } chosen)
         {
+            return;
+        }
+
+        if (ReplaceRefusal() is { } refusal)
+        {
+            ShowMessage(refusal, error: true);
             return;
         }
 

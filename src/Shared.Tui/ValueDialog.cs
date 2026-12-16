@@ -11,7 +11,7 @@ namespace Shared.Tui;
 /// Ctrl+C copies all of the text through <paramref name="copy"/>. The text is not edited; it is highlighted when a highlighting definition is given
 /// (dbx's SQL values). Shared by dbx and csvedit.
 /// </summary>
-public sealed class ValueDialog : Dialog<bool>
+public sealed class ValueDialog : Dialog<bool>, IScopedDialog
 {
     private readonly string _text;
     private readonly Action<string> _copy;
@@ -36,8 +36,9 @@ public sealed class ValueDialog : Dialog<bool>
         _copy = copy;
 
         Title = title;
-        Width = Dim.Func(_ => Math.Max(1, app.Screen.Width - 4));
-        Height = Dim.Func(_ => Math.Max(1, app.Screen.Height - 2));
+        // Sized to the screen when it is run, and to its tab when it is hosted in one (see DialogScope).
+        Width = Dim.Func(_ => Math.Max(1, (SuperView?.Viewport.Width ?? app.Screen.Width) - 4));
+        Height = Dim.Func(_ => Math.Max(1, (SuperView?.Viewport.Height ?? app.Screen.Height) - 2));
 
         var area = new TextArea
         {
@@ -73,5 +74,14 @@ public sealed class ValueDialog : Dialog<bool>
         }
 
         return base.OnKeyDown(key);
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 }

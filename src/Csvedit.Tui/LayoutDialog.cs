@@ -21,7 +21,7 @@ namespace Csvedit.Tui;
 /// The preview reads the file again when the number of lines to skip changes, never more than the skipped lines plus <see cref="PreviewLines"/>.
 /// The dialog takes its size from the screen at every layout.
 /// </remarks>
-internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool HasHeader)?>
+internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool HasHeader)?>, IScopedDialog
 {
     /// <summary>The lines shown after the skipped lines in the preview.</summary>
     internal const int PreviewLines = 20;
@@ -187,7 +187,36 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
     internal string DelimiterMessage => _delimiterError.Message;
 
     /// <summary>
-    /// Shows the dialog and returns the choices, or null when it was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the choices, or null when it was
+    /// cancelled. Without a usable scope it runs application-modally first.
+    /// </summary>
+    /// <param name="app">The running application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
+    /// <param name="path">The file: its first lines are read for the preview.</param>
+    /// <param name="encoding">The file's encoding, which decides the lines and the delimiters allowed.</param>
+    /// <param name="initial">The choices the dialog starts with. The lines to skip are clamped to 0 to 1000.</param>
+    /// <param name="reason">The reason the layout is asked for, shown above the choices in the error colour; null for none.</param>
+    /// <param name="done">Receives the choices, or null when cancelled.</param>
+    /// <exception cref="ArgumentNullException">An argument other than <paramref name="from"/> is <c>null</c>.</exception>
+    public static void Show(
+        IApplication app,
+        View? from,
+        string path,
+        CsvEncoding encoding,
+        (char Delimiter, int SkipLines, bool HasHeader) initial,
+        string? reason,
+        Action<(char Delimiter, int SkipLines, bool HasHeader)?> done)
+    {
+        ArgumentNullException.ThrowIfNull(app);
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        ArgumentNullException.ThrowIfNull(done);
+
+        DialogScope.Show(app, from, new LayoutDialog(app, path, encoding, initial, reason), dialog => done(dialog.Result));
+    }
+
+    /// <summary>
+    /// Shows the dialog application-modally and returns the choices, or null when it was cancelled. For the open of a file, which asks before its
+    /// tab exists, so the answer is needed at once.
     /// </summary>
     /// <param name="app">The running application.</param>
     /// <param name="path">The file: its first lines are read for the preview.</param>
@@ -202,12 +231,18 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
         (char Delimiter, int SkipLines, bool HasHeader) initial,
         string? reason)
     {
-        ArgumentNullException.ThrowIfNull(app);
-        ArgumentException.ThrowIfNullOrEmpty(path);
+        (char Delimiter, int SkipLines, bool HasHeader)? result = null;
+        Show(app, null, path, encoding, initial, reason, chosen => result = chosen);
+        return result;
+    }
 
-        using var dialog = new LayoutDialog(app, path, encoding, initial, reason);
-        app.Run(dialog);
-        return dialog.Result;
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <summary>Esc cancels, as Cancel does.</summary>
@@ -266,7 +301,7 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
     private void Stop()
     {
         _closing = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     // The preview and the messages follow the choices: the file is read again only when the number of lines to skip changes.

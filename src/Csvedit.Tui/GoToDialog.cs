@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -14,7 +15,7 @@ namespace Csvedit.Tui;
 /// row below the field; the message clears when the text changes. The dialog has no buttons, so its result is the cell chosen, or null when it was
 /// cancelled.
 /// </remarks>
-internal sealed class GoToDialog : Dialog<GoToTarget?>
+internal sealed class GoToDialog : Dialog<GoToTarget?>, IScopedDialog
 {
     // The columns the dialog takes beyond its text: the two borders and the padding at each side of the text.
     private const int ChromeColumns = 4;
@@ -62,22 +63,33 @@ internal sealed class GoToDialog : Dialog<GoToTarget?>
     internal Label Error => _error;
 
     /// <summary>
-    /// Shows the dialog and returns the cell chosen, or null when it was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the cell chosen, or null when
+    /// it was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="currentRow">The cursor's row, 1-based: the field is prefilled with it.</param>
     /// <param name="label">The label above the field, such as <c>Row (1–1,204):</c>.</param>
     /// <param name="parse">Reads the text; returns the cell, or the message when it is not one.</param>
+    /// <param name="done">Receives the cell chosen, or null when cancelled.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static GoToTarget? Ask(IApplication app, long currentRow, string label, Func<string, (GoToTarget? Target, string? Error)> parse)
+    public static void Ask(IApplication app, View? from, long currentRow, string label, Func<string, (GoToTarget? Target, string? Error)> parse, Action<GoToTarget?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(label);
         ArgumentNullException.ThrowIfNull(parse);
+        ArgumentNullException.ThrowIfNull(done);
 
-        using var dialog = new GoToDialog(app, label, currentRow.ToString(System.Globalization.CultureInfo.InvariantCulture), parse);
-        app.Run(dialog);
-        return dialog.Result;
+        DialogScope.Show(app, from, new GoToDialog(app, label, currentRow.ToString(System.Globalization.CultureInfo.InvariantCulture), parse), dialog => done(dialog.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <inheritdoc/>
@@ -143,7 +155,7 @@ internal sealed class GoToDialog : Dialog<GoToTarget?>
     private void Stop()
     {
         _closing = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     // The field, which hands Enter and Esc to the dialog before it takes them itself.

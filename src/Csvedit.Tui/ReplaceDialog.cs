@@ -24,7 +24,7 @@ namespace Csvedit.Tui;
 /// and the rows the dialog takes beyond its content (<c>ChromeRows</c>) keep the content clear of them.
 /// </para>
 /// </remarks>
-internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacement)?>
+internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacement)?>, IScopedDialog
 {
     /// <summary>The message of Replace all with an empty Find.</summary>
     internal const string EmptyFind = "Type the text to find.";
@@ -133,22 +133,33 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
     internal string Message => _error.Message;
 
     /// <summary>
-    /// Shows the dialog and returns the query and the replacement, or null when it was cancelled.
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the query and the replacement,
+    /// or null when it was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The running application.</param>
+    /// <param name="from">The view that opens the dialog, such as the window. May be <c>null</c>.</param>
     /// <param name="initial">The text and the options the dialog starts with (the search bar's).</param>
     /// <param name="scope">The read-only line of what is in scope, such as <c>In all columns</c>.</param>
     /// <param name="history">The terms the Find field steps through with ↑ and ↓ (the search bar's history).</param>
+    /// <param name="done">Receives the query and the replacement, or null when cancelled.</param>
     /// <exception cref="ArgumentNullException">An argument is <c>null</c>.</exception>
-    public static (SearchQuery Query, string Replacement)? Ask(IApplication app, SearchQuery initial, string scope, SearchHistory history)
+    public static void Ask(IApplication app, View? from, SearchQuery initial, string scope, SearchHistory history, Action<(SearchQuery Query, string Replacement)?> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(scope);
         ArgumentNullException.ThrowIfNull(history);
+        ArgumentNullException.ThrowIfNull(done);
 
-        using var dialog = new ReplaceDialog(app, initial, scope, history);
-        app.Run(dialog);
-        return dialog.Result;
+        DialogScope.Show(app, from, new ReplaceDialog(app, initial, scope, history), dialog => done(dialog.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     /// <summary>Esc cancels, as Cancel does; Alt+C, Alt+W and Alt+R toggle the options.</summary>
@@ -285,7 +296,7 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
     private void Stop()
     {
         _closing = true;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     // The query the fields and the options make now.

@@ -357,11 +357,12 @@ internal sealed partial class MainWindow
             ShowMessage(FormulaEngine.StaleValuesMessage, error: false);
         }
 
-        using var dialog = new ValueDialog(Ui, _model.Data.Header(column), _model.Data.FullText(row, column), text =>
+        // The viewer is in this window's tab. Nothing follows it: Esc closes it, and Ctrl+C copies through the callback while it is open.
+        var dialog = new ValueDialog(Ui, _model.Data.Header(column), _model.Data.FullText(row, column), text =>
         {
             if (stale) ShowMessage(FormulaEngine.StaleValuesMessage, error: true);
             else CopyText(text, "Copied the value");
         });
-        Ui.Run(dialog);
+        DialogScope.Show(Ui, this, dialog, _ => { });
     }
 }

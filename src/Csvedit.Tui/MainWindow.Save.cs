@@ -101,13 +101,30 @@ internal sealed partial class MainWindow
             return;
         }
 
-        int? choice = Confirm.Choose(Ui, UnsavedTitle, $"{FileName} has unsaved changes.", "Save", "Discard", "Cancel");
+        // The question is in this window's tab: the answer is taken when it closes.
+        Confirm.Choose(Ui, this, UnsavedTitle, $"{FileName} has unsaved changes.", ["Save", "Discard", "Cancel"], choice => GuardAnswered(choice, leave));
+    }
+
+    // The answer to the unsaved-changes question: Save saves and then leaves; Discard leaves at once, when no job runs; Cancel keeps the window.
+    private void GuardAnswered(int? choice, Action leave)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         switch (choice)
         {
             case 0:
                 RequestSave(then: leave);
                 break;
             case 1:
+                if (BusyMessage() is { } busy)
+                {
+                    ShowMessage(busy, error: true);
+                    break;
+                }
+
                 leave();
                 break;
         }
@@ -120,11 +137,22 @@ internal sealed partial class MainWindow
     /// <param name="then">The action after a successful save, or null.</param>
     private Action<bool>? _sessionSave;
     private bool? _sessionSaveResult;
+    // Set while SaveSession makes its request: a completion inside it is delivered by SaveSession, after the session has changed.
+    private bool _sessionSaveRequesting;
     internal void SaveSession(Action<bool> completed)
     {
         if (_sessionSave is not null || !PrepareSessionLeave()) { completed(false); return; }
         _sessionSave = completed;
-        RequestSave(null);
+        _sessionSaveRequesting = true;
+        try
+        {
+            RequestSave(null);
+        }
+        finally
+        {
+            _sessionSaveRequesting = false;
+        }
+
         SessionChanged?.Invoke();
         FlushSessionSave();
     }
@@ -134,6 +162,7 @@ internal sealed partial class MainWindow
     }
     private void FlushSessionSave()
     {
+        if (_sessionSaveRequesting) return;
         if (_sessionSaveResult is not { } result || _sessionSave is not { } callback) return;
         _sessionSave = null;
         _sessionSaveResult = null;
@@ -198,22 +227,46 @@ internal sealed partial class MainWindow
 
         if (change == DiskChange.Changed)
         {
-            int? choice = Confirm.Choose(Ui, "Save", ChangedOnDisk, "Overwrite", "Reload", "Cancel");
-            switch (choice)
-            {
-                case 0:
-                    break;
-                case 1:
-                    // Reload: the edits are discarded and the file is read again (the reopen drops the continuation of the save).
-                    Reopen(_document.Layout, Reloaded);
-                    CompleteSessionSave(false);
-                    return;
-                default:
-                    Refuse(SaveCancelled);
-                    return;
-            }
+            // The question is in this window's tab: the save goes on with its answer (see AnswerSaveOverChange), and a session save waits for it.
+            Confirm.Choose(Ui, this, "Save", ChangedOnDisk, ["Overwrite", "Reload", "Cancel"], AnswerSaveOverChange);
+            return;
         }
 
+        WriteSave();
+    }
+
+    // The answer to the question about a change on disk before a save. Overwrite writes the document; Reload discards the edits and reads the file
+    // again (the reopen drops the continuation of the save); Cancel refuses the save. A session save that waits for the answer is completed here.
+    private void AnswerSaveOverChange(int? choice)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        switch (choice)
+        {
+            case 0:
+                WriteSave();
+                break;
+            case 1:
+                Reopen(_document.Layout, Reloaded, _ =>
+                {
+                    CompleteSessionSave(false);
+                    FlushSessionSave();
+                });
+                return;
+            default:
+                Refuse(SaveCancelled);
+                break;
+        }
+
+        FlushSessionSave();
+    }
+
+    // Starts the save job of the document. A failure to start it refuses the save.
+    private void WriteSave()
+    {
         try
         {
             _job = _document.SaveAsync();
@@ -383,6 +436,12 @@ internal sealed partial class MainWindow
 
         if (_consolidatePending)
         {
+            // A dialog of the tab is open (a question about a save or a change on disk): the consolidation waits until the next change after it.
+            if (DialogScope.Of(this)?.HasOpenDialog == true)
+            {
+                return;
+            }
+
             _consolidatePending = false;
             if (_document.NeedsConsolidation)
             {

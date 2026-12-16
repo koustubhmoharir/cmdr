@@ -514,13 +514,22 @@ internal sealed partial class MainWindow : Window
     private void ChangeLayout()
     {
         CsvLayout current = _document.Layout;
-        (char Delimiter, int SkipLines, bool HasHeader)? choice = LayoutDialog.Show(
+
+        // The dialog is in this window's tab: the answer is taken when it closes.
+        LayoutDialog.Show(
             Ui,
+            this,
             _opened.Path,
             current.Encoding,
             (current.Delimiter, current.SkipLines, current.HasHeader),
-            reason: null);
-        if (choice is not { } chosen
+            reason: null,
+            choice => LayoutChosen(current, choice));
+    }
+
+    // The answer to Alt+L: a different layout reopens the document with it, once the unsaved edits are settled.
+    private void LayoutChosen(CsvLayout current, (char Delimiter, int SkipLines, bool HasHeader)? choice)
+    {
+        if (_disposed || choice is not { } chosen
             || (chosen.Delimiter == current.Delimiter && chosen.SkipLines == current.SkipLines && chosen.HasHeader == current.HasHeader))
         {
             return;
@@ -541,14 +550,38 @@ internal sealed partial class MainWindow : Window
         Guard(() => Reopen(layout));
     }
 
-    // Opens the document with another layout in place of the current one. The new document is opened first, so that a file that cannot be
-    // opened keeps the current document. The cursor is kept, and the frozen columns (a pending one stays pending) and the layout are remembered.
-    // Returns true when the document was replaced. A pending save or consolidation of the old document is dropped.
-    private bool Reopen(CsvLayout layout, string? message = null)
+    // Opens the document with another layout in place of the current one. When formula columns would be lost, it asks Continue or Cancel first, in
+    // the window's tab. done receives whether the document was replaced, exactly once: at once, or after the answer.
+    private void Reopen(CsvLayout layout, string? message = null, Action<bool>? done = null)
     {
-        if (SessionLossWarning is not null
-            && Confirm.Choose(Ui, "Formula columns", "Formula columns are session-only. Reloading or changing the layout may affect them. Continue?", "Continue", "Cancel") != 0)
-            return false;
+        if (SessionLossWarning is null)
+        {
+            ReopenNow(layout, message, done);
+            return;
+        }
+
+        Confirm.Choose(Ui, this, "Formula columns", "Formula columns are session-only. Reloading or changing the layout may affect them. Continue?", ["Continue", "Cancel"], choice =>
+        {
+            if (choice != 0)
+            {
+                done?.Invoke(false);
+                return;
+            }
+
+            ReopenNow(layout, message, done);
+        });
+    }
+
+    // The reopen itself (see Reopen). The new document is opened first, so that a file that cannot be opened keeps the current document. The cursor
+    // is kept, and the frozen columns (a pending one stays pending) and the layout are remembered. A pending save or consolidation of the old
+    // document is dropped.
+    private void ReopenNow(CsvLayout layout, string? message, Action<bool>? done)
+    {
+        if (_disposed)
+        {
+            done?.Invoke(false);
+            return;
+        }
 
         CsvDocument next;
         try
@@ -558,7 +591,8 @@ internal sealed partial class MainWindow : Window
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             ShowMessage(ex.Message, error: true);
-            return false;
+            done?.Invoke(false);
+            return;
         }
 
         var cursor = _pendingCursor ?? (_model.Position.Row, _model.Map[_model.Position.Column]);
@@ -599,7 +633,7 @@ internal sealed partial class MainWindow : Window
             ShowMessage(CopyDataChanged, error: true);
         }
 
-        return true;
+        done?.Invoke(true);
     }
 
     // Opens the document of the file with a layout: an unsaved document while the file does not exist yet (a new file), else the file. The posts

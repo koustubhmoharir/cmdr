@@ -1,4 +1,5 @@
 using Csvedit.Core.Formulas;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -7,7 +8,7 @@ using Terminal.Gui.Views;
 namespace Csvedit.Tui;
 
 /// <summary>Asks for an invariant custom .NET date format, keeping invalid input open for correction.</summary>
-internal sealed class ColumnDateFormatDialog : Dialog<string?>
+internal sealed class ColumnDateFormatDialog : Dialog<string?>, IScopedDialog
 {
     private readonly IApplication _app;
     private readonly bool _withTime;
@@ -35,11 +36,23 @@ internal sealed class ColumnDateFormatDialog : Dialog<string?>
         _field.SetFocus();
     }
 
-    internal static string? Ask(IApplication app, bool withTime, string initial)
+    /// <summary>
+    /// Shows the dialog in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the format chosen, or null when
+    /// it was cancelled. Without a usable scope it runs application-modally first.
+    /// </summary>
+    internal static void Ask(IApplication app, View? from, bool withTime, string initial, Action<string?> done)
     {
-        using var dialog = new ColumnDateFormatDialog(app, withTime, initial);
-        app.Run(dialog);
-        return dialog.Result;
+        ArgumentNullException.ThrowIfNull(done);
+        DialogScope.Show(app, from, new ColumnDateFormatDialog(app, withTime, initial), dialog => done(dialog.Result));
+    }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
     }
 
     protected override bool OnKeyDown(Key key) => OnFieldKey(key) || base.OnKeyDown(key);
@@ -75,7 +88,7 @@ internal sealed class ColumnDateFormatDialog : Dialog<string?>
         if (!_closing)
         {
             _closing = true;
-            _app.RequestStop(this);
+            RequestStop();
         }
     }
 

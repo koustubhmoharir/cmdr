@@ -25,7 +25,7 @@ internal enum ValueEditorOutcome
 /// cancels. A commit runs the apply function: when it returns an error, the error is shown above the buttons and the dialog stays open with the
 /// text as typed.
 /// </summary>
-internal sealed class ValueEditorDialog : Dialog<bool>
+internal sealed class ValueEditorDialog : Dialog<bool>, IScopedDialog
 {
     /// <summary>Ctrl+S: commits, and then the document is saved (see <see cref="ValueEditorOutcome.Saved"/>).</summary>
     internal static readonly Key CommitKey = Key.S.WithCtrl;
@@ -85,27 +85,36 @@ internal sealed class ValueEditorDialog : Dialog<bool>
     internal TextArea Area => _area;
 
     /// <summary>
-    /// Shows the editor and returns when it closes: <see cref="ValueEditorOutcome.Applied"/> or <see cref="ValueEditorOutcome.Saved"/> when the text
-    /// was applied (Saved for Ctrl+S), and <see cref="ValueEditorOutcome.Cancelled"/> when it was cancelled.
+    /// Shows the editor in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> when it closes with
+    /// <see cref="ValueEditorOutcome.Applied"/> or <see cref="ValueEditorOutcome.Saved"/> when the text was applied (Saved for Ctrl+S), and
+    /// <see cref="ValueEditorOutcome.Cancelled"/> when it was cancelled. Without a usable scope it runs application-modally first.
     /// </summary>
     /// <param name="app">The application.</param>
+    /// <param name="from">The view that opens the editor, such as the window. May be <c>null</c>.</param>
     /// <param name="title">The title, such as the column's name.</param>
     /// <param name="text">The text the area starts with.</param>
     /// <param name="newline">The file's line break, which Enter inserts.</param>
     /// <param name="apply">Applies the committed text. Returns the error to show, or null when the text was applied.</param>
-    public static ValueEditorOutcome Ask(IApplication app, string title, string text, string newline, Func<string, string?> apply)
+    /// <param name="done">Receives the outcome when the editor closes.</param>
+    public static void Ask(IApplication app, View? from, string title, string text, string newline, Func<string, string?> apply, Action<ValueEditorOutcome> done)
     {
         ArgumentNullException.ThrowIfNull(app);
         ArgumentNullException.ThrowIfNull(apply);
-        using var dialog = new ValueEditorDialog(app, title, text, newline, apply);
-        app.Run(dialog);
-        if (dialog.Result != true)
-        {
-            return ValueEditorOutcome.Cancelled;
-        }
-
-        return dialog.SaveRequested ? ValueEditorOutcome.Saved : ValueEditorOutcome.Applied;
+        ArgumentNullException.ThrowIfNull(done);
+        DialogScope.Show(app, from, new ValueEditorDialog(app, title, text, newline, apply), dialog => done(dialog.Outcome));
     }
+
+    /// <inheritdoc/>
+    public override void RequestStop()
+    {
+        if (!DialogScope.Stop(this))
+        {
+            base.RequestStop();
+        }
+    }
+
+    // The outcome of the closed editor: cancelled unless the text was applied.
+    private ValueEditorOutcome Outcome => Result != true ? ValueEditorOutcome.Cancelled : SaveRequested ? ValueEditorOutcome.Saved : ValueEditorOutcome.Applied;
 
     // Whether the applied text was committed with Ctrl+S (the document is then saved by the window).
     private bool SaveRequested { get; set; }
@@ -142,7 +151,7 @@ internal sealed class ValueEditorDialog : Dialog<bool>
         {
             SaveRequested = save;
             Result = true;
-            _app.RequestStop(this);
+            RequestStop();
             return;
         }
 
@@ -152,7 +161,7 @@ internal sealed class ValueEditorDialog : Dialog<bool>
     private void Cancel()
     {
         Result = false;
-        _app.RequestStop(this);
+        RequestStop();
     }
 
     /// <summary>

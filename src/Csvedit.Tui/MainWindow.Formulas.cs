@@ -243,10 +243,16 @@ internal sealed partial class MainWindow
         string[] names = FormulaFunctions.Signatures.Keys
             .OrderBy(name => name.StartsWith(word.Prefix, StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ThenBy(name => name, StringComparer.Ordinal).ToArray();
-        using var dialog = new FormulaFunctionDialog(Ui, names);
+        var dialog = new FormulaFunctionDialog(Ui, names);
         dialog.AnchorTo(field.FrameToScreen());
-        Ui.Run(dialog);
-        if (dialog.Result is not int index) return;
+
+        // The picker is in this window's tab. Its answer goes into the field it was opened from, if that field is still open.
+        DialogScope.Show(Ui, this, dialog, picked => InsertFormulaFunction(field, caret, names, picked.Result));
+    }
+
+    private void InsertFormulaFunction(CellField field, int caret, string[] names, int? picked)
+    {
+        if (_disposed || picked is not int index || !ReferenceEquals(_field, field)) return;
         string name = names[index];
         var result = FormulaCompletion.Insert(field.Text, caret, name, FormulaFunctions.Signatures[name]);
         ResetFormulaPick();

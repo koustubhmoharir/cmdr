@@ -66,6 +66,7 @@ internal sealed partial class MainWindow
     internal void ActivateSession() { _sessionActive = true; if (_watchDisk && _externalTimer is null) _externalTimer = App?.AddTimeout(ExternalCheckInterval, OnExternalTick); CheckExternalChange(); }
     internal void DeactivateSession() { _sessionActive = false; StopExternalTimer(); }
 
+    // A question of the window's tab that is open (see DialogScope) is over the content: the check waits for its answer.
     private bool IsIdle =>
         !_disposed
         && _field is null
@@ -74,7 +75,8 @@ internal sealed partial class MainWindow
         && _replaceWaiting is null
         && !_document.IsBusy
         && _sessionActive
-        && IsTopAncestor();
+        && IsTopAncestor()
+        && DialogScope.Of(this)?.HasOpenDialog != true;
 
     /// <summary>
     /// Checks the file for a change on disk, as the timer does, and acts on it: a clean document is reloaded, a dirty one is asked about, and a
@@ -110,7 +112,10 @@ internal sealed partial class MainWindow
         switch (change)
         {
             case DiskChange.Changed when !_document.IsDirty:
-                if (!Reopen(_document.Layout, ReloadedFromDisk)) _declinedReload = DiskStamp();
+                Reopen(_document.Layout, ReloadedFromDisk, reopened =>
+                {
+                    if (!reopened) _declinedReload = DiskStamp();
+                });
                 break;
             case DiskChange.Changed:
                 AskChangedOnDisk();
@@ -121,13 +126,26 @@ internal sealed partial class MainWindow
         }
     }
 
-    // The question for a file changed on disk while the document is dirty: Keep mine is the default (and Esc), Reload discards the edits.
+    // The question for a file changed on disk while the document is dirty, in the window's tab: Keep mine is the default (and Esc), Reload discards
+    // the edits. The answer is taken when the question closes.
     private void AskChangedOnDisk()
     {
-        int? choice = Confirm.Choose(Ui, "Changed on disk", $"{FileName} changed on disk.", "Keep mine", "Reload");
+        Confirm.Choose(Ui, this, "Changed on disk", $"{FileName} changed on disk.", ["Keep mine", "Reload"], AnswerChangedOnDisk);
+    }
+
+    private void AnswerChangedOnDisk(int? choice)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (choice == 1)
         {
-            if (!Reopen(_document.Layout, ReloadedFromDisk)) _declinedReload = DiskStamp();
+            Reopen(_document.Layout, ReloadedFromDisk, reopened =>
+            {
+                if (!reopened) _declinedReload = DiskStamp();
+            });
             return;
         }
 
@@ -144,18 +162,26 @@ internal sealed partial class MainWindow
         ShowMessage(KeptMine, error: false);
     }
 
-    // The question for a deleted file. A clean document's rows are read from the file, so only Close is offered: it closes the tab. A dirty one
-    // keeps its own copy: Keep (the default) lets the next save write the file again, and Close discards the edits.
+    // The question for a deleted file, in the window's tab. A clean document's rows are read from the file, so only Close is offered: it closes the
+    // tab. A dirty one keeps its own copy: Keep (the default) lets the next save write the file again, and Close discards the edits.
     private void AskDeleted()
     {
         if (!_document.IsDirty)
         {
-            Confirm.Choose(Ui, "Deleted", $"{FileName} was deleted.", "Close");
-            CloseTab();
+            Confirm.Choose(Ui, this, "Deleted", $"{FileName} was deleted.", ["Close"], _ => CloseTab());
             return;
         }
 
-        int? choice = Confirm.Choose(Ui, "Deleted", $"{FileName} was deleted. Close discards your unsaved changes.", "Keep", "Close");
+        Confirm.Choose(Ui, this, "Deleted", $"{FileName} was deleted. Close discards your unsaved changes.", ["Keep", "Close"], AnswerDeleted);
+    }
+
+    private void AnswerDeleted(int? choice)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
         if (choice == 1)
         {
             CloseTab();
