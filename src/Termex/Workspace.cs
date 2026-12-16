@@ -146,6 +146,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
         // The browser is the first tab. It is hidden until it is selected, and it is never closed.
         _browser = new BrowserView(app, this, _launchDirectory) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
+        DialogScope.Mark(_browser);
         _area.Add(_browser);
 
         // The overlay is added after the area, so it covers the active editor's last row while it is shown.
@@ -207,6 +208,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             session.View.Width = Dim.Fill();
             session.View.Height = Dim.Fill();
             session.View.Visible = false;
+
+            // The document's dialogs are hosted in its tab, so the other tabs stay switchable while one is open.
+            DialogScope.Mark(session.View);
             _area.Add(session.View);
             if (select && !Select(tab))
             {
@@ -362,6 +366,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         bool stopping = false;
         bool asked = false;
         _cancelClose = () => { generation++; Abort(null); };
+
+        // The dialogs open over the targets are cancelled first, as Esc would, so their answers are settled before the tabs are asked about. A callback
+        // that opens another dialog keeps its tab, which is then selected so the user sees the dialog.
+        foreach (Tab t in targets)
+        {
+            if (DialogScope.Of(t.Session.View)?.CancelAll() == false) { Abort(t); return; }
+        }
+        if (quit && DialogScope.Of(_browser)?.CancelAll() == false) { Abort(null); Browse(); return; }
         foreach (Tab t in targets)
         {
             if (!t.Session.PrepareToLeave()) { Abort(t); return; }
@@ -829,10 +841,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private void ShowPending()
     {
         if (_disposed || _quitting || !_browserShown) return;
-        if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true })
+        if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || DialogScope.Of(_browser)?.HasOpenDialog == true)
         {
-            // A dialog is on top, or a close is being decided, so the question or the report waits for it to end. The status does not change then, so the check is
-            // made again from a timer, and only while something waits.
+            // A dialog is on top, a dialog is open over the browser tab, or a close is being decided, so the question or the report waits for it to end. The
+            // status does not change then, so the check is made again from a timer, and only while something waits.
             if (_recheck is null && HasPending()) _recheck = App.AddTimeout(RecheckInterval, Recheck);
             return;
         }
@@ -981,6 +993,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
             _jobs.Dispose();
+
+            // The open dialogs of the tabs and the browser are cancelled before their views go, so no deferred teardown runs on a disposed view.
+            foreach (Tab tab in _tabs) DialogScope.Of(tab.Session.View)?.CancelAll();
+            DialogScope.Of(_browser)?.CancelAll();
 
             // A session of an unfinished close is not released but disposed below: a release would go on with the starts it held.
             _asked.Clear();

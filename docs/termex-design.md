@@ -102,6 +102,30 @@ Remember the focused child, selection, scroll, mode and local search state for e
 the tab to its right, or the one to its left if last. Closing an inactive tab preserves the active tab.
 Closing the final document selects the browser tab.
 
+### Dialogs in a tab
+
+A dialog that a tab's content opens is modal only within that tab: the other tabs, the tab bar and the workspace keys stay
+usable while it is open. The Workspace marks each tab root (each document's view and the browser) as a `DialogScope`
+(Shared.Tui). `DialogScope.Show(app, from, dialog, closed)` hosts the dialog in a transparent full-size layer over the tab of
+`from`, not with `app.Run`. The layer takes every click outside the dialog and every key the dialog leaves unhandled, so nothing
+reaches the content beneath. The exceptions are Tab, Shift+Tab, F6, Shift+F6, F5 and Ctrl+Z, which keep their application
+bindings. Esc cancels the dialog. The result arrives in the `closed` callback, so the code that opens a dialog continues in that
+callback and nothing after the `Show` call depends on the answer. The answer can come after other work has run (process output,
+timers, file jobs), so the callback checks again any state it depends on. A scoped dialog implements `IScopedDialog`, closes
+itself with `RequestStop()` and routes that through `DialogScope.Stop`. Questions and error boxes use `Confirm.Ask`, `Choose`
+and `Error` with a `from` view; a validation error raised by a scoped dialog passes the dialog as `from` and stacks over it.
+
+A dialog runs app-modally, as before, when its tab is not usable: the tab is hidden, the tab area is disabled during a close
+or quit, or no scope is marked (dbx, the apps' tests). So a close flow never waits on a dialog that nobody can see. Closing
+or quitting first cancels a target's open dialogs, as Esc does, which ends each flow by its normal cancel path; when a
+callback opens another dialog, the close stops with that tab selected. Workspace-level dialogs stay app-modal because they
+belong to no single tab: the close-document and quit questions, `IEditorRunningWork.AskToClose`, the open-with choice, the
+recent files picker, open errors and a factory's question before its tab exists (Create the file?). Menus and the command
+palette are popups, not dialogs, and stay app-modal.
+
+Code that checks whether a dialog is open over its own content uses `DialogScope.Of(view)?.HasOpenDialog` besides
+`App.TopRunnableView`.
+
 ### Closing safely
 
 Use one close operation for a tab, a set of tabs, and quit. Capture stable tab IDs in visual order.
