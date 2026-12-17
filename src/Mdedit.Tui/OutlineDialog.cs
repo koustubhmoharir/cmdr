@@ -11,24 +11,42 @@ namespace Mdedit.Tui;
 /// caret is in.
 /// </summary>
 /// <remarks>
+/// <para>
 /// The dialog has no buttons, so its result is the chosen heading's start offset, or null when it was cancelled or the filter shows no heading. Typing
 /// a filter selects the first row that it leaves.
+/// </para>
+/// <para>
+/// <b>Width.</b> The dialog is as wide as its widest heading needs, so that no label is cut short, but never narrower than <see cref="MinWidth"/>.
+/// The width is worked out from all the headings, not from the ones a filter shows, so that filtering does not resize the dialog.
+/// </para>
 /// </remarks>
 internal sealed class OutlineDialog : FilterListDialog
 {
-    /// <summary>The width limit: the dialog is no wider than this, and no wider than the screen.</summary>
-    internal const int MaxWidth = 60;
+    /// <summary>The minimum width: the dialog is at least this wide, and no wider than the screen.</summary>
+    internal const int MinWidth = 60;
+
+    // The width of the widest label, in columns, over all the headings.
+    private readonly int _widestLabel;
 
     private OutlineDialog(IApplication app, IReadOnlyList<OutlineEntry> entries, int caret)
         : base(
             app,
             "Outline",
-            MaxWidth,
+            MinWidth,
             entries.Count,
             OutlineFilter.InitialIndex(entries, caret),
             (filter, _) => OutlineFilter.Rows(entries, filter).Select(row => new FilterRow(row.Index, row.Label)).ToList())
     {
+        _widestLabel = entries.Max(entry => TextWidth.Columns(OutlineFilter.Label(entry)));
     }
+
+    /// <summary>
+    /// The width the dialog wants: the widest heading's label, with the padding on each side and the border, and never less than
+    /// <see cref="MinWidth"/>. The base limits it to the width available, so a long heading is cut only when the screen is too narrow for it.
+    /// </summary>
+    /// <param name="available">The width available, in columns.</param>
+    protected override int DesiredWidth(int available) =>
+        Math.Max(MinWidth, _widestLabel + SidePadding + GetAdornmentsThickness().Horizontal);
 
     /// <summary>
     /// Shows the outline in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the start offset of the heading

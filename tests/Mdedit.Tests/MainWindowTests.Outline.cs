@@ -21,6 +21,9 @@ public sealed partial class MainWindowTests
     // The outline's rows, as the list shows them.
     private static readonly string[] OutlinedRows = ["Install", "  Linux", "  Windows"];
 
+    // A heading of 91 columns: longer than the outline's minimum width, so that it can only be shown whole by widening the dialog.
+    private const string LongHeading = "Measuring the whole heading without cutting it short on a screen that is wide enough for it";
+
     [Fact]
     public void In_view_mode_Alt_O_opens_the_outline_listing_every_heading()
     {
@@ -46,6 +49,79 @@ public sealed partial class MainWindowTests
         Assert.Equal(OutlinedRows, rows);
         Assert.Equal("Outline", title);
         Assert.Equal(Index(Outlined, "Install"), session.Window.View.CursorOffset);
+    }
+
+    [Fact]
+    public void A_long_heading_widens_the_outline_to_show_it_whole()
+    {
+        OpenedFile file = Opened("notes.md", "# " + LongHeading + "\n\nIntro text.\n\n## Sub\n\n- item\n");
+        int viewportWidth = 0;
+        string? label = null;
+
+        Run(
+            file,
+            120,
+            12,
+            (app, window) =>
+            {
+                using var outline = WatchOutline(app, dialog =>
+                {
+                    viewportWidth = dialog.List.Viewport.Width;
+                    label = dialog.Rows[0].Label;
+                });
+                window.NewKeyDownEvent(MainWindow.OutlineKey);
+                outline.Finish();
+            });
+
+        Assert.True(viewportWidth >= LongHeading.Length + 2, $"the list is {viewportWidth} columns for a {LongHeading.Length}-column heading");
+        Assert.Equal(LongHeading, label);
+    }
+
+    [Fact]
+    public void Short_headings_keep_the_outline_at_its_minimum_width()
+    {
+        OpenedFile file = Opened("notes.md", Outlined);
+        int frameWidth = 0;
+
+        Run(
+            file,
+            120,
+            12,
+            (app, window) =>
+            {
+                using var outline = WatchOutline(app, dialog => frameWidth = dialog.Frame.Width);
+                window.NewKeyDownEvent(MainWindow.OutlineKey);
+                outline.Finish();
+            });
+
+        Assert.Equal(OutlineDialog.MinWidth, frameWidth);
+    }
+
+    [Fact]
+    public void On_a_narrow_screen_the_outline_is_as_wide_as_the_screen()
+    {
+        OpenedFile file = Opened("notes.md", "# " + LongHeading + "\n\nIntro text.\n");
+        int frameWidth = 0;
+        int available = 0;
+
+        Run(
+            file,
+            70,
+            12,
+            (app, window) =>
+            {
+                using var outline = WatchOutline(app, dialog =>
+                {
+                    frameWidth = dialog.Frame.Width;
+                    available = dialog.SuperView?.Viewport.Width ?? 70;
+                });
+                window.NewKeyDownEvent(MainWindow.OutlineKey);
+                outline.Finish();
+            });
+
+        Assert.Equal(available, frameWidth);
+        Assert.True(frameWidth > OutlineDialog.MinWidth, $"the outline is {frameWidth} columns, not widened past its minimum");
+        Assert.True(frameWidth <= 70, $"the outline is {frameWidth} columns on a 70-column screen");
     }
 
     [Fact]
