@@ -40,7 +40,14 @@ public sealed class SearchPattern
     /// True after the backtracking engine timed out on this pattern. From then on <see cref="Matches"/> returns an empty
     /// list and <see cref="Count"/> returns 0 for every text. The pattern is abandoned rather than returning partial results.
     /// </summary>
-    public bool TimedOut { get; private set; }
+    public bool TimedOut
+    {
+        get => _timedOut;
+        private set => _timedOut = value;
+    }
+
+    // Volatile, as a content search calls IsMatch from several threads at once: a timeout on one is seen by the others at once.
+    private volatile bool _timedOut;
 
     /// <summary>
     /// Compiles the query. Returns null with <paramref name="error"/> null when the text is empty (there is no search),
@@ -108,6 +115,38 @@ public sealed class SearchPattern
         ArgumentNullException.ThrowIfNull(text);
 
         return Scan(text, null);
+    }
+
+    /// <summary>
+    /// True when <see cref="Matches"/> would return at least one match for the same text. It stops at the first non-empty
+    /// match, so a line that matches is answered without building the list. An empty match alone does not count, so
+    /// <c>a*</c> is false for text with no "a". Returns false when the pattern has timed out, and sets
+    /// <see cref="TimedOut"/> when the timeout happens during the call. Safe to call from several threads at once.
+    /// </summary>
+    /// <param name="text">The text to search, for example one decoded line of a file.</param>
+    public bool IsMatch(ReadOnlySpan<char> text)
+    {
+        if (TimedOut)
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (ValueMatch match in _regex.EnumerateMatches(text))
+            {
+                if (match.Length > 0)
+                {
+                    return true;
+                }
+            }
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            TimedOut = true;
+        }
+
+        return false;
     }
 
     /// <summary>

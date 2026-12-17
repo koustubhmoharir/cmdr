@@ -268,4 +268,54 @@ public sealed class SearchPatternTests
         Assert.True(pattern.TimedOut);
         Assert.Equal("ab", pattern.Replace("ab", "x"));
     }
+
+    [Theory]
+    [InlineData("a*", "bbb", false)]
+    [InlineData("a*", "bab", true)]
+    [InlineData("x?", "", false)]
+    [InlineData("\\d*", "abc", false)]
+    [InlineData("\\d*", "a1", true)]
+    [InlineData("^$", "", false)]
+    public void Empty_matches_alone_do_not_count_as_a_match(string regex, string text, bool expected)
+    {
+        SearchPattern pattern = Compile(regex, regex: true);
+
+        Assert.Equal(expected, pattern.IsMatch(text));
+    }
+
+    [Theory]
+    [InlineData("foo", "food", false, true, false)]
+    [InlineData("foo", "a foo", false, true, true)]
+    [InlineData("foo", "food", false, false, true)]
+    [InlineData("FOO", "foo", false, false, true)]
+    [InlineData("Foo", "foo", true, false, false)]
+    [InlineData("Foo", "Foo", true, false, true)]
+    [InlineData("a.b", "axb", false, false, false)]
+    public void Is_match_applies_case_and_whole_word_as_matches_do(string text, string line, bool caseSensitive, bool wholeWord, bool expected)
+    {
+        SearchPattern pattern = Compile(text, caseSensitive: caseSensitive, wholeWord: wholeWord);
+
+        Assert.Equal(expected, pattern.IsMatch(line));
+    }
+
+    [Fact]
+    public void Is_match_accepts_a_span_of_a_longer_line()
+    {
+        SearchPattern pattern = Compile("bc");
+
+        Assert.True(pattern.IsMatch("xabcx".AsSpan(1, 3)));
+        Assert.False(pattern.IsMatch("xabcx".AsSpan(0, 2)));
+    }
+
+    [Fact]
+    public void Is_match_on_the_fallback_engine_abandons_the_pattern_and_answers_false()
+    {
+        // Same pattern as the timeout test above: the backreference forces the backtracking engine.
+        SearchPattern pattern = Compile(@"(a+)+\1b", regex: true);
+        string text = new string('a', 30);
+
+        Assert.False(pattern.IsMatch(text));
+        Assert.True(pattern.TimedOut);
+        Assert.False(pattern.IsMatch("ab"));
+    }
 }
