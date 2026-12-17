@@ -231,6 +231,70 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   Delete goes to the Trash by default (Recycle Bin on Windows, the freedesktop.org Trash on Linux); Shift+Delete deletes permanently.
   An item that cannot go to the Trash is named before the job and asked about once at its end.
 
+### Find in files
+
+Status: designed, not implemented. Steps are in [termex-tracker.md](termex-tracker.md).
+
+Alt+F in the browser finds text in the files below the folder. It is a mode of the find row, so narrowing (Enter on a
+folder), Alt+Left and Alt+Right, and hiding a folder (Ctrl+D) work as in the name find. Ctrl+F and Alt+F switch
+between the two modes, and the text typed in each is kept for the find session.
+
+**Engine.** A search of our own in Shared.Core, not ripgrep. A probe (2026-12-17, 8 cores, warm cache) matched ripgrep's
+counts exactly. Literals ran within about 2x of ripgrep on source trees (tens of milliseconds) and as fast on a 1.7 GB tree
+of mostly binary files. Regex ran 4 to 10 times slower, under half a second on a 500 MB tree. We chose it because:
+- it uses the matching of `SearchPattern`, so the preview and the editors highlight exactly what the search found;
+- termex needs no extra program to be installed;
+- it can reuse the find session that the name find already has.
+
+- **Walk and read:** a parallel walk with one worker per core. On Linux it lists folders and reads files with
+  `opendir`/`readdir` (`d_type`) and `open`/`pread`, because the managed APIs make several extra system calls per entry
+  and per file, which halved the speed in the probe. Elsewhere it uses `FileSystemEnumerable` and `RandomAccess`. Links
+  are not followed, and `.git` is never entered.
+- **Text:** a file with a NUL in its first 256 KB is binary and skipped, as ripgrep does. A file that starts with a UTF-16
+  byte order mark is decoded and searched as text. Other files are searched as UTF-8 bytes, and invalid bytes do not stop
+  the search; a line that is shown is decoded leniently. The search is line by line, so a match never spans lines and `^`
+  and `$` are the start and end of a line.
+- **Matching:** each line is matched with the `SearchPattern` of the query (case, whole word and regex, as in the
+  editors). A prefilter on the bytes finds the candidate lines. It may pass lines that do not match, but it must never
+  drop one that does:
+  - For a literal, the prefilter is the needle's UTF-8 bytes. For a case-insensitive literal, it is a byte search that is
+    exact when every character the regex engine treats as equal to a needle's character is ASCII. This is derived from
+    the engine once per search; otherwise the chunk is decoded and searched as text.
+  - For a regex, the prefilter is a required literal taken from the pattern when one can be proven, and none otherwise.
+- **Results:** files are ordered by their relative path, and each file lists its matching lines with the line number,
+  the text and the match positions. There is a cap of 10,000 matching lines; when it is reached the search stops and the
+  status says `first 10,000 lines`. A shown line is cut to at most 500 characters around its first match.
+
+**Which files.** By default the search honours `.gitignore` files: those in the searched folder and below it, those
+above it up to the repository's root, `.git/info/exclude`, and the global excludes file (`core.excludesFile`, or else
+`$XDG_CONFIG_HOME/git/ignore`, or else `~/.config/git/ignore`). A toggle in the find row includes the ignored files.
+Two fields take comma-separated globs in `.gitignore` syntax:
+- Files to include: when one is given, a file must match one of them.
+- Files to exclude: a file or folder that matches one is left out.
+
+A glob without a `/` matches a name at any depth. One with a `/` is anchored to the searched folder. Hidden files are
+searched, as the browser lists them.
+
+**Rows.** The find area has two rows:
+- `Text:` the field, and the `Aa`, `Word` and `.*` toggles;
+- `Files:` the include globs, `Not:` the exclude globs, and the `Ignored` toggle.
+
+Tab moves between the fields. The results are folder rows (as in the name find, grouped by `PathTree` but ordered by
+path), file rows with their match count, and below each file its line rows: the line number and the text, with the
+matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row.
+- Right on a line row shows the preview with the query in its find bar and the cursor on the match. A match beyond the
+  1 MB the preview shows says so in the message line.
+- Enter on a line row opens the file. The text editor and mdedit put the caret on the line. csvedit and cfgedit open
+  the file as Enter on a file row does.
+
+**Code.**
+
+| Project | Part |
+| --- | --- |
+| Shared.Core | `GlobRules`: the glob and `.gitignore` matcher. `ContentSearch`/`ContentSearchRun`: the walk, read, prefilter and match, with snapshots taken while it runs, like `FolderSearchRun`. |
+| Shared.Tui | `FindRows` with file and line rows. The content mode of `FileListView`. |
+| Termex | The find area's second row and toggles in `BrowserPane`, opening the preview and the editors at a line. |
+
 ### The fork
 
 The browser draws its own list, as the grids of the other apps do, and adds nothing to the fork. Terminal.Gui's
