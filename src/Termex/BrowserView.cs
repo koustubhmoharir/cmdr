@@ -193,13 +193,17 @@ internal sealed partial class BrowserView : View
     internal TextField PathBox => _active.PathBox;
     internal TextField FindField => _active.FindField;
     internal View FindRow => _active.FindRow;
+    internal ContentFindArea ContentFind => _active.ContentFind;
     internal FileListView List => _active.List;
     internal Label StatusLabel => _active.StatusLabel;
     internal HintsLine Hints => _hints;
     internal View Divider => _divider;
 
-    // The part of the active pane that has the focus: its path, its find field, or else its list.
-    private View FocusedPart => _active.PathBox.HasFocus ? _active.PathBox : _active.FindField.HasFocus ? _active.FindField : ActiveBody;
+    // The part of the active pane that has the focus: its path, its find field, a field of its content find, or else its list.
+    private View FocusedPart =>
+        _active.PathBox.HasFocus ? _active.PathBox
+        : _active.FindField.HasFocus ? _active.FindField
+        : _active.ContentFind.FocusedField ?? ActiveBody;
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
@@ -213,6 +217,12 @@ internal sealed partial class BrowserView : View
         if (key == Key.F.WithCtrl)
         {
             _active.ShowFind();
+            return true;
+        }
+
+        if (key == Key.F.WithAlt)
+        {
+            _active.ShowContentFind();
             return true;
         }
 
@@ -315,12 +325,15 @@ internal sealed partial class BrowserView : View
         return true;
     }
 
-    // Tab and Shift+Tab move the focus through the path, the list and the find field (while it is shown) of the active pane.
+    // Tab and Shift+Tab move the focus through the path, the list and the find field (while it is shown) of the active pane. The content find's
+    // fields are cycled by the find itself, so the list's cycle stops at its text field.
     private bool CycleFocus(int step)
     {
         // A shown preview has no path or find field, so there is nothing to cycle through in a single pane.
         if (_active.IsPreviewing) return true;
-        View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField] : [_active.PathBox, _active.List];
+        View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField]
+            : _active.ContentFind.Visible ? [_active.PathBox, _active.List, _active.ContentFind.TextField]
+            : [_active.PathBox, _active.List];
         int index = Array.IndexOf(order, FocusedPart);
         View next = order[(index + step + order.Length) % order.Length];
         next.SetFocus();

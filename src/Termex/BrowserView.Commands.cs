@@ -70,6 +70,7 @@ internal sealed partial class BrowserView
         List<PaletteCommand> view =
         [
             new("Find", ShowFind, "^F"),
+            new("Find in files", ShowContentFind, "Alt+F"),
             new("File types…", ChooseFileType),
             .. FormatCommands(),
             new("Refresh", list.Refresh, "F5"),

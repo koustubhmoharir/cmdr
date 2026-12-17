@@ -3,7 +3,6 @@ using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
-using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Shared.Tui;
 
@@ -38,9 +37,9 @@ public sealed class SearchBar : View
     private const int MinFieldWidth = 8;
 
     private readonly SearchField _field;
-    private readonly OptionToggle _caseBox;
-    private readonly OptionToggle _wordBox;
-    private readonly OptionToggle _regexBox;
+    private readonly SearchOptionToggle _caseBox;
+    private readonly SearchOptionToggle _wordBox;
+    private readonly SearchOptionToggle _regexBox;
     private readonly Label _status;
     private readonly Label _hint;
     private readonly SearchHistory _history = new();
@@ -80,9 +79,9 @@ public sealed class SearchBar : View
         // Ctrl+E is the apps' mode switch (cmdr's run/edit, cfgedit's tree/text, mdedit's view/source), so the field does not take it as the
         // end of its line (End still is): the field declines it and the bar passes it on to the window (see OnKeyDown).
         _field.KeyBindings.Remove(Key.E.WithCtrl);
-        _caseBox = new OptionToggle(" Aa ", CaseWidth);
-        _wordBox = new OptionToggle(" Word ", WordWidth);
-        _regexBox = new OptionToggle(" .* ", RegexWidth);
+        _caseBox = new SearchOptionToggle(" Aa ", CaseWidth);
+        _wordBox = new SearchOptionToggle(" Word ", WordWidth);
+        _regexBox = new SearchOptionToggle(" .* ", RegexWidth);
         _status = new Label { X = 0, Y = 0, Width = 0, Height = 1, Text = string.Empty, CanFocus = false };
         _hint = new Label { X = 0, Y = 0, Width = 0, Height = 1, Text = NextPrevHint, CanFocus = false };
         var caption = new Label { X = 0, Y = 0, Width = CaptionWidth, Height = 1, Text = "Find: ", CanFocus = false };
@@ -342,69 +341,6 @@ public sealed class SearchBar : View
         if (!_quiet)
         {
             QueryChanged?.Invoke(Query);
-        }
-    }
-
-    /// <summary>
-    /// One option toggle: its label, padded by a space on each side, drawn in the active colour while it is on and in the bar's
-    /// normal colour while it is off. It never takes the focus and has no hover effect. A left press flips it.
-    /// </summary>
-    private sealed class OptionToggle : View
-    {
-        private readonly string _label;
-        private bool _on;
-
-        /// <param name="label">The padded label drawn in the toggle.</param>
-        /// <param name="width">The width of the padded label, in columns.</param>
-        public OptionToggle(string label, int width)
-        {
-            _label = label;
-            Width = width;
-            Height = 1;
-            CanFocus = false;
-        }
-
-        /// <summary>True while the option is on. A change redraws the toggle and raises <see cref="ValueChanged"/>.</summary>
-        public bool On
-        {
-            get => _on;
-            set
-            {
-                if (value == _on)
-                {
-                    return;
-                }
-
-                _on = value;
-                SetNeedsDraw();
-                ValueChanged?.Invoke();
-            }
-        }
-
-        /// <summary>Raised when <see cref="On"/> changes, by a click, by Alt+C, Alt+W or Alt+R, or by code.</summary>
-        public event Action? ValueChanged;
-
-        /// <summary>Flips the option.</summary>
-        public void Toggle() => On = !On;
-
-        protected override bool OnDrawingContent(DrawContext? context)
-        {
-            Attribute normal = GetAttributeForRole(VisualRole.Normal);
-            SetAttribute(On ? SearchColors.Active(normal) : normal);
-            Move(0, 0);
-            AddStr(_label);
-            return true;
-        }
-
-        protected override bool OnMouseEvent(Mouse mouse)
-        {
-            if (!mouse.Flags.HasFlag(MouseFlags.LeftButtonPressed))
-            {
-                return base.OnMouseEvent(mouse);
-            }
-
-            Toggle();
-            return true;
         }
     }
 

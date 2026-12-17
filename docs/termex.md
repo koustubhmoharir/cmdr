@@ -136,6 +136,7 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Letters | Jump to the name that starts with them |
 | Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
 | Ctrl+F | Find by name in the folder and below, by fuzzy match (see Find below). Enter moves to the results, Esc closes the search |
+| Alt+F | Find in files: the text in the files in the folder and below (see Find in files below). Ctrl+F switches back to the name find |
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
 | Alt+Left or Backspace, Alt+Right or Shift+Backspace, in the results | Search the folder searched before, or after, in this find |
@@ -203,6 +204,47 @@ and Right move through the tree and never change the folder, and Alt+Up does not
 the search to it: the same words are searched in that folder, and the status says `in` the folder. Alt+Left and
 Alt+Right go back and forward between the folders that this find has searched. Ctrl+D hides a folder from the
 rest of the find. Esc closes the find.
+
+### Find in files
+
+Alt+F finds text in the files below the folder. It is the other mode of the find: Ctrl+F and Alt+F switch between
+the two, and the text typed in each is kept while the browser lives. The find area takes the two bottom rows of the
+pane, in place of the name row:
+- `Text:` the text, with the toggles `Aa` (match the case), `Word` (whole words) and `.*` (a regular expression);
+- `Files:` the globs of the files to include, `Not:` the globs to leave out, and `Ignored`, which includes the files
+  that git ignores.
+
+Alt+C, Alt+W, Alt+R and Alt+I flip the toggles while a field has the focus, and a click flips a toggle too. Tab and
+Shift+Tab move between the three fields. Enter or Down goes to the results. Esc closes the area: the search ends and
+the text is cleared, and the globs and toggles are kept for the next time.
+
+The text is matched as the editors match it, one line at a time. `^` and `$` are the start and the end of a line, and
+a match never spans two lines.
+
+The globs are separated by commas, and use the `.gitignore` syntax. A glob without a `/` matches a name at any depth,
+so `*.txt` finds the text files in every folder. A glob with a `/` is anchored to the folder searched, so `docs/*.md`
+is the Markdown files directly in `docs`. A file is included when it matches one of the include globs, or when it is
+in a folder that matches one. A file or folder that matches an exclude glob is left out.
+
+The search covers the files below the folder, hidden files included. Inside a git repository it honours the ignore
+files: the `.gitignore` files from the repository's root down, `.git/info/exclude`, and the global excludes file
+(`core.excludesFile`, or else `$XDG_CONFIG_HOME/git/ignore`, or else `~/.config/git/ignore`). `Ignored` includes the
+ignored files. The `.git` folder is never searched, and links are not followed. A binary file is skipped: one with a
+NUL byte in its first 256 KB. A file that starts with a UTF-16 byte order mark is searched as text.
+
+The results are the files with matches, in the order of their paths, grouped in folder rows as in the name find. A
+file row shows its number of matching lines. Below it are its line rows, each with the line number and the text, the
+matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row,
+and Right expands it. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
+searched, and Ctrl+D hides a folder, as in the name find. Enter on a file row opens the file.
+
+<!-- 4b: Right/Enter on a line row -->
+
+The status says `N lines in M files`, then `in` the folder searched, and `searching…` while the search runs. An
+invalid pattern is shown as `invalid pattern` in place of the counts. A regular expression that takes too long stops
+the search, and the status says `pattern too slow`; the results then are not complete. The search keeps 10,000
+matching lines. When there are more, it stops and the status says `first 10,000 lines`. A shown line is cut to 500
+characters around its first match.
 
 ### Preview
 

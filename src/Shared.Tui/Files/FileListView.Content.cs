@@ -110,6 +110,7 @@ public sealed partial class FileListView
             .Where(file => !IsHidden(file.Entry.FullPath) && (filter is null || filter(file.Entry)))
             .ToArray();
         MatchCount = kept.Sum(file => file.Lines.Count);
+        ContentFileCount = kept.Length;
         PutRows(FindRows.GroupContent(kept), keepPath, fallbackRow, keepLine);
     }
 

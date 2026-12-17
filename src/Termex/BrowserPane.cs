@@ -31,11 +31,13 @@ internal sealed class BrowserPane : View
     private readonly PreviewHeader _previewHeader;
     private readonly View _findRow;
     private readonly TextField _find;
+    private readonly ContentFindArea _content;
     private readonly FilePreview _preview;
     private readonly FolderNameCache _names = new();
     private bool _wasSearching;
     private bool _isActive;
     private bool _findRowWasVisible;
+    private bool _contentWasVisible;
     private ListState? _stateWhenRequested;
     private int _statusWidth = -1;
     private int _listReserve;
@@ -75,6 +77,11 @@ internal sealed class BrowserPane : View
         _findRow = new View { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
         _findRow.Add(new Label { X = 0, Y = 0, Width = 6, Height = 1, Text = "Find: " }, _find);
 
+        // The content find takes the two rows of the bottom, in place of the name row. Its query is the list's content search.
+        _content = new ContentFindArea { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 2, Visible = false };
+        _content.QueryChanged += query => _list.SearchContent(query);
+        _content.ListRequested += () => _list.SetFocus();
+
         // The preview takes the list's place, from the row below the path to the bottom of the pane, and its find bar takes the last row.
         _preview = new FilePreview(app) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _preview.Changed += OnPreviewChanged;
@@ -84,7 +91,7 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(_path, _status, _previewHeader, _list, _findRow, _preview, _preview.FindBar);
+        Add(_path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar);
         UpdateStatus();
     }
 
@@ -119,6 +126,7 @@ internal sealed class BrowserPane : View
     internal TextField PathBox => _path;
     internal TextField FindField => _find;
     internal View FindRow => _findRow;
+    internal ContentFindArea ContentFind => _content;
     internal Label StatusLabel => _status;
     internal PreviewHeader PreviewHeaderView => _previewHeader;
     internal FilePreview Preview => _preview;
@@ -182,9 +190,34 @@ internal sealed class BrowserPane : View
             return;
         }
 
+        // From the content find, the name row shows with its own text, and that text is searched again.
+        bool fromContent = _content.Visible;
+        _content.Visible = false;
         _findRow.Visible = true;
         UpdateListHeight();
         _find.SetFocus();
+        if (fromContent) _list.Search(_find.Text);
+    }
+
+    /// <summary>
+    /// Alt+F: shows the content find, or takes the focus back to its text when it is shown. The area's query is searched at once, which replaces a name
+    /// search. While a preview shows, nothing happens: the preview has its own find.
+    /// </summary>
+    public void ShowContentFind()
+    {
+        if (_preview.IsShown) return;
+        if (_content.Visible)
+        {
+            _content.FocusText();
+            return;
+        }
+
+        // The name row gives way with its text kept, as the content find keeps its own.
+        _findRow.Visible = false;
+        _content.Visible = true;
+        UpdateListHeight();
+        _content.FocusText();
+        _list.SearchContent(_content.Query);
     }
 
     /// <summary>
@@ -220,7 +253,19 @@ internal sealed class BrowserPane : View
             return true;
         }
 
+        if (_content.HasFieldFocus)
+        {
+            CloseContentFind(focusList: true);
+            return true;
+        }
+
         if (_list.Cancel()) return true;
+        if (_content.Visible)
+        {
+            CloseContentFind(focusList: true);
+            return true;
+        }
+
         if (_list.IsSearching || _findRow.Visible)
         {
             CloseFindRow(focusList: true);
@@ -249,6 +294,21 @@ internal sealed class BrowserPane : View
     }
 
     /// <summary>
+    /// Closes the content find: its text is cleared, which ends the search. Its globs and toggles are kept for the next time. The focus goes to the list
+    /// when it was in the area, or when asked.
+    /// </summary>
+    /// <param name="focusList">Whether the focus goes to the list.</param>
+    public void CloseContentFind(bool focusList)
+    {
+        bool hadFocus = _content.HasFieldFocus;
+        _content.Visible = false;
+        UpdateListHeight();
+        if (_content.SearchText.Length > 0) _content.TextField.Text = string.Empty;
+        _list.Search(string.Empty);
+        if (focusList || hadFocus) _list.SetFocus();
+    }
+
+    /// <summary>
     /// A click that no part of the pane used, such as on the status or the dimmed path, gives the list the focus, so that a click anywhere makes the
     /// pane the active one.
     /// </summary>
@@ -269,6 +329,7 @@ internal sealed class BrowserPane : View
         bool searchEnded = _wasSearching && !_list.IsSearching;
         _wasSearching = _list.IsSearching;
         if (searchEnded && _findRow.Visible && _find.Text.Length > 0) CloseFindRow(focusList: false);
+        if (searchEnded && _content.Visible && _content.SearchText.Length > 0) CloseContentFind(focusList: false);
         ShowFolderInPath();
         UpdateStatus();
         Changed?.Invoke();
@@ -285,7 +346,9 @@ internal sealed class BrowserPane : View
     private void OnPreviewShown()
     {
         _findRowWasVisible = _findRow.Visible;
+        _contentWasVisible = _content.Visible;
         _findRow.Visible = false;
+        _content.Visible = false;
         UpdateListHeight();
         _list.Visible = false;
         _path.Visible = false;
@@ -300,6 +363,7 @@ internal sealed class BrowserPane : View
     private void OnPreviewClosed()
     {
         _findRow.Visible = _findRowWasVisible;
+        _content.Visible = _contentWasVisible;
         UpdateListHeight();
         _list.Visible = true;
         _previewHeader.Visible = false;
@@ -364,7 +428,17 @@ internal sealed class BrowserPane : View
         if (_list.IsLoading) return "Reading…";
         var parts = new List<string>();
         string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
-        if (_list.IsSearching)
+        if (_list.IsSearching && _list.SearchMode == FindMode.Content)
+        {
+            // An invalid pattern has no counts: its error is the status.
+            if (_list.Error is { } error) parts.Add(error);
+            else parts.Add(ContentCounts());
+            if (_list.SearchScope != _list.Folder) parts.Add($"in {Path.GetRelativePath(_list.Folder, _list.SearchScope)}");
+            if (_list.IsSearchRunning) parts.Add("searching…");
+            if (_list.ContentStatus?.TimedOut == true) parts.Add("pattern too slow");
+            if (_list.IsSearchTruncated) parts.Add($"first {ContentSearch.DefaultMaxLines.ToString("N0", CultureInfo.InvariantCulture)} lines");
+        }
+        else if (_list.IsSearching)
         {
             parts.Add($"{_list.MatchCount.ToString("N0", CultureInfo.InvariantCulture)} found");
             if (_list.SearchScope != _list.Folder) parts.Add($"in {Path.GetRelativePath(_list.Folder, _list.SearchScope)}");
@@ -382,10 +456,20 @@ internal sealed class BrowserPane : View
         return string.Join(", ", parts);
     }
 
-    // The list's height leaves the find row, when it is shown. The path row is above the list, and the hints are the browser's.
+    // The counts of a content search: the matching lines and the files that the list keeps. One is said in the singular.
+    private string ContentCounts()
+    {
+        int lines = _list.MatchCount;
+        int files = _list.ContentFileCount;
+        return $"{lines.ToString("N0", CultureInfo.InvariantCulture)} {(lines == 1 ? "line" : "lines")} in "
+            + $"{files.ToString("N0", CultureInfo.InvariantCulture)} {(files == 1 ? "file" : "files")}";
+    }
+
+    // The list's height leaves the find rows, when they are shown: one for the name row, two for the content find. The path row is above the list, and
+    // the hints are the browser's.
     private void UpdateListHeight()
     {
-        int reserve = _findRow.Visible ? 1 : 0;
+        int reserve = _content.Visible ? 2 : _findRow.Visible ? 1 : 0;
         if (reserve == _listReserve) return;
         _listReserve = reserve;
         _list.Height = Dim.Fill(reserve);

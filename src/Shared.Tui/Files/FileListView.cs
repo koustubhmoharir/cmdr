@@ -301,6 +301,12 @@ public sealed partial class FileListView : View
     /// <summary>The number of matches of the search shown, whether or not their folder is collapsed. Directory rows are not counted apart from the matches.</summary>
     public int MatchCount { get; private set; }
 
+    /// <summary>
+    /// The number of files a content search lists: those with matching lines, less those in hidden folders and those the filter refuses. Zero
+    /// outside a content search.
+    /// </summary>
+    public int ContentFileCount { get; private set; }
+
     /// <summary>The screen area of the cursor's row, to open a menu beside it, or null when the row is not on the screen.</summary>
     public System.Drawing.Rectangle? CursorBounds
     {
@@ -779,6 +785,7 @@ public sealed partial class FileListView : View
         ContentQuery = null;
         ContentStatus = null;
         _contentFiles = [];
+        ContentFileCount = 0;
         IsSearchTruncated = false;
         Folder = folder;
         Error = contents.Error;
@@ -876,6 +883,7 @@ public sealed partial class FileListView : View
     {
         _results = [];
         _contentFiles = [];
+        ContentFileCount = 0;
         ContentStatus = null;
         ReplaceFound(null, null, 0);
     }

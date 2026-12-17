@@ -5,4 +5,7 @@ internal sealed partial class BrowserView
 {
     // Ctrl+F shows the find row of the active pane, or takes the focus back to it when it is shown.
     private void ShowFind() => _active.ShowFind();
+
+    // Alt+F shows the find in files of the active pane, or takes the focus back to it when it is shown.
+    private void ShowContentFind() => _active.ShowContentFind();
 }

@@ -454,10 +454,12 @@ public sealed class FileListViewContentTests
             () => view.Open(tree.Root),
             () => view.SearchContent(Query("find")),
             () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => Assert.Equal((5, 5), (view.ContentFileCount, view.MatchCount)),
             () => Host.Key(view, Key.Home),
             () => Assert.True(Host.Key(view, Key.D.WithCtrl)),
             () => queue.DrainUntil(() => !view.IsSearchRunning));
 
+        Assert.Equal((2, 2), (view.ContentFileCount, view.MatchCount));
         Assert.DoesNotContain(view.Entries, entry => PathStartsWith(entry.FullPath, tree.Docs));
         Assert.Contains(view.Entries, entry => entry.FullPath == tree.M1);
         Assert.Contains(view.Entries, entry => entry.FullPath == tree.Top);

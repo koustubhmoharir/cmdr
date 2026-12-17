@@ -1259,7 +1259,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New file…", "New folder…", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New file…", "New folder…", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1272,7 +1272,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1299,7 +1299,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
         }
     }
 
