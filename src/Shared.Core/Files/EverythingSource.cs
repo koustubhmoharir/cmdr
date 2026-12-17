@@ -169,9 +169,9 @@ public sealed class EverythingSource : IFileCandidateSource
 /// and everything below it.
 /// </para>
 /// <para>
-/// A word's term is its characters joined by <c>**</c>, with <c>**</c> before and after, such as <c>"**a**b**c**"</c>. The <c>**</c> matches across
-/// the path separators, so the letters of the word can be spread over the whole path, as fuzzy matching allows. The term is in double quotes
-/// so that the word's characters are not read as Everything's operators.
+/// A word's term is its characters joined by <c>**</c>, with <c>**</c> before and after, such as <c>"**a**b**c**"</c>. Everything matches a term
+/// against the name, so the letters of a word are in one name, in order, with anything between them, as fuzzy matching allows. The term is in
+/// double quotes so that the word's characters are not read as Everything's operators.
 /// </para>
 /// <para>
 /// Some characters cannot be written in a term, since Everything reads them as wildcards (<c>*</c> and <c>?</c>), as the phrase's own quote

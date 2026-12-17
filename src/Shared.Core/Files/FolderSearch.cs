@@ -1,8 +1,8 @@
 namespace Shared.Core;
 
 /// <summary>
-/// Searches below a folder by fuzzy match (see <see cref="FuzzyMatch"/>). Each file and folder is matched by its path below the folder, so a
-/// folder's own name can match, and the best matches are kept. A search is started with <see cref="Start"/> and run with
+/// Searches below a folder by fuzzy match (see <see cref="FuzzyMatch"/>). Each file and folder is matched by its own name, not by the folders
+/// above it, so a folder can be a match itself, and the best matches are kept. A search is started with <see cref="Start"/> and run with
 /// <see cref="FolderSearchRun.Run"/>, and its results can be shown while it runs (see <see cref="FolderSearchRun.Snapshot"/>).
 /// </summary>
 public static class FolderSearch

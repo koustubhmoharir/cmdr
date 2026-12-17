@@ -650,8 +650,8 @@ public sealed partial class BrowserViewTests
             Press(h, Key.F.WithCtrl);
             Type(h, "inn");
 
-            // The file below the folder matches too, since its path has the letters in order. The folder ranks first: its own name matches.
-            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 2, "The search")) yield return tick;
+            // The file below the folder does not match: only its own name is matched, and "x.txt" has no "inn". So the folder is the one result.
+            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
             Assert.Equal("inner", h.List.Entries[0].Name);
             Press(h, Key.Enter);
             yield return true;

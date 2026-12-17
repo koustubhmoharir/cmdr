@@ -8,7 +8,7 @@ namespace Shared.Core;
 internal interface IEverythingApi
 {
     /// <summary>
-    /// Runs <paramref name="search"/> against Everything's index, matching against full paths, and gives the total number of matches and up to
+    /// Runs <paramref name="search"/> against Everything's index, matching against names, and gives the total number of matches and up to
     /// <paramref name="maxResults"/> of them.
     /// </summary>
     /// <exception cref="EverythingException">Everything did not answer, such as when it is not running.</exception>

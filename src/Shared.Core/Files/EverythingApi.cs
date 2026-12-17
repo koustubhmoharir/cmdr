@@ -39,7 +39,8 @@ internal sealed class EverythingApi : IEverythingApi
         lock (Gate)
         {
             EverythingNative.SetSearchW(search);
-            EverythingNative.SetMatchPath(1);
+            // Match the names only, as the search matches them. A folder term with a backslash still restricts the results to the folder.
+            EverythingNative.SetMatchPath(0);
             EverythingNative.SetMax((uint)maxResults);
             EverythingNative.SetRequestFlags(RequestFileName | RequestPath | RequestFullPathAndFileName | RequestAttributes);
             if (EverythingNative.QueryW(1) == 0)

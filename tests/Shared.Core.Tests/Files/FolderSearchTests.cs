@@ -54,15 +54,15 @@ public class FolderSearchTests
     }
 
     [Fact]
-    public void Match_IsFuzzy_AcrossFolders()
+    public void Match_IsFuzzy_WithinTheName()
     {
         using var dir = new TempDir();
         Directory.CreateDirectory(dir.File("projects"));
         File.WriteAllText(dir.File(Path.Combine("projects", "notes.txt")), "x");
         File.WriteAllText(dir.File("unrelated.md"), "x");
 
-        // "prj" and "nts" are not substrings of the path, but their letters appear in it in order.
-        List<FolderSearchResult> results = Run(dir.Path, "prj nts").Results.ToList();
+        // "nts" and "txt" are not substrings of the name, but their letters appear in it in order.
+        List<FolderSearchResult> results = Run(dir.Path, "nts txt").Results.ToList();
 
         FolderSearchResult result = Assert.Single(results);
         Assert.Equal("projects/notes.txt", result.RelativePath);
@@ -72,17 +72,16 @@ public class FolderSearchTests
     public void Match_TheWordsAreAllRequired()
     {
         using var dir = new TempDir();
-        Directory.CreateDirectory(dir.File(Path.Combine("alpha", "docs")));
-        Directory.CreateDirectory(dir.File(Path.Combine("beta", "docs")));
-        File.WriteAllText(dir.File(Path.Combine("alpha", "docs", "readme.md")), "x");
-        File.WriteAllText(dir.File(Path.Combine("beta", "docs", "readme.md")), "x");
-        File.WriteAllText(dir.File(Path.Combine("alpha", "docs", "other.md")), "x");
+        Directory.CreateDirectory(dir.File("docs"));
+        File.WriteAllText(dir.File(Path.Combine("docs", "alpha-readme.md")), "x");
+        File.WriteAllText(dir.File(Path.Combine("docs", "beta-readme.md")), "x");
+        File.WriteAllText(dir.File(Path.Combine("docs", "alpha-other.md")), "x");
 
-        // "alpha" is in the folder part only, and "read" must be found in the path too. Extra spaces are ignored.
+        // "alpha" and "read" must both match the same name. Extra spaces are ignored.
         List<FolderSearchResult> results = Run(dir.Path, "  alpha   read ").Results.ToList();
 
         FolderSearchResult result = Assert.Single(results);
-        Assert.Equal(dir.File(Path.Combine("alpha", "docs", "readme.md")), result.Entry.FullPath);
+        Assert.Equal(dir.File(Path.Combine("docs", "alpha-readme.md")), result.Entry.FullPath);
     }
 
     [Fact]
@@ -537,7 +536,43 @@ public class FolderSearchTests
         var options = new FolderSearchOptions { Source = new ScriptedSource(entries) };
         List<string> paths = Run(dir.Path, "rep txt", options).Results.Select(r => r.RelativePath).ToList();
 
-        Assert.Equal(["report.txt", "reports/q1.txt"], paths.OrderBy(p => p, StringComparer.Ordinal));
+        // "reports/q1.txt" has the folder's name "reports", but its own name "q1.txt" does not match "rep", so it is not a result.
+        Assert.Equal(["report.txt"], paths);
+    }
+
+    [Fact]
+    public void WordsDoNotSpanFolderAndName()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(dir.File("sk"));
+        File.WriteAllText(dir.File(Path.Combine("sk", "report.txt")), "x");
+
+        // "skrep" has its letters in the folder and in the name, which is not a match. The folder's own name does match "sk".
+        Assert.Empty(Run(dir.Path, "skrep").Results);
+
+        List<FolderSearchResult> folders = Run(dir.Path, "sk").Results.ToList();
+        FolderSearchResult folder = Assert.Single(folders);
+        Assert.Equal("sk", folder.RelativePath);
+        Assert.True(folder.Entry.IsFolder);
+
+        // "rep" matches the name "report.txt", and its positions point into the relative path "sk/report.txt".
+        FolderSearchResult file = Assert.Single(Run(dir.Path, "rep").Results);
+        Assert.Equal("sk/report.txt", file.RelativePath);
+        Assert.Equal([3, 4, 5], file.Positions);
+    }
+
+    [Fact]
+    public void Words_MustAllMatchTheSameName()
+    {
+        using var dir = new TempDir();
+        Directory.CreateDirectory(dir.File("alpha"));
+        File.WriteAllText(dir.File("alpha_beta.txt"), "x");
+        File.WriteAllText(dir.File(Path.Combine("alpha", "beta.txt")), "x");
+
+        // "alpha" matches the folder and "beta" matches the file in it, but no single name has both.
+        List<string> paths = Run(dir.Path, "alpha beta").Results.Select(r => r.RelativePath).ToList();
+
+        Assert.Equal(["alpha_beta.txt"], paths);
     }
 
     [Fact]
@@ -655,9 +690,11 @@ public class FolderSearchTests
     private static FolderEntry Entry(string root, string relative) =>
         new(Path.GetFileName(relative), Path.Join(root, relative), false, false, 1, null);
 
+    // The score of a relative path, as the search gives it: the name is matched on its own, with the name bonus for a match in it.
     private static int ScoreOf(string query, string relative)
     {
-        Assert.True(FuzzyMatch.TryMatch(query, relative, relative.LastIndexOf('/') + 1, out FuzzyResult? result));
+        string name = relative.Substring(relative.LastIndexOf('/') + 1);
+        Assert.True(FuzzyMatch.TryMatch(query, name, 0, out FuzzyResult? result));
         return result!.Score;
     }
 }

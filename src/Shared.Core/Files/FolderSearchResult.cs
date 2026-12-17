@@ -1,8 +1,8 @@
 namespace Shared.Core;
 
-/// <summary>One match of a <see cref="FolderSearch"/>: the entry, the path it was matched by, its score and where the match is in that path.</summary>
+/// <summary>One match of a <see cref="FolderSearch"/>: the entry, its path below the folder, its score and where the match is in that path.</summary>
 /// <param name="Entry">The entry that matched.</param>
-/// <param name="RelativePath">The entry's path below the searched folder, with <c>/</c> as the separator. This is the text that was matched.</param>
+/// <param name="RelativePath">The entry's path below the searched folder, with <c>/</c> as the separator. Only its last part, the entry's name, was matched.</param>
 /// <param name="Score">The fuzzy score (see <see cref="FuzzyMatch"/>). A higher score ranks first.</param>
 /// <param name="Positions">The indexes in <paramref name="RelativePath"/> of the characters that matched, sorted, for highlighting.</param>
 public sealed record FolderSearchResult(FolderEntry Entry, string RelativePath, int Score, IReadOnlyList<int> Positions);

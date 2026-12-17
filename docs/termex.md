@@ -173,11 +173,13 @@ Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open 
 
 ### Find
 
-Ctrl+F finds by name below the folder. The words are separated by spaces, and each word must match: its letters
-must occur in the relative path in the same order, with other characters between them, so `alp` finds `alpha.txt`
-and `docs/alpha.txt`, and `dx` finds `docs/x.txt`. The matching is fzf's: it ranks a match at the start of a word
-or in the file name above one in the folders, and a word with an upper-case letter matches only that case. The
-best 1,000 matches are kept; the status says `first 1,000` when there are more.
+Ctrl+F finds by name below the folder. The words are separated by spaces, and each word must match the name of a file
+or folder: its letters must occur in that name in the same order, with other characters between them, so `alp` finds
+`alpha.txt` and `docs/alpha.txt`, and `dx` finds `dog-x.txt` but not `docs/x.txt`. The folders above an entry do not
+count, so every word must match the same name: `docs x` does not find `docs/x.txt`. A folder whose name matches is
+found as well. The matching is fzf's: it ranks a match at the start of a word above one in the middle of a name, and
+a word with an upper-case letter matches only that case. The best 1,000 matches are kept; the status says
+`first 1,000` when there are more.
 
 On Windows, when Everything (voidtools) is installed and running, Find takes the names it searches from Everything's
 index instead of walking the folder, and the status says `via Everything`. This applies when the folder is on a volume
@@ -193,7 +195,7 @@ score. A folder with three or more matches is a row of its own, marked ▾ when 
 with its matches below it, indented. A folder with one or two matches is not a row: its matches show the part of
 the path below the search, such as `sub/deep/x9.txt`. A folder with no matches of its own, and one folder with
 three or more matches below it, is one row, such as `src/Lib`. A folder whose own name matches is its row, or,
-when it has none, a result like a file. The matched characters are bold and underlined, the folder part of a name
+when it has none, a result like a file. The matched characters are bold and in orange, the folder part of a name
 is in the folder colour, and the file name in the file colour.
 
 A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. In the results, Left

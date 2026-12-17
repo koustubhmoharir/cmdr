@@ -61,7 +61,7 @@ public class CandidateSourcesTests
         File.WriteAllText(dir.File("unrelated.bin"), "x");
 
         IFileCandidateSource index = CandidateSources.Choose(IndexOf(dir.Path));
-        foreach (string terms in new[] { "alp", "dx", "ar", "readme" })
+        foreach (string terms in new[] { "alp", "xr", "readme", "notes md" })
         {
             IReadOnlyList<string> walked = RankedPaths(dir.Path, terms, FolderWalk.Default);
             IReadOnlyList<string> indexed = RankedPaths(dir.Path, terms, index);

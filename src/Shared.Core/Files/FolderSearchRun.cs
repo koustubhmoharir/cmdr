@@ -11,6 +11,10 @@ namespace Shared.Core;
 /// a match found late can still be better than the ones found early, so the whole source is walked.
 /// </para>
 /// <para>
+/// Each entry is matched by its own name, not by its path: every word must match the name of the file or folder, and a folder's name does not
+/// count for the files below it. The positions of a result are indexes into its relative path, so they can be highlighted there.
+/// </para>
+/// <para>
 /// The ranking is by score, highest first. A tie goes to the shorter relative path, and then to the earlier one in ordinal order. The order is
 /// therefore the same whatever order the source gives the entries in.
 /// </para>
@@ -88,10 +92,11 @@ public sealed class FolderSearchRun
                 continue;
             }
 
-            // The name is matched as a path below the folder, with the name's own start known, so that a match in the name ranks higher.
+            // Only the entry's own name is matched, so every word must match that one name and a match cannot span folders. The positions
+            // are then shifted to the relative path, which is what the result reports them against.
             string relative = Path.GetRelativePath(_root, entry.FullPath).Replace(Path.DirectorySeparatorChar, '/');
             int nameStart = relative.LastIndexOf('/') + 1;
-            if (!FuzzyMatch.TryMatch(_query, relative, nameStart, out FuzzyResult? match))
+            if (!FuzzyMatch.TryMatch(_query, relative.Substring(nameStart), 0, out FuzzyResult? match))
             {
                 continue;
             }
@@ -101,7 +106,13 @@ public sealed class FolderSearchRun
                 continue;
             }
 
-            Offer(new FolderSearchResult(entry, relative, match.Score, match.Positions));
+            var positions = new List<int>(match.Positions.Count);
+            foreach (int position in match.Positions)
+            {
+                positions.Add(position + nameStart);
+            }
+
+            Offer(new FolderSearchResult(entry, relative, match.Score, positions));
         }
 
         Finish();
