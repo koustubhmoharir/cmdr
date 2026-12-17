@@ -45,6 +45,9 @@ public sealed partial class FileListView : View
     private static readonly TimeSpan DefaultPublishInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan DefaultSearchDelay = TimeSpan.FromMilliseconds(150);
 
+    // The collapsed rows of a Given session that shows every directory row expanded.
+    private static readonly IReadOnlySet<string> NoRowsCollapsed = new HashSet<string>();
+
     // The room added to the widest name on the screen, in columns, so that a name a little longer than those seen does not move the columns.
     private const int NameMargin = 8;
 
@@ -86,6 +89,9 @@ public sealed partial class FileListView : View
     private readonly List<string> _excluded = [];
     private readonly List<string> _scopes = [];
     private int _scopeIndex;
+
+    // A Given session shows every directory row expanded while this is set, without forgetting the rows collapsed (see ShowGiven).
+    private bool _expandAll;
 
     // The width the name region is kept at, gutter included, with its margin: zero until the rows have been fitted. See FitName.
     private int _nameWanted;
@@ -202,6 +208,12 @@ public sealed partial class FileListView : View
     public event Action<FolderEntry>? FileActivated;
 
     /// <summary>
+    /// Raised when Enter or a double click is used on a folder row of a Given session (see <see cref="ShowGiven"/>). The owner decides what to show:
+    /// the list does not open the folder itself, and does not narrow a search to it.
+    /// </summary>
+    public event Action<FolderEntry>? FolderActivated;
+
+    /// <summary>
     /// Raised when Right is pressed on a file that the cursor is on, while no folder is loading. The owner decides what to show of the file; the
     /// list does nothing else with the key.
     /// </summary>
@@ -280,7 +292,10 @@ public sealed partial class FileListView : View
     /// <summary>The words of the search shown, running or finished, or empty when the folder is listed. In a content search, the text searched for.</summary>
     public string SearchTerms { get; private set; } = string.Empty;
 
-    /// <summary>The mode of the find session: the names (<see cref="FindMode.Name"/>) or the content of the files. It is a name search when no search runs.</summary>
+    /// <summary>
+    /// The mode of the find session: the names (<see cref="FindMode.Name"/>), the content of the files (<see cref="FindMode.Content"/>) or the rows
+    /// the owner gives (<see cref="FindMode.Given"/>). It is a name search when no find session runs.
+    /// </summary>
     public FindMode SearchMode { get; private set; } = FindMode.Name;
 
     /// <summary>The query of the content search shown, or null outside a content search (see <see cref="SearchContent"/>).</summary>
@@ -373,8 +388,8 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// The screen rectangle of the header cell of the column with the menu, or null when that column is not shown. Its width is the column's
-    /// width, and it is one row high.
+    /// The screen rectangle of the header cell of the column with the menu, or null when that column is not shown, or in a content search, which
+    /// has no header. Its width is the column's width, and it is one row high.
     /// </summary>
     /// <param name="menu">The menu of the column.</param>
     public System.Drawing.Rectangle? HeaderBounds(FileListColumnMenu menu)
@@ -525,7 +540,8 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// Reads the folder again. The cursor stays on its entry when it is still listed; else it goes to the row it was on, clamped. While searching,
-    /// the search runs again and keeps the cursor's entry when it is found again.
+    /// the search runs again and keeps the cursor's entry when it is found again. A Given session's rows are not changed: the owner gives them
+    /// again with <see cref="ShowGiven"/>.
     /// </summary>
     public void Refresh()
     {
@@ -544,12 +560,15 @@ public sealed partial class FileListView : View
         StartLoad(Folder, Nav.Refresh, null);
     }
 
-    /// <summary>Sorts the entries. The cursor stays on its entry, else goes to the first row. Folders always come first.</summary>
+    /// <summary>
+    /// Sorts the entries. The cursor stays on its entry, else goes to the first row. Folders always come first. A Given session keeps the order
+    /// the owner gave its rows, so the sort does nothing there.
+    /// </summary>
     /// <param name="column">The column to sort by.</param>
     /// <param name="ascending">False to reverse the order.</param>
     public void Sort(FolderSortColumn column, bool ascending)
     {
-        if (_disposed)
+        if (_disposed || IsGiven)
         {
             return;
         }
@@ -587,9 +606,9 @@ public sealed partial class FileListView : View
         }
 
         CancelLoad();
-        BeginFindSession();
+        BeginFindSession(given: false);
         IsSearching = true;
-        SearchMode = FindMode.Name;
+        SetSearchMode(FindMode.Name);
         ContentQuery = null;
         ContentStatus = null;
         SearchTerms = trimmed;
@@ -781,7 +800,7 @@ public sealed partial class FileListView : View
 
         IsSearching = false;
         SearchTerms = string.Empty;
-        SearchMode = FindMode.Name;
+        SetSearchMode(FindMode.Name);
         ContentQuery = null;
         ContentStatus = null;
         _contentFiles = [];
@@ -904,6 +923,12 @@ public sealed partial class FileListView : View
     // Puts the same entries or results in place again, after the filter, the sort or the hidden folders changed. The cursor's entry and line are kept.
     private void Reapply()
     {
+        // The rows the owner gives are shown as given: neither the filter nor the sort applies to them.
+        if (IsGiven)
+        {
+            return;
+        }
+
         if (IsSearching)
         {
             ReplaceFound(Current?.FullPath, CurrentLine, 0);
@@ -937,7 +962,7 @@ public sealed partial class FileListView : View
     // Derives the rows shown, and their entries, from the rows listed and the folders collapsed. The cursor is not moved by it.
     private void ShowRows()
     {
-        _shown = [.. FindRows.Visible(_listed, _collapsed)];
+        _shown = [.. FindRows.Visible(_listed, _expandAll ? NoRowsCollapsed : _collapsed)];
         _entries = [.. _shown.Select(row => row.Entry)];
 
         // The line numbers are as wide as the widest of the line rows shown, so that they are aligned on the right.
@@ -973,9 +998,14 @@ public sealed partial class FileListView : View
     // Whether a folder is left out of the search, or is below one that is.
     private bool IsHidden(string path) => _excluded.Any(folder => FindRows.IsUnder(path, folder));
 
-    // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished.
+    // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished. A Given session searches nothing.
     private void RepeatSearch()
     {
+        if (IsGiven)
+        {
+            return;
+        }
+
         _searchKeepsCursor = true;
         StartSearchWorker(publishPartial: false);
     }
@@ -1270,7 +1300,10 @@ public sealed partial class FileListView : View
         _present = _columns.Select((column, i) => !column.HideWhenEmpty || hasText[i]).ToArray();
     }
 
-    private FileListLayout.Result LayoutFor(int width) => FileListLayout.Compute(width, _columns, _widest, _present, _nameWanted);
+    // A content search has no columns, so its name region is the whole width, and it has no header cells (see HeaderBounds).
+    private FileListLayout.Result LayoutFor(int width) => RowsTop == 0
+        ? new FileListLayout.Result(width, [])
+        : FileListLayout.Compute(width, _columns, _widest, _present, _nameWanted);
 
     // Keeps the name region as wide as the widest name on the screen, with the margin. The rows now visible are measured, and when one needs more
     // than the width kept, the width kept becomes what it needs plus the margin. A narrower need keeps the width, so scrolling within the margin

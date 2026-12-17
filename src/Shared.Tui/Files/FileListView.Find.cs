@@ -17,7 +17,7 @@ public sealed partial class FileListView
     public void Narrow(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        if (_disposed || !IsSearching)
+        if (_disposed || !IsSearching || IsGiven)
         {
             return;
         }
@@ -58,7 +58,7 @@ public sealed partial class FileListView
     /// </summary>
     public void HideCurrent()
     {
-        if (_disposed || !IsSearching || IsLoading || Current is not { } entry || !entry.IsFolder)
+        if (_disposed || !IsSearching || IsGiven || IsLoading || Current is not { } entry || !entry.IsFolder)
         {
             return;
         }
@@ -77,25 +77,48 @@ public sealed partial class FileListView
         Notify();
     }
 
-    // Begins a find session, unless one is running: the folder shown is remembered, and the session starts in it, with no folder hidden and no
-    // directory row collapsed.
-    private void BeginFindSession()
+    // Begins a find session of the kind given (a Given session when given), unless one of that kind runs: a name or content search continues the
+    // session it is in, while a Given session is one of its own. So a find that replaces a Given session, or a Given session that replaces a find,
+    // starts with no folder hidden, no directory row collapsed and no folder searched but the one shown. The folder shown is remembered when a
+    // session starts from the listing; one that replaces another keeps the memo that other one took.
+    private void BeginFindSession(bool given)
     {
-        if (IsSearching)
+        if (IsSearching && IsGiven == given)
         {
             return;
         }
 
-        _memos[Folder] = CaptureMemo();
+        if (!IsSearching)
+        {
+            _memos[Folder] = CaptureMemo();
+        }
+
         _collapsed.Clear();
         _excluded.Clear();
         _scopes.Clear();
         _scopes.Add(Folder);
         _scopeIndex = 0;
+        _expandAll = false;
+    }
+
+    // Whether the find session shows the rows the owner gives (see ShowGiven).
+    private bool IsGiven => SearchMode == FindMode.Given;
+
+    // The row the rows view starts on: the header's row is the first one, except in a content search, whose lines and files are not in columns, so
+    // its rows take that row too.
+    private int RowsTop => SearchMode == FindMode.Content ? 0 : 1;
+
+    // Changes the mode of the find session, and with it the place of the rows. It is the one place that sets the mode of a session, so that the
+    // rows are placed as the mode asks whenever the mode changes.
+    private void SetSearchMode(FindMode mode)
+    {
+        SearchMode = mode;
+        _rows.Y = RowsTop;
     }
 
     // Left in a find session: a row that can be collapsed (a directory row, or a file row of a content search) collapses when it is expanded; any
-    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens.
+    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens. In a Given session that shows every
+    // row expanded, a directory row does not collapse, and Left goes to the row that holds it.
     private void LeftInFind()
     {
         if (IsLoading || Current is not { } entry)
@@ -104,7 +127,7 @@ public sealed partial class FileListView
         }
 
         FindRow row = _shown[_cursor];
-        if (FindRows.CanCollapse(row) && _collapsed.Add(entry.FullPath))
+        if (!_expandAll && FindRows.CanCollapse(row) && _collapsed.Add(entry.FullPath))
         {
             ShowRowsKeeping(entry.FullPath);
             return;
@@ -139,7 +162,8 @@ public sealed partial class FileListView
 
         if (FindRows.CanCollapse(row))
         {
-            if (_collapsed.Remove(entry.FullPath))
+            // A Given session that shows every row expanded does not expand a row either: the row is expanded, and Right goes to its first row.
+            if (!_expandAll && _collapsed.Remove(entry.FullPath))
             {
                 ShowRowsKeeping(entry.FullPath);
             }

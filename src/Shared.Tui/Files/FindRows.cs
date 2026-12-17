@@ -17,6 +17,8 @@ namespace Shared.Tui.Files;
 /// <param name="LineCount">
 /// The number of matching lines of a file row in a content search, which is collapsed like a directory row. Zero for every other row.
 /// </param>
+/// <param name="Pinned">Whether the row has a bullet before its name. Only the rows the owner gives (see <see cref="GivenRow"/>) are pinned.</param>
+/// <param name="Faint">Whether the row is drawn faint. Only the rows the owner gives are faint.</param>
 internal sealed record FindRow(
     FolderEntry Entry,
     int Depth,
@@ -25,7 +27,9 @@ internal sealed record FindRow(
     string Name,
     IReadOnlyList<int> Matched,
     ContentLine? Line = null,
-    int LineCount = 0);
+    int LineCount = 0,
+    bool Pinned = false,
+    bool Faint = false);
 
 /// <summary>
 /// The rows of a list. A plain listing has one row per entry. Search results are grouped by folder with <see cref="PathTree"/>, below the

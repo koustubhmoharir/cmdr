@@ -34,9 +34,9 @@ public sealed partial class FileListView
         }
 
         CancelLoad();
-        BeginFindSession();
+        BeginFindSession(given: false);
         IsSearching = true;
-        SearchMode = FindMode.Content;
+        SetSearchMode(FindMode.Content);
         ContentQuery = query;
         ContentStatus = null;
         SearchTerms = query.Pattern.Text;

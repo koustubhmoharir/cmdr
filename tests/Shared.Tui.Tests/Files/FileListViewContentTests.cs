@@ -120,17 +120,17 @@ public sealed class FileListViewContentTests
             () => queue.DrainUntil(() => !view.IsSearchRunning));
 
         TerminalScreen screen = screens[^1];
-        Assert.StartsWith("> ▾ docs", screen.Text(1));
-        Assert.StartsWith("    a1.txt  1", screen.Text(2));
-        Assert.Equal("      1 find one", screen.Text(3));
-        Assert.StartsWith("    a2.txt  1", screen.Text(4));
-        Assert.Equal("      1 find two", screen.Text(5));
-        Assert.StartsWith("    a3.txt  1", screen.Text(6));
-        Assert.Equal("      1 find three", screen.Text(7));
-        Assert.StartsWith("  misc/m1.txt  1", screen.Text(8));
-        Assert.Equal("    1 find m", screen.Text(9));
-        Assert.StartsWith("  top.txt  1", screen.Text(10));
-        Assert.Equal("    1 find top", screen.Text(11));
+        Assert.StartsWith("> ▾ docs", screen.Text(0));
+        Assert.StartsWith("    a1.txt  1", screen.Text(1));
+        Assert.Equal("      1 find one", screen.Text(2));
+        Assert.StartsWith("    a2.txt  1", screen.Text(3));
+        Assert.Equal("      1 find two", screen.Text(4));
+        Assert.StartsWith("    a3.txt  1", screen.Text(5));
+        Assert.Equal("      1 find three", screen.Text(6));
+        Assert.StartsWith("  misc/m1.txt  1", screen.Text(7));
+        Assert.Equal("    1 find m", screen.Text(8));
+        Assert.StartsWith("  top.txt  1", screen.Text(9));
+        Assert.Equal("    1 find top", screen.Text(10));
         Assert.Equal(11, view.Entries.Count);
         Assert.Equal(5, view.MatchCount);
         Assert.Equal(5, view.ContentStatus!.MatchedLines);
@@ -157,13 +157,13 @@ public sealed class FileListViewContentTests
             () => Assert.Equal("zz.txt", view.Current!.Name));
 
         TerminalScreen screen = screens[^1];
-        Assert.StartsWith("  text.txt  4", screen.Text(1));
-        Assert.Equal("     1 x find here", screen.Text(2));
-        Assert.Equal("     2 ab·cd find", screen.Text(3));
-        Assert.Equal("     3 …" + new string('b', 35) + " find", screen.Text(4));
-        Assert.Equal("    10 end find", screen.Text(5));
-        Assert.StartsWith("> zz.txt  1", screen.Text(6));
-        Assert.Equal("     1 zz find", screen.Text(7));
+        Assert.StartsWith("  text.txt  4", screen.Text(0));
+        Assert.Equal("     1 x find here", screen.Text(1));
+        Assert.Equal("     2 ab·cd find", screen.Text(2));
+        Assert.Equal("     3 …" + new string('b', 35) + " find", screen.Text(3));
+        Assert.Equal("    10 end find", screen.Text(4));
+        Assert.StartsWith("> zz.txt  1", screen.Text(5));
+        Assert.Equal("     1 zz find", screen.Text(6));
     }
 
     [Fact]
@@ -195,8 +195,8 @@ public sealed class FileListViewContentTests
         Assert.Equal(PickerColors.Directory, screen.At("10 end find").Foreground);
 
         // The count of the file row after its name: "text.txt" then two spaces and the count.
-        int countColumn = screen.Text(1).IndexOf("text.txt  4", StringComparison.Ordinal) + "text.txt  ".Length;
-        Assert.Equal(PickerColors.Directory, screen.Cells[1][countColumn].Attribute.Foreground);
+        int countColumn = screen.Text(0).IndexOf("text.txt  4", StringComparison.Ordinal) + "text.txt  ".Length;
+        Assert.Equal(PickerColors.Directory, screen.Cells[0][countColumn].Attribute.Foreground);
     }
 
     [Fact]
@@ -230,7 +230,7 @@ public sealed class FileListViewContentTests
             () => Assert.True(Host.Key(view, Key.CursorRight)),
             () => Assert.Empty(previews));
 
-        Assert.StartsWith(">     1 find one", screens[^1].Text(3));
+        Assert.StartsWith(">     1 find one", screens[^1].Text(2));
         Assert.Equal(tree.Root, view.Folder);
     }
 
@@ -563,6 +563,90 @@ public sealed class FileListViewContentTests
     {
         ContentSearchRun? run = ContentSearch.Start(folder, query, new ContentSearchOptions { MaxLines = maxLines, ExcludedFolders = excluded }, out string? error);
         return (run, error);
+    }
+
+    [Fact]
+    public void A_content_search_draws_no_header_and_its_first_result_is_on_the_top_row()
+    {
+        using var tree = new NestedTree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.SearchContent(Query("find")),
+            () => queue.DrainUntil(() => !view.IsSearchRunning));
+
+        TerminalScreen screen = screens[^1];
+        Assert.StartsWith("> ▾ docs", screen.Text(0));
+        Assert.StartsWith("    a1.txt  1", screen.Text(1));
+        Assert.Equal("      1 find one", screen.Text(2));
+        for (int y = 0; y < Height; y++)
+        {
+            Assert.DoesNotContain("│", screen.Text(y));
+        }
+
+        Assert.DoesNotContain("Modified", screen.Text(0));
+        Assert.DoesNotContain("Size", screen.Text(0));
+        Assert.Null(view.HeaderBounds(FileListColumnMenu.Modified));
+        Assert.Null(view.HeaderBounds(FileListColumnMenu.Size));
+    }
+
+    [Fact]
+    public void A_click_in_a_content_search_selects_the_row_under_it_on_the_top_row_too()
+    {
+        using var tree = new NestedTree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.SearchContent(Query("find")),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, 5, 3),
+            () => Assert.Equal(tree.A2, view.Current!.FullPath),
+            () => Assert.Equal(3, view.CursorBounds!.Value.Y),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, 5, 0),
+            () => Assert.Equal(Path.Combine(tree.Root, "docs"), view.Current!.FullPath),
+            () => Host.Mouse(app, MouseFlags.LeftButtonClicked, 5, 2),
+            () => Assert.Equal(tree.A1, view.Current!.FullPath));
+    }
+
+    [Fact]
+    public void Ending_the_content_search_brings_the_header_back_with_its_columns()
+    {
+        using var tree = new NestedTree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.SearchContent(Query("find")),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => view.SearchContent(Query(string.Empty)));
+
+        TerminalScreen screen = screens[^1];
+        Assert.StartsWith("  Name", screen.Text(0));
+        Assert.Contains("│", screen.Text(0));
+        Assert.Contains("Modified", screen.Text(0));
+        Assert.Contains("docs", screen.Text(1));
+        Assert.Equal(3, view.Entries.Count);
+        Assert.NotNull(view.HeaderBounds(FileListColumnMenu.Modified));
     }
 
     // A content query for the text, case-insensitive, as a plain text.

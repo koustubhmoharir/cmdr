@@ -28,6 +28,11 @@ public sealed partial class FileListView
             return RaiseContextAtCursor();
         }
 
+        if (IsGiven)
+        {
+            return GivenKey(key);
+        }
+
         if (IsSearching && FindKey(key))
         {
             return true;
@@ -186,12 +191,13 @@ public sealed partial class FileListView
             return true;
         }
 
-        if (point.Y == 0)
+        // The header is the list's first row, unless a content search has none: then the rows start on that row.
+        if (point.Y == 0 && RowsTop > 0)
         {
             return HeaderClicked(mouse, point.X);
         }
 
-        int row = point.Y - 1 + _rows.Viewport.Y;
+        int row = point.Y - RowsTop + _rows.Viewport.Y;
         bool onRow = row >= 0 && row < _entries.Length;
 
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked))
@@ -215,13 +221,14 @@ public sealed partial class FileListView
                 return true;
             }
 
+            // A Given session has no marks, so Ctrl and Shift only move the cursor there.
             _run = null;
-            if (mouse.Flags.HasFlag(MouseFlags.Ctrl))
+            if (mouse.Flags.HasFlag(MouseFlags.Ctrl) && !IsGiven)
             {
                 MoveCursorTo(row);
                 ToggleMarkAt(row);
             }
-            else if (mouse.Flags.HasFlag(MouseFlags.Shift))
+            else if (mouse.Flags.HasFlag(MouseFlags.Shift) && !IsGiven)
             {
                 if (!IsLoading)
                 {
@@ -253,7 +260,7 @@ public sealed partial class FileListView
 
                 ContextRequested?.Invoke(ScreenPointOfRow(row));
             }
-            else if (point.Y >= 1)
+            else if (point.Y >= RowsTop)
             {
                 ContextRequested?.Invoke(mouse.ScreenPosition);
             }
@@ -307,8 +314,47 @@ public sealed partial class FileListView
         return false;
     }
 
+    // The keys of a Given session. The movement keys move (Shift does not mark), Left and Right are the tree keys, and Enter opens the row. Alt+Left,
+    // Alt+Right and Alt+Up do nothing, and so does Ctrl+D: a Given session has no scopes and hides no folder. Every other key is left to the owner, which
+    // includes Space, Insert, Delete, Backspace, Ctrl+A and the printable keys, as a Given session has no marks and no type-ahead.
+    private bool GivenKey(Key key)
+    {
+        if (key == Key.CursorLeft.WithAlt || key == Key.CursorRight.WithAlt || key == Key.CursorUp.WithAlt || key == Key.D.WithCtrl)
+        {
+            return true;
+        }
+
+        if (MoveTarget(key) is { } row)
+        {
+            _run = null;
+            MoveCursorTo(row);
+            return true;
+        }
+
+        if (key == Key.CursorLeft)
+        {
+            LeftInFind();
+            return true;
+        }
+
+        if (key == Key.CursorRight)
+        {
+            RightInFind();
+            return true;
+        }
+
+        if (key == Key.Enter)
+        {
+            Activate();
+            return true;
+        }
+
+        return false;
+    }
+
     // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find session a folder narrows the search to it
-    // instead, and a line row of a content search raises LineActivated for its file and line. Nothing happens while a folder is loading.
+    // instead, and a line row of a content search raises LineActivated for its file and line. In a Given session a folder raises FolderActivated,
+    // as the owner shows it. Nothing happens while a folder is loading.
     private void Activate()
     {
         if (IsLoading || Current is not { } entry)
@@ -324,7 +370,11 @@ public sealed partial class FileListView
 
         if (entry.IsFolder)
         {
-            if (IsSearching)
+            if (IsGiven)
+            {
+                FolderActivated?.Invoke(entry);
+            }
+            else if (IsSearching)
             {
                 Narrow(entry.FullPath);
             }
@@ -481,6 +531,12 @@ public sealed partial class FileListView
                 HeaderContextRequested?.Invoke(menu, HeaderCell(menuColumn));
             }
 
+            return true;
+        }
+
+        // A Given session keeps the order it was given, so a click on the header sorts nothing there.
+        if (IsGiven)
+        {
             return true;
         }
 

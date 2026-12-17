@@ -32,8 +32,9 @@ public sealed partial class FileListView
     protected override bool OnDrawingContent(DrawContext? context)
     {
         int width = Viewport.Width;
-        if (width <= 0 || Viewport.Height <= 0)
+        if (width <= 0 || Viewport.Height <= 0 || RowsTop == 0)
         {
+            // A content search has no header: its rows take the header's row (see RowsTop).
             return true;
         }
 
@@ -62,10 +63,10 @@ public sealed partial class FileListView
         return true;
     }
 
-    // The arrow after a sort column's title, or nothing when the list is not sorted by it. The width of the arrow is reserved for every sortable
-    // column, so the layout does not change with the sort.
+    // The arrow after a sort column's title, or nothing when the list is not sorted by it. A Given session is not sorted, so it shows no arrow. The width
+    // of the arrow is reserved for every sortable column, so the layout does not change with the sort.
     private string SortMark(FolderSortColumn column) =>
-        column != _sortColumn ? string.Empty : _sortAscending ? " ▲" : " ▼";
+        IsGiven || column != _sortColumn ? string.Empty : _sortAscending ? " ▲" : " ▼";
 
     // The text shown in the rows when there are no rows: a folder's error, a load or a search in progress, or that nothing matched.
     private (string Text, bool IsError)? RowsMessage()
@@ -217,11 +218,13 @@ public sealed partial class FileListView
                 return;
             }
 
+            // A faint row, such as a missing file, has its name and its cells faint.
+            TextStyle faint = found.Faint ? TextStyle.Faint : TextStyle.None;
             int nameWidth = Math.Max(0, layout.NameWidth - NameGutter);
             if (nameWidth > 0)
             {
                 Move(NameGutter, y);
-                int drawn = DrawName(list.NameLineOf(row), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
+                int drawn = DrawName(list.NameLineOf(row), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }
@@ -238,14 +241,14 @@ public sealed partial class FileListView
                 var pieces = CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned);
                 foreach ((string text, Color colour, bool keepsWeight) in pieces)
                 {
-                    SetAttribute(new Attribute(colour, band, keepsWeight ? TextStyle.None : rowStyle));
+                    SetAttribute(new Attribute(colour, band, (keepsWeight ? TextStyle.None : rowStyle) | faint));
                     AddStr(text);
                 }
             }
         }
 
         // Draws a name in at most the width, cut as TextWidth.Truncate cuts text. Runs of characters with the same tone and match are drawn together,
-        // each with its look (see NameLook). It returns the columns drawn, which the caller pads to the width.
+        // each with its look (see NameLook), and with the faint style of the row. It returns the columns drawn, which the caller pads to the width.
         private int DrawName(
             NameLine line,
             int width,
@@ -255,7 +258,8 @@ public sealed partial class FileListView
             bool focused,
             Color band,
             TextStyle rowStyle,
-            Attribute bandAttribute)
+            Attribute bandAttribute,
+            TextStyle faint)
         {
             string label = TextWidth.Truncate(line.Text, width);
             bool cut = TextWidth.Columns(line.Text) > width;
@@ -269,19 +273,23 @@ public sealed partial class FileListView
                     end++;
                 }
 
-                SetAttribute(NameLook(line.Tones[index], line.Matched[index], cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                SetAttribute(WithStyle(NameLook(line.Tones[index], line.Matched[index], cells, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
                 AddStr(line.Text.Substring(index, end - index));
                 index = end;
             }
 
             if (cut)
             {
-                SetAttribute(NameLook(line.Tones[kept], false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                SetAttribute(WithStyle(NameLook(line.Tones[kept], false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute), faint));
                 AddStr(label[kept..]);
             }
 
             return TextWidth.Columns(label);
         }
+
+        // The look with more styles added, such as the faint style of a row. The look is unchanged when there is none to add.
+        private static Attribute WithStyle(Attribute look, TextStyle style) =>
+            style == TextStyle.None ? look : new Attribute(look.Foreground, look.Background, look.Style | style);
 
         // A line row of a content search: its line number in the dim colour, right-aligned in the width of the widest number shown, then one space and
         // its text, which runs to the right edge of the row whatever the columns are. The indent is drawn on the band. The text is laid out by
@@ -344,6 +352,7 @@ public sealed partial class FileListView
                 NameTone.Folder => cells.FolderName,
                 NameTone.Dim => PickerColors.Directory,
                 NameTone.Text => cells.Normal,
+                NameTone.Pin => PickerColors.Repo,
                 _ => cells.FileName,
             };
             Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
