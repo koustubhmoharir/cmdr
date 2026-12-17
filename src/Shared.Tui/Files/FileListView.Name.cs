@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Shared.Core;
 
@@ -13,12 +14,16 @@ namespace Shared.Tui.Files;
 /// </remarks>
 public sealed partial class FileListView
 {
-    // The tone of a character of a name: plain for the indent, the folder colour for a folder's part, and the file colour for a file's part.
+    // The tone of a character of a name: plain for the indent, the folder colour for a folder's part, and the file colour for a file's part. A dim tone
+    // is the secondary text of a row, such as a file's count of matching lines and a line's number. The text tone is the normal foreground, for a
+    // line's text.
     private enum NameTone
     {
         Plain,
         Folder,
         File,
+        Dim,
+        Text,
     }
 
     // A name as drawn: its text, and the tone and the match of each character of it.
@@ -61,6 +66,12 @@ public sealed partial class FileListView
 
         Add(found.Directory, NameTone.Folder, 0);
         Add(found.Name, nameTone, found.Directory.Length);
+        if (found.LineCount > 0)
+        {
+            Add("  ", nameTone, -1);
+            Add(found.LineCount.ToString(CultureInfo.InvariantCulture), NameTone.Dim, -1);
+        }
+
         return new NameLine(text.ToString(), tones, matched);
     }
 

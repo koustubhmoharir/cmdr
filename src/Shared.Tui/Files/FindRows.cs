@@ -11,7 +11,21 @@ namespace Shared.Tui.Files;
 /// <param name="Directory">The directory part shown before the name, ending in <c>/</c>, relative to the directory row above it. Empty for a directory row.</param>
 /// <param name="Name">The name shown after the directory part. A directory row's name may join several folders, such as <c>src/Termex</c>.</param>
 /// <param name="Matched">The indexes into <see cref="Directory"/> followed by <see cref="Name"/> of the characters that matched the search, in order.</param>
-internal sealed record FindRow(FolderEntry Entry, int Depth, bool IsDirectory, string Directory, string Name, IReadOnlyList<int> Matched);
+/// <param name="Line">
+/// The matching line a row shows in a content search, or null for every other row. A line row's <see cref="Entry"/> is its file's.
+/// </param>
+/// <param name="LineCount">
+/// The number of matching lines of a file row in a content search, which is collapsed like a directory row. Zero for every other row.
+/// </param>
+internal sealed record FindRow(
+    FolderEntry Entry,
+    int Depth,
+    bool IsDirectory,
+    string Directory,
+    string Name,
+    IReadOnlyList<int> Matched,
+    ContentLine? Line = null,
+    int LineCount = 0);
 
 /// <summary>
 /// The rows of a list. A plain listing has one row per entry. Search results are grouped by folder with <see cref="PathTree"/>, below the
@@ -67,11 +81,50 @@ internal static class FindRows
     }
 
     /// <summary>
-    /// The rows that are shown: those not below a collapsed directory row. The rows are in depth-first order, so the rows below a directory row
-    /// follow it directly, and end at the first row that is not deeper.
+    /// Groups the files of a content search as <see cref="Group"/> groups results: each file is a result with a score of zero and no matched
+    /// positions, so the files keep the order of the search. A file row has its line count, and below it come its line rows, one per matching
+    /// line in file order, at the file's depth plus one.
     /// </summary>
-    /// <param name="rows">The rows, as <see cref="Group"/> or <see cref="Plain"/> gives them.</param>
-    /// <param name="collapsed">The full paths of the directory rows that are collapsed.</param>
+    /// <param name="files">The files with matching lines, in the order of the search.</param>
+    public static List<FindRow> GroupContent(IReadOnlyList<ContentFileMatch> files)
+    {
+        ArgumentNullException.ThrowIfNull(files);
+
+        var results = new List<FolderSearchResult>(files.Count);
+        var byPath = new Dictionary<string, ContentFileMatch>(PathComparison.Comparer);
+        foreach (ContentFileMatch file in files)
+        {
+            results.Add(new FolderSearchResult(file.Entry, file.RelativePath, 0, []));
+            byPath.TryAdd(file.Entry.FullPath, file);
+        }
+
+        List<FindRow> grouped = Group(results);
+        var rows = new List<FindRow>(grouped.Count);
+        foreach (FindRow row in grouped)
+        {
+            if (row.IsDirectory || !byPath.TryGetValue(row.Entry.FullPath, out ContentFileMatch? file))
+            {
+                rows.Add(row);
+                continue;
+            }
+
+            rows.Add(row with { LineCount = file.Lines.Count });
+            foreach (ContentLine line in file.Lines)
+            {
+                rows.Add(new FindRow(row.Entry, row.Depth + 1, false, string.Empty, string.Empty, [], line));
+            }
+        }
+
+        return rows;
+    }
+
+    /// <summary>
+    /// The rows that are shown: those not below a collapsed row. A directory row or a file row with lines can be collapsed (see
+    /// <see cref="CanCollapse"/>). The rows are in depth-first order, so the rows below a collapsed row follow it directly, and end at the
+    /// first row that is not deeper.
+    /// </summary>
+    /// <param name="rows">The rows, as <see cref="Group"/>, <see cref="GroupContent"/> or <see cref="Plain"/> gives them.</param>
+    /// <param name="collapsed">The full paths of the rows that are collapsed.</param>
     public static List<FindRow> Visible(IReadOnlyList<FindRow> rows, IReadOnlySet<string> collapsed)
     {
         var shown = new List<FindRow>(rows.Count);
@@ -89,7 +142,7 @@ internal static class FindRows
             }
 
             shown.Add(row);
-            if (row.IsDirectory && collapsed.Contains(row.Entry.FullPath))
+            if (CanCollapse(row) && collapsed.Contains(row.Entry.FullPath))
             {
                 hiddenBelow = row.Depth;
             }
@@ -97,6 +150,9 @@ internal static class FindRows
 
         return shown;
     }
+
+    /// <summary>Whether a row can be collapsed and expanded: a directory row, or a file row of a content search that has lines.</summary>
+    internal static bool CanCollapse(FindRow row) => row.IsDirectory || row.LineCount > 0;
 
     /// <summary>
     /// Maps the matched positions of a relative path onto the text shown at its end. The shown text is the last <paramref name="shownLength"/>

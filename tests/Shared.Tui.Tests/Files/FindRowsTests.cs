@@ -128,6 +128,63 @@ public sealed class FindRowsTests
         Assert.False(rows[0].IsDirectory);
     }
 
+    [Fact]
+    public void Content_files_have_their_lines_below_them_one_level_deeper_and_their_line_count()
+    {
+        List<FindRow> rows = FindRows.GroupContent([ContentFile("docs/a.txt", (3, "x"), (5, "y")), ContentFile("x.txt", (1, "z"))]);
+
+        Assert.Equal([2, 0, 0, 1, 0], rows.Select(row => row.LineCount));
+        Assert.Equal([0, 1, 1, 0, 1], rows.Select(row => row.Depth));
+        Assert.Equal(["a.txt", "x.txt"], rows.Where(row => row.Line is null).Select(row => row.Name));
+        Assert.Equal([3, 5, 1], rows.Where(row => row.Line is not null).Select(row => row.Line!.LineNumber));
+        Assert.Same(rows[0].Entry, rows[1].Entry);
+        Assert.All(rows.Where(row => row.Line is not null), row => Assert.False(row.IsDirectory));
+        Assert.Equal("docs/", rows[0].Directory);
+    }
+
+    [Fact]
+    public void Content_files_in_a_folder_with_three_or_more_files_sit_under_a_directory_row_in_the_order_of_the_search()
+    {
+        List<FindRow> rows = FindRows.GroupContent(
+            [ContentFile("docs/a1.txt", (1, "x")), ContentFile("docs/a2.txt", (1, "x")), ContentFile("docs/a3.txt", (1, "x")), ContentFile("top.txt", (2, "x"))]);
+
+        Assert.Equal(["docs", "a1.txt", "", "a2.txt", "", "a3.txt", "", "top.txt", ""], rows.Select(row => row.Name));
+        Assert.Equal([0, 1, 2, 1, 2, 1, 2, 0, 1], rows.Select(row => row.Depth));
+        Assert.True(rows[0].IsDirectory);
+        Assert.Equal(0, rows[0].LineCount);
+    }
+
+    [Fact]
+    public void Visible_hides_the_lines_of_a_collapsed_file_row_and_keeps_the_rows_after_it()
+    {
+        List<FindRow> rows = FindRows.GroupContent([ContentFile("docs/a.txt", (3, "x"), (5, "y")), ContentFile("x.txt", (1, "z"))]);
+        string file = Path.Combine(Root, "docs", "a.txt");
+
+        List<FindRow> shown = FindRows.Visible(rows, new HashSet<string>([file], PathComparison.Comparer));
+
+        Assert.Equal(["a.txt", "x.txt", ""], shown.Select(row => row.Name));
+        Assert.Equal(3, shown.Count);
+    }
+
+    [Fact]
+    public void Only_a_directory_row_or_a_file_with_lines_can_be_collapsed()
+    {
+        List<FindRow> rows = FindRows.GroupContent([ContentFile("docs/a.txt", (3, "x")), ContentFile("x.txt", (1, "z"))]);
+
+        Assert.True(FindRows.CanCollapse(rows[0]));
+        Assert.False(FindRows.CanCollapse(rows[1]));
+        Assert.False(FindRows.CanCollapse(FindRows.Plain([new FolderEntry("p", Path.Combine(Root, "p"), false, false, 1, null)])[0]));
+    }
+
+    // A content file of a search: its path relative to the root, and the lines it matched, each given by its number and text.
+    private static ContentFileMatch ContentFile(string relative, params (int Number, string Text)[] lines)
+    {
+        string path = Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
+        var entry = new FolderEntry(Path.GetFileName(path), path, false, false, 0, null);
+        ContentLine[] matched = lines.Select(line => new ContentLine(line.Number, line.Text, 0, [new SearchMatch(0, 1)])).ToArray();
+        return new ContentFileMatch(entry, relative, matched);
+    }
+
     // A result of a search: its path relative to the root, and the positions matched in it. The entry is named by the last part of its path.
     private static FolderSearchResult Result(string relative, bool folder = false, int score = 100, int[]? positions = null)
     {

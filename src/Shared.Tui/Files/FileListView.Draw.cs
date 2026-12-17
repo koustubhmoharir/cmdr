@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shared.Core;
 using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
@@ -209,6 +210,13 @@ public sealed partial class FileListView
             Move(1, y);
             AddStr(marked ? "*" : " ");
 
+            FindRow found = list._shown[row];
+            if (found.Line is { } line)
+            {
+                DrawLine(list, found, line, y, width, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
+                return;
+            }
+
             int nameWidth = Math.Max(0, layout.NameWidth - NameGutter);
             if (nameWidth > 0)
             {
@@ -275,6 +283,44 @@ public sealed partial class FileListView
             return TextWidth.Columns(label);
         }
 
+        // A line row of a content search: its line number in the dim colour, right-aligned in the width of the widest number shown, then one space and
+        // its text, which runs to the right edge of the row whatever the columns are. The indent is drawn on the band. The text is laid out by
+        // ContentLineLayout; its matches are in the match colour, and the cursor's and marked rows take the block of their colour across the text.
+        private void DrawLine(
+            FileListView list,
+            FindRow found,
+            ContentLine line,
+            int y,
+            int width,
+            FileListColors cells,
+            bool isCursor,
+            bool marked,
+            bool focused,
+            Color band,
+            TextStyle rowStyle,
+            Attribute bandAttribute)
+        {
+            int start = NameGutter + 2 * found.Depth;
+            int numberWidth = list._lineNumberWidth;
+            Attribute textLook = NameLook(NameTone.Text, false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
+            Move(start, y);
+            SetAttribute(NameLook(NameTone.Dim, false, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+            AddStr(line.LineNumber.ToString(CultureInfo.InvariantCulture).PadLeft(numberWidth));
+            SetAttribute(textLook);
+            AddStr(" ");
+
+            int x = start + numberWidth + 1;
+            foreach ((string piece, bool matched) in ContentLineLayout.Pieces(line, width - x))
+            {
+                SetAttribute(NameLook(NameTone.Text, matched, cells, isCursor, marked, focused, band, rowStyle, bandAttribute));
+                AddStr(piece);
+                x += TextWidth.Columns(piece);
+            }
+
+            SetAttribute(textLook);
+            AddStr(new string(' ', Math.Max(0, width - x)));
+        }
+
         // The look of a character of a name: the indent is drawn on the band, and a folder's or a file's part as NameAttribute gives its colour. A
         // matched character is in the match colour instead, and bold.
         private static Attribute NameLook(
@@ -293,7 +339,13 @@ public sealed partial class FileListView
                 return bandAttribute;
             }
 
-            Color colour = matched ? cells.Match : tone == NameTone.Folder ? cells.FolderName : cells.FileName;
+            Color colour = matched ? cells.Match : tone switch
+            {
+                NameTone.Folder => cells.FolderName,
+                NameTone.Dim => PickerColors.Directory,
+                NameTone.Text => cells.Normal,
+                _ => cells.FileName,
+            };
             Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
             return matched ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold) : look;
         }

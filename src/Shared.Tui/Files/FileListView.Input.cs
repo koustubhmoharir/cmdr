@@ -135,7 +135,7 @@ public sealed partial class FileListView
         Rune rune = key.AsRune;
         if (rune != default && !Rune.IsControl(rune) && rune != new Rune(' '))
         {
-            int? target = _typeAhead.Type(_entries, _cursor, rune.ToString(), _clock());
+            int? target = _typeAhead.Type(TypeAheadEntries(), _cursor, rune.ToString(), _clock());
             if (target is { } found)
             {
                 _run = null;
@@ -146,6 +146,24 @@ public sealed partial class FileListView
         }
 
         return false;
+    }
+
+    // The entries that typed letters jump between. A line row of a content search stands for its file, so it is given a nameless entry that no
+    // letters match: the jump lands on the file's own row, never on one of its lines.
+    private IReadOnlyList<FolderEntry> TypeAheadEntries()
+    {
+        if (!Array.Exists(_shown, row => row.Line is not null))
+        {
+            return _entries;
+        }
+
+        var entries = new FolderEntry[_entries.Length];
+        for (int i = 0; i < entries.Length; i++)
+        {
+            entries[i] = _shown[i].Line is null ? _entries[i] : _entries[i] with { Name = string.Empty };
+        }
+
+        return entries;
     }
 
     /// <inheritdoc/>
@@ -290,11 +308,17 @@ public sealed partial class FileListView
     }
 
     // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find session a folder narrows the search to it
-    // instead. Nothing happens while a folder is loading.
+    // instead, and a line row of a content search raises LineActivated for its file and line. Nothing happens while a folder is loading.
     private void Activate()
     {
         if (IsLoading || Current is not { } entry)
         {
+            return;
+        }
+
+        if (_shown[_cursor].Line is { } line)
+        {
+            LineActivated?.Invoke(entry, line);
             return;
         }
 

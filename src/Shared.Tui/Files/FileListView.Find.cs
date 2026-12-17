@@ -70,17 +70,32 @@ public sealed partial class FileListView
             after++;
         }
 
-        string? next = after < _shown.Length
-            ? _shown[after].Entry.FullPath
-            : index > 0 ? _shown[index - 1].Entry.FullPath : null;
+        FindRow? target = after < _shown.Length ? _shown[after] : index > 0 ? _shown[index - 1] : null;
         _excluded.Add(entry.FullPath);
-        ReplaceResults(_results, next, index);
+        ReplaceFound(target?.Entry.FullPath, target?.Line?.LineNumber, index);
         RepeatSearch();
         Notify();
     }
 
-    // Left in a find session: a directory row that is expanded collapses; any other row goes to the row that holds it, one level up. A row at the top
-    // has none, and nothing happens.
+    // Begins a find session, unless one is running: the folder shown is remembered, and the session starts in it, with no folder hidden and no
+    // directory row collapsed.
+    private void BeginFindSession()
+    {
+        if (IsSearching)
+        {
+            return;
+        }
+
+        _memos[Folder] = CaptureMemo();
+        _collapsed.Clear();
+        _excluded.Clear();
+        _scopes.Clear();
+        _scopes.Add(Folder);
+        _scopeIndex = 0;
+    }
+
+    // Left in a find session: a row that can be collapsed (a directory row, or a file row of a content search) collapses when it is expanded; any
+    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens.
     private void LeftInFind()
     {
         if (IsLoading || Current is not { } entry)
@@ -89,7 +104,7 @@ public sealed partial class FileListView
         }
 
         FindRow row = _shown[_cursor];
-        if (row.IsDirectory && _collapsed.Add(entry.FullPath))
+        if (FindRows.CanCollapse(row) && _collapsed.Add(entry.FullPath))
         {
             ShowRowsKeeping(entry.FullPath);
             return;
@@ -105,8 +120,9 @@ public sealed partial class FileListView
         }
     }
 
-    // Right in a find session: a directory row that is collapsed expands, and one that is expanded moves to its first row. A file's preview is asked for,
-    // as in a listing; a folder that matched has no rows below it, so Right does nothing there.
+    // Right in a find session: a row that can be collapsed expands when it is collapsed, and moves to its first row below when it is expanded. On a
+    // line row the preview of its file is asked for at the line. A file's preview is asked for, as in a listing; a folder that matched has no rows
+    // below it, so Right does nothing there.
     private void RightInFind()
     {
         if (IsLoading || Current is not { } entry)
@@ -115,7 +131,13 @@ public sealed partial class FileListView
         }
 
         FindRow row = _shown[_cursor];
-        if (row.IsDirectory)
+        if (row.Line is { } line)
+        {
+            LinePreviewRequested?.Invoke(entry, line);
+            return;
+        }
+
+        if (FindRows.CanCollapse(row))
         {
             if (_collapsed.Remove(entry.FullPath))
             {
@@ -142,7 +164,7 @@ public sealed partial class FileListView
         CancelLoad();
         _searchKeepsCursor = false;
         ResetNameWidth();
-        ReplaceResults([], null, 0);
+        ClearResults();
         StartSearchWorker(publishPartial: true);
         Notify();
     }

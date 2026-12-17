@@ -1,3 +1,4 @@
+using System.Globalization;
 using Shared.Core;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -51,6 +52,7 @@ public sealed partial class FileListView : View
     private IReadOnlyList<FileListColumn> _columns;
     private readonly Func<string, CancellationToken, FolderContents> _read;
     private readonly Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> _searchFunction;
+    private readonly Func<string, ContentQuery, IReadOnlyList<string>, (ContentSearchRun? Run, string? Error)> _contentSearchFunction;
     private readonly Action<Action> _post;
     private readonly TimeSpan _grace;
     private readonly TimeSpan _publishInterval;
@@ -107,6 +109,10 @@ public sealed partial class FileListView : View
     private bool _searchRunning;
     private bool _searchKeepsCursor;
 
+    // The content search of a find session: the files it has found, as the rows show them, and the width of the line numbers of the line rows shown.
+    private IReadOnlyList<ContentFileMatch> _contentFiles = [];
+    private int _lineNumberWidth;
+
     // The delayed start of a search, while the user types: the timer, and the sequence number that a start must still match to run (see CancelSearchWorker).
     private Timer? _searchDelayTimer;
     private int _searchDelaySeq;
@@ -139,6 +145,10 @@ public sealed partial class FileListView : View
     /// <param name="searchDelay">
     /// How long the typing of words must pause before a search starts. Null uses 150 ms; zero starts the search at once.
     /// </param>
+    /// <param name="contentSearch">
+    /// Starts a content search below a folder for the query, excluding the folders given, and returns its run or the error. Null starts it with
+    /// <see cref="ContentSearch.Start"/>.
+    /// </param>
     internal FileListView(
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
@@ -149,7 +159,8 @@ public sealed partial class FileListView : View
         TimeSpan? publishInterval,
         Func<DateTime>? clock,
         Func<FolderEntry, FileDetails>? readDetails = null,
-        TimeSpan? searchDelay = null)
+        TimeSpan? searchDelay = null,
+        Func<string, ContentQuery, IReadOnlyList<string>, (ContentSearchRun? Run, string? Error)>? contentSearch = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         _app = app;
@@ -162,6 +173,7 @@ public sealed partial class FileListView : View
             folder,
             terms,
             new FolderSearchOptions { Filter = filter, ExcludedFolders = excluded, Source = CandidateSources.ForSearch() }));
+        _contentSearchFunction = contentSearch ?? ((folder, query, excluded) => StartContentSearch(folder, query, excluded));
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
         _publishInterval = publishInterval ?? DefaultPublishInterval;
@@ -194,6 +206,18 @@ public sealed partial class FileListView : View
     /// list does nothing else with the key.
     /// </summary>
     public event Action<FolderEntry>? PreviewRequested;
+
+    /// <summary>
+    /// Raised when Right is pressed on a line row of a content search. The owner shows the file with the line's match under the cursor. The list
+    /// does nothing else with the key.
+    /// </summary>
+    public event Action<FolderEntry, ContentLine>? LinePreviewRequested;
+
+    /// <summary>
+    /// Raised when Enter or a double click is used on a line row of a content search, and the list does not open files itself. A file row raises
+    /// <see cref="FileActivated"/> instead.
+    /// </summary>
+    public event Action<FolderEntry, ContentLine>? LineActivated;
 
     /// <summary>
     /// Raised when the context key (<see cref="PopoverMenu.DefaultKey"/> or Shift+F10) is pressed, and on a right click. The point is on the screen:
@@ -235,7 +259,12 @@ public sealed partial class FileListView : View
                 return Current is { } current ? [current] : [];
             }
 
-            return _listed.Select(row => row.Entry).Where(entry => _marks.Contains(entry.FullPath)).ToArray();
+            // A file's line rows stand for the file, so each file is listed once, at its first row.
+            return _listed
+                .Select(row => row.Entry)
+                .Where(entry => _marks.Contains(entry.FullPath))
+                .DistinctBy(entry => entry.FullPath, PathComparison.Comparer)
+                .ToArray();
         }
     }
 
@@ -248,8 +277,20 @@ public sealed partial class FileListView : View
     /// <summary>True while a folder is being read and its result is not applied yet.</summary>
     public bool IsLoading { get; private set; }
 
-    /// <summary>The words of the search shown, running or finished, or empty when the folder is listed.</summary>
+    /// <summary>The words of the search shown, running or finished, or empty when the folder is listed. In a content search, the text searched for.</summary>
     public string SearchTerms { get; private set; } = string.Empty;
+
+    /// <summary>The mode of the find session: the names (<see cref="FindMode.Name"/>) or the content of the files. It is a name search when no search runs.</summary>
+    public FindMode SearchMode { get; private set; } = FindMode.Name;
+
+    /// <summary>The query of the content search shown, or null outside a content search (see <see cref="SearchContent"/>).</summary>
+    public ContentQuery? ContentQuery { get; private set; }
+
+    /// <summary>
+    /// The state of the content search shown at its last applied snapshot: the files, the counts and whether it has finished. Null outside a content
+    /// search.
+    /// </summary>
+    public ContentSearchSnapshot? ContentStatus { get; private set; }
 
     /// <summary>True from the start of a search until a folder is listed again. It stays true when the search has finished.</summary>
     public bool IsSearching { get; private set; }
@@ -381,7 +422,7 @@ public sealed partial class FileListView : View
                 return;
             }
 
-            Reapply(Current?.FullPath, 0);
+            Reapply();
             if (IsSearching)
             {
                 RepeatSearch();
@@ -509,7 +550,7 @@ public sealed partial class FileListView : View
 
         _sortColumn = column;
         _sortAscending = ascending;
-        Reapply(Current?.FullPath, 0);
+        Reapply();
         Notify();
     }
 
@@ -540,25 +581,17 @@ public sealed partial class FileListView : View
         }
 
         CancelLoad();
-        if (!IsSearching)
-        {
-            _memos[Folder] = CaptureMemo();
-
-            // A new find session starts in the folder shown, with no folder hidden and no directory row collapsed.
-            _collapsed.Clear();
-            _excluded.Clear();
-            _scopes.Clear();
-            _scopes.Add(Folder);
-            _scopeIndex = 0;
-        }
-
+        BeginFindSession();
         IsSearching = true;
+        SearchMode = FindMode.Name;
+        ContentQuery = null;
+        ContentStatus = null;
         SearchTerms = trimmed;
         IsSearchTruncated = false;
         Error = null;
         _searchKeepsCursor = false;
         ResetNameWidth();
-        ReplaceResults([], null, 0);
+        ClearResults();
         if (_searchDelay == TimeSpan.Zero)
         {
             StartSearchWorker(publishPartial: true);
@@ -742,6 +775,10 @@ public sealed partial class FileListView : View
 
         IsSearching = false;
         SearchTerms = string.Empty;
+        SearchMode = FindMode.Name;
+        ContentQuery = null;
+        ContentStatus = null;
+        _contentFiles = [];
         IsSearchTruncated = false;
         Folder = folder;
         Error = contents.Error;
@@ -834,22 +871,45 @@ public sealed partial class FileListView : View
         PutRows(FindRows.Group(kept), keepPath, fallbackRow);
     }
 
-    // Puts the same entries or results in place again, after the filter, the sort or the hidden folders changed.
-    private void Reapply(string? keepPath, int fallbackRow)
+    // Empties the results of the mode of the find session, and the rows with them.
+    private void ClearResults()
     {
-        if (IsSearching)
+        _results = [];
+        _contentFiles = [];
+        ContentStatus = null;
+        ReplaceFound(null, null, 0);
+    }
+
+    // Puts the results of the find session's mode in place: the search results of a name search, or the files of a content search.
+    private void ReplaceFound(string? keepPath, int? keepLine, int fallbackRow)
+    {
+        if (SearchMode == FindMode.Content)
         {
-            ReplaceResults(_results, keepPath, fallbackRow);
+            ReplaceContent(_contentFiles, keepPath, keepLine, fallbackRow);
         }
         else
         {
-            Replace(_raw, keepPath, fallbackRow);
+            ReplaceResults(_results, keepPath, fallbackRow);
         }
     }
 
-    // Puts rows in place: the marks that are still listed are kept, and the cursor goes to the entry with the path, else to the fallback row (clamped),
-    // else to the first row when there is no fallback row. The rows shown are those not below a collapsed folder.
-    private void PutRows(List<FindRow> listed, string? keepPath, int fallbackRow)
+    // Puts the same entries or results in place again, after the filter, the sort or the hidden folders changed. The cursor's entry and line are kept.
+    private void Reapply()
+    {
+        if (IsSearching)
+        {
+            ReplaceFound(Current?.FullPath, CurrentLine, 0);
+        }
+        else
+        {
+            Replace(_raw, Current?.FullPath, 0);
+        }
+    }
+
+    // Puts rows in place: the marks that are still listed are kept, and the cursor goes to the entry with the path (and to its line row, when a line is
+    // given and shown), else to the fallback row (clamped), else to the first row when there is no fallback row. The rows shown are those not below a
+    // collapsed row.
+    private void PutRows(List<FindRow> listed, string? keepPath, int fallbackRow, int? keepLine = null)
     {
         _listed = listed;
         ShowRows();
@@ -857,7 +917,7 @@ public sealed partial class FileListView : View
         _marks.RemoveWhere(path => !listedPaths.Contains(path));
         _run = null;
 
-        int index = keepPath is null ? -1 : IndexOfPath(keepPath);
+        int index = keepPath is null ? -1 : IndexOfRow(keepPath, keepLine);
         _cursor = index >= 0 ? index : Math.Clamp(fallbackRow, 0, Math.Max(0, _entries.Length - 1));
         Measure();
         _rows.SetContentHeight(_entries.Length);
@@ -871,6 +931,35 @@ public sealed partial class FileListView : View
     {
         _shown = [.. FindRows.Visible(_listed, _collapsed)];
         _entries = [.. _shown.Select(row => row.Entry)];
+
+        // The line numbers are as wide as the widest of the line rows shown, so that they are aligned on the right.
+        int widest = 0;
+        foreach (FindRow row in _shown)
+        {
+            if (row.Line is { } line)
+            {
+                widest = Math.Max(widest, line.LineNumber);
+            }
+        }
+
+        _lineNumberWidth = widest == 0 ? 0 : widest.ToString(CultureInfo.InvariantCulture).Length;
+    }
+
+    // The row of an entry: the row of its line when a line is given and shown, else its first row (the file's or the folder's), or -1 when none is shown.
+    private int IndexOfRow(string path, int? line)
+    {
+        if (line is int number)
+        {
+            int found = Array.FindIndex(
+                _shown,
+                row => row.Line?.LineNumber == number && PathComparison.Comparer.Equals(row.Entry.FullPath, path));
+            if (found >= 0)
+            {
+                return found;
+            }
+        }
+
+        return IndexOfPath(path);
     }
 
     // Whether a folder is left out of the search, or is below one that is.
@@ -956,7 +1045,8 @@ public sealed partial class FileListView : View
         StartSearchWorker(publishPartial: true);
     }
 
-    // With publishPartial the results are shown as they are found; without it only when the search has finished.
+    // With publishPartial the results are shown as they are found; without it only when the search has finished. A content search that cannot start
+    // (an invalid pattern) shows its error and no rows.
     private void StartSearchWorker(bool publishPartial)
     {
         CancelSearchWorker();
@@ -965,18 +1055,42 @@ public sealed partial class FileListView : View
         var cancellation = new CancellationTokenSource();
         _searchCts = cancellation;
         string folder = SearchScope;
-        string terms = SearchTerms;
         IReadOnlyList<string> excluded = [.. _excluded];
-        Func<FolderEntry, bool>? filter = _filter;
-        FolderSearchRun search = _searchFunction(folder, terms, excluded, filter);
+        SearchWork? work = SearchMode == FindMode.Content ? StartContentWork(folder, excluded) : StartNameWork(folder, excluded);
+        if (work is null)
+        {
+            return;
+        }
+
+        Task.Run(() => RunSearch(id, work, publishPartial, cancellation.Token), cancellation.Token);
+    }
+
+    // The name search of the words in the folder, with the filter, as a work for the worker.
+    private SearchWork StartNameWork(string folder, IReadOnlyList<string> excluded)
+    {
+        FolderSearchRun search = _searchFunction(folder, SearchTerms, excluded, _filter);
         _searchRun = search;
-        Task.Run(() => RunSearch(id, search, publishPartial, cancellation.Token), cancellation.Token);
+        return new SearchWork(
+            cancellation => search.Run(cancellation),
+            () =>
+            {
+                FolderSearchSnapshot snapshot = search.Snapshot();
+                FolderSearchResult[] results = [.. snapshot.Results];
+                return new Found(
+                    snapshot.Matched,
+                    snapshot.Truncated,
+                    () =>
+                    {
+                        CarryDetails(results);
+                        ReplaceResults(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
+                    });
+            });
     }
 
     // The search on the thread pool. A timer publishes the best results so far whenever the number of matches has changed since the last time, so
     // that a match is shown also when the search goes on for long without finding another. The posts are made under the lock, so none can follow
     // the final one.
-    private void RunSearch(int id, FolderSearchRun search, bool publishPartial, CancellationToken cancellation)
+    private void RunSearch(int id, SearchWork work, bool publishPartial, CancellationToken cancellation)
     {
         var gate = new Lock();
         long published = -1;
@@ -987,24 +1101,22 @@ public sealed partial class FileListView : View
         {
             lock (gate)
             {
-                FolderSearchSnapshot snapshot = search.Snapshot();
-                if (finished || (!final && snapshot.Matched == published))
+                Found found = work.Take();
+                if (finished || (!final && found.Matched == published))
                 {
                     return;
                 }
 
                 finished = final;
-                published = snapshot.Matched;
-                FolderSearchResult[] results = [.. snapshot.Results];
-                bool truncated = snapshot.Truncated;
-                _post(() => ApplySearch(id, results, truncated, final, error));
+                published = found.Matched;
+                _post(() => ApplySearch(id, found, final, error));
             }
         }
 
         using Timer? timer = publishPartial ? new Timer(_ => Publish(final: false), null, _publishInterval, _publishInterval) : null;
         try
         {
-            search.Run(cancellation);
+            work.Run(cancellation);
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -1019,7 +1131,7 @@ public sealed partial class FileListView : View
     }
 
     // Shows the results published so far, on the UI thread. They are in the order of their score, so they are not sorted by a column.
-    private void ApplySearch(int id, FolderSearchResult[] results, bool truncated, bool final, string? error)
+    private void ApplySearch(int id, Found found, bool final, string? error)
     {
         if (_disposed || id != _searchSeq || !IsSearching)
         {
@@ -1029,12 +1141,11 @@ public sealed partial class FileListView : View
         if (final)
         {
             _searchRunning = false;
-            IsSearchTruncated = truncated;
+            IsSearchTruncated = found.Truncated;
             Error = error;
         }
 
-        CarryDetails(results);
-        ReplaceResults(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
+        found.Show();
         Notify();
     }
 
@@ -1128,14 +1239,20 @@ public sealed partial class FileListView : View
         {
             FileListColumn column = _columns[i];
             int enough = column.MaxWidth <= column.MinWidth ? 0 : column.MaxWidth;
-            foreach (FolderEntry entry in _entries)
+            foreach (FindRow found in _shown)
             {
                 if (widest[i] >= enough && (!column.HideWhenEmpty || hasText[i]))
                 {
                     break;
                 }
 
-                string text = FileListText.Printable(column.Text(entry));
+                // A line row stands for its file, whose columns it does not show, so the file is measured at its name's row only.
+                if (found.Line is not null)
+                {
+                    continue;
+                }
+
+                string text = FileListText.Printable(column.Text(found.Entry));
                 hasText[i] |= text.Length > 0;
                 widest[i] = Math.Max(widest[i], TextWidth.Columns(text));
             }
@@ -1163,7 +1280,11 @@ public sealed partial class FileListView : View
         int end = Math.Min(_entries.Length, top + _rows.Viewport.Height);
         for (int row = top; row < end; row++)
         {
-            need = Math.Max(need, NameGutter + TextWidth.Columns(NameCell(row)));
+            // A line row is not a name: it spans the width, so it does not widen the name region.
+            if (_shown[row].Line is null)
+            {
+                need = Math.Max(need, NameGutter + TextWidth.Columns(NameCell(row)));
+            }
         }
 
         if (need <= _nameWanted)
@@ -1220,6 +1341,12 @@ public sealed partial class FileListView : View
     }
 
     private void OnDefaultAttributeChanged(object? sender, ValueChangedEventArgs<Attribute?> e) => Redraw();
+
+    // A search as the worker runs it: how to run it, and how to take what it has found so far, as a Found (see RunSearch).
+    private sealed record SearchWork(Action<CancellationToken> Run, Func<Found> Take);
+
+    // What a search has found at one moment: its matches, whether it was cut short, and how the UI thread shows them.
+    private sealed record Found(long Matched, bool Truncated, Action Show);
 
     // The state of a folder when it was left: the cursor's entry, its row and its scroll offset.
     private sealed record Memo(string? Name, int Row, int Offset);
