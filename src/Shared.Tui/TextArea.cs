@@ -45,9 +45,6 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <summary>The full name of the command context payload that Terminal.Gui uses for bracketed paste. The type is internal to Terminal.Gui.</summary>
     private const string PastePayloadTypeName = "Terminal.Gui.Input.PastePayload";
 
-    /// <summary>The name of the view base's field that holds the command implementations. Terminal.Gui keeps it private; see <see cref="GetRegisteredCommand"/>.</summary>
-    private const string CommandImplementationsFieldName = "_commandImplementations";
-
     private string _lineBreak = "\n";
     private bool _tabInserts;
 
@@ -106,7 +103,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <param name="command">The command: <see cref="Command.Copy"/> or <see cref="Command.Cut"/>.</param>
     private void WrapCopy(Command command)
     {
-        CommandImplementation original = GetRegisteredCommand(this, command);
+        CommandImplementation original = TextFieldCopy.GetRegisteredCommand(this, command);
         AddCommand(command, ctx =>
         {
             string text = command == Command.Cut && ReadOnly ? string.Empty : SelectedText;
@@ -128,7 +125,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <param name="command">The command: <see cref="Command.CutToEndOfLine"/> or <see cref="Command.CutToStartOfLine"/>.</param>
     private void WrapKill(Command command)
     {
-        CommandImplementation original = GetRegisteredCommand(this, command);
+        CommandImplementation original = TextFieldCopy.GetRegisteredCommand(this, command);
         AddCommand(command, ctx =>
         {
             bool readOnly = ReadOnly;
@@ -153,7 +150,7 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <param name="forward">True for the rightward commands, false for the leftward ones.</param>
     private void WrapWordMove(Command command, bool forward)
     {
-        CommandImplementation original = GetRegisteredCommand(this, command);
+        CommandImplementation original = TextFieldCopy.GetRegisteredCommand(this, command);
         AddCommand(command, ctx =>
         {
             if (Document is not { } document)
@@ -382,26 +379,5 @@ public class TextArea : Terminal.Gui.Editor.Editor
         PropertyInfo? property = value.GetType().GetProperty("Text", BindingFlags.Public | BindingFlags.Instance);
         text = property?.GetValue(value) as string;
         return true;
-    }
-
-    /// <summary>
-    /// Reads the handler that a view has registered for a command. The view base keeps its handlers in a private field, which the editor
-    /// fills in its constructor, and no public API gives them back, so the field is read by reflection. The field's name is
-    /// <see cref="CommandImplementationsFieldName"/>; the copy tests fail if Terminal.Gui renames it. A missing field or handler is a broken
-    /// build, so it throws rather than losing the copy silently.
-    /// </summary>
-    /// <param name="view">The view whose handler is read.</param>
-    /// <param name="command">The command.</param>
-    /// <returns>The handler that the view has registered for the command.</returns>
-    /// <exception cref="InvalidOperationException">The field or the handler cannot be found.</exception>
-    private static CommandImplementation GetRegisteredCommand(View view, Command command)
-    {
-        FieldInfo field = typeof(View).GetField(CommandImplementationsFieldName, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"Terminal.Gui no longer has the field '{CommandImplementationsFieldName}' of the view base.");
-        var implementations = field.GetValue(view) as Dictionary<Command, CommandImplementation>
-            ?? throw new InvalidOperationException($"The field '{CommandImplementationsFieldName}' of the view base is not a command dictionary.");
-        return implementations.TryGetValue(command, out CommandImplementation? implementation)
-            ? implementation
-            : throw new InvalidOperationException($"The editor has no handler for {command}, so the text area cannot send its copies to the terminal.");
     }
 }

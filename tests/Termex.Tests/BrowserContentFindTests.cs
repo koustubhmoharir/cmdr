@@ -28,11 +28,18 @@ public sealed partial class BrowserViewTests
         File.WriteAllText(Path.Combine(misc, "d.txt"), "nothing here\n");
     }
 
-    // Shows the content find, types the text, and waits for the search of that text to finish with the lines it gives.
+    // Shows the content find, types the text, and waits for the search of that text to finish with the lines it gives. Typing does not search: Enter does.
     private static IEnumerable<bool> TypeContent(Harness h, string text, int lines)
     {
         Press(h, Key.F.WithAlt);
         Type(h, text);
+        foreach (bool tick in Search(h, lines)) yield return tick;
+    }
+
+    // Enter in a field runs the search of the area's query, and the focus stays in the field. Waits for the lines it gives.
+    private static IEnumerable<bool> Search(Harness h, int lines)
+    {
+        Press(h, Key.Enter);
         foreach (bool tick in WaitForLines(h, lines)) yield return tick;
     }
 
@@ -49,7 +56,7 @@ public sealed partial class BrowserViewTests
     private static string ScreenText(Harness h) => string.Join("\n", Enumerable.Range(0, h.App.Screen.Height).Select(row => Row(h, row)));
 
     [Fact]
-    public void Alt_F_shows_the_text_and_the_files_rows_and_focuses_the_text_field()
+    public void Alt_F_shows_the_text_and_the_files_rows_below_the_path_and_focuses_the_text_field()
     {
         Scenario(ContentTree, Body, width: 100, height: 24);
 
@@ -61,19 +68,20 @@ public sealed partial class BrowserViewTests
             Assert.True(h.Browser.ContentFind.Visible);
             Assert.False(h.Browser.FindRow.Visible);
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
-            Assert.Equal(last - 2, h.List.FrameToScreen().Bottom);
-            Assert.Contains("Text: ", Row(h, last - 2));
-            Assert.Contains("Aa", Row(h, last - 2));
-            Assert.Contains("Word", Row(h, last - 2));
-            Assert.Contains(".*", Row(h, last - 2));
-            Assert.Contains("Files: ", Row(h, last - 1));
-            Assert.Contains(" Not: ", Row(h, last - 1));
-            Assert.Contains("Ignored", Row(h, last - 1));
+            Assert.Equal(3, h.List.FrameToScreen().Y);
+            Assert.Equal(last, h.List.FrameToScreen().Bottom);
+            Assert.Contains("Text: ", Row(h, 1));
+            Assert.Contains("Aa", Row(h, 1));
+            Assert.Contains("Word", Row(h, 1));
+            Assert.Contains(".*", Row(h, 1));
+            Assert.Contains("Files: ", Row(h, 2));
+            Assert.Contains(" Not: ", Row(h, 2));
+            Assert.Contains("Ignored", Row(h, 2));
         }
     }
 
     [Fact]
-    public void Typing_a_text_lists_the_files_and_their_lines_and_counts_them_in_the_status()
+    public void Enter_in_the_text_searches_and_lists_the_files_and_their_lines_and_counts_them_in_the_status()
     {
         Scenario(ContentTree, Body, width: 100, height: 24);
 
@@ -81,11 +89,33 @@ public sealed partial class BrowserViewTests
         {
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
             Assert.Equal(FindMode.Content, h.List.SearchMode);
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
             Assert.Contains("6 lines in 5 files", Row(h, 0));
             Assert.Contains("alphabet.txt", Names(h.List));
             Assert.DoesNotContain("d.txt", Names(h.List));
             Assert.Contains("alpha again", ScreenText(h));
             Assert.Contains("^D Hide", Row(h, h.App.Screen.Height - 1));
+        }
+    }
+
+    [Fact]
+    public void Typing_does_not_search_until_Enter_and_Enter_searches_the_text_typed_so_far()
+    {
+        Scenario(ContentTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithAlt);
+            Type(h, "alpha");
+            yield return true;
+            Assert.False(h.List.IsSearching);
+            Assert.Null(h.List.ContentQuery);
+            Assert.DoesNotContain("lines in", Row(h, 0));
+            Assert.Contains("Text: alpha", Row(h, 1));
+
+            foreach (bool tick in Search(h, lines: 6)) yield return tick;
+            Assert.Equal("alpha", h.List.SearchTerms);
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
         }
     }
 
@@ -99,28 +129,28 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
 
             Press(h, Key.C.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 5)) yield return tick;
+            foreach (bool tick in Search(h, lines: 5)) yield return tick;
             yield return true;
             Assert.True(h.Browser.ContentFind.Toggles[0].On);
             Assert.Contains("5 lines in 4 files", Row(h, 0));
             Assert.DoesNotContain("top.txt", Names(h.List));
 
             Press(h, Key.C.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 6)) yield return tick;
+            foreach (bool tick in Search(h, lines: 6)) yield return tick;
             Press(h, Key.W.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 5)) yield return tick;
+            foreach (bool tick in Search(h, lines: 5)) yield return tick;
             yield return true;
             Assert.True(h.Browser.ContentFind.Toggles[1].On);
             Assert.Contains("5 lines in 4 files", Row(h, 0));
             Assert.DoesNotContain("alphabet.txt", Names(h.List));
 
             Press(h, Key.W.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 6)) yield return tick;
+            foreach (bool tick in Search(h, lines: 6)) yield return tick;
             Press(h, Key.R.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 6)) yield return tick;
+            foreach (bool tick in Search(h, lines: 6)) yield return tick;
             for (int i = 0; i < 5; i++) Press(h, Key.Backspace);
             Type(h, "^alpha\\s");
-            foreach (bool tick in WaitForLines(h, lines: 4)) yield return tick;
+            foreach (bool tick in Search(h, lines: 4)) yield return tick;
             yield return true;
             Assert.True(h.Browser.ContentFind.Toggles[2].On);
             Assert.Contains("4 lines in 3 files", Row(h, 0));
@@ -141,7 +171,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Browser.ContentFind.IncludeField.HasFocus);
             Type(h, "*.txt");
-            foreach (bool tick in WaitForLines(h, lines: 4)) yield return tick;
+            foreach (bool tick in Search(h, lines: 4)) yield return tick;
             yield return true;
             Assert.Contains("4 lines in 3 files", Row(h, 0));
             Assert.DoesNotContain("b.log", Names(h.List));
@@ -151,7 +181,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Browser.ContentFind.ExcludeField.HasFocus);
             Type(h, "docs");
-            foreach (bool tick in WaitForLines(h, lines: 2)) yield return tick;
+            foreach (bool tick in Search(h, lines: 2)) yield return tick;
             yield return true;
             Assert.Contains("2 lines in 2 files", Row(h, 0));
             Assert.Contains("top.txt", Names(h.List));
@@ -182,7 +212,7 @@ public sealed partial class BrowserViewTests
             Assert.DoesNotContain("b.log", Names(h.List));
 
             Press(h, Key.I.WithAlt);
-            foreach (bool tick in WaitForLines(h, lines: 3)) yield return tick;
+            foreach (bool tick in Search(h, lines: 3)) yield return tick;
             yield return true;
             Assert.True(h.Browser.ContentFind.Toggles[3].On);
             Assert.Contains("3 lines in 2 files", Row(h, 0));
@@ -200,6 +230,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.F.WithAlt);
             Press(h, Key.R.WithAlt);
             Type(h, "(");
+            Press(h, Key.Enter);
             foreach (bool tick in WaitFor(() => h.List.Error == "invalid pattern", "The error")) yield return tick;
             yield return true;
             Assert.Contains("invalid pattern", Row(h, 0));
@@ -219,7 +250,7 @@ public sealed partial class BrowserViewTests
             Type(h, "alpha");
             Press(h, Key.Tab);
             Type(h, "*.txt");
-            foreach (bool tick in WaitForLines(h, lines: 4)) yield return tick;
+            foreach (bool tick in Search(h, lines: 4)) yield return tick;
 
             Press(h, Key.Esc);
             yield return true;
@@ -302,19 +333,21 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Enter_and_Down_in_a_field_move_the_focus_to_the_list_which_shows_the_results()
+    public void Enter_keeps_the_focus_in_the_field_and_Down_in_a_field_moves_the_focus_to_the_list_which_shows_the_results()
     {
         Scenario(ContentTree, Body, width: 100, height: 24);
 
         IEnumerable<bool> Body(Harness h)
         {
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
-            Press(h, Key.Enter);
-            yield return true;
-            Assert.True(h.List.HasFocus);
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
             Assert.True(h.Browser.ContentFind.Visible);
 
-            // From the list, Tab goes to the text field of the find, and Tab again to the include field, where Down goes to the list.
+            // Down in the text field goes to the list, which shows the results. From the list, Tab goes to the text field of the find, and Tab
+            // again to the include field, where Down goes to the list once more.
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.True(h.List.HasFocus);
             Press(h, Key.Tab);
             yield return true;
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
@@ -337,7 +370,7 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
             System.Drawing.Point chip = h.Browser.ContentFind.Toggles[0].FrameToScreen().Location;
             h.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = new System.Drawing.Point(chip.X + 1, chip.Y) });
-            foreach (bool tick in WaitForLines(h, lines: 5)) yield return tick;
+            foreach (bool tick in Search(h, lines: 5)) yield return tick;
             yield return true;
             Assert.True(h.Browser.ContentFind.Toggles[0].On);
             Assert.Contains("5 lines in 4 files", Row(h, 0));
@@ -377,6 +410,63 @@ public sealed partial class BrowserViewTests
             Assert.False(other.ContentFind.Visible);
             Assert.False(other.List.IsSearching);
             Assert.Contains("6 lines in 5 files", Row(h, 0));
+        }
+    }
+
+    [Fact]
+    public void An_empty_text_on_Enter_ends_the_content_search_and_the_area_stays_with_its_focus()
+    {
+        Scenario(ContentTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            for (int i = 0; i < 5; i++) Press(h, Key.Backspace);
+            yield return true;
+            Assert.Equal(6, h.List.MatchCount);
+
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.False(h.List.IsSearching);
+            Assert.Equal(h.Root, h.List.Folder);
+            Assert.True(h.Browser.ContentFind.Visible);
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void A_content_search_that_ends_while_a_preview_shows_is_closed_so_the_text_does_not_come_back_with_the_listing()
+    {
+        Scenario(ContentTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            // Right expands a file row of the results, so the preview is shown from its line row.
+            CursorTo(h, "top.txt");
+            Press(h, Key.CursorDown);
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => !h.List.Visible, "The preview")) yield return tick;
+            Assert.False(h.Browser.ContentFind.Visible);
+
+            // The search ends while the preview shows, as a Reveal of the active file does.
+            h.List.Search(string.Empty);
+            yield return true;
+            Assert.Equal(string.Empty, h.Browser.ContentFind.SearchText);
+
+            Press(h, Key.Esc);
+            yield return true;
+
+            // The first Esc closes the find bar that a line preview opens with the query; the second closes the preview.
+            Press(h, Key.Esc);
+            foreach (bool tick in WaitFor(() => h.List.Visible, "The list")) yield return tick;
+            yield return true;
+            Assert.False(h.Browser.ContentFind.Visible);
+            Assert.Equal(string.Empty, h.Browser.ContentFind.SearchText);
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.False(h.List.IsSearching);
+            Assert.DoesNotContain("Text: ", ScreenText(h));
+            Assert.Equal(1, h.List.FrameToScreen().Y);
         }
     }
 }

@@ -23,6 +23,7 @@ internal sealed class TextInputDialog : Dialog<string?>, IScopedDialog
     {
         Title = title; Width = 50; Height = 5;
         _field = new TextField { X = 0, Y = 0, Width = Dim.Fill(), Text = initial };
+        TextFieldCopy.SendToTerminal(_field);
         Add(_field);
         _defaultButton = defaultButton;
 

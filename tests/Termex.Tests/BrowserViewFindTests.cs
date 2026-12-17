@@ -160,4 +160,39 @@ public sealed partial class BrowserViewTests
             Assert.Contains(commands, command => command.Name == "Hide folder from the search");
         }
     }
+
+    [Fact]
+    public void A_name_search_that_ends_while_a_preview_shows_closes_the_find_row_so_the_text_does_not_come_back_with_the_listing()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in FindX(h, rows: 10)) yield return tick;
+            CursorTo(h, "x8.txt");
+            Press(h, Key.CursorRight);
+            foreach (bool tick in WaitFor(() => !h.List.Visible, "The preview")) yield return tick;
+            Assert.False(h.Browser.FindRow.Visible);
+
+            // The search ends while the preview shows, as a Reveal of the active file does.
+            h.List.Search(string.Empty);
+            yield return true;
+            Assert.Equal(string.Empty, h.Find.Text);
+
+            Press(h, Key.CursorLeft);
+            foreach (bool tick in WaitFor(() => h.List.Visible, "The list")) yield return tick;
+            yield return true;
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+            Assert.False(h.List.IsSearching);
+            Assert.DoesNotContain("Find: ", Row(h, 1));
+            Assert.Equal(1, h.List.FrameToScreen().Y);
+
+            // With no find row, Ctrl+F starts an empty find, as it does on a listing that never had one.
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+        }
+    }
 }

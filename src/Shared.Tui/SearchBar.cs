@@ -75,6 +75,7 @@ public sealed class SearchBar : View
         CanFocus = true;
         TabStop = TabBehavior.NoStop;
         _field = new SearchField(HandleFieldKey, key => PassThroughKeys.Contains(key)) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
+        TextFieldCopy.SendToTerminal(_field);
 
         // Ctrl+E is the apps' mode switch (cmdr's run/edit, cfgedit's tree/text, mdedit's view/source), so the field does not take it as the
         // end of its line (End still is): the field declines it and the bar passes it on to the window (see OnKeyDown).

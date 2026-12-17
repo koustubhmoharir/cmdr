@@ -165,6 +165,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
             Height = 9;
             var label = new Label { X = 0, Y = 0, Width = Dim.Fill(), Height = 3, Text = detail };
             _field = new TextField { X = 0, Y = 3, Width = Dim.Fill(), Height = 1 };
+            TextFieldCopy.SendToTerminal(_field);
             var cancel = new Button { Text = "_Cancel" };
             var run = new Button { Text = "_Run", IsDefault = true };
             cancel.Accepting += (_, e) => { e.Handled = true; RequestStop(); };

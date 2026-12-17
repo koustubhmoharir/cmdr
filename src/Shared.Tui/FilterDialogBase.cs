@@ -60,6 +60,7 @@ public abstract class FilterDialogBase<TResult> : Dialog<TResult>, IScopedDialog
         Height = Dim.Func(_ => MenuHeight);
 
         _filter = new FilterField(this) { X = 1, Y = 0, Width = Dim.Fill(SidePadding) };
+        TextFieldCopy.SendToTerminal(_filter);
         Add(new CloseView(Cancel) { X = Pos.AnchorEnd(SidePadding), Y = 0, Width = 1, Height = 1, Text = "X" }, _filter);
         TabRing.Attach(this);
     }

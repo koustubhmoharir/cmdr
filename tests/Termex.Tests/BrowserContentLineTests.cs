@@ -25,7 +25,7 @@ public sealed partial class BrowserViewTests
     private static IEnumerable<bool> ToFirstLineRow(Harness h, int lines)
     {
         foreach (bool tick in TypeContent(h, "needle", lines)) yield return tick;
-        Press(h, Key.Enter);
+        Press(h, Key.CursorDown);
         yield return true;
         Press(h, Key.CursorDown);
         yield return true;
@@ -211,9 +211,8 @@ public sealed class BrowserContentLineWorkspaceTests
             foreach (bool tick in UiScenario.Until(() => !browser.Active.List.IsLoading && browser.Active.List.Folder.Length > 0, "The folder")) yield return tick;
             Press(context.App, Key.F.WithAlt);
             Type(context.App, "needle");
-            foreach (bool tick in UiScenario.Until(() => browser.Active.List.ContentQuery is not null && !browser.Active.List.IsSearchRunning && browser.Active.List.MatchCount == 1, "The search")) yield return tick;
             Press(context.App, Key.Enter);
-            yield return true;
+            foreach (bool tick in UiScenario.Until(() => browser.Active.List.ContentQuery is not null && !browser.Active.List.IsSearchRunning && browser.Active.List.MatchCount == 1, "The search")) yield return tick;
             Press(context.App, Key.CursorDown);
             yield return true;
             Press(context.App, Key.Enter);

@@ -289,7 +289,7 @@ public sealed partial class BrowserViewTests
             Row(h, 0);
             Row(h, 8);
             Row(h, 9);
-            Assert.Contains("Find: ", Row(h, 8));
+            Assert.Contains("Find: ", Row(h, 1));
         }
     }
 
@@ -562,8 +562,8 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.Browser.FindRow.Visible);
             Assert.True(h.Find.HasFocus);
-            int last = h.App.Screen.Height - 1;
-            Assert.Contains("Find: ", Row(h, last - 1));
+            Assert.Contains("Find: ", Row(h, 1));
+            Assert.Equal(2, h.List.FrameToScreen().Y);
             Type(h, "alp");
             foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
             Assert.Equal(["alpha.txt"], Names(h.List));

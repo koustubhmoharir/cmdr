@@ -8,13 +8,15 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>
-/// The content find of a pane, the two rows at its bottom that take the place of the name find row. The first row has the text searched for, with
-/// the <c>Aa</c>, <c>Word</c> and <c>.*</c> toggles. The second has the include and exclude globs of the files, and the <c>Ignored</c> toggle, which
-/// includes the files that git ignores. Any change of a field or a toggle raises <see cref="QueryChanged"/>, which the pane gives to the list.
+/// The content find of a pane, the two rows below its path row that take the place of the name find row. The first row has the text searched for,
+/// with the <c>Aa</c>, <c>Word</c> and <c>.*</c> toggles. The second has the include and exclude globs of the files, and the <c>Ignored</c> toggle,
+/// which includes the files that git ignores. Editing a field or flipping a toggle changes nothing shown: Enter in a field raises
+/// <see cref="SearchRequested"/> with the query the area now stands for, and the pane runs the search with it.
 /// </summary>
 /// <remarks>
-/// Tab and Shift+Tab move between the three fields, and Enter or Down raises <see cref="ListRequested"/>. Alt+C, Alt+W, Alt+R and Alt+I flip the
-/// toggles while a field has the focus. Esc and the other keys are the browser's, as they are in the name find row.
+/// Tab and Shift+Tab move between the three fields. Enter raises <see cref="SearchRequested"/> and the focus stays in the field, and Down raises
+/// <see cref="ListRequested"/>. Alt+C, Alt+W, Alt+R and Alt+I flip the toggles while a field has the focus. Esc and the other keys are the browser's,
+/// as they are in the name find row.
 /// </remarks>
 internal sealed class ContentFindArea : View
 {
@@ -40,10 +42,13 @@ internal sealed class ContentFindArea : View
     private readonly Label _filesCaption;
     private readonly Label _notCaption;
 
-    /// <summary>Raised when the user changes a field or a toggle, with the query that the area now stands for. Raised on the UI thread.</summary>
-    public event Action<ContentQuery>? QueryChanged;
+    /// <summary>
+    /// Raised by Enter in a field, with the query that the area now stands for. The search runs with it, also when the query is the one searched
+    /// before. Raised on the UI thread.
+    /// </summary>
+    public event Action<ContentQuery>? SearchRequested;
 
-    /// <summary>Raised by Enter or Down in a field: the focus should go to the list, which shows the results.</summary>
+    /// <summary>Raised by Down in a field: the focus should go to the list, which shows the results.</summary>
     public event Action? ListRequested;
 
     /// <summary>Creates the area with empty fields and every toggle off. It is hidden until the pane shows it.</summary>
@@ -62,15 +67,11 @@ internal sealed class ContentFindArea : View
         _filesCaption = new Label { X = 0, Y = 1, Width = FilesCaptionWidth, Height = 1, Text = "Files: ", CanFocus = false };
         _notCaption = new Label { X = 0, Y = 1, Width = NotCaptionWidth, Height = 1, Text = " Not: ", CanFocus = false };
 
-        _text.TextChanged += (_, _) => RaiseQueryChanged();
-        _include.TextChanged += (_, _) => RaiseQueryChanged();
-        _exclude.TextChanged += (_, _) => RaiseQueryChanged();
-        _caseBox.ValueChanged += RaiseQueryChanged;
-        _wordBox.ValueChanged += RaiseQueryChanged;
-        _regexBox.ValueChanged += RaiseQueryChanged;
-        _ignoredBox.ValueChanged += RaiseQueryChanged;
-
         Add(_textCaption, _text, _caseBox, _wordBox, _regexBox, _filesCaption, _include, _notCaption, _exclude, _ignoredBox);
+
+        TextFieldCopy.SendToTerminal(_text);
+        TextFieldCopy.SendToTerminal(_include);
+        TextFieldCopy.SendToTerminal(_exclude);
     }
 
     /// <summary>The query the area stands for: the text and its toggles, the two globs, and the Ignored toggle.</summary>
@@ -135,12 +136,9 @@ internal sealed class ContentFindArea : View
         _exclude.Width = Math.Max(0, fieldsEnd - excludeX);
     }
 
-    // Raised by any change of the fields or the toggles, with the query they now stand for.
-    private void RaiseQueryChanged() => QueryChanged?.Invoke(Query);
-
     /// <summary>
-    /// The keys the fields hand to the area before their own handling: Tab and Shift+Tab cycle the fields, Enter and Down raise
-    /// <see cref="ListRequested"/>, and Alt+C, Alt+W, Alt+R and Alt+I flip the toggles. Returns true when the key is handled.
+    /// The keys the fields hand to the area before their own handling: Tab and Shift+Tab cycle the fields, Enter raises <see cref="SearchRequested"/>,
+    /// Down raises <see cref="ListRequested"/>, and Alt+C, Alt+W, Alt+R and Alt+I flip the toggles. Returns true when the key is handled.
     /// </summary>
     private bool HandleKey(Key key)
     {
@@ -150,7 +148,14 @@ internal sealed class ContentFindArea : View
             return true;
         }
 
-        if (key == Key.Enter || key == Key.CursorDown)
+        // Enter searches, as the field's text is a pattern to run, not one that changes as it is typed. The focus stays where it is.
+        if (key == Key.Enter)
+        {
+            SearchRequested?.Invoke(Query);
+            return true;
+        }
+
+        if (key == Key.CursorDown)
         {
             ListRequested?.Invoke();
             return true;

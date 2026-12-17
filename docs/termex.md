@@ -209,15 +209,17 @@ rest of the find. Esc closes the find.
 ### Find in files
 
 Alt+F finds text in the files below the folder. It is the other mode of the find: Ctrl+F and Alt+F switch between
-the two, and the text typed in each is kept while the browser lives. The find area takes the two bottom rows of the
-pane, in place of the name row:
+the two, and the text typed in each is kept while the browser lives. The find area takes the two rows directly below
+the path row, above the results, in place of the name row:
 - `Text:` the text, with the toggles `Aa` (match the case), `Word` (whole words) and `.*` (a regular expression);
 - `Files:` the globs of the files to include, `Not:` the globs to leave out, and `Ignored`, which includes the files
   that git ignores.
 
 Alt+C, Alt+W, Alt+R and Alt+I flip the toggles while a field has the focus, and a click flips a toggle too. Tab and
-Shift+Tab move between the three fields. Enter or Down goes to the results. Esc closes the area: the search ends and
-the text is cleared, and the globs and toggles are kept for the next time.
+Shift+Tab move between the three fields. Typing and flipping a toggle do not search: Enter in a field runs the search
+with the text, globs and toggles as they are, and the focus stays in the field. Down goes to the results. An empty
+text on Enter ends the search. Esc closes the area: the search ends and the text is cleared, and the globs and toggles
+are kept for the next time.
 
 The text is matched as the editors match it, one line at a time. `^` and `$` are the start and the end of a line, and
 a match never spans two lines.
