@@ -2,6 +2,7 @@ using System.Text;
 using Cfgedit.Core.Model;
 using Cfgedit.Tui;
 using Shared.Core;
+using PathStep = Cfgedit.Core.Model.PathStep;
 
 namespace Cfgedit.Tests;
 
