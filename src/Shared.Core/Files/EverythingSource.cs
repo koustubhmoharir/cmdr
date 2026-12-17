@@ -15,10 +15,14 @@ namespace Shared.Core;
 /// </para>
 /// <para>
 /// The index differs from the walk in two ways. A file that Everything has not indexed yet is not a candidate, and a file deleted a moment ago
-/// may still be one, until the index catches up with the journal. Each candidate's folder and link flags come from the attributes that the
-/// query returns, so no candidate is looked up on disk, which keeps a search over a large index quick. A candidate whose attributes Everything
-/// cannot give is a file that is not a link, and the search's details of it are read as for any other file. A search is capped at
+/// may still be one, until the index catches up with the journal. Each candidate's folder flag comes from the index, so no candidate is looked
+/// up on disk, which keeps a search over a large index quick. The index does not give the link flag, so a candidate's link flag is false until
+/// the search reads the details of the results it keeps, which sets it (see <see cref="FolderListing.WithDetails"/>). A search is capped at
 /// <see cref="MaxCandidates"/> candidates, and <see cref="SourceNote"/> says so when the index had more.
+/// </para>
+/// <para>
+/// A cancelled search stops with an <see cref="OperationCanceledException"/>, and the walk is not used for it. Everything's query cannot be
+/// stopped once it has started, but a search that is cancelled while it waits for its turn does not run its query at all.
 /// </para>
 /// <para>
 /// One instance serves one search, since it keeps what that search did. It is not shared: <see cref="SourceNote"/> is read after the search.
@@ -70,7 +74,7 @@ public sealed class EverythingSource : IFileCandidateSource
         _truncated = false;
         cancellation.ThrowIfCancellationRequested();
 
-        EverythingSearchResult? found = Search(folder, query);
+        EverythingSearchResult? found = Search(folder, query, cancellation);
         if (found is null)
         {
             foreach (FolderEntry entry in _fallback.Candidates(folder, query, excludedFolders, cancellation))
@@ -101,33 +105,40 @@ public sealed class EverythingSource : IFileCandidateSource
         }
     }
 
-    // The index's answer for the folder, or null when Everything cannot be used for it: it is not running, it did not answer, or it does not
-    // index the folder's volume. A folder that has entries on disk but none in the index is one of those, since a volume that is not indexed
-    // gives nothing; an empty folder is not, and the index's empty answer is right for it.
-    private EverythingSearchResult? Search(string folder, FuzzyQuery query)
+    // The index's answer for the query, or null when Everything cannot be used for the folder: it is not running, it did not answer, or it does
+    // not index the folder's volume. An empty answer is first taken as the answer. Only then is the folder checked in the index: a folder that
+    // has entries on disk but none in the index is on a volume that is not indexed, since such a volume gives nothing. An empty folder is not,
+    // and the index's empty answer is right for it. The check is not made for a non-empty answer, which needs no check.
+    private EverythingSearchResult? Search(string folder, FuzzyQuery query, CancellationToken cancellation)
     {
-        if (_api is null)
+        IEverythingApi? api = _api;
+        if (api is null)
         {
             return null;
         }
 
         try
         {
-            EverythingSearchResult indexed = _api.Search(EverythingSearch.Folder(folder), 1);
-            if (indexed.Total == 0 && HasEntries(folder))
+            EverythingSearchResult found = api.Search(EverythingSearch.Build(folder, query), MaxCandidates, cancellation);
+            if (found.Total == 0 && IsNotIndexed(api, folder, cancellation))
             {
                 return null;
             }
 
-            return _api.Search(EverythingSearch.Build(folder, query), MaxCandidates);
+            return found;
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Any failure means the index cannot be relied on for this search: a missing DLL, a call that Everything refuses, or a bad answer.
-            // The walk gives the matches instead, so a find does not fail because of Everything.
+            // The walk gives the matches instead, so a find does not fail because of Everything. A cancelled search is not a failure, and is
+            // left to propagate.
             return null;
         }
     }
+
+    // Whether the folder is on a volume that the index does not cover: the folder has entries on disk, and the index has none for it.
+    private static bool IsNotIndexed(IEverythingApi api, string folder, CancellationToken cancellation) =>
+        api.Search(EverythingSearch.Folder(folder), 1, cancellation).Total == 0 && HasEntries(folder);
 
     // Whether the folder has an entry on disk. A folder that cannot be read is taken to have entries, so that the walk, which reports the
     // error, is used for it.
@@ -146,7 +157,8 @@ public sealed class EverythingSource : IFileCandidateSource
     // The entry for an index item, or null when it is not below the folder or is below an excluded folder. An excluded folder is itself an
     // entry, as the walk gives it, and only what is below it is left out. The entry comes from the item alone: the index is kept current by the
     // file system's journal, so the candidate is not looked up on disk, and a file that has just been deleted can still be listed here. Its
-    // details are read later, for the results that are kept, and then a missing file has none.
+    // link flag is not known from the index, so it is false here; the details read for the results that are kept set it (see
+    // FolderListing.WithDetails), and a missing file has no details.
     private static FolderEntry? EntryOf(EverythingItem item, IReadOnlyList<string> scope, IReadOnlyList<string> excludedFolders)
     {
         if (!ExcludedFolders.IsBelow(item.FullPath, scope) || ExcludedFolders.IsBelow(item.FullPath, excludedFolders))
@@ -155,7 +167,7 @@ public sealed class EverythingSource : IFileCandidateSource
         }
 
         string name = Path.GetFileName(item.FullPath);
-        return name.Length == 0 ? null : new FolderEntry(name, item.FullPath, item.IsFolder, item.IsReparsePoint, null, null);
+        return name.Length == 0 ? null : new FolderEntry(name, item.FullPath, item.IsFolder, false, null, null);
     }
 }
 

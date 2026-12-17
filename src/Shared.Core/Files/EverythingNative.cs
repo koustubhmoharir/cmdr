@@ -65,11 +65,11 @@ internal static unsafe partial class EverythingNative
     internal static partial uint GetTotResults();
 
     /// <summary>
-    /// The file attributes of a result, as the file system gives them (see <c>EVERYTHING_REQUEST_ATTRIBUTES</c>). It is requested with the query,
-    /// and is the invalid-attributes value (0xFFFFFFFF) when Everything could not give them.
+    /// Whether a result is a folder. Non-zero is true. Everything knows this from its index, so it costs no disk access per result, unlike the
+    /// file attributes, which Everything reads from the disk when they are requested.
     /// </summary>
-    [LibraryImport(Library, EntryPoint = "Everything_GetResultAttributes")]
-    internal static partial uint GetResultAttributes(uint index);
+    [LibraryImport(Library, EntryPoint = "Everything_IsFolderResult")]
+    internal static partial int IsFolderResult(uint index);
 
     /// <summary>
     /// Copies the full path of a result into the buffer. A null buffer gives the length, which is how big the buffer needs to be.

@@ -304,11 +304,12 @@ public static class FolderListing
     }
 
     /// <summary>
-    /// The entry with its size and modified time read from the file system, by its path. A search reads these only for the results it keeps, so
-    /// that a large tree is not stat'ed file by file. A link has the details of its target, as <see cref="Scan"/> gives them. A detail that cannot
-    /// be read is null, and the entry is returned as it was when even its path cannot be read.
+    /// The entry with its link flag, size and modified time read from the file system, by its path. A search reads these only for the results it
+    /// keeps, so that a large tree is not stat'ed file by file. The link flag is read here because an index does not give it, and a walk gives
+    /// it already, so the flag read here is the same for a walk entry. A link has the details of its target, as <see cref="Scan"/> gives them.
+    /// A detail that cannot be read is null, and the entry is returned as it was when even its path cannot be read.
     /// </summary>
-    /// <param name="entry">An entry from <see cref="Scan"/>, which has no details yet.</param>
+    /// <param name="entry">An entry from <see cref="Scan"/> or from an index, which has no details yet.</param>
     internal static FolderEntry WithDetails(FolderEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -316,7 +317,8 @@ public static class FolderListing
         try
         {
             FileSystemInfo item = entry.IsFolder ? new DirectoryInfo(entry.FullPath) : new FileInfo(entry.FullPath);
-            if (entry.IsReparsePoint)
+            bool isReparsePoint = ReadReparsePoint(item, entry.IsReparsePoint);
+            if (isReparsePoint)
             {
                 item = ResolveTarget(item);
             }
@@ -325,11 +327,26 @@ public static class FolderListing
 
             // As Scan gives it: a folder has no size, and neither has a file whose time cannot be read.
             long? size = entry.IsFolder || modified is null ? null : ReadSize(item);
-            return entry with { Size = size, Modified = modified };
+            return entry with { IsReparsePoint = isReparsePoint, Size = size, Modified = modified };
         }
         catch (Exception ex) when (IsExpectedFailure(ex))
         {
             return entry with { Size = null, Modified = null };
+        }
+    }
+
+    // Whether the item is a link, as the file system gives its attributes now. When they cannot be read, the flag the entry already has is kept.
+    // A missing item gives the invalid attributes value, which is not a link either.
+    private static bool ReadReparsePoint(FileSystemInfo item, bool known)
+    {
+        try
+        {
+            FileAttributes attributes = item.Attributes;
+            return attributes != (FileAttributes)(-1) && (attributes & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (IsExpectedFailure(ex))
+        {
+            return known;
         }
     }
 

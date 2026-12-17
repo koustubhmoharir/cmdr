@@ -9,28 +9,19 @@ internal interface IEverythingApi
 {
     /// <summary>
     /// Runs <paramref name="search"/> against Everything's index, matching against names, and gives the total number of matches and up to
-    /// <paramref name="maxResults"/> of them.
+    /// <paramref name="maxResults"/> of them. A search that is cancelled before its query starts is not run; a query that has started runs to
+    /// its end, since the SDK cannot stop one.
     /// </summary>
     /// <exception cref="EverythingException">Everything did not answer, such as when it is not running.</exception>
-    EverythingSearchResult Search(string search, int maxResults);
+    /// <exception cref="OperationCanceledException">The search was cancelled before it ran.</exception>
+    EverythingSearchResult Search(string search, int maxResults, CancellationToken cancellation);
 }
 
 /// <summary>
-/// One match of an Everything search: its full path, and its file attributes as the file system gives them (a null <see cref="Attributes"/>
-/// when Everything could not give them). A folder has the directory attribute, and a link has the reparse-point attribute, as a walk sees them.
+/// One match of an Everything search: its full path, and whether it is a folder, as Everything's index has it. The index does not say whether a
+/// match is a link, so <see cref="IsFolder"/> is all the search gets from it; the link flag is read from the disk for the results it keeps.
 /// </summary>
-internal readonly record struct EverythingItem(string FullPath, uint? Attributes)
-{
-    // FILE_ATTRIBUTE_DIRECTORY and FILE_ATTRIBUTE_REPARSE_POINT.
-    private const uint DirectoryAttribute = 0x10;
-    private const uint ReparsePointAttribute = 0x400;
-
-    /// <summary>Whether the item is a folder. An item without attributes is a file, as the walk would show a file it could not classify.</summary>
-    public bool IsFolder => Attributes is { } attributes && (attributes & DirectoryAttribute) != 0;
-
-    /// <summary>Whether the item is a link. An item without attributes is not treated as one, so that a walk never has to guess.</summary>
-    public bool IsReparsePoint => Attributes is { } attributes && (attributes & ReparsePointAttribute) != 0;
-}
+internal readonly record struct EverythingItem(string FullPath, bool IsFolder);
 
 /// <summary>The answer to an Everything search: how many matched in all, and the first of them that were asked for.</summary>
 internal sealed record EverythingSearchResult(long Total, IReadOnlyList<EverythingItem> Items);

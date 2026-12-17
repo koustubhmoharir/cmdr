@@ -75,7 +75,7 @@ public class CandidateSourcesTests
     private static FakeEverything IndexOf(string folder)
     {
         EverythingItem[] items = Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)
-            .Select(path => new EverythingItem(path, Directory.Exists(path) ? FakeEverything.FolderAttribute : FakeEverything.FileAttribute))
+            .Select(path => new EverythingItem(path, Directory.Exists(path)))
             .ToArray();
         return FakeEverything.Index(items);
     }

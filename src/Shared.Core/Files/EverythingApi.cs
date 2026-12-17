@@ -3,28 +3,29 @@ using System.Runtime.Versioning;
 namespace Shared.Core;
 
 /// <summary>
-/// Everything's SDK through <see cref="EverythingNative"/>. A search sets the SDK's settings, queries, and reads the results, all under one lock,
-/// since the settings are shared by the whole process.
+/// Everything's SDK through <see cref="EverythingNative"/>. A search sets the SDK's settings, queries, and reads the results, one search at a
+/// time, since the settings are shared by the whole process.
 /// </summary>
 /// <remarks>
 /// A query that does not answer is reported with the SDK's error code (see <see cref="EverythingException"/>). Anything else the SDK does
 /// wrong, such as a DLL that is missing or of the wrong kind, is thrown as it is, and <see cref="EverythingSource"/> treats every failure the
-/// same way: it walks the folder instead.
+/// same way: it walks the folder instead. A cancelled search is the exception: it is not a failure, and it is thrown as an
+/// <see cref="OperationCanceledException"/>.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 internal sealed class EverythingApi : IEverythingApi
 {
-    // The fields a candidate needs (see EVERYTHING_REQUEST_FILE_NAME, _PATH, _FULL_PATH_AND_FILE_NAME and _ATTRIBUTES in the SDK header). The
-    // attributes say whether a result is a folder and whether it is a link, so that no candidate is looked up on disk.
-    private const uint RequestFileName = 0x00000001;
-    private const uint RequestPath = 0x00000002;
+    // The one field a candidate needs (EVERYTHING_REQUEST_FULL_PATH_AND_FILE_NAME in the SDK header). Only the full path is
+    // requested: asking for the attributes makes Everything read each result from the disk, which costs far more than the query itself. The folder
+    // flag comes from the index instead (see EverythingNative.IsFolderResult).
     private const uint RequestFullPathAndFileName = 0x00000004;
-    private const uint RequestAttributes = 0x00000100;
 
-    // What Everything_GetResultAttributes gives for a result whose attributes it cannot give (INVALID_FILE_ATTRIBUTES).
-    private const uint InvalidAttributes = 0xFFFFFFFF;
+    // Results are checked for cancellation this often while they are read.
+    private const uint CancellationInterval = 256;
 
-    private static readonly Lock Gate = new();
+    // The SDK keeps its settings and results for the whole process, so one query at a time. A query in progress cannot be stopped, but a search
+    // that has been superseded must not wait for it, nor run its own query: it is cancelled while it waits, before its query is set up.
+    private static readonly SemaphoreSlim Gate = new(1, 1);
 
     private EverythingApi()
     {
@@ -34,15 +35,18 @@ internal sealed class EverythingApi : IEverythingApi
     public static EverythingApi? TryCreate() => OperatingSystem.IsWindows() && EverythingNative.FileName() is not null ? new EverythingApi() : null;
 
     /// <inheritdoc />
-    public EverythingSearchResult Search(string search, int maxResults)
+    public EverythingSearchResult Search(string search, int maxResults, CancellationToken cancellation)
     {
-        lock (Gate)
+        Gate.Wait(cancellation);
+        try
         {
+            cancellation.ThrowIfCancellationRequested();
+
             EverythingNative.SetSearchW(search);
             // Match the names only, as the search matches them. A folder term with a backslash still restricts the results to the folder.
             EverythingNative.SetMatchPath(0);
             EverythingNative.SetMax((uint)maxResults);
-            EverythingNative.SetRequestFlags(RequestFileName | RequestPath | RequestFullPathAndFileName | RequestAttributes);
+            EverythingNative.SetRequestFlags(RequestFullPathAndFileName);
             if (EverythingNative.QueryW(1) == 0)
             {
                 throw new EverythingException(EverythingNative.GetLastError());
@@ -52,11 +56,19 @@ internal sealed class EverythingApi : IEverythingApi
             var items = new EverythingItem[count];
             for (uint i = 0; i < count; i++)
             {
-                uint attributes = EverythingNative.GetResultAttributes(i);
-                items[i] = new EverythingItem(FullPath(i), attributes == InvalidAttributes ? null : attributes);
+                if (i % CancellationInterval == 0)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                }
+
+                items[i] = new EverythingItem(FullPath(i), EverythingNative.IsFolderResult(i) != 0);
             }
 
             return new EverythingSearchResult(EverythingNative.GetTotResults(), items);
+        }
+        finally
+        {
+            Gate.Release();
         }
     }
 

@@ -6,15 +6,6 @@ namespace Shared.Core.Tests.Files;
 /// <summary>An Everything API that answers each search with the given function, and records the searches it was asked.</summary>
 internal sealed class FakeEverything : IEverythingApi
 {
-    /// <summary>FILE_ATTRIBUTE_DIRECTORY, as an item of a folder has it.</summary>
-    public const uint FolderAttribute = 0x10;
-
-    /// <summary>FILE_ATTRIBUTE_ARCHIVE, as an item of a file has it.</summary>
-    public const uint FileAttribute = 0x20;
-
-    /// <summary>FILE_ATTRIBUTE_REPARSE_POINT, which a link has as well as the attributes of its target.</summary>
-    public const uint LinkAttribute = 0x400;
-
     private readonly Func<string, int, EverythingSearchResult> _answer;
 
     public FakeEverything(Func<string, int, EverythingSearchResult> answer)
@@ -31,8 +22,9 @@ internal sealed class FakeEverything : IEverythingApi
     /// <summary>An API that Everything does not answer, as when it is not running.</summary>
     public static FakeEverything NotRunning() => new((_, _) => throw new EverythingException(2));
 
-    public EverythingSearchResult Search(string search, int maxResults)
+    public EverythingSearchResult Search(string search, int maxResults, CancellationToken cancellation)
     {
+        cancellation.ThrowIfCancellationRequested();
         Calls.Add((search, maxResults));
         return _answer(search, maxResults);
     }
@@ -102,10 +94,10 @@ public class EverythingSourceTests
         File.WriteAllText(dir.File(Path.Combine("docs", "report.txt")), "x");
         File.WriteAllText(dir.File("notes.md"), "x");
         var fake = FakeEverything.Index(
-            new EverythingItem(dir.File("docs"), FakeEverything.FolderAttribute),
-            new EverythingItem(dir.File(Path.Combine("docs", "report.txt")), FakeEverything.FileAttribute),
-            new EverythingItem(dir.File("notes.md"), FakeEverything.FileAttribute),
-            new EverythingItem(Path.Combine(Path.GetTempPath(), "elsewhere", "x.txt"), FakeEverything.FileAttribute));
+            new EverythingItem(dir.File("docs"), true),
+            new EverythingItem(dir.File(Path.Combine("docs", "report.txt")), false),
+            new EverythingItem(dir.File("notes.md"), false),
+            new EverythingItem(Path.Combine(Path.GetTempPath(), "elsewhere", "x.txt"), false));
 
         List<FolderEntry> entries = Candidates(new EverythingSource(fake, FolderWalk.Default), dir.Path, FuzzyQuery.Parse("r"));
 
@@ -117,43 +109,47 @@ public class EverythingSourceTests
     }
 
     [Fact]
-    public void Candidates_TakeTheFolderAndLinkFlagsFromTheAttributes_AndDoNotLookAnythingUpOnDisk()
+    public void Candidates_TakeTheFolderFlagFromTheIndex_AndDoNotLookAnythingUpOnDisk()
     {
         string missing = Path.Combine(Path.GetTempPath(), "everything-missing-" + Guid.NewGuid().ToString("N"));
         var fake = FakeEverything.Index(
-            new EverythingItem(Path.Combine(missing, "folder"), FakeEverything.FolderAttribute),
-            new EverythingItem(Path.Combine(missing, "file.txt"), FakeEverything.FileAttribute),
-            new EverythingItem(Path.Combine(missing, "link.txt"), FakeEverything.LinkAttribute | FakeEverything.FileAttribute),
-            new EverythingItem(Path.Combine(missing, "linked-folder"), FakeEverything.LinkAttribute | FakeEverything.FolderAttribute));
+            new EverythingItem(Path.Combine(missing, "folder"), true),
+            new EverythingItem(Path.Combine(missing, "file.txt"), false),
+            new EverythingItem(Path.Combine(missing, "linked-folder"), true));
 
         List<FolderEntry> entries = Candidates(new EverythingSource(fake, FolderWalk.Default), missing, FuzzyQuery.Parse("f"));
 
-        Assert.Equal(new[] { "folder", "file.txt", "link.txt", "linked-folder" }, entries.Select(e => e.Name));
-        Assert.Equal(new[] { true, false, false, true }, entries.Select(e => e.IsFolder));
-        Assert.Equal(new[] { false, false, true, true }, entries.Select(e => e.IsReparsePoint));
-        Assert.Equal(Path.Combine(missing, "linked-folder"), entries[3].FullPath);
+        Assert.Equal(new[] { "folder", "file.txt", "linked-folder" }, entries.Select(e => e.Name));
+        Assert.Equal(new[] { true, false, true }, entries.Select(e => e.IsFolder));
+        Assert.Equal(Path.Combine(missing, "linked-folder"), entries[2].FullPath);
+
+        // The index does not say which candidates are links, so none is marked as one here. The details read for kept results do that.
+        Assert.All(entries, e => Assert.False(e.IsReparsePoint));
         Assert.All(entries, e => Assert.Null(e.Size));
         Assert.False(Directory.Exists(missing), "the candidates must not create or look up the folder");
     }
 
     [Fact]
-    public void Candidates_TreatAnItemWithoutAttributesAsAFileThatIsNotALink()
+    public void Candidates_ASearchOverTheIndexSetsTheLinkFlagOnlyWhenTheDetailsAreRead()
     {
-        string missing = Path.Combine(Path.GetTempPath(), "everything-noattributes-" + Guid.NewGuid().ToString("N"));
-        var fake = FakeEverything.Index(new EverythingItem(Path.Combine(missing, "unknown"), Attributes: null));
+        using var dir = new TempDir();
+        if (!TryCreateDirectoryLink(dir.File("target"), dir.File("link")))
+        {
+            return;
+        }
 
-        FolderEntry entry = Assert.Single(Candidates(new EverythingSource(fake, FolderWalk.Default), missing, FuzzyQuery.Parse("u")));
+        var fake = FakeEverything.Index(new EverythingItem(dir.File("link"), true));
 
-        Assert.Equal("unknown", entry.Name);
-        Assert.False(entry.IsFolder);
-        Assert.False(entry.IsReparsePoint);
+        FolderEntry candidate = Assert.Single(Candidates(new EverythingSource(fake, FolderWalk.Default), dir.Path, FuzzyQuery.Parse("l")));
+        Assert.False(candidate.IsReparsePoint);
+        Assert.True(FolderListing.WithDetails(candidate).IsReparsePoint);
     }
 
     [Fact]
     public void Candidates_KeepAnIndexedEntryThatIsNoLongerOnDisk()
     {
         using var dir = new TempDir();
-        var fake = FakeEverything.Index(new EverythingItem(dir.File("deleted.txt"), FakeEverything.FileAttribute));
+        var fake = FakeEverything.Index(new EverythingItem(dir.File("deleted.txt"), false));
 
         FolderEntry entry = Assert.Single(Candidates(new EverythingSource(fake, FolderWalk.Default), dir.Path, FuzzyQuery.Parse("d")));
 
@@ -167,9 +163,9 @@ public class EverythingSourceTests
     {
         using var dir = new TempDir();
         var fake = FakeEverything.Index(
-            new EverythingItem(dir.File("skip"), FakeEverything.FolderAttribute),
-            new EverythingItem(dir.File(Path.Combine("skip", "hidden.txt")), FakeEverything.FileAttribute),
-            new EverythingItem(dir.File("shown.txt"), FakeEverything.FileAttribute));
+            new EverythingItem(dir.File("skip"), true),
+            new EverythingItem(dir.File(Path.Combine("skip", "hidden.txt")), false),
+            new EverythingItem(dir.File("shown.txt"), false));
 
         List<FolderEntry> entries = Candidates(new EverythingSource(fake, FolderWalk.Default), dir.Path, FuzzyQuery.Parse("x"), [dir.File("skip")]);
 
@@ -177,24 +173,50 @@ public class EverythingSourceTests
     }
 
     [Fact]
-    public void Candidates_AskForTheIndexFirstAndThenForTheWordsUpToTheCap()
+    public void Candidates_AskForTheWordsUpToTheCap_AndOnlyOnceWhenTheAnswerIsNotEmpty()
     {
         using var dir = new TempDir();
-        var fake = FakeEverything.Index(new EverythingItem(dir.File("a.txt"), FakeEverything.FileAttribute));
+        var fake = FakeEverything.Index(new EverythingItem(dir.File("a.txt"), false));
         FuzzyQuery query = FuzzyQuery.Parse("ax");
 
         Candidates(new EverythingSource(fake, FolderWalk.Default), dir.Path, query);
 
-        Assert.Equal(2, fake.Calls.Count);
-        Assert.Equal((EverythingSearch.Folder(dir.Path), 1), fake.Calls[0]);
-        Assert.Equal((EverythingSearch.Build(dir.Path, query), EverythingSource.MaxCandidates), fake.Calls[1]);
+        Assert.Equal((EverythingSearch.Build(dir.Path, query), EverythingSource.MaxCandidates), Assert.Single(fake.Calls));
+    }
+
+    [Fact]
+    public void Candidates_WhenCancelledBeforeTheSearch_ThrowWithoutAnyCall()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("a.txt"), "x");
+        var fake = FakeEverything.Index(new EverythingItem(dir.File("a.txt"), false));
+        var source = new EverythingSource(fake, FolderWalk.Default);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => source.Candidates(dir.Path, FuzzyQuery.Parse("a"), [], cancelled.Token).ToList());
+
+        Assert.Empty(fake.Calls);
+        Assert.Null(source.SourceNote);
+    }
+
+    [Fact]
+    public void Candidates_LetACancelledSearchPropagate_AndDoNotWalk()
+    {
+        using var dir = new TempDir();
+        File.WriteAllText(dir.File("a.txt"), "x");
+        var fake = new FakeEverything((_, _) => throw new OperationCanceledException());
+        var source = new EverythingSource(fake, FolderWalk.Default);
+
+        Assert.Throws<OperationCanceledException>(() => Candidates(source, dir.Path, FuzzyQuery.Parse("a")));
+        Assert.Null(source.SourceNote);
     }
 
     [Fact]
     public void SourceNote_SaysViaEverything_WhenTheIndexGaveTheCandidates()
     {
         using var dir = new TempDir();
-        var source = new EverythingSource(FakeEverything.Index(new EverythingItem(dir.File("a.txt"), FakeEverything.FileAttribute)), FolderWalk.Default);
+        var source = new EverythingSource(FakeEverything.Index(new EverythingItem(dir.File("a.txt"), false)), FolderWalk.Default);
 
         Assert.Null(source.SourceNote);
         Candidates(source, dir.Path, FuzzyQuery.Parse("a"));
@@ -206,7 +228,7 @@ public class EverythingSourceTests
     public void SourceNote_SaysTheCapWhenTheIndexHadMoreCandidates()
     {
         using var dir = new TempDir();
-        var one = new[] { new EverythingItem(dir.File("a.txt"), FakeEverything.FileAttribute) };
+        var one = new[] { new EverythingItem(dir.File("a.txt"), false) };
         var fake = new FakeEverything((_, max) => new EverythingSearchResult(
             EverythingSource.MaxCandidates + 1,
             max == 1 ? Array.Empty<EverythingItem>() : one));
@@ -257,7 +279,11 @@ public class EverythingSourceTests
 
         Assert.Equal(Walked(dir.Path), entries.Select(e => e.FullPath));
         Assert.Null(source.SourceNote);
-        Assert.Single(fake.Calls);
+
+        // The empty answer to the search is checked by the folder search, which is then walked.
+        Assert.Equal(2, fake.Calls.Count);
+        Assert.Equal(EverythingSearch.Folder(dir.Path), fake.Calls[1].Search);
+        Assert.Equal(1, fake.Calls[1].Max);
     }
 
     [Fact]
@@ -275,13 +301,11 @@ public class EverythingSourceTests
     }
 
     [Fact]
-    public void Fallback_WalksWhenTheSearchFailsAfterTheIndexCheck()
+    public void Fallback_WalksWhenTheSearchFails()
     {
         using var dir = new TempDir();
         File.WriteAllText(dir.File("a.txt"), "x");
-        var fake = new FakeEverything((_, max) => max == 1
-            ? new EverythingSearchResult(1, [new EverythingItem(dir.File("a.txt"), FakeEverything.FileAttribute)])
-            : throw new EverythingException(7));
+        var fake = new FakeEverything((_, _) => throw new EverythingException(7));
         var source = new EverythingSource(fake, FolderWalk.Default);
 
         List<FolderEntry> entries = Candidates(source, dir.Path, FuzzyQuery.Parse("a"));
@@ -290,19 +314,24 @@ public class EverythingSourceTests
         Assert.Null(source.SourceNote);
     }
 
-    [Fact]
-    public void Candidates_StopWhenCancelled()
-    {
-        using var dir = new TempDir();
-        var source = new EverythingSource(FakeEverything.Index(), FolderWalk.Default);
-        using var cancelled = new CancellationTokenSource();
-        cancelled.Cancel();
-
-        Assert.Throws<OperationCanceledException>(() => source.Candidates(dir.Path, FuzzyQuery.Parse("a"), [], cancelled.Token).ToList());
-    }
-
     private static List<FolderEntry> Candidates(IFileCandidateSource source, string folder, FuzzyQuery query, IReadOnlyList<string>? excluded = null) =>
         source.Candidates(folder, query, excluded ?? [], CancellationToken.None).ToList();
+
+    // Creates a directory link (a junction or a symbolic link) for a test, and says whether it could be created. A link needs Developer Mode or
+    // administrator rights on Windows, and a test that cannot create one returns early, as the other link tests do.
+    private static bool TryCreateDirectoryLink(string target, string link)
+    {
+        Directory.CreateDirectory(target);
+        try
+        {
+            Directory.CreateSymbolicLink(link, target);
+            return true;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    }
 
     private static IEnumerable<string> Walked(string folder) =>
         FolderWalk.Default.Candidates(folder, FuzzyQuery.Parse("a"), [], CancellationToken.None).Select(e => e.FullPath);
