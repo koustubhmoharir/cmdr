@@ -42,6 +42,7 @@ public sealed partial class FileListView : View
     private static readonly Color LightGray = new(0xD0, 0xD0, 0xD0);
     private static readonly TimeSpan DefaultGrace = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan DefaultPublishInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan DefaultSearchDelay = TimeSpan.FromMilliseconds(150);
 
     // The room added to the widest name on the screen, in columns, so that a name a little longer than those seen does not move the columns.
     private const int NameMargin = 8;
@@ -53,6 +54,7 @@ public sealed partial class FileListView : View
     private readonly Action<Action> _post;
     private readonly TimeSpan _grace;
     private readonly TimeSpan _publishInterval;
+    private readonly TimeSpan _searchDelay;
     private readonly Func<DateTime> _clock;
     private readonly FileSystemIconProvider _icons = new() { UseNerdIcons = NerdFontDetector.Detect() };
     private readonly FolderHistory _history = new();
@@ -105,6 +107,10 @@ public sealed partial class FileListView : View
     private bool _searchRunning;
     private bool _searchKeepsCursor;
 
+    // The delayed start of a search, while the user types: the timer, and the sequence number that a start must still match to run (see CancelSearchWorker).
+    private Timer? _searchDelayTimer;
+    private int _searchDelaySeq;
+
     // The run of a Shift selection: the row it started on, and the marks it started with.
     private (int Anchor, HashSet<string> Base)? _run;
 
@@ -130,6 +136,9 @@ public sealed partial class FileListView : View
     /// <param name="publishInterval">How often search results are published. Null uses 250 ms.</param>
     /// <param name="clock">The clock for the ages of entries, and the key timing. Null uses the local time.</param>
     /// <param name="readDetails">The reader of the details of an entry. Null shows no details.</param>
+    /// <param name="searchDelay">
+    /// How long the typing of words must pause before a search starts. Null uses 150 ms; zero starts the search at once.
+    /// </param>
     internal FileListView(
         IApplication app,
         IReadOnlyList<FileListColumn>? columns,
@@ -139,7 +148,8 @@ public sealed partial class FileListView : View
         TimeSpan? grace,
         TimeSpan? publishInterval,
         Func<DateTime>? clock,
-        Func<FolderEntry, FileDetails>? readDetails = null)
+        Func<FolderEntry, FileDetails>? readDetails = null,
+        TimeSpan? searchDelay = null)
     {
         ArgumentNullException.ThrowIfNull(app);
         _app = app;
@@ -155,6 +165,7 @@ public sealed partial class FileListView : View
         _post = post ?? (action => _app.Invoke(action));
         _grace = grace ?? DefaultGrace;
         _publishInterval = publishInterval ?? DefaultPublishInterval;
+        _searchDelay = searchDelay ?? DefaultSearchDelay;
 
         CanFocus = true;
         _rows = new RowsView(this)
@@ -504,7 +515,8 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// Searches below the folder for the words (see <see cref="FolderSearch"/>). Blank words end the search and show the folder again, with
-    /// the selection it had when the search started. A new search replaces the old one.
+    /// the selection it had when the search started. A new search replaces the old one. The search starts once the words have not changed for the
+    /// search delay, so that typing does not start a search for each keystroke.
     /// </summary>
     /// <param name="terms">The words to search for.</param>
     public void Search(string terms)
@@ -547,7 +559,15 @@ public sealed partial class FileListView : View
         _searchKeepsCursor = false;
         ResetNameWidth();
         ReplaceResults([], null, 0);
-        StartSearchWorker(publishPartial: true);
+        if (_searchDelay == TimeSpan.Zero)
+        {
+            StartSearchWorker(publishPartial: true);
+        }
+        else
+        {
+            ScheduleSearchWorker();
+        }
+
         Notify();
     }
 
@@ -883,14 +903,57 @@ public sealed partial class FileListView : View
         IsLoading = false;
     }
 
-    // Stops the search: its results are no longer published.
+    // Stops the search: its results are no longer published, and a search that is scheduled but not started yet does not start.
     // A listing or a search that replaces the shown entries also ends the reads of their details: the entries they were for are going.
     private void CancelSearchWorker()
     {
         _searchSeq++;
+        _searchDelaySeq++;
+        _searchDelayTimer?.Dispose();
+        _searchDelayTimer = null;
         _searchCts?.Cancel();
         _searchRunning = false;
         StopDetails();
+    }
+
+    // Schedules the search of the words typed, to start once the search delay has passed. Until then it is shown as running, and the search that
+    // ran before is stopped at once. Each call restarts the delay.
+    private void ScheduleSearchWorker()
+    {
+        CancelSearchWorker();
+        _searchRunning = true;
+        int pending = _searchDelaySeq;
+        _searchDelayTimer = new Timer(_ => PostScheduledSearch(pending), null, _searchDelay, System.Threading.Timeout.InfiniteTimeSpan);
+    }
+
+    // The delay's end, on a timer thread. The list may be gone by then, or the application ended, as when it quits right after a keystroke: the
+    // search then no longer matters, and posting to an application that has ended throws, which on a timer thread would end the process.
+    private void PostScheduledSearch(int pending)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _post(() => StartScheduledSearch(pending));
+        }
+        catch (NotInitializedException)
+        {
+            // The application has ended.
+        }
+    }
+
+    // Starts the search that was scheduled as the pending one, on the UI thread, unless a later call has replaced it or ended the search.
+    private void StartScheduledSearch(int pending)
+    {
+        if (_disposed || pending != _searchDelaySeq || !IsSearching)
+        {
+            return;
+        }
+
+        StartSearchWorker(publishPartial: true);
     }
 
     // With publishPartial the results are shown as they are found; without it only when the search has finished.

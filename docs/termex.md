@@ -179,7 +179,7 @@ or folder: its letters must occur in that name in the same order, with other cha
 count, so every word must match the same name: `docs x` does not find `docs/x.txt`. A folder whose name matches is
 found as well. The matching is fzf's: it ranks a match at the start of a word above one in the middle of a name, and
 a word with an upper-case letter matches only that case. The best 1,000 matches are kept; the status says
-`first 1,000` when there are more.
+`first 1,000` when there are more. The search starts when typing pauses (150 ms), not on every keystroke.
 
 On Windows, when Everything (voidtools) is installed and running, Find takes the names it searches from Everything's
 index instead of walking the folder, and the status says `via Everything`. This applies when the folder is on a volume

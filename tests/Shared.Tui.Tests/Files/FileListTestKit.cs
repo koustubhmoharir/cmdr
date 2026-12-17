@@ -217,9 +217,11 @@ internal static class Make
         TestClock? clock = null,
         TimeSpan? publishInterval = null,
         IReadOnlyList<FileListColumn>? columns = null,
-        Func<FolderEntry, FileDetails>? details = null) =>
-        // Icons are off, whatever fonts the machine has, so that a column of the screen is a character of the row text.
-        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now, details)
+        Func<FolderEntry, FileDetails>? details = null,
+        TimeSpan? searchDelay = null) =>
+        // Icons are off, whatever fonts the machine has, so that a column of the screen is a character of the row text. A search starts at once
+        // unless a test gives a delay.
+        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now, details, searchDelay ?? TimeSpan.Zero)
         {
             UseNerdIcons = false,
         };

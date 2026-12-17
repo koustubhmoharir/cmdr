@@ -399,6 +399,121 @@ public sealed class FileListViewSearchTests
             () => Assert.Equal(["b1.txt", "c1.txt"], view.Entries.Select(e => e.Name)));
     }
 
+    [Fact]
+    public void Words_typed_in_quick_succession_start_one_search_for_the_last_words_once_the_delay_has_passed()
+    {
+        using var temp = new TempFolder();
+        var results = new[] { Entries.File(temp.Root, "abc.txt"), Entries.File(temp.Root, "other.txt") };
+        var queue = new UiQueue();
+        var started = new List<string>();
+        Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> answer = Fixed(results);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(
+            app,
+            search: (folder, terms, excluded, filter) =>
+            {
+                started.Add(terms);
+                return answer(folder, terms, excluded, filter);
+            },
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1),
+            searchDelay: TimeSpan.FromMilliseconds(200));
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("a"),
+            () => view.Search("ab"),
+            () => view.Search("abc"),
+
+            // Nothing starts at once, but the search shows as running.
+            () => Assert.Empty(started),
+            () => Assert.True(view.IsSearchRunning),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => Assert.Equal(["abc"], started),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => Assert.Equal(["abc.txt"], view.Entries.Select(e => e.Name)));
+
+        Assert.Equal(["abc"], started);
+    }
+
+    [Fact]
+    public void Blank_words_during_the_search_delay_cancel_the_pending_search()
+    {
+        using var temp = new TempFolder();
+        var results = new[] { Entries.File(temp.Root, "abc.txt") };
+        var queue = new UiQueue();
+        var started = new List<string>();
+        Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> answer = Fixed(results);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(
+            app,
+            search: (folder, terms, excluded, filter) =>
+            {
+                started.Add(terms);
+                return answer(folder, terms, excluded, filter);
+            },
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1),
+            searchDelay: TimeSpan.FromMilliseconds(200));
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("a"),
+            () => view.Search(""),
+            () => Assert.False(view.IsSearching),
+
+            // Long enough for the delay to pass, if the search were still pending.
+            () => Thread.Sleep(TimeSpan.FromMilliseconds(500)),
+            () => queue.Drain(),
+            () => Assert.Empty(started),
+            () => Assert.False(view.IsSearchRunning));
+    }
+
+    [Fact]
+    public void A_refresh_during_the_search_delay_runs_the_search_at_once()
+    {
+        using var temp = new TempFolder();
+        var results = new[] { Entries.File(temp.Root, "abc.txt") };
+        var queue = new UiQueue();
+        var started = new List<string>();
+        Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> answer = Fixed(results);
+        using IApplication app = Host.Start(80, 12);
+        FileListView view = Make.View(
+            app,
+            search: (folder, terms, excluded, filter) =>
+            {
+                started.Add(terms);
+                return answer(folder, terms, excluded, filter);
+            },
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1),
+            searchDelay: TimeSpan.FromMilliseconds(200));
+
+        Host.Run(
+            app,
+            80,
+            12,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("ab"),
+            () => Assert.Empty(started),
+            () => view.Refresh(),
+            () => Assert.Equal(["ab"], started),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => Assert.Equal(["abc.txt"], view.Entries.Select(e => e.Name)));
+
+        Assert.Equal(["ab"], started);
+    }
+
     /// <summary>A search that answers from a list, the way the real one does: by the fuzzy match of the words, and with the filter applied.</summary>
     private static Func<string, string, IReadOnlyList<string>, Func<FolderEntry, bool>?, FolderSearchRun> Fixed(params FolderEntry[] results) =>
         Search.Over(new EnumeratedSource(results));
