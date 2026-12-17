@@ -138,6 +138,7 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Ctrl+F | Find by name in the folder and below, by fuzzy match (see Find below). Enter moves to the results, Esc closes the search |
 | Alt+F | Find in files: the text in the files in the folder and below (see Find in files below). Ctrl+F switches back to the name find |
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
+| Right / Enter, in the results, on a line row | Right shows the file's preview at the match. Enter opens the file at the line |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
 | Alt+Left or Backspace, Alt+Right or Shift+Backspace, in the results | Search the folder searched before, or after, in this find |
 | Ctrl+D, in the results, on a folder row or a folder | Hide that folder, and what is below it, from the rest of this find |
@@ -238,7 +239,10 @@ matches in the find colours. A line row stands for its file in marks and file co
 and Right expands it. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
 searched, and Ctrl+D hides a folder, as in the name find. Enter on a file row opens the file.
 
-<!-- 4b: Right/Enter on a line row -->
+Right on a line row shows the file's preview with the query in its find bar, the match selected and the cursor on it. F3 and
+Shift+F3 go to the next and the previous match, as in the preview. A match beyond the first 1 MB that the preview shows says
+so in the message line, and the preview shows the end of the part instead. Enter on a line row opens the file: the text
+editor and Markdown put the caret on the line, at the match, and the other editors open the file as Enter on a file row does.
 
 The status says `N lines in M files`, then `in` the folder searched, and `searching…` while the search runs. An
 invalid pattern is shown as `invalid pattern` in place of the counts. A regular expression that takes too long stops

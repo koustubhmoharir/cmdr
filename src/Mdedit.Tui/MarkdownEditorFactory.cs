@@ -37,7 +37,7 @@ public sealed class MarkdownEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
+internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation, ILineNavigation
 {
     private readonly MainWindow _window;
     public MarkdownEditorSession(IEditorHost host, OpenedFile file, DisplayOptions display)
@@ -57,6 +57,7 @@ internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation
     public bool PrepareToLeave() => _window.PrepareSession();
     public void Activate() => _window.ActivateSession();
     public void Deactivate() => _window.DeactivateSession();
+    public void GoToLine(int line, int column) => _window.GoToLine(line, column);
     public void Save(Action<bool> completed)
     {
         if (!_window.PrepareSession())

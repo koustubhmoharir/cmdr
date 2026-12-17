@@ -379,6 +379,7 @@ internal sealed partial class BrowserView : View
         pane.PreviewOpenRequested += path => _host.OpenFile(path);
         pane.PreviewChanged += ShowHints;
         pane.List.FileActivated += entry => _host.OpenFile(entry.FullPath);
+        pane.List.LineActivated += (entry, line) => _host.OpenFileAt(entry.FullPath, line.LineNumber, BrowserPane.FirstMatchColumn(line));
         pane.List.ContextRequested += point => ShowContextMenu(point);
         pane.List.HeaderContextRequested += ShowFormatMenu;
         pane.HasFocusChanged += (_, e) =>

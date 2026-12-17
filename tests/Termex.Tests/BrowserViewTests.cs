@@ -30,6 +30,8 @@ public sealed partial class BrowserViewTests
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
+        public List<(string Path, int Line, int Column)> OpenedAt { get; } = [];
+        public bool OpenFileAt(string path, int line, int column) { OpenedAt.Add((path, line, column)); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
         public void SetFormats(FileListFormats formats) { Chosen.Add(formats); Formats = formats; }
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);

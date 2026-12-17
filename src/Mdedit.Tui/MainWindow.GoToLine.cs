@@ -1,3 +1,4 @@
+using Shared.Tui;
 using Terminal.Gui.Input;
 
 namespace Mdedit.Tui;
@@ -16,7 +17,7 @@ namespace Mdedit.Tui;
 /// <b>Search.</b> An open search stays open, as it does for the outline.
 /// </para>
 /// </remarks>
-internal sealed partial class MainWindow
+internal sealed partial class MainWindow : ILineNavigation
 {
     /// <summary>The key that goes to a line, in both modes.</summary>
     internal static readonly Key GoToLineKey = Key.G.WithCtrl;
@@ -55,5 +56,18 @@ internal sealed partial class MainWindow
             ReleaseTypingFor(GoToLineKey);
             GoToHeading(_editor.Buffer.GetLineByNumber(chosen).Offset);
         });
+    }
+
+    /// <summary>
+    /// Goes to a line and a column, as the dialog's line does, from outside the window (the browser's content find). The line is clamped to the
+    /// document's lines, and the column to the length of its line. Before the view has a width, the view keeps the place for its first layout.
+    /// </summary>
+    /// <param name="line">The line, counted from 1.</param>
+    /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
+    public void GoToLine(int line, int column)
+    {
+        var target = _editor.Buffer.GetLineByNumber(Math.Clamp(line, 1, _editor.Buffer.LineCount));
+        ReleaseTypingFor(GoToLineKey);
+        GoToHeading(target.Offset + Math.Clamp(column, 0, target.Length));
     }
 }

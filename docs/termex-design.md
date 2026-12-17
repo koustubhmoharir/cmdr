@@ -233,7 +233,7 @@ checks on rename and new folder, and refusal to rename or delete open documents 
 
 ### Find in files
 
-Status: designed, not implemented. Steps are in [termex-tracker.md](termex-tracker.md).
+Status: implemented. Its Windows behaviour is not verified yet (see [termex-tracker.md](termex-tracker.md)).
 
 Alt+F in the browser finds text in the files below the folder. It is a mode of the find row, so narrowing (Enter on a
 folder), Alt+Left and Alt+Right, and hiding a folder (Ctrl+D) work as in the name find. Ctrl+F and Alt+F switch

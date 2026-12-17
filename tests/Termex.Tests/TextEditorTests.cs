@@ -322,6 +322,41 @@ public sealed class TextEditorTests
     }
 
     [Fact]
+    public void GoToLine_clamps_the_line_and_the_column_shows_the_position_and_keeps_the_caret_in_view()
+    {
+        string text = string.Join("\n", Enumerable.Range(1, 40).Select(line => $"line {line}"));
+
+        OpenInWorkspace(text, (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            ILineNavigation navigation = session;
+
+            // Line 3 starts 14 characters in, after "line 1" and "line 2" with their breaks, and column 2 is 16.
+            navigation.GoToLine(3, 2);
+            Assert.Equal(16, view.Area.CaretOffset);
+            Assert.EndsWith("3:3  40 lines", MessageRow(app, view), StringComparison.Ordinal);
+
+            // A column past the end of line 2 is the end of that line, which is 13 characters in.
+            navigation.GoToLine(2, 99);
+            Assert.Equal(13, view.Area.CaretOffset);
+            Assert.EndsWith("2:7  40 lines", MessageRow(app, view), StringComparison.Ordinal);
+
+            // A line past the last is the last line, at its end.
+            navigation.GoToLine(99, 500);
+            Assert.Equal(text.Length, view.Area.CaretOffset);
+            Assert.EndsWith("40:8  40 lines", MessageRow(app, view), StringComparison.Ordinal);
+            app.LayoutAndDraw();
+            Assert.InRange(39, view.Area.Viewport.Y, view.Area.Viewport.Y + view.Area.Viewport.Height - 1);
+
+            // A line and a column before the start are the start of the text.
+            navigation.GoToLine(0, -5);
+            Assert.Equal(0, view.Area.CaretOffset);
+            Assert.Equal(0, view.Area.Viewport.Y);
+            Assert.EndsWith("1:1  40 lines", MessageRow(app, view), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
     public void F3_and_Shift_F3_move_between_the_matches_of_the_search()
     {
         OpenInWorkspace("one two one", (app, session) =>

@@ -14,6 +14,15 @@ internal interface IBrowserHost
     bool OpenFile(string path);
 
     /// <summary>
+    /// Opens a file as <see cref="OpenFile"/> does, then goes to a line and a column of it when its editor can (see <see cref="ILineNavigation"/>).
+    /// Returns false when it could not be opened.
+    /// </summary>
+    /// <param name="path">The file.</param>
+    /// <param name="line">The line, counted from 1.</param>
+    /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
+    bool OpenFileAt(string path, int line, int column);
+
+    /// <summary>
     /// Creates the file the user named and opens it in its editor, which does not ask again whether to create it. Returns false when it could
     /// not be opened.
     /// </summary>

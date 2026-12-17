@@ -44,7 +44,7 @@ public sealed class TextEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class TextEditorSession : IEditorSession
+internal sealed class TextEditorSession : IEditorSession, ILineNavigation
 {
     private readonly IEditorHost _host;
     private readonly TextFile _file;
@@ -75,6 +75,9 @@ internal sealed class TextEditorSession : IEditorSession
         CheckDisk(_ => { });
     }
     public void Deactivate() { }
+
+    /// <summary>Goes to a line and a column, as Ctrl+G does (see <see cref="TextEditorView.GoToLine"/>).</summary>
+    public void GoToLine(int line, int column) => _view.GoToLine(line, column);
 
     // Asks what to do about a change on disk, then calls done with whether the document may go on: a reload or a cancel do not. A file error is shown
     // and done gets false. The question is shown over the editor, in its tab.
@@ -332,6 +335,19 @@ internal sealed class TextEditorView : View
     }
 
     /// <summary>
+    /// Puts the caret at a line and a column, and shows it: the text area scrolls the caret into view when it is set. The line is clamped to the
+    /// lines of the text, and the column to the length of its line.
+    /// </summary>
+    /// <param name="line">The line, counted from 1.</param>
+    /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
+    internal void GoToLine(int line, int column)
+    {
+        DocumentLine target = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount));
+        Area.CaretOffset = target.Offset + Math.Clamp(column, 0, target.Length);
+        UpdatePosition();
+    }
+
+    /// <summary>
     /// Shows or hides the search bar, on the row above the message line. The text area is one row shorter while the bar is open, so the bar
     /// takes a row of its own and no row of the text or the hints is hidden.
     /// </summary>
@@ -353,7 +369,7 @@ internal sealed class TextEditorView : View
             {
                 if (int.TryParse(input, out int line))
                 {
-                    Area.CaretOffset = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount)).Offset;
+                    GoToLine(line, 0);
                 }
 
                 UpdatePosition();

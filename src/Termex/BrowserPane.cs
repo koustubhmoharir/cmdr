@@ -54,6 +54,7 @@ internal sealed class BrowserPane : View
         _list = new FileListView(app, columns, readDetails) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _list.Changed += OnListChanged;
         _list.PreviewRequested += OnPreviewRequested;
+        _list.LinePreviewRequested += OnLinePreviewRequested;
 
         _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
         var completion = new AppendAutocomplete(_path) { SuggestionGenerator = new PathCompletion(() => Folder, _names) };
@@ -341,6 +342,21 @@ internal sealed class BrowserPane : View
         _stateWhenRequested = ListState.Of(_list);
         _preview.Begin(entry.FullPath);
     }
+
+    // Right on a line row of a content search: the file's preview is read, and shown at the line's first match with the query in its find bar.
+    private void OnLinePreviewRequested(FolderEntry entry, ContentLine line)
+    {
+        if (_list.ContentQuery is not { } query) return;
+        _stateWhenRequested = ListState.Of(_list);
+        _preview.BeginAt(entry.FullPath, query.Pattern, line.LineNumber, FirstMatchColumn(line));
+    }
+
+    /// <summary>
+    /// The column of a line row's first match in the full line of its file, counted in UTF-16 units. The line's text may be cut, so the column is
+    /// the text's start plus the match's start in the text. A line without a match is at its text's start.
+    /// </summary>
+    /// <param name="line">The line row.</param>
+    internal static int FirstMatchColumn(ContentLine line) => line.TextStart + (line.Matches.Count > 0 ? line.Matches[0].Start : 0);
 
     // The preview is shown: the list is set aside, with its find row, and the header takes the path row's place, which names the file.
     private void OnPreviewShown()

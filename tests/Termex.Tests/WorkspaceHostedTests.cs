@@ -139,6 +139,30 @@ public sealed class WorkspaceHostedTests
     }
 
     [Fact]
+    public void A_markdown_tab_goes_to_a_line_and_a_csv_tab_does_not_so_Find_in_files_opens_them_as_it_should()
+    {
+        // Enter on a line row of Find in files opens the file and asks its session to go to the line when the session can (see
+        // IBrowserHost.OpenFileAt). Markdown can: its window's go to line is tested in Mdedit.Tests. A CSV grid cannot, and opens as it always does.
+        using var folder = new TempFolder();
+        string notes = folder.Write("notes.md", "# Title\n\nsome text\nneedle here\n");
+        string data = folder.Write("data.csv", "a,b\n1,2\n");
+        Run(folder.Root, Steps);
+
+        IEnumerable<bool> Steps(Context c)
+        {
+            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(notes, 4, 0));
+            Assert.IsAssignableFrom<ILineNavigation>(c.Workspace.Active);
+            Assert.Equal(notes, c.Workspace.Active!.Path);
+
+            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(data, 2, 0));
+            Assert.False(c.Workspace.Active is ILineNavigation);
+            Assert.Equal(data, c.Workspace.Active!.Path);
+            Assert.Empty(c.Errors);
+            yield break;
+        }
+    }
+
+    [Fact]
     public void While_the_editor_is_open_in_a_commands_tab_another_tab_is_selected_and_the_editor_is_still_there_on_return()
     {
         using var folder = new TempFolder();

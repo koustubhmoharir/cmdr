@@ -989,6 +989,15 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     // The members the browser uses, as the workspace offers them to it.
     bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
+
+    // The file opens as OpenFile does, and an editor that can go to a line goes to it; an editor that cannot is left where it opens.
+    bool IBrowserHost.OpenFileAt(string path, int line, int column)
+    {
+        if (!OpenFromBrowser(path)) return false;
+        if (_active?.Session is ILineNavigation navigation) navigation.GoToLine(line, column);
+        return true;
+    }
+
     bool IBrowserHost.OpenNewFile(string path) => OpenFromBrowser(path, newFile: true);
     bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
     FileListFormats IBrowserHost.Formats => _formats;

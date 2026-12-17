@@ -177,6 +177,39 @@ internal static class PreviewText
     }
 
     /// <summary>
+    /// The display line and the column in it of a file's line and column, the piece of a long line that holds the column. False when the line is not
+    /// in the layout, which is so when the file is cut before it. A column past the end of the line's last piece is kept in that piece.
+    /// </summary>
+    /// <param name="layout">The layout of the text.</param>
+    /// <param name="line">The file's line, counted from 1.</param>
+    /// <param name="column">The column in the file's line, counted from 0 in UTF-16 units.</param>
+    /// <param name="displayLine">The index of the display line, counted from 0.</param>
+    /// <param name="displayColumn">The column in that display line.</param>
+    internal static bool TryDisplayLine(PreviewLayout layout, int line, int column, out int displayLine, out int displayColumn)
+    {
+        int found = -1;
+        int wanted = Math.Max(0, column);
+        for (int i = 0; i < layout.FileLineOfLine.Length; i++)
+        {
+            if (layout.FileLineOfLine[i] < line)
+            {
+                continue;
+            }
+
+            if (layout.FileLineOfLine[i] > line || layout.ColumnBaseOfLine[i] > wanted)
+            {
+                break;
+            }
+
+            found = i;
+        }
+
+        displayLine = found;
+        displayColumn = found < 0 ? 0 : wanted - layout.ColumnBaseOfLine[found];
+        return found >= 0;
+    }
+
+    /// <summary>
     /// The number of bytes of a file's bytes that form the part shown. A file that was read to its end is all of them. A file that is larger
     /// is cut after its last line break, not counting the break and a carriage return before it, and when it has no line break, at the limit,
     /// before a character that the limit would split. A UTF-16 file is cut on a unit, and never before a surrogate pair's low half.
@@ -353,6 +386,13 @@ internal sealed class FilePreview : View
     private CancellationTokenSource? _cancellation;
     private bool _showCaret;
     private bool _disposed;
+    private Target? _target;
+
+    /// <summary>The place that a file is shown at once it is read: the query, and the line and column of its match. Set by <see cref="BeginAt"/>.</summary>
+    /// <param name="Query">The query that the find bar holds.</param>
+    /// <param name="Line">The file's line, counted from 1.</param>
+    /// <param name="Column">The column of the match in the file's line, counted from 0 in UTF-16 units.</param>
+    private sealed record Target(SearchQuery Query, int Line, int Column);
 
     /// <summary>Creates a preview with nothing shown. It is hidden until a file is shown.</summary>
     /// <param name="app">The application, which runs the results of the reads on the UI thread.</param>
@@ -473,6 +513,22 @@ internal sealed class FilePreview : View
     {
         ArgumentNullException.ThrowIfNull(path);
         Load(path, reload: false);
+    }
+
+    /// <summary>
+    /// Starts reading a file for the first time, as <see cref="Begin"/> does, and then shows it at a match: the query goes into the find bar, and
+    /// the first match at or after the line and column is selected, with the cursor shown on it. The find bar does not take the focus. A line
+    /// beyond the part of the file shown shows the end of the part, and the owner is told why (see <see cref="Notice"/>).
+    /// </summary>
+    /// <param name="path">The full path of the file.</param>
+    /// <param name="query">The query of the find, which is searched in the file as the lines were.</param>
+    /// <param name="line">The file's line of the match, counted from 1.</param>
+    /// <param name="column">The column of the match in the file's line, counted from 0 in UTF-16 units.</param>
+    public void BeginAt(string path, SearchQuery query, int line, int column)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        Load(path, reload: false);
+        _target = new Target(query, line, column);
     }
 
     /// <summary>Drops the read of a file that is not shown yet. Nothing changes when none is pending.</summary>
@@ -900,6 +956,8 @@ internal sealed class FilePreview : View
         }
 
         bool first = !IsShown;
+        Target? target = _target;
+        _target = null;
         Visible = true;
         ShowFile(file, keepPosition: !first);
         if (first)
@@ -908,7 +966,39 @@ internal sealed class FilePreview : View
             Shown?.Invoke();
         }
 
+        if (target is not null)
+        {
+            ShowAt(file, target);
+        }
+
         Changed?.Invoke();
+    }
+
+    // Shows the match of a file that was read for it: the query is in the find bar, the match is selected, and the cursor shows on it, with the match's
+    // line and column. The caret of a selection is at its end, as the find bar leaves it, so that F3 goes on from the match. A line beyond the part
+    // shown leaves the end of the part on the screen, and the owner is told why when the file was cut.
+    private void ShowAt(PreviewFile file, Target target)
+    {
+        if (!PreviewText.TryDisplayLine(file.Layout, target.Line, target.Column, out int displayLine, out int displayColumn))
+        {
+            ScrollTo(int.MaxValue);
+            if (file.Cut)
+            {
+                string number = target.Line.ToString("N0", CultureInfo.InvariantCulture);
+                Notice?.Invoke($"Line {number} is beyond the first {PreviewText.LimitBytes / (1024 * 1024)} MB shown.");
+            }
+
+            return;
+        }
+
+        DocumentLine line = _area.Document!.GetLineByNumber(displayLine + 1);
+        ShowCursor();
+
+        // The caret is set to the match's start before the search, which moves to the first match at or after it: that is the match itself.
+        _area.CaretOffset = line.Offset + Math.Min(displayColumn, line.Length);
+        _find.Open(focusBar: false);
+        _find.Bar.SetQuery(target.Query);
+        _find.Find(next: true);
     }
 
     // Sets the text of a file, once per load, with the wrap off so that the editor does not wrap the text before the highlighting is set. The
@@ -936,6 +1026,7 @@ internal sealed class FilePreview : View
         _cancellation = null;
         _loading = null;
         _reloading = false;
+        _target = null;
     }
 
     /// <inheritdoc/>

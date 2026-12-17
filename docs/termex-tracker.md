@@ -7,12 +7,7 @@
 
 ## Tasks
 
-- Find in files (design: "Find in files" in termex-design.md):
-  1. Shared.Core `GlobRules`: globs and `.gitignore` files, with tests.
-  2. Shared.Core `ContentSearch`: parallel walk and read (libc on Linux), prefilters, `SearchPattern` matching, snapshots, cap, with tests and a check against `rg` counts.
-  3. Shared.Tui: file and line rows in `FindRows` and the content mode of `FileListView`.
-  4. Termex: Alt+F, the find area's rows and toggles, preview and editors at a line, palette, termex.md.
-  5. Verify on Windows: the managed walk and read, and their speed.
+- Verify on Windows: Find in files (Alt+F) with the managed walk and read (marked NOT VERIFIED ON WINDOWS in ContentWalkManaged.cs), its speed on a large source tree, `.gitignore` matching without case, and opening a line row in the text editor and mdedit.
 - Verify Windows terminal handoff with live undo, resize, console modes and interrupts.
 - Verify on Windows: the browser tab (typed paths, drive roots, Nerd Font icons), and rename (also case only) and delete of files, folders and links to folders through Shared.Core FileOperations.
 - Verify on Windows: Del moves files, folders and links to folders to the Recycle Bin. An item too large for it, or on a drive without one, comes back in the end question. Shift+Del's permanent delete of a large folder (e.g. node_modules) is about as fast as `rd /s /q`.
