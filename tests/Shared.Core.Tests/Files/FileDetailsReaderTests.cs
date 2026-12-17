@@ -141,6 +141,12 @@ public class FileDetailsReaderTests
     [Fact]
     public void A_link_to_a_file_shows_the_target_bits_with_the_link_type_as_ls_does_for_size_and_time()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Creating a symbolic link on Windows needs a privilege that the test run may not have.
+            return;
+        }
+
         using var dir = new TempDir();
         File.WriteAllText(dir.File("target.txt"), "text");
         File.CreateSymbolicLink(dir.File("link"), "target.txt");
@@ -160,6 +166,12 @@ public class FileDetailsReaderTests
     [Fact]
     public void A_broken_link_shows_its_own_bits_because_it_has_no_target()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Creating a symbolic link on Windows needs a privilege that the test run may not have.
+            return;
+        }
+
         using var dir = new TempDir();
         File.CreateSymbolicLink(dir.File("dangling"), "missing.txt");
 

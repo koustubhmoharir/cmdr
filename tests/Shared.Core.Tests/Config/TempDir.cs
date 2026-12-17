@@ -10,7 +10,8 @@ internal sealed class TempDir : IDisposable
 
     public string Path { get; }
 
-    public string File(string name) => System.IO.Path.Combine(Path, name);
+    // Tests write '/' between the parts, and Windows needs the separator of the system.
+    public string File(string name) => System.IO.Path.Combine(Path, name.Replace('/', System.IO.Path.DirectorySeparatorChar));
 
     public void Dispose()
     {

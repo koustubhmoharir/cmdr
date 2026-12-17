@@ -10,10 +10,16 @@ namespace Shared.Core;
 /// </remarks>
 public static class CandidateSources
 {
+    /// <summary>
+    /// When false, <see cref="ForSearch"/> always walks, even on Windows. This is for tests, so that their results do not depend on the
+    /// Everything index of the machine they run on.
+    /// </summary>
+    internal static bool UseIndex { get; set; } = true;
+
     /// <summary>The source for one search. Each search takes its own, since an index source keeps what its search did.</summary>
     public static IFileCandidateSource ForSearch()
     {
-        if (OperatingSystem.IsWindows())
+        if (UseIndex && OperatingSystem.IsWindows())
         {
             return Choose(EverythingApi.TryCreate());
         }

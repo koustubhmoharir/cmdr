@@ -9,7 +9,6 @@ namespace Shared.Core;
 /// </summary>
 public static class FileOperations
 {
-    private static readonly char[] Separators = ['/', Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
     private static readonly char[] TrailingSeparators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
     private static readonly char[] WindowsForbidden = ['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
     private static readonly HashSet<string> ReservedDeviceNames = BuildReservedDeviceNames();
@@ -160,7 +159,10 @@ public static class FileOperations
         }
     }
 
-    /// <summary>The name check with the Windows rules chosen by <paramref name="windows"/>. Testable on any system.</summary>
+    /// <summary>
+    /// The name check with the Windows rules chosen by <paramref name="windows"/>. Testable on any system. Without the Windows rules the
+    /// check is the same on every system: only <c>/</c> and the NUL character are refused, besides the empty name, <c>.</c> and <c>..</c>.
+    /// </summary>
     internal static string? CheckName(string name, bool windows)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -175,12 +177,12 @@ public static class FileOperations
             return $"'{name}' cannot be used as a name.";
         }
 
-        if (name.IndexOfAny(Separators) >= 0)
+        if (name.Contains('/') || (windows && name.Contains('\\')))
         {
             return $"The name '{name}' cannot contain a folder separator.";
         }
 
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+        if (name.Contains('\0'))
         {
             return $"The name '{name}' contains a character that is not allowed.";
         }

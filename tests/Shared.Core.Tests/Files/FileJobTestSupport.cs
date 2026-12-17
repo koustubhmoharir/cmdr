@@ -139,7 +139,8 @@ internal sealed class Work : IDisposable
 
     public string Root { get; }
 
-    public string At(string relative) => Path.Combine(Root, relative);
+    // Tests write '/' between the parts, and Windows needs the separator of the system.
+    public string At(string relative) => Path.Combine(Root, relative.Replace('/', Path.DirectorySeparatorChar));
 
     public void Dispose()
     {

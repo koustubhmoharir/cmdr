@@ -79,7 +79,13 @@ public class FileJobCopyTests
 
         Assert.Equal(0, result.Done);
         Assert.Single(result.Errors);
-        Assert.Contains("changed while it was being copied", result.Errors[0].Message);
+
+        // On Windows the copy holds the source open with CopyFileEx, so the append above fails first and the message differs.
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Contains("changed while it was being copied", result.Errors[0].Message);
+        }
+
         Assert.False(File.Exists(work.At("dst/a.bin")));
         Assert.False(Files.HasTempFiles(work.At("dst")));
     }
@@ -465,6 +471,12 @@ public class FileJobCopyTests
     [Fact]
     public void NamesWithNewlinesAndUnicode_AreCopiedUnchanged()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // Windows does not allow a newline or a tab in a file or folder name.
+            return;
+        }
+
         using var work = new Work();
         string fileName = "line\nbreak ünï 日本.txt";
         string folderName = "dir\twith tab é";

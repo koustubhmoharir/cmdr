@@ -49,6 +49,22 @@ public class CandidateSourcesTests
     }
 
     [Fact]
+    public void ForSearch_WalksWhenTheIndexIsSwitchedOff()
+    {
+        bool before = CandidateSources.UseIndex;
+        try
+        {
+            CandidateSources.UseIndex = false;
+
+            Assert.Same(FolderWalk.Default, CandidateSources.ForSearch());
+        }
+        finally
+        {
+            CandidateSources.UseIndex = before;
+        }
+    }
+
+    [Fact]
     public void Search_OverTheIndexScoresAndRanksLikeOverTheWalk()
     {
         using var dir = new TempDir();

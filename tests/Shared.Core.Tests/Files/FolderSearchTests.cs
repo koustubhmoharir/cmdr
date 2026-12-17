@@ -44,6 +44,12 @@ public class FolderSearchTests
     [Fact]
     public void Match_IsCaseSensitive_ForAWordWithCapitals()
     {
+        if (OperatingSystem.IsWindows())
+        {
+            // The Windows file system is case-insensitive, so report.md and Report.md are one file there.
+            return;
+        }
+
         using var dir = new TempDir();
         File.WriteAllText(dir.File("report.md"), "x");
         File.WriteAllText(dir.File("Report.md"), "x");
