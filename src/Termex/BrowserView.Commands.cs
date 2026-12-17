@@ -46,6 +46,7 @@ internal sealed partial class BrowserView
     private IReadOnlyList<PaletteCommand>[] CommandGroups()
     {
         if (_active.IsPreviewing) return PreviewGroups();
+        if (_active.IsRecent) return RecentGroups();
         FileListView list = _active.List;
         IReadOnlyList<FolderEntry> targets = list.Selected;
         bool any = targets.Count > 0;
@@ -156,11 +157,15 @@ internal sealed partial class BrowserView
         foreach (FolderEntry entry in targets.Where(entry => !entry.IsFolder)) _host.OpenFile(entry.FullPath);
     }
 
-    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share.
+    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share. In Recent mode the file
+    // must still exist, and Recent ends once it is opened, as Enter ends it.
     private void OpenWithSelected()
     {
         FileListView list = _active.List;
-        if (list.Selected is { Count: 1 } targets && !targets[0].IsFolder) _host.OpenWith(targets[0].FullPath, CursorAnchor(list));
+        if (list.Selected is not { Count: 1 } targets || targets[0].IsFolder) return;
+        string path = targets[0].FullPath;
+        if (_active.IsRecent) OpenRecentFile(_active, path, file => _host.OpenWith(file, CursorAnchor(list)));
+        else _host.OpenWith(path, CursorAnchor(list));
     }
 
     // A menu of the types, with a dot at the current one, under the status that names it.

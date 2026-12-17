@@ -213,6 +213,9 @@ public sealed class BrowserContentLineWorkspaceTests
             Type(context.App, "needle");
             Press(context.App, Key.Enter);
             foreach (bool tick in UiScenario.Until(() => browser.Active.List.ContentQuery is not null && !browser.Active.List.IsSearchRunning && browser.Active.List.MatchCount == 1, "The search")) yield return tick;
+
+            // Enter searched and kept the focus in the field: Down goes to the list, on the file's row, and Down again to its line.
+            Press(context.App, Key.CursorDown);
             Press(context.App, Key.CursorDown);
             yield return true;
             Press(context.App, Key.Enter);

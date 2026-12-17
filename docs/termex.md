@@ -40,7 +40,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab |
 | Ctrl+S | Save the active document |
-| Ctrl+P | Recent files: the popup of the files opened lately (see [Recent files](#recent-files)) |
+| Ctrl+P | Recent files: the files opened lately, shown in the browser (see [Recent files](#recent-files)) |
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
@@ -51,8 +51,9 @@ reloading a grid with populated formulas warns even after a save. See [CSV formu
 
 ## Recent files
 
-Ctrl+P, or Recent files in the F10 menu, opens the files opened lately, the most recent first, as a tree. The list is
-one for the whole of termex, keeps the last 100 files, and a file that is opened goes to its front.
+Ctrl+P, or Recent files in the F10 menu, shows the files opened lately, the most recent first, as a tree in the
+browser's tab (Recent mode). The list is one for the whole of termex, keeps the last 100 files, and a file that is
+opened goes to its front.
 
 The groups are relative to the folder of the shown document, or to the browser's folder when the browser is shown.
 A group with no files is left out.
@@ -64,30 +65,40 @@ A group with no files is left out.
 
 Inside a group the files are placed by their folders. A folder with fewer than three files has no node: its files
 show under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is
-another folder is merged with it into one node (for example `src/Termex`). The files of a node are in rows of
-columns, the pinned files first and then the others, most recent first.
+another folder is merged with it into one node (for example `src/Termex`). Each file is a row, with the browser's columns,
+as in the results of Find: the pinned files first and then the others, most recent first.
 
-The tree has the focus when the popup opens, on the most recent file. The keys in the tree, and in the filter field
+When Recent mode starts, the list has the focus on the most recent file, and the path row of the browser shows the full
+path of the file under the cursor, with `Recent, N files` as the status. The keys in the list, and in the filter field
 above it:
 
-| Key | In the tree | In the filter field |
+| Key | In the list | In the filter field |
 | --- | --- | --- |
-| Up, Down, Page Up, Page Down, Home, End | Move the cursor between the rows | Down moves the focus to the tree; the others move the caret |
-| Left, Right | Move along the rows; on a folder, collapse and expand it | Move the caret |
+| Up, Down, Page Up, Page Down, Home, End | Move the cursor between the rows | Down moves the focus to the list; the others move the caret |
+| Left, Right | On a folder, Left collapses it and Right expands it; otherwise Left goes to the folder above and Right moves into the folder. Right on a file shows its preview, and closing the preview returns to Recent | Move the caret |
 | Letters and digits | Move the focus to the filter field and type there | Filter the files by name |
-| Enter | Open the file, or show the folder in the browser | Do the same for the selected item (after typing, the first match) |
+| Backspace | Removes the last character of the filter | Deletes the character before the caret |
+| Enter | Open the file, or show the folder in the browser | Do the same for the first match, after the list has the focus |
+| Ctrl+Enter | Open the file with an editor of the choice | |
 | Space | Pin or unpin the file or folder | Types a space |
 | Del | Remove the file from the list | Deletes text |
-| Tab | Move the focus to the filter field | Move the focus to the tree |
-| Esc | Close the popup | Clear the filter and move the focus to the tree |
+| Tab | Move the focus to the filter field | Move the focus to the list |
+| Esc | Clear the filter, and when it is empty end Recent mode | Clear the filter and move the focus to the list |
 
-- Clicking the filter field focuses it. Collapsed folders stay collapsed when the popup opens again in the same session.
-- Enter on a file opens it, and the popup closes. A file that no longer exists is shown as `(not found)`, and Enter on
-  it shows an error and keeps the popup open.
-- Enter on a folder shows that folder in the browser, and the popup closes. On the `In` header it shows the folder the
-  list is relative to, and on the `In repository` header the repository's root. The `Elsewhere` header has no folder,
-  so Enter does nothing there. A folder that no longer exists shows an error, and the popup stays open.
-- Del removes the file from the list, with its pin, and the list is saved.
+- Ctrl+P while Recent mode shows moves the focus to the list, and keeps the filter. Ctrl+P in a document starts Recent
+  mode again with the filter cleared. Ctrl+L, Ctrl+F and Alt+F end Recent mode and then do their own work.
+- The keys that change files (rename, Delete to the trash, Shift+Delete, copy, move, new file or folder, F5, select all
+  and Insert) do nothing in Recent mode, and F6 does not split the browser.
+- Clicking the filter field focuses it. Collapsed folders stay collapsed when Recent mode starts again in the same
+  session.
+- Enter on a file opens it, and Recent mode ends. A file that no longer exists is drawn faint, and Enter on it shows
+  an error and Recent mode stays.
+- Enter on a folder row shows that folder in the browser, and Recent mode ends. A folder that no longer exists shows an
+  error and Recent mode stays. On the `In` header it shows the folder the list is relative to, and on the
+  `In repository` header the repository's root. The `Elsewhere` group has no header row.
+- Del removes the file from the list, with its pin, and the list is saved. The cursor keeps its row.
+- The context menu of a file has Open, Open with, Pin or Unpin, and Remove from list. That of a folder has Show folder,
+  and Pin or Unpin.
 - Space pins a file or folder, and a pinned row shows `•` before its name. The pins are saved with the list:
   - A pinned file comes first in its folder, and the list's 100-file limit never drops it.
   - A pinned folder always has its node, even with no files, is never folded or merged with another folder, and
@@ -96,8 +107,7 @@ above it:
   - Space on a group's header does nothing.
 - Typing filters the files by name, ignoring case, and every folder is shown expanded while a filter is typed.
   Clearing the filter restores the folders as they were.
-- The line under the list shows the full path of the file or folder under the cursor.
-- Esc closes the popup.
+- The path row shows the full path of the file or folder under the cursor.
 
 ## Commands and logs configs
 

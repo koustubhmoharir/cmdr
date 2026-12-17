@@ -86,6 +86,12 @@ public sealed partial class FileListView
             return ("Reading…", false);
         }
 
+        // A Given session has no search, so its own text is what the owner asks to show when it has no rows.
+        if (IsGiven && GivenEmptyText is { } given)
+        {
+            return (given, false);
+        }
+
         if (IsSearching)
         {
             return _searchRunning ? ("Searching…", false) : ("No matches.", false);

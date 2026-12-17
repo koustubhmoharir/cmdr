@@ -522,29 +522,34 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void Ctrl_P_opens_the_recent_files_dialog_from_the_browser()
+    public void Ctrl_P_shows_the_recent_files_in_the_browser_when_the_browser_is_shown()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
-            Assert.True(InRecentFiles(c.App, _ => { }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+
+            Assert.True(c.Browser.ShowsRecent);
+            Assert.True(c.Browser.List.HasFocus);
         });
     }
 
     [Fact]
-    public void Ctrl_P_opens_the_recent_files_dialog_from_a_document()
+    public void Ctrl_P_from_a_document_shows_the_recent_files_in_the_browser()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Assert.True(InRecentFiles(c.App, _ => { }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+
+            Assert.True(c.Browser.ShowsRecent);
         });
     }
 
     [Fact]
-    public void Enter_on_a_folder_node_shows_that_folder_in_the_browser_and_closes_the_dialog()
+    public void Enter_on_a_folder_in_the_recent_files_shows_that_folder_in_the_browser()
     {
-        string store = Path.Combine(Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
         try
         {
             Run(root =>
@@ -553,17 +558,14 @@ public sealed class WorkspaceBrowserTests
                 foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Touch(System.IO.Path.Combine(root, "sub", name));
             }, c =>
             {
-                // The three files are in sub, which is a node of its own. The cursor starts on the most recent file, and Up goes to the node.
+                // The three files are in sub, which is a folder row of its own. The cursor starts on the most recent file, and Up goes to the folder.
                 foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
                 c.Workspace.Browse();
+                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+                c.App.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
+                c.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
 
-                Assert.True(InRecentFiles(c.App, _ =>
-                {
-                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
-                    c.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
-                }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
-
-                Assert.IsNotType<RecentFilesDialog>(c.App.TopRunnableView);
+                Assert.False(c.Browser.ShowsRecent);
                 Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
             }, recent: RecentFiles.Load(store));
         }
@@ -574,10 +576,9 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void A_collapsed_folder_stays_collapsed_when_the_recent_files_dialog_opens_again()
+    public void A_collapsed_folder_stays_collapsed_when_the_recent_files_are_shown_again()
     {
-        // The recent list is a store of its own, so the files opened in the workspace are in the dialog.
-        string store = Path.Combine(Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
         try
         {
             Run(root =>
@@ -587,30 +588,59 @@ public sealed class WorkspaceBrowserTests
             }, c =>
             {
                 // A folder with fewer than three files has no node, so the folder has three. The last file opened is the most recent, and the cursor
-                // starts on it, in the folder's node. The browser is shown, so the groups are relative to the root.
+                // starts on it, in the folder's row. The browser is shown, so the groups are relative to the root.
                 foreach (string name in new[] { "x.txt", "y.txt", "z.txt" }) Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "sub", name)));
                 c.Workspace.Browse();
-                var counts = new List<int>();
+                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+                int expanded = c.Browser.List.Entries.Count;
+                c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                int collapsed = c.Browser.List.Entries.Count;
+                c.App.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
-                Assert.True(InRecentFiles(c.App, dialog =>
-                {
-                    counts.Add(dialog.TreeLayout.Rows.Count);
-                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
-                    c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
-                    counts.Add(dialog.TreeLayout.Rows.Count);
-                }, () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
-
-                Assert.True(InRecentFiles(c.App, dialog => counts.Add(dialog.TreeLayout.Rows.Count), () => c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl)));
-
-                Assert.Equal(3, counts.Count);
-                Assert.True(counts[1] < counts[0]);
-                Assert.Equal(counts[1], counts[2]);
+                Assert.True(collapsed < expanded);
+                Assert.Equal(collapsed, c.Browser.List.Entries.Count);
             }, recent: RecentFiles.Load(store));
         }
         finally
         {
             File.Delete(store);
         }
+    }
+
+    [Fact]
+    public void Ctrl_P_while_the_recent_files_show_gives_their_list_the_focus_and_keeps_the_filter()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+            c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
+            Assert.True(c.Browser.Active.RecentFilter.HasFocus);
+
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+
+            Assert.True(c.Browser.List.HasFocus);
+            Assert.Equal("a", c.Browser.Active.RecentFilter.Text);
+        });
+    }
+
+    [Fact]
+    public void Ctrl_P_from_a_document_starts_the_recent_files_again_with_the_filter_cleared()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+            c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
+            Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
+
+            c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
+
+            Assert.True(c.Browser.ShowsRecent);
+            Assert.Equal(string.Empty, c.Browser.Active.RecentFilter.Text);
+        });
     }
 
     [Fact]
@@ -632,24 +662,6 @@ public sealed class WorkspaceBrowserTests
             ChooseInPalette(c.App, "Open shell", () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
             Assert.Equal(new[] { (TerminalAction.OpenShell, System.IO.Path.Combine(c.Root, "sub")) }, started);
         });
-    }
-
-    // Presses the key that opens the Recent files dialog, runs the steps while it is open, then closes it with Esc. Returns whether it opened.
-    private static bool InRecentFiles(IApplication app, Action<RecentFilesDialog> steps, Action press)
-    {
-        bool opened = false;
-        app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
-        {
-            if (app.TopRunnableView is not RecentFilesDialog dialog) return true;
-            opened = true;
-            steps(dialog);
-
-            // A step may have closed the dialog already, as Enter on a folder does.
-            if (app.TopRunnableView == dialog) app.Keyboard.RaiseKeyDownEvent(Key.Esc);
-            return false;
-        });
-        press();
-        return opened;
     }
 
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills, and rethrows what a step threw. Jobs run for real.
@@ -699,7 +711,7 @@ public sealed class WorkspaceBrowserTests
             c.Workspace.Browse();
             c.App.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
             for (int row = 0; row < 10; row++) Row(c.App, row);
-            Assert.Contains("Find: ", Row(c.App, 8));
+            Assert.Contains("Find: ", Row(c.App, 3));
         }, width: 40, height: 10);
     }
 

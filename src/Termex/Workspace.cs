@@ -47,7 +47,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private bool _browserEverShown;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
-    // The keys of the Recent files nodes that are collapsed. They last for the session, so a folder stays collapsed when the popup opens again.
+    // The keys of the Recent files folders that are collapsed. They last for the session, so a folder stays collapsed when Recent mode is shown again.
     private readonly HashSet<string> _recentCollapsed = [];
     // The settings the browser's formats are saved in, and the formats the browser's columns show.
     private readonly TermexSettings _settings;
@@ -593,20 +593,30 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     }
 
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
-    // The groups are relative to the shown document's folder, or to the browser's folder when the browser is shown.
-    private bool ShowRecent()
-    {
-        string context = _active is { } shown && !_browserShown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
-        return RecentFilesDialog.Show(App, _recent, _recentCollapsed, context, directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry), path => OpenFromBrowser(path), ShowFolderInBrowser) != null;
-    }
 
-    // Shows a folder in the browser, which is shown first. Returns false when the browser could not be shown (see Browse).
-    private bool ShowFolderInBrowser(string folder)
+    // The recent files show in the browser's active pane (Recent mode). Their groups are relative to the shown document's folder, or to the browser's
+    // folder when the browser is shown. Ctrl+P while they already show in the browser gives their list the focus instead, since the browser keeps that
+    // list's context; from a document, Ctrl+P starts them again for the document's folder.
+    private void ShowRecent()
     {
+        if (_browserShown && _browser.ShowsRecent)
+        {
+            _browser.FocusRecent();
+            return;
+        }
+
+        string context = _active is { } shown && !_browserShown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
         Browse();
-        if (!_browserShown) return false;
-        _browser.List.Open(folder);
-        return true;
+        if (!_browserShown) return;
+        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        _browser.ShowRecent(new RecentSession(
+            _recent,
+            context,
+            home,
+            directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry),
+            File.Exists,
+            Directory.Exists,
+            _recentCollapsed));
     }
     private void RunTerminalAction(TerminalAction action, string directory)
     {

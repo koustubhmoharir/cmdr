@@ -160,6 +160,38 @@ public sealed class FileListViewGivenTests
     }
 
     [Fact]
+    public void ShowGiven_right_after_EndGiven_keeps_the_new_session_when_the_load_that_ended_the_old_one_would_apply()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app, post: queue.Post, grace: TimeSpan.Zero);
+
+        Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => Settle.Loading(view, queue),
+            () => view.ShowGiven(TreeRows(tree), null, 0),
+            () =>
+            {
+                // As the browser shows Recent again for another folder: the old session ends, and the new rows are given at once.
+                view.EndGiven();
+                view.ShowGiven(TreeRows(tree), null, 0);
+            },
+
+            // A load that is still pending is applied here, and it would end the new session.
+            () => queue.DrainUntil(() => !view.IsLoading),
+            () => Assert.Equal(tree.Docs, view.Current!.FullPath));
+
+        Assert.True(view.IsSearching);
+        Assert.Equal(FindMode.Given, view.SearchMode);
+        Assert.Equal(tree.Docs, view.Current!.FullPath);
+    }
+
+    [Fact]
     public void Enter_on_a_folder_row_raises_FolderActivated_and_never_narrows_and_Enter_on_a_file_raises_FileActivated()
     {
         using var tree = new Tree();
@@ -643,6 +675,43 @@ public sealed class FileListViewGivenTests
             () => Assert.True(view.IsSearching),
             () => Assert.Equal(FindMode.Given, view.SearchMode),
             () => Assert.Equal(5, view.Entries.Count));
+    }
+
+    [Fact]
+    public void A_given_session_with_no_rows_shows_the_given_empty_text()
+    {
+        using var tree = new Tree();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app);
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.GivenEmptyText = "No recent files.",
+            () => view.ShowGiven([], null, 0));
+
+        Assert.Contains("No recent files.", screens[^1].Text(1));
+    }
+
+    [Fact]
+    public void A_given_session_with_no_rows_shows_the_usual_text_when_no_given_empty_text_is_set()
+    {
+        using var tree = new Tree();
+        using IApplication app = Host.Start(Width, Height);
+        FileListView view = Make.View(app);
+
+        var screens = Host.Run(
+            app,
+            Width,
+            Height,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.ShowGiven([], null, 0));
+
+        Assert.Contains("No matches.", screens[^1].Text(1));
     }
 
     [Fact]

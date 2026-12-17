@@ -199,10 +199,11 @@ internal sealed partial class BrowserView : View
     internal HintsLine Hints => _hints;
     internal View Divider => _divider;
 
-    // The part of the active pane that has the focus: its path, its find field, a field of its content find, or else its list.
+    // The part of the active pane that has the focus: its path, its find field, the filter of Recent mode, a field of its content find, or else its list.
     private View FocusedPart =>
         _active.PathBox.HasFocus ? _active.PathBox
         : _active.FindField.HasFocus ? _active.FindField
+        : _active.RecentFilter.HasFocus ? _active.RecentFilter
         : _active.ContentFind.FocusedField ?? ActiveBody;
 
     /// <inheritdoc/>
@@ -238,9 +239,10 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        // A split is not made in Recent mode, where the list shows the recent files, not a folder.
         if (key == Key.F6)
         {
-            ToggleSplit();
+            if (!_active.IsRecent) ToggleSplit();
             return true;
         }
 
@@ -249,8 +251,8 @@ internal sealed partial class BrowserView : View
             return Escape();
         }
 
-        // In the find field, Tab takes the focus to the list, which shows the results; Shift+Tab cycles as elsewhere.
-        if (key == Key.Tab && _active.FindField.HasFocus)
+        // In the find field and the Recent filter, Tab takes the focus to the list, which shows the results; Shift+Tab cycles as elsewhere.
+        if (key == Key.Tab && (_active.FindField.HasFocus || _active.RecentFilter.HasFocus))
         {
             _active.List.SetFocus();
             return true;
@@ -292,6 +294,8 @@ internal sealed partial class BrowserView : View
             return false;
         }
 
+        if (_active.RecentFilter.HasFocus) return RecentFilterKey(key);
+
         return ListKey(key);
     }
 
@@ -300,6 +304,7 @@ internal sealed partial class BrowserView : View
     {
         // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
         if (_active.IsPreviewing) return false;
+        if (_active.IsRecent) return RecentListKey(key);
         if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
         if (key == Key.N.WithCtrl.WithShift) return Run(() => NewItem(FolderButton));
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
@@ -329,10 +334,11 @@ internal sealed partial class BrowserView : View
     // fields are cycled by the find itself, so the list's cycle stops at its text field.
     private bool CycleFocus(int step)
     {
-        // A shown preview has no path or find field, so there is nothing to cycle through in a single pane.
+        // A shown preview has no path or find field, so there is nothing to cycle through in a single pane. Recent mode has no path, only its filter.
         if (_active.IsPreviewing) return true;
         View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField]
             : _active.ContentFind.Visible ? [_active.PathBox, _active.List, _active.ContentFind.TextField]
+            : _active.IsRecent ? [_active.List, _active.RecentFilter]
             : [_active.PathBox, _active.List];
         int index = Array.IndexOf(order, FocusedPart);
         View next = order[(index + step + order.Length) % order.Length];
@@ -376,9 +382,10 @@ internal sealed partial class BrowserView : View
         pane.Changed += OnPaneChanged;
         pane.List.Notice += _host.ShowInfo;
         pane.Notice += _host.ShowInfo;
-        pane.PreviewOpenRequested += path => _host.OpenFile(path);
+        pane.PreviewOpenRequested += path => OpenFromPane(pane, path);
         pane.PreviewChanged += ShowHints;
-        pane.List.FileActivated += entry => _host.OpenFile(entry.FullPath);
+        pane.List.FileActivated += entry => OpenFromPane(pane, entry.FullPath);
+        pane.List.FolderActivated += entry => ShowRecentFolder(pane, entry.FullPath);
         pane.List.LineActivated += (entry, line) => _host.OpenFileAt(entry.FullPath, line.LineNumber, BrowserPane.FirstMatchColumn(line));
         pane.List.ContextRequested += point => ShowContextMenu(point);
         pane.List.HeaderContextRequested += ShowFormatMenu;
@@ -484,6 +491,12 @@ internal sealed partial class BrowserView : View
         if (_active.IsPreviewing)
         {
             _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);
+            return;
+        }
+
+        if (_active.IsRecent)
+        {
+            _hints.Show(RecentHints, right);
             return;
         }
 

@@ -29,9 +29,11 @@ public sealed partial class FileListView
             return;
         }
 
+        // A load still pending, also one that EndGiven started to end this session, would end the session these rows are shown in once it applied, so
+        // it is cancelled, and the session goes on.
+        CancelLoad();
         if (!IsGiven)
         {
-            CancelLoad();
             CancelSearchWorker();
             BeginFindSession(given: true);
             if (collapsed is not null)
@@ -81,6 +83,12 @@ public sealed partial class FileListView
     /// kept until the next find session begins, so the owner can keep them after the session ends.
     /// </summary>
     public IReadOnlyCollection<string> CollapsedRows => _collapsed.ToArray();
+
+    /// <summary>
+    /// The text shown in place of the rows when a Given session has none, such as <c>No recent files.</c>. Null shows the usual <c>No matches.</c>
+    /// The owner sets it with the rows, since it may depend on them.
+    /// </summary>
+    public string? GivenEmptyText { get; set; }
 
     // The row shown for a row the owner gives: a find's row, with its bullet and its faint flag.
     private static FindRow RowOf(GivenRow row) =>
