@@ -435,7 +435,7 @@ public sealed class FileListColumnsTests
     public void The_modified_date_runs_keep_their_weight_and_the_time_runs_do_not()
     {
         FileListColumn modified = FileListColumns.Modified(() => Now, "yyyy-MM-dd HH:mm");
-        var colors = new FileListColors(Normal, Normal, Normal);
+        var colors = new FileListColors(Normal, Normal, Normal, Normal);
 
         IReadOnlyList<FileListPart> parts = modified.PartsOf(Entries.File("/x", "a", 0, new DateTime(2026, 12, 12, 10, 30, 0)), colors);
 
@@ -488,7 +488,7 @@ public sealed class FileListColumnsTests
             Details = new FileDetails("-rw-r--r--", "alice:staff", null, OwnerStanding.Other, OwnerStanding.Root),
         };
 
-        IReadOnlyList<FileListPart> parts = FileListColumns.Owner().PartsOf(entry, new FileListColors(Normal, Normal, Normal));
+        IReadOnlyList<FileListPart> parts = FileListColumns.Owner().PartsOf(entry, new FileListColors(Normal, Normal, Normal, Normal));
 
         Assert.Equal(
             [
@@ -503,7 +503,7 @@ public sealed class FileListColumnsTests
     public void An_own_or_unknown_owner_has_the_normal_foreground_and_the_parts_join_to_the_text()
     {
         FileListColumn owner = FileListColumns.Owner();
-        var colors = new FileListColors(Normal, Normal, Normal);
+        var colors = new FileListColors(Normal, Normal, Normal, Normal);
         FolderEntry own = Entries.File("/x", "a", 1) with
         {
             Details = new FileDetails("-rw-r--r--", "alice:staff", null, OwnerStanding.Own, OwnerStanding.Own),
@@ -519,7 +519,7 @@ public sealed class FileListColumnsTests
     public void The_owner_is_split_at_its_first_colon_and_an_owner_without_one_is_one_part()
     {
         FileListColumn owner = FileListColumns.Owner();
-        var colors = new FileListColors(Normal, Normal, Normal);
+        var colors = new FileListColors(Normal, Normal, Normal, Normal);
         FolderEntry colonInGroup = Entries.File("/x", "a", 1) with
         {
             Details = new FileDetails(null, "alice:team:dev", null, OwnerStanding.Own, OwnerStanding.Other),

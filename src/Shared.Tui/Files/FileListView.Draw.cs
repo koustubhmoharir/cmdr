@@ -167,7 +167,11 @@ public sealed partial class FileListView
                 normal.Foreground,
                 background,
                 stripe,
-                new FileListColors(foreground, PickerColors.Name(background, defaults), PickerColors.FolderName(background, defaults)));
+                new FileListColors(
+                    foreground,
+                    PickerColors.Name(background, defaults),
+                    PickerColors.FolderName(background, defaults),
+                    PickerColors.Match(background, defaults)));
             for (int y = 0; y < height; y++)
             {
                 int row = top + y;
@@ -272,7 +276,7 @@ public sealed partial class FileListView
         }
 
         // The look of a character of a name: the indent is drawn on the band, and a folder's or a file's part as NameAttribute gives its colour. A
-        // matched character is bold and underlined as well, as the matches of the choice lists are.
+        // matched character is in the match colour instead, and bold.
         private static Attribute NameLook(
             NameTone tone,
             bool matched,
@@ -289,9 +293,9 @@ public sealed partial class FileListView
                 return bandAttribute;
             }
 
-            Color colour = tone == NameTone.Folder ? cells.FolderName : cells.FileName;
+            Color colour = matched ? cells.Match : tone == NameTone.Folder ? cells.FolderName : cells.FileName;
             Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
-            return matched ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold | TextStyle.Underline) : look;
+            return matched ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold) : look;
         }
 
         // The pieces of a cell, from left to right: its parts with their colours and weights, cut to the width and padded. A cell that is wider than the

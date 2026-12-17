@@ -48,7 +48,8 @@ public sealed record FileListColumn(
 /// <param name="Normal">The normal foreground, resolved to a real colour.</param>
 /// <param name="FileName">The colour of file names.</param>
 /// <param name="FolderName">The colour of folder names.</param>
-public readonly record struct FileListColors(Color Normal, Color FileName, Color FolderName)
+/// <param name="Match">The colour of the characters a find matched in a name.</param>
+public readonly record struct FileListColors(Color Normal, Color FileName, Color FolderName, Color Match)
 {
     /// <summary>The colour of the entry's name.</summary>
     public Color NameOf(FolderEntry entry) => entry.IsFolder ? FolderName : FileName;

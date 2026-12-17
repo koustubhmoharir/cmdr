@@ -163,7 +163,7 @@ public sealed class FileListFormatTests
         IReadOnlyList<FileListColumn> columns =
             [.. FileListColumns.Standard(() => now), FileListColumns.Permissions(format), FileListColumns.Owner(), FileListColumns.Blocked()];
         var white = new Color(0xFF, 0xFF, 0xFF);
-        var colors = new FileListColors(white, white, white);
+        var colors = new FileListColors(white, white, white, white);
 
         foreach (FileListColumn column in columns)
         {

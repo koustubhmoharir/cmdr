@@ -14,6 +14,8 @@ public static class PickerColors
     private static readonly Color NameDark = new(0x6B, 0x5E, 0x12);
     private static readonly Color FolderNameBright = new(0xA6, 0xCF, 0xA4);
     private static readonly Color FolderNameDark = new(0x2B, 0x66, 0x33);
+    private static readonly Color MatchBright = new(0xFF, 0x9F, 0x43);
+    private static readonly Color MatchDark = new(0xB8, 0x50, 0x00);
 
     /// <summary>
     /// The directory. A muted grey (between the two backgrounds' extremes) that stays behind the file name on both kinds of terminal.
@@ -45,6 +47,12 @@ public static class PickerColors
     /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
     public static Color FolderName(Color background, Attribute? terminalDefaults = null) =>
         ColorContrast.Pick(FolderNameBright, FolderNameDark, Resolve(background, terminalDefaults));
+
+    /// <summary>The colour of the characters a find matched in a name: an orange that stands out from <see cref="Name"/> and <see cref="FolderName"/>, as they do.</summary>
+    /// <param name="background">The background the name is drawn on.</param>
+    /// <param name="terminalDefaults">The terminal's default attribute, used when <paramref name="background"/> is transparent.</param>
+    public static Color Match(Color background, Attribute? terminalDefaults = null) =>
+        ColorContrast.Pick(MatchBright, MatchDark, Resolve(background, terminalDefaults));
 
     private static Color Resolve(Color background, Attribute? terminalDefaults) =>
         background.A != 0 ? background : terminalDefaults?.Background ?? background;

@@ -262,7 +262,7 @@ public sealed class FileListViewFindTests
     }
 
     [Fact]
-    public void Matched_characters_are_bold_and_underlined_and_the_folder_part_is_in_the_folder_colour()
+    public void Matched_characters_are_bold_and_orange_and_the_folder_part_is_in_the_folder_colour()
     {
         using var tree = new Tree();
         var queue = new UiQueue();
@@ -283,8 +283,9 @@ public sealed class FileListViewFindTests
         Color folderColour = PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute);
         Assert.Equal(folderColour, screen.At("misc/").Foreground);
         Assert.Equal(PickerColors.Name(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("7.txt").Foreground);
-        Assert.Equal(TextStyle.Underline, screen.At("x7.txt").Style & TextStyle.Underline);
+        Assert.Equal(PickerColors.Match(screen.Normal.Background, app.Driver!.DefaultAttribute), screen.At("x7.txt").Foreground);
         Assert.Equal(TextStyle.Bold, screen.At("x7.txt").Style & TextStyle.Bold);
+        Assert.Equal(TextStyle.None, screen.At("x7.txt").Style & TextStyle.Underline);
         Assert.Equal(TextStyle.None, screen.At("7.txt").Style & TextStyle.Underline);
     }
 

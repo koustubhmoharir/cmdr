@@ -218,7 +218,11 @@ internal static class Make
         TimeSpan? publishInterval = null,
         IReadOnlyList<FileListColumn>? columns = null,
         Func<FolderEntry, FileDetails>? details = null) =>
-        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now, details);
+        // Icons are off, whatever fonts the machine has, so that a column of the screen is a character of the row text.
+        new(app, columns, read, search, post, grace ?? TimeSpan.FromSeconds(10), publishInterval, clock is null ? null : () => clock.Now, details)
+        {
+            UseNerdIcons = false,
+        };
 }
 
 /// <summary>Waits for a read the list has handed to the thread pool, and applies it, when the list is loading. Does nothing otherwise.</summary>
