@@ -16,13 +16,22 @@ public delegate int ReadAt(Span<byte> buffer, long offset);
 /// the file had more matching lines than the limit, and the search stopped after the last line it kept.
 /// <see cref="StoppedAtNul"/> means a NUL byte was found after the first chunk of a UTF-8 file, so the search ended there,
 /// keeping the lines before it. <see cref="TimedOut"/> means the regex timed out, and the lines are then incomplete.
+/// <see cref="StoppedAtLongLine"/> means a line was longer than the line limit, so the search ended before it, keeping the lines
+/// before it.
 /// </summary>
 /// <param name="IsBinary">True when the first chunk held a NUL byte, so the file is skipped.</param>
 /// <param name="Lines">The matching lines in file order.</param>
 /// <param name="StoppedAtMaxLines">True when the limit on the number of lines was reached and another match was found.</param>
 /// <param name="StoppedAtNul">True when a later NUL byte ended the search.</param>
 /// <param name="TimedOut">True when the pattern timed out. The lines found so far are kept.</param>
-public sealed record ContentFileResult(bool IsBinary, IReadOnlyList<ContentLine> Lines, bool StoppedAtMaxLines, bool StoppedAtNul, bool TimedOut);
+/// <param name="StoppedAtLongLine">True when a line longer than the line limit ended the search.</param>
+public sealed record ContentFileResult(
+    bool IsBinary,
+    IReadOnlyList<ContentLine> Lines,
+    bool StoppedAtMaxLines,
+    bool StoppedAtNul,
+    bool TimedOut,
+    bool StoppedAtLongLine);
 
 /// <summary>
 /// The content search of one file, on bytes in memory or read through a <see cref="ReadAt"/>. A file is read in chunks of a
@@ -49,8 +58,15 @@ public static class ContentFileSearch
     public const int DefaultBufferSize = 256 * 1024;
 
     /// <summary>
+    /// The longest line that is searched, in UTF-16 units or UTF-8 bytes: 16 MiB. A longer line ends the search of its file, so one
+    /// huge line cannot make a worker hold an unbounded amount of text.
+    /// </summary>
+    internal const int DefaultMaxLineUnits = 16 * 1024 * 1024;
+
+    /// <summary>
     /// Searches one file. The prefilter must be built from the same query as the pattern. The search stops early when the
-    /// pattern times out, when <paramref name="maxLines"/> is reached and another line matches, or when cancelled.
+    /// pattern times out, when <paramref name="maxLines"/> is reached and another line matches, when a line is longer than
+    /// 16 MiB, or when cancelled.
     /// </summary>
     /// <param name="read">Reads the file at an offset.</param>
     /// <param name="pattern">The matcher, from the same query as <paramref name="prefilter"/>.</param>
@@ -70,11 +86,29 @@ public static class ContentFileSearch
         int bufferSize = DefaultBufferSize,
         CancellationToken cancellationToken = default)
     {
+        return SearchWithLineLimit(read, pattern, prefilter, maxLines, bufferSize, DefaultMaxLineUnits, cancellationToken);
+    }
+
+    /// <summary>
+    /// The search of <see cref="Search(ReadAt, SearchPattern, ContentPrefilter, int, int, CancellationToken)"/> with the longest line given,
+    /// so that a test can use a small limit. Parameters and exceptions are as there.
+    /// </summary>
+    /// <param name="maxLineUnits">The longest line that is searched, in units. At least 1.</param>
+    internal static ContentFileResult SearchWithLineLimit(
+        ReadAt read,
+        SearchPattern pattern,
+        ContentPrefilter prefilter,
+        int maxLines,
+        int bufferSize,
+        int maxLineUnits,
+        CancellationToken cancellationToken)
+    {
         ArgumentNullException.ThrowIfNull(read);
         ArgumentNullException.ThrowIfNull(pattern);
         ArgumentNullException.ThrowIfNull(prefilter);
         ArgumentOutOfRangeException.ThrowIfNegative(maxLines);
         ArgumentOutOfRangeException.ThrowIfLessThan(bufferSize, 4);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxLineUnits, 1);
 
         // The first chunk is read once, both to tell the encoding by its byte order mark and as the first chunk of the search: most files
         // fit in it, so a file costs one read. A first chunk that is short means the file ended inside it, so no further read is made.
@@ -96,11 +130,11 @@ public static class ContentFileSearch
 
             if (firstLength >= 2 && IsUtf16Bom(first[0], first[1]))
             {
-                return SearchUtf16(cached, first[0] == 0xFE, pattern, prefilter, maxLines, bufferSize, cancellationToken);
+                return SearchUtf16(cached, first[0] == 0xFE, pattern, prefilter, maxLines, bufferSize, maxLineUnits, cancellationToken);
             }
 
             int skip = firstLength >= 3 && first[0] == 0xEF && first[1] == 0xBB && first[2] == 0xBF ? 3 : 0;
-            return SearchUtf8(cached, skip, pattern, prefilter, maxLines, bufferSize, cancellationToken);
+            return SearchUtf8(cached, skip, pattern, prefilter, maxLines, bufferSize, maxLineUnits, cancellationToken);
         }
         finally
         {
@@ -116,6 +150,7 @@ public static class ContentFileSearch
         ContentPrefilter prefilter,
         int maxLines,
         int bufferSize,
+        int maxLineUnits,
         CancellationToken cancellationToken)
     {
         long offset = 0;
@@ -135,6 +170,7 @@ public static class ContentFileSearch
             pattern,
             prefilter,
             maxLines,
+            maxLineUnits,
             cancellationToken);
         return scanner.Run();
     }
@@ -147,6 +183,7 @@ public static class ContentFileSearch
         ContentPrefilter prefilter,
         int maxLines,
         int bufferSize,
+        int maxLineUnits,
         CancellationToken cancellationToken)
     {
         Decoder decoder = new UnicodeEncoding(bigEndian, byteOrderMark: false).GetDecoder();
@@ -183,6 +220,7 @@ public static class ContentFileSearch
                 pattern,
                 prefilter,
                 maxLines,
+                maxLineUnits,
                 cancellationToken);
             return scanner.Run();
         }

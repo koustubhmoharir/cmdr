@@ -35,6 +35,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
     private readonly SearchPattern _pattern;
     private readonly ContentPrefilter _prefilter;
     private readonly int _maxLines;
+    private readonly int _maxLineUnits;
     private readonly CancellationToken _cancellationToken;
     private readonly List<ContentLine> _lines = new();
 
@@ -46,6 +47,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
     private bool _stoppedAtMaxLines;
     private bool _stoppedAtNul;
     private bool _timedOut;
+    private bool _stoppedAtLongLine;
 
     /// <summary>Creates a scanner for one file. Nothing is read until <see cref="Run"/>.</summary>
     /// <param name="fill">Supplies the units of the file in order.</param>
@@ -56,6 +58,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
     /// <param name="pattern">The matcher.</param>
     /// <param name="prefilter">The candidate finder.</param>
     /// <param name="maxLines">The most matching lines to keep.</param>
+    /// <param name="maxLineUnits">The longest line that is searched. A longer one ends the search before it.</param>
     /// <param name="cancellationToken">Checked before each chunk.</param>
     public ContentFileSearchScanner(
         ContentFill<T> fill,
@@ -66,6 +69,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
         SearchPattern pattern,
         ContentPrefilter prefilter,
         int maxLines,
+        int maxLineUnits,
         CancellationToken cancellationToken)
     {
         _fill = fill;
@@ -76,6 +80,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
         _pattern = pattern;
         _prefilter = prefilter;
         _maxLines = maxLines;
+        _maxLineUnits = maxLineUnits;
         _cancellationToken = cancellationToken;
         _buffer = ArrayPool<T>.Shared.Rent(chunkUnits);
     }
@@ -119,7 +124,7 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
                 {
                     if (first)
                     {
-                        return new ContentFileResult(true, Array.Empty<ContentLine>(), false, false, false);
+                        return new ContentFileResult(true, Array.Empty<ContentLine>(), false, false, false, false);
                     }
 
                     _end = oldEnd + nul;
@@ -146,19 +151,68 @@ internal sealed class ContentFileSearchScanner<T> where T : unmanaged, IEquatabl
                 limit = last < 0 ? _start : oldEnd + last + 1;
             }
 
+            // A line longer than the limit ends the search at its start. A region shorter than the limit cannot hold one, so the
+            // lines are checked only when it is longer.
+            if (limit - _start > _maxLineUnits)
+            {
+                int longStart = FirstLongLine(_start, limit);
+                if (longStart >= 0)
+                {
+                    limit = longStart;
+                    _stoppedAtLongLine = true;
+                }
+            }
+
             ProcessRegion(_start, limit);
-            if (_stoppedAtMaxLines || _timedOut || atEnd)
+            if (_stoppedAtMaxLines || _timedOut || _stoppedAtLongLine || atEnd)
             {
                 break;
             }
 
+            // The text after the last break is a line that is not complete yet. Once it is longer than the limit it can only grow, so the
+            // search ends here rather than carry it, and the buffer never holds more than the limit and one chunk.
             int carry = _end - limit;
+            if (carry > _maxLineUnits)
+            {
+                _stoppedAtLongLine = true;
+                break;
+            }
+
             _buffer.AsSpan(limit, carry).CopyTo(_buffer);
             _start = 0;
             _end = carry;
         }
 
-        return new ContentFileResult(false, _lines, _stoppedAtMaxLines, _stoppedAtNul, _timedOut);
+        return new ContentFileResult(false, _lines, _stoppedAtMaxLines, _stoppedAtNul, _timedOut, _stoppedAtLongLine);
+    }
+
+    /// <summary>
+    /// The start of the first line in <c>[start, limit)</c> that is longer than the line limit, or -1 when every line is within it.
+    /// The region starts at a line start and ends after a break, or at the end of the file.
+    /// </summary>
+    /// <param name="start">The first unit of the region.</param>
+    /// <param name="limit">The end of the region.</param>
+    private int FirstLongLine(int start, int limit)
+    {
+        int pos = start;
+        while (pos < limit)
+        {
+            int newline = _buffer.AsSpan(pos, limit - pos).IndexOf(_newline);
+            int end = newline < 0 ? limit : pos + newline;
+            if (end - pos > _maxLineUnits)
+            {
+                return pos;
+            }
+
+            if (newline < 0)
+            {
+                break;
+            }
+
+            pos = end + 1;
+        }
+
+        return -1;
     }
 
     /// <summary>

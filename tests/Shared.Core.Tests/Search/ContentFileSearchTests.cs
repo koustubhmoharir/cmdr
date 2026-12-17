@@ -387,4 +387,71 @@ public class ContentFileSearchTests
 
         Assert.Throws<ArgumentOutOfRangeException>(() => ContentFileSearch.Search((_, _) => 0, pattern, ContentPrefilter.Create(query), -1));
     }
+
+    /// <summary>Searches the bytes with a small line limit, so that a test can use a line of a few units.</summary>
+    private static ContentFileResult SearchWithLineLimit(byte[] data, string text, int maxLineUnits, int bufferSize = ContentFileSearch.DefaultBufferSize)
+    {
+        var query = new SearchQuery(text, false, false, false);
+        SearchPattern pattern = Assert.IsType<SearchPattern>(SearchPattern.Create(query, out _));
+        ReadAt read = (buffer, offset) =>
+        {
+            if (offset >= data.Length)
+            {
+                return 0;
+            }
+
+            int count = (int)Math.Min(buffer.Length, data.Length - offset);
+            data.AsSpan((int)offset, count).CopyTo(buffer);
+            return count;
+        };
+
+        return ContentFileSearch.SearchWithLineLimit(read, pattern, ContentPrefilter.Create(query), 10000, bufferSize, maxLineUnits, CancellationToken.None);
+    }
+
+    [Fact]
+    public void Line_longer_than_the_limit_ends_the_search_and_keeps_the_lines_before_it()
+    {
+        // The long line is read in 4-byte chunks, so the carried line grows past the limit while it is still incomplete.
+        byte[] data = Bytes("foo\nfoo\nxxxxxxxxxxxxxxxxxxxx\nfoo\n");
+
+        ContentFileResult result = SearchWithLineLimit(data, "foo", maxLineUnits: 10, bufferSize: 4);
+
+        Assert.True(result.StoppedAtLongLine);
+        Assert.False(result.StoppedAtMaxLines);
+        Assert.Equal(new[] { "1|foo|0|0+3", "2|foo|0|0+3" }, Describe(result));
+    }
+
+    [Fact]
+    public void Long_line_inside_one_chunk_is_found_before_it_is_searched()
+    {
+        // The whole file is one chunk, so the long line is complete and is caught by its length before it is matched.
+        byte[] data = Bytes("foo\nxxxxxxxxxxxxxxxxxxxx foo\nfoo\n");
+
+        ContentFileResult result = SearchWithLineLimit(data, "foo", maxLineUnits: 10);
+
+        Assert.True(result.StoppedAtLongLine);
+        Assert.Equal(new[] { "1|foo|0|0+3" }, Describe(result));
+    }
+
+    [Fact]
+    public void Unfinished_last_line_longer_than_the_limit_ends_the_search()
+    {
+        byte[] data = Bytes("foo\nxxxxxxxxxxxxxxxxxxxx");
+
+        ContentFileResult result = SearchWithLineLimit(data, "foo", maxLineUnits: 10, bufferSize: 8);
+
+        Assert.True(result.StoppedAtLongLine);
+        Assert.Equal(new[] { "1|foo|0|0+3" }, Describe(result));
+    }
+
+    [Fact]
+    public void Line_exactly_at_the_limit_is_searched()
+    {
+        byte[] data = Bytes("fooxxxxxxx\n");
+
+        ContentFileResult result = SearchWithLineLimit(data, "foo", maxLineUnits: 10, bufferSize: 4);
+
+        Assert.False(result.StoppedAtLongLine);
+        Assert.Equal(new[] { "1|fooxxxxxxx|0|0+3" }, Describe(result));
+    }
 }
