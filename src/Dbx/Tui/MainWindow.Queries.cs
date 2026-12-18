@@ -170,6 +170,10 @@ internal sealed partial class MainWindow
                 Width = Dim.Fill(), Height = Dim.Fill(), Visible = false,
             };
             _results.Add(run.Definitions);
+            if (run.Definitions.FindBar is { } findBar)
+            {
+                _hints.Follow(findBar);
+            }
         }
         _search.Close();
         run.Results.ShowDefinitions();
@@ -294,6 +298,11 @@ internal sealed partial class MainWindow
             view.Shutdown();
             if (_results.Definitions == view) _results.Show(null);
             _results.Remove(view);
+            if (view.FindBar is { } findBar)
+            {
+                _hints.Unfollow(findBar);
+            }
+
             view.Dispose();
         }
         run.Cancel?.Cancel();
@@ -354,6 +363,10 @@ internal sealed partial class MainWindow
             foreach (BuiltInTabView view in _builtInViews.Values)
             {
                 view.Shutdown();
+                if (view.FindBar is { } findBar)
+                {
+                    _hints.Unfollow(findBar);
+                }
             }
 
             _builtInViews.Clear();

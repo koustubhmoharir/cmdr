@@ -59,6 +59,12 @@ public sealed class SearchBar : View
     public event Action<bool>? FindRequested;
 
     /// <summary>
+    /// Raised when the field gains or loses the focus, and when its text changes, including the change by <see cref="SetQuery"/>. A hints line
+    /// that follows the bar (see <see cref="HintsLine.Follow"/>) reads the focus and the text from here.
+    /// </summary>
+    public event Action? FieldStateChanged;
+
+    /// <summary>
     /// The keys, besides Ctrl+Q, Ctrl+S, Ctrl+E and Ctrl+F1, that the bar passes on to the main window while the field has the focus. The field
     /// declines them before its own handling, and the bar remembers its text (see <see cref="RememberQuery"/>) before it passes them on, as F3 does.
     /// Empty by default, so a key is taken by the bar unless the window asks for it here.
@@ -88,7 +94,11 @@ public sealed class SearchBar : View
         var caption = new Label { X = 0, Y = 0, Width = CaptionWidth, Height = 1, Text = "Find: ", CanFocus = false };
 
         _field.TextChanged += (_, _) => OnFieldTextChanged();
-        _field.HasFocusChanged += (_, _) => Relayout();
+        _field.HasFocusChanged += (_, _) =>
+        {
+            Relayout();
+            FieldStateChanged?.Invoke();
+        };
         _caseBox.ValueChanged += RaiseQueryChanged;
         _wordBox.ValueChanged += RaiseQueryChanged;
         _regexBox.ValueChanged += RaiseQueryChanged;
@@ -325,7 +335,7 @@ public sealed class SearchBar : View
 
     /// <summary>
     /// Any change of the field's text. A history step keeps a navigation in progress; any other change (typing, deleting, Esc
-    /// clearing, <see cref="SetQuery"/>) ends it. Then the query is raised.
+    /// clearing, <see cref="SetQuery"/>) ends it. Then the query is raised, and the field's state.
     /// </summary>
     private void OnFieldTextChanged()
     {
@@ -335,6 +345,7 @@ public sealed class SearchBar : View
         }
 
         RaiseQueryChanged();
+        FieldStateChanged?.Invoke();
     }
 
     private void RaiseQueryChanged()

@@ -85,13 +85,14 @@ internal sealed partial class BrowserView : View
         Width = Dim.Fill();
         Height = Dim.Fill();
 
+        // The hints come first, so that the first pane can follow its find bar.
+        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         BrowserPane first = CreatePane();
         _panes.Add(first);
         _active = first;
         first.SetPathText(_startFolder);
 
         _divider = new BrowserDivider { X = Pos.Right(first), Y = 0, Width = 1, Height = Dim.Fill(1), Visible = false };
-        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         ShowHints();
 
         Add(first, _divider, _hints);
@@ -384,6 +385,7 @@ internal sealed partial class BrowserView : View
             Width = Dim.Fill(),
             Height = Dim.Fill(1),
         };
+        _hints.Follow(pane.Preview.FindBar);
         pane.Changed += OnPaneChanged;
         pane.List.Notice += _host.ShowInfo;
         pane.Notice += _host.ShowInfo;
@@ -464,6 +466,7 @@ internal sealed partial class BrowserView : View
         bool hadFocus = drop.HasFocus;
         _panes.Remove(drop);
         Remove(drop);
+        _hints.Unfollow(drop.Preview.FindBar);
         drop.Dispose();
         LayoutPanes();
         UpdateDimming();

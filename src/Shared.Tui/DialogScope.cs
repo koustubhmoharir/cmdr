@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
@@ -253,7 +254,34 @@ public sealed class DialogScope
         hosted.Layer.Add(dialog);
         _open.Add(hosted);
         Subscribe();
+        UseNormalTitle(dialog);
         dialog.SetFocus();
+    }
+
+    // A hosted dialog is not running, so Terminal.Gui draws its title with the focus attribute, the colour of the focused button. The title of an
+    // application-modal dialog is drawn with the normal attribute, so the hosted title takes the normal attributes of the dialog's scheme. The border
+    // view draws the title, and it exists once the dialog has a border.
+    private static void UseNormalTitle(Runnable dialog)
+    {
+        if (dialog.Border.View is not { } borderView)
+        {
+            return;
+        }
+
+        borderView.GettingAttributeForRole += (_, args) =>
+        {
+            Scheme scheme = dialog.GetScheme();
+            if (args.Role == VisualRole.Focus)
+            {
+                args.Result = scheme.Normal;
+                args.Handled = true;
+            }
+            else if (args.Role == VisualRole.HotFocus)
+            {
+                args.Result = scheme.HotNormal;
+                args.Handled = true;
+            }
+        };
     }
 
     // Removes the dialog's layer and restores focus, then runs the callback and disposes the dialog. The dialog leaves the open list

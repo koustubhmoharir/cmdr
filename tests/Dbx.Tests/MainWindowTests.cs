@@ -1483,6 +1483,20 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void Ctrl_F_in_the_query_editor_shows_the_search_keys_on_the_hints_row_and_Enter_brings_the_editor_hints_back()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
+            () => Press(Key.N.WithCtrl),
+            () => _window.EditorFor(_window.Workspace.SelectedQueryTab!)!.Text = "one two one",
+            () => Press(Key.F.WithCtrl),
+            () => Press(Key.Enter));
+
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", screens[4].Text(HintsRow), StringComparison.Ordinal);
+        Assert.Equal(screens[3].Text(HintsRow), screens[5].Text(HintsRow));
+    }
+
+    [Fact]
     public void Esc_in_the_query_editor_closes_its_text_search_after_the_focus_is_back_in_the_editor()
     {
         Run(

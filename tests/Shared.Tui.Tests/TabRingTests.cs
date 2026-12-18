@@ -181,6 +181,66 @@ public sealed class TabRingTests
     }
 
     [Fact]
+    public void Left_and_Right_move_between_three_buttons_and_wrap_at_both_ends()
+    {
+        using IApplication app = NewApp();
+        var one = new Button { Text = "_One" };
+        var two = new Button { Text = "_Two" };
+        var three = new Button { Text = "_Three" };
+        var dialog = new TestDialog([], [one, two, three]);
+
+        Run(app, dialog,
+            () => one.SetFocus(),
+            () => Press(app, Key.CursorRight),
+            () => Assert.True(two.HasFocus),
+            () => Press(app, Key.CursorRight),
+            () => Assert.True(three.HasFocus),
+            () => Press(app, Key.CursorRight),
+            () => Assert.True(one.HasFocus),
+            () => Press(app, Key.CursorLeft),
+            () => Assert.True(three.HasFocus),
+            () => Press(app, Key.CursorLeft),
+            () => Assert.True(two.HasFocus));
+    }
+
+    [Fact]
+    public void Left_and_Right_in_a_field_keep_the_focus_in_the_field()
+    {
+        using IApplication app = NewApp();
+        var field = new TextField { Width = 10, Text = "abc" };
+        var ok = new Button { Text = "_OK" };
+        var cancel = new Button { Text = "_Cancel" };
+        var dialog = new TestDialog([field], [cancel, ok]);
+
+        Run(app, dialog,
+            () => field.SetFocus(),
+            () =>
+            {
+                Press(app, Key.CursorRight);
+                Assert.True(field.HasFocus);
+                Press(app, Key.CursorLeft);
+                Assert.True(field.HasFocus);
+            });
+    }
+
+    [Fact]
+    public void Left_and_Right_with_one_button_keep_the_focus_on_it()
+    {
+        using IApplication app = NewApp();
+        var ok = new Button { Text = "_OK" };
+        var dialog = new TestDialog([], [ok]);
+
+        Run(app, dialog,
+            () => ok.SetFocus(),
+            () =>
+            {
+                Press(app, Key.CursorRight);
+                Press(app, Key.CursorLeft);
+                Assert.True(ok.HasFocus);
+            });
+    }
+
+    [Fact]
     public void A_dialog_that_is_not_attached_throws_naming_its_type_when_it_is_initialized()
     {
         using IApplication app = NewApp();
@@ -234,6 +294,8 @@ public sealed class TabRingTests
 
         return app;
     }
+
+    private static void Press(IApplication app, Key key) => app.Keyboard.RaiseKeyDownEvent(key);
 
     // A dialog with the given content views and buttons, attached to the ring as the dialogs of the applications are.
     private sealed class TestDialog : Dialog<bool>

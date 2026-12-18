@@ -155,7 +155,7 @@ public sealed class HintsByFocusTests
         SearchBar bar = Field<SearchBar>(controller, "_searchBar");
         Assert.True(bar.HasFieldFocus);
 
-        string text = HintLeft(controller);
+        string text = Field<HintsLine>(controller, "_hints").Shown.Text;
         Assert.Contains("F3 Next", text, StringComparison.Ordinal);
         Assert.DoesNotContain("^C Stop", text, StringComparison.Ordinal);
         Assert.DoesNotContain("^L Log", text, StringComparison.Ordinal);

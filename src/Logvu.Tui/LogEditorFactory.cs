@@ -231,7 +231,7 @@ internal sealed class LogEditorSession : IEditorSession
     {
         try
         {
-            _host.App.Invoke(() => MessageBox.ErrorQuery(_host.App, "Logs", $"The log store did not stop cleanly: {message}", "_OK"));
+            _host.App.Invoke(() => Confirm.Error(_host.App, null, "Logs", $"The log store did not stop cleanly: {message}"));
         }
         catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {

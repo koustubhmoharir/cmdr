@@ -246,6 +246,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _folds = new EditorFolds(_editor, _view);
         _folds.UpdateRequested += ScheduleFoldUpdate;
         _search = new DocumentSearch(this, new ModeSearchTarget(_view, _editor, _folds, () => _editing));
+        _hints.Follow(_search.Bar);
 
         // The search bar sits above the message line. It is shown with the document area one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;

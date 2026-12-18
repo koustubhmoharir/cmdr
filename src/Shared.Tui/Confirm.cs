@@ -34,9 +34,7 @@ public static class Confirm
             throw new ArgumentException("At least one choice is required.", nameof(choices));
         }
 
-        string[] buttons = choices.AsEnumerable().Reverse().ToArray();
-        int? button = MessageBox.Query(app, title, message, buttons);
-        return ChoiceIndex(button, choices.Length);
+        return RunApplicationModal(app, new ConfirmDialog(app, title, message, choices, error: false));
     }
 
     /// <summary>
@@ -89,7 +87,7 @@ public static class Confirm
 
     /// <summary>
     /// Shows an error box with an OK button in the scope of <paramref name="from"/> when that scope is usable, else application-modally
-    /// with <c>MessageBox.ErrorQuery</c>. A validation error raised by a scoped dialog passes that dialog as <paramref name="from"/>: the
+    /// as a <see cref="ConfirmDialog"/> with the error scheme. A validation error raised by a scoped dialog passes that dialog as <paramref name="from"/>: the
     /// error then stacks over the dialog, and focus returns to the dialog when it closes. UI-thread only.
     /// </summary>
     /// <param name="app">The application.</param>
@@ -111,8 +109,17 @@ public static class Confirm
             return;
         }
 
-        MessageBox.ErrorQuery(app, title, message, "_OK");
+        RunApplicationModal(app, new ConfirmDialog(app, title, message, ["_OK"], error: true));
         closed?.Invoke();
+    }
+
+    // Runs the dialog application-modally with app.Run, and returns its choice once it has closed. Show disposes the dialog afterwards.
+    private static int? RunApplicationModal(IApplication app, ConfirmDialog dialog)
+    {
+        int? choice = null;
+        DialogScope.Show(app, null, dialog, d => choice = d.Choice);
+
+        return choice;
     }
 
     /// <summary>

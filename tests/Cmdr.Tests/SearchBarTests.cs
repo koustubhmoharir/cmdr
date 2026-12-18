@@ -23,7 +23,7 @@ public sealed class SearchBarTests
     private const int Width = 120;
     private const int Height = 40;
     private const string NextPrevHint = "F3 next · Shift+F3 prev";
-    private const string SearchKeys = "F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane";
+    private const string SearchKeys = "Alt+C Case  Alt+W Word  Alt+R Regex  F3 Next  ⇧F3 Prev  Enter Pane";
 
     [Fact]
     public void Slash_in_the_list_opens_the_bar_above_the_status_line_and_Esc_closes_it_and_restores_the_layout()
@@ -554,11 +554,11 @@ public sealed class SearchBarTests
             Press(app, (Key)'/');
             Tick(controller);
             Assert.True(bar.HasFieldFocus);
-            Assert.EndsWith(SearchKeys + "  Esc Close", StatusText(status));
+            Assert.Contains(SearchKeys + "  Esc Close  ↑↓ History", StatusText(status));
 
             Press(app, (Key)'x');
             Tick(controller);
-            Assert.EndsWith(SearchKeys + "  Esc Clear", StatusText(status));
+            Assert.Contains(SearchKeys + "  Esc Clear  ↑↓ History", StatusText(status));
 
             Press(app, Key.Enter);
             Tick(controller);
@@ -569,12 +569,12 @@ public sealed class SearchBarTests
             Press(app, (Key)'/');
             Tick(controller);
             Assert.True(bar.HasFieldFocus);
-            Assert.EndsWith(SearchKeys + "  Esc Clear", StatusText(status));
+            Assert.Contains(SearchKeys + "  Esc Clear  ↑↓ History", StatusText(status));
 
             Press(app, Key.Esc);
             Tick(controller);
             Assert.True(bar.Visible);
-            Assert.EndsWith(SearchKeys + "  Esc Close", StatusText(status));
+            Assert.Contains(SearchKeys + "  Esc Close  ↑↓ History", StatusText(status));
 
             Press(app, Key.Esc);
             Tick(controller);
@@ -604,7 +604,7 @@ public sealed class SearchBarTests
             Assert.Equal(string.Empty, bar.Query.Text);
             Assert.Equal(string.Empty, bar.Status);
             Assert.Equal(new SearchStatus(0, 0), output.SearchStatus());
-            Assert.EndsWith(SearchKeys + "  Esc Close", StatusText(status));
+            Assert.Contains(SearchKeys + "  Esc Close  ↑↓ History", StatusText(status));
 
             Press(app, Key.Esc);
 
@@ -974,9 +974,8 @@ public sealed class SearchBarTests
     private static void Tick(MainController controller) =>
         typeof(MainController).GetMethod("OnFastTick", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(controller, null);
 
-    /// <summary>The text the status line shows.</summary>
-    private static string StatusText(HintsLine status) =>
-        (string)typeof(HintsLine).GetField("_text", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(status)!;
+    /// <summary>The text the status line shows: the search keys while the find field has the focus, else the hint last shown.</summary>
+    private static string StatusText(HintsLine status) => status.Shown.Text;
 
     /// <summary>The characters drawn on one row of the screen, left to right.</summary>
     private static string ScreenRow(IApplication app, int row, int width)

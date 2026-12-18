@@ -190,6 +190,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _message = new MessageLine();
         _hintsLine = new HintsLine();
         _search = new SearchController(this, _view, _model, timeline, config.TimeZone, Post);
+        _hintsLine.Follow(_search.Bar);
         WriteRaw = sequence => _app.Driver?.WriteRaw(sequence);
         Window = new MainWindow(Quit, _view, _message, _hintsLine, _search.Bar, HandleShortcut, _search.CancelScan);
     }

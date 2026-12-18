@@ -119,6 +119,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         _results = new ResultsPane(app);
         _search = new GridSearchController(this);
         _textSearch = new TextAreaSearch(() => _shown, ShowTextSearchBar);
+        _hints.Follow(_search.Bar);
+        _hints.Follow(_textSearch.Bar);
         _editOptions = new HostedEditorOptions("dbx", new Uri(DbxConfig.SchemaUri), [new DbxConfigCheck()]);
 
         // No outer frame: the tabs, the panes and the hints fill the whole window.
@@ -975,6 +977,11 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             _builtInViews.Remove(gone);
             view.Shutdown();
             _builtIns.Remove(view);
+            if (view.FindBar is { } findBar)
+            {
+                _hints.Unfollow(findBar);
+            }
+
             view.Dispose();
         }
 
@@ -1133,6 +1140,10 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         view.Visible = false;
         _builtIns.Add(view);
         _builtInViews[tab] = view;
+        if (view.FindBar is { } findBar)
+        {
+            _hints.Follow(findBar);
+        }
     }
 
     private BuiltInTabContext TabContext(ConnectionTab connection) => new(

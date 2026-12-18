@@ -88,9 +88,22 @@ public sealed class MainWindowLayoutTests : IDisposable
 
         Assert.StartsWith("Find:", open.Text(Height - 3), StringComparison.Ordinal);
         Assert.Equal(_controller.StatusLeft, LeftPart(open.Text(Height - 2), _controller.StatusRight));
-        Assert.StartsWith("f Filter", open.Text(Height - 1), StringComparison.Ordinal);
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", open.Text(Height - 1), StringComparison.Ordinal);
         Assert.Contains("Message", open.Text(0), StringComparison.Ordinal);
         Assert.Equal(Height - 3, _controller.Timeline.Viewport.Height);
+    }
+
+    [Fact]
+    public void Ctrl_F_shows_the_search_keys_on_the_hints_row_and_Enter_brings_the_timeline_hints_back()
+    {
+        List<TerminalScreen> screens = Run(
+            () => _controller.Window.NewKeyDownEvent(Key.F.WithCtrl),
+            () => _posted.Pump(),
+            () => _controller.Window.NewKeyDownEvent(Key.Enter),
+            () => _posted.Pump());
+
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", screens[1].Text(Height - 1), StringComparison.Ordinal);
+        Assert.Equal(screens[0].Text(Height - 1), screens[^1].Text(Height - 1));
     }
 
     [Fact]

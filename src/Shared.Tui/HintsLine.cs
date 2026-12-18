@@ -29,6 +29,10 @@ namespace Shared.Tui;
 /// <b>Focus.</b> The line cannot take the focus, so a press leaves the focused view and its selection as they are. The mapping of a press
 /// is by display columns, measured with <see cref="TextWidth"/>, so a wide glyph such as <c>←</c> takes the columns it is drawn in.
 /// </para>
+/// <para>
+/// <b>Search bars.</b> A followed <see cref="SearchBar"/> (see <see cref="Follow"/>) replaces the left hint with the search keys while its field has
+/// the focus and no message is shown. The hint last shown is kept, and it comes back when the focus leaves the field.
+/// </para>
 /// </remarks>
 public sealed class HintsLine : View
 {
@@ -38,14 +42,17 @@ public sealed class HintsLine : View
     private IReadOnlyList<HintTarget> _textTargets = [];
     private IReadOnlyList<HintTarget> _rightTargets = [];
 
+    // The followed search bars, each with the handler that redraws the line when the bar's field changes.
+    private readonly Dictionary<SearchBar, Action> _followed = [];
+
     /// <summary>Creates the line. It shows nothing until one of the <c>Show</c> methods is called.</summary>
     public HintsLine()
     {
         CanFocus = false;
     }
 
-    /// <summary>The left hint as last shown, with its click targets. Empty while a message is shown.</summary>
-    internal Hint Shown => new(_text, _textTargets);
+    /// <summary>The left hint shown now, with its click targets: the search keys while a followed bar's field has the focus (see <see cref="Follow"/>), otherwise the hint last shown.</summary>
+    internal Hint Shown => EffectiveLeft();
 
     /// <summary>The right hint as last shown, with its click targets.</summary>
     internal Hint ShownRight => new(_right, _rightTargets);
@@ -87,6 +94,71 @@ public sealed class HintsLine : View
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(right);
         Set(text, message, right, [], []);
+    }
+
+    /// <summary>
+    /// Follows a search bar: while its field has the focus and no message is shown, the left hint is the search keys (see
+    /// <see cref="SearchHint"/>) in place of the hint last shown, which comes back when the focus leaves the field. The line redraws when the
+    /// bar reports a change of its field. Following a bar that is followed already does nothing.
+    /// </summary>
+    /// <param name="bar">The search bar.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="bar"/> is <c>null</c>.</exception>
+    public void Follow(SearchBar bar)
+    {
+        ArgumentNullException.ThrowIfNull(bar);
+        if (_followed.ContainsKey(bar))
+        {
+            return;
+        }
+
+        Action redraw = () => SetNeedsDraw();
+        _followed.Add(bar, redraw);
+        bar.FieldStateChanged += redraw;
+        SetNeedsDraw();
+    }
+
+    /// <summary>Stops following a search bar, so the line shows the hint last shown again. A bar that is not followed does nothing.</summary>
+    /// <param name="bar">The search bar.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="bar"/> is <c>null</c>.</exception>
+    public void Unfollow(SearchBar bar)
+    {
+        ArgumentNullException.ThrowIfNull(bar);
+        if (!_followed.Remove(bar, out Action? redraw))
+        {
+            return;
+        }
+
+        bar.FieldStateChanged -= redraw;
+        SetNeedsDraw();
+    }
+
+    /// <inheritdoc/>
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            foreach ((SearchBar bar, Action redraw) in _followed)
+            {
+                bar.FieldStateChanged -= redraw;
+            }
+
+            _followed.Clear();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>
+    /// The left hint drawn now: the search keys of the followed bar whose field has the focus, unless a message is shown, else the hint last shown.
+    /// </summary>
+    private Hint EffectiveLeft()
+    {
+        if (!_message && _followed.Keys.FirstOrDefault(bar => bar.HasFieldFocus) is { } bar)
+        {
+            return SearchHint.Build(bar.Query.Text.Length > 0);
+        }
+
+        return new Hint(_text, _textTargets);
     }
 
     private void Set(string text, bool message, string right, IReadOnlyList<HintTarget> textTargets, IReadOnlyList<HintTarget> rightTargets)
@@ -149,10 +221,11 @@ public sealed class HintsLine : View
     /// </summary>
     private List<Cell> Place(int width)
     {
+        Hint left = EffectiveLeft();
         var cells = new List<Cell>();
         if (_right.Length == 0)
         {
-            AddPart(cells, _text, _textTargets, width, 0);
+            AddPart(cells, left.Text, left.Targets, width, 0);
             return cells;
         }
 
@@ -161,7 +234,7 @@ public sealed class HintsLine : View
 
         // When no left text fits beside the gap, the left text is cut to the columns before the right part, as it was before the gap.
         int leftColumns = rightStart - RightPartLayout.Gap > 0 ? rightStart - RightPartLayout.Gap : rightStart;
-        AddPart(cells, _text, _textTargets, leftColumns, 0);
+        AddPart(cells, left.Text, left.Targets, leftColumns, 0);
         AddPart(cells, string.Empty, [], rightStart - leftColumns, leftColumns);
         AddPart(cells, _right, _rightTargets, Math.Min(width, rightWidth), rightStart);
         return cells;

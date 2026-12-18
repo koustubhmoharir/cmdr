@@ -1,4 +1,5 @@
 using Csvedit.Tui;
+using Terminal.Gui.Input;
 
 namespace Csvedit.Tests;
 
@@ -31,5 +32,17 @@ public sealed partial class MainWindowTests
         Assert.DoesNotContain("Find: ", screen.Text(Height - 4), StringComparison.Ordinal);
         Assert.NotEmpty(WindowFixture.MessagePosition(screen.Line(Height - 2)));
         Assert.Contains("F3 Next", screen.Text(Height - 1), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Ctrl_F_shows_the_search_keys_on_the_hints_row_and_Enter_gives_the_focus_to_the_grid_with_the_open_bar_hints()
+    {
+        OpenedCsv file = Opened("data.csv", Small);
+
+        var session = Run(file, 120, Height, (app, _) => app.Keyboard.RaiseKeyDownEvent(MainWindow.FindKey), (app, _) => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
+
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", session.Screens[1].Text(Height - 1), StringComparison.Ordinal);
+        // The bar stays open with the focus in the grid, so the hints are the ones the grid shows while the bar is open.
+        Assert.StartsWith("Alt+N Count  F3 Next", session.Screens[2].Text(Height - 1), StringComparison.Ordinal);
     }
 }

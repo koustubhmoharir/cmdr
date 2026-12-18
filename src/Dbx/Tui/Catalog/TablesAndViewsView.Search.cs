@@ -35,6 +35,9 @@ internal sealed partial class TablesAndViewsView
     /// <summary>The search bar, for the tests.</summary>
     internal SearchBar SearchBox => _bar;
 
+    /// <inheritdoc/>
+    public override SearchBar? FindBar => _bar;
+
     /// <summary>The line of the current match, or -1 when there is none; the outline draws it in the current-match colours.</summary>
     internal int CurrentMatchLine => _currentMatch;
 

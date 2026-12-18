@@ -11,7 +11,7 @@ internal static class TextEditorHints
 {
     /// <summary>
     /// The key hints of the text, the most important first, so that the row keeps them when it is cut: the search and the replace, the go to line,
-    /// the undo and redo, and Save. The palette's key and Quit are the right part (see <see cref="Right"/>).
+    /// the undo and redo, Save, and the line numbers. The palette's key and Quit are the right part (see <see cref="Right"/>).
     /// </summary>
     public static Hint Edit { get; } = KeyHints.Join(
         KeyHints.Bound(TextEditorView.FindKey, "^F Find"),
@@ -21,7 +21,8 @@ internal static class TextEditorHints
         KeyHints.Bound(TextEditorView.GoToLineKey, "^G Go to line"),
         KeyHints.Bound(TextEditorView.UndoKey, "^Z Undo"),
         KeyHints.Bound(TextEditorView.RedoKey, "^Y Redo"),
-        KeyHints.Bound(TextEditorView.SaveKey, "^S Save"));
+        KeyHints.Bound(TextEditorView.SaveKey, "^S Save"),
+        KeyHints.Bound(TextEditorView.LineNumbersKey, "Alt+L Lines"));
 
     /// <summary>The right part of the hints, at the right edge: the palette's key, then the quit key.</summary>
     public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(TextEditorView.QuitKey, "^Q Quit"));
@@ -36,6 +37,7 @@ internal static class TextEditorHints
         new("Find previous", TextEditorView.FindPreviousKey, "⇧F3"),
         new("Replace", TextEditorView.ReplaceKey, "^R"),
         new("Go to line", TextEditorView.GoToLineKey, "^G"),
+        new("Line numbers", TextEditorView.LineNumbersKey, "Alt+L"),
         new("Undo", TextEditorView.UndoKey, "^Z"),
         new("Redo", TextEditorView.RedoKey, "^Y"),
         new("Save", TextEditorView.SaveKey, "^S"),

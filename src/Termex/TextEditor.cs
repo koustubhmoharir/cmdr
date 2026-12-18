@@ -12,6 +12,9 @@ namespace Termex;
 public sealed class TextEditorFactory : IEditorFactory
 {
     internal const int MaxBytes = 16 * 1024 * 1024;
+
+    // The choices of the run: every editor this factory opens shows the line numbers the same way (see TextDisplayOptions).
+    private readonly TextDisplayOptions _display = new();
     public string Id => "text";
     public string Name => "Text";
     public bool Matches(string path) => false;
@@ -26,7 +29,7 @@ public sealed class TextEditorFactory : IEditorFactory
                 file = TextFile.CreateNew(path, SourceText.Create("", Encoding.UTF8, false), Decode, MaxBytes);
             }
             else file = TextFile.Open(path, Decode, MaxBytes);
-            return new TextEditorSession(host, file);
+            return new TextEditorSession(host, file, _display);
         }
         catch (TextFileException ex) { throw new IOException(ex.Message, ex); }
     }
@@ -55,10 +58,10 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
     private long _revision;
     private bool _loading;
     private bool _dirty;
-    internal TextEditorSession(IEditorHost host, TextFile file)
+    internal TextEditorSession(IEditorHost host, TextFile file, TextDisplayOptions display)
     {
         _host = host; _file = file; _format = file.Text; _baseline = file.Text.Text;
-        _view = new TextEditorView(host, file.Path, file.Text);
+        _view = new TextEditorView(host, file.Path, file.Text, display);
         _view.Area.Document!.TextChanged += (_, _) => { if (!_loading) { _revision++; _dirty = _view.Area.Text != _baseline; Changed?.Invoke(); } };
     }
     public View View => _view;
@@ -71,6 +74,9 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
     public bool PrepareToLeave() => true;
     public void Activate()
     {
+        // Another tab may have changed the line numbers while this one was hidden.
+        _view.ApplyLineNumbers();
+
         // The focus is set first, so that a question about a change on disk, shown over the editor, returns the focus here when it closes.
         _view.Area.SetFocus();
         CheckDisk(_ => { });
@@ -220,6 +226,9 @@ internal sealed class TextEditorView : View
     /// <summary>Ctrl+G: goes to a line.</summary>
     internal static readonly Key GoToLineKey = Key.G.WithCtrl;
 
+    /// <summary>Alt+L: shows or hides the line numbers, for the run (see <see cref="TextDisplayOptions"/>).</summary>
+    internal static readonly Key LineNumbersKey = Key.L.WithAlt;
+
     /// <summary>Ctrl+Z: undoes the last edit.</summary>
     internal static readonly Key UndoKey = Key.Z.WithCtrl;
 
@@ -240,6 +249,7 @@ internal sealed class TextEditorView : View
 
     private readonly TextAreaSearch _find;
     private readonly IEditorHost _host;
+    private readonly TextDisplayOptions _display;
     private readonly string _path;
     private readonly MessageLine _message;
     private string _encoding = string.Empty;
@@ -249,9 +259,11 @@ internal sealed class TextEditorView : View
     /// <param name="host">The host of the editor, whose application shows the dialogs and the palette.</param>
     /// <param name="path">The path of the file, which chooses its syntax highlighting.</param>
     /// <param name="text">The text of the file, with its format.</param>
-    internal TextEditorView(IEditorHost host, string path, SourceText text)
+    /// <param name="display">The choices of the run, such as the line numbers, which the view applies when it is made.</param>
+    internal TextEditorView(IEditorHost host, string path, SourceText text, TextDisplayOptions display)
     {
         _host = host;
+        _display = display;
         _path = path;
         CanFocus = true;
         Area = new TextArea
@@ -262,8 +274,8 @@ internal sealed class TextEditorView : View
             Height = Dim.Fill(ClosedRows),
             TabInserts = true,
             WordWrap = false,
-            GutterOptions = GutterOptions.LineNumbers,
         };
+        ApplyLineNumbers();
         _find = new TextAreaSearch(() => Area, SetSearchOpen);
         _find.Bar.X = 0;
         _find.Bar.Y = Pos.AnchorEnd(ClosedRows + 1);
@@ -273,6 +285,7 @@ internal sealed class TextEditorView : View
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = Dim.Fill(), Height = 1 };
         var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
+        hints.Follow(_find.Bar);
         Add(Area, _find.Bar, _message, hints);
 
         // The search bar passes these keys to this view, and the text area does not bind them, so the keys reach the view.
@@ -391,10 +404,23 @@ internal sealed class TextEditorView : View
         Area.Height = open ? Dim.Fill(ClosedRows + 1) : Dim.Fill(ClosedRows);
     }
 
-    /// <summary>Runs the editor's keys that the text area does not take: the search, Replace, Go to line, and the command palette.</summary>
+    /// <summary>
+    /// Applies the run's choice of the line numbers to the text area's gutter: the numbers, or no gutter, so that the text starts at the first
+    /// column. Another tab may change the choice, so the session applies it again when it is shown (see <see cref="TextEditorSession.Activate"/>).
+    /// </summary>
+    internal void ApplyLineNumbers() => Area.GutterOptions = _display.LineNumbers ? GutterOptions.LineNumbers : GutterOptions.None;
+
+    /// <summary>Runs the editor's keys that the text area does not take: the search, Replace, Go to line, the line numbers, and the command palette.</summary>
     /// <param name="key">The key.</param>
     protected override bool OnKeyDown(Key key)
     {
+        if (key == LineNumbersKey)
+        {
+            _display.LineNumbers = !_display.LineNumbers;
+            ApplyLineNumbers();
+            return true;
+        }
+
         if (key == GoToLineKey)
         {
             // The caret moves when the question closes with a number. The dialog is in this editor's tab.

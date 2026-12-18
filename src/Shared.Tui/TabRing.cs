@@ -1,5 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
 
@@ -24,6 +25,10 @@ namespace Shared.Tui;
 /// is a container, and the ring descends into it, except a <see cref="SelectorBase"/>: an option selector moves between its items with the
 /// arrow keys, so it is one stop, and its own focus restores the item focused last. A control with no such controls is a stop.
 /// </para>
+/// <para>
+/// Left and Right move the focus between the buttons while one of them has the focus, wrapping at either end. A content control that has
+/// the focus handles its own Left and Right first, so a field keeps them. Dialogs that are not attached keep Terminal.Gui's behaviour.
+/// </para>
 /// </remarks>
 public static class TabRing
 {
@@ -47,6 +52,7 @@ public static class TabRing
 
         Attached.Add(dialog, Marker);
         dialog.AdvancingFocus += (_, args) => Advance(dialog, args);
+        dialog.KeyDown += (_, key) => MoveAlongButtons(dialog, key);
     }
 
     /// <summary>Gets whether the dialog was attached with <see cref="Attach{TResult}"/>.</summary>
@@ -129,6 +135,27 @@ public static class TabRing
 
         ring[target].SetFocus();
         args.Cancel = true;
+    }
+
+    // Left and Right step through the buttons while one of them has the focus. A content control gets the key first, so a key in a field
+    // never gets here while the field has the focus.
+    private static void MoveAlongButtons<TResult>(Dialog<TResult> dialog, Key key)
+    {
+        if ((key != Key.CursorLeft && key != Key.CursorRight) || !dialog.Buttons.Any(button => button.HasFocus))
+        {
+            return;
+        }
+
+        List<Button> buttons = dialog.Buttons.Where(IsCandidate).ToList();
+        int current = buttons.FindIndex(button => button.HasFocus);
+        if (current < 0)
+        {
+            return;
+        }
+
+        int step = key == Key.CursorRight ? 1 : -1;
+        buttons[(current + step + buttons.Count) % buttons.Count].SetFocus();
+        key.Handled = true;
     }
 
     private static List<View> Ring<TResult>(Dialog<TResult> dialog)

@@ -41,6 +41,24 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
+    public void Ctrl_F_shows_the_search_keys_on_the_hints_row_and_Enter_brings_the_view_hints_back()
+    {
+        OpenedFile file = Opened("notes.md", Found);
+
+        Session session = Run(
+            file,
+            40,
+            12,
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.Enter));
+
+        // The window is 40 columns wide, so the hints row is cut after the first key of the second toggle.
+        const int hintsRow = 11;
+        Assert.StartsWith("Alt+C Case  Alt+", session.Screens[1].Text(hintsRow), StringComparison.Ordinal);
+        Assert.Equal(session.Screens[0].Text(hintsRow), session.Screens[2].Text(hintsRow));
+    }
+
+    [Fact]
     public void Enter_selects_the_first_match_after_the_cursor_scrolls_to_it_and_returns_the_focus_to_the_view()
     {
         OpenedFile file = Opened("notes.md", Found);

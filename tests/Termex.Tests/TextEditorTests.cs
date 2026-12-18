@@ -203,7 +203,7 @@ public sealed class TextEditorTests
             Assert.Equal(height - 3, view.Area.Viewport.Height);
             Assert.StartsWith("Find:", RowText(app, view, height - 3), StringComparison.Ordinal);
             Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
-            Assert.StartsWith("^F Find  F3 Next", HintsRow(app, view), StringComparison.Ordinal);
+            Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", HintsRow(app, view), StringComparison.Ordinal);
 
             app.Keyboard.RaiseKeyDownEvent(Key.Esc);
             Assert.False(search.Visible);
@@ -408,6 +408,7 @@ public sealed class TextEditorTests
             ("^Z Undo", TextEditorView.UndoKey),
             ("^Y Redo", TextEditorView.RedoKey),
             ("^S Save", TextEditorView.SaveKey),
+            ("Alt+L Lines", TextEditorView.LineNumbersKey),
         };
         Hint hint = TextEditorHints.Edit;
         var labels = hint.Targets.Select(target => (Label: hint.Text.Substring(target.Start, target.Length), target.Key)).ToList();
@@ -422,10 +423,111 @@ public sealed class TextEditorTests
     {
         IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
 
-        string[] names = ["Find", "Find next", "Find previous", "Replace", "Go to line", "Undo", "Redo", "Save", "File path", "Quit"];
+        string[] names = ["Find", "Find next", "Find previous", "Replace", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
         Assert.Equal(names, commands.Select(command => command.Name));
         Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
         Assert.Equal(TextEditorView.FilePathKey, commands[^2].Key);
+    }
+
+    [Fact]
+    public void Focusing_the_find_field_shows_its_keys_on_the_hints_row_and_Enter_brings_the_editor_hints_back()
+    {
+        OpenInWorkspace("one\ntwo\nthree", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            string editing = HintsRow(app, view);
+
+            app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+            Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", HintsRow(app, view), StringComparison.Ordinal);
+
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            Assert.Equal(editing, HintsRow(app, view));
+        });
+    }
+
+    [Fact]
+    public void The_palette_lists_Line_numbers_as_Alt_L_after_Go_to_line()
+    {
+        IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
+        int index = commands.ToList().FindIndex(command => command.Name == "Line numbers");
+
+        Assert.Equal(TextEditorView.LineNumbersKey, commands[index].Key);
+        Assert.Equal("Alt+L", commands[index].KeyText);
+        Assert.Equal("Go to line", commands[index - 1].Name);
+    }
+
+    [Fact]
+    public void Alt_L_hides_the_line_numbers_so_the_text_starts_at_the_first_column_and_shows_them_again()
+    {
+        OpenInWorkspace("one\ntwo\nthree", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            Assert.Matches(@"^\s*1\s+one", RowText(app, view, 0));
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
+            Assert.StartsWith("one", RowText(app, view, 0), StringComparison.Ordinal);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
+            Assert.Matches(@"^\s*1\s+one", RowText(app, view, 0));
+        });
+    }
+
+    [Fact]
+    public void Alt_L_works_while_the_find_bar_is_open_with_the_focus_in_the_text()
+    {
+        OpenInWorkspace("one\ntwo\nthree", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            Assert.False(view.SubViews.OfType<SearchBar>().Single().HasFieldFocus);
+
+            app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
+            Assert.StartsWith("one", RowText(app, view, 0), StringComparison.Ordinal);
+        });
+    }
+
+    [Fact]
+    public void A_new_tab_and_a_tab_shown_again_follow_the_line_number_choice_of_the_run()
+    {
+        string folder = Directory.CreateTempSubdirectory("termex-lines").FullName;
+        string first = Path.Combine(folder, "first.txt");
+        string second = Path.Combine(folder, "second.txt");
+        try
+        {
+            File.WriteAllText(first, "alpha\nbeta");
+            File.WriteAllText(second, "gamma\ndelta");
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 25);
+            using var workspace = new Workspace(app, [new TextEditorFactory()], folder, null);
+            Exception? error = null;
+            app.AddTimeout(TimeSpan.FromMilliseconds(50), () =>
+            {
+                try
+                {
+                    Assert.True(workspace.Open(first));
+                    var firstView = Assert.IsType<TextEditorView>(Assert.IsType<TextEditorSession>(workspace.Active).View);
+                    app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
+
+                    Assert.True(workspace.Open(second));
+                    var secondView = Assert.IsType<TextEditorView>(Assert.IsType<TextEditorSession>(workspace.Active).View);
+                    Assert.StartsWith("gamma", RowText(app, secondView, 0), StringComparison.Ordinal);
+
+                    app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
+                    Assert.Matches(@"^\s*1\s+gamma", RowText(app, secondView, 0));
+
+                    Assert.True(workspace.Open(first));
+                    Assert.Matches(@"^\s*1\s+alpha", RowText(app, firstView, 0));
+                }
+                catch (Exception ex) { error = ex; }
+                finally { app.RequestStop(workspace); }
+                return false;
+            });
+            app.Run(workspace);
+            if (error is not null) throw error;
+        }
+        finally { Directory.Delete(folder, recursive: true); }
     }
 
     /// <summary>Opens a temporary text file in a workspace, and runs the steps on the application's loop with its session.</summary>

@@ -23,26 +23,25 @@ public sealed class KeyHintsTests
         Assert.Equal(
             new[]
             {
-                ("F3 Next", Key.F3),
-                ("⇧F3 Prev", Key.F3.WithShift),
-                ("↑", Key.CursorUp),
-                ("↓", Key.CursorDown),
                 ("Alt+C Case", Key.C.WithAlt),
                 ("Alt+W Word", Key.W.WithAlt),
                 ("Alt+R Regex", Key.R.WithAlt),
+                ("F3 Next", Key.F3),
+                ("⇧F3 Prev", Key.F3.WithShift),
                 ("Enter Pane", Key.Enter),
                 ("Esc Clear", Key.Esc),
+                ("↑", Key.CursorUp),
+                ("↓", Key.CursorDown),
             },
             Labels(SearchHint.Build(hasText: true)));
-        Assert.Equal(("Esc Close", Key.Esc), Labels(SearchHint.Build(hasText: false)).Last());
+        Assert.Equal(("Esc Close", Key.Esc), Labels(SearchHint.Build(hasText: false)).Skip(6).First());
     }
 
     [Fact]
     public void The_search_text_is_unchanged_and_History_is_plain_text()
     {
-        Assert.Equal("F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane  Esc Clear", SearchHint.Describe(hasText: true));
-        Assert.Equal("F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane  Esc Close", SearchHint.Describe(hasText: false));
-        Assert.Equal(SearchHint.Describe(hasText: true), SearchHint.Build(hasText: true).Text);
+        Assert.Equal("Alt+C Case  Alt+W Word  Alt+R Regex  F3 Next  ⇧F3 Prev  Enter Pane  Esc Clear  ↑↓ History", SearchHint.Build(hasText: true).Text);
+        Assert.Equal("Alt+C Case  Alt+W Word  Alt+R Regex  F3 Next  ⇧F3 Prev  Enter Pane  Esc Close  ↑↓ History", SearchHint.Build(hasText: false).Text);
         Assert.DoesNotContain(Labels(SearchHint.Build(hasText: true)), label => label.Label == "History");
     }
 
@@ -151,7 +150,7 @@ public sealed class KeyHintsTests
         Assert.True(bar.HasFieldFocus);
         Tick(controller);
         Assert.Equal(
-            "F3 Next  ⇧F3 Prev  ↑↓ History  Alt+C Case  Alt+W Word  Alt+R Regex  Enter Pane  Esc Clear  ^F1 Commands  ^Q Quit",
+            "Alt+C Case  Alt+W Word  Alt+R Regex  F3 Next  ⇧F3 Prev  Enter Pane  Esc Clear  ↑↓ History  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
     }

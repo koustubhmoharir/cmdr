@@ -266,6 +266,8 @@ internal sealed class MainWindow : Window, ISearchHost
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _search = new TreeSearch(this, _tree, _controller);
         _textSearch = new TextAreaSearch(() => _textView, ShowTextSearchBar);
+        _hints.Follow(_search.Bar);
+        _hints.Follow(_textSearch.Bar);
 
         // The views ask for the problems at each layout and draw, so they are never those of an earlier document.
         _tree.SetProblemSource(CheckCurrent);

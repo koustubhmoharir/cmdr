@@ -113,7 +113,7 @@ internal static class PaletteCommands
 
     /// <summary>
     /// The left part of the hint bar for the state: the run or the edit parts, joined by the separator. The text is the one the bar
-    /// has always shown; the search field's keys replace it while the field has the focus (see <see cref="SearchHint"/>).
+    /// has always shown. While the find field has the focus, the hints line shows the search keys in its place (see <see cref="Shared.Tui.HintsLine.Follow"/>).
     /// </summary>
     public static Hint HintLeft(ActionState state) =>
         KeyHints.Join(Parts(state).Select(part => part.Hint).ToArray());

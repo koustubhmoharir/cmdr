@@ -25,6 +25,12 @@ internal abstract class BuiltInTabView : View
     /// <summary>The commands of the view, which come before the window's in the command palette while the tab is selected.</summary>
     public virtual IReadOnlyList<PaletteCommand> PaletteCommands => [];
 
+    /// <summary>
+    /// The find bar of the view, which the window's hints row follows while the bar's field has the focus (see <see cref="HintsLine.Follow"/>);
+    /// null for a view with no find bar.
+    /// </summary>
+    public virtual SearchBar? FindBar => null;
+
     /// <summary>Loads the view's data again. The window calls it for Alt+R while the tab is selected; the view does nothing by default.</summary>
     public virtual void RefreshData()
     {

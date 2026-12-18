@@ -246,7 +246,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     }
     private static StringComparer PathComparer => PathComparison.Comparer;
     private void Error(string message) { _openError = true; ShowError(message); }
-    private void ShowError(string message) { if (ReportError != null) ReportError(message); else MessageBox.ErrorQuery(App, "Termex", message, "_OK"); }
+    private void ShowError(string message) { if (ReportError != null) ReportError(message); else Confirm.Error(App, null, "Termex", message); }
 
     // Shows a document: the browser is hidden first, and the document's focus is restored. A document that is shown is left first.
     private bool Select(Tab tab)

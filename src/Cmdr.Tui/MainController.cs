@@ -260,6 +260,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
         // The search bar sits above the message line and is shown only while a search is open (see SetSearchBarOpen).
         _searchBar = new SearchBar { X = 0, Y = Pos.AnchorEnd(3), Width = Dim.Fill(), Height = 1, Visible = false };
+        _hints.Follow(_searchBar);
         _searchBar.QueryChanged += OnSearchQueryChanged;
         _searchBar.FocusPaneRequested += FocusSearchPane;
         _searchBar.Closed += CloseSearch;
@@ -3106,7 +3107,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             _messageLine.SetPosition(position);
         }
 
-        Hint left = HintLeftHint();
+        Hint left = PaletteCommands.HintLeft(CurrentActionState());
         if (left.Text == _shownHints)
         {
             return;
@@ -3115,6 +3116,12 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _shownHints = left.Text;
         _hints.Show(left, PaletteCommands.HintRight);
     }
+
+    /// <summary>
+    /// The text of the hint left of "^Q Quit" for the focus now, as the palette's keys (see <see cref="PaletteCommands.HintLeft"/>). The hints
+    /// line shows the search keys in its place while the find field has the focus (see <see cref="HintsLine.Follow"/>).
+    /// </summary>
+    private string HintLeft() => PaletteCommands.HintLeft(CurrentActionState()).Text;
 
     /// <summary>
     /// The status on the message line: the input listing while one runs (see <see cref="StartListing"/>), otherwise the file the focused row comes
@@ -3156,9 +3163,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
         CopyPane.Details or CopyPane.Output => ShownTarget(),
         _ => null,
     };
-
-    /// <summary>The text of <see cref="HintLeftHint"/>.</summary>
-    private string HintLeft() => HintLeftHint().Text;
 
     /// <summary>True when an environment script applies to the row: a group or a command row with one (see <see cref="Session.EnvScriptOwnersOf"/>).</summary>
     private bool EnvScriptsApplyTo(ListRow? row) => row switch
@@ -3217,20 +3221,6 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// chosen key reaches it rather than typing into the field. Cancelling the palette gives the focus back to the field.
     /// </summary>
     private void ShowPalette() => CommandPalette.Show(_app, _searchBar, FocusSearchPane, () => PaletteCommands.Build(CurrentActionState()));
-
-    /// <summary>
-    /// The hint left of "^Q Quit", with its click targets (see <see cref="PaletteCommands.HintLeft"/>). While the find field has the focus,
-    /// the search keys (see <see cref="SearchHint"/>).
-    /// </summary>
-    private Hint HintLeftHint()
-    {
-        if (_searchBar.HasFieldFocus)
-        {
-            return SearchHint.Build(_searchBar.Query.Text.Length > 0);
-        }
-
-        return PaletteCommands.HintLeft(CurrentActionState());
-    }
 
     /// <summary>
     /// Shows the hints of the new mode after a switch. A message still shown is dropped: it was about the mode that was left (for

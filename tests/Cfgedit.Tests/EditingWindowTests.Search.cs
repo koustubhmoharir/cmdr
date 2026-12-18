@@ -40,6 +40,18 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
+    public void Slash_shows_the_search_keys_on_the_hints_row_and_Enter_brings_the_tree_hints_back()
+    {
+        OpenedFile file = Open("settings.json", SearchJson);
+
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('/')), (_, w) => Keys(w, Key.Enter));
+
+        const int hintsRow = 23;
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", session.Screens[1].Text(hintsRow), StringComparison.Ordinal);
+        Assert.Equal(session.Screens[0].Text(hintsRow), session.Screens[2].Text(hintsRow));
+    }
+
+    [Fact]
     public void Slash_opens_the_bar_above_the_detail_line_and_typing_highlights_every_match()
     {
         OpenedFile file = Open("settings.json", SearchJson);

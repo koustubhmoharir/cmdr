@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Drawing;
@@ -400,6 +401,118 @@ public sealed class HintsLineTests
         }
 
         return raised;
+    }
+
+    [Fact]
+    public void A_followed_bar_with_the_focus_shows_the_search_keys_and_the_hint_comes_back_when_the_focus_leaves()
+    {
+        using IApplication app = NewApp();
+        Window window = FollowingWindow(out View other, out SearchBar bar, out HintsLine line);
+
+        List<TerminalScreen> screens = TerminalHarness.RunWindow(app, window, Width, Height,
+            () => bar.FocusField(selectAll: false),
+            () => Assert.Equal(SearchHint.Build(hasText: false).Text, line.Shown.Text),
+            () => other.SetFocus(),
+            () => Assert.Equal(Sample.Text, line.Shown.Text));
+
+        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", screens[1].Text(2), StringComparison.Ordinal);
+        Assert.Contains("Enter Pane  Esc Close", screens[1].Text(2), StringComparison.Ordinal);
+        Assert.StartsWith(Sample.Text, screens[^1].Text(2), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_Esc_label_follows_the_text_of_the_field_including_a_change_by_SetQuery()
+    {
+        using IApplication app = NewApp();
+        Window window = FollowingWindow(out _, out SearchBar bar, out HintsLine line);
+
+        TerminalHarness.RunWindow(app, window, Width, Height,
+            () => bar.FocusField(selectAll: false),
+            () => bar.SetQuery(new SearchQuery("x", false, false, false)),
+            () => Assert.Contains("Esc Clear", line.Shown.Text, StringComparison.Ordinal),
+            () => bar.SetQuery(new SearchQuery(string.Empty, false, false, false)),
+            () => Assert.Contains("Esc Close", line.Shown.Text, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_message_is_shown_in_place_of_the_search_keys_and_a_hint_shown_meanwhile_comes_back_when_the_focus_leaves()
+    {
+        using IApplication app = NewApp();
+        Window window = FollowingWindow(out View other, out SearchBar bar, out HintsLine line);
+
+        TerminalHarness.RunWindow(app, window, Width, Height,
+            () => bar.FocusField(selectAll: false),
+            () => line.Show("Saved", message: true),
+            () => Assert.Equal("Saved", line.Shown.Text),
+            () => line.Show(Sample),
+            () => Assert.Equal(SearchHint.Build(hasText: false).Text, line.Shown.Text),
+            () => other.SetFocus(),
+            () => Assert.Equal(Sample.Text, line.Shown.Text));
+    }
+
+    [Fact]
+    public void Unfollowing_the_bar_shows_the_hint_last_shown_even_while_its_field_has_the_focus()
+    {
+        using IApplication app = NewApp();
+        Window window = FollowingWindow(out _, out SearchBar bar, out HintsLine line);
+
+        TerminalHarness.RunWindow(app, window, Width, Height,
+            () => bar.FocusField(selectAll: false),
+            () => line.Unfollow(bar),
+            () => Assert.Equal(Sample.Text, line.Shown.Text));
+    }
+
+    [Fact]
+    public void A_left_click_on_Alt_C_Case_while_the_field_has_the_focus_performs_Alt_C()
+    {
+        using IApplication app = NewApp();
+        Window window = FollowingWindow(out _, out SearchBar bar, out HintsLine line);
+        var raised = new List<Key>();
+        app.Keyboard.KeyDown += (_, key) =>
+        {
+            raised.Add(key);
+            key.Handled = true;
+        };
+
+        TerminalHarness.RunWindow(app, window, Width, Height,
+            () => bar.FocusField(selectAll: false),
+            () =>
+            {
+                System.Drawing.Rectangle screen = line.FrameToScreen();
+                var position = new System.Drawing.Point(screen.X + 2, screen.Y);
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = position });
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = position });
+                app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = position });
+            });
+
+        Assert.Equal(new[] { Key.C.WithAlt }, raised);
+    }
+
+    private const int Width = 80;
+    private const int Height = 3;
+
+    private static IApplication NewApp()
+    {
+        IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(Width, Height);
+
+        return app;
+    }
+
+    // Three rows: a focusable view, the search bar and the line, which follows the bar. The line shows Sample.
+    private static Window FollowingWindow(out View other, out SearchBar bar, out HintsLine line)
+    {
+        other = new View { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, CanFocus = true };
+        bar = new SearchBar { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
+        line = new HintsLine { X = 0, Y = 2, Width = Dim.Fill(), Height = 1 };
+        line.Show(Sample);
+        line.Follow(bar);
+
+        var window = new Window { X = 0, Y = 0, Width = Width, Height = Height, BorderStyle = LineStyle.None };
+        window.Add(other, bar, line);
+
+        return window;
     }
 
     private static Mouse At(int x, MouseFlags flags) => new() { Flags = flags, Position = new(x, 0) };

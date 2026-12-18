@@ -92,7 +92,8 @@ internal static class TerminalHarness
         return screens;
     }
 
-    private static TerminalScreen Capture(IApplication app, View content, int width, int height)
+    /// <summary>Reads the drawn cells of the screen, with the focus and normal attributes of <paramref name="content"/>.</summary>
+    internal static TerminalScreen Capture(IApplication app, View content, int width, int height)
     {
         var driver = app.Driver!;
         var cells = new List<(string Grapheme, Attribute Attribute)[]>(height);
