@@ -89,8 +89,11 @@ internal sealed class BrowserPane : View
         _list.Changed += OnListChanged;
         _list.PreviewRequested += OnPreviewRequested;
         _list.LinePreviewRequested += OnLinePreviewRequested;
+        _list.UpFromTop += OnListUpFromTop;
 
         _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
+        // Ctrl+F is the browser's find, so the path leaves it to the browser rather than moving the caret right as the field binds it.
+        _path.KeyBindings.Remove(Key.F.WithCtrl);
         var completion = new AppendAutocomplete(_path) { SuggestionGenerator = new PathCompletion(() => Folder, _names) };
         _path.Autocomplete = completion;
         _path.HasFocusChanged += (_, e) =>
@@ -107,6 +110,9 @@ internal sealed class BrowserPane : View
 
         _find = new TextField { X = 6, Y = 0, Width = Dim.Fill(), Height = 1 };
         _find.Autocomplete = null;
+
+        // Ctrl+B pins the cursor's row in the find, and the field leaves it to the browser rather than moving the caret left as it binds it.
+        _find.KeyBindings.Remove(Key.B.WithCtrl);
         TextFieldCopy.SendToTerminal(_find);
 
         // The row is directly below the path row, and can take the focus, because the field in it cannot take it while its container cannot.
@@ -405,7 +411,7 @@ internal sealed class BrowserPane : View
     }
 
     /// <summary>
-    /// Alt+P in the name find: pins or unpins the cursor's file or folder, and saves the list. A file that is not in the list is added to it first, as a
+    /// Ctrl+B in the name find: pins or unpins the cursor's file or folder, and saves the list. A file that is not in the list is added to it first, as a
     /// pinned path that is not in the list would be taken for a folder. A header is never pinned, so nothing happens there. The cursor stays on its row.
     /// </summary>
     internal void PinCursor()
@@ -499,6 +505,22 @@ internal sealed class BrowserPane : View
         ShowFolderInPath();
         UpdateStatus();
         Changed?.Invoke();
+    }
+
+    // Up on the first row takes the focus to the field above the list: the name find's field, or the content find's field that had the focus last. The
+    // field keeps its text and its caret, and loses the selection that a field takes when the keyboard gives it the focus, so typing goes on the text.
+    private void OnListUpFromTop()
+    {
+        TextField? field = _findRow.Visible ? _find : _content.Visible ? _content.LastFocusedField : null;
+        if (field is null)
+        {
+            return;
+        }
+
+        int caret = field.InsertionPoint;
+        field.SetFocus();
+        field.ClearAllSelection();
+        field.InsertionPoint = caret;
     }
 
     // Right on a file: its preview is read, and the list stays until the read is applied.

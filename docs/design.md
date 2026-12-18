@@ -470,13 +470,13 @@ acting, or captures a snapshot and acts only on that.
   does, and the bar swallows everything the field declines except Ctrl+Q/Ctrl+S. In a pane, n and N are F3 and Shift+F3
   (`MainController.OnGlobalKey`); the field takes them first, as it takes the vim keys j, k, g, G, h, l and z. The options are drawn by the bar, not
   `CheckBox`es: a CheckBox under the mouse takes the scheme's Highlight role, which is italic and dim. While the field has the
-  focus the hints line shows `SearchHint` instead of the pane hints. `SearchHistory` (pure) holds the session's terms and the
+  focus the hints line shows `SearchHint` instead of the pane hints (`HintsLine.Follow`, used by every app). `SearchHistory` (pure) holds the session's terms and the
   ↑/↓ navigation with its draft; a text change not made by the navigation resets it. Seeding from a selection
   (`SelectionSeed` on the info and output panes, one line, ≤ 200 UTF-16 units) sets the pane's active match to the selection
   before an inclusive Find, so the selected occurrence comes first; when it is not a match the Find just continues from there. The target follows the focused pane (checked each
   tick); retargeting sets the pattern without moving.
 - **Dialogs**: `Confirm.Ask`/`Choose` make the action the user initiated the default — Terminal.Gui 2.5
-  makes the last button of a MessageBox the default, so choices are passed reversed. Dialog buttons take
+  makes the last button of a dialog the default, so choices are passed reversed. Dialog buttons take
   the bottom ~4 content rows: a view at content row r needs `Height ≥ r + 7`.
 - The command line shown in the info pane and copied with `c` is POSIX sh syntax, or PowerShell syntax on
   Windows (`CommandLineFormatter`; a program that is quoted, or that PowerShell would read as a keyword, a number

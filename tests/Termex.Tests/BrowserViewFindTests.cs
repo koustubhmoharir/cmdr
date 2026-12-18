@@ -156,10 +156,171 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             // The find's hints name its keys; hiding a folder is in the palette, which the hints do not repeat.
-            Assert.Contains("Enter Open  ← → Tree  Space Mark  Alt+P Pin  Del Delete", Row(h, h.App.Screen.Height - 1));
+            Assert.Contains("Enter Open  ← → Tree  Space Mark  ^B Pin  ^X Unlist  Del Delete  Alt+0 Fold", Row(h, h.App.Screen.Height - 1));
 
             IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
             Assert.Contains(commands, command => command.Name == "Hide folder from the search");
+        }
+    }
+
+    [Fact]
+    public void Up_on_the_first_row_returns_to_the_name_find_field_with_its_text_and_no_selection()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in FindX(h, rows: 10)) yield return tick;
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Assert.Equal("x", h.Browser.FindField.Text);
+
+            // Typing goes on the text: a selection would have replaced it.
+            Type(h, "1");
+            yield return true;
+            Assert.Equal("x1", h.Browser.FindField.Text);
+        }
+    }
+
+    [Fact]
+    public void Up_from_a_lower_row_only_moves_the_cursor_and_the_focus_stays_in_the_list()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in FindX(h, rows: 10)) yield return tick;
+            Press(h, Key.Home);
+            string first = h.List.Current!.FullPath;
+            Press(h, Key.CursorDown);
+            Press(h, Key.CursorUp);
+            yield return true;
+
+            Assert.True(h.List.HasFocus);
+            Assert.False(h.Browser.FindField.HasFocus);
+            Assert.Equal(first, h.List.Current!.FullPath);
+        }
+    }
+
+    [Fact]
+    public void Up_with_no_rows_returns_to_the_name_find_field()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "zzz");
+            foreach (bool tick in WaitFor(() => h.List.SearchTerms == "zzz" && !h.List.IsSearchRunning, "The empty search")) yield return tick;
+            Assert.Empty(h.List.FoundEntries);
+            Press(h, Key.Enter);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Assert.Equal("zzz", h.Browser.FindField.Text);
+        }
+    }
+
+    [Fact]
+    public void Shift_Up_on_the_first_row_does_not_leave_the_list()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in FindX(h, rows: 10)) yield return tick;
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp.WithShift);
+            yield return true;
+
+            Assert.True(h.List.HasFocus);
+            Assert.False(h.Browser.FindField.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Up_in_a_plain_listing_does_nothing()
+    {
+        Scenario(FindTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp);
+            yield return true;
+
+            Assert.True(h.List.HasFocus);
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.False(h.List.IsSearching);
+        }
+    }
+
+    [Fact]
+    public void Alt_0_folds_and_unfolds_the_find_from_its_list_and_its_field_and_does_nothing_in_a_listing()
+    {
+        Scenario(FindTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.False(h.List.IsSearching);
+            Assert.False(h.Browser.FindRow.Visible);
+
+            foreach (bool tick in FindX(h, rows: 10)) yield return tick;
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.True(h.List.IsAnyCollapsed);
+            Assert.DoesNotContain("x1.txt", Names(h.List));
+
+            // The menu names the command Alt+0 does now, and the other has no key.
+            IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
+            Assert.Equal("Alt+0", commands.Single(command => command.Name == "Expand all").KeyText);
+            Assert.Equal(string.Empty, commands.Single(command => command.Name == "Collapse all").KeyText);
+
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.False(h.List.IsAnyCollapsed);
+            Assert.Contains("x1.txt", Names(h.List));
+
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.True(h.List.IsAnyCollapsed);
+            Assert.True(h.Browser.FindField.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void The_hints_of_the_name_find_follow_the_focus_between_its_field_and_its_list()
+    {
+        Scenario(FindTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            int last = h.App.Screen.Height - 1;
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.Contains("Enter Open  ↓ List  ^B Pin  Alt+0 Fold", Row(h, last));
+
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Assert.Contains("Enter Open  ← → Tree  Space Mark  ^B Pin  ^X Unlist  Del Delete  Alt+0 Fold", Row(h, last));
+            Assert.EndsWith("F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Assert.Contains("Enter Open  ↓ List  ^B Pin  Alt+0 Fold", Row(h, last));
         }
     }
 

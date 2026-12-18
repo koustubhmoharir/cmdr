@@ -45,7 +45,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen typed = session.Screens[3];
         Assert.StartsWith("Find: web", BarOf(typed), StringComparison.Ordinal);
         Assert.Contains("1 of 3", BarOf(typed), StringComparison.Ordinal);
-        AssertHints(typed, TextHints);
+        AssertHints(typed, SearchHints);
         Assert.Equal([first, second, first], selections);
         Assert.Contains("2 of 3", BarOf(session.Screens[5]), StringComparison.Ordinal);
         Assert.Contains("1 of 3", BarOf(session.Screens[^1]), StringComparison.Ordinal);

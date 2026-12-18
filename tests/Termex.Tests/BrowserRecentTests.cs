@@ -528,14 +528,15 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Alt_P_on_a_recent_file_pins_it_saves_the_list_and_the_cursor_stays_on_it()
+    public void Ctrl_B_on_a_recent_file_pins_it_saves_the_list_and_the_cursor_stays_on_it()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.P.WithAlt);
+            ToList(h);
+            Press(h, Key.B.WithCtrl);
             yield return true;
 
             Assert.True(f.Recent.IsPinned(FileA(h)));
@@ -545,7 +546,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Alt_P_on_a_folder_row_pins_the_folder()
+    public void Ctrl_B_on_a_folder_row_pins_the_folder()
     {
         RecentScenario(Body);
 
@@ -553,7 +554,7 @@ public sealed partial class BrowserViewTests
         {
             Harness h = f.H;
             RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
-            Press(h, Key.P.WithAlt);
+            Press(h, Key.B.WithCtrl);
             yield return true;
 
             Assert.True(RecentFiles.Load(f.Store).IsPinned(DocsOf(h)));
@@ -561,16 +562,15 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Alt_P_on_a_header_does_nothing()
+    public void Ctrl_B_on_a_header_does_nothing()
     {
         RecentScenario(Body, inDocs: true);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            ToList(h);
-            Press(h, Key.CursorUp);
-            Press(h, Key.P.WithAlt);
+            ToHeader(h);
+            Press(h, Key.B.WithCtrl);
             yield return true;
 
             Assert.Empty(f.Recent.Pinned);
@@ -579,7 +579,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Alt_P_on_a_found_file_adds_it_to_the_recent_files_and_pins_it()
+    public void Ctrl_B_on_a_found_file_adds_it_to_the_recent_files_and_pins_it()
     {
         RecentScenario(Body);
 
@@ -592,12 +592,179 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
 
             CursorTo(h, "d.txt");
-            Press(h, Key.P.WithAlt);
+            Press(h, Key.B.WithCtrl);
             yield return true;
 
             Assert.Contains(added, f.Recent.Files);
             Assert.True(f.Recent.IsPinned(added));
             Assert.True(RecentFiles.Load(f.Store).IsPinned(added));
+        }
+    }
+
+    [Fact]
+    public void Ctrl_B_in_the_field_with_the_caret_at_the_end_pins_the_cursor_row()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            Assert.True(f.Recent.IsPinned(FileA(h)));
+            Assert.True(h.Browser.FindField.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_B_in_the_field_with_the_caret_in_the_middle_of_the_text_pins_the_cursor_row()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "a.txt");
+            Press(h, Key.CursorLeft);
+            yield return true;
+            Assert.Equal(FileA(h), h.List.Current?.FullPath);
+
+            Press(h, Key.B.WithCtrl);
+            yield return true;
+
+            Assert.True(f.Recent.IsPinned(FileA(h)));
+            Assert.Equal("a.txt", h.Browser.FindField.Text);
+        }
+    }
+
+    [Fact]
+    public void Alt_P_does_nothing_in_the_find()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Press(h, Key.P.WithAlt);
+            yield return true;
+
+            Assert.Empty(f.Recent.Pinned);
+            Assert.Empty(RecentFiles.Load(f.Store).Pinned);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_X_in_the_list_removes_the_cursor_row_from_the_recent_files_and_repeats_on_the_next_row()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            Press(h, Key.X.WithCtrl);
+            yield return true;
+
+            Assert.DoesNotContain(FileA(h), f.Recent.Files);
+            Assert.Equal(2, RecentFiles.Load(f.Store).Files.Count);
+            Assert.Equal(2, h.List.GivenEntries.Count(entry => !entry.IsFolder));
+
+            Press(h, Key.X.WithCtrl);
+            yield return true;
+
+            Assert.Single(f.Recent.Files);
+            Assert.Single(RecentFiles.Load(f.Store).Files);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_X_in_the_field_cuts_the_text_and_leaves_the_recent_files()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "a.txt");
+            Press(h, Key.Home.WithShift);
+            yield return true;
+            Press(h, Key.X.WithCtrl);
+            yield return true;
+
+            Assert.Equal(string.Empty, h.Browser.FindField.Text);
+            Assert.True(h.Browser.FindField.HasFocus);
+            Assert.Equal(3, f.Recent.Files.Count);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_X_on_a_found_file_or_a_folder_does_nothing()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Touch(Path.Combine(DocsOf(h), "d.txt"));
+            Type(h, "d");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
+
+            RecentCursorTo(h, "d.txt");
+            Press(h, Key.X.WithCtrl);
+            yield return true;
+            Assert.Equal(3, f.Recent.Files.Count);
+            Assert.Contains("d.txt", FoundFileNames(h));
+
+            h.Browser.FindField.Text = "docs";
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && h.List.FoundEntries.Any(entry => entry.IsFolder && entry.Name == "docs"), "The found folder")) yield return tick;
+
+            RecentCursorTo(h, "docs");
+            Press(h, Key.X.WithCtrl);
+            yield return true;
+            Assert.Equal(3, f.Recent.Files.Count);
+            Assert.Equal("docs", h.List.Current?.Name);
+        }
+    }
+
+    [Fact]
+    public void The_pin_and_remove_commands_name_their_keys_Ctrl_B_and_Ctrl_X()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            yield return true;
+
+            IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
+            Assert.Equal("^B", commands.Single(command => command.Name == "Pin").KeyText);
+            Assert.Equal("^X", commands.Single(command => command.Name == "Remove from recent files").KeyText);
+        }
+    }
+
+    [Fact]
+    public void Alt_0_in_the_find_keeps_a_folder_collapsed_for_the_process_when_it_is_not_listed()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            string unlisted = Path.Combine(h.Root, "elsewhere");
+            f.Collapsed.Add(unlisted);
+            Assert.True(h.List.CanCollapseAll);
+
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.True(h.List.IsAnyCollapsed);
+
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.False(h.List.IsAnyCollapsed);
+            Assert.Contains(unlisted, f.Collapsed);
         }
     }
 
@@ -1061,7 +1228,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Contains("Enter Open  ← → Tree  Space Mark  Alt+P Pin  Del Delete", Row(f.H, last));
+            Assert.Contains("Enter Open  ↓ List  ^B Pin  Alt+0 Fold", Row(f.H, last));
             Assert.EndsWith("F10 Menu  ^Q Quit", Row(f.H, last).TrimEnd());
             Assert.DoesNotContain("^F Find", Row(f.H, last));
         }
@@ -1077,7 +1244,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Matches("^Enter Open  ← → Tree  Space Mark  Alt\\+P Pin  Del Delete +F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
+            Assert.Matches("^Enter Open  ↓ List  \\^B Pin  Alt\\+0 Fold +F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
         }
     }
 
@@ -1262,7 +1429,8 @@ public sealed partial class BrowserViewTests
             Key.InsertChar,
             Key.Delete,
             Key.F2,
-            Key.P.WithAlt,
+            Key.B.WithCtrl,
+            Key.X.WithCtrl,
             Key.D.WithCtrl,
             Key.Enter.WithCtrl,
             Key.CursorLeft,

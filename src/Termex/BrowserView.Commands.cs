@@ -88,12 +88,18 @@ internal sealed partial class BrowserView
         return groups.Where(group => group.Count > 0).ToArray();
     }
 
-    // The commands of a find session: hiding the folder under the cursor, and going to the folders the search was in. They are listed while it runs.
+    // The commands of a find session: hiding the folder under the cursor, going to the folders the search was in, and expanding or collapsing all the rows that
+    // can be. They are listed while it runs. Alt+0 does the one of the two that it would do now, so only that one has its key.
     private static IEnumerable<PaletteCommand> FindCommands(FileListView list)
     {
         if (list.Current is { IsFolder: true } && !list.CurrentIsHeader) yield return new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D");
         if (list.CanScopeBack) yield return new PaletteCommand("Search the previous folder", list.ScopeBack, "Alt+←");
         if (list.CanScopeForward) yield return new PaletteCommand("Search the next folder", list.ScopeForward, "Alt+→");
+        if (list.CanCollapseAll)
+        {
+            yield return new PaletteCommand("Expand all", list.ExpandAll, list.IsAnyCollapsed ? "Alt+0" : string.Empty);
+            yield return new PaletteCommand("Collapse all", list.CollapseAll, list.IsAnyCollapsed ? string.Empty : "Alt+0");
+        }
     }
 
     private void ShowContextMenu(System.Drawing.Point point) =>

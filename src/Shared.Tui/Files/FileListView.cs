@@ -224,6 +224,12 @@ public sealed partial class FileListView : View
     public event Action<FolderEntry, ContentLine>? LinePreviewRequested;
 
     /// <summary>
+    /// Raised when Up is pressed on the first row, or with no rows, in any mode. The owner may move the focus to a field above the list, such as a find's.
+    /// The list handles the key as it does otherwise: the cursor stays on the first row.
+    /// </summary>
+    public event Action? UpFromTop;
+
+    /// <summary>
     /// Raised when Enter or a double click is used on a line row of a content search, and the list does not open files itself. A file row raises
     /// <see cref="FileActivated"/> instead.
     /// </summary>

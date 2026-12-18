@@ -78,7 +78,10 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Right / Enter, in the results, on a line row | Right shows the file's preview at the match. Enter opens the file at the line |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
 | Alt+Left, Alt+Right, in the results | Search the folder searched before, or after, in this find. Backspace and Shift+Backspace do the same in Find in files |
-| Alt+P, in the find by name | Pin or unpin the file or folder under the cursor |
+| Ctrl+B, in the find by name | Pin or unpin the file or folder under the cursor |
+| Ctrl+X, in the list of the find by name | Remove the file under the cursor from the recent files. The file itself is not changed |
+| Alt+0, in both finds | Expand all the rows when any is collapsed, or else collapse all of them |
+| Up, on the first row of the results | Go back to the find's field |
 | Ctrl+D, in the results, on a folder row or a folder | Hide that folder, and what is below it, from the rest of this find |
 | Space, Insert, Ctrl+click | Mark or unmark an entry |
 | Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
@@ -123,7 +126,10 @@ menu, does the same from anywhere; from a document it opens the browser's tab, a
 | Enter | Open the file under the cursor | The same. On a folder: show it when nothing is typed, or else search in it |
 | Down, Tab | Go to the list: Down to the next row, Tab to the same row | Down moves the cursor |
 | Letters and digits, Backspace | Type | Type in the field |
-| Alt+P | Pin or unpin the file or folder under the cursor | The same |
+| Up | | Moves the cursor, and on the first row goes back to the field |
+| Ctrl+B | Pin or unpin the file or folder under the cursor | The same |
+| Ctrl+X | Cut the selected text | Remove the file under the cursor from the recent files |
+| Alt+0 | Expand or collapse all the rows | The same |
 | Esc | Clear the text, and when it is empty close the find | The same |
 
 All other keys do the same as in a folder's list, on every row: Space marks, Delete moves to the Trash, Ctrl+R renames,
@@ -146,12 +152,13 @@ folder above it, with their path from there (for example `sub/b.md`). A folder w
 merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent first. A
 collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
-- Alt+P pins a file or folder, and a pinned row shows `•` before its name. A found file that is pinned joins the recent
+- Ctrl+B pins a file or folder, and a pinned row shows `•` before its name. A found file that is pinned joins the recent
   files. The pins are saved with the list:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
     its siblings. With a text typed, the pins of folders play no part.
-- Remove from recent files, in the menu, removes a file from the list with its pin. The file itself is not changed.
+- Ctrl+X in the list, or Remove from recent files in the menu, removes a file from the list with its pin. The file itself
+  is not changed. On any other row Ctrl+X does nothing.
 - The list follows the files: a file renamed or moved in the browser keeps its place and its pin, and a deleted one
   leaves the list. A file that was removed outside termex is drawn faint, and the commands on it show an error.
 - The menu of a folder, when a text is typed, and of a header has Show folder, which closes the find and shows the folder.
@@ -185,7 +192,8 @@ the name shows. The matched characters are bold and in orange. Of a
 path, only the last part is in the folder or file colour.
 
 A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. Left and Right move through
-the tree and never change the folder, and Alt+Up does nothing. With a text typed, Enter on a folder narrows the find to
+the tree and never change the folder, and Alt+Up does nothing. Alt+0 expands every row when any is collapsed, or else
+collapses them all, the sections too; the menu has Expand all and Collapse all. With a text typed, Enter on a folder narrows the find to
 it: the same words are searched in that folder, only the recent files in it are listed, and the status says `in` the folder. Alt+Left and
 Alt+Right go back and forward between the folders that this find has searched. Ctrl+D hides a folder from the
 rest of the find, also from the recent files. Clearing the text ends the narrowing and shows the hidden folders again.
@@ -199,9 +207,11 @@ the path row, above the results, in place of the name row:
 - `Files:` the globs of the files to include, `Not:` the globs to leave out, and `Ignored`, which includes the files
   that git ignores.
 
-Alt+C, Alt+W, Alt+R and Alt+I flip the toggles while a field has the focus, and a click flips a toggle too. Tab and
+Alt+C, Alt+W, Alt+R and Alt+I flip the toggles while a field has the focus, and the bottom row then shows these keys. A
+click flips a toggle too. Tab and
 Shift+Tab move between the three fields. Typing and flipping a toggle do not search: Enter in a field runs the search
-with the text, globs and toggles as they are, and the focus stays in the field. Down goes to the results. An empty
+with the text, globs and toggles as they are, and the focus stays in the field. Down goes to the results, and Up on
+their first row goes back to the field that had the focus last. An empty
 text on Enter ends the search. Esc closes the area: the search ends and the text is cleared, and the globs and toggles
 are kept for the next time.
 
@@ -222,7 +232,7 @@ NUL byte in its first 256 KB. A file that starts with a UTF-16 byte order mark i
 The results are the files with matches, in the order of their paths, grouped in folder rows as in the name find. A
 file row shows its number of matching lines. Below it are its line rows, each with the line number and the text, the
 matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row,
-and Right expands it. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
+and Right expands it. Alt+0 expands or collapses all the rows. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
 searched, and Ctrl+D hides a folder, as in the name find. Backspace and Shift+Backspace do the same as Alt+Left and Alt+Right here. Enter on a file row opens the file.
 
 Right on a line row shows the file's preview, and Enter opens the file, at the match: its line is in the middle of the
@@ -306,7 +316,8 @@ permanently, or leave them where they are. On Linux the Trash is the freedesktop
 
 The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces (Ctrl+H does too, but is not shown, as many
-terminals send it as Backspace) and Ctrl+G goes to a line. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
+terminals send it as Backspace) and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
+termex closes. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
 line with the encoding, the newline convention, the caret's line and column, and the line count. The search
 bar opens above the message line. Text files are limited to 16 MiB and must decode

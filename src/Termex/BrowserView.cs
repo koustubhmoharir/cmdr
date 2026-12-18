@@ -270,6 +270,13 @@ internal sealed partial class BrowserView : View
             return CycleFocus(key == Key.Tab.WithShift ? -1 : 1);
         }
 
+        // Alt+0 folds the rows of a find, from its field or its list. The path has no rows, so it is not one of the places.
+        if (key == Key.D0.WithAlt && _active.List.IsSearching && !_active.IsPreviewing && !_active.PathBox.HasFocus)
+        {
+            _active.List.ToggleCollapseAll();
+            return true;
+        }
+
         if (_active.PathBox.HasFocus)
         {
             if (key == Key.Enter)
@@ -287,7 +294,7 @@ internal sealed partial class BrowserView : View
     }
 
     // The keys of the name find's field. Down moves the cursor one row down and Enter acts on the cursor's row, both in the list, which takes the focus.
-    // Alt+P pins the cursor's row. The letters are the field's own, and the other keys are left to the field.
+    // Ctrl+B pins the cursor's row. The letters are the field's own, and the other keys are left to the field.
     private bool FindFieldKey(Key key)
     {
         if (key == Key.CursorDown || key == Key.Enter)
@@ -297,7 +304,7 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
-        if (key == Key.P.WithAlt && _active.IsNameFind)
+        if (key == Key.B.WithCtrl && _active.IsNameFind)
         {
             PinCursorOfActive();
             return true;
@@ -386,6 +393,8 @@ internal sealed partial class BrowserView : View
             Height = Dim.Fill(1),
         };
         _hints.Follow(pane.Preview.FindBar);
+        pane.FindField.HasFocusChanged += (_, _) => OnFindFocusChanged();
+        pane.ContentFind.FieldFocusChanged += OnFindFocusChanged;
         pane.Changed += OnPaneChanged;
         pane.List.Notice += _host.ShowInfo;
         pane.Notice += _host.ShowInfo;
@@ -416,6 +425,12 @@ internal sealed partial class BrowserView : View
         UpdateDimming();
         ShowHints();
         ReportFolder();
+    }
+
+    // A field of a find gained or lost the focus: the hints are the field's or the list's, so they follow the focus between them.
+    private void OnFindFocusChanged()
+    {
+        if (_hints is not null) ShowHints();
     }
 
     // A list changed: its hints follow a find session that starts or ends, and the host is told of the folder.
@@ -497,8 +512,9 @@ internal sealed partial class BrowserView : View
         Other?.List.Refresh();
     }
 
-    // All of them fit in 80 columns. The other keys are in the menu. A split has the copy and move keys in place of the mark key. The find key is at the right,
-    // but not in a preview, whose hints have it already, nor in the name find, which it opens. While the active pane shows a file, the hints are the preview's, with the cursor or without it.
+    // The hints are cut at their right end when the row is narrower, as a find's list hint is at 80 columns. The other keys are in the menu. A split has the
+    // copy and move keys in place of the mark key. The find key is at the right, but not in a preview, whose hints have it already, nor in the name find,
+    // which it opens. While the active pane shows a file, the hints are the preview's, with the cursor or without it.
     private void ShowHints()
     {
         Hint right = _active.IsPreviewing || _active.IsNameFind
@@ -512,7 +528,14 @@ internal sealed partial class BrowserView : View
 
         if (_active.IsNameFind)
         {
-            _hints.Show(NameFindHints, right);
+            _hints.Show(_active.FindField.HasFocus ? NameFieldHints : NameListHints, right);
+            return;
+        }
+
+        // The keys of the content find's fields are the toggles and the search, which the list does not have.
+        if (_active.ContentFind.HasFieldFocus)
+        {
+            _hints.Show(ContentFieldHints, right);
             return;
         }
 
@@ -525,7 +548,8 @@ internal sealed partial class BrowserView : View
                 KeyHints.Bound(Key.CursorLeft, "← → Tree"),
                 KeyHints.Bound(Key.D.WithCtrl, "^D Hide"),
                 KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
-                KeyHints.Bound(Key.Delete, "Del Delete"))
+                KeyHints.Bound(Key.Delete, "Del Delete"),
+                KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"))
             : KeyHints.Join(
                 KeyHints.Bound(Key.Enter, "Enter Open"),
                 KeyHints.Bound(Key.CursorLeft, "← Up"),

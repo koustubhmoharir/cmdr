@@ -47,7 +47,7 @@ public sealed partial class EditingWindowTests
         Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('/')), (_, w) => Keys(w, Key.Enter));
 
         const int hintsRow = 23;
-        Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", session.Screens[1].Text(hintsRow), StringComparison.Ordinal);
+        Assert.StartsWith(SearchHints, session.Screens[1].Text(hintsRow), StringComparison.Ordinal);
         Assert.Equal(session.Screens[0].Text(hintsRow), session.Screens[2].Text(hintsRow));
     }
 
@@ -62,7 +62,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen screen = session.Screens[^1];
         Assert.StartsWith("Find: web", screen.Text(BarRow), StringComparison.Ordinal);
         Assert.Equal("webwebweb", Highlighted(screen));
-        AssertHints(screen, TreeHints);
+        AssertHints(screen, SearchHints);
     }
 
     [Fact]
@@ -331,7 +331,7 @@ public sealed partial class EditingWindowTests
         TerminalScreen screen = session.Screens[^1];
         Assert.Equal("{\n  \"name\": \"api\",\n  \"hosts\": [\"web\", \"alpha\", \"web2\"]\n}", Text(session));
         Assert.StartsWith("Find: ", screen.Text(BarRow), StringComparison.Ordinal);
-        AssertHints(screen, TreeHints);
+        AssertHints(screen, SearchHints);
     }
 
     [Fact]

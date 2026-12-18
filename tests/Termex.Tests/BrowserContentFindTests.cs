@@ -94,6 +94,10 @@ public sealed partial class BrowserViewTests
             Assert.Contains("alphabet.txt", Names(h.List));
             Assert.DoesNotContain("d.txt", Names(h.List));
             Assert.Contains("alpha again", ScreenText(h));
+
+            // The focus is still in the field after Enter, so the hints are the field's until Down takes the focus to the results.
+            Assert.Contains("Alt+C Case  Alt+W Word", Row(h, h.App.Screen.Height - 1));
+            Press(h, Key.CursorDown);
             Assert.Contains("^D Hide", Row(h, h.App.Screen.Height - 1));
         }
     }
@@ -434,6 +438,152 @@ public sealed partial class BrowserViewTests
             Assert.Equal(h.Root, h.List.Folder);
             Assert.True(h.Browser.ContentFind.Visible);
             Assert.True(h.Browser.ContentFind.TextField.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Up_on_the_first_row_returns_to_the_field_that_had_the_focus_last_with_its_text_and_no_selection()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            Press(h, Key.Tab);
+            Press(h, Key.Tab);
+            Type(h, "docs");
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.ContentFind.ExcludeField.HasFocus);
+            Assert.Equal("docs", h.Browser.ContentFind.ExcludeField.Text);
+
+            Type(h, "/");
+            yield return true;
+            Assert.Equal("docs/", h.Browser.ContentFind.ExcludeField.Text);
+        }
+    }
+
+    [Fact]
+    public void Up_on_the_first_row_returns_to_the_text_field_when_no_other_field_had_the_focus()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            Press(h, Key.CursorDown);
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp);
+            yield return true;
+
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
+            Type(h, "s");
+            yield return true;
+            Assert.Equal("alphas", h.Browser.ContentFind.SearchText);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_F_with_the_caret_in_the_middle_of_the_text_gives_way_to_the_name_find()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithAlt);
+            Type(h, "alpha");
+            Press(h, Key.CursorLeft);
+            Press(h, Key.CursorLeft);
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.False(h.Browser.ContentFind.Visible);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_F_in_the_path_with_the_caret_in_the_middle_of_the_path_shows_the_name_find()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            yield return true;
+            Press(h, Key.L.WithCtrl);
+            Press(h, Key.End);
+            for (int i = 0; i < 3; i++) Press(h, Key.CursorLeft);
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+
+            Assert.True(h.Browser.FindRow.Visible);
+        }
+    }
+
+    [Fact]
+    public void The_hints_of_the_content_find_name_its_fields_and_its_list_and_the_list_hint_gives_the_fold()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            int last = h.App.Screen.Height - 1;
+            Press(h, Key.F.WithAlt);
+            yield return true;
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  Enter Search  ↓ Results", Row(h, last));
+
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Assert.Contains("Enter Open  ← → Tree  ^D Hide  Alt+← → Scope  Del Delete  Alt+0 Fold", Row(h, last));
+
+            Press(h, Key.Home);
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.ContentFind.TextField.HasFocus);
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored  Enter Search  ↓ Results", Row(h, last));
+        }
+    }
+
+    [Fact]
+    public void At_80_columns_the_content_field_hint_shows_all_four_toggles()
+    {
+        Scenario(ContentTree, Body, width: 80, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithAlt);
+            yield return true;
+            Assert.Contains("Alt+C Case  Alt+W Word  Alt+R Regex  Alt+I Ignored", Row(h, h.App.Screen.Height - 1));
+        }
+    }
+
+    [Fact]
+    public void Alt_0_folds_the_files_and_lines_of_a_content_search_and_unfolds_them()
+    {
+        Scenario(ContentTree, Body, width: 120, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in TypeContent(h, "alpha", lines: 6)) yield return tick;
+            int rows = h.List.Entries.Count;
+
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.True(h.List.IsAnyCollapsed);
+            Assert.True(h.List.Entries.Count < rows);
+            Assert.Equal("Expand all", PaletteOf(h).Single(command => command.KeyText == "Alt+0").Name);
+
+            Press(h, Key.D0.WithAlt);
+            yield return true;
+            Assert.False(h.List.IsAnyCollapsed);
+            Assert.Equal(rows, h.List.Entries.Count);
         }
     }
 

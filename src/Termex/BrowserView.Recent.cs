@@ -11,22 +11,38 @@ namespace Termex;
 /// </summary>
 internal sealed partial class BrowserView
 {
-    // The hints of the name find, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
-    private static Hint NameFindHints => KeyHints.Join(
+    // The hints of the name find's field, at the left: the list is one Down away, and the find's own keys are the field's.
+    private static Hint NameFieldHints => KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Open"),
+        KeyHints.Bound(Key.CursorDown, "↓ List"),
+        KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+
+    // The hints of the name find's list, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
+    private static Hint NameListHints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.CursorLeft, "← → Tree"),
         KeyHints.Bound(Key.Space, "Space Mark"),
-        KeyHints.Bound(Key.P.WithAlt, "Alt+P Pin"),
-        KeyHints.Bound(Key.Delete, "Del Delete"));
+        KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
+        KeyHints.Bound(Key.X.WithCtrl, "^X Unlist"),
+        KeyHints.Bound(Key.Delete, "Del Delete"),
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
 
-    // The keys of the name find that the list does not have: Alt+P pins the cursor's row, and the printable keys and Backspace go to the find's field. A
-    // printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace takes the field's last character and the
-    // focus stays in the list. Space marks, as in a listing, and a control or Alt combination is left to the other keys. True when the key was handled.
+    // The keys of the name find's list that the list does not have: Ctrl+B pins the cursor's row, Ctrl+X removes it from the recent files, and the printable
+    // keys and Backspace go to the find's field. A printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace
+    // takes the field's last character and the focus stays in the list. Space marks, as in a listing, and a control or Alt combination is left to the other
+    // keys. True when the key was handled.
     private bool NameFindKey(Key key)
     {
-        if (key == Key.P.WithAlt)
+        if (key == Key.B.WithCtrl)
         {
             PinCursorOfActive();
+            return true;
+        }
+
+        if (key == Key.X.WithCtrl)
+        {
+            RemoveCursorOfActive();
             return true;
         }
 
@@ -50,7 +66,7 @@ internal sealed partial class BrowserView
     private static string WithoutLastCharacter(string text) =>
         text.Length == 0 ? text : text[..^(text.Length > 1 && char.IsLowSurrogate(text[^1]) ? 2 : 1)];
 
-    // Alt+P for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
+    // Ctrl+B for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
     private void PinCursorOfActive()
     {
         _active.PinCursor();
@@ -114,8 +130,8 @@ internal sealed partial class BrowserView
     private IReadOnlyList<PaletteCommand>[] NameFindGroups()
     {
         var pin = new List<PaletteCommand>();
-        if (_active.CanPinCursor) pin.Add(new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "Alt+P"));
-        if (_active.CursorInRecent) pin.Add(new PaletteCommand("Remove from recent files", RemoveCursorOfActive));
+        if (_active.CanPinCursor) pin.Add(new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "^B"));
+        if (_active.CursorInRecent) pin.Add(new PaletteCommand("Remove from recent files", RemoveCursorOfActive, "^X"));
 
         var show = new List<PaletteCommand>();
         bool empty = _active.List.SearchTerms.Length == 0;

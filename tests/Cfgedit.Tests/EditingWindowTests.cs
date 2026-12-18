@@ -24,6 +24,7 @@ public sealed partial class EditingWindowTests : IDisposable
     // inside Tab Next, with the gap before the right part (see HintsAt80 in MainWindowTests).
     private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Nex";
     private const string EditingHints = "F4 Multi-line  Tab Next  Esc Cancel  Enter Commit";
+    private const string SearchHints = "Alt+C Case  Alt+W Word  Alt+R Regex";
     private const string QuitHint = "^Q Quit";
 
     // The muted red of logvu's error labels, as TreeColors.Error.

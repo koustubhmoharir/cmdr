@@ -42,6 +42,9 @@ internal sealed class ContentFindArea : View
     private readonly Label _filesCaption;
     private readonly Label _notCaption;
 
+    // The field that had the focus last, which the list's Up goes back to. It is the text field until another one has the focus.
+    private TextField _lastFocused;
+
     /// <summary>
     /// Raised by Enter in a field, with the query that the area now stands for. The search runs with it, also when the query is the one searched
     /// before. Raised on the UI thread.
@@ -51,6 +54,9 @@ internal sealed class ContentFindArea : View
     /// <summary>Raised by Down in a field: the focus should go to the list, which shows the results.</summary>
     public event Action? ListRequested;
 
+    /// <summary>Raised when one of the three fields gains or loses the focus, so that the hints can follow it. Raised on the UI thread.</summary>
+    public event Action? FieldFocusChanged;
+
     /// <summary>Creates the area with empty fields and every toggle off. It is hidden until the pane shows it.</summary>
     public ContentFindArea()
     {
@@ -59,6 +65,19 @@ internal sealed class ContentFindArea : View
         _text = new AreaField(HandleKey) { X = TextCaptionWidth, Y = 0, Height = 1, Autocomplete = null };
         _include = new AreaField(HandleKey) { X = FilesCaptionWidth, Y = 1, Height = 1, Autocomplete = null };
         _exclude = new AreaField(HandleKey) { X = 0, Y = 1, Height = 1, Autocomplete = null };
+        _lastFocused = _text;
+
+        // Ctrl+F is the browser's find, so the fields leave it to the browser rather than moving the caret right as the field binds it.
+        foreach (AreaField field in new[] { _text, _include, _exclude })
+        {
+            field.KeyBindings.Remove(Key.F.WithCtrl);
+            field.HasFocusChanged += (_, e) =>
+            {
+                if (e.NewValue) _lastFocused = field;
+                FieldFocusChanged?.Invoke();
+            };
+        }
+
         _caseBox = new SearchOptionToggle(" Aa ", CaseWidth) { Y = 0 };
         _wordBox = new SearchOptionToggle(" Word ", WordWidth) { Y = 0 };
         _regexBox = new SearchOptionToggle(" .* ", RegexWidth) { Y = 0 };
@@ -92,6 +111,9 @@ internal sealed class ContentFindArea : View
 
     /// <summary>The text field, the one the list's Tab cycle stops at.</summary>
     internal TextField TextField => _text;
+
+    /// <summary>The field that had the focus last: the text field until another one has had it. The list's Up goes back to it.</summary>
+    internal TextField LastFocusedField => _lastFocused;
 
     /// <summary>The include field, for the tests.</summary>
     internal TextField IncludeField => _include;

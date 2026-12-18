@@ -548,6 +548,158 @@ public sealed class FileListViewFindTests
         Assert.NotEqual(match, screen.Cells[row][column + 1].Attribute.Foreground);
     }
 
+    [Fact]
+    public void Up_on_the_first_row_raises_UpFromTop_and_Up_on_a_lower_row_only_moves_the_cursor()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        int raised = 0;
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = Make.View(app, search: Search.Over(tree.Source), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+        view.UpFromTop += () => raised++;
+        string first = null!;
+
+        Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search("x"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => Host.Key(view, Key.Home),
+            () => first = view.Current!.FullPath,
+            () => Assert.True(Host.Key(view, Key.CursorUp)),
+            () => Assert.Equal(1, raised),
+            () => Assert.Equal(first, view.Current!.FullPath),
+            () => Assert.True(Host.Key(view, Key.CursorDown)),
+            () => Assert.True(Host.Key(view, Key.CursorUp)),
+            () => Assert.Equal(1, raised),
+            () => Assert.Equal(first, view.Current!.FullPath));
+    }
+
+    [Fact]
+    public void Up_with_no_rows_raises_UpFromTop_and_Shift_Up_does_not()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        int raised = 0;
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = Make.View(app, search: Search.Over(tree.Source), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+        view.UpFromTop += () => raised++;
+
+        Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search("zzz"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => Assert.Empty(view.Entries),
+            () => Assert.True(Host.Key(view, Key.CursorUp.WithShift)),
+            () => Assert.Equal(0, raised),
+            () => Assert.True(Host.Key(view, Key.CursorUp)),
+            () => Assert.Equal(1, raised));
+    }
+
+    [Fact]
+    public void Collapse_all_collapses_every_row_that_has_rows_below_and_the_cursor_goes_to_the_folder_row_above_it()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = Make.View(app, search: Search.Over(tree.Source), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search("x"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => CursorTo(view, tree.X1.FullPath),
+            () => Assert.True(view.CanCollapseAll),
+            () => Assert.False(view.IsAnyCollapsed),
+            () => view.CollapseAll(),
+            () => Assert.True(view.IsAnyCollapsed),
+            () => Assert.Equal(tree.Docs, view.Current!.FullPath),
+            () => Assert.False(Shows(view, tree.X1.FullPath)),
+            () => Assert.False(Shows(view, tree.X4.FullPath)),
+
+            // misc has one result, so its row is a file row with the folder in its name, and it is not a directory row to collapse.
+            () => Assert.True(Shows(view, tree.X7.FullPath)),
+            () => Assert.True(Shows(view, tree.X8.FullPath)),
+            () => view.ExpandAll(),
+            () => Assert.False(view.IsAnyCollapsed),
+            () => Assert.Equal(tree.Docs, view.Current!.FullPath),
+            () => Assert.True(Shows(view, tree.X1.FullPath)),
+            () => Assert.True(Shows(view, tree.X4.FullPath)));
+        Assert.True(view.IsSearching);
+    }
+
+    [Fact]
+    public void Toggle_collapse_all_expands_when_only_one_row_is_collapsed_and_collapses_all_when_none_is()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = Make.View(app, search: Search.Over(tree.Source), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+
+        Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(tree.Root),
+            () => view.Search("x"),
+            () => queue.WaitForPost(),
+            () => queue.Drain(),
+            () => CursorTo(view, tree.Docs),
+            () => Assert.True(Host.Key(view, Key.CursorLeft)),
+            () => Assert.True(view.IsAnyCollapsed),
+            () => view.ToggleCollapseAll(),
+            () => Assert.False(view.IsAnyCollapsed),
+            () => Assert.True(Shows(view, tree.X1.FullPath)),
+            () => view.ToggleCollapseAll(),
+            () => Assert.True(view.IsAnyCollapsed),
+            () => Assert.False(Shows(view, tree.X1.FullPath)),
+            () => Assert.False(Shows(view, tree.X4.FullPath)));
+    }
+
+    [Fact]
+    public void Collapse_all_does_nothing_outside_a_find()
+    {
+        using var tree = new Tree();
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = Make.View(app, search: Search.Over(tree.Source), post: queue.Post, publishInterval: TimeSpan.FromDays(1));
+        int count = 0;
+
+        Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(tree.Root),
+            () => Settle.Loading(view, queue),
+            () => count = view.Entries.Count,
+            () => Assert.False(view.CanCollapseAll),
+            () => Assert.False(view.IsAnyCollapsed),
+            () => view.CollapseAll(),
+            () => view.ToggleCollapseAll(),
+            () => view.ExpandAll(),
+            () => Assert.Equal(count, view.Entries.Count));
+        Assert.False(view.IsSearching);
+    }
+
+    // Whether the list shows a row of a path, as an entry of its rows.
+    private static bool Shows(FileListView view, string path) => view.Entries.Any(entry => entry?.FullPath == path);
+
     // Moves the cursor down a number of rows with the list's keys.
     private static void MoveDown(FileListView view, int rows)
     {

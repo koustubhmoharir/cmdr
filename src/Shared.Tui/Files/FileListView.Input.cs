@@ -65,8 +65,15 @@ public sealed partial class FileListView
             }
             else
             {
+                // Up with no row above it is the owner's to take, so that the owner can move to the field above the rows. The key is handled as it is
+                // otherwise: the cursor stays on the first row.
+                bool atTop = key == Key.CursorUp && _cursor <= 0;
                 _run = null;
                 MoveCursorTo(row);
+                if (atTop)
+                {
+                    UpFromTop?.Invoke();
+                }
             }
 
             return true;

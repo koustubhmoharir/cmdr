@@ -191,6 +191,83 @@ public sealed partial class FileListView
         }
     }
 
+    // Whether the collapse and expand all may act: a find session that is not loading, and a list not disposed.
+    private bool CanRunCollapseAll => !_disposed && IsSearching && !IsLoading;
+
+    /// <summary>
+    /// Whether a row of the find can be collapsed: a directory row, a header with a folder included, or a file row of a content search with lines. False
+    /// outside a find session, while loading, and after dispose.
+    /// </summary>
+    public bool CanCollapseAll => CanRunCollapseAll && _listed.Any(FindRows.CanCollapse);
+
+    /// <summary>
+    /// Whether a row of the find is collapsed, in either part of the rows. The rows that are not listed are not counted. False outside a find session,
+    /// while loading, and after dispose.
+    /// </summary>
+    public bool IsAnyCollapsed => CanRunCollapseAll
+        && _listed.Any(row => FindRows.CanCollapse(row) && CollapsedSetOf(row.IsGiven).Contains(FindRows.CollapseKey(row)));
+
+    /// <summary>
+    /// Collapses every row of the find that can be collapsed (see <see cref="CanCollapseAll"/>). The cursor goes to the depth-zero row that holds its
+    /// row, since the rows below a collapsed row are hidden. Does nothing when no row can be collapsed.
+    /// </summary>
+    public void CollapseAll()
+    {
+        if (!CanCollapseAll)
+        {
+            return;
+        }
+
+        // The cursor's row may be below a folder that is collapsed now, so it goes to the depth-zero row above it, which always stays shown.
+        int index = Math.Clamp(_cursor, 0, _shown.Length - 1);
+        while (index > 0 && _shown[index].Depth > 0)
+        {
+            index--;
+        }
+
+        RowKey holder = KeyOf(_shown[index]);
+        foreach (FindRow row in _listed.Where(FindRows.CanCollapse))
+        {
+            CollapsedSetOf(row.IsGiven).Add(FindRows.CollapseKey(row));
+        }
+
+        ShowRowsKeeping(holder);
+    }
+
+    /// <summary>
+    /// Expands every row of the find that can be collapsed, and so the rows below them come back. The cursor keeps its row. Only the keys of the rows
+    /// listed are removed from the sets, so a folder that is not listed keeps its collapsed state. Does nothing outside a find session.
+    /// </summary>
+    public void ExpandAll()
+    {
+        if (!CanRunCollapseAll || CursorKey is not { } cursor)
+        {
+            return;
+        }
+
+        foreach (FindRow row in _listed.Where(FindRows.CanCollapse))
+        {
+            CollapsedSetOf(row.IsGiven).Remove(FindRows.CollapseKey(row));
+        }
+
+        ShowRowsKeeping(cursor);
+    }
+
+    /// <summary>
+    /// Expands all the rows when any of them is collapsed (see <see cref="IsAnyCollapsed"/>), and collapses all of them otherwise. This is what Alt+0 does.
+    /// </summary>
+    public void ToggleCollapseAll()
+    {
+        if (IsAnyCollapsed)
+        {
+            ExpandAll();
+        }
+        else
+        {
+            CollapseAll();
+        }
+    }
+
     // Searches the folder now in the scope, with the same words, in place of the results. It is a new search of the words in that folder, so the results
     // are cleared as a new search clears them, and the owner gives its rows for the folder.
     private void RunScope()

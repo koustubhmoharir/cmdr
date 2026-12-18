@@ -306,8 +306,8 @@ field lists the recent files. With words it lists the recent files that match, t
 results of the search. Ctrl+P opens the same find from anywhere, with an empty field when it comes from a document.
 
 **One meaning per key.** A key does the same on every row, whichever part the row is in: Space marks, Del moves to the
-Trash, Ctrl+R renames. Pinning has its own key, Alt+P, and removing a file from the recent list is a menu command without
-a key. Keys that depend on the row were considered and rejected. The exception is the header rows, which are never
+Trash, Ctrl+R renames. Pinning has its own key, Ctrl+B (Alt+P is a Zellij key), and so has removing a file from the
+recent list, Ctrl+X, which is the list's only: in the field it is Cut. Keys that depend on the row were considered and rejected. The exception is the header rows, which are never
 marked, hidden or given to a file operation, so that Del on `Found in` cannot delete the folder searched.
 
 **One way to match.** The words match the names of the recent files as they match the found ones (`FuzzyQuery`,
