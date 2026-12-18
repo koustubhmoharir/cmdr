@@ -200,7 +200,7 @@ public sealed partial class FileListView
         private void DrawRow(FileListView list, int row, int y, int width, FileListLayout.Result layout, RowColors colors)
         {
             FindRow found = list._shown[row];
-            FolderEntry entry = found.Entry;
+            FolderEntry? entry = found.Entry;
             bool isCursor = row == list._cursor;
             bool marked = list.IsMarked(found);
             bool focused = list.HasFocus;
@@ -243,8 +243,11 @@ public sealed partial class FileListView
                 SetAttribute(separator);
                 AddStr(Bar);
 
+                // A header with no folder has no entry, so its cells are blank.
                 Move(shown.X, y);
-                var pieces = CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned);
+                var pieces = entry is null
+                    ? new List<(string Text, Color Colour, bool KeepsWeight)>()
+                    : CellPieces(column.PartsOf(entry, colors.Cells), colors.Foreground, shown.Width, column.RightAligned);
                 foreach ((string text, Color colour, bool keepsWeight) in pieces)
                 {
                     SetAttribute(new Attribute(colour, band, (keepsWeight ? TextStyle.None : rowStyle) | faint));
@@ -359,10 +362,14 @@ public sealed partial class FileListView
                 NameTone.Dim => PickerColors.Directory,
                 NameTone.Text => cells.Normal,
                 NameTone.Pin => PickerColors.Repo,
+                NameTone.Section => PickerColors.Section,
                 _ => cells.FileName,
             };
             Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
-            return matched ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold) : look;
+
+            // A matched character and the label of a header are bold.
+            bool bold = matched || tone == NameTone.Section;
+            return bold ? new Attribute(look.Foreground, look.Background, look.Style | TextStyle.Bold) : look;
         }
 
         // The pieces of a cell, from left to right: its parts with their colours and weights, cut to the width and padded. A cell that is wider than the

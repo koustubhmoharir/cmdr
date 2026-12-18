@@ -53,34 +53,40 @@ public sealed class RecentRowsTests
         IReadOnlyList<GivenRow> rows = Rows([Path.Combine(Proj, "x.txt"), Path.Combine(Proj, "y.txt")], Proj);
 
         Assert.Equal(
-            [(0, true, "In ~/proj"), (1, false, "x.txt"), (1, false, "y.txt")],
+            [(0, true, "Recent in ~/proj"), (1, false, "x.txt"), (1, false, "y.txt")],
             Shape(rows));
-        Assert.Equal(Proj, rows[0].Entry.FullPath);
-        Assert.True(rows[0].Entry.IsFolder);
-        Assert.Equal(Path.Combine(Proj, "x.txt"), rows[1].Entry.FullPath);
-        Assert.False(rows[1].Entry.IsFolder);
+        Assert.Equal(Proj, rows[0].Entry!.FullPath);
+        Assert.True(rows[0].Entry!.IsFolder);
+        Assert.Equal(Path.Combine(Proj, "x.txt"), rows[1].Entry!.FullPath);
+        Assert.False(rows[1].Entry!.IsFolder);
     }
 
     [Fact]
-    public void The_repository_group_is_headed_by_its_root_folder_and_the_root_is_its_entry()
+    public void The_repository_group_is_headed_by_the_path_of_its_root_and_the_root_is_its_entry()
     {
+        // The header names the repository by its path, with the home folder as ~, and not by its folder name alone.
         string readme = Path.Combine(Proj, "README.md");
         IReadOnlyList<GivenRow> rows = Rows([readme], Src, repoRootOf: _ => Proj);
 
-        Assert.Equal([(0, true, "In repository proj"), (1, false, "README.md")], Shape(rows));
-        Assert.Equal(Proj, rows[0].Entry.FullPath);
+        Assert.Equal([(0, true, "Recent in ~/proj"), (1, false, "README.md")], Shape(rows));
+        Assert.Equal(Proj, rows[0].Entry!.FullPath);
     }
 
     [Fact]
-    public void The_elsewhere_group_has_no_row_of_its_own_and_its_file_is_at_depth_0()
+    public void The_elsewhere_group_has_a_header_with_no_folder_and_its_file_is_one_level_below_it()
     {
         string loose = Abs("tmp/loose.txt");
         IReadOnlyList<GivenRow> rows = Rows([loose], Proj);
 
-        Assert.Single(rows);
-        Assert.False(rows[0].IsDirectory);
-        Assert.Equal(0, rows[0].Depth);
-        Assert.Equal(loose, rows[0].Entry.FullPath);
+        Assert.Equal(2, rows.Count);
+        GivenRow header = rows[0];
+        Assert.True(header.IsHeader);
+        Assert.Null(header.Entry);
+        Assert.Equal("Recent elsewhere", header.Label);
+        Assert.Equal(string.Empty, header.Name);
+        Assert.False(rows[1].IsDirectory);
+        Assert.Equal(1, rows[1].Depth);
+        Assert.Equal(loose, rows[1].Entry!.FullPath);
     }
 
     [Fact]
@@ -100,7 +106,7 @@ public sealed class RecentRowsTests
 
         Assert.Equal(
             [
-                (0, true, "In ~/proj"),
+                (0, true, "Recent in ~/proj"),
                 (1, true, "src"),
                 (2, false, "a1.txt"),
                 (2, false, "a2.txt"),
@@ -145,7 +151,7 @@ public sealed class RecentRowsTests
 
         IReadOnlyList<GivenRow> rows = Rows([x, y], Proj, pinned: [y]);
 
-        Assert.Equal([(0, true, "In ~/proj"), (1, false, "y.txt"), (1, false, "x.txt")], Shape(rows));
+        Assert.Equal([(0, true, "Recent in ~/proj"), (1, false, "y.txt"), (1, false, "x.txt")], Shape(rows));
         Assert.True(rows[1].Pinned);
         Assert.False(rows[2].Pinned);
         Assert.False(rows[0].Pinned);
@@ -196,8 +202,56 @@ public sealed class RecentRowsTests
 
         IReadOnlyList<GivenRow> rows = Rows([report, other], Proj, filter: "port");
 
-        Assert.Equal([(0, true, "In ~/proj"), (1, false, "Report.txt")], Shape(rows));
+        Assert.Equal([(0, true, "Recent in ~/proj"), (1, false, "Report.txt")], Shape(rows));
         Assert.Equal([2, 3, 4, 5], rows[1].Matched);
+    }
+
+    [Fact]
+    public void With_words_a_folder_with_three_matches_is_a_group_row_with_its_matches_one_level_deeper_and_the_group_has_its_ordinal()
+    {
+        string[] files = [Path.Combine(Src, "a1.md"), Path.Combine(Src, "a2.md"), Path.Combine(Src, "a3.md"), Path.Combine(Src, "b.md")];
+
+        IReadOnlyList<GivenRow> rows = Rows(files, Proj, filter: "a");
+
+        Assert.Equal([(0, true, "Recent in ~/proj"), (1, true, "src"), (2, false, "a1.md"), (2, false, "a2.md"), (2, false, "a3.md")], Shape(rows));
+        Assert.Equal(0, rows[1].Ordinal);
+        Assert.Equal([0], rows[2].Matched);
+    }
+
+    [Fact]
+    public void A_better_match_of_another_folder_between_two_matches_of_one_folder_is_a_row_between_them_and_nothing_is_grouped()
+    {
+        // The query a scores a name that starts with it highest, then one with a after a dash, then one with a in the middle of a word. The folder src has
+        // two matches, and other's match is between them, so src has no group and each of its matches is a row of its own.
+        string[] files = [Path.Combine(Src, "a1.md"), Path.Combine(Proj, "other", "b-a.md"), Path.Combine(Src, "ba3.md")];
+
+        IReadOnlyList<GivenRow> rows = Rows(files, Proj, filter: "a");
+
+        Assert.Equal(
+            [(0, true, "Recent in ~/proj"), (1, false, "src/a1.md"), (1, false, "other/b-a.md"), (1, false, "src/ba3.md")],
+            Shape(rows));
+        Assert.All(rows.Skip(1), row => Assert.Equal(-1, row.Ordinal));
+    }
+
+    [Fact]
+    public void Three_files_in_three_top_folders_give_a_row_named_root_in_the_tree_and_in_the_runs()
+    {
+        // The root of a Unix file system is an empty step of the path, so its row is named "/" and not by an empty name (see FolderName). The test uses Unix
+        // paths, so it does nothing on Windows.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        string[] files = ["/etc/a.txt", "/srv/b.txt", "/opt/c.txt"];
+
+        IReadOnlyList<GivenRow> tree = Rows(files, Proj);
+        IReadOnlyList<GivenRow> runs = Rows(files, Proj, filter: "txt");
+
+        GivenRow treeRoot = Assert.Single(tree, row => row.IsDirectory && !row.IsHeader && row.Name == "/");
+        Assert.Equal("/", treeRoot.Entry!.FullPath);
+        GivenRow runRoot = Assert.Single(runs, row => row.IsDirectory && !row.IsHeader && row.Name == "/");
+        Assert.Equal("/", runRoot.Entry!.FullPath);
     }
 
     [Fact]

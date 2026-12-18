@@ -69,8 +69,8 @@ public sealed record PathNode<T>(string FullPath, string Name, IReadOnlyList<Pat
 /// </summary>
 public static class PathTree
 {
-    // A folder whose subtree holds fewer items than this gets no node of its own; its items move up (see Flatten).
-    private const int MinItemsForNode = 3;
+    // A folder whose subtree holds fewer items than this gets no node of its own; its items move up (see Flatten). PathRuns groups by the same minimum.
+    internal const int MinItemsForNode = 3;
 
     /// <summary>Places the items under their folders, adds the pinned folders, and flattens the tree (see <see cref="PathTree"/>).</summary>
     /// <typeparam name="T">The type of the caller's item value.</typeparam>

@@ -36,7 +36,8 @@ public sealed partial class FileListView
         int generation;
         lock (_detailGate)
         {
-            foreach (FolderEntry entry in _entries)
+            // A header with no folder has no entry, so it has no details to read.
+            foreach (FolderEntry entry in _entries.OfType<FolderEntry>())
             {
                 if ((again || entry.Details is null) && _queuedDetails.Add(entry.FullPath))
                 {
@@ -170,8 +171,8 @@ public sealed partial class FileListView
         _results = [.. _results.Select(result => byPath.TryGetValue(result.Entry.FullPath, out FileDetails? details)
             ? result with { Entry = result.Entry with { Details = details } }
             : result)];
-        _listed = [.. _listed.Select(row => byPath.TryGetValue(row.Entry.FullPath, out FileDetails? details)
-            ? row with { Entry = row.Entry with { Details = details } }
+        _listed = [.. _listed.Select(row => row.Entry is { } entry && byPath.TryGetValue(entry.FullPath, out FileDetails? details)
+            ? row with { Entry = entry with { Details = details } }
             : row)];
         ShowRows();
         Measure();

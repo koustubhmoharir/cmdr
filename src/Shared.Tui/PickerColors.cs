@@ -29,6 +29,12 @@ public static class PickerColors
     public static readonly Color Repo = new(0x61, 0xAF, 0xEF);
 
     /// <summary>
+    /// The label of a header of a find, such as <c>Recent in </c> or <c>Found in </c>, drawn bold. It is the level two heading colour of mdedit, a fixed
+    /// value like the others, so the labels read the same on a dark terminal and on a light one.
+    /// </summary>
+    public static readonly Color Section = new(0x61, 0xAF, 0xEF);
+
+    /// <summary>
     /// The <c>(not found)</c> column: the same muted red as logvu's and cfgedit's errors (xterm 167).
     /// </summary>
     public static readonly Color Missing = new(0xD7, 0x5F, 0x5F);

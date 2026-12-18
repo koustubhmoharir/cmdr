@@ -127,30 +127,30 @@ menu, does the same from anywhere; from a document it opens the browser's tab, a
 | Esc | Clear the text, and when it is empty close the find | The same |
 
 All other keys do the same as in a folder's list, on every row: Space marks, Delete moves to the Trash, Ctrl+R renames,
-Right on a file shows its preview, and so on. The `In` and `Found in` rows are headers: they cannot be marked, and no
-command changes their folders. The path row shows the full path of the row under the cursor. The status says
+Right on a file shows its preview, and so on. The `Recent` and `Found in` rows are headers, in blue: they cannot be marked,
+and no command changes their folders. The path row shows the full path of the row under the cursor. The status says
 `Recent, 5 files`, or `3 recent, 128 found`. When a file is opened, a find with no text closes, and one with a text
 stays for later.
 
 **The recent files.** There is one list for the whole of termex, which keeps the last 100 files; a file that is opened
-goes to its front. The files are shown in groups, relative to the folder of the document that was shown, or to the
-browser's folder:
+goes to its front. The files are shown in sections, relative to the folder of the document
+that was shown, or to the browser's folder:
 
-- **In** the folder: the files under it, headed by `In` and the folder's path (`~` for the home folder).
-- **In repository**: when the folder is inside a git repository other than at its root, the files under the root,
-  headed by `In repository` and the root's name.
-- The other files come last, with their paths from the home folder (`~`) or from the top of the file system.
+- `Recent in` that folder: the files under it.
+- `Recent in` the repository's folder, when the folder is inside a git repository other than at its root: the files under
+  the root.
+- `Recent elsewhere`: every other file, with its path from the home folder (`~`) or from the top of the file system.
 
-Inside a group the files are placed by their folders. A folder with fewer than three files has no row: its files show
-under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is another
-folder is merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent
-first. With nothing typed, a collapsed folder stays collapsed the next time the find opens, until termex closes.
+With nothing typed, each section is a tree. A folder with fewer than three files has no row: its files show under the
+folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is another folder is
+merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent first. A
+collapsed folder or section stays collapsed the next time the find opens, until termex closes.
 
 - Alt+P pins a file or folder, and a pinned row shows `•` before its name. A found file that is pinned joins the recent
   files. The pins are saved with the list:
   - A pinned file comes first in its folder, and the 100-file limit never drops it.
   - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
-    its siblings. With a text typed, only the pinned folders with a matching file are shown.
+    its siblings. With a text typed, the pins of folders play no part.
 - Remove from recent files, in the menu, removes a file from the list with its pin. The file itself is not changed.
 - The list follows the files: a file renamed or moved in the browser keeps its place and its pin, and a deleted one
   leaves the list. A file that was removed outside termex is drawn faint, and the commands on it show an error.
@@ -160,8 +160,8 @@ first. With nothing typed, a collapsed folder stays collapsed the next time the 
 occur in that name in the same order, with other characters between them, so `alp` finds `alpha.txt` and
 `docs/alpha.txt`, and `dx` finds `dog-x.txt` but not `docs/x.txt`. The folders above an entry do not count, so every word
 must match the same name: `docs x` does not find `docs/x.txt`. A folder whose name matches is found as well. A word with
-an upper-case letter matches only that case. The recent files that match stay in the order of the list. The found ones
-are ranked as fzf ranks them: a match at the start of a word above one in the middle of a name. The best 1,000 matches
+an upper-case letter matches only that case. The files are
+ranked as fzf ranks them: a match at the start of a word above one in the middle of a name. The best 1,000 found files
 are kept; the status says `first 1,000` when there are more. The search starts when typing pauses (150 ms), not on every
 keystroke.
 
@@ -174,12 +174,14 @@ moment ago may still be listed until the index catches up. Where Everything cann
 shown as a file that is not a link. An
 index search takes at most 100,000 names, and the status says `first 100,000 candidates` when there were more.
 
-The found files are grouped by folder, in the order of the best match of each group, and the matches of a group by
-score. A folder with three or more matches is a row of its own, marked ▾ when it is open and ▸ when it is closed,
-with its matches below it, indented. A folder with one or two matches is not a row: its matches show the part of
-the path below the search, such as `sub/deep/x9.txt`. A folder with no matches of its own, and one folder with
-three or more matches below it, is one row, such as `src/Lib`. A folder whose own name matches is its row, or,
-when it has none, a result like a file. The matched characters are bold and in orange. Of a
+With a text typed, every section lists its files by their score, best first. Three or more files in a row that are in one
+folder, or below it, are grouped under a row for that folder, marked ▾ when it is open and ▸ when it is closed. The same
+goes for the folders inside it, and a folder that holds only another one is merged with it, such as `src/Termex`. Fewer
+than three in a row show their path, such as `src/Termex/BrowserHost.cs`. The grouping never changes the order, so a
+folder can have more than one row, when better matches from elsewhere come between its files. Equal scores are ordered
+pinned first and then most recent in the recent sections, and files before folders and then by path in `Found in`. A
+folder whose own name matches is listed like a file. A path that is too long is cut in the middle of its folders, so that
+the name shows. The matched characters are bold and in orange. Of a
 path, only the last part is in the folder or file colour.
 
 A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. Left and Right move through

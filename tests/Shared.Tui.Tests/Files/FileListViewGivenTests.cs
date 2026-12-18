@@ -1007,7 +1007,7 @@ public sealed class FileListViewGivenTests
     }
 
     [Fact]
-    public void The_header_of_a_find_with_words_draws_its_label_and_parent_folders_in_the_normal_foreground_and_its_last_folder_in_the_folder_colour()
+    public void The_header_of_a_find_with_words_draws_its_label_in_the_section_colour_in_bold_and_its_parent_folders_in_the_normal_foreground_and_its_last_folder_in_the_folder_colour()
     {
         using var tree = new Tree();
         var queue = new UiQueue();
@@ -1026,9 +1026,13 @@ public sealed class FileListViewGivenTests
 
         TerminalScreen screen = screens[^1];
         Color folder = PickerColors.FolderName(screen.Normal.Background, app.Driver!.DefaultAttribute);
-        Color text = screen.At("Found in ").Foreground;
-        Assert.NotEqual(folder, text);
-        Assert.Equal(text, screen.At("~/src/").Foreground);
+
+        // The label is the section colour, bold; the parent folders of the path are in the normal foreground, and the last folder is the folder colour.
+        Assert.Equal(PickerColors.Section, screen.At("Found in ").Foreground);
+        Assert.Equal(TextStyle.Bold, screen.At("Found in ").Style & TextStyle.Bold);
+        Assert.NotEqual(folder, screen.At("~/src/").Foreground);
+        Assert.NotEqual(PickerColors.Section, screen.At("~/src/").Foreground);
+        Assert.Equal(TextStyle.None, screen.At("~/src/").Style & TextStyle.Bold);
         Assert.Equal(folder, screen.At("cmdr").Foreground);
     }
 

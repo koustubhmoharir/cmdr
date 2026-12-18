@@ -1,3 +1,5 @@
+using Shared.Core;
+
 namespace Termex;
 
 /// <summary>The three groups of the Recent files list, in the order they are shown (see <see cref="RecentTree"/>).</summary>
@@ -13,14 +15,23 @@ internal enum RecentGroupKind
     Elsewhere,
 }
 
-/// <summary>One group of the Recent files list: its header and the tree of files under it.</summary>
+/// <summary>One group of the Recent files list: its header and its files, as a tree when the find has no words and as runs when it has.</summary>
 /// <param name="Kind">Which group this is.</param>
-/// <param name="Label">The text before the header's path, which is drawn in the normal foreground: <c>In </c>, <c>In repository </c> or <c>Elsewhere</c>.</param>
-/// <param name="Text">The path of the header, such as <c>~/src</c> or <c>cmdr</c>. Empty for Elsewhere, which has no header row.</param>
-/// <param name="Root">The group's node. Its key is the group kind's name, and its name is the label and the text.</param>
+/// <param name="Label">The text before the header's path, which is drawn in the label colour: <c>Recent in </c>, or <c>Recent elsewhere</c>.</param>
+/// <param name="Text">The path of the header, such as <c>~/src</c> or <c>~/src/cmdr</c>. Empty for Elsewhere, whose header has no path.</param>
+/// <param name="Root">The group's node when the find has no words: its key is the group kind's name, and its name is the label and the text. Null when the
+/// find has words.</param>
 /// <param name="Base">The folder the group is relative to: the context for Folder, the repository root for Repository, and null for Elsewhere,
 /// which has no single folder of its own.</param>
-internal sealed record RecentGroup(RecentGroupKind Kind, string Label, string Text, RecentTreeNode Root, string? Base);
+/// <param name="Runs">The group's files and runs when the find has words, in the order of their score (see <see cref="PathRuns"/>). Empty when the find has
+/// no words.</param>
+internal sealed record RecentGroup(
+    RecentGroupKind Kind,
+    string Label,
+    string Text,
+    RecentTreeNode? Root,
+    string? Base,
+    IReadOnlyList<PathRunEntry<RecentFileItem>> Runs);
 
 /// <summary>
 /// A folder node of the Recent files list, or the node of a group. It holds the files whose folder is this node, in recency order, and its

@@ -72,7 +72,7 @@ public sealed partial class FileListView : View
 
     // The folder as it was read (or as the search found it), before the filter and the sort; and what is shown of it.
     private IReadOnlyList<FolderEntry> _raw = [];
-    private FolderEntry[] _entries = [];
+    private FolderEntry?[] _entries = [];
     private int[] _widest = [];
     private bool[] _present = [];
 
@@ -248,11 +248,11 @@ public sealed partial class FileListView : View
     public string Folder { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The entries of the rows shown, after the filter and the sort. While searching the rows are the owner's rows, then with words a header and the
-    /// results grouped by folder (see <see cref="FindRows"/>), which include a directory row for each folder with results, and leave out the rows below
-    /// a collapsed one. A header's entry is its folder.
+    /// The entries of the rows shown, after the filter and the sort, one per row, so that a row's index is its entry's. While searching the rows are the
+    /// owner's rows, then with words a header and the results grouped by folder (see <see cref="FindRows"/>), which include a directory row for each folder
+    /// with results, and leave out the rows below a collapsed one. A header's entry is its folder, and it is null for a header with no folder.
     /// </summary>
-    public IReadOnlyList<FolderEntry> Entries => _entries;
+    public IReadOnlyList<FolderEntry?> Entries => _entries;
 
     /// <summary>The entry under the cursor, or null when no row is shown.</summary>
     public FolderEntry? Current => _cursor >= 0 && _cursor < _entries.Length ? _entries[_cursor] : null;
@@ -274,6 +274,7 @@ public sealed partial class FileListView : View
             return _listed
                 .Where(IsMarked)
                 .Select(row => row.Entry)
+                .OfType<FolderEntry>()
                 .DistinctBy(entry => entry.FullPath, PathComparison.Comparer)
                 .ToArray();
         }
@@ -915,7 +916,7 @@ public sealed partial class FileListView : View
     }
 
     // The key of a row of a listing, which has no owner's rows and no lines.
-    private static RowKey PathKey(string path) => new(false, path, null);
+    private static RowKey PathKey(string path) => new(false, path, null, -1);
 
     // Puts search results in place, best first, below the owner's rows and the header (see NameRows). A result in a hidden folder, one the filter refuses,
     // or a file the owner gives, is not listed. The cursor goes to the row of keep, else to fallbackRow, unless keep is null: then it goes to the first
@@ -978,7 +979,9 @@ public sealed partial class FileListView : View
         ShowRows();
 
         // A header is never marked, so a mark of a path that only a header shows is dropped.
-        var listedPaths = new HashSet<string>(_listed.Where(row => !row.IsHeader).Select(row => row.Entry.FullPath), PathComparison.Comparer);
+        var listedPaths = new HashSet<string>(
+            _listed.Where(row => !row.IsHeader).Select(row => row.Entry).OfType<FolderEntry>().Select(entry => entry.FullPath),
+            PathComparison.Comparer);
         _marks.RemoveWhere(path => !listedPaths.Contains(path));
         _run = null;
 
@@ -1285,13 +1288,14 @@ public sealed partial class FileListView : View
                     break;
                 }
 
-                // A line row stands for its file, whose columns it does not show, so the file is measured at its name's row only.
-                if (found.Line is not null)
+                // A line row stands for its file, whose columns it does not show, so the file is measured at its name's row only. A header with no folder
+                // has no entry, so it has no columns.
+                if (found.Line is not null || found.Entry is not { } entry)
                 {
                     continue;
                 }
 
-                string text = FileListText.Printable(column.Text(found.Entry));
+                string text = FileListText.Printable(column.Text(entry));
                 hasText[i] |= text.Length > 0;
                 widest[i] = Math.Max(widest[i], TextWidth.Columns(text));
             }

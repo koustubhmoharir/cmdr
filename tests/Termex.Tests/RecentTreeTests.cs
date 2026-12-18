@@ -23,6 +23,29 @@ public sealed class RecentTreeTests
 
     private static string[] FileNames(RecentTreeNode node) => node.Files.Select(file => file.Directory + file.FileName).ToArray();
 
+    // The files of runs in their order, the groups' files included in place of the groups.
+    private static string[] RunFiles(IEnumerable<PathRunEntry<RecentFileItem>> runs)
+    {
+        var files = new List<string>();
+        foreach (PathRunEntry<RecentFileItem> entry in runs)
+        {
+            if (entry is PathRunItem<RecentFileItem> item)
+            {
+                files.Add(item.Directory + item.Value.FileName);
+            }
+            else if (entry is PathRunGroup<RecentFileItem> group)
+            {
+                files.AddRange(RunFiles(group.Entries));
+            }
+        }
+
+        return files.ToArray();
+    }
+
+    // The groups directly in runs, not the groups inside them.
+    private static PathRunGroup<RecentFileItem>[] RunGroups(IEnumerable<PathRunEntry<RecentFileItem>> runs) =>
+        runs.OfType<PathRunGroup<RecentFileItem>>().ToArray();
+
     // A repository root fake: the given root for the folder and everything under it, and null elsewhere.
     private static Func<string, string?> RepoAt(string repository) =>
         folder => folder == repository || folder.StartsWith(repository + Path.DirectorySeparatorChar, StringComparison.Ordinal) ? repository : null;
@@ -64,7 +87,7 @@ public sealed class RecentTreeTests
         Assert.Equal(
             new[] { RecentGroupKind.Folder, RecentGroupKind.Repository, RecentGroupKind.Elsewhere },
             groups.Select(group => group.Kind));
-        Assert.Equal(new[] { "In ~/proj/docs", "In repository proj", "Elsewhere" }, groups.Select(group => group.Label + group.Text));
+        Assert.Equal(new[] { "Recent in ~/proj/docs", "Recent in ~/proj", "Recent elsewhere" }, groups.Select(group => group.Label + group.Text));
         Assert.Equal(new[] { "a.md" }, FileNames(Group(groups, RecentGroupKind.Folder).Root));
         Assert.Equal(new[] { "README.md" }, FileNames(Group(groups, RecentGroupKind.Repository).Root));
         Assert.Equal(RecentGroupKind.Elsewhere.ToString(), Group(groups, RecentGroupKind.Elsewhere).Root.Key);
@@ -79,7 +102,7 @@ public sealed class RecentTreeTests
 
         Assert.Equal(new[] { RecentGroupKind.Folder, RecentGroupKind.Elsewhere }, groups.Select(group => group.Kind));
         RecentGroup folder = Group(groups, RecentGroupKind.Folder);
-        Assert.Equal("In ~/proj", folder.Label + folder.Text);
+        Assert.Equal("Recent in ~/proj", folder.Label + folder.Text);
     }
 
     [Fact]
@@ -287,7 +310,7 @@ public sealed class RecentTreeTests
 
         RecentGroup elsewhere = Group(Build(files, Proj), RecentGroupKind.Elsewhere);
 
-        Assert.Equal("Elsewhere", elsewhere.Label + elsewhere.Text);
+        Assert.Equal("Recent elsewhere", elsewhere.Label + elsewhere.Text);
         Assert.Equal(new[] { (OperatingSystem.IsWindows() ? "C:" : string.Empty) + "/srv/data/x.md" }, FileNames(elsewhere.Root));
     }
 
@@ -297,8 +320,8 @@ public sealed class RecentTreeTests
         RecentGroup atHome = Group(Build(new[] { Abs("home/u/a.md") }, Home), RecentGroupKind.Folder);
         RecentGroup outside = Group(Build(new[] { Abs("srv/x/a.md") }, Abs("srv/x")), RecentGroupKind.Folder);
 
-        Assert.Equal("In ~", atHome.Label + atHome.Text);
-        Assert.Equal($"In {Slashes(Abs("srv/x"))}", outside.Label + outside.Text);
+        Assert.Equal("Recent in ~", atHome.Label + atHome.Text);
+        Assert.Equal($"Recent in {Slashes(Abs("srv/x"))}", outside.Label + outside.Text);
     }
 
     [Fact]
@@ -342,12 +365,13 @@ public sealed class RecentTreeTests
         IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "note");
 
         RecentGroup folder = Assert.Single(groups);
-        Assert.Equal(new[] { "Notes.md", "a/notes2.md" }, FileNames(folder.Root));
-        Assert.Empty(folder.Root.Folders);
+        Assert.Equal(new[] { "Notes.md", "a/notes2.md" }, RunFiles(folder.Runs));
+        Assert.Empty(RunGroups(folder.Runs));
+        Assert.Null(folder.Root);
     }
 
     [Fact]
-    public void A_filter_drops_empty_groups_and_empty_nodes()
+    public void A_filter_drops_empty_groups_and_keeps_a_group_of_three_matches()
     {
         string[] files =
         {
@@ -364,9 +388,9 @@ public sealed class RecentTreeTests
 
         RecentGroup folder = Assert.Single(groups);
         Assert.Equal(RecentGroupKind.Folder, folder.Kind);
-        RecentTreeNode b = Assert.Single(folder.Root.Folders);
+        PathRunGroup<RecentFileItem> b = Assert.IsType<PathRunGroup<RecentFileItem>>(Assert.Single(folder.Runs));
         Assert.Equal("b", b.Name);
-        Assert.Equal(new[] { "note1.md", "note2.md", "note3.md" }, FileNames(b));
+        Assert.Equal(new[] { "note1.md", "note2.md", "note3.md" }, RunFiles(b.Entries));
     }
 
     [Fact]
@@ -379,10 +403,10 @@ public sealed class RecentTreeTests
             Path.Combine(Proj, "t", "n2.md"),
         };
 
-        RecentTreeNode root = Build(files, Proj, filter: "n").Single().Root;
+        IReadOnlyList<PathRunEntry<RecentFileItem>> runs = Build(files, Proj, filter: "n").Single().Runs;
 
-        Assert.Equal(new[] { "t/n1.md", "t/n2.md" }, FileNames(root));
-        Assert.Empty(root.Folders);
+        Assert.Equal(new[] { "t/n1.md", "t/n2.md" }, RunFiles(runs));
+        Assert.Empty(RunGroups(runs));
     }
 
     [Fact]
@@ -572,18 +596,27 @@ public sealed class RecentTreeTests
     }
 
     [Fact]
-    public void A_filter_hides_empty_pinned_folders_and_shows_pinned_folders_with_matching_files()
+    public void A_filter_shows_the_matching_files_of_pinned_folders_and_no_pinned_folder_nodes()
     {
+        // With words the runs have no pinned folders: a matching file shows with its folder as its directory part, and an empty pinned folder is not shown.
         string[] files = { Path.Combine(Proj, "box", "note.md"), Path.Combine(Proj, "other", "x.md") };
         string[] pinned = { Path.Combine(Proj, "empty"), Path.Combine(Proj, "box"), Path.Combine(Proj, "other") };
 
         IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "note", pinned: pinned);
 
         RecentGroup folder = Assert.Single(groups);
-        RecentTreeNode box = Assert.Single(folder.Root.Folders);
-        Assert.Equal("box", box.Name);
-        Assert.True(box.Pinned);
-        Assert.Equal(new[] { "note.md" }, FileNames(box));
+        Assert.Equal(new[] { "box/note.md" }, RunFiles(folder.Runs));
+        Assert.Empty(RunGroups(folder.Runs));
+    }
+
+    [Fact]
+    public void With_words_equal_scores_put_the_pinned_file_first_and_then_the_more_recent_files()
+    {
+        string[] files = { Path.Combine(Proj, "n1.md"), Path.Combine(Proj, "n2.md"), Path.Combine(Proj, "n3.md") };
+
+        IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "n", pinned: [files[1]]);
+
+        Assert.Equal(new[] { "n2.md", "n1.md", "n3.md" }, RunFiles(Assert.Single(groups).Runs));
     }
 
     [Fact]

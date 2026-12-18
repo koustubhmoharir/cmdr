@@ -95,11 +95,24 @@ public static class FilePaths
     /// </summary>
     /// <param name="text">The text.</param>
     /// <param name="columns">The columns it may take.</param>
-    public static string CutMiddle(string text, int columns)
+    public static string CutMiddle(string text, int columns) => CutMiddle(text, columns, out _, out _);
+
+    /// <summary>
+    /// The text cut as <see cref="CutMiddle(string, int)"/> cuts it, and which of its characters are kept: the first <paramref name="head"/> characters
+    /// of the text start the result, and the last <paramref name="tail"/> characters of it end it, with an ellipsis between them. A text that fits is kept
+    /// whole, so its head is all of it and its tail is none. A highlight of the text follows the characters kept.
+    /// </summary>
+    /// <param name="text">The text.</param>
+    /// <param name="columns">The columns it may take.</param>
+    /// <param name="head">The number of characters of the text at its start that the result keeps.</param>
+    /// <param name="tail">The number of characters of the text at its end that the result keeps.</param>
+    public static string CutMiddle(string text, int columns, out int head, out int tail)
     {
         ArgumentNullException.ThrowIfNull(text);
 
         string shown = TextWidth.Clean(text);
+        head = 0;
+        tail = 0;
         if (columns <= 0)
         {
             return string.Empty;
@@ -107,6 +120,7 @@ public static class FilePaths
 
         if (TextWidth.Columns(shown) <= columns)
         {
+            head = shown.Length;
             return shown;
         }
 
@@ -148,6 +162,8 @@ public static class FilePaths
             tailStart = offset;
         }
 
+        head = headEnd;
+        tail = shown.Length - tailStart;
         return shown[..headEnd] + ellipsis + shown[tailStart..];
     }
 }

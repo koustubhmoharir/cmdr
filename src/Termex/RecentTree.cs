@@ -13,11 +13,11 @@ internal static class RecentTree
     /// <summary>
     /// The groups of the list, in the order Folder, Repository, Elsewhere. A group with nothing to show is left out.
     /// <para>
-    /// Grouping. Every file is in exactly one group. A file under <paramref name="context"/> is in the Folder group, headed <c>In</c> and the
+    /// Grouping. Every file is in exactly one group. A file under <paramref name="context"/> is in the Folder group, headed <c>Recent in</c> and the
     /// folder, with the home folder shown as <c>~</c>. Otherwise a file under the nearest repository root of the context is in the Repository
-    /// group, headed <c>In repository</c> and the root's folder name. When the context is that root, the Folder group already holds all of its
-    /// files, so no Repository group is made. Every other file is in the Elsewhere group, headed <c>Elsewhere</c>. Without a repository there is
-    /// no Repository group.
+    /// group, headed <c>Recent in</c> and the root's path. When the context is that root, the Folder group already holds all of its files, so no
+    /// Repository group is made. Every other file is in the Elsewhere group, headed <c>Recent elsewhere</c>, which has no path. Without a repository
+    /// there is no Repository group.
     /// </para>
     /// <para>
     /// Trees. Inside a group the files are placed by their folders relative to the group's base: the context, the repository root, or the file
@@ -37,9 +37,10 @@ internal static class RecentTree
     /// </para>
     /// <para>
     /// The filter. When <paramref name="filter"/> has words, only files whose file name matches them fuzzily are kept, as <see cref="FolderSearchRun"/>
-    /// matches a name, before the groups are made, so the flattening applies to the filtered set and the tree stays compact. The positions of the
-    /// match are kept with each file, for its highlight. A pinned folder shows only when a matching file is under it: an empty pinned folder is hidden
-    /// while filtering, and the group of a pinned context or repository root is not shown for its pin alone.
+    /// matches a name, and a group is made of the files that match. The positions of the match are kept with each file, for its highlight. Its files are
+    /// not a tree then: they are ordered by their score, with the pinned ones first among equal scores and then the more recent, and grouped into runs by
+    /// <see cref="PathRuns"/>, so that the rows keep the order of the scores. The pinned folders are not shown as folders then, and a group is shown only
+    /// for its matching files.
     /// </para>
     /// <para>
     /// The keep check. <paramref name="keep"/> decides which files and pinned folders are shown at all, such as the files under a hidden folder or
@@ -128,8 +129,9 @@ internal static class RecentTree
                 continue;
             }
 
-            // The name is matched once here, and its positions are kept for the rows' highlight.
+            // The name is matched once here, and its positions and score are kept for the rows' highlight and order.
             IReadOnlyList<int> matched = [];
+            int score = 0;
             if (filtering)
             {
                 if (!FuzzyMatch.TryMatch(query, fileName, 0, out FuzzyResult? match))
@@ -138,11 +140,13 @@ internal static class RecentTree
                 }
 
                 matched = match.Positions;
+                score = match.Score;
             }
 
             var item = new RecentFileItem(full, string.Empty, fileName, Extension(fileName), !exists(full), pinned.Contains(full), matched);
             (RecentGroupKind kind, List<PathStep> steps) = Locate(full, isFolder: false);
             members[kind].Items.Add(new PathItem<RecentFileItem>(item, steps, index, item.Pinned));
+            members[kind].Scores[full] = score;
         }
 
         // The pinned folders. Each one is given to its group as a pin, when the check keeps it; while filtering, the pins without a matching file are left out
@@ -160,26 +164,28 @@ internal static class RecentTree
         }
 
         var groups = new List<RecentGroup>();
-        AddGroup(groups, RecentGroupKind.Folder, "In ", ShortenHome(folder, homeFolder), members[RecentGroupKind.Folder], folder, filtering, folderExists);
+        AddGroup(groups, RecentGroupKind.Folder, "Recent in ", ShortenHome(folder, homeFolder), members[RecentGroupKind.Folder], folder, filtering, folderExists);
         if (repository is not null)
         {
-            AddGroup(groups, RecentGroupKind.Repository, "In repository ", NameOf(repository), members[RecentGroupKind.Repository], repository, filtering, folderExists);
+            AddGroup(groups, RecentGroupKind.Repository, "Recent in ", ShortenHome(repository, homeFolder), members[RecentGroupKind.Repository], repository, filtering, folderExists);
         }
 
-        AddGroup(groups, RecentGroupKind.Elsewhere, "Elsewhere", string.Empty, members[RecentGroupKind.Elsewhere], null, filtering, folderExists);
+        AddGroup(groups, RecentGroupKind.Elsewhere, "Recent elsewhere", string.Empty, members[RecentGroupKind.Elsewhere], null, filtering, folderExists);
         return groups;
     }
 
-    // The items and pins of one group, before its tree is built.
+    // The items, pins and scores of one group, before its tree or runs are built. A score is kept for each item, by its path, and is zero without words.
     private sealed class Members
     {
         public List<PathItem<RecentFileItem>> Items { get; } = [];
 
         public List<IReadOnlyList<PathStep>> Pins { get; } = [];
+
+        public Dictionary<string, int> Scores { get; } = [];
     }
 
-    // Builds a group's tree and adds the group, unless it has nothing to show. While filtering, a pinned folder is given only when a matching
-    // file is under it, which is when a folder of a matching file is that folder.
+    // Builds a group and adds it, unless it has nothing to show. Without words the group is a tree, with its pinned folders. With words its files are runs
+    // in the order of their score, which pinned folders do not take part in (see Ranked).
     private static void AddGroup(
         List<RecentGroup> groups,
         RecentGroupKind kind,
@@ -190,21 +196,35 @@ internal static class RecentTree
         bool filtering,
         Func<string, bool> folderExists)
     {
-        IEnumerable<IReadOnlyList<PathStep>> pins = members.Pins;
         if (filtering)
         {
-            var folderPaths = new HashSet<string>(members.Items.SelectMany(item => item.Steps).Select(step => step.FullPath), PathComparison.Comparer);
-            pins = members.Pins.Where(steps => steps.Count > 0 && folderPaths.Contains(steps[^1].FullPath));
+            IReadOnlyList<PathRunEntry<RecentFileItem>> runs = PathRuns.Build(Ranked(members));
+            if (runs.Count > 0)
+            {
+                groups.Add(new RecentGroup(kind, label, text, null, baseFolder, runs));
+            }
+
+            return;
         }
 
-        PathNode<RecentFileItem> tree = PathTree.Build(members.Items, pins);
+        PathNode<RecentFileItem> tree = PathTree.Build(members.Items, members.Pins);
         if (tree.Files.Count == 0 && tree.Folders.Count == 0 && !tree.Pinned)
         {
             return;
         }
 
-        groups.Add(new RecentGroup(kind, label, text, Map(tree, kind.ToString(), label + text, isGroupRoot: true, folderExists), baseFolder));
+        groups.Add(new RecentGroup(kind, label, text, Map(tree, kind.ToString(), label + text, isGroupRoot: true, folderExists), baseFolder, []));
     }
+
+    // The files of a group in the order of their score, best first. Among equal scores the pinned files come first, then the more recent, which is the order
+    // they were given in. The order keys are then the positions in that order, so that PathRuns keeps it.
+    private static List<PathItem<RecentFileItem>> Ranked(Members members) =>
+        members.Items
+            .OrderByDescending(item => members.Scores[item.Value.FullPath])
+            .ThenBy(item => item.Pinned ? 0 : 1)
+            .ThenBy(item => item.Order)
+            .Select((item, rank) => item with { Order = rank })
+            .ToList();
 
     // The view's node of a built node. A group's root is never pinned: its pin shows as the group's root, with nothing extra. The file's directory
     // comes from the tree, and a pinned folder that does not exist is marked missing.
@@ -294,13 +314,6 @@ internal static class RecentTree
         }
 
         return Within(home, path) is { } rest ? "~/" + Slashes(rest) : Slashes(path);
-    }
-
-    // The name of a repository's folder, for its header. A root at the file system root has no name, so its path is used.
-    private static string NameOf(string repository)
-    {
-        string name = Path.GetFileName(repository);
-        return name.Length > 0 ? name : Slashes(repository);
     }
 
     // The extension without its dot, in lower case, so that a view can colour files by it without a case rule of its own.

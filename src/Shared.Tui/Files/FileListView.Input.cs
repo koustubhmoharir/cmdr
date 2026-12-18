@@ -166,19 +166,15 @@ public sealed partial class FileListView
     private static bool IsTypedByOwner(Key key) =>
         key == Key.Backspace || key == Key.Backspace.WithShift || (!key.IsCtrl && !key.IsAlt && TypedRune(key) != default);
 
-    // The entries that typed letters jump between. A line row of a content search stands for its file, so it is given a nameless entry that no
-    // letters match: the jump lands on the file's own row, never on one of its lines.
+    // The entries that typed letters jump between. A line row of a content search stands for its file, so it is given a nameless entry that no letters
+    // match: the jump lands on the file's own row, never on one of its lines. A header with no folder has no entry, and is given the same nameless one.
     private IReadOnlyList<FolderEntry> TypeAheadEntries()
     {
-        if (!Array.Exists(_shown, row => row.Line is not null))
-        {
-            return _entries;
-        }
-
+        var nameless = new FolderEntry(string.Empty, string.Empty, false, false, null, null);
         var entries = new FolderEntry[_entries.Length];
         for (int i = 0; i < entries.Length; i++)
         {
-            entries[i] = _shown[i].Line is null ? _entries[i] : _entries[i] with { Name = string.Empty };
+            entries[i] = _entries[i] is not { } entry ? nameless : _shown[i].Line is null ? entry : entry with { Name = string.Empty };
         }
 
         return entries;
@@ -439,27 +435,26 @@ public sealed partial class FileListView
         int to = Math.Max(first, last);
         for (int i = from; i <= to && i < _shown.Length; i++)
         {
-            if (!_shown[i].IsHeader)
+            if (!_shown[i].IsHeader && _shown[i].Entry is { } entry)
             {
-                _marks.Add(_shown[i].Entry.FullPath);
+                _marks.Add(entry.FullPath);
             }
         }
     }
 
     // Whether a row is marked. A header is never marked, though its path may be marked by a row of the owner's with the same folder.
-    private bool IsMarked(FindRow row) => !row.IsHeader && _marks.Contains(row.Entry.FullPath);
+    private bool IsMarked(FindRow row) => !row.IsHeader && row.Entry is { } entry && _marks.Contains(entry.FullPath);
 
     private void ToggleMarkAt(int row)
     {
-        if (IsLoading || row < 0 || row >= _shown.Length || _shown[row].IsHeader)
+        if (IsLoading || row < 0 || row >= _shown.Length || _shown[row].IsHeader || _shown[row].Entry is not { } entry)
         {
             return;
         }
 
-        string path = _shown[row].Entry.FullPath;
-        if (!_marks.Remove(path))
+        if (!_marks.Remove(entry.FullPath))
         {
-            _marks.Add(path);
+            _marks.Add(entry.FullPath);
         }
 
         Notify();

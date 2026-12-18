@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
@@ -287,6 +288,273 @@ public sealed class FileListViewFindTests
         Assert.Equal(TextStyle.Bold, screen.At("x7.txt").Style & TextStyle.Bold);
         Assert.Equal(TextStyle.None, screen.At("x7.txt").Style & TextStyle.Underline);
         Assert.Equal(TextStyle.None, screen.At("7.txt").Style & TextStyle.Underline);
+    }
+
+    // The candidates of a search in two stages: the first are given at once, then the search waits until the test opens the gate, and then gives the second.
+    // The search of a name find scores a name by where its match is, so the stages are placed by their score: a name that starts with the query scores
+    // highest, then one with the query after a separator, then one with it at a camel-case hump, which is the order the tests rely on.
+    private static IEnumerable<FolderEntry> Staged(ManualResetEventSlim gate, FolderEntry[] first, FolderEntry[] second)
+    {
+        foreach (FolderEntry entry in first)
+        {
+            yield return entry;
+        }
+
+        if (!gate.Wait(TimeSpan.FromSeconds(10)))
+        {
+            throw new TimeoutException("The test did not open the gate for the second stage of the search.");
+        }
+
+        foreach (FolderEntry entry in second)
+        {
+            yield return entry;
+        }
+    }
+
+    // A list that searches the two stages, and publishes the results as they are found, so that a test sees each stage in turn.
+    private static FileListView StagedView(IApplication app, UiQueue queue, ManualResetEventSlim gate, FolderEntry[] first, FolderEntry[] second) =>
+        Make.View(
+            app,
+            search: Search.Over(new EnumeratedSource(() => Staged(gate, first, second))),
+            post: queue.Post,
+            publishInterval: TimeSpan.FromMilliseconds(5));
+
+    // The number of rows shown under a folder, which counts the items of its groups and of its folder's flattened rows.
+    private static int RowsUnder(FileListView view, string folder) => view.Entries.Count(entry => PathStartsWith(entry.FullPath, folder));
+
+    // The text of every row of a screen, the rows that are empty included.
+    private static string[] LinesOf(TerminalScreen screen) => Enumerable.Range(0, screen.Cells.Count).Select(screen.Text).ToArray();
+
+    [Fact]
+    public void A_group_that_gains_another_group_of_its_folder_before_it_keeps_the_cursor_on_the_first_group_of_the_folder()
+    {
+        using var temp = new TempFolder();
+        string docs = Path.Combine(temp.Root, "docs");
+        var queue = new UiQueue();
+        var gate = new ManualResetEventSlim(false);
+        FolderEntry[] first = [Entries.File(docs, "aX1.txt"), Entries.File(docs, "aX2.txt"), Entries.File(docs, "aX3.txt")];
+        FolderEntry[] second =
+        [
+            Entries.File(docs, "x4.txt"),
+            Entries.File(docs, "x5.txt"),
+            Entries.File(docs, "x6.txt"),
+            Entries.File(Path.Combine(temp.Root, "misc"), "a-x7.txt"),
+        ];
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = StagedView(app, queue, gate, first, second);
+
+        var screens = Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.DrainUntil(() => RowsUnder(view, docs) == 3),
+            () => CursorTo(view, docs),
+            () => gate.Set(),
+            () => queue.DrainUntil(() => !view.IsSearchRunning));
+
+        // The cursor is on the group that was first in the folder before, which is now the first group, with the items of the new group below it.
+        string[] lines = LinesOf(screens[^1]);
+        int row = Array.FindIndex(lines, line => line.StartsWith("> ▾ docs", StringComparison.Ordinal));
+        Assert.True(row >= 0, string.Join("\n", lines));
+        Assert.StartsWith("    x4.txt", lines[row + 1], StringComparison.Ordinal);
+        Assert.StartsWith("    x5.txt", lines[row + 2], StringComparison.Ordinal);
+        Assert.StartsWith("    x6.txt", lines[row + 3], StringComparison.Ordinal);
+        Assert.Equal(docs, view.Current!.FullPath);
+        Assert.True(view.Current.IsFolder);
+    }
+
+    [Fact]
+    public void A_group_that_is_dissolved_by_a_better_result_of_another_folder_moves_the_cursor_to_the_first_item_of_its_folder()
+    {
+        using var temp = new TempFolder();
+        string docs = Path.Combine(temp.Root, "docs");
+        string first = Path.Combine(docs, "x1.txt");
+        var queue = new UiQueue();
+        var gate = new ManualResetEventSlim(false);
+        FolderEntry[] firstStage = [Entries.File(docs, "x1.txt"), Entries.File(docs, "x2.txt"), Entries.File(docs, "aX3.txt")];
+        FolderEntry[] secondStage = [Entries.File(Path.Combine(temp.Root, "misc"), "a-x7.txt")];
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = StagedView(app, queue, gate, firstStage, secondStage);
+
+        var screens = Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.DrainUntil(() => RowsUnder(view, docs) == 3),
+            () => CursorTo(view, docs),
+            () => gate.Set(),
+            () => queue.DrainUntil(() => !view.IsSearchRunning));
+
+        // The misc result sits between two of the folder's results, so the folder has no group, and the cursor goes to its first item in the same part.
+        Assert.Equal(first, view.Current!.FullPath);
+        Assert.False(view.Current.IsFolder);
+        string[] lines = LinesOf(screens[^1]);
+        Assert.Contains(lines, line => line.StartsWith("> docs/x1.txt ", StringComparison.Ordinal));
+        Assert.DoesNotContain(lines, line => line.Contains("▾ docs") || line.Contains("▸ docs"));
+    }
+
+    [Fact]
+    public void An_item_under_the_cursor_that_moves_into_a_new_group_of_its_folder_keeps_the_cursor_on_the_item()
+    {
+        using var temp = new TempFolder();
+        string docs = Path.Combine(temp.Root, "docs");
+        string item = Path.Combine(docs, "x1.txt");
+        var queue = new UiQueue();
+        var gate = new ManualResetEventSlim(false);
+        FolderEntry[] firstStage = [Entries.File(docs, "x1.txt"), Entries.File(docs, "x2.txt")];
+        FolderEntry[] secondStage = [Entries.File(docs, "aX3.txt")];
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = StagedView(app, queue, gate, firstStage, secondStage);
+
+        var screens = Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.DrainUntil(() => RowsUnder(view, docs) == 2),
+            () => CursorTo(view, item),
+            () => gate.Set(),
+            () => queue.DrainUntil(() => !view.IsSearchRunning));
+
+        // The item is now under the group of its folder, one level deeper, and the cursor is still on it.
+        Assert.Equal(item, view.Current!.FullPath);
+        Assert.False(view.Current.IsFolder);
+        string[] lines = LinesOf(screens[^1]);
+        Assert.Contains(lines, line => line.Contains("  ▾ docs", StringComparison.Ordinal));
+        Assert.Contains(lines, line => Regex.IsMatch(line, "^> +x1\\.txt "));
+    }
+
+    [Fact]
+    public void Collapsing_the_second_of_two_groups_of_one_folder_leaves_the_first_open_and_each_group_keeps_its_own_rows()
+    {
+        using var temp = new TempFolder();
+        string docs = Path.Combine(temp.Root, "docs");
+        var queue = new UiQueue();
+        var gate = new ManualResetEventSlim(false);
+        FolderEntry[] first = [Entries.File(docs, "aX1.txt"), Entries.File(docs, "aX2.txt"), Entries.File(docs, "aX3.txt")];
+        FolderEntry[] second =
+        [
+            Entries.File(docs, "x4.txt"),
+            Entries.File(docs, "x5.txt"),
+            Entries.File(docs, "x6.txt"),
+            Entries.File(Path.Combine(temp.Root, "misc"), "a-x7.txt"),
+        ];
+        using IApplication app = Host.Start(120, 35);
+        FileListView view = StagedView(app, queue, gate, first, second);
+
+        var screens = Host.Run(
+            app,
+            120,
+            35,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.DrainUntil(() => RowsUnder(view, docs) == 3),
+            () => CursorTo(view, docs),
+            () => gate.Set(),
+            () => queue.DrainUntil(() => !view.IsSearchRunning),
+            () => MoveDown(view, 5),
+            () => Assert.Equal(docs, view.Current!.FullPath),
+            () => Assert.True(Host.Key(view, Key.CursorLeft)));
+
+        string[] lines = LinesOf(screens[^1]);
+        int open = Array.FindIndex(lines, line => line.Contains("▾ docs", StringComparison.Ordinal));
+        Assert.StartsWith("    x4.txt", lines[open + 1], StringComparison.Ordinal);
+        Assert.StartsWith("    x5.txt", lines[open + 2], StringComparison.Ordinal);
+        Assert.StartsWith("    x6.txt", lines[open + 3], StringComparison.Ordinal);
+        Assert.StartsWith("  misc/a-x7.txt", lines[open + 4], StringComparison.Ordinal);
+        int collapsed = Array.FindIndex(lines, line => line.Contains("▸ docs", StringComparison.Ordinal));
+        Assert.Equal(open + 5, collapsed);
+        Assert.Single(lines.Where(line => line.Contains("▸ docs", StringComparison.Ordinal)));
+        Assert.Single(lines.Where(line => line.Contains("▾ docs", StringComparison.Ordinal)));
+        Assert.DoesNotContain(lines, line => line.Contains("aX", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void A_directory_part_that_does_not_fit_is_cut_in_the_middle_and_the_name_is_shown_with_its_match_at_its_columns()
+    {
+        using var temp = new TempFolder();
+        string deep = Path.Combine(temp.Root, "alpha-folder-one", "bravo-folder-two", "charlie-folder-three", "delta");
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(40, 6);
+        // The shorter name of the same folder ranks first, so the cursor is on it, and the row of x1.txt is an ordinary row, drawn in its own colours.
+        FileListView view = Make.View(
+            app,
+            search: Search.Over(new EnumeratedSource(Entries.File(deep, "x0.txt"), Entries.File(deep, "x1.txt"))),
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1));
+
+        var screens = Host.Run(
+            app,
+            40,
+            6,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.WaitForPost(),
+            () => queue.Drain());
+
+        TerminalScreen screen = screens[^1];
+        int row = screen.RowOf("x1.txt");
+        string text = screen.Text(row);
+        Assert.Equal("  alpha-folder…three/delta/x1.txt│", text);
+        int column = text.IndexOf("x1.txt", StringComparison.Ordinal);
+        Color match = PickerColors.Match(screen.Normal.Background, app.Driver!.DefaultAttribute);
+        Assert.Equal(match, screen.Cells[row][column].Attribute.Foreground);
+        Assert.NotEqual(match, screen.Cells[row][column + 1].Attribute.Foreground);
+        Assert.NotEqual(match, screen.Cells[row][column - 1].Attribute.Foreground);
+    }
+
+    [Fact]
+    public void A_name_that_does_not_fit_alone_is_cut_at_its_end_and_its_match_stays_on_its_first_character()
+    {
+        using var temp = new TempFolder();
+        string folder = Path.Combine(temp.Root, "alpha");
+        var queue = new UiQueue();
+        using IApplication app = Host.Start(40, 6);
+        // The short name ranks first and holds the cursor, so the long name's row is an ordinary row, drawn in its own colours.
+        FileListView view = Make.View(
+            app,
+            search: Search.Over(
+                new EnumeratedSource(Entries.File(folder, "x.txt"), Entries.File(folder, "x-a-name-much-longer-than-the-row-can-show-at-all.txt"))),
+            post: queue.Post,
+            publishInterval: TimeSpan.FromDays(1));
+
+        var screens = Host.Run(
+            app,
+            40,
+            6,
+            [view],
+            () => view.Open(temp.Root),
+            () => view.Search("x"),
+            () => queue.WaitForPost(),
+            () => queue.Drain());
+
+        TerminalScreen screen = screens[^1];
+        int row = screen.RowOf("x-a-name");
+        string text = screen.Text(row);
+        Assert.StartsWith("  x-a-name-much-longer-than-the-…", text, StringComparison.Ordinal);
+        Color match = PickerColors.Match(screen.Normal.Background, app.Driver!.DefaultAttribute);
+        int column = text.IndexOf("x-a-name", StringComparison.Ordinal);
+        Assert.Equal(match, screen.Cells[row][column].Attribute.Foreground);
+        Assert.NotEqual(match, screen.Cells[row][column + 1].Attribute.Foreground);
+    }
+
+    // Moves the cursor down a number of rows with the list's keys.
+    private static void MoveDown(FileListView view, int rows)
+    {
+        for (int i = 0; i < rows; i++)
+        {
+            Assert.True(Host.Key(view, Key.CursorDown));
+        }
     }
 
     // Moves the cursor to the row of a path: Home, then down until the row is reached.

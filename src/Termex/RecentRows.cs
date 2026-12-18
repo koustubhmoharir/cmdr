@@ -8,10 +8,10 @@ namespace Termex;
 /// <see cref="FileListView.GivenSource"/>). Pure: the entry of a path is given by a function, so the rows are tested without a file system.
 /// </summary>
 /// <remarks>
-/// The rows are depth first, as the groups' trees are. An In or In repository group starts with a header row for its folder, whose label and path are
-/// the group's, and its files and child folders are one level deeper. The Elsewhere group has no row of its own, so its files and folders are at
-/// depth 0. A folder node is a directory row whose key is its full path, and its files and child folders are one level deeper than it. A file row
-/// shows its directory part relative to its node and its name, and the characters of the name that the find matched.
+/// The rows are depth first, as the groups are. Every group starts with a header row, whose label and path are the group's, and its files and folders are one
+/// level deeper. The header of Elsewhere has no folder, so it has no entry. A folder is a directory row whose key is its full path, and a group of runs is one
+/// too, with its ordinal, so that two groups of one folder collapse on their own. A file row shows its directory part relative to its node or run, and the
+/// characters of the name that the find matched.
 /// </remarks>
 internal static class RecentRows
 {
@@ -29,14 +29,15 @@ internal static class RecentRows
         var rows = new List<GivenRow>();
         foreach (RecentGroup group in groups)
         {
-            if (group.Base is { } folder)
+            FolderEntry? folder = group.Base is { } path ? entryOf(path, true) : null;
+            rows.Add(new GivenRow(folder, 0, true, string.Empty, group.Text, [], IsHeader: true, Label: group.Label));
+            if (group.Root is { } root)
             {
-                rows.Add(new GivenRow(entryOf(folder, true), 0, true, string.Empty, group.Text, [], IsHeader: true, Label: group.Label));
-                AddChildren(group.Root, 1, entryOf, rows);
+                AddChildren(root, 1, entryOf, rows);
             }
             else
             {
-                AddChildren(group.Root, 0, entryOf, rows);
+                AddRuns(group.Runs, 1, entryOf, rows);
             }
         }
 
@@ -48,15 +49,41 @@ internal static class RecentRows
     {
         foreach (RecentFileItem file in node.Files)
         {
-            // The positions are into the name, and the directory part is shown before it.
-            IReadOnlyList<int> matched = file.Matched.Select(position => position + file.Directory.Length).ToArray();
-            rows.Add(new GivenRow(entryOf(file.FullPath, false), depth, false, file.Directory, file.FileName, matched, Pinned: file.Pinned, Faint: file.Missing));
+            rows.Add(FileRow(file, depth, entryOf));
         }
 
         foreach (RecentTreeNode child in node.Folders)
         {
-            rows.Add(new GivenRow(entryOf(child.Key, true), depth, true, string.Empty, child.Name, [], Pinned: child.Pinned, Faint: child.Missing));
+            rows.Add(new GivenRow(entryOf(child.Key, true), depth, true, string.Empty, FolderName(child.Name), [], Pinned: child.Pinned, Faint: child.Missing, Ordinal: 0));
             AddChildren(child, depth + 1, entryOf, rows);
         }
+    }
+
+    // The rows of runs, in their order: a run is a folder's directory row with its rows one level deeper, and an item is a file row.
+    private static void AddRuns(IEnumerable<PathRunEntry<RecentFileItem>> entries, int depth, Func<string, bool, FolderEntry> entryOf, List<GivenRow> rows)
+    {
+        foreach (PathRunEntry<RecentFileItem> entry in entries)
+        {
+            if (entry is PathRunGroup<RecentFileItem> group)
+            {
+                rows.Add(new GivenRow(entryOf(group.FullPath, true), depth, true, string.Empty, FolderName(group.Name), [], Ordinal: group.Ordinal));
+                AddRuns(group.Entries, depth + 1, entryOf, rows);
+            }
+            else if (entry is PathRunItem<RecentFileItem> item)
+            {
+                rows.Add(FileRow(item.Value with { Directory = item.Directory }, depth, entryOf));
+            }
+        }
+    }
+
+    // The name a folder's row shows. The root of a Unix file system is a step with an empty name, which the separator after it turns into the leading "/" of a
+    // longer path, so a row for the root itself, which holds files of several folders, is named "/".
+    private static string FolderName(string name) => name.Length == 0 ? "/" : name;
+
+    // The row of a file: its directory part and name, with the matched characters of the name moved past the directory part.
+    private static GivenRow FileRow(RecentFileItem file, int depth, Func<string, bool, FolderEntry> entryOf)
+    {
+        IReadOnlyList<int> matched = file.Matched.Select(position => position + file.Directory.Length).ToArray();
+        return new GivenRow(entryOf(file.FullPath, false), depth, false, file.Directory, file.FileName, matched, Pinned: file.Pinned, Faint: file.Missing);
     }
 }

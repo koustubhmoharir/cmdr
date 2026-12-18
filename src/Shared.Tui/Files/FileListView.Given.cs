@@ -28,7 +28,7 @@ public sealed partial class FileListView
     public bool CurrentIsHeader => _cursor >= 0 && _cursor < _shown.Length && _shown[_cursor].IsHeader;
 
     /// <summary>The entries of the owner's rows that are shown, in order: the rows the owner gives, and its headers. None outside a name find.</summary>
-    public IReadOnlyList<FolderEntry> GivenEntries => [.. _shown.Where(row => row.IsGiven).Select(row => row.Entry)];
+    public IReadOnlyList<FolderEntry> GivenEntries => [.. _shown.Where(row => row.IsGiven).Select(row => row.Entry).OfType<FolderEntry>()];
 
     /// <summary>
     /// The entries of the search's results, below the header of a find with words, in order. The header itself is not one of them, and none are listed
@@ -37,7 +37,8 @@ public sealed partial class FileListView
     public IReadOnlyList<FolderEntry> FoundEntries => [.. _shown
         .SkipWhile(row => !(row.IsHeader && !row.IsGiven))
         .Skip(1)
-        .Select(row => row.Entry)];
+        .Select(row => row.Entry)
+        .OfType<FolderEntry>()];
 
     /// <summary>
     /// Asks the owner for its rows again and shows them, keeping the cursor on its row. Does nothing outside a name find, which is the only find with
@@ -64,7 +65,7 @@ public sealed partial class FileListView
     // results are the rows. The results are already filtered and grouped by folder (see FindRows).
     private List<FindRow> NameRows(FolderSearchResult[] kept)
     {
-        List<FindRow> results = FindRows.Group(kept);
+        List<FindRow> results = FindRows.Runs(kept);
         if (_given is not { } given)
         {
             return results;
@@ -89,9 +90,9 @@ public sealed partial class FileListView
         {
             foreach (GivenRow row in given.Rows)
             {
-                if (!row.Entry.IsFolder)
+                if (row.Entry is { IsFolder: false } file)
                 {
-                    files.Add(row.Entry.FullPath);
+                    files.Add(file.FullPath);
                 }
             }
         }
@@ -128,5 +129,6 @@ public sealed partial class FileListView
         Faint: row.Faint,
         IsGiven: true,
         IsHeader: row.IsHeader,
-        Label: row.Label);
+        Label: row.Label,
+        Ordinal: row.Ordinal);
 }

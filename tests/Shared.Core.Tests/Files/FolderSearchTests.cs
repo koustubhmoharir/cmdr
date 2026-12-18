@@ -146,7 +146,7 @@ public class FolderSearchTests
     }
 
     [Fact]
-    public void Results_AreOrderedByScore_ThenByPathLength_ThenOrdinal()
+    public void Results_AreOrderedByScore_ThenByFolder_ThenByName()
     {
         using var dir = new TempDir();
         Directory.CreateDirectory(dir.File("a"));
@@ -154,14 +154,62 @@ public class FolderSearchTests
         File.WriteAllText(dir.File("x1.txt"), "x");
         File.WriteAllText(dir.File(Path.Combine("a", "x1.txt")), "x");
 
-        // "x1.txt" and "y1.txt" score alike and are the same length, so the ordinal order decides between them. "a/x1.txt" scores alike too,
-        // but its path is longer, so it comes last. The walk gives the entries in another order, which does not matter.
+        // "x1.txt" and "y1.txt" score alike and are in the same folder, the top, so the ordinal order decides between them. "a/x1.txt" scores alike too,
+        // but it is in a folder, and a file in the top folder comes first. The walk gives the entries in another order, which does not matter.
         List<FolderSearchResult> results = Run(dir.Path, "1").Results.ToList();
 
         Assert.Equal(3, results.Count);
         Assert.Equal(results[0].Score, results[1].Score);
         Assert.Equal(results[1].Score, results[2].Score);
         Assert.Equal(["x1.txt", "y1.txt", "a/x1.txt"], results.Select(r => r.RelativePath));
+    }
+
+    [Fact]
+    public void Ties_put_a_file_before_a_folder_of_the_same_score_whatever_their_folders()
+    {
+        using var dir = new TempDir();
+        var entries = new[] { Folder(dir.Path, "a/x1.txt"), Entry(dir.Path, "z/x1.txt") };
+
+        List<FolderSearchResult> results = Run(dir.Path, "1", new FolderSearchOptions { Source = new ScriptedSource(entries) }).Results.ToList();
+
+        Assert.Equal(["z/x1.txt", "a/x1.txt"], results.Select(r => r.RelativePath));
+        Assert.Equal(results[0].Score, results[1].Score);
+        Assert.False(results[0].Entry.IsFolder);
+        Assert.True(results[1].Entry.IsFolder);
+    }
+
+    [Fact]
+    public void Ties_compare_folders_part_by_part_ignoring_case_so_a_folder_is_before_what_is_below_it_and_a_folder_is_never_split()
+    {
+        using var dir = new TempDir();
+        var entries = new[]
+        {
+            Entry(dir.Path, "a.b/x1.txt"),
+            Entry(dir.Path, "a/b/x1.txt"),
+            Entry(dir.Path, "a/x1.txt"),
+            Entry(dir.Path, "A/x1.txt"),
+            Entry(dir.Path, "x1.txt"),
+        };
+
+        List<string> order = Run(dir.Path, "1", new FolderSearchOptions { Source = new ScriptedSource(entries) })
+            .Results.Select(r => r.RelativePath).ToList();
+
+        // "A" and "a" are the same part ignoring case, so the ordinal order decides between them, and "a/x1.txt" never falls between "a/b" and "a.b".
+        Assert.Equal(["x1.txt", "A/x1.txt", "a/x1.txt", "a/b/x1.txt", "a.b/x1.txt"], order);
+    }
+
+    [Fact]
+    public void Ties_with_the_same_folder_put_the_shorter_name_first_and_then_the_name_ordinally()
+    {
+        using var dir = new TempDir();
+        var entries = new[] { Entry(dir.Path, "a/b1.txt"), Entry(dir.Path, "a/a1.txt"), Entry(dir.Path, "a/a1.md") };
+
+        FolderSearchSnapshot snapshot = Run(dir.Path, "1", new FolderSearchOptions { Source = new ScriptedSource(entries) });
+
+        // The three names match the same character of the query, so they score alike; the asserted equal scores are what the order is about.
+        List<FolderSearchResult> results = snapshot.Results.ToList();
+        Assert.All(results, result => Assert.Equal(results[0].Score, result.Score));
+        Assert.Equal(["a/a1.md", "a/a1.txt", "a/b1.txt"], results.Select(r => r.RelativePath));
     }
 
     [Fact]
@@ -695,6 +743,9 @@ public class FolderSearchTests
 
     private static FolderEntry Entry(string root, string relative) =>
         new(Path.GetFileName(relative), Path.Join(root, relative), false, false, 1, null);
+
+    private static FolderEntry Folder(string root, string relative) =>
+        new(Path.GetFileName(relative), Path.Join(root, relative), true, false, null, null);
 
     // The score of a relative path, as the search gives it: the name is matched on its own, with the name bonus for a match in it.
     private static int ScoreOf(string query, string relative)

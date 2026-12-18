@@ -15,8 +15,9 @@ namespace Shared.Core;
 /// count for the files below it. The positions of a result are indexes into its relative path, so they can be highlighted there.
 /// </para>
 /// <para>
-/// The ranking is by score, highest first. A tie goes to the shorter relative path, and then to the earlier one in ordinal order. The order is
-/// therefore the same whatever order the source gives the entries in.
+/// The ranking is by score, highest first. A tie goes to a file before a folder, then to the folder that comes first, compared part by part
+/// ignoring case, then to the shorter name, and then to the earlier one in ordinal order (see <c>CompareRank</c>). The order is therefore the same whatever
+/// order the source gives the entries in.
 /// </para>
 /// <para>
 /// A run can be run once. Its snapshots are taken under a lock that is held only while the results are copied, so a snapshot is never a
@@ -191,7 +192,10 @@ public sealed class FolderSearchRun
         }
     }
 
-    // A higher result ranks higher: a better score, then a shorter relative path, then the earlier one in ordinal order.
+    // A higher result ranks higher. A better score ranks higher. With equal scores a file ranks above a folder, then the result whose folder comes first
+    // ranks higher, folders being compared part by part and ignoring case, so that a folder comes before what is below it and "a/x" is never split by
+    // "a.b/x". The folders are then compared ordinally, so that the order is total; then the shorter name, and the name ordinally. Spans keep it free of
+    // allocations, as it runs for every candidate of the heap.
     private static int CompareRank(FolderSearchResult x, FolderSearchResult y)
     {
         int byScore = x.Score.CompareTo(y.Score);
@@ -200,12 +204,70 @@ public sealed class FolderSearchRun
             return byScore;
         }
 
-        int byLength = y.RelativePath.Length.CompareTo(x.RelativePath.Length);
+        int byKind = y.Entry.IsFolder.CompareTo(x.Entry.IsFolder);
+        if (byKind != 0)
+        {
+            return byKind;
+        }
+
+        ReadOnlySpan<char> xFolder = FolderOf(x.RelativePath);
+        ReadOnlySpan<char> yFolder = FolderOf(y.RelativePath);
+        int byFolder = CompareFolders(yFolder, xFolder);
+        if (byFolder != 0)
+        {
+            return byFolder;
+        }
+
+        int byFolderText = yFolder.CompareTo(xFolder, StringComparison.Ordinal);
+        if (byFolderText != 0)
+        {
+            return byFolderText;
+        }
+
+        ReadOnlySpan<char> xName = NameOf(x.RelativePath);
+        ReadOnlySpan<char> yName = NameOf(y.RelativePath);
+        int byLength = yName.Length.CompareTo(xName.Length);
         if (byLength != 0)
         {
             return byLength;
         }
 
-        return string.CompareOrdinal(y.RelativePath, x.RelativePath);
+        return yName.CompareTo(xName, StringComparison.Ordinal);
+    }
+
+    // The folder part of a relative path: everything before its last separator, which is empty for a file at the top.
+    private static ReadOnlySpan<char> FolderOf(string relative)
+    {
+        int slash = relative.LastIndexOf('/');
+        return slash < 0 ? [] : relative.AsSpan(0, slash);
+    }
+
+    // The name part of a relative path: what follows its last separator.
+    private static ReadOnlySpan<char> NameOf(string relative) => relative.AsSpan(relative.LastIndexOf('/') + 1);
+
+    // Compares two folders in order, part by part, ignoring case: the folder that ends first comes first, so a folder is before the folders below it.
+    // Returns a negative number when x comes first.
+    private static int CompareFolders(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
+    {
+        while (true)
+        {
+            if (x.IsEmpty || y.IsEmpty)
+            {
+                return x.IsEmpty == y.IsEmpty ? 0 : x.IsEmpty ? -1 : 1;
+            }
+
+            int xSlash = x.IndexOf('/');
+            int ySlash = y.IndexOf('/');
+            int xEnd = xSlash < 0 ? x.Length : xSlash;
+            int yEnd = ySlash < 0 ? y.Length : ySlash;
+            int part = x[..xEnd].CompareTo(y[..yEnd], StringComparison.OrdinalIgnoreCase);
+            if (part != 0)
+            {
+                return part;
+            }
+
+            x = x[Math.Min(x.Length, xEnd + 1)..];
+            y = y[Math.Min(y.Length, yEnd + 1)..];
+        }
     }
 }

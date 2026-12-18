@@ -10,8 +10,8 @@ public sealed record FolderSearchResult(FolderEntry Entry, string RelativePath, 
 /// <summary>
 /// The state of a <see cref="FolderSearchRun"/> at one moment: the best matches so far, best first, and how far the search has got.
 /// </summary>
-/// <param name="Results">The matches the search keeps, sorted by score, the best first. Ties are ordered by the shorter relative path, then by
-/// the ordinal order of the relative path. Each entry has its size and modified time read, since only the kept results are read.</param>
+/// <param name="Results">The matches the search keeps, sorted by score, the best first. Ties are ordered as <see cref="FolderSearchRun"/> ranks
+/// them: a file before a folder, then the folder of the relative path part by part, then the shorter name. Each entry has its size and modified time read, since only the kept results are read.</param>
 /// <param name="Candidates">How many entries the source has given so far, matching or not.</param>
 /// <param name="Matched">How many entries have matched so far, including the ones the search no longer keeps.</param>
 /// <param name="Truncated">Whether more matches exist than the search keeps (<paramref name="Matched"/> is more than the most it keeps).</param>

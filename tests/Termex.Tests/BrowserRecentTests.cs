@@ -1141,7 +1141,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.F.WithCtrl);
             yield return true;
 
-            Assert.True(ScreenHas(h, "In ~"));
+            Assert.True(ScreenHas(h, "Recent in ~"));
             Type(h, "t");
             foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
             Assert.True(ScreenHas(h, "Found in ~"));
@@ -1192,6 +1192,181 @@ public sealed partial class BrowserViewTests
 
             Assert.False(Path.Exists(link));
             Assert.DoesNotContain("dangling", Names(h.List));
+        }
+    }
+
+    [Fact]
+    public void The_recent_elsewhere_header_takes_no_action_from_any_key_in_an_empty_find_or_a_typed_one_and_the_pane_header_stays_blank()
+    {
+        ElsewhereScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            foreach (bool tick in HeaderKeys(h, "empty find")) yield return tick;
+
+            Type(h, "x");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+            Assert.True(ScreenHas(h, "Recent elsewhere"));
+            foreach (bool tick in HeaderKeys(h, "typed find")) yield return tick;
+        }
+    }
+
+    [Fact]
+    public void The_collapsed_recent_elsewhere_header_of_an_empty_find_is_still_collapsed_when_the_find_opens_again()
+    {
+        ElsewhereScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToHeader(h);
+            Assert.NotEmpty(h.List.GivenEntries);
+            Press(h, Key.CursorLeft);
+            yield return true;
+            Assert.Empty(h.List.GivenEntries);
+
+            // The find closes with Esc and opens again with Ctrl+F: the header is still collapsed, so its files are still hidden.
+            Press(h, Key.Esc);
+            yield return true;
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            ToHeader(h);
+            Assert.True(ScreenHas(h, "Recent elsewhere"));
+            Assert.Empty(h.List.GivenEntries);
+
+            Press(h, Key.CursorRight);
+            yield return true;
+            Assert.NotEmpty(h.List.GivenEntries);
+        }
+    }
+
+    // The keys that act on the Elsewhere header, which has no folder: each one leaves the header where it is, with no path shown as the cursor's, and the
+    // header line of the pane blank. The keys that open a menu are closed with Esc, and the menu of the header has none of the commands of a file or folder.
+    private static IEnumerable<bool> HeaderKeys(Harness h, string what)
+    {
+        // A confirmation is answered with its last button, Cancel, so that no dialog waits for the test. Ctrl+A marks the recent files, so it comes last: the
+        // Delete before it has no marks to delete, and the files it marks are what a Delete after it would ask about.
+        h.Browser.Choose = (_, _, choices, chosen) => chosen(choices.Length - 1);
+        var menus = new List<string[]>();
+        h.Browser.ShowMenu = (_, groups) => menus.Add(groups.SelectMany(group => group).Select(command => command.Name).ToArray());
+
+        // The marks of an earlier sweep are cleared, so that Alt+C and Delete have nothing marked to act on, as they have not on the header.
+        h.List.ClearMarks();
+        ToHeader(h);
+        Assert.True(h.List.CurrentIsHeader, $"The cursor is on the Elsewhere header in the {what}");
+        Key[] keys =
+        [
+            Key.Enter,
+            Key.Space,
+            Key.InsertChar,
+            Key.Delete,
+            Key.F2,
+            Key.P.WithAlt,
+            Key.D.WithCtrl,
+            Key.Enter.WithCtrl,
+            Key.CursorLeft,
+            Key.CursorRight,
+        ];
+        foreach (Key key in keys)
+        {
+            Press(h, key);
+            yield return true;
+            if (key == Key.InsertChar)
+            {
+                // Insert marks the row and moves the cursor down, as it does on every row, so it is on the first file, and Up brings it back to the header.
+                Assert.False(h.List.CurrentIsHeader, $"{key} in the {what}: the cursor moves down from the header");
+                Press(h, Key.CursorUp);
+                yield return true;
+            }
+
+            AssertElsewhereHeader(h, $"{key} in the {what}");
+        }
+
+        // Alt+C and Shift+F1 have nothing to copy on the header, so they do nothing, and F10 opens the context menu of the cursor's row, which is the header's.
+        // The menus are recorded by their command names instead of shown, as a shown menu is a dialog that waits for the user.
+        foreach (Key key in new[] { Key.C.WithAlt, Key.F1.WithShift, Key.F10.WithShift })
+        {
+            Press(h, key);
+            yield return true;
+            AssertElsewhereHeader(h, $"{key} in the {what}");
+        }
+
+        Assert.NotEmpty(menus);
+        foreach (string[] names in menus)
+        {
+            Assert.DoesNotContain("Open", names);
+            Assert.DoesNotContain("Pin", names);
+            Assert.DoesNotContain("Rename…", names);
+            Assert.DoesNotContain("Delete", names);
+            Assert.DoesNotContain("Show folder", names);
+            Assert.DoesNotContain("Hide folder", names);
+        }
+
+        // Ctrl+A marks the files of the list and not the header, which has no file to mark. The sweep began with no marks, so the count is of these files alone.
+        Press(h, Key.A.WithCtrl);
+        yield return true;
+        Assert.True(h.List.GivenEntries.Count > 0, $"The files are in the {what}");
+        Assert.Equal(h.List.GivenEntries.Count, h.List.MarkedCount);
+        AssertElsewhereHeader(h, $"Ctrl+A in the {what}");
+    }
+
+    // The header is the cursor's row, no path is the cursor's, the header line of the pane shows no path, and nothing of the header's files is in the row.
+    private static void AssertElsewhereHeader(Harness h, string key)
+    {
+        Assert.True(h.List.CurrentIsHeader, $"{key}: the cursor stays on the Elsewhere header");
+        Assert.Null(h.Browser.CurrentPath);
+        Assert.True(ScreenHas(h, "Recent elsewhere"), $"{key}: the header is shown");
+        string headerLine = Row(h, 0);
+        Assert.DoesNotContain("x.txt", headerLine, StringComparison.Ordinal);
+        Assert.DoesNotContain("other", headerLine, StringComparison.Ordinal);
+    }
+
+    // Takes the cursor to the Elsewhere header, which is the top row of the list, with the list's keys.
+    private static void ToHeader(Harness h)
+    {
+        ToList(h);
+        int guard = 0;
+        while (!h.List.CurrentIsHeader)
+        {
+            Press(h, Key.CursorUp);
+            Assert.True(++guard < 100, "The cursor reaches the Elsewhere header");
+        }
+    }
+
+    // A browser over a proj folder, whose recent files are two files of a sibling folder, so that they are Elsewhere: outside the folder and outside home.
+    // The find is opened with Ctrl+F, and the collapsed set is kept by the test as the session keeps it.
+    private static void ElsewhereScenario(Func<RecentFixture, IEnumerable<bool>> body)
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-elsewhere-{Guid.NewGuid():N}.json");
+        try
+        {
+            Scenario(root =>
+            {
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "proj"));
+                Directory.CreateDirectory(System.IO.Path.Combine(root, "other"));
+                Touch(System.IO.Path.Combine(root, "other", "x.txt"));
+                Touch(System.IO.Path.Combine(root, "other", "y.txt"));
+            }, Begin);
+
+            IEnumerable<bool> Begin(Harness h)
+            {
+                string proj = System.IO.Path.Combine(h.Root, "proj");
+                h.List.Open(proj);
+                foreach (bool tick in WaitFor(() => h.List.Folder == proj && !h.List.IsLoading, "The proj folder")) yield return tick;
+
+                RecentFiles recent = RecentFiles.Load(store);
+                foreach (string file in new[] { System.IO.Path.Combine(h.Root, "other", "y.txt"), System.IO.Path.Combine(h.Root, "other", "x.txt") }) recent.Add(file);
+                var collapsed = new HashSet<string>(PathComparison.Comparer);
+                h.Host.Recent = folder => new RecentSession(recent, folder, NoHome, _ => null, File.Exists, Directory.Exists, collapsed);
+                Press(h, Key.F.WithCtrl);
+                yield return true;
+                foreach (bool tick in body(new RecentFixture(h, recent, collapsed, store))) yield return tick;
+            }
+        }
+        finally
+        {
+            if (File.Exists(store)) File.Delete(store);
         }
     }
 }

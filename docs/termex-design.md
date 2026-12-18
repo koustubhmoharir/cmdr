@@ -311,14 +311,24 @@ a key. Keys that depend on the row were considered and rejected. The exception i
 marked, hidden or given to a file operation, so that Del on `Found in` cannot delete the folder searched.
 
 **One way to match.** The words match the names of the recent files as they match the found ones (`FuzzyQuery`,
-`FuzzyMatch`), so narrowing, hidden folders and the file type apply to both parts too. The recent files keep their order
-of recency. A file that is a recent row is left out of the found rows and of their count.
+`FuzzyMatch`), so narrowing, hidden folders and the file type apply to both parts too. A file that is a recent row is left out of the found rows and of their count.
 
-**Rows.** `RecentTree` makes the groups and folds the folders (folders with fewer than three files folded into the one
-above, a folder whose only child is a folder merged with it, pins first). `RecentRows` (Termex, pure) turns them into
-rows:
-- The `In` and `In repository` groups are header rows at depth 0 whose entry is the group's folder. The other files have
-  no header: their rows are at depth 0, with their paths from `~` or from the top.
+**Sections.** `Recent in <folder>`, `Recent in <repository>`, `Recent elsewhere` and `Found in <folder>` are header rows
+at depth 0, with their label bold in the level 2 heading blue of mdedit. `Recent elsewhere` has no folder, so its row has
+no entry.
+
+**Empty field: a tree.** `RecentTree` folds the folders with `PathTree` (folders with fewer than three files folded into
+the one above, a folder whose only child is a folder merged with it, pins first).
+
+**With words: the order of the score.** Grouping the results as a tree put weak matches above strong ones of another
+folder, and a flat list scattered the files of one folder among equal scores. So the items of a section are in the
+order of their score, and only neighbours are grouped (`PathRuns`): three or more items in a row below one folder become
+a group, also inside a group. It is one pass with a stack of the open folders, and it never changes the order, so a
+folder can have several groups; a group is identified by its folder and its ordinal. The order of equal scores decides
+how well the groups come out, so it is files before folders, then the path part by part: neighbours in the tree are then
+neighbours in the list. Find in files keeps its tree, as its files are in the order of their paths.
+
+**Rows.** `RecentRows` (Termex, pure) and `FindRows` (Shared.Tui) turn the trees and runs into rows:
 - A pinned file or folder has `•` before its name. A missing file, and a missing pinned folder, is drawn faint.
 
 **List.** The name find of `FileListView` (Shared.Tui) takes rows from its owner (`GivenSource`) and lists them above its
@@ -334,8 +344,8 @@ the search always runs below the browser's folder; the headers name both.
 **The list follows the files.** A rename or move in the browser keeps the entry's place and pin, and a delete removes it.
 A file removed elsewhere stays, faint.
 
-**Paths.** Wherever a path is shown, only its last part is in the folder or file colour; the rest, and words such as
-`In`, are in the normal foreground.
+**Paths.** Wherever a path is shown, only its last part is in the folder or file colour; the rest is in the normal
+foreground.
 
 ### The fork
 

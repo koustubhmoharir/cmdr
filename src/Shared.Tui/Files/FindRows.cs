@@ -5,7 +5,8 @@ namespace Shared.Tui.Files;
 /// <summary>
 /// One row of a <see cref="FileListView"/>: an entry of a folder listing, or a row of search results grouped by folder (see <see cref="FindRows"/>).
 /// </summary>
-/// <param name="Entry">The entry the row stands for: a file or folder, or the folder of a directory row. The marks, the file operations and Enter act on it.</param>
+/// <param name="Entry">The entry the row stands for: a file or folder, or the folder of a directory row. The marks, the file operations and Enter act on it. It is
+/// null only for a header with no folder, such as the recent files outside the folders the find knows (see <see cref="GivenRow"/>).</param>
 /// <param name="Depth">The number of directory rows the row is below. A plain listing is all at depth zero.</param>
 /// <param name="IsDirectory">Whether the row is a directory row: a folder of the tree of results, which can be expanded or collapsed.</param>
 /// <param name="Directory">The directory part shown before the name, ending in <c>/</c>, relative to the directory row above it. Empty for a directory row.</param>
@@ -24,11 +25,15 @@ namespace Shared.Tui.Files;
 /// Whether the row is a header. A header is never marked, selected or given to a file operation, whatever its entry is.
 /// </param>
 /// <param name="Label">
-/// The text drawn before the name, in the normal foreground, such as <c>Found in </c> in a header. It is not part of <see cref="Name"/>, so the matched
-/// indexes do not count it. Empty for a row with no label.
+/// The text drawn before the name, such as <c>Found in </c> in a header. It is drawn in the label colour, and it is not part of <see cref="Name"/>, so the
+/// matched indexes do not count it. Empty for a row with no label.
+/// </param>
+/// <param name="Ordinal">
+/// The position of a group row among the groups of its folder in its part of the rows, from zero, so that two groups of one folder are two rows. Negative
+/// for every row that is not a group: an item, or a header.
 /// </param>
 internal sealed record FindRow(
-    FolderEntry Entry,
+    FolderEntry? Entry,
     int Depth,
     bool IsDirectory,
     string Directory,
@@ -40,18 +45,19 @@ internal sealed record FindRow(
     bool Faint = false,
     bool IsGiven = false,
     bool IsHeader = false,
-    string Label = "");
+    string Label = "",
+    int Ordinal = -1);
 
 /// <summary>
-/// The rows of a list. A plain listing has one row per entry. Search results are grouped by folder with <see cref="PathTree"/>, below the
-/// searched folder: each folder that holds three or more results is a directory row, and the results in it are the rows below it, one level
-/// deeper. A folder with fewer results is flattened into its parent, and its results show their directory part (such as <c>sub/</c>).
+/// The rows of a list. A plain listing has one row per entry. Search results are grouped by folder below the searched folder (see <see cref="Runs"/>
+/// for the name search and <see cref="Group"/> for the files of a content search), each group being a directory row, with the rows in it one level deeper.
 /// </summary>
 /// <remarks>
 /// <para>
-/// The order is depth first. Within a folder its own results and its folders are merged by their best rank, so that the groups come in the
-/// order of their best result, and the results in a group by score. A folder that matched by its own name is the entry of its directory row
-/// when it has one, shown once; otherwise it is an entry of its parent's results, like a file.
+/// The rows are depth first, in the order of the results. A name search's results are grouped by <see cref="PathRuns"/>, which keeps their order: a folder is
+/// a group where its results are, and the rows of a folder that matched by its own name are the folder's own row, which is not the group's. A content
+/// search's files are grouped by <see cref="PathTree"/>, merging its folders and files by their best rank, so that the groups come in the order of their best
+/// result.
 /// </para>
 /// <para>
 /// Matched characters are positions in the relative path of a result, which runs from the searched folder. A row shows the end of that path:
@@ -62,43 +68,40 @@ internal sealed record FindRow(
 /// </remarks>
 internal static class FindRows
 {
+    /// <summary>
+    /// The key of the header with no folder (see <see cref="FindRow.Entry"/>). A full path is rooted, so no folder has this key.
+    /// </summary>
+    internal const string NoFolderKey = "no folder";
+
     /// <summary>The rows of a plain listing, one per entry, at depth zero.</summary>
     public static List<FindRow> Plain(IEnumerable<FolderEntry> entries) =>
         entries.Select(entry => new FindRow(entry, 0, false, string.Empty, entry.Name, [])).ToList();
 
     /// <summary>
-    /// Groups the results (best first) by folder, as described in <see cref="FindRows"/>. The rows are in depth-first order, with every
-    /// directory row; <see cref="Visible"/> leaves out the rows under a collapsed directory row.
+    /// Groups the results of a name search (best first) into runs under their folders, with <see cref="PathRuns"/>: a folder whose results come together
+    /// is a directory row with its results one level deeper, and the results keep their order. A folder that matched by its own name is a row of its own,
+    /// as a file is, whether or not a group of its folder shows.
     /// </summary>
     /// <param name="results">The results, best first, each with the path it was matched by.</param>
-    public static List<FindRow> Group(IReadOnlyList<FolderSearchResult> results)
+    public static List<FindRow> Runs(IReadOnlyList<FolderSearchResult> results)
     {
         ArgumentNullException.ThrowIfNull(results);
 
-        var items = new List<PathItem<Ranked>>(results.Count);
-        var folders = new Dictionary<string, Ranked>(PathComparison.Comparer);
+        var items = new List<PathItem<FolderSearchResult>>(results.Count);
         for (int rank = 0; rank < results.Count; rank++)
         {
-            FolderSearchResult result = results[rank];
-            items.Add(new PathItem<Ranked>(new Ranked(rank, result), StepsOf(result), rank, Pinned: false));
-            if (result.Entry.IsFolder)
-            {
-                folders.TryAdd(result.Entry.FullPath, new Ranked(rank, result));
-            }
+            items.Add(new PathItem<FolderSearchResult>(results[rank], StepsOf(results[rank]), rank, Pinned: false));
         }
 
-        PathNode<Ranked> tree = PathTree.Build(items, []);
-        var nodes = new HashSet<string>(PathComparison.Comparer);
-        CollectNodes(tree, nodes);
-        var rows = new List<FindRow>();
-        Emit(tree, isBase: true, depth: 0, rows, new Context(folders, nodes));
+        var rows = new List<FindRow>(results.Count);
+        AddRuns(PathRuns.Build(items), 0, rows);
         return rows;
     }
 
     /// <summary>
-    /// Groups the files of a content search as <see cref="Group"/> groups results: each file is a result with a score of zero and no matched
-    /// positions, so the files keep the order of the search. A file row has its line count, and below it come its line rows, one per matching
-    /// line in file order, at the file's depth plus one.
+    /// Groups the files of a content search as the results of a search are grouped by folder with <see cref="PathTree"/>: each file is a result with a score
+    /// of zero and no matched positions, so the files keep the order of the search. A file row has its line count, and below it come its line rows, one per
+    /// matching line in file order, at the file's depth plus one.
     /// </summary>
     /// <param name="files">The files with matching lines, in the order of the search.</param>
     public static List<FindRow> GroupContent(IReadOnlyList<ContentFileMatch> files)
@@ -117,7 +120,7 @@ internal static class FindRows
         var rows = new List<FindRow>(grouped.Count);
         foreach (FindRow row in grouped)
         {
-            if (row.IsDirectory || !byPath.TryGetValue(row.Entry.FullPath, out ContentFileMatch? file))
+            if (row.IsDirectory || row.Entry is not { } entry || !byPath.TryGetValue(entry.FullPath, out ContentFileMatch? file))
             {
                 rows.Add(row);
                 continue;
@@ -126,7 +129,7 @@ internal static class FindRows
             rows.Add(row with { LineCount = file.Lines.Count });
             foreach (ContentLine line in file.Lines)
             {
-                rows.Add(new FindRow(row.Entry, row.Depth + 1, false, string.Empty, string.Empty, [], line));
+                rows.Add(new FindRow(entry, row.Depth + 1, false, string.Empty, string.Empty, [], line));
             }
         }
 
@@ -138,8 +141,8 @@ internal static class FindRows
     /// <see cref="CanCollapse"/>). The rows are in depth-first order, so the rows below a collapsed row follow it directly, and end at the
     /// first row that is not deeper.
     /// </summary>
-    /// <param name="rows">The rows, as <see cref="Group"/>, <see cref="GroupContent"/> or <see cref="Plain"/> gives them.</param>
-    /// <param name="collapsed">The full paths of the rows that are collapsed.</param>
+    /// <param name="rows">The rows, as <see cref="Runs"/>, <see cref="GroupContent"/> or <see cref="Plain"/> gives them.</param>
+    /// <param name="collapsed">The keys of the rows that are collapsed (see <see cref="CollapseKey"/>).</param>
     public static List<FindRow> Visible(IReadOnlyList<FindRow> rows, IReadOnlySet<string> collapsed)
     {
         var shown = new List<FindRow>(rows.Count);
@@ -157,7 +160,7 @@ internal static class FindRows
             }
 
             shown.Add(row);
-            if (CanCollapse(row) && collapsed.Contains(row.Entry.FullPath))
+            if (CanCollapse(row) && collapsed.Contains(CollapseKey(row)))
             {
                 hiddenBelow = row.Depth;
             }
@@ -168,6 +171,14 @@ internal static class FindRows
 
     /// <summary>Whether a row can be collapsed and expanded: a directory row, or a file row of a content search that has lines.</summary>
     internal static bool CanCollapse(FindRow row) => row.IsDirectory || row.LineCount > 0;
+
+    /// <summary>
+    /// The key a row is collapsed by: its folder's full path. A group that is not the folder's first group has its ordinal after the path, so that two groups
+    /// of one folder collapse on their own. A header with no folder has <see cref="NoFolderKey"/>.
+    /// </summary>
+    internal static string CollapseKey(FindRow row) => row.Entry is not { } entry
+        ? NoFolderKey
+        : row.Ordinal > 0 ? entry.FullPath + "#" + row.Ordinal.ToString(System.Globalization.CultureInfo.InvariantCulture) : entry.FullPath;
 
     /// <summary>
     /// Maps the matched positions of a relative path onto the text shown at its end. The shown text is the last <paramref name="shownLength"/>
@@ -208,6 +219,42 @@ internal static class FindRows
         return path.Length > prefix.Length && PathComparison.Comparer.Equals(path[..prefix.Length], prefix);
     }
 
+    // Adds the rows of runs: a group is a directory row, with its entries one level deeper, and an item is a file row at the depth it is given.
+    private static void AddRuns(IEnumerable<PathRunEntry<FolderSearchResult>> entries, int depth, List<FindRow> rows)
+    {
+        foreach (PathRunEntry<FolderSearchResult> entry in entries)
+        {
+            if (entry is PathRunGroup<FolderSearchResult> group)
+            {
+                rows.Add(DirectoryRow(group.FullPath, group.Name, depth, group.Ordinal));
+                AddRuns(group.Entries, depth + 1, rows);
+            }
+            else if (entry is PathRunItem<FolderSearchResult> item)
+            {
+                rows.Add(FileRow(item.Value, item.Directory, depth));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Groups the results of a content search by folder with <see cref="PathTree"/> (see <see cref="GroupContent"/>): the results, best first, are placed under
+    /// their folders, and the folders and results of each folder come in the order of their best rank.
+    /// </summary>
+    private static List<FindRow> Group(IReadOnlyList<FolderSearchResult> results)
+    {
+        var items = new List<PathItem<Ranked>>(results.Count);
+        for (int rank = 0; rank < results.Count; rank++)
+        {
+            FolderSearchResult result = results[rank];
+            items.Add(new PathItem<Ranked>(new Ranked(rank, result), StepsOf(result), rank, Pinned: false));
+        }
+
+        PathNode<Ranked> tree = PathTree.Build(items, []);
+        var rows = new List<FindRow>();
+        Emit(tree, isBase: true, depth: 0, rows);
+        return rows;
+    }
+
     // The folders of a result's relative path, from the search folder down. Each folder's full path is taken from the result's own path, so the
     // folders of the tree and the entries share their paths. The result's own name is not a step.
     private static List<PathStep> StepsOf(FolderSearchResult result)
@@ -224,80 +271,55 @@ internal static class FindRows
         return [.. steps];
     }
 
-    // The full paths of the folders of the tree that are not the base. A result of a folder with one of these paths is not listed again.
-    private static void CollectNodes(PathNode<Ranked> node, HashSet<string> nodes)
-    {
-        foreach (PathNode<Ranked> child in node.Folders)
-        {
-            nodes.Add(child.FullPath);
-            CollectNodes(child, nodes);
-        }
-    }
-
     // The rows of a node: its directory row (none for the base), then its results and its folders, merged by rank.
-    private static void Emit(PathNode<Ranked> node, bool isBase, int depth, List<FindRow> rows, Context context)
+    private static void Emit(PathNode<Ranked> node, bool isBase, int depth, List<FindRow> rows)
     {
         int childDepth = depth;
         if (!isBase)
         {
-            rows.Add(DirectoryRow(node, depth, context));
+            rows.Add(DirectoryRow(node.FullPath, node.Name, depth, 0));
             childDepth = depth + 1;
         }
 
-        List<PathFile<Ranked>> files = node.Files
-            .Where(file => !(file.Value.Result.Entry.IsFolder && context.Nodes.Contains(file.Value.Result.Entry.FullPath)))
-            .ToList();
         int nextFile = 0;
         int nextFolder = 0;
-        while (nextFile < files.Count || nextFolder < node.Folders.Count)
+        while (nextFile < node.Files.Count || nextFolder < node.Folders.Count)
         {
             bool fileFirst = nextFolder >= node.Folders.Count
-                || (nextFile < files.Count && files[nextFile].Value.Rank <= BestRank(node.Folders[nextFolder], context));
+                || (nextFile < node.Files.Count && node.Files[nextFile].Value.Rank <= BestRank(node.Folders[nextFolder]));
             if (fileFirst)
             {
-                rows.Add(FileRow(files[nextFile], childDepth));
+                PathFile<Ranked> file = node.Files[nextFile];
+                rows.Add(FileRow(file.Value.Result, file.Directory, childDepth));
                 nextFile++;
             }
             else
             {
-                Emit(node.Folders[nextFolder], isBase: false, childDepth, rows, context);
+                Emit(node.Folders[nextFolder], isBase: false, childDepth, rows);
                 nextFolder++;
             }
         }
     }
 
-    // The directory row of a folder: its matched folder when it matched, else a row with the folder's own entry and no match.
-    private static FindRow DirectoryRow(PathNode<Ranked> node, int depth, Context context)
+    // The directory row of a folder, with the folder's own entry: its name is the last part of its path, and it has no match.
+    private static FindRow DirectoryRow(string fullPath, string name, int depth, int ordinal)
     {
-        if (context.Folders.TryGetValue(node.FullPath, out Ranked? hit))
-        {
-            FolderSearchResult result = hit.Result;
-            return new FindRow(
-                result.Entry,
-                depth,
-                true,
-                string.Empty,
-                node.Name,
-                MapPositions(result.Positions, result.RelativePath.Length, node.Name.Length));
-        }
-
-        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(node.FullPath));
-        return new FindRow(new FolderEntry(name, node.FullPath, true, false, null, null), depth, true, string.Empty, node.Name, []);
+        string folderName = Path.GetFileName(Path.TrimEndingDirectorySeparator(fullPath));
+        return new FindRow(new FolderEntry(folderName, fullPath, true, false, null, null), depth, true, string.Empty, name, [], Ordinal: ordinal);
     }
 
     // The row of a result in a folder: its directory part and its name, with the matches that are shown.
-    private static FindRow FileRow(PathFile<Ranked> file, int depth)
+    private static FindRow FileRow(FolderSearchResult result, string directory, int depth)
     {
-        FolderSearchResult result = file.Value.Result;
         string name = result.Entry.Name;
-        int shown = file.Directory.Length + name.Length;
-        return new FindRow(result.Entry, depth, false, file.Directory, name, MapPositions(result.Positions, result.RelativePath.Length, shown));
+        int shown = directory.Length + name.Length;
+        return new FindRow(result.Entry, depth, false, directory, name, MapPositions(result.Positions, result.RelativePath.Length, shown));
     }
 
     // The best rank of a node: its own folder's when that matched, and the best of its results and folders below. It decides where the node goes.
-    private static int BestRank(PathNode<Ranked> node, Context context)
+    private static int BestRank(PathNode<Ranked> node)
     {
-        int best = context.Folders.TryGetValue(node.FullPath, out Ranked? hit) ? hit.Rank : int.MaxValue;
+        int best = int.MaxValue;
         foreach (PathFile<Ranked> file in node.Files)
         {
             best = Math.Min(best, file.Value.Rank);
@@ -305,7 +327,7 @@ internal static class FindRows
 
         foreach (PathNode<Ranked> child in node.Folders)
         {
-            best = Math.Min(best, BestRank(child, context));
+            best = Math.Min(best, BestRank(child));
         }
 
         return best;
@@ -313,7 +335,4 @@ internal static class FindRows
 
     // A result with its rank: its place in the order of the results, the best being 0.
     private sealed record Ranked(int Rank, FolderSearchResult Result);
-
-    // What the grouping reads while it runs: the folders that matched, by path, and the paths of the directory rows.
-    private sealed record Context(Dictionary<string, Ranked> Folders, HashSet<string> Nodes);
 }

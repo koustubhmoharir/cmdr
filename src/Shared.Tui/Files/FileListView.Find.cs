@@ -67,7 +67,7 @@ public sealed partial class FileListView
 
         int index = _cursor;
         int after = index + 1;
-        while (after < _shown.Length && FindRows.IsUnder(_shown[after].Entry.FullPath, entry.FullPath))
+        while (after < _shown.Length && IsUnderFolder(_shown[after], entry.FullPath))
         {
             after++;
         }
@@ -121,17 +121,24 @@ public sealed partial class FileListView
         _rows.Y = RowsTop;
     }
 
+    // Whether a row is at or below a folder. A header with no folder is below none.
+    private static bool IsUnderFolder(FindRow row, string folder) => row.Entry is { } entry && FindRows.IsUnder(entry.FullPath, folder);
+
+    // The group a row is, for its key: the ordinal of a directory row that is not a header, and -1 for every other row (see RowKey).
+    private static int GroupOf(FindRow row) => row.IsDirectory && !row.IsHeader ? Math.Max(0, row.Ordinal) : -1;
+
     // Left in a find session: a row that can be collapsed (a directory row, or a file row of a content search) collapses when it is expanded; any
-    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens.
+    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens. A header with no folder is a directory row,
+    // so it collapses too.
     private void LeftInFind()
     {
-        if (IsLoading || Current is not { } entry)
+        if (IsLoading || _cursor < 0 || _cursor >= _shown.Length)
         {
             return;
         }
 
         FindRow row = _shown[_cursor];
-        if (FindRows.CanCollapse(row) && CollapsedSetOf(row.IsGiven).Add(entry.FullPath))
+        if (FindRows.CanCollapse(row) && CollapsedSetOf(row.IsGiven).Add(FindRows.CollapseKey(row)))
         {
             ShowRowsKeeping(KeyOf(row));
             return;
@@ -152,13 +159,13 @@ public sealed partial class FileListView
     // below it, so Right does nothing there.
     private void RightInFind()
     {
-        if (IsLoading || Current is not { } entry)
+        if (IsLoading || _cursor < 0 || _cursor >= _shown.Length)
         {
             return;
         }
 
         FindRow row = _shown[_cursor];
-        if (row.Line is { } line)
+        if (row.Entry is { } entry && row.Line is { } line)
         {
             LinePreviewRequested?.Invoke(entry, line);
             return;
@@ -166,7 +173,7 @@ public sealed partial class FileListView
 
         if (FindRows.CanCollapse(row))
         {
-            if (CollapsedSetOf(row.IsGiven).Remove(entry.FullPath))
+            if (CollapsedSetOf(row.IsGiven).Remove(FindRows.CollapseKey(row)))
             {
                 ShowRowsKeeping(KeyOf(row));
             }
@@ -178,9 +185,9 @@ public sealed partial class FileListView
             return;
         }
 
-        if (!entry.IsFolder)
+        if (row.Entry is { IsFolder: false } file)
         {
-            PreviewRequested?.Invoke(entry);
+            PreviewRequested?.Invoke(file);
         }
     }
 
@@ -212,29 +219,39 @@ public sealed partial class FileListView
         Notify();
     }
 
-    // The identity of a row shown, which the cursor is kept by: its part (the owner's rows, or the results with the header), its path and, for a line row,
-    // its line. The same folder can be a row in both parts, so the path alone does not say which row it is.
-    private sealed record RowKey(bool IsGiven, string Path, int? Line);
+    // The identity of a row shown, which the cursor is kept by: its part (the owner's rows, or the results with the header), its path, for a line row its
+    // line, and for a group its ordinal among the groups of its folder, so that two groups of one folder are two rows, and a group is not an item of its
+    // folder. The same folder can be a row in both parts, so the path alone does not say which row it is. A header with no folder has no path.
+    private sealed record RowKey(bool IsGiven, string? Path, int? Line, int Group);
 
-    private static RowKey KeyOf(FindRow row) => new(row.IsGiven, row.Entry.FullPath, row.Line?.LineNumber);
+    private static RowKey KeyOf(FindRow row) => new(row.IsGiven, row.Entry?.FullPath, row.Line?.LineNumber, GroupOf(row));
 
     // The key of the cursor's row, or null when no row is shown.
     private RowKey? CursorKey => _cursor >= 0 && _cursor < _shown.Length ? KeyOf(_shown[_cursor]) : null;
 
-    // The index among the rows shown of the row a key stands for: the row of its part with its path and line, else the row of its part with its path, else
-    // the row with its path in the other part, which is where a row goes when it leaves its part. -1 when none is shown.
+    // Whether a row is the folder of a path, where a row with no folder is the one with no path.
+    private static bool IsFolderRow(FindRow row, string? path) =>
+        row.Entry is { } entry ? path is not null && PathComparison.Comparer.Equals(entry.FullPath, path) : path is null;
+
+    // The index among the rows shown of the row a key stands for: the row of its part with its path, line and group; for a group that is gone, the first
+    // item shown under its folder in its part; else the row of its part with its path; else the row with its path in the other part, which is where a row
+    // goes when it leaves its part. -1 when none is shown.
     private int IndexOfRow(RowKey key)
     {
-        bool SamePath(FindRow row) => PathComparison.Comparer.Equals(row.Entry.FullPath, key.Path);
-        int index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && SamePath(row) && row.Line?.LineNumber == key.Line);
-        if (index < 0)
+        int index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && IsFolderRow(row, key.Path) && row.Line?.LineNumber == key.Line && GroupOf(row) == key.Group);
+        if (index < 0 && key.Group >= 0 && key.Path is { } folder)
         {
-            index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && SamePath(row));
+            index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && !row.IsDirectory && IsUnderFolder(row, folder));
         }
 
         if (index < 0)
         {
-            index = Array.FindIndex(_shown, SamePath);
+            index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && IsFolderRow(row, key.Path));
+        }
+
+        if (index < 0)
+        {
+            index = Array.FindIndex(_shown, row => IsFolderRow(row, key.Path));
         }
 
         return index;

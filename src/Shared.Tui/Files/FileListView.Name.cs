@@ -5,19 +5,21 @@ using Shared.Core;
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// The name of the rows as they are drawn: the indent of the depth, the glyph of a directory row, the bullet of a pinned row, the icon, the directory
-/// part and the name. Each character has a tone, which gives its colour, and whether it is a matched character of the search (see <see cref="FindRows"/>).
+/// The name of the rows as they are drawn: the indent of the depth, the glyph of a directory row, the bullet of a pinned row, the icon, the label of a
+/// header, the directory part and the name. Each character has a tone, which gives its colour, and whether it is a matched character of the search (see
+/// <see cref="FindRows"/>).
 /// </summary>
 /// <remarks>
 /// A plain listing draws the same as before: its name is one piece, with the colour of its entry. In a search only the last part of a name is in the
 /// colour of its entry (the folder colour for a folder, the file colour for a file): the label and the parent folders, such as the directory part of
-/// a file, are in the normal foreground. The matched characters take the match colour, in bold, whatever their part.
+/// a file, are in the normal foreground. The label of a header is in the label colour, bold. The matched characters take the match colour, in bold,
+/// whatever their part.
 /// </remarks>
 public sealed partial class FileListView
 {
     // The tone of a character of a name: plain for the indent, the folder colour for a folder's part, and the file colour for a file's part. A dim tone
     // is the secondary text of a row, such as a file's count of matching lines and a line's number. The text tone is the normal foreground, for a
-    // line's text. The bullet of a pinned row has the repository colour.
+    // line's text. The bullet of a pinned row has the repository colour, and the label of a header the section colour.
     private enum NameTone
     {
         Plain,
@@ -26,6 +28,7 @@ public sealed partial class FileListView
         Dim,
         Text,
         Pin,
+        Section,
     }
 
     // A name as drawn: its text, and the tone and the match of each character of it.
@@ -34,13 +37,13 @@ public sealed partial class FileListView
     // The name of a row as drawn after the gutter. The icon and the last part of the name take the entry's tone. The label, the directory part and the
     // parent folders of the name are in the normal foreground, so that the folder or file is what stands out. The glyph of a directory row is a triangle,
     // pointing down when the row is expanded and right when it is collapsed, and it takes the folder tone. A pinned row has its bullet after the glyph,
-    // before the icon. A header's path that does not fit the width is cut in the middle of its parent folders, so that its last part, which tells headers
-    // apart, stays visible. Every other name is cut at its end when it is drawn.
+    // before the icon. The directory part of a row that does not fit the width is cut in the middle, so that its start and its name stay visible, and the
+    // name is cut at its end only when it does not fit alone (see FilePaths.CutMiddle). A header with no folder has no entry, and no icon.
     private NameLine NameLineOf(int row, int width)
     {
         FindRow found = _shown[row];
-        FolderEntry entry = found.Entry;
-        NameTone nameTone = entry.IsFolder ? NameTone.Folder : NameTone.File;
+        FolderEntry? entry = found.Entry;
+        NameTone nameTone = entry is { IsFolder: true } ? NameTone.Folder : NameTone.File;
         var matches = new HashSet<int>(found.Matched);
         var text = new StringBuilder();
         var tones = new List<NameTone>();
@@ -61,7 +64,7 @@ public sealed partial class FileListView
         Add(new string(' ', 2 * found.Depth), NameTone.Plain, -1);
         if (found.IsDirectory)
         {
-            Add(CollapsedSetOf(found.IsGiven).Contains(entry.FullPath) ? "▸ " : "▾ ", NameTone.Folder, -1);
+            Add(CollapsedSetOf(found.IsGiven).Contains(FindRows.CollapseKey(found)) ? "▸ " : "▾ ", NameTone.Folder, -1);
         }
 
         if (found.Pinned)
@@ -69,23 +72,29 @@ public sealed partial class FileListView
             Add("• ", NameTone.Pin, -1);
         }
 
-        if (UseNerdIcons)
+        if (UseNerdIcons && entry is not null)
         {
             Add(_icons.GetIconWithOptionalSpace(entry.IsFolder ? Files.DirectoryInfo.New(entry.FullPath) : Files.FileInfo.New(entry.FullPath)), nameTone, -1);
         }
 
-        Add(found.Label, NameTone.Text, -1);
-        Add(found.Directory, NameTone.Text, 0);
+        Add(found.Label, NameTone.Section, -1);
+
+        // The directory part is the text before the name: the row's directory and the parent folders of its name, which is the part that is cut.
         int parents = ParentsLength(found.Name);
         string last = found.Name[parents..];
-        string above = found.Name[..parents];
-        if (found.IsHeader)
+        string directory = FileListText.Printable(found.Directory + found.Name[..parents]);
+        int room = width - TextWidth.Columns(text.ToString()) - TextWidth.Columns(FileListText.Printable(last));
+        string kept = FilePaths.CutMiddle(directory, room, out int head, out int tail);
+        for (int k = 0; k < kept.Length; k++)
         {
-            above = FilePaths.CutMiddle(above, width - TextWidth.Columns(text.ToString()) - TextWidth.Columns(FileListText.Printable(last)));
+            // A character of the cut text is the character of the directory it keeps, or none for the ellipsis between the head and the tail.
+            int source = k < head ? k : k >= kept.Length - tail ? directory.Length - (kept.Length - k) : -1;
+            text.Append(kept[k]);
+            tones.Add(NameTone.Text);
+            matched.Add(source >= 0 && matches.Contains(source));
         }
 
-        Add(above, NameTone.Text, found.Directory.Length);
-        Add(last, nameTone, found.Directory.Length + parents);
+        Add(last, nameTone, directory.Length);
         if (found.LineCount > 0)
         {
             Add("  ", nameTone, -1);
