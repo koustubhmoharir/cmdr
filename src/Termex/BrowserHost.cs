@@ -14,13 +14,14 @@ internal interface IBrowserHost
     bool OpenFile(string path);
 
     /// <summary>
-    /// Opens a file as <see cref="OpenFile"/> does, then goes to a line and a column of it when its editor can (see <see cref="ILineNavigation"/>).
-    /// Returns false when it could not be opened.
+    /// Opens a file as <see cref="OpenFile"/> does, then goes to a match of the query at a line and a column of it when its editor can (see
+    /// <see cref="ILineNavigation"/>). Returns false when it could not be opened.
     /// </summary>
     /// <param name="path">The file.</param>
-    /// <param name="line">The line, counted from 1.</param>
-    /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
-    bool OpenFileAt(string path, int line, int column);
+    /// <param name="query">The query of the search that found the match.</param>
+    /// <param name="line">The line of the match, counted from 1.</param>
+    /// <param name="column">The column of the match, counted from 0 in UTF-16 units.</param>
+    bool OpenFileAt(string path, SearchQuery query, int line, int column);
 
     /// <summary>
     /// Creates the file the user named and opens it in its editor, which does not ask again whether to create it. Returns false when it could
@@ -60,6 +61,13 @@ internal interface IBrowserHost
 
     /// <summary>Called when the folder shown changed, so that the tab label can follow.</summary>
     void BrowserChanged();
+
+    /// <summary>The recent files of the name find, grouped relative to a folder (see <see cref="RecentSession"/>). Its collapsed rows are shared by the panes.</summary>
+    /// <param name="folder">The folder the groups are relative to.</param>
+    RecentSession RecentFiles(string folder);
+
+    /// <summary>Tells the host that a file or folder was renamed, so that the recent files follow it. Nothing is changed when there is no recent list.</summary>
+    void Renamed(string oldPath, string newPath);
 
     /// <summary>
     /// Starts a copy, move or delete in the background. Returns false, after telling the user, when another job is running, and then nothing is

@@ -524,6 +524,139 @@ public sealed class TextAreaSearchTests
         }
     }
 
+    // Sixty lines of eight characters each, so that line n starts at offset 8 * (n - 1). Six rows show five of them.
+    private static readonly string Lines = string.Concat(Enumerable.Range(1, 60).Select(n => $"line {n:00}\n"));
+
+    [Fact]
+    public void FindAt_selects_the_first_match_at_or_after_the_offset_with_the_caret_at_its_end_and_the_bar_unfocused()
+    {
+        using var f = new Fixture("one two one");
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                bool found = f.Search.FindAt(new SearchQuery("one", false, false, false), 1);
+
+                Assert.True(found);
+                Assert.Equal(8, f.Area.SelectionStart);
+                Assert.Equal(11, f.Area.CaretOffset);
+                Assert.Equal("2 of 2", f.Bar.Status);
+                Assert.True(f.Search.IsOpen);
+                Assert.True(f.Bar.Visible);
+                Assert.False(f.Bar.HasFieldFocus);
+                Assert.True(f.Area.HasFocus);
+                Assert.Equal("one", f.Bar.Query.Text);
+            });
+    }
+
+    [Fact]
+    public void FindAt_selects_nothing_and_does_not_wrap_when_no_match_starts_at_or_after_the_offset()
+    {
+        using var f = new Fixture("one two one");
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                bool found = f.Search.FindAt(new SearchQuery("one", false, false, false), 9);
+
+                Assert.False(found);
+                Assert.False(f.Area.HasSelection);
+                Assert.Equal(9, f.Area.CaretOffset);
+            });
+    }
+
+    [Fact]
+    public void F3_brings_a_match_that_the_move_scrolls_to_into_the_middle_and_leaves_one_on_the_screen_where_it_is()
+    {
+        using var f = new Fixture(Lines, height: 6);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Press(Key.F.WithCtrl);
+                f.Type("line");
+                f.Press(Key.F3);
+                Assert.Equal(0, f.Area.Viewport.Y);
+                Assert.Equal("2 of 60", f.Bar.Status);
+            },
+            () =>
+            {
+                // Line 2 is in the second row, on the screen: the view does not move.
+                Assert.Equal(0, f.Area.Viewport.Y);
+
+                for (int i = 0; i < 8; i++)
+                {
+                    f.Press(Key.F3);
+                }
+            },
+            () =>
+            {
+                // Line 10 is in the tenth row: the move scrolled it in, so it is shown in the middle row of the five the text area has.
+                Assert.Equal("10 of 60", f.Bar.Status);
+                Assert.Equal(2, f.Area.CaretVisibleRow - f.Area.Viewport.Y);
+            });
+    }
+
+    [Fact]
+    public void CenterCaretRow_shows_the_caret_row_in_the_middle_of_the_rows_when_the_text_allows_it()
+    {
+        using var f = new Fixture(Lines, height: 6);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.CaretOffset = 8 * 29;
+                f.Area.CenterCaretRow();
+            },
+            () =>
+            {
+                Assert.Equal(2, f.Area.CaretVisibleRow - f.Area.Viewport.Y);
+            });
+    }
+
+    [Fact]
+    public void CenterCaretRow_does_not_move_the_top_past_the_start_of_the_text()
+    {
+        using var f = new Fixture(Lines, height: 6);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.CaretOffset = 8 * 1;
+                f.Area.CenterCaretRow();
+            },
+            () =>
+            {
+                Assert.Equal(0, f.Area.Viewport.Y);
+            });
+    }
+
+    [Fact]
+    public void CenterCaretRow_is_dropped_when_the_caret_moves_before_the_draw()
+    {
+        using var f = new Fixture(Lines, height: 6);
+
+        f.Run(
+            () =>
+            {
+                f.Area.SetFocus();
+                f.Area.CaretOffset = 8 * 29;
+                f.Area.CenterCaretRow();
+                f.Area.CaretOffset = 8 * 30;
+            },
+            () =>
+            {
+                // The caret moved on, so no middle was asked for: the caret is on the bottom row, as the scroll to it leaves it.
+                Assert.NotEqual(2, f.Area.CaretVisibleRow - f.Area.Viewport.Y);
+                Assert.Equal(8 * 30, f.Area.CaretOffset);
+            });
+    }
+
     /// <summary>A text area in a window with its search bar on the last row, run on the application's loop.</summary>
     private sealed class Fixture : IDisposable
     {

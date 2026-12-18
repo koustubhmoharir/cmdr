@@ -435,5 +435,68 @@ public class RecentFilesTests
         Assert.Empty(recent.Pinned);
     }
 
+    [Fact]
+    public void RemoveUnder_removes_the_entries_and_pins_equal_to_or_below_the_folder_and_no_other_path()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("sub/a.json"));
+        recent.Add(dir.File("other.json"));
+        recent.Add(dir.File("subway.json"));
+        recent.Add(dir.File("sub/deep/b.json"));
+        recent.Pin(dir.File("sub"));
+
+        Assert.True(recent.RemoveUnder(dir.File("sub")));
+
+        Assert.Equal(new[] { dir.File("subway.json"), dir.File("other.json") }, recent.Files);
+        Assert.Empty(recent.Pinned);
+        Assert.False(recent.RemoveUnder(dir.File("sub")));
+    }
+
+    [Fact]
+    public void Replace_moves_the_entries_and_pins_below_the_old_path_to_the_new_one_in_their_places()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("a/y.json"));
+        recent.Add(dir.File("ab.json"));
+        recent.Add(dir.File("a/x.json"));
+        recent.Pin(dir.File("a"));
+
+        Assert.True(recent.Replace(dir.File("a"), dir.File("c")));
+
+        Assert.Equal(new[] { dir.File("c/x.json"), dir.File("ab.json"), dir.File("c/y.json") }, recent.Files);
+        Assert.True(recent.IsPinned(dir.File("c")));
+        Assert.False(recent.IsPinned(dir.File("a")));
+    }
+
+    [Fact]
+    public void Replace_lets_a_moved_entry_take_the_place_of_an_entry_already_at_the_new_path_and_keeps_either_pin()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("new.json"));
+        recent.Add(dir.File("old.json"));
+        recent.Pin(dir.File("old.json"));
+
+        Assert.True(recent.Replace(dir.File("old.json"), dir.File("new.json")));
+
+        Assert.Equal(new[] { dir.File("new.json") }, recent.Files);
+        Assert.True(recent.IsPinned(dir.File("new.json")));
+        Assert.False(recent.IsPinned(dir.File("old.json")));
+    }
+
+    [Fact]
+    public void Replace_returns_false_and_changes_nothing_when_no_entry_or_pin_is_at_or_below_the_old_path()
+    {
+        using var dir = new TempDir();
+        var recent = RecentFiles.Load(dir.File("recent.json"));
+        recent.Add(dir.File("a.json"));
+
+        Assert.False(recent.Replace(dir.File("missing.json"), dir.File("new.json")));
+
+        Assert.Equal(new[] { dir.File("a.json") }, recent.Files);
+    }
+
     private static string Quote(string value) => JsonSerializer.Serialize(value);
 }

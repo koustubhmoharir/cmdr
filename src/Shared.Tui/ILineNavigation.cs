@@ -1,3 +1,5 @@
+using Shared.Core;
+
 namespace Shared.Tui;
 
 /// <summary>
@@ -13,4 +15,15 @@ public interface ILineNavigation
     /// <param name="line">The line, counted from 1.</param>
     /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
     void GoToLine(int line, int column);
+
+    /// <summary>
+    /// Goes to a match of a query at a line and a column: the editor's find is opened with the query, without the focus, and the first match that
+    /// starts at or after the place is selected, with its row in the middle of the text. A line is clamped to the lines of the text, and a column to
+    /// the length of its line. When no match starts there any more (the text changed), the editor goes to the line, with its row in the middle.
+    /// Raised on the UI thread.
+    /// </summary>
+    /// <param name="query">The query of the search that found the match.</param>
+    /// <param name="line">The line of the match, counted from 1.</param>
+    /// <param name="column">The column of the match, counted from 0 in UTF-16 units.</param>
+    void GoToMatch(SearchQuery query, int line, int column);
 }

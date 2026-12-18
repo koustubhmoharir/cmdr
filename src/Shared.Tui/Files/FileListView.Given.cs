@@ -1,96 +1,132 @@
+using Shared.Core;
+
 namespace Shared.Tui.Files;
 
 /// <summary>
-/// The Given mode of the find session of <see cref="FileListView"/>: rows the owner gives, such as the recent files (<see cref="FindMode.Given"/>). The
-/// list draws them with its columns and details, and moves over them with its tree keys, but it searches nothing and filters nothing: the owner gives
-/// the rows again to change them. Opening a folder, or a search, ends the session.
+/// The rows a name find takes from its owner (<see cref="GivenSource"/>), such as the recent files. They are listed above the search's results, and the
+/// list draws and moves over them as it does the results. The list neither searches nor filters them: the owner gives them again as the find changes.
 /// </summary>
 public sealed partial class FileListView
 {
     /// <summary>
-    /// Shows rows the owner gives, in the Given mode. The first call outside a Given session begins one, as a search begins one: the folder shown is
-    /// remembered, the marks are cleared, and the directory rows collapsed are <paramref name="collapsed"/>. A later call in the session replaces the
-    /// rows and keeps the collapsed rows of the session, so <paramref name="collapsed"/> is ignored there. The cursor stays on
-    /// <paramref name="keepPath"/> when that row is shown, else goes to <paramref name="fallbackRow"/>, clamped. Does nothing when no folder is shown.
+    /// The owner's rows for a name find (see <see cref="GivenRows"/>). They are asked for when the words, the scope, the hidden folders or the filter of
+    /// the find change, on <see cref="Refresh"/> and on <see cref="RefreshGiven"/>, but not as results arrive. A find with words lists its header and its
+    /// results below them. Null gives no rows and no header, so a name find is a search of the names only.
     /// </summary>
-    /// <param name="rows">The rows, in the order they are shown, depth first (see <see cref="GivenRow"/>).</param>
-    /// <param name="keepPath">The full path of the row the cursor stays on when it is shown, or null.</param>
-    /// <param name="fallbackRow">The row the cursor goes to when the row at <paramref name="keepPath"/> is not shown.</param>
-    /// <param name="collapsed">The full paths of the directory rows collapsed when the session begins. Null collapses none.</param>
-    /// <param name="expandAll">
-    /// True to show every directory row expanded. The rows collapsed are not forgotten, and while this is set Left and Right do not collapse and
-    /// expand a row. Each call sets it again, so the owner shows the rows as they were when it is false.
-    /// </param>
-    public void ShowGiven(IReadOnlyList<GivenRow> rows, string? keepPath, int fallbackRow, IEnumerable<string>? collapsed = null, bool expandAll = false)
+    public Func<GivenRequest, GivenRows>? GivenSource { get; set; }
+
+    /// <summary>
+    /// The full paths of the owner's directory rows collapsed in an empty find. It is the owner's set, changed in place as the rows are collapsed and
+    /// expanded, so the owner keeps it when the find ends. A find with words keeps its own collapsed rows.
+    /// </summary>
+    public HashSet<string> GivenCollapsed { get; set; } = new(PathComparison.Comparer);
+
+    /// <summary>
+    /// Whether the cursor is on a header, which is never marked, selected or given to a file operation. A header's entry is its folder, so it is a folder
+    /// that the cursor is on, as <see cref="Current"/> says.
+    /// </summary>
+    public bool CurrentIsHeader => _cursor >= 0 && _cursor < _shown.Length && _shown[_cursor].IsHeader;
+
+    /// <summary>The entries of the owner's rows that are shown, in order: the rows the owner gives, and its headers. None outside a name find.</summary>
+    public IReadOnlyList<FolderEntry> GivenEntries => [.. _shown.Where(row => row.IsGiven).Select(row => row.Entry)];
+
+    /// <summary>
+    /// The entries of the search's results, below the header of a find with words, in order. The header itself is not one of them, and none are listed
+    /// while the find has no words, as there is no header then.
+    /// </summary>
+    public IReadOnlyList<FolderEntry> FoundEntries => [.. _shown
+        .SkipWhile(row => !(row.IsHeader && !row.IsGiven))
+        .Skip(1)
+        .Select(row => row.Entry)];
+
+    /// <summary>
+    /// Asks the owner for its rows again and shows them, keeping the cursor on its row. Does nothing outside a name find, which is the only find with
+    /// rows of the owner's. The results are not searched again.
+    /// </summary>
+    public void RefreshGiven()
     {
-        ArgumentNullException.ThrowIfNull(rows);
-        if (_disposed || Folder.Length == 0)
+        if (_disposed || !IsNameFind)
         {
             return;
         }
 
-        // A load still pending, also one that EndGiven started to end this session, would end the session these rows are shown in once it applied, so
-        // it is cancelled, and the session goes on.
-        CancelLoad();
-        if (!IsGiven)
-        {
-            CancelSearchWorker();
-            BeginFindSession(given: true);
-            if (collapsed is not null)
-            {
-                _collapsed.UnionWith(collapsed);
-            }
-
-            // A Given session starts with no marks, and no search's run or results: it shows only the rows given.
-            _marks.Clear();
-            _run = null;
-            _searchRun = null;
-            IsSearching = true;
-            SetSearchMode(FindMode.Given);
-            SearchTerms = string.Empty;
-            ContentQuery = null;
-            ContentStatus = null;
-            _contentFiles = [];
-            ContentFileCount = 0;
-            MatchCount = 0;
-            IsSearchTruncated = false;
-            Error = null;
-            _searchKeepsCursor = false;
-            ResetNameWidth();
-        }
-
-        _expandAll = expandAll;
-        PutRows([.. rows.Select(RowOf)], keepPath, fallbackRow);
+        AskGiven();
+        ReplaceFound(CursorKey, _cursor);
         Notify();
     }
 
-    /// <summary>
-    /// Ends the Given session. The folder shows again, with the selection it had when the session began, as a find ends. Does nothing outside a
-    /// Given session.
-    /// </summary>
-    public void EndGiven()
+    // Asks the owner for its rows, for the words, the scope and the hidden folders as they are now. Only a name find has rows of the owner's, so the other
+    // finds have none, and the rows last given are kept for as long as the name find is shown.
+    private void AskGiven() =>
+        _given = IsNameFind ? GivenSource?.Invoke(new GivenRequest(SearchTerms, SearchScope, [.. _excluded])) : null;
+
+    // The rows of a name find, in order: the owner's rows, then with words a header and the results one level deeper than it. Without an owner's rows the
+    // results are the rows. The results are already filtered and grouped by folder (see FindRows).
+    private List<FindRow> NameRows(FolderSearchResult[] kept)
     {
-        if (_disposed || !IsGiven)
+        List<FindRow> results = FindRows.Group(kept);
+        if (_given is not { } given)
         {
-            return;
+            return results;
         }
 
-        EndSearch();
+        var listed = new List<FindRow>(given.Rows.Select(RowOf));
+        if (!IsEmptyFind)
+        {
+            // The header shows also when there are no results, so that the find says where it looked.
+            listed.Add(HeaderRow(given));
+            listed.AddRange(results.Select(row => row with { Depth = row.Depth + 1 }));
+        }
+
+        return listed;
     }
 
-    /// <summary>
-    /// The full paths of the directory rows collapsed in the find session: those a Given session began with, and those collapsed since. They are
-    /// kept until the next find session begins, so the owner can keep them after the session ends.
-    /// </summary>
-    public IReadOnlyCollection<string> CollapsedRows => _collapsed.ToArray();
+    // The paths of the files the owner gives. A search result of one of them is left out, since the owner's row shows the file, and so it is not counted.
+    private HashSet<string> OwnFiles()
+    {
+        var files = new HashSet<string>(PathComparison.Comparer);
+        if (_given is { } given)
+        {
+            foreach (GivenRow row in given.Rows)
+            {
+                if (!row.Entry.IsFolder)
+                {
+                    files.Add(row.Entry.FullPath);
+                }
+            }
+        }
 
-    /// <summary>
-    /// The text shown in place of the rows when a Given session has none, such as <c>No recent files.</c>. Null shows the usual <c>No matches.</c>
-    /// The owner sets it with the rows, since it may depend on them.
-    /// </summary>
-    public string? GivenEmptyText { get; set; }
+        return files;
+    }
 
-    // The row shown for a row the owner gives: a find's row, with its bullet and its faint flag.
-    private static FindRow RowOf(GivenRow row) =>
-        new(row.Entry, row.Depth, row.IsDirectory, row.Directory, row.Name, row.Matched, Pinned: row.Pinned, Faint: row.Faint);
+    // The header above the results of a find with words: a directory row at depth zero, whose text is the owner's path and label, and whose entry is the folder
+    // searched. Enter on it narrows the search to that folder, which does nothing, as the search is in it already.
+    private FindRow HeaderRow(GivenRows given)
+    {
+        string scope = SearchScope;
+        string name = Path.GetFileName(Path.TrimEndingDirectorySeparator(scope));
+        return new FindRow(
+            new FolderEntry(name, scope, true, false, null, null),
+            0,
+            true,
+            string.Empty,
+            given.FoundHeader,
+            [],
+            IsHeader: true,
+            Label: given.FoundLabel);
+    }
+
+    // The row shown for a row the owner gives: a find's row, with its bullet, its faint flag, its label and its header flag.
+    private static FindRow RowOf(GivenRow row) => new(
+        row.Entry,
+        row.Depth,
+        row.IsDirectory,
+        row.Directory,
+        row.Name,
+        row.Matched,
+        Pinned: row.Pinned,
+        Faint: row.Faint,
+        IsGiven: true,
+        IsHeader: row.IsHeader,
+        Label: row.Label);
 }

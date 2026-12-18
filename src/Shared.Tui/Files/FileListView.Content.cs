@@ -11,7 +11,8 @@ public sealed partial class FileListView
     /// <summary>
     /// Searches the files below the folder, or the scope of the session, for the text of the query, and shows the files with their matching lines.
     /// Within a find session it replaces the search that runs or is shown, in the current scope, and keeps the folders hidden and the rows collapsed
-    /// of the session. A blank pattern text ends the search, as a blank <see cref="Search"/> does. An invalid regex shows its error and no rows.
+    /// of the session. A blank pattern text ends the find, as a blank <see cref="Search"/> does without a <see cref="GivenSource"/>. An invalid regex
+    /// shows its error and no rows.
     /// </summary>
     /// <param name="query">The text and its toggles, and the include and exclude globs and the ignored toggle of the find row.</param>
     public void SearchContent(ContentQuery query)
@@ -24,7 +25,7 @@ public sealed partial class FileListView
 
         if (query.Pattern.Text.Length == 0)
         {
-            EndSearch();
+            EndFind();
             return;
         }
 
@@ -34,7 +35,7 @@ public sealed partial class FileListView
         }
 
         CancelLoad();
-        BeginFindSession(given: false);
+        BeginFindSession();
         IsSearching = true;
         SetSearchMode(FindMode.Content);
         ContentQuery = query;
@@ -56,9 +57,6 @@ public sealed partial class FileListView
 
         Notify();
     }
-
-    // The line number of the line row under the cursor, or null when the cursor is on a file or folder row.
-    private int? CurrentLine => _cursor >= 0 && _cursor < _shown.Length ? _shown[_cursor].Line?.LineNumber : null;
 
     // Starts the content search of the query in the folder, as a work for the worker. An error (an invalid pattern) ends the search at once, with no rows.
     private SearchWork? StartContentWork(string folder, IReadOnlyList<string> excluded)
@@ -88,21 +86,17 @@ public sealed partial class FileListView
             });
     }
 
-    // Shows the files of a content search as found so far, on the UI thread, with the cursor kept on its line when the search keeps it.
+    // Shows the files of a content search as found so far, on the UI thread, with the cursor kept on its row when the search keeps it.
     private void ShowContent(ContentSearchSnapshot snapshot)
     {
         ContentStatus = snapshot;
         _contentFiles = snapshot.Files;
-        ReplaceContent(
-            snapshot.Files,
-            _searchKeepsCursor ? Current?.FullPath : null,
-            _searchKeepsCursor ? CurrentLine : null,
-            _searchKeepsCursor ? _cursor : 0);
+        ReplaceContent(snapshot.Files, _searchKeepsCursor ? CursorKey : null, _searchKeepsCursor ? _cursor : 0);
     }
 
     // Puts the files of a content search in place: a file in a hidden folder, or one the filter refuses, is not listed, and the matching lines count
     // the lines of the files listed.
-    private void ReplaceContent(IReadOnlyList<ContentFileMatch> files, string? keepPath, int? keepLine, int fallbackRow)
+    private void ReplaceContent(IReadOnlyList<ContentFileMatch> files, RowKey? keep, int fallbackRow)
     {
         _raw = [.. files.Select(file => file.Entry)];
         Func<FolderEntry, bool>? filter = _filter;
@@ -111,7 +105,7 @@ public sealed partial class FileListView
             .ToArray();
         MatchCount = kept.Sum(file => file.Lines.Count);
         ContentFileCount = kept.Length;
-        PutRows(FindRows.GroupContent(kept), keepPath, fallbackRow, keepLine);
+        PutRows(FindRows.GroupContent(kept), keep, fallbackRow);
     }
 
     // The content search of the default seam: the files below the folder, with the excluded folders left out.

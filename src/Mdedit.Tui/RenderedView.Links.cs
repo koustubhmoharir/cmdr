@@ -12,8 +12,11 @@ namespace Mdedit.Tui;
 /// </summary>
 internal sealed partial class RenderedView
 {
-    // The place that GoTo was asked for before the view had a width, taken when the first layout is built.
-    private (int Caret, int Top)? _pendingGoTo;
+    // The place that a go-to was asked for before the view had a width, taken when the first layout is built (see WhenLaidOut).
+    private Action? _pendingGoTo;
+
+    // True when the cursor's row is to be shown in the middle at the next draw, after the layout (see GoToCentred).
+    private bool _centreAtDraw;
 
     /// <summary>
     /// Raised by a Ctrl+click on a link cell, after the caret went to the clicked cell. The window follows the link. A plain click does not
@@ -73,15 +76,65 @@ internal sealed partial class RenderedView
     /// </summary>
     /// <param name="caretOffset">The caret's absolute source offset.</param>
     /// <param name="topOffset">The absolute source offset whose line is the top line.</param>
-    public void GoTo(int caretOffset, int topOffset)
+    public void GoTo(int caretOffset, int topOffset) => WhenLaidOut(() => ApplyGoTo(caretOffset, topOffset));
+
+    /// <summary>
+    /// Places the caret at a source offset, as <see cref="GoTo"/> does, and shows the caret's row in the middle of the rows, as far as the document
+    /// allows. The middle is taken at the next draw, after the layout, so that a search bar opened just before takes its row first. Used for a
+    /// match that the browser's find or the search bar goes to.
+    /// </summary>
+    /// <param name="caretOffset">The caret's absolute source offset.</param>
+    public void GoToCentred(int caretOffset) => WhenLaidOut(() =>
+    {
+        ApplyGoTo(caretOffset, caretOffset);
+        _centreAtDraw = true;
+    });
+
+    /// <summary>
+    /// Selects an exact source range, as <see cref="SelectRange"/> does, and shows the cursor's row in the middle of the rows, as
+    /// <see cref="GoToCentred"/> does. Used for a search match that a move of the search goes to from outside the view.
+    /// </summary>
+    /// <param name="range">The range, in absolute source offsets.</param>
+    public void SelectRangeCentred(SourceRange range) => WhenLaidOut(() =>
+    {
+        // A selection needs a cursor, and the view may have none yet, so the cursor goes to the range's start first. The middle is taken at the draw.
+        ApplyGoTo(range.Start, range.Start);
+        SelectRange(range);
+        _centreAtDraw = true;
+    });
+
+    // Runs a go-to now when the view has a layout, and otherwise keeps it for the first layout (see TakePendingGoTo).
+    private void WhenLaidOut(Action goTo)
     {
         if (!SyncLayout())
         {
-            _pendingGoTo = (caretOffset, topOffset);
+            _pendingGoTo = goTo;
             return;
         }
 
-        ApplyGoTo(caretOffset, topOffset);
+        goTo();
+    }
+
+    // Moves the top line so that the cursor's line is in the middle of the rows, as far as the document allows. The top line is not moved past
+    // either end of the document.
+    private void CentreCursorRow()
+    {
+        if (!HasCursor)
+        {
+            return;
+        }
+
+        int topBefore = _top;
+        _top = Math.Clamp(_line - (ViewportHeight / 2), 0, MaxTop());
+        if (_top == topBefore)
+        {
+            return;
+        }
+
+        SyncTracking();
+        UpdateCursor();
+        SetNeedsDraw();
+        PositionChanged?.Invoke();
     }
 
     // Places the caret and the top line of a GoTo in the built layout.
@@ -110,16 +163,16 @@ internal sealed partial class RenderedView
         }
     }
 
-    // Applies the place that GoTo kept, when the first layout is built; returns false when there is none.
+    // Runs the go-to that WhenLaidOut kept, when the first layout is built; returns false when there is none.
     private bool TakePendingGoTo()
     {
-        if (_pendingGoTo is not { } pending)
+        if (_pendingGoTo is not { } goTo)
         {
             return false;
         }
 
         _pendingGoTo = null;
-        ApplyGoTo(pending.Caret, pending.Top);
+        goTo();
         return true;
     }
 

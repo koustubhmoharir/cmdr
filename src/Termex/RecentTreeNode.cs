@@ -15,11 +15,12 @@ internal enum RecentGroupKind
 
 /// <summary>One group of the Recent files list: its header and the tree of files under it.</summary>
 /// <param name="Kind">Which group this is.</param>
-/// <param name="Header">The header text, for example <c>In ~/src</c>, <c>In repository cmdr</c> or <c>Elsewhere</c>.</param>
-/// <param name="Root">The group's node. Its key is the group kind's name, and its name is the header.</param>
+/// <param name="Label">The text before the header's path, which is drawn in the normal foreground: <c>In </c>, <c>In repository </c> or <c>Elsewhere</c>.</param>
+/// <param name="Text">The path of the header, such as <c>~/src</c> or <c>cmdr</c>. Empty for Elsewhere, which has no header row.</param>
+/// <param name="Root">The group's node. Its key is the group kind's name, and its name is the label and the text.</param>
 /// <param name="Base">The folder the group is relative to: the context for Folder, the repository root for Repository, and null for Elsewhere,
 /// which has no single folder of its own.</param>
-internal sealed record RecentGroup(RecentGroupKind Kind, string Header, RecentTreeNode Root, string? Base);
+internal sealed record RecentGroup(RecentGroupKind Kind, string Label, string Text, RecentTreeNode Root, string? Base);
 
 /// <summary>
 /// A folder node of the Recent files list, or the node of a group. It holds the files whose folder is this node, in recency order, and its
@@ -51,4 +52,12 @@ internal sealed record RecentTreeNode(
 /// <param name="Extension">The extension without the dot, in lower case; empty when there is none. A view colours files by it.</param>
 /// <param name="Missing">Whether the file does not exist (see the <c>exists</c> check of <see cref="RecentTree.Build"/>).</param>
 /// <param name="Pinned">Whether the file is pinned. A pinned file stays in the list when it is truncated, and it is listed first in its node.</param>
-internal sealed record RecentFileItem(string FullPath, string Directory, string FileName, string Extension, bool Missing, bool Pinned);
+/// <param name="Matched">The indexes into <paramref name="FileName"/> of the characters that matched the words of the find, or none when there is no find.</param>
+internal sealed record RecentFileItem(
+    string FullPath,
+    string Directory,
+    string FileName,
+    string Extension,
+    bool Missing,
+    bool Pinned,
+    IReadOnlyList<int> Matched);

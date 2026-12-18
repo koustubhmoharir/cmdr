@@ -29,7 +29,7 @@ public sealed partial class BrowserViewTests
     {
         Press(h, Key.F.WithCtrl);
         Type(h, "x");
-        foreach (bool tick in WaitFor(() => h.List.IsSearching && !h.List.IsSearchRunning && h.List.Entries.Count == rows, "The search")) yield return tick;
+        foreach (bool tick in WaitFor(() => h.List.IsSearching && !h.List.IsSearchRunning && h.List.FoundEntries.Count == rows, "The search")) yield return tick;
         Press(h, Key.Enter);
         yield return true;
         Assert.True(h.List.HasFocus);
@@ -88,7 +88,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Enter);
             string docs = System.IO.Path.Combine(h.Root, "docs");
             foreach (bool tick in WaitFor(() => h.List.SearchScope == docs && !h.List.IsSearchRunning, "The narrowed search")) yield return tick;
-            Assert.Equal(["x1.txt", "x2.txt", "x3.txt"], Names(h.List).Order());
+            Assert.Equal(["x1.txt", "x2.txt", "x3.txt"], h.List.FoundEntries.Select(entry => entry.Name).Order());
             Assert.Equal("x", h.Find.Text);
             Assert.True(h.Browser.FindRow.Visible);
             Assert.Contains("in docs", Row(h, 0));
@@ -113,7 +113,7 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in FindX(h, rows: 10)) yield return tick;
             CursorTo(h, "docs");
             Press(h, Key.D.WithCtrl);
-            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && h.List.Entries.Count == 6, "The search without the folder")) yield return tick;
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && h.List.FoundEntries.Count == 6, "The search without the folder")) yield return tick;
             Assert.DoesNotContain("docs", Names(h.List));
             Assert.DoesNotContain("x1.txt", Names(h.List));
             Assert.Contains("x7.txt", Names(h.List));
@@ -121,7 +121,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Home);
             CursorTo(h, "x8.txt");
             Press(h, Key.D.WithCtrl);
-            Assert.Equal(6, h.List.Entries.Count);
+            Assert.Equal(6, h.List.FoundEntries.Count);
             Assert.Equal("x8.txt", h.List.Current!.Name);
         }
     }
@@ -154,7 +154,9 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in FindX(h, rows: 10)) yield return tick;
             CursorTo(h, "docs");
             yield return true;
-            Assert.Contains("^D Hide", Row(h, h.App.Screen.Height - 1));
+
+            // The find's hints name its keys; hiding a folder is in the palette, which the hints do not repeat.
+            Assert.Contains("Enter Open  ← → Tree  Space Mark  Alt+P Pin  Del Delete", Row(h, h.App.Screen.Height - 1));
 
             IReadOnlyList<PaletteCommand> commands = PaletteOf(h);
             Assert.Contains(commands, command => command.Name == "Hide folder from the search");
@@ -175,7 +177,7 @@ public sealed partial class BrowserViewTests
             Assert.False(h.Browser.FindRow.Visible);
 
             // The search ends while the preview shows, as a Reveal of the active file does.
-            h.List.Search(string.Empty);
+            h.List.EndFind();
             yield return true;
             Assert.Equal(string.Empty, h.Find.Text);
 

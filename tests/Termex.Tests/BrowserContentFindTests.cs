@@ -283,7 +283,10 @@ public sealed partial class BrowserViewTests
             Assert.True(h.Browser.FindRow.Visible);
             Assert.True(h.Find.HasFocus);
             Assert.Equal(string.Empty, h.Find.Text);
-            Assert.False(h.List.IsSearching);
+
+            // The name find is open with no words, which is an empty find: it lists the owner's rows and no results.
+            Assert.True(h.List.IsSearching);
+            Assert.Equal(string.Empty, h.List.SearchTerms);
 
             Type(h, "beta");
             foreach (bool tick in WaitFor(() => h.List.SearchMode == FindMode.Name && h.List.SearchTerms == "beta" && !h.List.IsSearchRunning, "The name search")) yield return tick;
@@ -449,8 +452,8 @@ public sealed partial class BrowserViewTests
             foreach (bool tick in WaitFor(() => !h.List.Visible, "The preview")) yield return tick;
             Assert.False(h.Browser.ContentFind.Visible);
 
-            // The search ends while the preview shows, as a Reveal of the active file does.
-            h.List.Search(string.Empty);
+            // The search ends while the preview shows, as a Reveal of the active file does. Blank words would be an empty name find now, so the search is ended.
+            h.List.EndFind();
             yield return true;
             Assert.Equal(string.Empty, h.Browser.ContentFind.SearchText);
 

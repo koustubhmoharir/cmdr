@@ -19,6 +19,14 @@ namespace Shared.Tui.Files;
 /// </param>
 /// <param name="Pinned">Whether the row has a bullet before its name. Only the rows the owner gives (see <see cref="GivenRow"/>) are pinned.</param>
 /// <param name="Faint">Whether the row is drawn faint. Only the rows the owner gives are faint.</param>
+/// <param name="IsGiven">Whether the row is one the owner gives to a name find (see <see cref="GivenRow"/>), rather than a result of the search.</param>
+/// <param name="IsHeader">
+/// Whether the row is a header. A header is never marked, selected or given to a file operation, whatever its entry is.
+/// </param>
+/// <param name="Label">
+/// The text drawn before the name, in the normal foreground, such as <c>Found in </c> in a header. It is not part of <see cref="Name"/>, so the matched
+/// indexes do not count it. Empty for a row with no label.
+/// </param>
 internal sealed record FindRow(
     FolderEntry Entry,
     int Depth,
@@ -29,7 +37,10 @@ internal sealed record FindRow(
     ContentLine? Line = null,
     int LineCount = 0,
     bool Pinned = false,
-    bool Faint = false);
+    bool Faint = false,
+    bool IsGiven = false,
+    bool IsHeader = false,
+    string Label = "");
 
 /// <summary>
 /// The rows of a list. A plain listing has one row per entry. Search results are grouped by folder with <see cref="PathTree"/>, below the

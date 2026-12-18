@@ -9,8 +9,9 @@ namespace Shared.Tui.Files;
 /// part and the name. Each character has a tone, which gives its colour, and whether it is a matched character of the search (see <see cref="FindRows"/>).
 /// </summary>
 /// <remarks>
-/// A plain listing draws the same as before: its name is one piece, with the colour of its entry. In a search the directory part and a
-/// directory row's name are in the folder colour, the file name in the file colour, and the matched characters are bold and underlined.
+/// A plain listing draws the same as before: its name is one piece, with the colour of its entry. In a search only the last part of a name is in the
+/// colour of its entry (the folder colour for a folder, the file colour for a file): the label and the parent folders, such as the directory part of
+/// a file, are in the normal foreground. The matched characters take the match colour, in bold, whatever their part.
 /// </remarks>
 public sealed partial class FileListView
 {
@@ -30,10 +31,12 @@ public sealed partial class FileListView
     // A name as drawn: its text, and the tone and the match of each character of it.
     private sealed record NameLine(string Text, IReadOnlyList<NameTone> Tones, IReadOnlyList<bool> Matched);
 
-    // The name of a row as drawn after the gutter. The icon and the name take the entry's tone. The directory part takes the folder tone, and so does the
-    // glyph of a directory row, which is a triangle, pointing down when the row is expanded and right when it is collapsed. A pinned row has its bullet
-    // after the glyph, before the icon.
-    private NameLine NameLineOf(int row)
+    // The name of a row as drawn after the gutter. The icon and the last part of the name take the entry's tone. The label, the directory part and the
+    // parent folders of the name are in the normal foreground, so that the folder or file is what stands out. The glyph of a directory row is a triangle,
+    // pointing down when the row is expanded and right when it is collapsed, and it takes the folder tone. A pinned row has its bullet after the glyph,
+    // before the icon. A header's path that does not fit the width is cut in the middle of its parent folders, so that its last part, which tells headers
+    // apart, stays visible. Every other name is cut at its end when it is drawn.
+    private NameLine NameLineOf(int row, int width)
     {
         FindRow found = _shown[row];
         FolderEntry entry = found.Entry;
@@ -58,8 +61,7 @@ public sealed partial class FileListView
         Add(new string(' ', 2 * found.Depth), NameTone.Plain, -1);
         if (found.IsDirectory)
         {
-            // A Given session that shows every row expanded draws the expanded glyph, whatever rows its collapsed set holds.
-            Add(!_expandAll && _collapsed.Contains(entry.FullPath) ? "▸ " : "▾ ", NameTone.Folder, -1);
+            Add(CollapsedSetOf(found.IsGiven).Contains(entry.FullPath) ? "▸ " : "▾ ", NameTone.Folder, -1);
         }
 
         if (found.Pinned)
@@ -72,8 +74,18 @@ public sealed partial class FileListView
             Add(_icons.GetIconWithOptionalSpace(entry.IsFolder ? Files.DirectoryInfo.New(entry.FullPath) : Files.FileInfo.New(entry.FullPath)), nameTone, -1);
         }
 
-        Add(found.Directory, NameTone.Folder, 0);
-        Add(found.Name, nameTone, found.Directory.Length);
+        Add(found.Label, NameTone.Text, -1);
+        Add(found.Directory, NameTone.Text, 0);
+        int parents = ParentsLength(found.Name);
+        string last = found.Name[parents..];
+        string above = found.Name[..parents];
+        if (found.IsHeader)
+        {
+            above = FilePaths.CutMiddle(above, width - TextWidth.Columns(text.ToString()) - TextWidth.Columns(FileListText.Printable(last)));
+        }
+
+        Add(above, NameTone.Text, found.Directory.Length);
+        Add(last, nameTone, found.Directory.Length + parents);
         if (found.LineCount > 0)
         {
             Add("  ", nameTone, -1);
@@ -83,6 +95,10 @@ public sealed partial class FileListView
         return new NameLine(text.ToString(), tones, matched);
     }
 
-    // The name as drawn after the gutter, which is what FitName measures.
-    private string NameCell(int row) => NameLineOf(row).Text;
+    // The name as drawn after the gutter when there is room for all of it, which is what FitName measures.
+    private string NameCell(int row) => NameLineOf(row, int.MaxValue).Text;
+
+    // The length of the parent folders of a name, which are the part up to and including its last separator. A separator that ends the name does not
+    // count, so that the name of a row that is only a separator, such as the root, is all in the folder's tone.
+    private static int ParentsLength(string name) => name.Length > 1 ? name.LastIndexOf('/', name.Length - 2) + 1 : 0;
 }

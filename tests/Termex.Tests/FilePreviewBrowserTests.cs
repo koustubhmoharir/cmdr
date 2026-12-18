@@ -45,8 +45,8 @@ public sealed class FilePreviewBrowserTests
 
         public bool OpenNewFile(string path) { Opened.Add(path); return true; }
 
-        public List<(string Path, int Line, int Column)> OpenedAt { get; } = [];
-        public bool OpenFileAt(string path, int line, int column) { OpenedAt.Add((path, line, column)); return true; }
+        public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
+        public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
 
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add(path); return true; }
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
@@ -58,6 +58,10 @@ public sealed class FilePreviewBrowserTests
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() { }
+
+        public RecentSession RecentFiles(string folder) => new(null, folder, folder, _ => null, File.Exists, Directory.Exists, []);
+
+        public void Renamed(string oldPath, string newPath) { }
 
         // A job runs at once here, and its problems are the errors the browser shows.
         public bool StartFileJob(FileJobRequest request)
@@ -228,7 +232,8 @@ public sealed class FilePreviewBrowserTests
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
             Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Enter Open", hints);
-            Assert.EndsWith("^P Recent  F10 Menu  ^Q Quit", hints.TrimEnd());
+            Assert.EndsWith("F10 Menu  ^Q Quit", hints.TrimEnd());
+            Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }
     }
 
@@ -348,7 +353,7 @@ public sealed class FilePreviewBrowserTests
             Press(h, Key.F.WithCtrl);
             Type(h, "alpha");
             Press(h, Key.Enter);
-            foreach (bool tick in UiScenario.Until(() => !h.List.IsSearchRunning && h.List.Entries.Count == 2, "The search")) yield return tick;
+            foreach (bool tick in UiScenario.Until(() => !h.List.IsSearchRunning && h.List.FoundEntries.Count == 2, "The search")) yield return tick;
             CursorTo(h, "alpha2.txt");
             foreach (bool tick in DetailsRead(h)) yield return tick;
             string[] before = Screen(h);
@@ -359,7 +364,7 @@ public sealed class FilePreviewBrowserTests
             AssertListRestored(h, before, "alpha2.txt");
             Assert.True(h.List.IsSearching);
             Assert.Equal("alpha", h.List.SearchTerms);
-            Assert.Equal(2, h.List.Entries.Count);
+            Assert.Equal(2, h.List.FoundEntries.Count);
         }
     }
 
@@ -407,6 +412,32 @@ public sealed class FilePreviewBrowserTests
 
             Assert.False(h.Preview.ShowsCursor);
             Assert.False(h.Preview.Area.HasFocus);
+        }
+    }
+
+    // The gutter numbers each file line on its first row only: a wrapped line's other rows are blank in the gutter, so the text starts at the same column.
+    [Fact]
+    public void The_gutter_numbers_each_file_line_on_its_first_row_and_a_wrapped_line_has_a_blank_gutter_on_its_other_rows()
+    {
+        string wrapped = new string('w', 300);
+        Scenario(root => Write(root, "text.txt", $"first\n{wrapped}\nthird\n"), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+
+            int first = Enumerable.Range(0, h.App.Screen.Height).First(row => Row(h, row).Contains("first", StringComparison.Ordinal));
+            int start = Enumerable.Range(0, h.App.Screen.Height).First(row => Row(h, row).Contains("www", StringComparison.Ordinal));
+            string firstText = Row(h, first);
+            Assert.Matches(@"\b1 first", firstText);
+            Assert.Matches(@"\b2 www", Row(h, start));
+
+            // The second visual row of the wrapped line holds more w's and no number: the text starts at the column of the first row's text.
+            string continuation = Row(h, start + 1);
+            int column = Row(h, start).IndexOf("www", StringComparison.Ordinal);
+            Assert.Equal(column, continuation.IndexOf('w'));
+            Assert.True(continuation[..column].Trim().Length == 0, "The gutter of a continuation row is blank.");
+            yield return true;
         }
     }
 
@@ -976,7 +1007,7 @@ public sealed class FilePreviewBrowserTests
             Assert.True(start >= 0, $"The header shows the full path: {text}");
             Assert.Contains("preview  Top  61 lines", text, StringComparison.Ordinal);
 
-            // The directory part, with its separator, is in the bar's text colour; the file name is bold in the active tab's colour.
+            // The directory part, with its separator, is in the bar's text colour; the file name is bold in the file name colour for the bar's background.
             int nameStart = start + path.Length - "text.txt".Length;
             for (int column = start; column < nameStart; column++)
             {
@@ -988,7 +1019,7 @@ public sealed class FilePreviewBrowserTests
             for (int column = nameStart; column < start + path.Length; column++)
             {
                 Terminal.Gui.Drawing.Attribute cell = Cell(h, row, column);
-                Assert.Equal(TabBar.SelectedBackground, cell.Foreground);
+                Assert.Equal(PickerColors.Name(BarColors.Background), cell.Foreground);
                 Assert.Equal(BarColors.Background, cell.Background);
                 Assert.True((cell.Style & TextStyle.Bold) != 0, $"The file name is bold at column {column}");
             }

@@ -8,6 +8,7 @@
 ## Tasks
 
 - Verify on Windows: Find in files (Alt+F) with the managed walk and read (marked NOT VERIFIED ON WINDOWS in ContentWalkManaged.cs), its speed on a large source tree, `.gitignore` matching without case, and opening a line row in the text editor and mdedit.
+- Verify on Windows: the name find with the recent files above the results of Everything (a recent file is listed once, also when its letter case differs), and Alt+P.
 - Verify Windows terminal handoff with live undo, resize, console modes and interrupts.
 - Verify on Windows: the browser tab (typed paths, drive roots, Nerd Font icons), and rename (also case only) and delete of files, folders and links to folders through Shared.Core FileOperations.
 - Verify on Windows: Del moves files, folders and links to folders to the Recycle Bin. An item too large for it, or on a drive without one, comes back in the end question. Shift+Del's permanent delete of a large folder (e.g. node_modules) is about as fast as `rd /s /q`.

@@ -47,8 +47,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private bool _browserEverShown;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
-    // The keys of the Recent files folders that are collapsed. They last for the session, so a folder stays collapsed when Recent mode is shown again.
-    private readonly HashSet<string> _recentCollapsed = [];
+    // The keys of the Recent files folders that are collapsed. They last for the session, so a folder stays collapsed when the find opens again.
+    private readonly HashSet<string> _recentCollapsed = new(PathComparison.Comparer);
     // The settings the browser's formats are saved in, and the formats the browser's columns show.
     private readonly TermexSettings _settings;
     private FileListFormats _formats;
@@ -594,30 +594,21 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
 
-    // The recent files show in the browser's active pane (Recent mode). Their groups are relative to the shown document's folder, or to the browser's
-    // folder when the browser is shown. Ctrl+P while they already show in the browser gives their list the focus instead, since the browser keeps that
-    // list's context; from a document, Ctrl+P starts them again for the document's folder.
+    // Ctrl+P finds the recent files in the browser's active pane. In the browser it is the find of Ctrl+F. From a document the browser is shown, and its find
+    // starts empty, with the groups relative to the document's folder.
     private void ShowRecent()
     {
-        if (_browserShown && _browser.ShowsRecent)
+        if (_browserShown)
         {
-            _browser.FocusRecent();
+            _browser.ShowRecentFind(context: null);
             return;
         }
 
-        string context = _active is { } shown && !_browserShown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
+        string context = _active is { } shown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
         Browse();
-        if (!_browserShown) return;
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        _browser.ShowRecent(new RecentSession(
-            _recent,
-            context,
-            home,
-            directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry),
-            File.Exists,
-            Directory.Exists,
-            _recentCollapsed));
+        if (_browserShown) _browser.ShowRecentFind(context);
     }
+
     private void RunTerminalAction(TerminalAction action, string directory)
     {
         // The action is for the shown tab: its questions and errors are shown over it.
@@ -711,7 +702,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))));
         var files = new List<PaletteCommand>();
         if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
-        files.Add(new PaletteCommand("Recent files", () => ShowRecent(), "^P"));
+        files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>
         {
@@ -946,12 +937,32 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         return false;
     }
 
+    // The recent files follow the entries a job moved or removed. A source that no longer exists is removed from the recent files by a delete or a Trash, and
+    // a move gives its entry the new path, when the moved entry exists there. The list is saved once, before the browser reads its folders again.
+    private void FollowRecent(FileJobRequest request)
+    {
+        if (_recent is null) return;
+        bool changed = false;
+        foreach (string source in request.Sources)
+        {
+            if (Path.Exists(source)) continue;
+            string? target = request.Kind == FileJobKind.Move && request.Destination is { } destination
+                ? Path.Join(destination, Path.GetFileName(source))
+                : null;
+            if (target is not null && Path.Exists(target)) changed |= _recent.Replace(source, target);
+            else if (request.Kind is FileJobKind.Trash or FileJobKind.Delete) changed |= _recent.RemoveUnder(source);
+        }
+
+        if (changed) _recent.TrySave();
+    }
+
     // A job that ended: its summary is shown, the panes are read again when the browser is shown (else its activation reads them), and a quit that
     // waits for the job goes on.
     private void FinishJob(FileJobRequest request, FileJobResult result)
     {
         if (_disposed) return;
         ShowInfo(JobSummary(request, result));
+        FollowRecent(request);
         if (_browserShown) _browser.Refresh();
         Action? resume = _whenJobDone;
         _whenJobDone = null;
@@ -1000,11 +1011,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     // The members the browser uses, as the workspace offers them to it.
     bool IBrowserHost.OpenFile(string path) => OpenFromBrowser(path);
 
-    // The file opens as OpenFile does, and an editor that can go to a line goes to it; an editor that cannot is left where it opens.
-    bool IBrowserHost.OpenFileAt(string path, int line, int column)
+    // The file opens as OpenFile does, and an editor that can go to a match goes to it; an editor that cannot is left where it opens.
+    bool IBrowserHost.OpenFileAt(string path, SearchQuery query, int line, int column)
     {
         if (!OpenFromBrowser(path)) return false;
-        if (_active?.Session is ILineNavigation navigation) navigation.GoToLine(line, column);
+        if (_active?.Session is ILineNavigation navigation) navigation.GoToMatch(query, line, column);
         return true;
     }
 
@@ -1031,6 +1042,21 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         FilePathMenu.Commands(App, path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
     string? IBrowserHost.GuardFileOperation(string operation, string path) => GuardFileOperation(operation, path);
     void IBrowserHost.BrowserChanged() => Refresh();
+
+    RecentSession IBrowserHost.RecentFiles(string folder) => new(
+        _recent,
+        folder,
+        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+        directory => RepoRoot.Nearest(directory, RepoRoot.HasGitEntry),
+        File.Exists,
+        Directory.Exists,
+        _recentCollapsed);
+
+    void IBrowserHost.Renamed(string oldPath, string newPath)
+    {
+        if (_recent is null || !_recent.Replace(oldPath, newPath)) return;
+        _recent.TrySave();
+    }
 
     bool IBrowserHost.StartFileJob(FileJobRequest request)
     {

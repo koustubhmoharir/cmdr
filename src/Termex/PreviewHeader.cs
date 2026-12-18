@@ -12,9 +12,9 @@ namespace Termex;
 internal sealed record PreviewHeaderLayout(string Directory, string Name, string Status);
 
 /// <summary>
-/// The row that takes the path row's place while a file's preview shows: the file's full path on the left, its directory part in the bar's text
-/// colour and its file name in the active tab's colour, bold, and the preview's status at the right. The row is drawn on the bar colours
-/// (<see cref="BarColors"/>), as the title bar is, and every cell of it is painted. It never takes the focus.
+/// The row that takes the path row's place while a file's preview shows, or the name find names the cursor's row: the full path on the left, its
+/// directory part in the bar's text colour and its name in the file colour (or the folder colour for a folder), bold, and the status at the right.
+/// The row is drawn on the bar colours (<see cref="BarColors"/>), as the title bar is, and every cell of it is painted. It never takes the focus.
 /// </summary>
 /// <remarks>
 /// The status keeps its room first. The path takes the rest of the row, less a gap of two columns: the directory is cut in the middle so that the
@@ -26,9 +26,11 @@ internal sealed class PreviewHeader : View
     private const int Gap = 2;
 
     private static readonly Attribute TextAttribute = new(BarColors.Text, BarColors.Background);
-    private static readonly Attribute NameAttribute = new(TabBar.SelectedBackground, BarColors.Background, TextStyle.Bold);
+    private static readonly Attribute FileNameAttribute = new(PickerColors.Name(BarColors.Background), BarColors.Background, TextStyle.Bold);
+    private static readonly Attribute FolderNameAttribute = new(PickerColors.FolderName(BarColors.Background), BarColors.Background, TextStyle.Bold);
 
     private string _path = string.Empty;
+    private bool _isFolder;
     private string _status = string.Empty;
 
     /// <summary>Creates the header. It shows nothing until its path and status are set.</summary>
@@ -37,19 +39,21 @@ internal sealed class PreviewHeader : View
         CanFocus = false;
     }
 
-    /// <summary>Sets the file's path and the preview's status. The row is drawn again only when one of them changed.</summary>
-    /// <param name="path">The full path of the previewed file.</param>
-    /// <param name="status">The preview's status, as the status label shows it.</param>
-    public void Set(string path, string status)
+    /// <summary>Sets the path, whether it is a folder, and the status. The row is drawn again only when one of them changed.</summary>
+    /// <param name="path">The full path of the file or folder that the header names.</param>
+    /// <param name="isFolder">Whether the path is a folder, whose name is drawn in the folder colour.</param>
+    /// <param name="status">The status, as the status label shows it.</param>
+    public void Set(string path, bool isFolder, string status)
     {
         ArgumentNullException.ThrowIfNull(path);
         ArgumentNullException.ThrowIfNull(status);
-        if (path == _path && status == _status)
+        if (path == _path && isFolder == _isFolder && status == _status)
         {
             return;
         }
 
         _path = path;
+        _isFolder = isFolder;
         _status = status;
         SetNeedsDraw();
     }
@@ -110,7 +114,7 @@ internal sealed class PreviewHeader : View
         Move(0, 0);
         SetAttribute(TextAttribute);
         AddStr(pieces.Directory);
-        SetAttribute(NameAttribute);
+        SetAttribute(_isFolder ? FolderNameAttribute : FileNameAttribute);
         AddStr(pieces.Name);
         SetAttribute(TextAttribute);
         AddStr(new string(' ', Math.Max(0, padding)) + pieces.Status);

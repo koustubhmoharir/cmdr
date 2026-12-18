@@ -36,9 +36,14 @@ internal static class RecentTree
     /// A pinned folder whose path does not exist is marked missing (see <see cref="RecentTreeNode.Missing"/>); it is still shown.
     /// </para>
     /// <para>
-    /// The filter. When <paramref name="filter"/> is not empty, only files whose file name contains it (ignoring case) are kept, before the groups
-    /// are made, so the flattening applies to the filtered set and the tree stays compact. A pinned folder shows only when a matching file is under
-    /// it: an empty pinned folder is hidden while filtering, and the group of a pinned context or repository root is not shown for its pin alone.
+    /// The filter. When <paramref name="filter"/> has words, only files whose file name matches them fuzzily are kept, as <see cref="FolderSearchRun"/>
+    /// matches a name, before the groups are made, so the flattening applies to the filtered set and the tree stays compact. The positions of the
+    /// match are kept with each file, for its highlight. A pinned folder shows only when a matching file is under it: an empty pinned folder is hidden
+    /// while filtering, and the group of a pinned context or repository root is not shown for its pin alone.
+    /// </para>
+    /// <para>
+    /// The keep check. <paramref name="keep"/> decides which files and pinned folders are shown at all, such as the files under a hidden folder or
+    /// outside the folder a find is narrowed to. A pinned file that it refuses is not a pinned folder either: it is left out.
     /// </para>
     /// </summary>
     /// <param name="files">The recent paths, most recent first. They are absolute and normalized (see <see cref="RecentFiles"/>).</param>
@@ -49,7 +54,8 @@ internal static class RecentTree
     /// <param name="pinned">The pinned paths (see <see cref="RecentFiles.Pinned"/>). A path that is also one of <paramref name="files"/> is a
     /// pinned file; any other is a pinned folder.</param>
     /// <param name="home">The home folder, shown as <c>~</c>. Not empty.</param>
-    /// <param name="filter">The text the file names must contain, or empty for none.</param>
+    /// <param name="filter">The words the file names must match, as <see cref="FuzzyQuery.Parse"/> reads them, or blank for none.</param>
+    /// <param name="keep">Whether a path is shown, given the path and whether it is a folder. Asked for each file and each pinned folder.</param>
     public static IReadOnlyList<RecentGroup> Build(
         IReadOnlyList<string> files,
         string context,
@@ -58,7 +64,8 @@ internal static class RecentTree
         Func<string, bool> folderExists,
         IReadOnlySet<string> pinned,
         string home,
-        string filter)
+        string filter,
+        Func<string, bool, bool> keep)
     {
         ArgumentNullException.ThrowIfNull(files);
         ArgumentNullException.ThrowIfNull(repoRootOf);
@@ -66,13 +73,15 @@ internal static class RecentTree
         ArgumentNullException.ThrowIfNull(folderExists);
         ArgumentNullException.ThrowIfNull(pinned);
         ArgumentNullException.ThrowIfNull(filter);
+        ArgumentNullException.ThrowIfNull(keep);
         ArgumentException.ThrowIfNullOrEmpty(context);
         ArgumentException.ThrowIfNullOrEmpty(home);
 
         string folder = Normalize(context);
         string homeFolder = Normalize(home);
         string? repository = repoRootOf(folder) is { Length: > 0 } root ? Normalize(root) : null;
-        bool filtering = filter.Length > 0;
+        FuzzyQuery query = FuzzyQuery.Parse(filter);
+        bool filtering = !query.IsEmpty;
 
         var members = new Dictionary<RecentGroupKind, Members>
         {
@@ -114,21 +123,34 @@ internal static class RecentTree
         {
             string full = files[index];
             string fileName = Path.GetFileName(full);
-            if (!Matches(fileName, filter))
+            if (!keep(full, false))
             {
                 continue;
             }
 
-            var item = new RecentFileItem(full, string.Empty, fileName, Extension(fileName), !exists(full), pinned.Contains(full));
+            // The name is matched once here, and its positions are kept for the rows' highlight.
+            IReadOnlyList<int> matched = [];
+            if (filtering)
+            {
+                if (!FuzzyMatch.TryMatch(query, fileName, 0, out FuzzyResult? match))
+                {
+                    continue;
+                }
+
+                matched = match.Positions;
+            }
+
+            var item = new RecentFileItem(full, string.Empty, fileName, Extension(fileName), !exists(full), pinned.Contains(full), matched);
             (RecentGroupKind kind, List<PathStep> steps) = Locate(full, isFolder: false);
             members[kind].Items.Add(new PathItem<RecentFileItem>(item, steps, index, item.Pinned));
         }
 
-        // The pinned folders. Each one is given to its group as a pin; while filtering, the pins without a matching file are left out there.
+        // The pinned folders. Each one is given to its group as a pin, when the check keeps it; while filtering, the pins without a matching file are left out
+        // there. A pinned file that is listed is not a folder, even when the check refused it.
         foreach (string pin in pinned)
         {
             string path = Normalize(pin);
-            if (listed.Contains(path))
+            if (listed.Contains(path) || !keep(path, true))
             {
                 continue;
             }
@@ -138,20 +160,13 @@ internal static class RecentTree
         }
 
         var groups = new List<RecentGroup>();
-        AddGroup(groups, RecentGroupKind.Folder, "In " + ShortenHome(folder, homeFolder), members[RecentGroupKind.Folder], folder, filtering, folderExists);
+        AddGroup(groups, RecentGroupKind.Folder, "In ", ShortenHome(folder, homeFolder), members[RecentGroupKind.Folder], folder, filtering, folderExists);
         if (repository is not null)
         {
-            AddGroup(
-                groups,
-                RecentGroupKind.Repository,
-                "In repository " + NameOf(repository),
-                members[RecentGroupKind.Repository],
-                repository,
-                filtering,
-                folderExists);
+            AddGroup(groups, RecentGroupKind.Repository, "In repository ", NameOf(repository), members[RecentGroupKind.Repository], repository, filtering, folderExists);
         }
 
-        AddGroup(groups, RecentGroupKind.Elsewhere, "Elsewhere", members[RecentGroupKind.Elsewhere], null, filtering, folderExists);
+        AddGroup(groups, RecentGroupKind.Elsewhere, "Elsewhere", string.Empty, members[RecentGroupKind.Elsewhere], null, filtering, folderExists);
         return groups;
     }
 
@@ -168,7 +183,8 @@ internal static class RecentTree
     private static void AddGroup(
         List<RecentGroup> groups,
         RecentGroupKind kind,
-        string header,
+        string label,
+        string text,
         Members members,
         string? baseFolder,
         bool filtering,
@@ -187,7 +203,7 @@ internal static class RecentTree
             return;
         }
 
-        groups.Add(new RecentGroup(kind, header, Map(tree, kind.ToString(), header, isGroupRoot: true, folderExists), baseFolder));
+        groups.Add(new RecentGroup(kind, label, text, Map(tree, kind.ToString(), label + text, isGroupRoot: true, folderExists), baseFolder));
     }
 
     // The view's node of a built node. A group's root is never pinned: its pin shows as the group's root, with nothing extra. The file's directory
@@ -247,6 +263,11 @@ internal static class RecentTree
         return steps;
     }
 
+    /// <summary>Whether a path is the folder, or is below it.</summary>
+    /// <param name="path">The path, as a full path.</param>
+    /// <param name="folder">The folder, as a full path.</param>
+    internal static bool IsUnder(string path, string folder) => PathComparison.Comparer.Equals(path, folder) || Within(folder, path) is not null;
+
     // The path of a file relative to a folder, when the file is inside the folder; otherwise null.
     private static string? Within(string folder, string full)
     {
@@ -259,8 +280,13 @@ internal static class RecentTree
         return PathComparison.Comparer.Equals(full[..prefix.Length], prefix) ? full[prefix.Length..] : null;
     }
 
-    // The header's form of a folder: "~" for home, "~/..." under it, and the path with "/" separators otherwise.
-    private static string ShortenHome(string path, string home)
+    /// <summary>
+    /// The form of a folder that headers show: <c>~</c> for the home folder, <c>~/...</c> under it, and the path with <c>/</c> separators otherwise.
+    /// The browser's headers, and its found-in header, are all written with it.
+    /// </summary>
+    /// <param name="path">The folder, as a full path.</param>
+    /// <param name="home">The home folder, as a full path.</param>
+    internal static string ShortenHome(string path, string home)
     {
         if (PathComparison.Comparer.Equals(path, home))
         {
@@ -276,9 +302,6 @@ internal static class RecentTree
         string name = Path.GetFileName(repository);
         return name.Length > 0 ? name : Slashes(repository);
     }
-
-    private static bool Matches(string fileName, string filter) =>
-        filter.Length == 0 || fileName.Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     // The extension without its dot, in lower case, so that a view can colour files by it without a case rule of its own.
     private static string Extension(string fileName) => Path.GetExtension(fileName).TrimStart('.').ToLowerInvariant();

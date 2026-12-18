@@ -38,13 +38,14 @@ public sealed class RecentRowsTests
             folderExists ?? (_ => true),
             new HashSet<string>(pinned ?? [], PathComparison.Comparer),
             Home,
-            filter);
-        return RecentRows.Build(groups, filter, Entry);
+            filter,
+            (_, _) => true);
+        return RecentRows.Build(groups, Entry);
     }
 
     // The rows as their depth, whether they are a directory row, and the text shown: the directory part and the name.
     private static (int Depth, bool IsDirectory, string Shown)[] Shape(IReadOnlyList<GivenRow> rows) =>
-        rows.Select(row => (row.Depth, row.IsDirectory, row.Directory + row.Name)).ToArray();
+        rows.Select(row => (row.Depth, row.IsDirectory, row.Label + row.Directory + row.Name)).ToArray();
 
     [Fact]
     public void The_folder_group_has_a_directory_row_for_its_folder_at_depth_0_and_its_files_one_level_deeper()
@@ -200,11 +201,11 @@ public sealed class RecentRowsTests
     }
 
     [Fact]
-    public void The_filter_ignores_case_and_marks_the_first_occurrence_only()
+    public void The_filter_ignores_case_of_a_lower_case_word_and_marks_the_first_occurrence_only()
     {
         string file = Path.Combine(Proj, "ab_ab.txt");
 
-        IReadOnlyList<GivenRow> rows = Rows([file], Proj, filter: "AB");
+        IReadOnlyList<GivenRow> rows = Rows([file], Proj, filter: "ab");
 
         Assert.Equal([0, 1], rows[1].Matched);
     }
@@ -248,9 +249,9 @@ public sealed class RecentRowsTests
         string x = Path.Combine(Src, "x.txt");
         var asked = new List<(string Path, bool IsFolder)>();
         IReadOnlyList<RecentGroup> groups = RecentTree.Build(
-            [x], Proj, _ => null, _ => true, _ => true, new HashSet<string>(PathComparison.Comparer), Home, string.Empty);
+            [x], Proj, _ => null, _ => true, _ => true, new HashSet<string>(PathComparison.Comparer), Home, string.Empty, (_, _) => true);
 
-        RecentRows.Build(groups, string.Empty, (path, isFolder) =>
+        RecentRows.Build(groups, (path, isFolder) =>
         {
             asked.Add((path, isFolder));
             return Entry(path, isFolder);

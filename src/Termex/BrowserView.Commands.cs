@@ -46,7 +46,6 @@ internal sealed partial class BrowserView
     private IReadOnlyList<PaletteCommand>[] CommandGroups()
     {
         if (_active.IsPreviewing) return PreviewGroups();
-        if (_active.IsRecent) return RecentGroups();
         FileListView list = _active.List;
         IReadOnlyList<FolderEntry> targets = list.Selected;
         bool any = targets.Count > 0;
@@ -84,14 +83,15 @@ internal sealed partial class BrowserView
             new("Open shell here", () => _host.RunTerminalAction(TerminalAction.OpenShell, list.Folder)),
             new("Run command…", () => _host.RunTerminalAction(TerminalAction.RunCommand, list.Folder)),
         };
-        IReadOnlyList<PaletteCommand>[] groups = [open, change, copy, view, terminal];
+        IReadOnlyList<PaletteCommand>[] found = _active.IsNameFind ? NameFindGroups() : [];
+        IReadOnlyList<PaletteCommand>[] groups = [open, change, copy, view, terminal, .. found];
         return groups.Where(group => group.Count > 0).ToArray();
     }
 
     // The commands of a find session: hiding the folder under the cursor, and going to the folders the search was in. They are listed while it runs.
     private static IEnumerable<PaletteCommand> FindCommands(FileListView list)
     {
-        if (list.Current is { IsFolder: true }) yield return new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D");
+        if (list.Current is { IsFolder: true } && !list.CurrentIsHeader) yield return new PaletteCommand("Hide folder from the search", list.HideCurrent, "^D");
         if (list.CanScopeBack) yield return new PaletteCommand("Search the previous folder", list.ScopeBack, "Alt+←");
         if (list.CanScopeForward) yield return new PaletteCommand("Search the next folder", list.ScopeForward, "Alt+→");
     }
@@ -140,7 +140,7 @@ internal sealed partial class BrowserView
     private static System.Drawing.Rectangle CursorAnchor(FileListView list) =>
         list.CursorBounds ?? new System.Drawing.Rectangle(list.ViewportToScreen(new System.Drawing.Point(0, 1)), new System.Drawing.Size(1, 1));
 
-    // Open: a folder is entered; a file is opened. With several marked entries each file opens in order and the folders are skipped.
+    // Open: a folder is entered, as Enter enters it; a file is opened. With several marked entries each file opens in order and the folders are skipped.
     private void OpenSelected()
     {
         FileListView list = _active.List;
@@ -148,24 +148,43 @@ internal sealed partial class BrowserView
         if (targets.Count == 1)
         {
             FolderEntry entry = targets[0];
-            if (!entry.IsFolder) _host.OpenFile(entry.FullPath);
+            if (!entry.IsFolder) OpenFromPane(_active, entry.FullPath);
+            else if (_active.IsNameFind && list.SearchTerms.Length == 0) ShowRecentFolder(_active, entry.FullPath);
             else if (list.IsSearching) list.Narrow(entry.FullPath);
             else list.Open(entry.FullPath);
             return;
         }
 
-        foreach (FolderEntry entry in targets.Where(entry => !entry.IsFolder)) _host.OpenFile(entry.FullPath);
+        // The files are checked together, since an empty find closes at the first one that opens, and the others are then opened without it.
+        FolderEntry[] files = targets.Where(entry => !entry.IsFolder).ToArray();
+        if (_active.IsNameFind && !AllExist(files)) return;
+        foreach (FolderEntry entry in files) OpenFromPane(_active, entry.FullPath);
     }
 
-    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share. In Recent mode the file
-    // must still exist, and Recent ends once it is opened, as Enter ends it.
+    // Open with, for the one entry that is a file: from the menu beside the cursor's row, which Ctrl+Enter and the menu share. In the name find the file
+    // must still exist, and the find closes once it is opened when it was empty, as Enter closes it.
     private void OpenWithSelected()
     {
         FileListView list = _active.List;
         if (list.Selected is not { Count: 1 } targets || targets[0].IsFolder) return;
         string path = targets[0].FullPath;
-        if (_active.IsRecent) OpenRecentFile(_active, path, file => _host.OpenWith(file, CursorAnchor(list)));
+        if (_active.IsNameFind) OpenFindFile(_active, path, file => _host.OpenWith(file, CursorAnchor(list)));
         else _host.OpenWith(path, CursorAnchor(list));
+    }
+
+    // The entries of an operation that no longer exist, such as a recent file that was removed since the list was made, are reported, and then nothing
+    // is changed. True when every entry exists, so the operation may go ahead.
+    private bool AllExist(IReadOnlyList<FolderEntry> targets)
+    {
+        foreach (FolderEntry entry in targets)
+        {
+            // A link whose target is gone is still an entry, which can be deleted or renamed, so the check does not follow it.
+            if (Path.Exists(entry.FullPath)) continue;
+            _host.ShowError($"File no longer exists: {entry.FullPath}");
+            return false;
+        }
+
+        return true;
     }
 
     // A menu of the types, with a dot at the current one, under the status that names it.
@@ -369,7 +388,7 @@ internal sealed partial class BrowserView
     private void Rename()
     {
         BrowserPane pane = _active;
-        if (pane.List.Selected is not { Count: 1 } targets) return;
+        if (pane.List.Selected is not { Count: 1 } targets || !AllExist(targets)) return;
         FolderEntry entry = targets[0];
         string? refusal = _host.GuardFileOperation("rename", entry.FullPath);
         if (refusal is not null)
@@ -401,6 +420,7 @@ internal sealed partial class BrowserView
         }, () =>
         {
             if (renamed is null) return;
+            if (renamed != entry.FullPath) _host.Renamed(entry.FullPath, renamed);
             if (pane.List.IsSearching) pane.List.Refresh();
             else pane.List.Reveal(renamed);
             RefreshOther();
@@ -474,7 +494,7 @@ internal sealed partial class BrowserView
     private void Delete(bool permanent)
     {
         IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
-        if (targets.Count == 0) return;
+        if (targets.Count == 0 || !AllExist(targets)) return;
         if (!Guarded("delete", targets)) return;
 
         string trash = $"Move to _{TrashBin.Name}";
@@ -497,7 +517,7 @@ internal sealed partial class BrowserView
     private void CopyOrMove(FileJobKind kind)
     {
         IReadOnlyList<FolderEntry> targets = Outermost(_active.List.Selected);
-        if (targets.Count == 0) return;
+        if (targets.Count == 0 || !AllExist(targets)) return;
         if (kind == FileJobKind.Move && !Guarded("move", targets)) return;
         string verb = FileJobRunner.Verb(kind);
         if (Other is { } other)

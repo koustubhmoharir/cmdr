@@ -150,11 +150,11 @@ public sealed class WorkspaceHostedTests
 
         IEnumerable<bool> Steps(Context c)
         {
-            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(notes, 4, 0));
+            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(notes, new SearchQuery("needle", false, false, false), 4, 0));
             Assert.IsAssignableFrom<ILineNavigation>(c.Workspace.Active);
             Assert.Equal(notes, c.Workspace.Active!.Path);
 
-            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(data, 2, 0));
+            Assert.True(((IBrowserHost)c.Workspace).OpenFileAt(data, new SearchQuery("needle", false, false, false), 2, 0));
             Assert.False(c.Workspace.Active is ILineNavigation);
             Assert.Equal(data, c.Workspace.Active!.Path);
             Assert.Empty(c.Errors);

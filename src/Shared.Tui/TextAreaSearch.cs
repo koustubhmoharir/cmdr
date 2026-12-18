@@ -16,7 +16,8 @@ namespace Shared.Tui;
 /// </para>
 /// <para>
 /// <b>Moves.</b> <see cref="Find"/> goes to the next match after the selection's end, or the previous one before its start (the caret when
-/// nothing is selected), and wraps at either end, which the status says. A match is selected and scrolled into view.
+/// nothing is selected), and wraps at either end, which the status says. A match is selected and scrolled into view; one that the scroll had to bring
+/// into view is shown in the middle of the rows.
 /// </para>
 /// <para>
 /// <b>Opening.</b> A selection on one line seeds the field with its text; otherwise the field holds the last query. The matches are cached for the
@@ -196,6 +197,45 @@ public sealed class TextAreaSearch
     }
 
     /// <summary>
+    /// Opens the bar with a query, without the focus, and selects the first match that starts at or after an offset, with the caret at the
+    /// offset before it. The query is the one the bar keeps for the next moves. The search does not wrap: when no match starts at or after the
+    /// offset, nothing is selected and false is returned, since the offset is a place the caller chose.
+    /// </summary>
+    /// <param name="query">The query of the search.</param>
+    /// <param name="offset">The offset of the text where the match is looked for.</param>
+    /// <returns>True when a match was selected.</returns>
+    public bool FindAt(SearchQuery query, int offset)
+    {
+        TextArea? text = _text();
+        if (text is null)
+        {
+            return false;
+        }
+
+        text.ClearSelection();
+        text.CaretOffset = offset;
+        Show(focusBar: false, seed: false);
+        if (query.Text.Length > 0)
+        {
+            _lastQuery = query;
+        }
+
+        Bar.SetQuery(query);
+        EnsureCompiled();
+        IReadOnlyList<SearchMatch> matches = Matches;
+        int index = IndexOfFirst(matches, match => match.Start >= offset);
+        if (index < 0)
+        {
+            RefreshStatus();
+            return false;
+        }
+
+        _origin = matches[index].Start;
+        Select(text, matches, index, wrapped: false);
+        return true;
+    }
+
+    /// <summary>
     /// Closes the bar: remembers its text, keeps the last non-empty query, gives the focus back to the text when the field had it, and hides the
     /// bar's row. Does nothing when the bar is closed.
     /// </summary>
@@ -349,7 +389,10 @@ public sealed class TextAreaSearch
         Bar.SetStatus(_pattern.TimedOut ? TimedOut : NoMatches);
     }
 
-    /// <summary>Selects a match, scrolls it into view, and shows its place in the matches on the bar.</summary>
+    /// <summary>
+    /// Selects a match, scrolls it into view, and shows its place in the matches on the bar. A match that the selection scrolled into view is
+    /// brought to the middle of the rows, so that the text around it can be read; a match that was on the screen is not moved.
+    /// </summary>
     /// <param name="text">The text area.</param>
     /// <param name="matches">The matches.</param>
     /// <param name="index">The index of the match to select.</param>
@@ -357,7 +400,13 @@ public sealed class TextAreaSearch
     private void Select(TextArea text, IReadOnlyList<SearchMatch> matches, int index, bool wrapped)
     {
         SearchMatch match = matches[index];
+        int top = text.Viewport.Y;
         text.SelectRange(match.Start, match.Length);
+        if (text.Viewport.Y != top)
+        {
+            text.CenterCaretRow();
+        }
+
         Bar.SetStatus($"{index + 1} of {matches.Count}" + (wrapped ? Wrapped : string.Empty));
     }
 

@@ -1,4 +1,6 @@
 using System.Reflection;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -45,8 +47,14 @@ public class TextArea : Terminal.Gui.Editor.Editor
     /// <summary>The full name of the command context payload that Terminal.Gui uses for bracketed paste. The type is internal to Terminal.Gui.</summary>
     private const string PastePayloadTypeName = "Terminal.Gui.Input.PastePayload";
 
+    /// <summary>The name of the editor's private method that gives the caret's visible row, the coordinate of <c>Viewport.Y</c>.</summary>
+    private const string CaretVisibleLineMethodName = "GetCaretVisibleLineIndex";
+
     private string _lineBreak = "\n";
     private bool _tabInserts;
+
+    // The caret offset that CenterCaretRow asked to centre, until the next draw with a height (see OnDrawingContent). Null when none waits.
+    private int? _centreCaret;
 
     /// <summary>
     /// Writes a raw control sequence to the terminal, which is how a copy reaches the system clipboard. When null, the application driver's
@@ -259,10 +267,61 @@ public class TextArea : Terminal.Gui.Editor.Editor
         ClearAdditionalCarets();
         ClearSelection();
         CaretOffset = 0;
+        _centreCaret = null;
         if (Viewport.X != 0 || Viewport.Y != 0)
         {
             Viewport = Viewport with { X = 0, Y = 0 };
         }
+    }
+
+    /// <summary>
+    /// The index of the caret's visible row: the row the caret is on among the rows the editor shows, so a wrapped line and a folded section count
+    /// as the editor draws them. It is the coordinate of <c>Viewport.Y</c>. Terminal.Gui.Editor does not give it in its public API, so it is read
+    /// through the editor's private method <see cref="CaretVisibleLineMethodName"/>.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The method cannot be found, or does not return an integer.</exception>
+    public int CaretVisibleRow
+    {
+        get
+        {
+            MethodInfo method = typeof(Editor).GetMethod(CaretVisibleLineMethodName, BindingFlags.NonPublic | BindingFlags.Instance)
+                ?? throw new InvalidOperationException($"Terminal.Gui.Editor no longer has the method '{CaretVisibleLineMethodName}', so the caret's row is unknown.");
+            return method.Invoke(this, null) is int row
+                ? row
+                : throw new InvalidOperationException($"The method '{CaretVisibleLineMethodName}' of the editor does not return an integer.");
+        }
+    }
+
+    /// <summary>
+    /// Shows the caret's row in the middle of the rows of the text, as far as the text allows: the top row moves so that the caret's row is in the
+    /// middle, and never past either end of the text. The move is made at the next draw that has a height, after the layout, so that a search bar
+    /// opened just before it takes its row first. The request is dropped when the caret moves or the text is loaded before that draw.
+    /// </summary>
+    public void CenterCaretRow()
+    {
+        _centreCaret = CaretOffset;
+        SetNeedsDraw();
+    }
+
+    /// <summary>Makes the request of <see cref="CenterCaretRow"/> when the caret is still where it was asked for, once the box has a height.</summary>
+    /// <inheritdoc/>
+    protected override bool OnDrawingContent(DrawContext? context)
+    {
+        if (_centreCaret is { } caret && Viewport.Height > 0)
+        {
+            _centreCaret = null;
+            if (CaretOffset == caret)
+            {
+                int rows = Viewport.Height;
+                int top = Math.Clamp(CaretVisibleRow - rows / 2, 0, Math.Max(0, GetContentHeight() - rows));
+                if (top != Viewport.Y)
+                {
+                    Viewport = Viewport with { Y = top };
+                }
+            }
+        }
+
+        return base.OnDrawingContent(context);
     }
 
     /// <summary>

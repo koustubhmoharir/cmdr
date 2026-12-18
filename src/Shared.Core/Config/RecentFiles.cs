@@ -143,6 +143,65 @@ public sealed class RecentFiles
     }
 
     /// <summary>
+    /// Removes the entries and the pins equal to <paramref name="path"/> or below it, as a folder that was removed takes what is in it. Returns whether
+    /// anything was removed. Does not save.
+    /// </summary>
+    public bool RemoveUnder(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+
+        string folder = PinKey(path);
+        int removedFiles = _files.RemoveAll(entry => IsUnder(entry, folder));
+        int removedPins = _pinned.RemoveWhere(pin => IsUnder(pin, folder));
+        return removedFiles + removedPins > 0;
+    }
+
+    /// <summary>
+    /// Moves the entries and the pins equal to <paramref name="oldPath"/> or below it to <paramref name="newPath"/>, which is what a rename or a move does
+    /// to them. Each moved entry and pin keeps its place. An entry that was already at a new path gives way to the moved one, and a pin is kept when either
+    /// of them had one. Returns whether anything was moved. Does not save.
+    /// </summary>
+    public bool Replace(string oldPath, string newPath)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(oldPath);
+        ArgumentException.ThrowIfNullOrEmpty(newPath);
+
+        string from = PinKey(oldPath);
+        string to = PinKey(newPath);
+        if (!_files.Any(entry => IsUnder(entry, from)) && !_pinned.Any(pin => IsUnder(pin, from)))
+        {
+            return false;
+        }
+
+        var moved = _files.Where(entry => IsUnder(entry, from)).Select(entry => MovedPath(entry, from, to)).ToHashSet(PathComparison.Comparer);
+        var files = new List<string>(_files.Count);
+        var seen = new HashSet<string>(PathComparison.Comparer);
+        foreach (string entry in _files)
+        {
+            bool isMoved = IsUnder(entry, from);
+            string target = isMoved ? MovedPath(entry, from, to) : entry;
+
+            // An entry that is not moved gives way to the one that is moved to its path.
+            if (!isMoved && moved.Contains(entry))
+            {
+                continue;
+            }
+
+            if (seen.Add(target))
+            {
+                files.Add(target);
+            }
+        }
+
+        List<string> pins = _pinned.Select(pin => IsUnder(pin, from) ? MovedPath(pin, from, to) : pin).ToList();
+        _files.Clear();
+        _files.AddRange(files);
+        _pinned.Clear();
+        _pinned.UnionWith(pins);
+        return true;
+    }
+
+    /// <summary>
     /// Pins <paramref name="path"/>, a file of the list or a folder. Returns whether it was not pinned before. Does not save.
     /// </summary>
     public bool Pin(string path)
@@ -220,6 +279,21 @@ public sealed class RecentFiles
 
     // The key a pinned path is stored under: its full path, without a trailing separator, so that a folder pinned with or without one is the same.
     private static string PinKey(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    // Whether a path is the folder or a path below it. The folder is a key of PinKey, so it has no trailing separator, unless it is a root.
+    private static bool IsUnder(string path, string folder)
+    {
+        if (PathComparison.Comparer.Equals(path, folder))
+        {
+            return true;
+        }
+
+        string prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+        return path.Length > prefix.Length && PathComparison.Comparer.Equals(path[..prefix.Length], prefix);
+    }
+
+    // The path a path below the folder from has below the folder to, which is the same as the rest of the path.
+    private static string MovedPath(string path, string from, string to) => to + path[from.Length..];
 
     // The full path of a store entry, or null for an entry that is null, blank, not fully qualified or malformed.
     private static string? FullPathOf(string? entry)

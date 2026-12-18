@@ -40,91 +40,18 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
 | Ctrl+F4 | Close the active tab |
 | Ctrl+S | Save the active document |
-| Ctrl+P | Recent files: the files opened lately, shown in the browser (see [Recent files](#recent-files)) |
+| Ctrl+P | Find, starting with the files opened lately, in the browser (see [Find and recent files](#find-and-recent-files)) |
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Reveal active file and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Reveal active file, Find and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).
 
-## Recent files
-
-Ctrl+P, or Recent files in the F10 menu, shows the files opened lately, the most recent first, as a tree in the
-browser's tab (Recent mode). The list is one for the whole of termex, keeps the last 100 files, and a file that is
-opened goes to its front.
-
-The groups are relative to the folder of the shown document, or to the browser's folder when the browser is shown.
-A group with no files is left out.
-
-- **In** the folder: the files under it, headed by `In` and the folder's path (`~` for the home folder).
-- **In repository**: when the folder is inside a git repository other than at its root, the files under the root,
-  headed by `In repository` and the root's name.
-- **Elsewhere**: every other file, with its path from the home folder (`~`) or from the top of the file system.
-
-Inside a group the files are placed by their folders. A folder with fewer than three files has no node: its files
-show under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is
-another folder is merged with it into one node (for example `src/Termex`). Each file is a row, with the browser's columns,
-as in the results of Find: the pinned files first and then the others, most recent first.
-
-When Recent mode starts, the list has the focus on the most recent file, and the path row of the browser shows the full
-path of the file under the cursor, with `Recent, N files` as the status. The keys in the list, and in the filter field
-above it:
-
-| Key | In the list | In the filter field |
-| --- | --- | --- |
-| Up, Down, Page Up, Page Down, Home, End | Move the cursor between the rows | Down moves the focus to the list; the others move the caret |
-| Left, Right | On a folder, Left collapses it and Right expands it; otherwise Left goes to the folder above and Right moves into the folder. Right on a file shows its preview, and closing the preview returns to Recent | Move the caret |
-| Letters and digits | Move the focus to the filter field and type there | Filter the files by name |
-| Backspace | Removes the last character of the filter | Deletes the character before the caret |
-| Enter | Open the file, or show the folder in the browser | Do the same for the first match, after the list has the focus |
-| Ctrl+Enter | Open the file with an editor of the choice | |
-| Space | Pin or unpin the file or folder | Types a space |
-| Del | Remove the file from the list | Deletes text |
-| Tab | Move the focus to the filter field | Move the focus to the list |
-| Esc | Clear the filter, and when it is empty end Recent mode | Clear the filter and move the focus to the list |
-
-- Ctrl+P while Recent mode shows moves the focus to the list, and keeps the filter. Ctrl+P in a document starts Recent
-  mode again with the filter cleared. Ctrl+L, Ctrl+F and Alt+F end Recent mode and then do their own work.
-- The keys that change files (rename, Delete to the trash, Shift+Delete, copy, move, new file or folder, F5, select all
-  and Insert) do nothing in Recent mode, and F6 does not split the browser.
-- Clicking the filter field focuses it. Collapsed folders stay collapsed when Recent mode starts again in the same
-  session.
-- Enter on a file opens it, and Recent mode ends. A file that no longer exists is drawn faint, and Enter on it shows
-  an error and Recent mode stays.
-- Enter on a folder row shows that folder in the browser, and Recent mode ends. A folder that no longer exists shows an
-  error and Recent mode stays. On the `In` header it shows the folder the list is relative to, and on the
-  `In repository` header the repository's root. The `Elsewhere` group has no header row.
-- Del removes the file from the list, with its pin, and the list is saved. The cursor keeps its row.
-- The context menu of a file has Open, Open with, Pin or Unpin, and Remove from list. That of a folder has Show folder,
-  and Pin or Unpin.
-- Space pins a file or folder, and a pinned row shows `•` before its name. The pins are saved with the list:
-  - A pinned file comes first in its folder, and the list's 100-file limit never drops it.
-  - A pinned folder always has its node, even with no files, is never folded or merged with another folder, and
-    comes first among its siblings. A pinned folder that no longer exists is shown dimmed.
-  - While a filter is typed, only the pinned folders with a matching file are shown.
-  - Space on a group's header does nothing.
-- Typing filters the files by name, ignoring case, and every folder is shown expanded while a filter is typed.
-  Clearing the filter restores the folders as they were.
-- The path row shows the full path of the file or folder under the cursor.
-
-## Commands and logs configs
-
-A `.json` or `.jsonc` file whose `$schema` names the schema of cmdr or of logvu opens in a tab that runs its
-commands or shows its logs. termex reads the first 4 KB of a file to find the `$schema`. A file that does not
-load shows its error, and then the question of Open with.
-
-- Commands in a cmdr tab keep running while the tab is hidden. Programs can still be run from termex meanwhile.
-- A logvu tab stops reading its logs while it is hidden, and carries on when it is shown again.
-- Closing a cmdr tab with running commands asks what to do with them: Stop and wait, Force kill, or Cancel. Quitting
-  asks the same for each such tab before any of them is stopped. Cancel keeps every tab and its commands as they are.
-  A file job that quitting would stop is asked about after these questions.
-- Ctrl+S saves a cmdr config that was changed in its edit mode, and leaves the file alone otherwise. F4 edits the config in cfgedit; when the edit is saved, the tab loads the
-  new config.
-- A logvu config with an `envScript` asks before the script runs, unless its folder is trusted. Trust and run runs the
-  script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
-  described in the [trust section of logvu](logvu.md#trust).
+A logvu config with an `envScript` asks before the script runs, unless its folder is trusted. Trust and run runs the
+script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
+described in the [trust section of logvu](logvu.md#trust).
 
 ## Browser
 
@@ -145,12 +72,13 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
 | Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
-| Ctrl+F | Find by name in the folder and below, by fuzzy match (see Find below). Enter moves to the results, Esc closes the search |
+| Ctrl+F | Find by name: the recent files, and with a text typed also the files in the folder and below (see [Find and recent files](#find-and-recent-files)) |
 | Alt+F | Find in files: the text in the files in the folder and below (see Find in files below). Ctrl+F switches back to the name find |
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
 | Right / Enter, in the results, on a line row | Right shows the file's preview at the match. Enter opens the file at the line |
 | Enter, in the results, on a folder row or a folder | Search that folder again with the same words. The find stays open, and the status says `in` the folder |
-| Alt+Left or Backspace, Alt+Right or Shift+Backspace, in the results | Search the folder searched before, or after, in this find |
+| Alt+Left, Alt+Right, in the results | Search the folder searched before, or after, in this find. Backspace and Shift+Backspace do the same in Find in files |
+| Alt+P, in the find by name | Pin or unpin the file or folder under the cursor |
 | Ctrl+D, in the results, on a folder row or a folder | Hide that folder, and what is below it, from the rest of this find |
 | Space, Insert, Ctrl+click | Mark or unmark an entry |
 | Shift with the arrow keys, PgUp, PgDn, Home, End or a click | Mark a range |
@@ -183,15 +111,59 @@ plus a margin, so the other columns stay where they are while the list scrolls.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
 
-### Find
+### Find and recent files
 
-Ctrl+F finds by name below the folder. The words are separated by spaces, and each word must match the name of a file
-or folder: its letters must occur in that name in the same order, with other characters between them, so `alp` finds
-`alpha.txt` and `docs/alpha.txt`, and `dx` finds `dog-x.txt` but not `docs/x.txt`. The folders above an entry do not
-count, so every word must match the same name: `docs x` does not find `docs/x.txt`. A folder whose name matches is
-found as well. The matching is fzf's: it ranks a match at the start of a word above one in the middle of a name, and
-a word with an upper-case letter matches only that case. The best 1,000 matches are kept; the status says
-`first 1,000` when there are more. The search starts when typing pauses (150 ms), not on every keystroke.
+Ctrl+F opens the find, with the focus in its `Find:` field. With nothing typed it lists the files opened lately. With a
+text it lists the recent files that match, and below them, under a `Found in` row, the other matches in the folder and
+below it. A file that is listed as recent is not listed again as found. Ctrl+P, or Find and recent files in the F10
+menu, does the same from anywhere; from a document it opens the browser's tab, and the find starts empty.
+
+| Key | In the field | In the list |
+| --- | --- | --- |
+| Enter | Open the file under the cursor | The same. On a folder: show it when nothing is typed, or else search in it |
+| Down, Tab | Go to the list: Down to the next row, Tab to the same row | Down moves the cursor |
+| Letters and digits, Backspace | Type | Type in the field |
+| Alt+P | Pin or unpin the file or folder under the cursor | The same |
+| Esc | Clear the text, and when it is empty close the find | The same |
+
+All other keys do the same as in a folder's list, on every row: Space marks, Delete moves to the Trash, Ctrl+R renames,
+Right on a file shows its preview, and so on. The `In` and `Found in` rows are headers: they cannot be marked, and no
+command changes their folders. The path row shows the full path of the row under the cursor. The status says
+`Recent, 5 files`, or `3 recent, 128 found`. When a file is opened, a find with no text closes, and one with a text
+stays for later.
+
+**The recent files.** There is one list for the whole of termex, which keeps the last 100 files; a file that is opened
+goes to its front. The files are shown in groups, relative to the folder of the document that was shown, or to the
+browser's folder:
+
+- **In** the folder: the files under it, headed by `In` and the folder's path (`~` for the home folder).
+- **In repository**: when the folder is inside a git repository other than at its root, the files under the root,
+  headed by `In repository` and the root's name.
+- The other files come last, with their paths from the home folder (`~`) or from the top of the file system.
+
+Inside a group the files are placed by their folders. A folder with fewer than three files has no row: its files show
+under the folder above it, with their path from there (for example `sub/b.md`). A folder whose only child is another
+folder is merged with it into one row (for example `src/Termex`). Pinned files come first, then the others, most recent
+first. With nothing typed, a collapsed folder stays collapsed the next time the find opens, until termex closes.
+
+- Alt+P pins a file or folder, and a pinned row shows `•` before its name. A found file that is pinned joins the recent
+  files. The pins are saved with the list:
+  - A pinned file comes first in its folder, and the 100-file limit never drops it.
+  - A pinned folder always has its row, even with no files, is never merged with another folder, and comes first among
+    its siblings. With a text typed, only the pinned folders with a matching file are shown.
+- Remove from recent files, in the menu, removes a file from the list with its pin. The file itself is not changed.
+- The list follows the files: a file renamed or moved in the browser keeps its place and its pin, and a deleted one
+  leaves the list. A file that was removed outside termex is drawn faint, and the commands on it show an error.
+- The menu of a folder, when a text is typed, and of a header has Show folder, which closes the find and shows the folder.
+
+**Matching.** The words are separated by spaces, and each word must match the name of a file or folder: its letters must
+occur in that name in the same order, with other characters between them, so `alp` finds `alpha.txt` and
+`docs/alpha.txt`, and `dx` finds `dog-x.txt` but not `docs/x.txt`. The folders above an entry do not count, so every word
+must match the same name: `docs x` does not find `docs/x.txt`. A folder whose name matches is found as well. A word with
+an upper-case letter matches only that case. The recent files that match stay in the order of the list. The found ones
+are ranked as fzf ranks them: a match at the start of a word above one in the middle of a name. The best 1,000 matches
+are kept; the status says `first 1,000` when there are more. The search starts when typing pauses (150 ms), not on every
+keystroke.
 
 On Windows, when Everything (voidtools) is installed and running, Find takes the names it searches from Everything's
 index instead of walking the folder, and the status says `via Everything`. This applies when the folder is on a volume
@@ -202,19 +174,19 @@ moment ago may still be listed until the index catches up. Where Everything cann
 shown as a file that is not a link. An
 index search takes at most 100,000 names, and the status says `first 100,000 candidates` when there were more.
 
-The results are grouped by folder, in the order of the best match of each group, and the matches of a group by
+The found files are grouped by folder, in the order of the best match of each group, and the matches of a group by
 score. A folder with three or more matches is a row of its own, marked ▾ when it is open and ▸ when it is closed,
 with its matches below it, indented. A folder with one or two matches is not a row: its matches show the part of
 the path below the search, such as `sub/deep/x9.txt`. A folder with no matches of its own, and one folder with
 three or more matches below it, is one row, such as `src/Lib`. A folder whose own name matches is its row, or,
-when it has none, a result like a file. The matched characters are bold and in orange, the folder part of a name
-is in the folder colour, and the file name in the file colour.
+when it has none, a result like a file. The matched characters are bold and in orange. Of a
+path, only the last part is in the folder or file colour.
 
-A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. In the results, Left
-and Right move through the tree and never change the folder, and Alt+Up does nothing. Enter on a folder narrows
-the search to it: the same words are searched in that folder, and the status says `in` the folder. Alt+Left and
+A folder row is an entry: marks, copy, move, rename and delete act on it as on any entry. Left and Right move through
+the tree and never change the folder, and Alt+Up does nothing. With a text typed, Enter on a folder narrows the find to
+it: the same words are searched in that folder, only the recent files in it are listed, and the status says `in` the folder. Alt+Left and
 Alt+Right go back and forward between the folders that this find has searched. Ctrl+D hides a folder from the
-rest of the find. Esc closes the find.
+rest of the find, also from the recent files. Clearing the text ends the narrowing and shows the hidden folders again.
 
 ### Find in files
 
@@ -249,12 +221,14 @@ The results are the files with matches, in the order of their paths, grouped in 
 file row shows its number of matching lines. Below it are its line rows, each with the line number and the text, the
 matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row,
 and Right expands it. Enter on a folder narrows the search to it, Alt+Left and Alt+Right go between the folders
-searched, and Ctrl+D hides a folder, as in the name find. Enter on a file row opens the file.
+searched, and Ctrl+D hides a folder, as in the name find. Backspace and Shift+Backspace do the same as Alt+Left and Alt+Right here. Enter on a file row opens the file.
 
-Right on a line row shows the file's preview with the query in its find bar, the match selected and the cursor on it. F3 and
-Shift+F3 go to the next and the previous match, as in the preview. A match beyond the first 1 MB that the preview shows says
-so in the message line, and the preview shows the end of the part instead. Enter on a line row opens the file: the text
-editor and Markdown put the caret on the line, at the match, and the other editors open the file as Enter on a file row does.
+Right on a line row shows the file's preview, and Enter opens the file, at the match: its line is in the middle of the
+screen, or as near to it as the start or the end of the file allows, the find bar has the query, and the match is
+highlighted. F3 and Shift+F3 go to the next and the previous match. The preview opens without the cursor; Space shows it at
+the match, and Enter opens the file at the match. The text editor and Markdown open at the match; the other editors open
+the file as Enter on a file row does. A match beyond the first 1 MB that the preview shows says so in the message line,
+and the preview shows the end of the part instead.
 
 The status says `N lines in M files`, then `in` the folder searched, and `searching…` while the search runs. An
 invalid pattern is shown as `invalid pattern` in place of the counts. A regular expression that takes too long stops
@@ -264,8 +238,9 @@ characters around its first match.
 
 ### Preview
 
-Right on a file shows its text in place of the list, read-only and word-wrapped to the width of the pane. The path row
-becomes a header on the bar colours: the file's full path, with its name in the active tab's yellow. The status
+Right on a file shows its text in place of the list, read-only, with line numbers, and word-wrapped to the width of the
+pane. A line that wraps has its number on its first row only. The path row becomes a header on the bar colours: the
+file's full path, with its name in the file colour. The status
 says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
 number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
 copies a selection. Esc closes a find bar first, then the preview; Ctrl+L closes it and types a path. Enter closes the
@@ -327,7 +302,7 @@ permanently, or leave them where they are. On Linux the Trash is the freedesktop
 
 ## Text editor
 
-The text editor supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
+The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces (Ctrl+H does too, but is not shown, as many
 terminals send it as Backspace) and Ctrl+G goes to a line. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message

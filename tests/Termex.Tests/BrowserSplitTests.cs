@@ -21,8 +21,8 @@ public sealed class BrowserSplitTests
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public List<string> OpenedNew { get; } = [];
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
-        public bool OpenFileAt(string path, int line, int column) { OpenedAt.Add((path, line, column)); return true; }
-        public List<(string Path, int Line, int Column)> OpenedAt { get; } = [];
+        public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
+        public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;
         public FileListFormats Formats { get; private set; } = FileListFormats.Default;
         public void SetFormats(FileListFormats formats) => Formats = formats;
@@ -33,6 +33,10 @@ public sealed class BrowserSplitTests
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [];
         public void BrowserChanged() { }
+
+        public RecentSession RecentFiles(string folder) => new(null, folder, folder, _ => null, File.Exists, Directory.Exists, []);
+
+        public void Renamed(string oldPath, string newPath) { }
         public List<FileJobRequest> Jobs { get; } = [];
         public Action? AfterJob { get; set; }
 
@@ -436,8 +440,8 @@ public sealed class BrowserSplitTests
             foreach (bool tick in Split(h)) yield return tick;
             string hints = Row(h, 11);
             Assert.Contains("Alt+C Copy  Alt+M Move", hints);
-            Assert.DoesNotContain("^F Find", hints);
-            Assert.Contains("^P Recent  F10 Menu  ^Q Quit", hints);
+            Assert.Equal(1, hints.Split("^F Find").Length - 1);
+            Assert.Contains("^F Find  F10 Menu  ^Q Quit", hints);
             Assert.Equal(80, hints.Length);
 
             List<string> names = PaletteNames(h);

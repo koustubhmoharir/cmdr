@@ -4,11 +4,13 @@ using System.Text;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
 
@@ -25,6 +27,12 @@ internal sealed record PreviewFile(string FilePath, string Text, bool Cut, long 
 /// <param name="File">The file read, or null.</param>
 /// <param name="Refusal">The reason the file cannot be previewed, for the user, or null.</param>
 internal sealed record PreviewRead(PreviewFile? File, string? Refusal);
+
+/// <summary>A match of a search in a file: the query, and the line and column of the match in the file's own text.</summary>
+/// <param name="Query">The query that found the match.</param>
+/// <param name="Line">The file's line of the match, counted from 1.</param>
+/// <param name="Column">The column of the match in the file's line, counted from 0 in UTF-16 units.</param>
+internal sealed record FilePlace(SearchQuery Query, int Line, int Column);
 
 /// <summary>
 /// The display of a text: its lines, with each line over <see cref="PreviewText.PieceLength"/> characters cut into pieces. For each display line
@@ -359,7 +367,8 @@ internal static class PreviewText
 /// <remarks>
 /// The text area is focusable only while the cursor shows, so that its caret is drawn only then: the editor sets its caret on every draw, so
 /// the caret cannot be hidden while the area has the focus. The area wraps only while the preview is shown, and the text is set with the wrap off,
-/// so that the editor computes the wrap once per load.
+/// so that the editor computes the wrap once per load. The line-number gutter at the left shows the file's line numbers, on the first row of each
+/// file line only (see <see cref="FileLineOfRow"/>).
 /// </remarks>
 internal sealed class FilePreview : View
 {
@@ -375,7 +384,11 @@ internal sealed class FilePreview : View
     /// <summary>The rows the wheel moves the text by, per notch.</summary>
     private const int WheelRows = 3;
 
+    // The colour of the line numbers: the muted grey of the browser's text, drawn faint.
+    private static readonly Color NumberColor = new(0x8A, 0x91, 0x9E);
+
     private readonly IApplication _app;
+    private readonly LineNumberGutter _gutter;
     private readonly PreviewArea _area;
     private readonly TextAreaSearch _find;
     private Func<string, CancellationToken, PreviewRead> _read = PreviewText.ReadFile;
@@ -386,13 +399,7 @@ internal sealed class FilePreview : View
     private CancellationTokenSource? _cancellation;
     private bool _showCaret;
     private bool _disposed;
-    private Target? _target;
-
-    /// <summary>The place that a file is shown at once it is read: the query, and the line and column of its match. Set by <see cref="BeginAt"/>.</summary>
-    /// <param name="Query">The query that the find bar holds.</param>
-    /// <param name="Line">The file's line, counted from 1.</param>
-    /// <param name="Column">The column of the match in the file's line, counted from 0 in UTF-16 units.</param>
-    private sealed record Target(SearchQuery Query, int Line, int Column);
+    private FilePlace? _target;
 
     /// <summary>Creates a preview with nothing shown. It is hidden until a file is shown.</summary>
     /// <param name="app">The application, which runs the results of the reads on the UI thread.</param>
@@ -402,9 +409,15 @@ internal sealed class FilePreview : View
         _app = app;
         CanFocus = true;
         Visible = false;
-        _area = new PreviewArea(this)
+        _gutter = new LineNumberGutter(FileLineOfRow, normal => new Attribute(NumberColor, normal.Background, TextStyle.Faint), HandleMouse)
         {
             X = 0,
+            Y = 0,
+            Height = Dim.Fill(),
+        };
+        _area = new PreviewArea(this)
+        {
+            X = Pos.Right(_gutter),
             Y = 0,
             Width = Dim.Fill(),
             Height = Dim.Fill(),
@@ -412,7 +425,12 @@ internal sealed class FilePreview : View
             TabInserts = false,
             CanFocus = false,
         };
-        _area.CaretChanged += (_, _) => Changed?.Invoke();
+        _area.CaretChanged += (_, _) =>
+        {
+            _gutter.Refresh();
+            Changed?.Invoke();
+        };
+        _area.ViewportChanged += (_, _) => _gutter.Refresh();
         _find = new TextAreaSearch(() => _area, SetFindOpen);
         _find.Bar.X = 0;
         _find.Bar.Y = Pos.AnchorEnd(1);
@@ -425,7 +443,7 @@ internal sealed class FilePreview : View
         _find.Bar.Closed += () => FocusWithoutCursor();
         // The bar is added by the owner, beside the preview and not inside it: while the field has the focus the preview counts as focused, and
         // SetFocus would then do nothing, so the focus could not go back to the text.
-        Add(_area);
+        Add(_gutter, _area);
     }
 
     /// <summary>Raised when the state shown changed: the file, its position, the cursor, the find bar or the read. Raised on the UI thread.</summary>
@@ -440,8 +458,11 @@ internal sealed class FilePreview : View
     /// <summary>Raised with the reason when a file cannot be previewed, or when the shown file is gone. Raised on the UI thread.</summary>
     public event Action<string>? Notice;
 
-    /// <summary>Raised with the path of the shown file when Enter is pressed. The owner closes the preview and opens the file.</summary>
-    public event Action<string>? OpenRequested;
+    /// <summary>
+    /// Raised with the path of the shown file when Enter is pressed, and with the place of the selected match when the find bar is open with a match
+    /// selected (otherwise null). The owner closes the preview and opens the file, at the match when there is one. Raised on the UI thread.
+    /// </summary>
+    public event Action<string, FilePlace?>? OpenRequested;
 
     /// <summary>Raised when Left is pressed without the cursor. The owner closes the preview.</summary>
     public event Action? CloseRequested;
@@ -517,8 +538,8 @@ internal sealed class FilePreview : View
 
     /// <summary>
     /// Starts reading a file for the first time, as <see cref="Begin"/> does, and then shows it at a match: the query goes into the find bar, and
-    /// the first match at or after the line and column is selected, with the cursor shown on it. The find bar does not take the focus. A line
-    /// beyond the part of the file shown shows the end of the part, and the owner is told why (see <see cref="Notice"/>).
+    /// the first match at or after the line and column is selected, and its row is shown in the middle. The cursor stays hidden and the find bar
+    /// does not take the focus. A line beyond the part of the file shown shows the end of the part, and the owner is told why (see <see cref="Notice"/>).
     /// </summary>
     /// <param name="path">The full path of the file.</param>
     /// <param name="query">The query of the find, which is searched in the file as the lines were.</param>
@@ -528,7 +549,7 @@ internal sealed class FilePreview : View
     {
         ArgumentNullException.ThrowIfNull(path);
         Load(path, reload: false);
-        _target = new Target(query, line, column);
+        _target = new FilePlace(query, line, column);
     }
 
     /// <summary>Drops the read of a file that is not shown yet. Nothing changes when none is pending.</summary>
@@ -594,6 +615,7 @@ internal sealed class FilePreview : View
         _area.WordWrap = false;
         _area.LoadText(string.Empty);
         _area.CanFocus = false;
+        _gutter.Hide();
         Visible = false;
         if (wasShown)
         {
@@ -689,7 +711,7 @@ internal sealed class FilePreview : View
 
         if (key == Key.Enter)
         {
-            OpenRequested?.Invoke(FilePath!);
+            OpenRequested?.Invoke(FilePath!, SelectedPlace());
             return true;
         }
 
@@ -824,14 +846,65 @@ internal sealed class FilePreview : View
     /// <inheritdoc/>
     protected override bool OnMouseEvent(Mouse mouse) => HandleMouse(mouse) || base.OnMouseEvent(mouse);
 
-    // Shows the cursor on the first visible row, without scrolling, and gives the text the focus.
+    // Shows the cursor, without scrolling, and gives the text the focus. On the selected match when it is on the screen, which keeps the selection as
+    // the find leaves it (the caret at its end); otherwise on the first visible row.
     private void ShowCursor()
     {
         _showCaret = true;
         _area.CanFocus = true;
-        _area.CaretOffset = _area.OffsetOfTopRow();
+        if (_area.HasSelection && OnScreen(_area.SelectionStart))
+        {
+            _area.SelectRange(_area.SelectionStart, _area.SelectionLength);
+        }
+        else
+        {
+            _area.CaretOffset = _area.OffsetOfRow(0);
+        }
+
         _area.SetFocus();
         Changed?.Invoke();
+    }
+
+    // Whether an offset of the text is in the rows the text area shows now: from the start of the top row to the end of the bottom row's line.
+    private bool OnScreen(int offset)
+    {
+        if (_area.Viewport.Height <= 0)
+        {
+            return false;
+        }
+
+        int bottom = _area.OffsetOfRow(_area.Viewport.Height - 1);
+        return offset >= _area.OffsetOfRow(0) && offset <= _area.Document!.GetLineByOffset(bottom).EndOffset;
+    }
+
+    // The place of the selected match in the file's terms, when the find bar is open with a match selected; null otherwise. The line and the column are
+    // mapped back through the layout, so that a piece of a long line gives the file's line and the column in it.
+    private FilePlace? SelectedPlace()
+    {
+        if (!FindOpen || !_area.HasSelection || _shown is not { } shown)
+        {
+            return null;
+        }
+
+        DocumentLine line = _area.Document!.GetLineByOffset(_area.SelectionStart);
+        int index = line.LineNumber - 1;
+        return new FilePlace(_find.Bar.Query, shown.Layout.FileLineOfLine[index], shown.Layout.ColumnBaseOfLine[index] + _area.SelectionStart - line.Offset);
+    }
+
+    // The file's line that a row of the text shows, for the line-number gutter. A row shows a number only when it is the first visual row of a file line
+    // (a wrapped row or a later piece of a long line is blank), so the row's offset must be the start of its display line and that line's first piece.
+    // Negative rows are above the view, and a row past the text has no line. The cost is that of the editor's mapping of one row and a line lookup.
+    private int? FileLineOfRow(int row)
+    {
+        if (row < 0 || _shown is not { } shown || _area.Viewport.Y + row >= _area.VisualRows)
+        {
+            return null;
+        }
+
+        int offset = _area.OffsetOfRow(row);
+        DocumentLine line = _area.Document!.GetLineByOffset(offset);
+        int index = line.LineNumber - 1;
+        return offset == line.Offset && shown.Layout.ColumnBaseOfLine[index] == 0 ? shown.Layout.FileLineOfLine[index] : null;
     }
 
     // Hides the cursor and drops the selection, without scrolling, and gives the preview the focus.
@@ -891,6 +964,7 @@ internal sealed class FilePreview : View
     {
         _find.Bar.Visible = open;
         _area.Height = open ? Dim.Fill(1) : Dim.Fill();
+        _gutter.Height = open ? Dim.Fill(1) : Dim.Fill();
     }
 
     // Starts a read of a file on the thread pool. The read is applied on the UI thread, when it is still the latest one.
@@ -956,7 +1030,7 @@ internal sealed class FilePreview : View
         }
 
         bool first = !IsShown;
-        Target? target = _target;
+        FilePlace? target = _target;
         _target = null;
         Visible = true;
         ShowFile(file, keepPosition: !first);
@@ -974,17 +1048,17 @@ internal sealed class FilePreview : View
         Changed?.Invoke();
     }
 
-    // Shows the match of a file that was read for it: the query is in the find bar, the match is selected, and the cursor shows on it, with the match's
-    // line and column. The caret of a selection is at its end, as the find bar leaves it, so that F3 goes on from the match. A line beyond the part
-    // shown leaves the end of the part on the screen, and the owner is told why when the file was cut.
-    private void ShowAt(PreviewFile file, Target target)
+    // Shows the match of a file that was read for it: the query is in the find bar, the first match at or after the place is selected, and its row is
+    // shown in the middle. The cursor stays hidden. A line beyond the part shown leaves the end of the part on the screen, and the owner is told why
+    // when the file was cut.
+    private void ShowAt(PreviewFile file, FilePlace place)
     {
-        if (!PreviewText.TryDisplayLine(file.Layout, target.Line, target.Column, out int displayLine, out int displayColumn))
+        if (!PreviewText.TryDisplayLine(file.Layout, place.Line, place.Column, out int displayLine, out int displayColumn))
         {
             ScrollTo(int.MaxValue);
             if (file.Cut)
             {
-                string number = target.Line.ToString("N0", CultureInfo.InvariantCulture);
+                string number = place.Line.ToString("N0", CultureInfo.InvariantCulture);
                 Notice?.Invoke($"Line {number} is beyond the first {PreviewText.LimitBytes / (1024 * 1024)} MB shown.");
             }
 
@@ -992,13 +1066,8 @@ internal sealed class FilePreview : View
         }
 
         DocumentLine line = _area.Document!.GetLineByNumber(displayLine + 1);
-        ShowCursor();
-
-        // The caret is set to the match's start before the search, which moves to the first match at or after it: that is the match itself.
-        _area.CaretOffset = line.Offset + Math.Min(displayColumn, line.Length);
-        _find.Open(focusBar: false);
-        _find.Bar.SetQuery(target.Query);
-        _find.Find(next: true);
+        _find.FindAt(place.Query, line.Offset + Math.Min(displayColumn, line.Length));
+        _area.CenterCaretRow();
     }
 
     // Sets the text of a file, once per load, with the wrap off so that the editor does not wrap the text before the highlighting is set. The
@@ -1012,6 +1081,8 @@ internal sealed class FilePreview : View
         _area.HighlightingDefinition = SyntaxHighlighting.ForFile(file.FilePath, file.Text);
         _shown = file;
         _area.WordWrap = true;
+        _gutter.Show(file.Layout.FileLineCount);
+        _gutter.Refresh();
         if (keepPosition)
         {
             _area.CaretOffset = Math.Min(caret, _area.Document!.TextLength);
@@ -1063,14 +1134,15 @@ internal sealed class FilePreview : View
         internal int VisualRows => GetContentHeight();
 
         /// <summary>
-        /// The offset of the first character of the top row that is shown. The editor's method that maps a point of the viewport to an offset is
-        /// not public, so it is called by reflection, as the source editor calls its caret's row (see <c>SourceEditor</c>).
+        /// The offset of the first character of a row of the viewport, counted from the top row, which is row 0. The editor's method that maps a point
+        /// of the viewport to an offset is not public, so it is called by reflection, as the source editor calls its caret's row (see <c>SourceEditor</c>).
         /// </summary>
-        internal int OffsetOfTopRow()
+        /// <param name="row">The row within the viewport.</param>
+        internal int OffsetOfRow(int row)
         {
             MethodInfo method = typeof(Editor).GetMethod(MousePositionMethodName, BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance)
                 ?? throw new InvalidOperationException($"Terminal.Gui.Editor no longer has the method '{MousePositionMethodName}'.");
-            return method.Invoke(this, [new System.Drawing.Point(0, 0)]) is int offset
+            return method.Invoke(this, [new System.Drawing.Point(0, row)]) is int offset
                 ? offset
                 : throw new InvalidOperationException($"The method '{MousePositionMethodName}' of the editor does not return an integer.");
         }

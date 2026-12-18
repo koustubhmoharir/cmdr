@@ -199,11 +199,10 @@ internal sealed partial class BrowserView : View
     internal HintsLine Hints => _hints;
     internal View Divider => _divider;
 
-    // The part of the active pane that has the focus: its path, its find field, the filter of Recent mode, a field of its content find, or else its list.
+    // The part of the active pane that has the focus: its path, its find field, a field of its content find, or else its list.
     private View FocusedPart =>
         _active.PathBox.HasFocus ? _active.PathBox
         : _active.FindField.HasFocus ? _active.FindField
-        : _active.RecentFilter.HasFocus ? _active.RecentFilter
         : _active.ContentFind.FocusedField ?? ActiveBody;
 
     /// <inheritdoc/>
@@ -217,7 +216,7 @@ internal sealed partial class BrowserView : View
 
         if (key == Key.F.WithCtrl)
         {
-            _active.ShowFind();
+            ShowFind();
             return true;
         }
 
@@ -239,10 +238,9 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
-        // A split is not made in Recent mode, where the list shows the recent files, not a folder.
         if (key == Key.F6)
         {
-            if (!_active.IsRecent) ToggleSplit();
+            ToggleSplit();
             return true;
         }
 
@@ -251,8 +249,8 @@ internal sealed partial class BrowserView : View
             return Escape();
         }
 
-        // In the find field and the Recent filter, Tab takes the focus to the list, which shows the results; Shift+Tab cycles as elsewhere.
-        if (key == Key.Tab && (_active.FindField.HasFocus || _active.RecentFilter.HasFocus))
+        // In the find field, Tab takes the focus to the list, which shows the results; Shift+Tab cycles as elsewhere.
+        if (key == Key.Tab && _active.FindField.HasFocus)
         {
             _active.List.SetFocus();
             return true;
@@ -282,21 +280,29 @@ internal sealed partial class BrowserView : View
             return false;
         }
 
-        if (_active.FindField.HasFocus)
-        {
-            // Enter and Down take the focus to the list too.
-            if (key == Key.Enter || key == Key.CursorDown)
-            {
-                _active.List.SetFocus();
-                return true;
-            }
-
-            return false;
-        }
-
-        if (_active.RecentFilter.HasFocus) return RecentFilterKey(key);
+        if (_active.FindField.HasFocus) return FindFieldKey(key);
 
         return ListKey(key);
+    }
+
+    // The keys of the name find's field. Down moves the cursor one row down and Enter acts on the cursor's row, both in the list, which takes the focus.
+    // Alt+P pins the cursor's row. The letters are the field's own, and the other keys are left to the field.
+    private bool FindFieldKey(Key key)
+    {
+        if (key == Key.CursorDown || key == Key.Enter)
+        {
+            _active.List.SetFocus();
+            _active.List.NewKeyDownEvent(key);
+            return true;
+        }
+
+        if (key == Key.P.WithAlt && _active.IsNameFind)
+        {
+            PinCursorOfActive();
+            return true;
+        }
+
+        return false;
     }
 
     // The keys that act on the active list's cursor, marks and folder. The list has the focus for these.
@@ -304,7 +310,7 @@ internal sealed partial class BrowserView : View
     {
         // A shown preview has no list actions: its file is not changed by the list's commands, and its keys are the preview's.
         if (_active.IsPreviewing) return false;
-        if (_active.IsRecent) return RecentListKey(key);
+        if (_active.IsNameFind && NameFindKey(key)) return true;
         if (key == Key.N.WithCtrl) return Run(() => NewItem(FileButton));
         if (key == Key.N.WithCtrl.WithShift) return Run(() => NewItem(FolderButton));
         if (key == Key.R.WithCtrl || key == Key.F2) return Run(Rename);
@@ -334,11 +340,10 @@ internal sealed partial class BrowserView : View
     // fields are cycled by the find itself, so the list's cycle stops at its text field.
     private bool CycleFocus(int step)
     {
-        // A shown preview has no path or find field, so there is nothing to cycle through in a single pane. Recent mode has no path, only its filter.
+        // A shown preview has no path or find field, so there is nothing to cycle through in a single pane. A name find has no path, only its field.
         if (_active.IsPreviewing) return true;
-        View[] order = _active.FindRow.Visible ? [_active.PathBox, _active.List, _active.FindField]
+        View[] order = _active.IsNameFind ? [_active.List, _active.FindField]
             : _active.ContentFind.Visible ? [_active.PathBox, _active.List, _active.ContentFind.TextField]
-            : _active.IsRecent ? [_active.List, _active.RecentFilter]
             : [_active.PathBox, _active.List];
         int index = Array.IndexOf(order, FocusedPart);
         View next = order[(index + step + order.Length) % order.Length];
@@ -382,11 +387,17 @@ internal sealed partial class BrowserView : View
         pane.Changed += OnPaneChanged;
         pane.List.Notice += _host.ShowInfo;
         pane.Notice += _host.ShowInfo;
-        pane.PreviewOpenRequested += path => OpenFromPane(pane, path);
+        pane.PreviewOpenRequested += (path, place) => OpenFromPane(pane, path, place);
         pane.PreviewChanged += ShowHints;
         pane.List.FileActivated += entry => OpenFromPane(pane, entry.FullPath);
         pane.List.FolderActivated += entry => ShowRecentFolder(pane, entry.FullPath);
-        pane.List.LineActivated += (entry, line) => _host.OpenFileAt(entry.FullPath, line.LineNumber, BrowserPane.FirstMatchColumn(line));
+        pane.List.LineActivated += (entry, line) =>
+        {
+            if (pane.List.ContentQuery is { } query)
+            {
+                _host.OpenFileAt(entry.FullPath, query.Pattern, line.LineNumber, BrowserPane.FirstMatchColumn(line));
+            }
+        };
         pane.List.ContextRequested += point => ShowContextMenu(point);
         pane.List.HeaderContextRequested += ShowFormatMenu;
         pane.HasFocusChanged += (_, e) =>
@@ -483,26 +494,28 @@ internal sealed partial class BrowserView : View
         Other?.List.Refresh();
     }
 
-    // All of them fit in 80 columns. The other keys are in the menu. A split has the copy and move keys in place of the find and mark keys.
-    // While the active pane shows a file, the hints are the preview's, with the cursor or without it. The right part is the same.
+    // All of them fit in 80 columns. The other keys are in the menu. A split has the copy and move keys in place of the mark key. The find key is at the right,
+    // but not in a preview, whose hints have it already, nor in the name find, which it opens. While the active pane shows a file, the hints are the preview's, with the cursor or without it.
     private void ShowHints()
     {
-        Hint right = KeyHints.Join(KeyHints.Bound(Key.P.WithCtrl, "^P Recent"), KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        Hint right = _active.IsPreviewing || _active.IsNameFind
+            ? KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"))
+            : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
         if (_active.IsPreviewing)
         {
             _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);
             return;
         }
 
-        if (_active.IsRecent)
+        if (_active.IsNameFind)
         {
-            _hints.Show(RecentHints, right);
+            _hints.Show(NameFindHints, right);
             return;
         }
 
         Hint middle = _panes.Count > 1
             ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
-            : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.Space, "Space Mark"));
+            : KeyHints.Bound(Key.Space, "Space Mark");
         Hint left = _active.List.IsSearching
             ? KeyHints.Join(
                 KeyHints.Bound(Key.Enter, "Enter Open"),

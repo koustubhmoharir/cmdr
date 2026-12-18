@@ -58,6 +58,7 @@ internal sealed class MarkdownEditorSession : IEditorSession, IEditorNavigation,
     public void Activate() => _window.ActivateSession();
     public void Deactivate() => _window.DeactivateSession();
     public void GoToLine(int line, int column) => _window.GoToLine(line, column);
+    public void GoToMatch(SearchQuery query, int line, int column) => _window.GoToMatch(query, line, column);
     public void Save(Action<bool> completed)
     {
         if (!_window.PrepareSession())

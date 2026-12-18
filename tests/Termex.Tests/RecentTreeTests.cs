@@ -33,6 +33,7 @@ public sealed class RecentTreeTests
         Func<string, string?>? repoRootOf = null,
         Func<string, bool>? exists = null,
         string filter = "",
+        Func<string, bool, bool>? keep = null,
         IEnumerable<string>? pinned = null,
         Func<string, bool>? folderExists = null) =>
         RecentTree.Build(
@@ -43,7 +44,8 @@ public sealed class RecentTreeTests
             folderExists ?? (_ => true),
             new HashSet<string>(pinned ?? [], PathComparison.Comparer),
             Home,
-            filter);
+            filter,
+            keep ?? ((_, _) => true));
 
     [Fact]
     public void The_three_groups_come_in_order_with_their_headers()
@@ -62,7 +64,7 @@ public sealed class RecentTreeTests
         Assert.Equal(
             new[] { RecentGroupKind.Folder, RecentGroupKind.Repository, RecentGroupKind.Elsewhere },
             groups.Select(group => group.Kind));
-        Assert.Equal(new[] { "In ~/proj/docs", "In repository proj", "Elsewhere" }, groups.Select(group => group.Header));
+        Assert.Equal(new[] { "In ~/proj/docs", "In repository proj", "Elsewhere" }, groups.Select(group => group.Label + group.Text));
         Assert.Equal(new[] { "a.md" }, FileNames(Group(groups, RecentGroupKind.Folder).Root));
         Assert.Equal(new[] { "README.md" }, FileNames(Group(groups, RecentGroupKind.Repository).Root));
         Assert.Equal(RecentGroupKind.Elsewhere.ToString(), Group(groups, RecentGroupKind.Elsewhere).Root.Key);
@@ -76,7 +78,8 @@ public sealed class RecentTreeTests
         IReadOnlyList<RecentGroup> groups = Build(files, Proj, RepoAt(Proj));
 
         Assert.Equal(new[] { RecentGroupKind.Folder, RecentGroupKind.Elsewhere }, groups.Select(group => group.Kind));
-        Assert.Equal("In ~/proj", Group(groups, RecentGroupKind.Folder).Header);
+        RecentGroup folder = Group(groups, RecentGroupKind.Folder);
+        Assert.Equal("In ~/proj", folder.Label + folder.Text);
     }
 
     [Fact]
@@ -284,7 +287,7 @@ public sealed class RecentTreeTests
 
         RecentGroup elsewhere = Group(Build(files, Proj), RecentGroupKind.Elsewhere);
 
-        Assert.Equal("Elsewhere", elsewhere.Header);
+        Assert.Equal("Elsewhere", elsewhere.Label + elsewhere.Text);
         Assert.Equal(new[] { (OperatingSystem.IsWindows() ? "C:" : string.Empty) + "/srv/data/x.md" }, FileNames(elsewhere.Root));
     }
 
@@ -294,8 +297,8 @@ public sealed class RecentTreeTests
         RecentGroup atHome = Group(Build(new[] { Abs("home/u/a.md") }, Home), RecentGroupKind.Folder);
         RecentGroup outside = Group(Build(new[] { Abs("srv/x/a.md") }, Abs("srv/x")), RecentGroupKind.Folder);
 
-        Assert.Equal("In ~", atHome.Header);
-        Assert.Equal($"In {Slashes(Abs("srv/x"))}", outside.Header);
+        Assert.Equal("In ~", atHome.Label + atHome.Text);
+        Assert.Equal($"In {Slashes(Abs("srv/x"))}", outside.Label + outside.Text);
     }
 
     [Fact]
@@ -327,7 +330,7 @@ public sealed class RecentTreeTests
     }
 
     [Fact]
-    public void A_filter_keeps_only_matching_file_names_ignoring_case()
+    public void A_filter_keeps_only_matching_file_names_ignoring_case_of_a_lower_case_word()
     {
         string[] files =
         {
@@ -336,7 +339,7 @@ public sealed class RecentTreeTests
             Path.Combine(Proj, "a", "notes2.md"),
         };
 
-        IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "NOTE");
+        IReadOnlyList<RecentGroup> groups = Build(files, Proj, filter: "note");
 
         RecentGroup folder = Assert.Single(groups);
         Assert.Equal(new[] { "Notes.md", "a/notes2.md" }, FileNames(folder.Root));

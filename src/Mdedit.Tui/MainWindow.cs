@@ -232,7 +232,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
         RenderDocument document = large ? RenderDocument.Parse(string.Empty) : RenderDocument.Parse(file.File.Text.Text, TextMateColorizer.Shared);
         _outline = Outline.Of(document);
         // The line-number gutter is at the left of the view, and the view starts after it (zero columns while the gutter is hidden).
-        _gutter = new LineNumberGutter(SourceLineOfRow) { X = 0, Y = 0, Height = Dim.Fill() };
+        // The numbers are drawn as the folds' glyphs are, which is the dim style of the view.
+        _gutter = new LineNumberGutter(SourceLineOfRow, normal => MdColors.For(new CellStyle(StyleRole.FoldGlyph), normal)) { X = 0, Y = 0, Height = Dim.Fill() };
         _view = new RenderedView(document, new AnchorOffsetTracker(_editor.Buffer)) { X = Pos.Right(_gutter), Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         // The document area is the rows above the search bar (or the message line), and has no border. It can hold the focus, as the frame did:
         // a view cannot be focused while its parent cannot, and the view and the editor are focused through it. It is a tab group, so Tab moves

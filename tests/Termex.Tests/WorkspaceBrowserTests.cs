@@ -517,7 +517,7 @@ public sealed class WorkspaceBrowserTests
         {
             c.Workspace.Browse();
             List<string> rows = CapturePalette(c.App, () => c.App.Keyboard.RaiseKeyDownEvent(Key.F10));
-            Assert.Contains(rows, row => row.Contains("Recent files", StringComparison.Ordinal) && row.Contains("^P", StringComparison.Ordinal));
+            Assert.Contains(rows, row => row.Contains("Find and recent files", StringComparison.Ordinal) && row.Contains("^P", StringComparison.Ordinal));
         });
     }
 
@@ -529,8 +529,10 @@ public sealed class WorkspaceBrowserTests
             c.Workspace.Browse();
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
-            Assert.True(c.Browser.ShowsRecent);
-            Assert.True(c.Browser.List.HasFocus);
+            Assert.True(c.Browser.Active.IsNameFind);
+
+            // The focus goes to the find's field, as Ctrl+F does, so that the recent files can be filtered at once.
+            Assert.True(c.Browser.Active.FindField.HasFocus);
         });
     }
 
@@ -542,8 +544,99 @@ public sealed class WorkspaceBrowserTests
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
-            Assert.True(c.Browser.ShowsRecent);
+            // From a document the find starts empty and its field has the focus, with the browser shown.
+            Assert.True(c.Browser.Active.IsNameFind);
+            Assert.True(c.Browser.Active.FindField.HasFocus);
+            Assert.Equal(string.Empty, c.Browser.Active.FindField.Text);
         });
+    }
+
+    [Fact]
+    public void Renaming_a_recent_file_in_the_browser_gives_the_recent_list_the_new_path()
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        try
+        {
+            RecentFiles recent = RecentFiles.Load(store);
+            string old = null!;
+            RunSteps(root => { old = System.IO.Path.Combine(root, "a.txt"); Touch(old); }, Steps, recent: recent);
+
+            IEnumerable<bool> Steps(Context c)
+            {
+                recent.Add(old);
+                c.Workspace.Browse();
+                c.Browser.AskName = (_, _, done) => done("renamed.txt");
+                c.App.Keyboard.RaiseKeyDownEvent(Key.F2);
+                yield return true;
+
+                string renamed = System.IO.Path.Combine(c.Root, "renamed.txt");
+                Assert.True(File.Exists(renamed));
+                Assert.Contains(renamed, recent.Files);
+                Assert.DoesNotContain(old, recent.Files);
+                Assert.Contains(renamed, RecentFiles.Load(store).Files);
+            }
+        }
+        finally
+        {
+            if (File.Exists(store)) File.Delete(store);
+        }
+    }
+
+    [Fact]
+    public void A_permanent_delete_job_removes_the_recent_file_from_the_recent_list_once_the_job_ends()
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        try
+        {
+            RecentFiles recent = RecentFiles.Load(store);
+            string file = null!;
+            RunSteps(root => { file = System.IO.Path.Combine(root, "a.txt"); Touch(file); }, Steps, recent: recent);
+
+            IEnumerable<bool> Steps(Context c)
+            {
+                recent.Add(file);
+                c.Workspace.Browse();
+                c.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
+                c.App.Keyboard.RaiseKeyDownEvent(Key.Delete);
+                foreach (bool tick in UiScenario.Until(() => !recent.Files.Contains(file), "The recent list follows the job")) yield return tick;
+
+                Assert.False(File.Exists(file));
+                Assert.Empty(recent.Files);
+                Assert.Empty(RecentFiles.Load(store).Files);
+            }
+        }
+        finally
+        {
+            if (File.Exists(store)) File.Delete(store);
+        }
+    }
+
+    [Fact]
+    public void A_trash_job_removes_the_recent_file_from_the_recent_list_once_the_job_ends()
+    {
+        string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
+        try
+        {
+            RecentFiles recent = RecentFiles.Load(store);
+            string file = null!;
+            RunSteps(root => { file = System.IO.Path.Combine(root, "a.txt"); Touch(file); }, Steps, recent: recent);
+
+            IEnumerable<bool> Steps(Context c)
+            {
+                recent.Add(file);
+                c.Workspace.Browse();
+                c.Browser.Choose = (_, _, _, chosen) => chosen(0);
+                c.App.Keyboard.RaiseKeyDownEvent(Key.Delete);
+                foreach (bool tick in UiScenario.Until(() => !recent.Files.Contains(file), "The recent list follows the trash")) yield return tick;
+
+                Assert.False(File.Exists(file));
+                Assert.Empty(RecentFiles.Load(store).Files);
+            }
+        }
+        finally
+        {
+            if (File.Exists(store)) File.Delete(store);
+        }
     }
 
     [Fact]
@@ -565,7 +658,7 @@ public sealed class WorkspaceBrowserTests
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorUp);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
 
-                Assert.False(c.Browser.ShowsRecent);
+                Assert.False(c.Browser.Active.IsNameFind);
                 Assert.Equal(System.IO.Path.Combine(c.Root, "sub"), c.Browser.Folder);
             }, recent: RecentFiles.Load(store));
         }
@@ -593,6 +686,9 @@ public sealed class WorkspaceBrowserTests
                 c.Workspace.Browse();
                 c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
                 int expanded = c.Browser.List.Entries.Count;
+
+                // The field has the focus after Ctrl+P, so Tab gives the list the arrow keys that collapse the folder.
+                c.App.Keyboard.RaiseKeyDownEvent(Key.Tab);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
                 c.App.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
                 int collapsed = c.Browser.List.Entries.Count;
@@ -610,19 +706,20 @@ public sealed class WorkspaceBrowserTests
     }
 
     [Fact]
-    public void Ctrl_P_while_the_recent_files_show_gives_their_list_the_focus_and_keeps_the_filter()
+    public void Ctrl_P_while_the_find_is_open_gives_its_field_the_focus_and_keeps_the_text()
     {
         Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
         {
             c.Workspace.Browse();
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
             c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
-            Assert.True(c.Browser.Active.RecentFilter.HasFocus);
+            Assert.True(c.Browser.Active.FindField.HasFocus);
 
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
-            Assert.True(c.Browser.List.HasFocus);
-            Assert.Equal("a", c.Browser.Active.RecentFilter.Text);
+            // Ctrl+P in the browser does what Ctrl+F does: the open find keeps its text, and its field takes the focus.
+            Assert.True(c.Browser.Active.FindField.HasFocus);
+            Assert.Equal("a", c.Browser.Active.FindField.Text);
         });
     }
 
@@ -638,8 +735,8 @@ public sealed class WorkspaceBrowserTests
 
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
-            Assert.True(c.Browser.ShowsRecent);
-            Assert.Equal(string.Empty, c.Browser.Active.RecentFilter.Text);
+            Assert.True(c.Browser.Active.IsNameFind);
+            Assert.Equal(string.Empty, c.Browser.Active.FindField.Text);
         });
     }
 
@@ -665,7 +762,7 @@ public sealed class WorkspaceBrowserTests
     }
 
     // Runs the steps on the UI loop of a workspace over a new folder, which setup fills, and rethrows what a step threw. Jobs run for real.
-    private static void RunSteps(Action<string> setup, Func<Context, IEnumerable<bool>> steps, int width = 80, int height = 20)
+    private static void RunSteps(Action<string> setup, Func<Context, IEnumerable<bool>> steps, int width = 80, int height = 20, RecentFiles? recent = null)
     {
         using var homeTrash = new TestHomeTrash();
         string root = NewFolder(out string parent);
@@ -676,7 +773,7 @@ public sealed class WorkspaceBrowserTests
             app.Init("ansi");
             app.Driver!.SetScreenSize(width, height);
             var factory = new Factory();
-            using var workspace = new Workspace(app, [factory], root, null);
+            using var workspace = new Workspace(app, [factory], root, recent);
             var context = new Context { App = app, Workspace = workspace, Factory = factory, Root = root };
             workspace.ReportError = context.Errors.Add;
             workspace.WriteRaw = context.Written.Add;

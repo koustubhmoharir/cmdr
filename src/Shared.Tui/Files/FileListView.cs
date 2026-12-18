@@ -32,9 +32,10 @@ namespace Shared.Tui.Files;
 /// </para>
 /// <para>
 /// <b>Search.</b> The search runs below the folder on the thread pool and its results are published on the UI thread at most every publish
-/// interval, and at the end. While the cursor has not moved it stays on the first row; once the user moves it, it follows its entry. The
-/// results are shown grouped by folder (see <see cref="FindRows"/>). A find session keeps the folders it has searched, the folders hidden from it
-/// and the directory rows collapsed until the search ends (see the find partial, <c>FileListView.Find.cs</c>).
+/// interval, and at the end. While the cursor has not moved it stays on the first match; once the user moves it, it follows its row. The
+/// results are shown grouped by folder (see <see cref="FindRows"/>), below the rows the owner gives a name find (see <see cref="GivenSource"/>).
+/// A find session keeps the folders it has searched, the folders hidden from it and the directory rows collapsed until the find ends (see the find
+/// partial, <c>FileListView.Find.cs</c>).
 /// </para>
 /// </remarks>
 public sealed partial class FileListView : View
@@ -44,9 +45,6 @@ public sealed partial class FileListView : View
     private static readonly TimeSpan DefaultGrace = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan DefaultPublishInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan DefaultSearchDelay = TimeSpan.FromMilliseconds(150);
-
-    // The collapsed rows of a Given session that shows every directory row expanded.
-    private static readonly IReadOnlySet<string> NoRowsCollapsed = new HashSet<string>();
 
     // The room added to the widest name on the screen, in columns, so that a name a little longer than those seen does not move the columns.
     private const int NameMargin = 8;
@@ -84,14 +82,14 @@ public sealed partial class FileListView : View
     private IReadOnlyList<FindRow> _listed = [];
     private FindRow[] _shown = [];
 
-    // The find session: the directory rows collapsed, the folders left out of the search, and the folders searched in order, with the one searched now.
+    // The find session: the directory rows collapsed in the results (with their header), and in the owner's rows of a find with words; the folders left out
+    // of the search; and the folders searched in order, with the one searched now. The owner's rows last given are listed above the results (see GivenSource).
     private readonly HashSet<string> _collapsed = new(PathComparison.Comparer);
+    private readonly HashSet<string> _givenCollapsed = new(PathComparison.Comparer);
     private readonly List<string> _excluded = [];
     private readonly List<string> _scopes = [];
     private int _scopeIndex;
-
-    // A Given session shows every directory row expanded while this is set, without forgetting the rows collapsed (see ShowGiven).
-    private bool _expandAll;
+    private GivenRows? _given;
 
     // The width the name region is kept at, gutter included, with its margin: zero until the rows have been fitted. See FitName.
     private int _nameWanted;
@@ -208,8 +206,8 @@ public sealed partial class FileListView : View
     public event Action<FolderEntry>? FileActivated;
 
     /// <summary>
-    /// Raised when Enter or a double click is used on a folder row of a Given session (see <see cref="ShowGiven"/>). The owner decides what to show:
-    /// the list does not open the folder itself, and does not narrow a search to it.
+    /// Raised when Enter or a double click is used on a folder row, or a header, of an empty find (see <see cref="Search"/>). The owner decides what to
+    /// show: the list does not open the folder itself, and does not narrow a search to it, since an empty find runs none.
     /// </summary>
     public event Action<FolderEntry>? FolderActivated;
 
@@ -250,8 +248,9 @@ public sealed partial class FileListView : View
     public string Folder { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The entries of the rows shown, after the filter and the sort. While searching the rows are the results grouped by folder (see
-    /// <see cref="FindRows"/>), which include a directory row for each folder with results, and leave out the rows below a collapsed one.
+    /// The entries of the rows shown, after the filter and the sort. While searching the rows are the owner's rows, then with words a header and the
+    /// results grouped by folder (see <see cref="FindRows"/>), which include a directory row for each folder with results, and leave out the rows below
+    /// a collapsed one. A header's entry is its folder.
     /// </summary>
     public IReadOnlyList<FolderEntry> Entries => _entries;
 
@@ -259,8 +258,8 @@ public sealed partial class FileListView : View
     public FolderEntry? Current => _cursor >= 0 && _cursor < _entries.Length ? _entries[_cursor] : null;
 
     /// <summary>
-    /// The entries to act on: the marked ones in the order listed, including those under a collapsed folder. When nothing is marked, the cursor's
-    /// entry alone, or none when no row is shown.
+    /// The entries to act on: the marked ones in the order listed, including those under a collapsed folder, without a header. When nothing is marked,
+    /// the cursor's entry alone, or none when the cursor is on a header or no row is shown.
     /// </summary>
     public IReadOnlyList<FolderEntry> Selected
     {
@@ -268,13 +267,13 @@ public sealed partial class FileListView : View
         {
             if (_marks.Count == 0)
             {
-                return Current is { } current ? [current] : [];
+                return Current is { } current && !_shown[_cursor].IsHeader ? [current] : [];
             }
 
             // A file's line rows stand for the file, so each file is listed once, at its first row.
             return _listed
+                .Where(IsMarked)
                 .Select(row => row.Entry)
-                .Where(entry => _marks.Contains(entry.FullPath))
                 .DistinctBy(entry => entry.FullPath, PathComparison.Comparer)
                 .ToArray();
         }
@@ -293,8 +292,8 @@ public sealed partial class FileListView : View
     public string SearchTerms { get; private set; } = string.Empty;
 
     /// <summary>
-    /// The mode of the find session: the names (<see cref="FindMode.Name"/>), the content of the files (<see cref="FindMode.Content"/>) or the rows
-    /// the owner gives (<see cref="FindMode.Given"/>). It is a name search when no find session runs.
+    /// The mode of the find session: the names, with the owner's rows (<see cref="FindMode.Name"/>), or the content of the files
+    /// (<see cref="FindMode.Content"/>). It is a name search when no find session runs.
     /// </summary>
     public FindMode SearchMode { get; private set; } = FindMode.Name;
 
@@ -425,7 +424,7 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// Decides which entries are listed. The cursor stays on its entry when it is still listed, else goes to the first row. While searching, the
-    /// search runs again with the filter.
+    /// search runs again with the filter, and the owner's rows are asked for again (see <see cref="GivenSource"/>), which the filter does not apply to.
     /// </summary>
     public Func<FolderEntry, bool>? Filter
     {
@@ -443,10 +442,13 @@ public sealed partial class FileListView : View
                 return;
             }
 
-            Reapply();
             if (IsSearching)
             {
-                RepeatSearch();
+                RepeatSearch(CursorKey, _cursor);
+            }
+            else
+            {
+                Reapply();
             }
 
             Notify();
@@ -540,8 +542,8 @@ public sealed partial class FileListView : View
 
     /// <summary>
     /// Reads the folder again. The cursor stays on its entry when it is still listed; else it goes to the row it was on, clamped. While searching,
-    /// the search runs again and keeps the cursor's entry when it is found again. A Given session's rows are not changed: the owner gives them
-    /// again with <see cref="ShowGiven"/>.
+    /// the search runs again and keeps the cursor's row when it is found again, and the owner's rows are asked for again (see
+    /// <see cref="GivenSource"/>).
     /// </summary>
     public void Refresh()
     {
@@ -552,7 +554,7 @@ public sealed partial class FileListView : View
 
         if (IsSearching)
         {
-            RepeatSearch();
+            RepeatSearch(CursorKey, _cursor);
             Notify();
             return;
         }
@@ -561,14 +563,14 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// Sorts the entries. The cursor stays on its entry, else goes to the first row. Folders always come first. A Given session keeps the order
-    /// the owner gave its rows, so the sort does nothing there.
+    /// Sorts the entries. The cursor stays on its entry, else goes to the first row. Folders always come first. A name find keeps the order of its
+    /// rows, the owner's and the results', so the sort does nothing there.
     /// </summary>
     /// <param name="column">The column to sort by.</param>
     /// <param name="ascending">False to reverse the order.</param>
     public void Sort(FolderSortColumn column, bool ascending)
     {
-        if (_disposed || IsGiven)
+        if (_disposed || IsNameFind)
         {
             return;
         }
@@ -580,9 +582,10 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// Searches below the folder for the words (see <see cref="FolderSearch"/>). Blank words end the search and show the folder again, with
-    /// the selection it had when the search started. A new search replaces the old one. The search starts once the words have not changed for the
-    /// search delay, so that typing does not start a search for each keystroke.
+    /// Searches below the folder for the words (see <see cref="FolderSearch"/>), with the owner's rows (see <see cref="GivenSource"/>) above the results.
+    /// A new search replaces the old one. The search starts once the words have not changed for the search delay, so that typing does not start a
+    /// search for each keystroke. Blank words are an empty find when there is a <see cref="GivenSource"/>: the owner's rows are shown, and no search runs.
+    /// Without one, blank words end the find (see <see cref="EndFind"/>), and the folder is shown again with the selection it had when the find started.
     /// </summary>
     /// <param name="terms">The words to search for.</param>
     public void Search(string terms)
@@ -594,9 +597,9 @@ public sealed partial class FileListView : View
         }
 
         string trimmed = terms.Trim();
-        if (trimmed.Length == 0)
+        if (trimmed.Length == 0 && GivenSource is null)
         {
-            EndSearch();
+            EndFind();
             return;
         }
 
@@ -606,7 +609,14 @@ public sealed partial class FileListView : View
         }
 
         CancelLoad();
-        BeginFindSession(given: false);
+
+        // Going from words to blank starts the find over, as a find that begins does: its folders, hidden folders and collapsed rows are cleared.
+        if (trimmed.Length == 0 && SearchTerms.Length > 0)
+        {
+            ResetSession();
+        }
+
+        BeginFindSession();
         IsSearching = true;
         SetSearchMode(FindMode.Name);
         ContentQuery = null;
@@ -616,8 +626,14 @@ public sealed partial class FileListView : View
         Error = null;
         _searchKeepsCursor = false;
         ResetNameWidth();
+        CancelSearchWorker();
+        AskGiven();
         ClearResults();
-        if (_searchDelay == TimeSpan.Zero)
+        if (trimmed.Length == 0)
+        {
+            _searchRun = null;
+        }
+        else if (_searchDelay == TimeSpan.Zero)
         {
             StartSearchWorker(publishPartial: true);
         }
@@ -627,6 +643,21 @@ public sealed partial class FileListView : View
         }
 
         Notify();
+    }
+
+    /// <summary>
+    /// Ends the find session: the search running is stopped, and the folder shown again, with the selection it had when the find started. Does nothing
+    /// outside a find session.
+    /// </summary>
+    public void EndFind()
+    {
+        if (_disposed || !IsSearching)
+        {
+            return;
+        }
+
+        CancelSearchWorker();
+        StartLoad(Folder, Nav.Restore, null);
     }
 
     /// <summary>Unmarks every entry.</summary>
@@ -643,8 +674,8 @@ public sealed partial class FileListView : View
     }
 
     /// <summary>
-    /// Stops the load in progress or the search that is running. Its result is not shown. A search that has finished is not cancelled (use an
-    /// empty <see cref="Search"/> to end it).
+    /// Stops the load in progress or the search that is running. Its result is not shown. A search that has finished is not cancelled (use
+    /// <see cref="EndFind"/> to end the find).
     /// </summary>
     /// <returns>True when a load or a running search was cancelled.</returns>
     public bool Cancel()
@@ -663,7 +694,7 @@ public sealed partial class FileListView : View
 
         if (IsSearching && _searchRunning)
         {
-            EndSearch();
+            EndFind();
             return true;
         }
 
@@ -880,58 +911,58 @@ public sealed partial class FileListView : View
         _raw = raw;
         Func<FolderEntry, bool>? filter = _filter;
         IEnumerable<FolderEntry> visible = filter is null ? raw : raw.Where(filter);
-        PutRows(FindRows.Plain(FolderSort.Sort(visible, _sortColumn, _sortAscending)), keepPath, fallbackRow);
+        PutRows(FindRows.Plain(FolderSort.Sort(visible, _sortColumn, _sortAscending)), keepPath is null ? null : PathKey(keepPath), fallbackRow);
     }
 
-    // Puts search results in place, best first, grouped by folder (see FindRows). A result in a hidden folder, or one the filter refuses, is not listed.
-    // The cursor goes as in Replace.
-    private void ReplaceResults(IReadOnlyList<FolderSearchResult> results, string? keepPath, int fallbackRow)
+    // The key of a row of a listing, which has no owner's rows and no lines.
+    private static RowKey PathKey(string path) => new(false, path, null);
+
+    // Puts search results in place, best first, below the owner's rows and the header (see NameRows). A result in a hidden folder, one the filter refuses,
+    // or a file the owner gives, is not listed. The cursor goes to the row of keep, else to fallbackRow, unless keep is null: then it goes to the first
+    // match, as a new search does.
+    private void ReplaceResults(IReadOnlyList<FolderSearchResult> results, RowKey? keep, int fallbackRow)
     {
         _results = results;
         _raw = [.. results.Select(result => result.Entry)];
         Func<FolderEntry, bool>? filter = _filter;
+        HashSet<string> owned = OwnFiles();
         FolderSearchResult[] kept = results
-            .Where(result => !IsHidden(result.Entry.FullPath) && (filter is null || filter(result.Entry)))
+            .Where(result => !IsHidden(result.Entry.FullPath) && !owned.Contains(result.Entry.FullPath) && (filter is null || filter(result.Entry)))
             .ToArray();
         MatchCount = kept.Length;
-        PutRows(FindRows.Group(kept), keepPath, fallbackRow);
+        List<FindRow> listed = NameRows(kept);
+        PutRows(listed, keep, keep is null ? FirstMatchOf(listed) : fallbackRow);
     }
 
-    // Empties the results of the mode of the find session, and the rows with them.
+    // Empties the results of the mode of the find session, and the rows with them. The owner's rows stay, as they are given.
     private void ClearResults()
     {
         _results = [];
         _contentFiles = [];
         ContentFileCount = 0;
         ContentStatus = null;
-        ReplaceFound(null, null, 0);
+        ReplaceFound(null, 0);
     }
 
     // Puts the results of the find session's mode in place: the search results of a name search, or the files of a content search.
-    private void ReplaceFound(string? keepPath, int? keepLine, int fallbackRow)
+    private void ReplaceFound(RowKey? keep, int fallbackRow)
     {
         if (SearchMode == FindMode.Content)
         {
-            ReplaceContent(_contentFiles, keepPath, keepLine, fallbackRow);
+            ReplaceContent(_contentFiles, keep, fallbackRow);
         }
         else
         {
-            ReplaceResults(_results, keepPath, fallbackRow);
+            ReplaceResults(_results, keep, fallbackRow);
         }
     }
 
-    // Puts the same entries or results in place again, after the filter, the sort or the hidden folders changed. The cursor's entry and line are kept.
+    // Puts the same entries or results in place again, after the sort changed. The cursor's row is kept.
     private void Reapply()
     {
-        // The rows the owner gives are shown as given: neither the filter nor the sort applies to them.
-        if (IsGiven)
-        {
-            return;
-        }
-
         if (IsSearching)
         {
-            ReplaceFound(Current?.FullPath, CurrentLine, 0);
+            ReplaceFound(CursorKey, 0);
         }
         else
         {
@@ -939,18 +970,19 @@ public sealed partial class FileListView : View
         }
     }
 
-    // Puts rows in place: the marks that are still listed are kept, and the cursor goes to the entry with the path (and to its line row, when a line is
-    // given and shown), else to the fallback row (clamped), else to the first row when there is no fallback row. The rows shown are those not below a
-    // collapsed row.
-    private void PutRows(List<FindRow> listed, string? keepPath, int fallbackRow, int? keepLine = null)
+    // Puts rows in place: the marks that are still listed are kept, and the cursor goes to the row with the key, else to the fallback row (clamped), else to
+    // the first row when there is no fallback row. The rows shown are those not below a collapsed row.
+    private void PutRows(List<FindRow> listed, RowKey? keep, int fallbackRow)
     {
         _listed = listed;
         ShowRows();
-        var listedPaths = new HashSet<string>(_listed.Select(row => row.Entry.FullPath), PathComparison.Comparer);
+
+        // A header is never marked, so a mark of a path that only a header shows is dropped.
+        var listedPaths = new HashSet<string>(_listed.Where(row => !row.IsHeader).Select(row => row.Entry.FullPath), PathComparison.Comparer);
         _marks.RemoveWhere(path => !listedPaths.Contains(path));
         _run = null;
 
-        int index = keepPath is null ? -1 : IndexOfRow(keepPath, keepLine);
+        int index = keep is null ? -1 : IndexOfRow(keep);
         _cursor = index >= 0 ? index : Math.Clamp(fallbackRow, 0, Math.Max(0, _entries.Length - 1));
         Measure();
         _rows.SetContentHeight(_entries.Length);
@@ -959,10 +991,10 @@ public sealed partial class FileListView : View
         QueueDetails();
     }
 
-    // Derives the rows shown, and their entries, from the rows listed and the folders collapsed. The cursor is not moved by it.
+    // Derives the rows shown, and their entries, from the rows listed and the directory rows collapsed. The cursor is not moved by it.
     private void ShowRows()
     {
-        _shown = [.. FindRows.Visible(_listed, _expandAll ? NoRowsCollapsed : _collapsed)];
+        _shown = [.. VisibleOf(_listed)];
         _entries = [.. _shown.Select(row => row.Entry)];
 
         // The line numbers are as wide as the widest of the line rows shown, so that they are aligned on the right.
@@ -978,49 +1010,21 @@ public sealed partial class FileListView : View
         _lineNumberWidth = widest == 0 ? 0 : widest.ToString(CultureInfo.InvariantCulture).Length;
     }
 
-    // The row of an entry: the row of its line when a line is given and shown, else its first row (the file's or the folder's), or -1 when none is shown.
-    private int IndexOfRow(string path, int? line)
-    {
-        if (line is int number)
-        {
-            int found = Array.FindIndex(
-                _shown,
-                row => row.Line?.LineNumber == number && PathComparison.Comparer.Equals(row.Entry.FullPath, path));
-            if (found >= 0)
-            {
-                return found;
-            }
-        }
-
-        return IndexOfPath(path);
-    }
-
     // Whether a folder is left out of the search, or is below one that is.
     private bool IsHidden(string path) => _excluded.Any(folder => FindRows.IsUnder(path, folder));
 
-    // Runs the search again. What is shown stays, with the cursor and the marks, until the new search has finished. A Given session searches nothing.
-    private void RepeatSearch()
+    // Asks the owner for its rows again, and runs the search again, for a change of the words, the scope, the hidden folders or the filter. The rows are
+    // put in place at once, with the cursor on keep (else on the fallback row), and what the results show stays until the new search has finished. An
+    // empty find runs no search, so only the owner's rows change.
+    private void RepeatSearch(RowKey? keep, int fallbackRow)
     {
-        if (IsGiven)
-        {
-            return;
-        }
-
         _searchKeepsCursor = true;
-        StartSearchWorker(publishPartial: false);
-    }
-
-    // Reads the folder again in place of the results. The list stays in the search until the folder is shown, so that a read that is cancelled
-    // or superseded leaves the results as they are.
-    private void EndSearch()
-    {
-        if (!IsSearching)
+        AskGiven();
+        ReplaceFound(keep, fallbackRow);
+        if (!IsEmptyFind)
         {
-            return;
+            StartSearchWorker(publishPartial: false);
         }
-
-        CancelSearchWorker();
-        StartLoad(Folder, Nav.Restore, null);
     }
 
     private void CancelLoad()
@@ -1120,7 +1124,7 @@ public sealed partial class FileListView : View
                     () =>
                     {
                         CarryDetails(results);
-                        ReplaceResults(results, _searchKeepsCursor ? Current?.FullPath : null, _searchKeepsCursor ? _cursor : 0);
+                        ReplaceResults(results, _searchKeepsCursor ? CursorKey : null, _cursor);
                     });
             });
     }
@@ -1238,9 +1242,6 @@ public sealed partial class FileListView : View
     }
 
     private Memo CaptureMemo() => new(Current?.Name, _cursor, _rows.Viewport.Y);
-
-    private int IndexOfPath(string path) =>
-        Array.FindIndex(_entries, entry => PathComparison.Comparer.Equals(entry.FullPath, path));
 
     private static string? FindName(IReadOnlyList<FolderEntry> entries, string name) =>
         entries.FirstOrDefault(entry => PathComparison.Comparer.Equals(entry.Name, name))?.FullPath;

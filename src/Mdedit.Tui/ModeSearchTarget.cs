@@ -64,4 +64,18 @@ internal sealed class ModeSearchTarget(RenderedView view, SourceEditor editor, E
         folds.UnfoldHiding(range.Start);
         editor.SelectMatch(range.Start, range.End);
     }
+
+    /// <summary>The view shows the match's row in the middle; the editor's caret row is centred at its next draw.</summary>
+    /// <inheritdoc/>
+    public void SelectCentred(SourceRange range)
+    {
+        if (!editing())
+        {
+            view.SelectRangeCentred(range);
+            return;
+        }
+
+        Select(range);
+        editor.CenterCaretRow();
+    }
 }

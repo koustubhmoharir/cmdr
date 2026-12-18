@@ -13,7 +13,7 @@ namespace Termex;
 internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Shows);
 
 /// <summary>
-/// What Recent mode of a pane lists and checks (see <see cref="BrowserPane.ShowRecent"/>): the recent list, the folder the groups are relative to, the
+/// What the recent files of a name find are made of (see <see cref="IBrowserHost.RecentFiles"/>): the recent list, the folder the groups are relative to, the
 /// home folder, the repository check and the file system checks, and the collapsed folder rows, which the owner keeps for the process.
 /// </summary>
 /// <param name="Store">The recent list, or null when there is no store: the list is then empty and nothing is saved.</param>
@@ -22,7 +22,8 @@ internal sealed record FileTypeFilter(string Name, Func<FolderEntry, bool>? Show
 /// <param name="RepoRootOf">The nearest repository root at or above a folder, or null when there is none.</param>
 /// <param name="Exists">Whether a file exists. A file that does not is drawn faint, and Enter on it shows an error.</param>
 /// <param name="FolderExists">Whether a folder exists. Enter on a folder that does not shows an error.</param>
-/// <param name="Collapsed">The keys of the collapsed folder rows. The pane updates it when Recent ends, so that a folder stays collapsed for the process.</param>
+/// <param name="Collapsed">The keys of the collapsed folder rows, shared by every pane. The list keeps its collapsed rows in this set, so that a folder stays
+/// collapsed for the process.</param>
 internal sealed record RecentSession(
     RecentFiles? Store,
     string Context,
@@ -31,22 +32,6 @@ internal sealed record RecentSession(
     Func<string, bool> Exists,
     Func<string, bool> FolderExists,
     HashSet<string> Collapsed);
-
-/// <summary>What the cursor is on in Recent mode: nothing, a group's row, a folder's row or a file's row.</summary>
-internal enum RecentCursorKind
-{
-    /// <summary>Recent does not show, or no row is shown.</summary>
-    None,
-
-    /// <summary>The row of an In or In repository group. It has no pin and is not removed.</summary>
-    Group,
-
-    /// <summary>A folder's row, which can be pinned.</summary>
-    Folder,
-
-    /// <summary>A file's row, which can be pinned or removed from the list.</summary>
-    File,
-}
 
 /// <summary>
 /// One side of the browser tab: the path row, with the status at its right, the folder's list, and the find row while finding. A pane has its
@@ -59,9 +44,9 @@ internal enum RecentCursorKind
 /// the one with the clear path. The status counts the entries shown, the marks and the search, and names the file type. The list raises
 /// <see cref="Changed"/> after its own changes are shown, so that the browser can follow the folder.
 /// <para>
-/// Recent mode (see <see cref="ShowRecent"/>) shows the recent files in the list, in its Given session, in place of the folder. The header then
-/// names the row under the cursor, the filter row takes the find row's place, and the status counts the files. The mode ends when it is ended, or
-/// when the list ends its session by itself, such as when a folder is opened.
+/// The name find (see <see cref="ShowFind"/>) lists the recent files above the names it finds. The list's owner gives those rows (see
+/// <see cref="FileListView.GivenSource"/>), from the session of the find, and the header then names the row under the cursor in place of the path. The
+/// find ends when it is closed, or when the list ends its session by itself, such as when a folder is opened.
 /// </para>
 /// </remarks>
 internal sealed class BrowserPane : View
@@ -72,8 +57,6 @@ internal sealed class BrowserPane : View
     private readonly PreviewHeader _previewHeader;
     private readonly View _findRow;
     private readonly TextField _find;
-    private readonly View _recentRow;
-    private readonly TextField _recentFilter;
     private readonly ContentFindArea _content;
     private readonly FilePreview _preview;
     private readonly FolderNameCache _names = new();
@@ -86,10 +69,10 @@ internal sealed class BrowserPane : View
     private int _listReserve;
     private FileTypeFilter? _fileType;
 
-    // Recent mode: what it lists, the rows the list shows of it, the folders among them that are groups' rows, and the number of its files.
+    // The session of the name find, while it is open, and null otherwise. Its recent files are given to the list again as the find changes.
     private RecentSession? _recent;
-    private List<GivenRow> _recentRows = [];
-    private HashSet<string> _recentBases = new(PathComparison.Comparer);
+
+    // The number of recent files the list's owner gave last, which the status counts.
     private int _recentFiles;
 
     /// <summary>Creates a pane with an empty list. The browser opens a folder in it, and gives the path its text.</summary>
@@ -100,8 +83,9 @@ internal sealed class BrowserPane : View
     {
         // The children can take the focus only when this view can, so the pane is focusable as well.
         CanFocus = true;
-        // The list starts at row 1, below the path row, and UpdateListLayout moves it below the find rows while they show.
+        // The list starts at row 1, below the path row, and UpdateListLayout moves it below the find row while it shows.
         _list = new FileListView(app, columns, readDetails) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
+        _list.GivenSource = GivenRowsOf;
         _list.Changed += OnListChanged;
         _list.PreviewRequested += OnPreviewRequested;
         _list.LinePreviewRequested += OnLinePreviewRequested;
@@ -118,29 +102,22 @@ internal sealed class BrowserPane : View
 
         _status = new Label { X = 0, Y = 0, Width = 0, Height = 1 };
 
-        // Shown in place of the path and the status while a preview shows, so that the row is not taken for the file's first line.
+        // Shown in place of the path and the status while a preview shows or a name find does, so that the row is not taken for the file's first line.
         _previewHeader = new PreviewHeader { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = false };
 
         _find = new TextField { X = 6, Y = 0, Width = Dim.Fill(), Height = 1 };
         _find.Autocomplete = null;
-        _find.ValueChanged += (_, e) => _list.Search(e.NewValue ?? string.Empty);
         TextFieldCopy.SendToTerminal(_find);
 
         // The row is directly below the path row, and can take the focus, because the field in it cannot take it while its container cannot.
         _findRow = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
         _findRow.Add(new Label { X = 0, Y = 0, Width = 6, Height = 1, Text = "Find: " }, _find);
 
-        // The filter row of Recent mode takes the find row's place. Its text is typed into when a printable key is pressed in the list, and each change
-        // of it rebuilds the rows, which put the cursor on the first file (see ShowRecentRows).
-        _recentRow = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
-        _recentFilter = new TextField { X = 8, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _recentFilter.Autocomplete = null;
-        _recentFilter.ValueChanged += (_, _) =>
+        // Typing searches. A search is not started by the field's own change when the row is hidden, since a closing or opening find sets the text itself.
+        _find.ValueChanged += (_, e) =>
         {
-            if (IsRecent) ShowRecentRows(keepPath: null, fallbackRow: null);
+            if (_findRow.Visible) _list.Search(e.NewValue ?? string.Empty);
         };
-        TextFieldCopy.SendToTerminal(_recentFilter);
-        _recentRow.Add(new Label { X = 0, Y = 0, Width = 8, Height = 1, Text = "Filter: " }, _recentFilter);
 
         // The content find takes the two rows below the path row, in place of the name row. Enter in its fields runs the list's content search.
         _content = new ContentFindArea { X = 0, Y = 1, Width = Dim.Fill(), Height = 2, Visible = false };
@@ -156,7 +133,7 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(_path, _status, _previewHeader, _list, _findRow, _recentRow, _content, _preview, _preview.FindBar);
+        Add(_path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar);
         UpdateStatus();
     }
 
@@ -169,8 +146,11 @@ internal sealed class BrowserPane : View
     /// <summary>Raised with a message that the browser shows, such as the reason a file cannot be previewed. Raised on the UI thread.</summary>
     public event Action<string>? Notice;
 
-    /// <summary>Raised with the path of a file when Enter opens it from the preview, after the preview is closed. Raised on the UI thread.</summary>
-    public event Action<string>? PreviewOpenRequested;
+    /// <summary>
+    /// Raised with the path of a file when Enter opens it from the preview, after the preview is closed, and with the place of the match that the
+    /// preview's find has selected (null when there is none). Raised on the UI thread.
+    /// </summary>
+    public event Action<string, FilePlace?>? PreviewOpenRequested;
 
     /// <summary>The folder shown, or an empty string before the first folder is opened.</summary>
     public string Folder => _list.Folder;
@@ -187,39 +167,30 @@ internal sealed class BrowserPane : View
     /// <summary>The path of the file the preview shows, or null when none shows.</summary>
     public string? PreviewPath => _preview.FilePath;
 
-    /// <summary>Whether Recent mode shows: the list shows the recent files, not the folder (see <see cref="ShowRecent"/>).</summary>
-    public bool IsRecent => _recent is not null;
+    /// <summary>Whether the name find is open, with a preview over it or not.</summary>
+    internal bool NameFindOpen => _recent is not null;
 
-    /// <summary>What Recent mode lists, or null when it does not show.</summary>
-    internal RecentSession? Recent => _recent;
+    /// <summary>Whether the name find is open with no preview over it: the keys and the header are the find's.</summary>
+    internal bool IsNameFind => _recent is not null && !_preview.IsShown;
+
+    /// <summary>Whether the cursor's row can be pinned in the name find: a row that is not a header.</summary>
+    internal bool CanPinCursor => IsNameFind && _list.Current is not null && !_list.CurrentIsHeader;
+
+    /// <summary>Whether the cursor's row is pinned in the recent files.</summary>
+    internal bool CursorPinned => _recent?.Store is { } store && _list.Current is { } current && store.IsPinned(current.FullPath);
+
+    /// <summary>Whether the cursor's row is a file that is in the recent files.</summary>
+    internal bool CursorInRecent => _recent?.Store is { } store && _list.Current is { IsFolder: false } current
+        && store.Files.Any(path => PathComparison.Comparer.Equals(path, current.FullPath));
 
     // The parts, for the tests and the browser.
     internal TextField PathBox => _path;
     internal TextField FindField => _find;
     internal View FindRow => _findRow;
-    internal View RecentRow => _recentRow;
-    internal TextField RecentFilter => _recentFilter;
     internal ContentFindArea ContentFind => _content;
     internal Label StatusLabel => _status;
     internal PreviewHeader PreviewHeaderView => _previewHeader;
     internal FilePreview Preview => _preview;
-
-    /// <summary>Whether the list is in Recent mode with no preview over it: the rows and the keys are the recent files'.</summary>
-    internal bool ListShowsRecent => IsRecent && !_preview.IsShown;
-
-    /// <summary>The kind of the row under the cursor in Recent mode, for the commands that apply to it. None when Recent does not show.</summary>
-    internal RecentCursorKind CursorKind
-    {
-        get
-        {
-            if (_recent is null || _list.Current is not { } current) return RecentCursorKind.None;
-            if (!current.IsFolder) return RecentCursorKind.File;
-            return _recentBases.Contains(current.FullPath) ? RecentCursorKind.Group : RecentCursorKind.Folder;
-        }
-    }
-
-    /// <summary>Whether the row under the cursor in Recent mode is pinned.</summary>
-    internal bool CursorPinned => _recent?.Store is { } store && _list.Current is { } current && store.IsPinned(current.FullPath);
 
     /// <summary>Shows the list only for the file types the type shows. Null, or a type that shows every entry, lists all of them.</summary>
     /// <param name="type">The file type.</param>
@@ -238,8 +209,8 @@ internal sealed class BrowserPane : View
         UpdatePathEnabled();
     }
 
-    // The path is editable only in the active pane, and not while a file's preview shows or Recent does, when the header names the file or the row instead.
-    private void UpdatePathEnabled() => _path.Enabled = _isActive && !_preview.IsShown && !IsRecent;
+    // The path is editable only in the active pane, and not while a file's preview shows or a name find does, when the header names the file or the row instead.
+    private void UpdatePathEnabled() => _path.Enabled = _isActive && !_preview.IsShown && _recent is null;
 
     /// <summary>Puts the path's text in the field, unless the user is typing in it. The browser calls it when the folder shown may have changed.</summary>
     public void ShowFolderInPath()
@@ -264,35 +235,52 @@ internal sealed class BrowserPane : View
     }
 
     /// <summary>
-    /// Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder. A shown preview closes first, and Recent
-    /// mode ends, since the path is the folder's.
+    /// Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder. A shown preview closes first, and a name find
+    /// closes, since the path is the folder's.
     /// </summary>
     public void FocusPath()
     {
         if (_preview.IsShown) ClosePreview();
-        EndRecent();
+        if (_recent is not null) CloseFindRow(focusList: false);
         _path.SetFocus();
         _path.SelectAll();
     }
 
-    /// <summary>Ctrl+F: shows the find row, or takes the focus back to it when it is shown. While a preview shows, it finds in the preview's text. Recent mode ends first.</summary>
-    public void ShowFind()
+    /// <summary>
+    /// Ctrl+F: shows the name find with the recent files of <paramref name="session"/>, or takes the focus back to its field when it is shown. While a
+    /// preview shows, it finds in the preview's text. The find's text is kept, so Find in files hands its name text over to the name find.
+    /// </summary>
+    /// <param name="session">What the recent files are made of, relative to the folder the find is in.</param>
+    /// <param name="text">The text the find starts with, or null to keep the text it has.</param>
+    public void ShowFind(RecentSession session, string? text = null)
     {
+        ArgumentNullException.ThrowIfNull(session);
         if (_preview.IsShown)
         {
             _preview.OpenFind();
             return;
         }
 
-        EndRecent();
+        // A pane that shows no folder yet has nothing to find in.
+        if (Folder.Length == 0) return;
+        if (_findRow.Visible && text is null)
+        {
+            _find.SetFocus();
+            return;
+        }
 
-        // From the content find, the name row shows with its own text, and that text is searched again.
-        bool fromContent = _content.Visible;
+        // The name row replaces the content find, which keeps its own text. The text is set while the row is hidden, so that the search is run once below.
         _content.Visible = false;
+        _contentWasVisible = false;
+        _findRow.Visible = false;
+        if (text is not null) _find.Text = text;
+        _recent = session;
+        _list.GivenCollapsed = session.Collapsed;
         _findRow.Visible = true;
         UpdateListLayout();
         _find.SetFocus();
-        if (fromContent) _list.Search(_find.Text);
+        _list.Search(_find.Text);
+        UpdateHeaderRow();
     }
 
     /// <summary>
@@ -303,25 +291,26 @@ internal sealed class BrowserPane : View
     public void ShowContentFind()
     {
         if (_preview.IsShown) return;
-        EndRecent();
         if (_content.Visible)
         {
             _content.FocusText();
             return;
         }
 
-        // The name row gives way with its text kept, as the content find keeps its own.
+        // The name row gives way with its text kept, as the content find keeps its own. The name find ends, so no owner's rows are shown with the content.
+        _recent = null;
         _findRow.Visible = false;
         _content.Visible = true;
         UpdateListLayout();
         _content.FocusText();
         if (_content.SearchText.Length > 0) _list.SearchContent(_content.Query);
-        else _list.Search(string.Empty);
+        else _list.EndFind();
+        UpdateHeaderRow();
     }
 
     /// <summary>
     /// One step of Esc in this pane, and whether there was one: a read of a preview is cancelled, the preview's find bar closes, then the
-    /// preview closes; in Recent mode the filter is cleared, then Recent ends; the path restores the folder, the find row closes, a load or a running
+    /// preview closes; in a name find the text is cleared, then the find closes; the path restores the folder, the content find closes, a load or a running
     /// search is cancelled, and the marks are cleared. False when there is nothing to undo.
     /// </summary>
     public bool EscapeStep()
@@ -339,19 +328,18 @@ internal sealed class BrowserPane : View
             return true;
         }
 
-        // Before the list's own cancel, which would end its Given session as a search ends.
-        if (IsRecent) return RecentEscape();
+        // Before the list's own cancel, which would end the find as a search ends.
+        if (_recent is not null)
+        {
+            if (_find.Text.Length > 0) _find.Text = string.Empty;
+            else CloseFindRow(focusList: true);
+            return true;
+        }
 
         if (_path.HasFocus)
         {
             PutPath(Folder);
             _list.SetFocus();
-            return true;
-        }
-
-        if (_find.HasFocus)
-        {
-            CloseFindRow(focusList: true);
             return true;
         }
 
@@ -368,9 +356,9 @@ internal sealed class BrowserPane : View
             return true;
         }
 
-        if (_list.IsSearching || _findRow.Visible)
+        if (_list.IsSearching)
         {
-            CloseFindRow(focusList: true);
+            _list.EndFind();
             return true;
         }
 
@@ -383,16 +371,20 @@ internal sealed class BrowserPane : View
         return false;
     }
 
-    /// <summary>Closes the find row: its text is cleared, which ends the search. The focus goes to the list when it was in the row, or when asked.</summary>
+    /// <summary>Closes the name find: its text is cleared and the list ends its find, showing the folder again. The focus goes to the list when it was in the row, or when asked.</summary>
     /// <param name="focusList">Whether the focus goes to the list.</param>
     public void CloseFindRow(bool focusList)
     {
         bool hadFocus = _find.HasFocus;
+
+        // The row is hidden first, so that clearing its text does not search again, and the find's session is ended by the list.
         _findRow.Visible = false;
         _findRowWasVisible = false;
+        _recent = null;
         UpdateListLayout();
         if (_find.Text.Length > 0) _find.Text = string.Empty;
-        _list.Search(string.Empty);
+        _list.EndFind();
+        UpdateHeaderRow();
         if (focusList || hadFocus) _list.SetFocus();
     }
 
@@ -408,8 +400,74 @@ internal sealed class BrowserPane : View
         _contentWasVisible = false;
         UpdateListLayout();
         if (_content.SearchText.Length > 0) _content.TextField.Text = string.Empty;
-        _list.Search(string.Empty);
+        _list.EndFind();
         if (focusList || hadFocus) _list.SetFocus();
+    }
+
+    /// <summary>
+    /// Alt+P in the name find: pins or unpins the cursor's file or folder, and saves the list. A file that is not in the list is added to it first, as a
+    /// pinned path that is not in the list would be taken for a folder. A header is never pinned, so nothing happens there. The cursor stays on its row.
+    /// </summary>
+    internal void PinCursor()
+    {
+        if (_recent?.Store is not { } store || !CanPinCursor || _list.Current is not { } current) return;
+        string path = current.FullPath;
+        if (!current.IsFolder && !CursorInRecent) store.Add(path);
+        if (store.IsPinned(path)) store.Unpin(path);
+        else store.Pin(path);
+        store.TrySave();
+        _list.RefreshGiven();
+    }
+
+    /// <summary>
+    /// Removes the cursor's file from the recent files, which unpins it too, and saves the list. Nothing happens when the cursor's row is not a recent file.
+    /// </summary>
+    internal void RemoveCursorFromRecent()
+    {
+        if (_recent?.Store is not { } store || !CursorInRecent || _list.Current is not { } current) return;
+        store.Remove(current.FullPath);
+        store.TrySave();
+        _list.RefreshGiven();
+    }
+
+    /// <summary>
+    /// The owner's rows of the name find, which the list asks for as the words, the scope, the hidden folders or the filter change: the recent files
+    /// relative to the find's folder, and the header's text. A find in a folder other than this pane's shows only the files under it. Without a session
+    /// there are no rows.
+    /// </summary>
+    private GivenRows GivenRowsOf(GivenRequest request)
+    {
+        if (_recent is not { } session) return new GivenRows([], string.Empty, string.Empty, string.Empty);
+
+        bool narrowed = !PathComparison.Comparer.Equals(request.Scope, _list.Folder);
+        bool Keep(string path, bool isFolder)
+        {
+            if (request.Hidden.Any(folder => RecentTree.IsUnder(path, folder))) return false;
+            if (narrowed && !RecentTree.IsUnder(path, request.Scope)) return false;
+            return isFolder || _fileType?.Shows is not { } shows || shows(RecentEntryOf(path, false));
+        }
+
+        IReadOnlySet<string> pinned = session.Store?.Pinned ?? new HashSet<string>();
+        IReadOnlyList<RecentGroup> groups = RecentTree.Build(
+            session.Store?.Files ?? [],
+            session.Context,
+            session.RepoRootOf,
+            session.Exists,
+            session.FolderExists,
+            pinned,
+            session.Home,
+            request.Terms,
+            Keep);
+        IReadOnlyList<GivenRow> rows = RecentRows.Build(groups, RecentEntryOf);
+        _recentFiles = rows.Count(row => !row.IsDirectory);
+        return new GivenRows(rows, "Found in ", RecentTree.ShortenHome(request.Scope, session.Home), "No recent files.");
+    }
+
+    /// <summary>Reads the folder again, keeping the selection, and the shown file again when it changed on disk, or closes its preview when it is gone. The browser calls it when its tab is shown again.</summary>
+    public void Reread()
+    {
+        _list.Refresh();
+        _preview.CheckDisk();
     }
 
     /// <summary>
@@ -431,15 +489,12 @@ internal sealed class BrowserPane : View
         // results of a search that is still running do not count.
         if (_preview.IsPending && ListState.Of(_list) != _stateWhenRequested) _preview.CancelPending();
 
-        // The list ends its Given session by itself when it shows another folder, a search or a reveal, which ends Recent mode too. The rows the list
-        // shows while the mode is on are not a change of this kind.
-        if (IsRecent && !ListShowsGiven) LeaveRecent();
         bool searchEnded = _wasSearching && !_list.IsSearching;
         _wasSearching = _list.IsSearching;
 
         // While a preview shows, its rows are hidden and only remembered, so a search that ends then closes the remembered row too. Otherwise the
         // preview's close would bring the row back with its text over the plain listing.
-        if (searchEnded && (_findRow.Visible || _findRowWasVisible) && _find.Text.Length > 0) CloseFindRow(focusList: false);
+        if (searchEnded && (_findRow.Visible || _findRowWasVisible)) CloseFindRow(focusList: false);
         if (searchEnded && (_content.Visible || _contentWasVisible) && _content.SearchText.Length > 0) CloseContentFind(focusList: false);
         ShowFolderInPath();
         UpdateStatus();
@@ -480,11 +535,13 @@ internal sealed class BrowserPane : View
         PreviewChanged?.Invoke();
     }
 
-    // The preview is closed: the list is back with its state, and has the focus. The path row is the path field again, or the header of Recent mode.
+    // The preview is closed: the list is back with its state, and has the focus. The path row is the path field again, or the header of the name find.
     private void OnPreviewClosed()
     {
         _findRow.Visible = _findRowWasVisible;
         _content.Visible = _contentWasVisible;
+        _findRowWasVisible = false;
+        _contentWasVisible = false;
         _list.Visible = true;
         PutPath(Folder);
         UpdateHeaderRow();
@@ -492,15 +549,14 @@ internal sealed class BrowserPane : View
         PreviewChanged?.Invoke();
     }
 
-    // The path row, or the header that takes its place, and the filter row of Recent mode. The header shows while a preview shows and while Recent does: a
-    // preview names its file, and Recent names the row under the cursor. The filter row shows in Recent mode, unless a preview covers the list.
+    // The path row, or the header that takes its place: while a preview shows, which names its file, and while the name find is open, which names the row
+    // under the cursor. The find row shows in the name find and the content find, and the name find's rows are the list's.
     private void UpdateHeaderRow()
     {
-        bool header = _preview.IsShown || IsRecent;
+        bool header = _preview.IsShown || _recent is not null;
         _path.Visible = !header;
         _status.Visible = !header;
         _previewHeader.Visible = header;
-        _recentRow.Visible = ListShowsRecent;
         UpdateListLayout();
         UpdatePathEnabled();
         UpdateStatus();
@@ -512,159 +568,17 @@ internal sealed class BrowserPane : View
         PreviewChanged?.Invoke();
     }
 
-    // Enter in the preview: the preview is closed, as the list closes a file it opens, and the file goes to the host.
-    private void OnPreviewOpenRequested(string path)
+    // Enter in the preview: the preview is closed, as the list closes a file it opens, and the file goes to the host, at the match when there is one.
+    private void OnPreviewOpenRequested(string path, FilePlace? place)
     {
         ClosePreview();
-        PreviewOpenRequested?.Invoke(path);
+        PreviewOpenRequested?.Invoke(path, place);
     }
 
     /// <summary>Closes the shown preview, and the list is back with the focus. Does nothing when no preview shows.</summary>
     public void ClosePreview() => _preview.Close();
 
-    /// <summary>
-    /// Shows the recent files in the list, in place of the folder (Recent mode). The filter starts empty, and the cursor goes to the first file. The
-    /// shown preview and find close first, and a Recent mode already shown is ended and begun again, with the session given. Nothing happens in a pane
-    /// that shows no folder yet.
-    /// </summary>
-    /// <param name="session">What the list is made of (see <see cref="RecentSession"/>).</param>
-    public void ShowRecent(RecentSession session)
-    {
-        ArgumentNullException.ThrowIfNull(session);
-        if (IsRecent) EndRecent();
-        ClosePreview();
-        if (_findRow.Visible) CloseFindRow(focusList: false);
-        if (_content.Visible) CloseContentFind(focusList: false);
-        if (_list.Folder.Length == 0) return;
-
-        _recent = session;
-        ShowRecentRows(keepPath: null, fallbackRow: null);
-        UpdateHeaderRow();
-        _list.SetFocus();
-    }
-
-    /// <summary>
-    /// Ends Recent mode: the list shows its folder again, with the selection it had (see <see cref="FileListView.EndGiven"/>), and the filter is cleared.
-    /// Does nothing when Recent does not show.
-    /// </summary>
-    public void EndRecent()
-    {
-        if (!IsRecent) return;
-
-        // The mode is off before the list's session ends, since ending it raises a change that the mode would otherwise take for the list ending it.
-        bool listShowsGiven = ListShowsGiven;
-        LeaveRecent();
-        if (listShowsGiven) _list.EndGiven();
-    }
-
-    /// <summary>
-    /// Space in Recent mode: pins or unpins the file or folder under the cursor, and saves the list. A group's row has no pin, so nothing happens there,
-    /// and nothing happens without a recent list. The cursor stays on its row, or at its place when the row is gone.
-    /// </summary>
-    internal void PinRecentCursor()
-    {
-        if (_recent?.Store is not { } store || CursorKind is RecentCursorKind.None or RecentCursorKind.Group || _list.Current is not { } current) return;
-        string path = current.FullPath;
-        int index = CursorRowIndex();
-        if (store.IsPinned(path)) store.Unpin(path);
-        else store.Pin(path);
-        store.TrySave();
-
-        // A pinned file moves to the front of its node, so the cursor is found again by its path.
-        ShowRecentRows(keepPath: path, fallbackRow: index);
-    }
-
-    /// <summary>
-    /// Del in Recent mode: removes the file under the cursor from the recent list, and saves it. The cursor goes to the row at the same place. Only a
-    /// file's row is removed.
-    /// </summary>
-    internal void RemoveRecentCursor()
-    {
-        if (_recent?.Store is not { } store || CursorKind != RecentCursorKind.File || _list.Current is not { } current) return;
-        int index = CursorRowIndex();
-        store.Remove(current.FullPath);
-        store.TrySave();
-        ShowRecentRows(keepPath: null, fallbackRow: index);
-    }
-
-    // The state of Recent mode ends: the collapsed rows are kept in the session's set, the filter is cleared and the path row is back. The list's session
-    // is ended by the caller, when it still shows. Clearing the filter does not rebuild the rows, since the mode is off by then.
-    private void LeaveRecent()
-    {
-        RecentSession session = _recent!;
-        session.Collapsed.Clear();
-        session.Collapsed.UnionWith(_list.CollapsedRows);
-        _recent = null;
-        _recentRows = [];
-        _recentBases = new HashSet<string>(PathComparison.Comparer);
-        _recentFiles = 0;
-
-        // The filter row is hidden, so a focus in it goes to the list.
-        bool hadFocus = _recentFilter.HasFocus;
-        _recentFilter.Text = string.Empty;
-        UpdateHeaderRow();
-        if (hadFocus) _list.SetFocus();
-    }
-
-    // Esc in Recent mode: in the filter, the text is cleared and the list has the focus. In the list, a filter is cleared first, and then Recent ends.
-    private bool RecentEscape()
-    {
-        if (_recentFilter.HasFocus)
-        {
-            _recentFilter.Text = string.Empty;
-            _list.SetFocus();
-        }
-        else if (_recentFilter.Text.Length > 0)
-        {
-            _recentFilter.Text = string.Empty;
-        }
-        else
-        {
-            EndRecent();
-        }
-
-        return true;
-    }
-
-    // Makes the rows of Recent mode from the session and the filter, and shows them in the list. The cursor goes to keepPath when that row is still listed,
-    // else to the fallback row, which is the first file's row when none is given. A filter shows the folders expanded, and the list keeps the folders
-    // collapsed for when it is cleared.
-    private void ShowRecentRows(string? keepPath, int? fallbackRow)
-    {
-        RecentSession session = _recent!;
-        string filter = _recentFilter.Text;
-        IReadOnlySet<string> pinned = session.Store?.Pinned ?? new HashSet<string>();
-        IReadOnlyList<RecentGroup> groups = RecentTree.Build(
-            session.Store?.Files ?? [],
-            session.Context,
-            session.RepoRootOf,
-            session.Exists,
-            session.FolderExists,
-            pinned,
-            session.Home,
-            filter);
-        _recentRows = RecentRows.Build(groups, filter, RecentEntryOf).ToList();
-        _recentBases = new HashSet<string>(groups.Select(group => group.Base).OfType<string>(), PathComparison.Comparer);
-        _recentFiles = _recentRows.Count(row => !row.IsDirectory);
-        _list.GivenEmptyText = filter.Length == 0 ? "No recent files." : "No recent file matches the filter.";
-        _list.ShowGiven(_recentRows, keepPath, fallbackRow ?? FirstFileRow(), session.Collapsed, expandAll: filter.Length > 0);
-        UpdateStatus();
-    }
-
-    // The index of the row under the cursor, in the rows of Recent mode, or 0 when there is none.
-    private int CursorRowIndex()
-    {
-        if (_list.Current is not { } current) return 0;
-        return Math.Max(0, _recentRows.FindIndex(row => PathComparison.Comparer.Equals(row.Entry.FullPath, current.FullPath)));
-    }
-
-    // The index of the first file's row, which is where the cursor goes when the rows change for a new filter or a new context, or 0 when there is none.
-    private int FirstFileRow() => Math.Max(0, _recentRows.FindIndex(row => !row.IsDirectory));
-
-    // Whether the list shows its Given session: the rows of Recent mode, not a folder.
-    private bool ListShowsGiven => _list.IsSearching && _list.SearchMode == FindMode.Given;
-
-    // The entry of a path in the rows of Recent mode, read from the disk: its link flag, size and time. A path that does not exist has an entry with
+    // The entry of a path in the rows of the name find, read from the disk: its link flag, size and time. A path that does not exist has an entry with
     // neither, so that its row is drawn faint.
     private static FolderEntry RecentEntryOf(string path, bool isFolder)
     {
@@ -677,19 +591,8 @@ internal sealed class BrowserPane : View
         return new FolderEntry(name, path, isFolder, isReparsePoint, size, item.LastWriteTime);
     }
 
-    /// <summary>
-    /// Reads the folder again, keeping the selection, and the shown file again when it changed on disk, or closes its preview when it is gone. In Recent
-    /// mode the recent files are made again, keeping the row under the cursor. The browser calls it when its tab is shown again.
-    /// </summary>
-    public void Reread()
-    {
-        if (IsRecent) ShowRecentRows(keepPath: _list.Current?.FullPath, fallbackRow: CursorRowIndex());
-        else _list.Refresh();
-        _preview.CheckDisk();
-    }
-
-    // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the
-    // width that is left.
+    // The status at the right of the path row: loading, the search, or the count, then the marks and the type filter. The path field gets the width that
+    // is left. While the header of the name find shows, the status is the header's.
     private void UpdateStatus()
     {
         string text = StatusText();
@@ -704,15 +607,21 @@ internal sealed class BrowserPane : View
 
         if (_status.Text != text) _status.Text = text;
 
-        // While the preview shows, the header carries the same status and the file's path. In Recent mode it names the row under the cursor.
-        if (_preview.IsShown) _previewHeader.Set(_preview.FilePath ?? string.Empty, text);
-        else if (IsRecent) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, text);
+        // While the preview shows, the header carries the same status and the file's path. In the name find it names the row under the cursor.
+        if (_preview.IsShown) _previewHeader.Set(_preview.FilePath ?? string.Empty, isFolder: false, text);
+        else if (_recent is not null) _previewHeader.Set(_list.Current?.FullPath ?? string.Empty, _list.Current?.IsFolder ?? false, text);
     }
 
     private string StatusText()
     {
         if (_preview.IsPending || _preview.IsShown) return _preview.StatusText();
-        if (IsRecent) return _recentFiles == 1 ? "Recent, 1 file" : $"Recent, {_recentFiles.ToString("N0", CultureInfo.InvariantCulture)} files";
+
+        // An empty find has no words, so its status counts the recent files alone.
+        if (_recent is not null && _list.SearchTerms.Length == 0)
+        {
+            return _recentFiles == 1 ? "Recent, 1 file" : $"Recent, {_recentFiles.ToString("N0", CultureInfo.InvariantCulture)} files";
+        }
+
         if (_list.IsLoading) return "Reading…";
         var parts = new List<string>();
         string count = _list.Entries.Count.ToString("N0", CultureInfo.InvariantCulture);
@@ -728,6 +637,7 @@ internal sealed class BrowserPane : View
         }
         else if (_list.IsSearching)
         {
+            if (_recent is not null && _recentFiles > 0) parts.Add($"{_recentFiles.ToString("N0", CultureInfo.InvariantCulture)} recent");
             parts.Add($"{_list.MatchCount.ToString("N0", CultureInfo.InvariantCulture)} found");
             if (_list.SearchScope != _list.Folder) parts.Add($"in {Path.GetRelativePath(_list.Folder, _list.SearchScope)}");
             if (_list.IsSearchRunning) parts.Add("searching…");
@@ -753,11 +663,11 @@ internal sealed class BrowserPane : View
             + $"{files.ToString("N0", CultureInfo.InvariantCulture)} {(files == 1 ? "file" : "files")}";
     }
 
-    // The list starts below the find rows, when they are shown: one row for the name row or the Recent filter, two for the content find. All of them are
-    // directly below the path row, so the list's top moves with them and its height is the rest of the pane. The hints are the browser's.
+    // The list starts below the find row, when it is shown: one row for the name find, two for the content find. Both are directly below the path row, so
+    // the list's top moves with them and its height is the rest of the pane. The hints are the browser's.
     private void UpdateListLayout()
     {
-        int reserve = _content.Visible ? 2 : _findRow.Visible || _recentRow.Visible ? 1 : 0;
+        int reserve = _content.Visible ? 2 : _findRow.Visible ? 1 : 0;
         if (reserve == _listReserve) return;
         _listReserve = reserve;
         _list.Y = 1 + reserve;

@@ -30,8 +30,8 @@ public sealed partial class BrowserViewTests
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
-        public List<(string Path, int Line, int Column)> OpenedAt { get; } = [];
-        public bool OpenFileAt(string path, int line, int column) { OpenedAt.Add((path, line, column)); return true; }
+        public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
+        public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
         public void SetFormats(FileListFormats formats) { Chosen.Add(formats); Formats = formats; }
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
@@ -41,6 +41,13 @@ public sealed partial class BrowserViewTests
         public void LeaveBrowser() => LeaveCount++;
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {System.IO.Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() => ChangedCount++;
+
+        // The recent files the find shows, relative to the folder it is in. A test sets Recent to the session it wants.
+        public Func<string, RecentSession> Recent { get; set; } = folder => new(null, folder, folder, _ => null, File.Exists, Directory.Exists, []);
+        public RecentSession RecentFiles(string folder) => Recent(folder);
+
+        public List<(string Old, string New)> Renames { get; } = [];
+        public void Renamed(string oldPath, string newPath) => Renames.Add((oldPath, newPath));
         public List<FileJobRequest> Jobs { get; } = [];
         public Action? AfterJob { get; set; }
 
@@ -187,8 +194,8 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Wide(Harness h)
         {
             int last = h.App.Screen.Height - 1;
-            Assert.Contains("Enter Open  ← Up  ^F Find  Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("^P Recent  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.Contains("Enter Open  ← Up  Space Mark  ^R Rename  Del Delete", Row(h, last));
+            Assert.EndsWith("^F Find  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
             yield return true;
         }
     }
@@ -272,7 +279,7 @@ public sealed partial class BrowserViewTests
         static IEnumerable<bool> Body(Harness h)
         {
             // The left part is cut at the width; the right part stays at the edge.
-            Assert.Matches(@"\^P Recent  F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            Assert.Matches(@"\^F Find  F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }
@@ -565,8 +572,9 @@ public sealed partial class BrowserViewTests
             Assert.Contains("Find: ", Row(h, 1));
             Assert.Equal(2, h.List.FrameToScreen().Y);
             Type(h, "alp");
-            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
-            Assert.Equal(["alpha.txt"], Names(h.List));
+            foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 1, "The search")) yield return tick;
+            // The "Found in" header is the owner's row of the find, so the results are the files below it.
+            Assert.Equal(["alpha.txt"], h.List.FoundEntries.Select(entry => entry.Name));
             Assert.Contains("1 found", Row(h, 0));
         }
     }
@@ -593,7 +601,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Escape_in_the_find_field_clears_closes_the_row_and_focuses_the_list()
+    public void Escape_in_the_find_field_clears_its_text_and_a_second_Escape_closes_the_row_and_focuses_the_list()
     {
         Scenario(root =>
         {
@@ -605,7 +613,15 @@ public sealed partial class BrowserViewTests
         {
             Press(h, Key.F.WithCtrl);
             Type(h, "alp");
-            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 1, "The search")) yield return tick;
+            Press(h, Key.Esc);
+            yield return true;
+
+            // The first Esc clears the text, and the find stays open with its field focused.
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+            Assert.True(h.Find.HasFocus);
+
             Press(h, Key.Esc);
             yield return true;
             Assert.False(h.Browser.FindRow.Visible);
@@ -617,7 +633,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Escape_in_the_list_closes_a_finished_search_and_its_row()
+    public void Escape_in_the_list_clears_the_text_of_a_find_that_is_kept_after_a_file_is_opened()
     {
         Scenario(root =>
         {
@@ -629,10 +645,18 @@ public sealed partial class BrowserViewTests
         {
             Press(h, Key.F.WithCtrl);
             Type(h, "alp");
-            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
+            foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 1, "The search")) yield return tick;
             Press(h, Key.Enter);
             yield return true;
+
+            // Enter opened the file and the find stays, since it has text. Esc in the list clears the text, and a second Esc closes the find.
             Assert.True(h.List.HasFocus);
+            Assert.True(h.Browser.FindRow.Visible);
+            Press(h, Key.Esc);
+            yield return true;
+            Assert.True(h.Browser.FindRow.Visible);
+            Assert.Equal(string.Empty, h.Find.Text);
+
             Press(h, Key.Esc);
             yield return true;
             Assert.False(h.Browser.FindRow.Visible);
@@ -653,8 +677,8 @@ public sealed partial class BrowserViewTests
             Type(h, "inn");
 
             // The file below the folder does not match: only its own name is matched, and "x.txt" has no "inn". So the folder is the one result.
-            foreach (bool tick in WaitFor(() => h.List.Entries.Count == 1, "The search")) yield return tick;
-            Assert.Equal("inner", h.List.Entries[0].Name);
+            foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 1, "The search")) yield return tick;
+            Assert.Equal("inner", h.List.FoundEntries[0].Name);
             Press(h, Key.Enter);
             yield return true;
             Assert.True(h.List.HasFocus);
@@ -679,7 +703,11 @@ public sealed partial class BrowserViewTests
             Type(h, "a");
             foreach (bool tick in WaitFor(() => h.List.IsSearching, "The search")) yield return tick;
             Press(h, Key.Backspace);
-            foreach (bool tick in WaitFor(() => !h.List.IsSearching, "The end of the search")) yield return tick;
+            yield return true;
+
+            // An empty find is still a find: its header and the owner's rows are shown, and only Esc ends it.
+            Assert.True(h.List.IsSearching);
+            Assert.Equal(string.Empty, h.List.SearchTerms);
             Assert.True(h.Browser.FindRow.Visible);
             Assert.Equal(string.Empty, h.Find.Text);
             Assert.True(h.Find.HasFocus);

@@ -1,4 +1,3 @@
-using System.Reflection;
 using Shared.Tui;
 using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
@@ -60,9 +59,6 @@ internal sealed class SourceEditor : TextArea
 
     /// <summary>The key that scrolls the content down by one row, which moves the top line to the row below and keeps the caret.</summary>
     internal static readonly Key ScrollDownKey = Key.CursorDown.WithCtrl;
-
-    /// <summary>The name of the editor's private method that gives the caret's visible line index, the coordinate of <c>Viewport.Y</c>.</summary>
-    private const string CaretVisibleLineMethodName = "GetCaretVisibleLineIndex";
 
     private int _version;
 
@@ -258,7 +254,7 @@ internal sealed class SourceEditor : TextArea
         }
 
         // The rows move with the top, so the caret's row after the scroll is its row before it, less the delta.
-        int row = CaretVisibleLineIndex(this) - target;
+        int row = CaretVisibleRow - target;
         if (row < 0 || row >= Viewport.Height)
         {
             return;
@@ -267,24 +263,6 @@ internal sealed class SourceEditor : TextArea
         // The base's ScrollVertical does not clamp, so the ends are checked above.
         ScrollVertical(delta);
         SetNeedsDraw();
-    }
-
-    /// <summary>
-    /// Reads the index of the caret's visible line, which is the coordinate of the viewport's <c>Y</c>, from the editor's private
-    /// <c>GetCaretVisibleLineIndex</c>. Terminal.Gui.Editor does not give the caret's visual row in its public API. The method's name is
-    /// <see cref="CaretVisibleLineMethodName"/>; the scrolling tests fail if the package renames it. A missing method is a broken build, so
-    /// it throws rather than scrolling by the wrong row.
-    /// </summary>
-    /// <param name="editor">The editor whose caret is read.</param>
-    /// <returns>The index of the caret's visible line.</returns>
-    /// <exception cref="InvalidOperationException">The method cannot be found, or does not return an integer.</exception>
-    private static int CaretVisibleLineIndex(Editor editor)
-    {
-        MethodInfo method = typeof(Editor).GetMethod(CaretVisibleLineMethodName, BindingFlags.NonPublic | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"Terminal.Gui.Editor no longer has the method '{CaretVisibleLineMethodName}', so the source editor cannot scroll by a row.");
-        return method.Invoke(editor, null) is int line
-            ? line
-            : throw new InvalidOperationException($"The method '{CaretVisibleLineMethodName}' of the editor does not return an integer.");
     }
 
     /// <summary>Applies the wrap choice as the editor's word wrap: on only while the editor is shown.</summary>

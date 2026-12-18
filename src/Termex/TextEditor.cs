@@ -1,6 +1,7 @@
 using System.Text;
 using Shared.Core;
 using Shared.Tui;
+using Terminal.Gui.Editor;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -78,6 +79,9 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
 
     /// <summary>Goes to a line and a column, as Ctrl+G does (see <see cref="TextEditorView.GoToLine"/>).</summary>
     public void GoToLine(int line, int column) => _view.GoToLine(line, column);
+
+    /// <summary>Goes to a match of a query at a line and a column, as the browser's find in files does (see <see cref="TextEditorView.GoToMatch"/>).</summary>
+    public void GoToMatch(SearchQuery query, int line, int column) => _view.GoToMatch(query, line, column);
 
     // Asks what to do about a change on disk, then calls done with whether the document may go on: a reload or a cancel do not. A file error is shown
     // and done gets false. The question is shown over the editor, in its tab.
@@ -250,7 +254,16 @@ internal sealed class TextEditorView : View
         _host = host;
         _path = path;
         CanFocus = true;
-        Area = new TextArea { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(ClosedRows), TabInserts = true, WordWrap = false };
+        Area = new TextArea
+        {
+            X = 0,
+            Y = 0,
+            Width = Dim.Fill(),
+            Height = Dim.Fill(ClosedRows),
+            TabInserts = true,
+            WordWrap = false,
+            GutterOptions = GutterOptions.LineNumbers,
+        };
         _find = new TextAreaSearch(() => Area, SetSearchOpen);
         _find.Bar.X = 0;
         _find.Bar.Y = Pos.AnchorEnd(ClosedRows + 1);
@@ -344,6 +357,26 @@ internal sealed class TextEditorView : View
     {
         DocumentLine target = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount));
         Area.CaretOffset = target.Offset + Math.Clamp(column, 0, target.Length);
+        UpdatePosition();
+    }
+
+    /// <summary>
+    /// Goes to a match of a query at a line and a column, from outside the editor (the browser's find in files). The find bar opens with the query,
+    /// without the focus, and the first match that starts at or after the place is selected (see <see cref="TextAreaSearch.FindAt"/>). When no match
+    /// starts there any more, the caret goes to the start of the line. Either way the caret's row is shown in the middle of the text.
+    /// </summary>
+    /// <param name="query">The query of the search that found the match.</param>
+    /// <param name="line">The line of the match, counted from 1.</param>
+    /// <param name="column">The column of the match, counted from 0 in UTF-16 units.</param>
+    internal void GoToMatch(SearchQuery query, int line, int column)
+    {
+        DocumentLine target = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount));
+        if (!_find.FindAt(query, target.Offset + Math.Clamp(column, 0, target.Length)))
+        {
+            Area.CaretOffset = target.Offset;
+        }
+
+        Area.CenterCaretRow();
         UpdatePosition();
     }
 

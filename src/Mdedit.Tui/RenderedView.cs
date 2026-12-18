@@ -300,6 +300,13 @@ internal sealed partial class RenderedView : View
             return true;
         }
 
+        if (_centreAtDraw)
+        {
+            // Taken here, after the layout of this draw, so that the rows are those the view has now (see GoToCentred).
+            _centreAtDraw = false;
+            CentreCursorRow();
+        }
+
         ClampTop();
         int y = 0;
         for (; y < height; y++)

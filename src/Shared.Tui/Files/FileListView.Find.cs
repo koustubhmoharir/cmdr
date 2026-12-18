@@ -4,20 +4,21 @@ namespace Shared.Tui.Files;
 
 /// <summary>
 /// The find session of <see cref="FileListView"/>: the search's folders, the directory rows that are collapsed and the folders left out of it. A
-/// session starts with <see cref="Search"/> and ends with an empty search, a cancel or a load. Within it the tree keys (Left and Right) and the
-/// scope keys (Alt+Left and Alt+Right) never change the folder shown.
+/// session starts with a search from a listing and ends with <see cref="EndFind"/>, a cancel or a load. Within it the tree keys (Left and Right) and
+/// the scope keys (Alt+Left and Alt+Right) never change the folder shown.
 /// </summary>
 public sealed partial class FileListView
 {
     /// <summary>
-    /// Narrows the search to a folder of the results, such as a directory row's: the same words are searched in it, and the folder is the one
-    /// <see cref="ScopeBack"/> goes back to. A search that is not running does nothing.
+    /// Narrows the search to a folder of the results, such as a directory row's or the header's: the same words are searched in it, and the folder is the
+    /// one <see cref="ScopeBack"/> goes back to. The folder need not be below <see cref="Folder"/>. Does nothing outside a find session, in an empty find
+    /// (which runs no search), and when the search is in that folder already.
     /// </summary>
-    /// <param name="folder">The full path of the folder, which is a folder of the results.</param>
+    /// <param name="folder">The full path of the folder.</param>
     public void Narrow(string folder)
     {
         ArgumentNullException.ThrowIfNull(folder);
-        if (_disposed || !IsSearching || IsGiven)
+        if (_disposed || !IsSearching || IsEmptyFind || SameFolder(folder, SearchScope))
         {
             return;
         }
@@ -53,12 +54,13 @@ public sealed partial class FileListView
     }
 
     /// <summary>
-    /// Leaves a folder out of the rest of this find session: the folder and what is below it are not listed, and the search runs again without
-    /// them. The cursor goes to the row after the folder's rows, or else to the row before. Does nothing unless the cursor is on a folder of the results.
+    /// Leaves a folder out of the rest of this find session: the folder and what is below it are not listed, and the search and the owner's rows run
+    /// again without them. The cursor goes to the row after the folder's rows, or else to the row before. Does nothing unless the cursor is on a folder
+    /// of the rows, and not on a header.
     /// </summary>
     public void HideCurrent()
     {
-        if (_disposed || !IsSearching || IsGiven || IsLoading || Current is not { } entry || !entry.IsFolder)
+        if (_disposed || !IsSearching || IsLoading || Current is not { } entry || !entry.IsFolder || _shown[_cursor].IsHeader)
         {
             return;
         }
@@ -72,37 +74,40 @@ public sealed partial class FileListView
 
         FindRow? target = after < _shown.Length ? _shown[after] : index > 0 ? _shown[index - 1] : null;
         _excluded.Add(entry.FullPath);
-        ReplaceFound(target?.Entry.FullPath, target?.Line?.LineNumber, index);
-        RepeatSearch();
+        RepeatSearch(target is null ? null : KeyOf(target), index);
         Notify();
     }
 
-    // Begins a find session of the kind given (a Given session when given), unless one of that kind runs: a name or content search continues the
-    // session it is in, while a Given session is one of its own. So a find that replaces a Given session, or a Given session that replaces a find,
-    // starts with no folder hidden, no directory row collapsed and no folder searched but the one shown. The folder shown is remembered when a
-    // session starts from the listing; one that replaces another keeps the memo that other one took.
-    private void BeginFindSession(bool given)
+    // Begins a find session from a listing: the folder shown is remembered, and the marks are cleared, as a find starts with none. A find that is on already
+    // continues, with its folders, hidden folders and collapsed rows.
+    private void BeginFindSession()
     {
-        if (IsSearching && IsGiven == given)
+        if (IsSearching)
         {
             return;
         }
 
-        if (!IsSearching)
-        {
-            _memos[Folder] = CaptureMemo();
-        }
+        _memos[Folder] = CaptureMemo();
+        _marks.Clear();
+        ResetSession();
+    }
 
+    // Starts the folders, the hidden folders and the collapsed rows of a find with words afresh: the folder shown is the only one searched.
+    private void ResetSession()
+    {
         _collapsed.Clear();
+        _givenCollapsed.Clear();
         _excluded.Clear();
         _scopes.Clear();
         _scopes.Add(Folder);
         _scopeIndex = 0;
-        _expandAll = false;
     }
 
-    // Whether the find session shows the rows the owner gives (see ShowGiven).
-    private bool IsGiven => SearchMode == FindMode.Given;
+    // Whether the find session is a name find, which lists the names with the owner's rows, with or without words.
+    private bool IsNameFind => IsSearching && SearchMode == FindMode.Name;
+
+    // Whether the find session is an empty name find: no words, so it lists the owner's rows only and runs no search.
+    private bool IsEmptyFind => IsNameFind && SearchTerms.Length == 0;
 
     // The row the rows view starts on: the header's row is the first one, except in a content search, whose lines and files are not in columns, so
     // its rows take that row too.
@@ -117,8 +122,7 @@ public sealed partial class FileListView
     }
 
     // Left in a find session: a row that can be collapsed (a directory row, or a file row of a content search) collapses when it is expanded; any
-    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens. In a Given session that shows every
-    // row expanded, a directory row does not collapse, and Left goes to the row that holds it.
+    // other row goes to the row that holds it, one level up. A row at the top has none, and nothing happens.
     private void LeftInFind()
     {
         if (IsLoading || Current is not { } entry)
@@ -127,9 +131,9 @@ public sealed partial class FileListView
         }
 
         FindRow row = _shown[_cursor];
-        if (!_expandAll && FindRows.CanCollapse(row) && _collapsed.Add(entry.FullPath))
+        if (FindRows.CanCollapse(row) && CollapsedSetOf(row.IsGiven).Add(entry.FullPath))
         {
-            ShowRowsKeeping(entry.FullPath);
+            ShowRowsKeeping(KeyOf(row));
             return;
         }
 
@@ -162,10 +166,9 @@ public sealed partial class FileListView
 
         if (FindRows.CanCollapse(row))
         {
-            // A Given session that shows every row expanded does not expand a row either: the row is expanded, and Right goes to its first row.
-            if (!_expandAll && _collapsed.Remove(entry.FullPath))
+            if (CollapsedSetOf(row.IsGiven).Remove(entry.FullPath))
             {
-                ShowRowsKeeping(entry.FullPath);
+                ShowRowsKeeping(KeyOf(row));
             }
             else if (_cursor + 1 < _shown.Length && _shown[_cursor + 1].Depth > row.Depth)
             {
@@ -181,23 +184,26 @@ public sealed partial class FileListView
         }
     }
 
-    // Searches the folder now in the scope, with the same words, in place of the results. It is a new search of the words in that folder, so the
-    // results are cleared as a new search clears them.
+    // Searches the folder now in the scope, with the same words, in place of the results. It is a new search of the words in that folder, so the results
+    // are cleared as a new search clears them, and the owner gives its rows for the folder.
     private void RunScope()
     {
         CancelLoad();
         _searchKeepsCursor = false;
         ResetNameWidth();
+        AskGiven();
         ClearResults();
         StartSearchWorker(publishPartial: true);
         Notify();
     }
 
-    // Derives the rows shown again after a directory row was collapsed or expanded, keeping the cursor on the row with the path when it is still shown.
-    private void ShowRowsKeeping(string path)
+    // Derives the rows shown again after a directory row was collapsed or expanded, keeping the cursor on the row it was on when it is still shown.
+    // The user acted on the row, so the cursor stays on it as results arrive, as it does after a move.
+    private void ShowRowsKeeping(RowKey key)
     {
+        _searchKeepsCursor = true;
         ShowRows();
-        int index = IndexOfPath(path);
+        int index = IndexOfRow(key);
         _cursor = index >= 0 ? index : Math.Clamp(_cursor, 0, Math.Max(0, _entries.Length - 1));
         Measure();
         _rows.SetContentHeight(_entries.Length);
@@ -205,4 +211,49 @@ public sealed partial class FileListView
         FitName();
         Notify();
     }
+
+    // The identity of a row shown, which the cursor is kept by: its part (the owner's rows, or the results with the header), its path and, for a line row,
+    // its line. The same folder can be a row in both parts, so the path alone does not say which row it is.
+    private sealed record RowKey(bool IsGiven, string Path, int? Line);
+
+    private static RowKey KeyOf(FindRow row) => new(row.IsGiven, row.Entry.FullPath, row.Line?.LineNumber);
+
+    // The key of the cursor's row, or null when no row is shown.
+    private RowKey? CursorKey => _cursor >= 0 && _cursor < _shown.Length ? KeyOf(_shown[_cursor]) : null;
+
+    // The index among the rows shown of the row a key stands for: the row of its part with its path and line, else the row of its part with its path, else
+    // the row with its path in the other part, which is where a row goes when it leaves its part. -1 when none is shown.
+    private int IndexOfRow(RowKey key)
+    {
+        bool SamePath(FindRow row) => PathComparison.Comparer.Equals(row.Entry.FullPath, key.Path);
+        int index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && SamePath(row) && row.Line?.LineNumber == key.Line);
+        if (index < 0)
+        {
+            index = Array.FindIndex(_shown, row => row.IsGiven == key.IsGiven && SamePath(row));
+        }
+
+        if (index < 0)
+        {
+            index = Array.FindIndex(_shown, SamePath);
+        }
+
+        return index;
+    }
+
+    // The directory rows collapsed in one part of the rows. An empty find's owner's rows keep the owner's set, and a find with words keeps its own sets, so
+    // a folder that is in both parts collapses in each of them on its own.
+    private HashSet<string> CollapsedSetOf(bool given) => given ? (IsEmptyFind ? GivenCollapsed : _givenCollapsed) : _collapsed;
+
+    // The rows shown of a list of rows: those not below a collapsed row. The owner's rows come first in a list, so each part is one run of rows, which is
+    // shown with the collapsed rows of its own part.
+    private List<FindRow> VisibleOf(IReadOnlyList<FindRow> listed) =>
+    [
+        .. FindRows.Visible(listed.Where(row => row.IsGiven).ToList(), CollapsedSetOf(given: true)),
+        .. FindRows.Visible(listed.Where(row => !row.IsGiven).ToList(), CollapsedSetOf(given: false)),
+    ];
+
+    // The index of the first row shown that is a match: a file, or a directory row with matched characters. A row that is not one, such as a header, is
+    // passed over, and with no match the cursor goes to the first row.
+    private int FirstMatchOf(IReadOnlyList<FindRow> listed) =>
+        Math.Max(0, VisibleOf(listed).FindIndex(row => !row.IsDirectory || row.Matched.Count > 0));
 }

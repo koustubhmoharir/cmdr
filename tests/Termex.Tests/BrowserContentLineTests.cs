@@ -1,3 +1,4 @@
+using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -38,7 +39,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Right_on_a_line_row_shows_the_file_with_the_caret_on_the_match_and_the_query_in_the_find_bar_unfocused()
+    public void Right_on_a_line_row_shows_the_file_with_the_match_selected_and_no_cursor_and_the_query_in_the_find_bar_unfocused()
     {
         Scenario(NeedleTree, Body, width: 100, height: 24);
 
@@ -52,16 +53,16 @@ public sealed partial class BrowserViewTests
             FilePreview preview = h.Browser.Active.Preview;
 
             // Line 3 starts at 4,516 in the shown text, after the 4,000 and 500 characters of line 2 in their pieces and the breaks between them. Its
-            // match is at column 4, so the selection is 4,520 to 4,526, and the caret is at the end of the match, as the find bar leaves it.
+            // match is at column 4, so the selection is 4,520 to 4,526, and the caret is at the end of the match, as the find bar leaves it. The
+            // cursor is not shown, so the preview has the focus and the text does not.
             Assert.Equal(4520, preview.Area.SelectionStart);
             Assert.Equal(4526, preview.Area.CaretOffset);
-            Assert.True(preview.ShowsCursor);
-            Assert.True(preview.Area.HasFocus);
+            Assert.False(preview.ShowsCursor);
+            Assert.False(preview.Area.HasFocus);
+            Assert.True(preview.HasFocus);
             Assert.True(preview.FindOpen);
             Assert.Equal("needle", preview.FindBar.Query.Text);
             Assert.False(preview.FindBar.HasFieldFocus);
-            // The status counts the columns from 1, so the caret after the match's end at column 10 of its line is 3:11.
-            Assert.Contains("3:11", preview.StatusText());
         }
     }
 
@@ -139,6 +140,86 @@ public sealed partial class BrowserViewTests
         }
     }
 
+    // Sixty lines, with the one match on line 30, which the preview shows in its middle. Its number is in the gutter at the start of its row.
+    private static void MiddleTree(string root) =>
+        File.WriteAllText(Path.Combine(root, "long.txt"), string.Concat(Enumerable.Range(1, 60).Select(n => n == 30 ? "line 30 needle\n" : $"line {n:00}\n")));
+
+    // Opens the preview of the file's one match, from the content find's line row, with the find bar open and unfocused.
+    private static IEnumerable<bool> PreviewOfMiddleMatch(Harness h)
+    {
+        foreach (bool tick in ToFirstLineRow(h, lines: 1)) yield return tick;
+        Press(h, Key.CursorRight);
+        foreach (bool tick in WaitForPreview(h)) yield return tick;
+        yield return true;
+    }
+
+    [Fact]
+    public void A_match_in_the_middle_of_a_long_file_is_selected_centred_highlighted_and_numbered_in_the_gutter()
+    {
+        Scenario(MiddleTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in PreviewOfMiddleMatch(h)) yield return tick;
+
+            FilePreview preview = h.Browser.Active.Preview;
+            int start = File.ReadAllText(Path.Combine(h.Root, "long.txt")).IndexOf("needle", StringComparison.Ordinal);
+            Assert.Equal(start, preview.Area.SelectionStart);
+            Assert.Equal("needle".Length, preview.Area.SelectionLength);
+            Assert.False(preview.ShowsCursor);
+
+            // The match's row is the middle of the text rows: the text area has an even number of rows, so the middle is its half.
+            Assert.Equal(preview.Area.Viewport.Height / 2, preview.Area.CaretVisibleRow - preview.Area.Viewport.Y);
+
+            int row = Enumerable.Range(0, h.App.Screen.Height).First(screenRow => UiScenario.Row(h.App, screenRow).Contains("needle", StringComparison.Ordinal));
+            string text = UiScenario.Row(h.App, row);
+            Assert.Matches(@"\b30 line 30 needle", text);
+
+            // The selected match is drawn in another colour than the plain text of its row, though the preview does not have the focus.
+            Terminal.Gui.Drawing.Attribute plain = h.App.Driver!.Contents![row, text.IndexOf("line 30", StringComparison.Ordinal)].Attribute ?? default;
+            Terminal.Gui.Drawing.Attribute match = h.App.Driver!.Contents![row, text.IndexOf("needle", StringComparison.Ordinal)].Attribute ?? default;
+            Assert.NotEqual(plain.Background, match.Background);
+            yield return true;
+        }
+    }
+
+    [Fact]
+    public void Space_in_the_preview_puts_the_cursor_on_the_selected_match_when_it_is_on_the_screen()
+    {
+        Scenario(MiddleTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in PreviewOfMiddleMatch(h)) yield return tick;
+            Press(h, Key.Space);
+            yield return true;
+
+            FilePreview preview = h.Browser.Active.Preview;
+            Assert.True(preview.ShowsCursor);
+            Assert.Equal(preview.Area.SelectionStart + preview.Area.SelectionLength, preview.Area.CaretOffset);
+        }
+    }
+
+    [Fact]
+    public void Enter_in_the_preview_with_the_match_selected_opens_the_file_at_the_match()
+    {
+        Scenario(MiddleTree, Body, width: 100, height: 24);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in PreviewOfMiddleMatch(h)) yield return tick;
+            Press(h, Key.Enter);
+            yield return true;
+
+            var opened = Assert.Single(h.Host.OpenedAt);
+            Assert.Equal(Path.Combine(h.Root, "long.txt"), opened.Path);
+            Assert.Equal("needle", opened.Query.Text);
+            Assert.Equal(30, opened.Line);
+            Assert.Equal(8, opened.Column);
+            Assert.Empty(h.Host.Opened);
+        }
+    }
+
     [Fact]
     public void Enter_on_a_line_row_asks_the_host_to_open_the_file_at_the_line_and_the_column_of_its_first_match()
     {
@@ -154,6 +235,7 @@ public sealed partial class BrowserViewTests
             Assert.Equal(Path.Combine(h.Root, "log.txt"), opened.Path);
             Assert.Equal(3, opened.Line);
             Assert.Equal(4, opened.Column);
+            Assert.Equal("needle", opened.Query.Text);
             Assert.Empty(h.Host.Opened);
         }
     }
@@ -165,6 +247,7 @@ public sealed class BrowserContentLineWorkspaceTests
     // The notes file: "needle" is on line 3, at column 4, after a line of 4,500 characters. Its offset is 14 for line 2, 4,515 for line 3, and 4,519
     // for the match.
     private const int NeedleOffset = 4519;
+    private static readonly SearchQuery Needle = new("needle", false, false, false);
     private static readonly string NotesText = "no match here\n" + new string('x', 4500) + "\nthe needle sits here\n";
 
     // A file type that this test editor does not navigate: it only opens.
@@ -198,7 +281,7 @@ public sealed class BrowserContentLineWorkspaceTests
     private sealed record Context(IApplication App, Workspace Workspace, string Folder);
 
     [Fact]
-    public void Enter_on_a_line_row_opens_the_text_file_with_the_caret_on_the_match()
+    public void Enter_on_a_line_row_opens_the_text_file_with_the_match_selected()
     {
         Run(
             folder => File.WriteAllText(Path.Combine(folder, "notes.txt"), NotesText),
@@ -223,8 +306,16 @@ public sealed class BrowserContentLineWorkspaceTests
 
             var session = Assert.IsType<TextEditorSession>(context.Workspace.Active);
             Assert.Equal(Path.Combine(context.Folder, "notes.txt"), session.Path);
-            Assert.Equal(NeedleOffset, Assert.IsType<TextEditorView>(session.View).Area.CaretOffset);
+            AssertMatchSelected(Assert.IsType<TextEditorView>(session.View).Area);
         }
+    }
+
+    // The match is selected, as the editor's find leaves it, with the caret at its end.
+    private static void AssertMatchSelected(TextArea area)
+    {
+        Assert.Equal(NeedleOffset, area.SelectionStart);
+        Assert.Equal(Needle.Text.Length, area.SelectionLength);
+        Assert.Equal(NeedleOffset + Needle.Text.Length, area.CaretOffset);
     }
 
     [Fact]
@@ -243,11 +334,11 @@ public sealed class BrowserContentLineWorkspaceTests
             string notes = Path.Combine(context.Folder, "notes.txt");
             Assert.True(context.Workspace.Open(notes));
             Assert.True(context.Workspace.Open(Path.Combine(context.Folder, "other.txt")));
-            Assert.True(((IBrowserHost)context.Workspace).OpenFileAt(notes, 3, 4));
+            Assert.True(((IBrowserHost)context.Workspace).OpenFileAt(notes, Needle, 3, 4));
 
             var session = Assert.IsType<TextEditorSession>(context.Workspace.Active);
             Assert.Equal(notes, session.Path);
-            Assert.Equal(NeedleOffset, Assert.IsType<TextEditorView>(session.View).Area.CaretOffset);
+            AssertMatchSelected(Assert.IsType<TextEditorView>(session.View).Area);
             yield return true;
         }
     }
@@ -262,7 +353,7 @@ public sealed class BrowserContentLineWorkspaceTests
         IEnumerable<bool> Body(Context context)
         {
             string data = Path.Combine(context.Folder, "data.csv");
-            Assert.True(((IBrowserHost)context.Workspace).OpenFileAt(data, 3, 1));
+            Assert.True(((IBrowserHost)context.Workspace).OpenFileAt(data, Needle, 3, 1));
 
             var session = Assert.IsType<PlainSession>(context.Workspace.Active);
             Assert.Equal(data, session.Path);

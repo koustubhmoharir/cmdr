@@ -63,10 +63,10 @@ public sealed partial class FileListView
         return true;
     }
 
-    // The arrow after a sort column's title, or nothing when the list is not sorted by it. A Given session is not sorted, so it shows no arrow. The width
-    // of the arrow is reserved for every sortable column, so the layout does not change with the sort.
+    // The arrow after a sort column's title, or nothing when the list is not sorted by it. A name find is not sorted, so it shows no arrow. The width of the
+    // arrow is reserved for every sortable column, so the layout does not change with the sort.
     private string SortMark(FolderSortColumn column) =>
-        IsGiven || column != _sortColumn ? string.Empty : _sortAscending ? " ▲" : " ▼";
+        IsNameFind || column != _sortColumn ? string.Empty : _sortAscending ? " ▲" : " ▼";
 
     // The text shown in the rows when there are no rows: a folder's error, a load or a search in progress, or that nothing matched.
     private (string Text, bool IsError)? RowsMessage()
@@ -86,10 +86,10 @@ public sealed partial class FileListView
             return ("Reading…", false);
         }
 
-        // A Given session has no search, so its own text is what the owner asks to show when it has no rows.
-        if (IsGiven && GivenEmptyText is { } given)
+        // An empty find runs no search, so the text the owner gives for it is what shows when it has no rows.
+        if (IsEmptyFind && _given is { } given)
         {
-            return (given, false);
+            return (given.EmptyText, false);
         }
 
         if (IsSearching)
@@ -199,9 +199,10 @@ public sealed partial class FileListView
 
         private void DrawRow(FileListView list, int row, int y, int width, FileListLayout.Result layout, RowColors colors)
         {
-            FolderEntry entry = list._entries[row];
+            FindRow found = list._shown[row];
+            FolderEntry entry = found.Entry;
             bool isCursor = row == list._cursor;
-            bool marked = list._marks.Contains(entry.FullPath);
+            bool marked = list.IsMarked(found);
             bool focused = list.HasFocus;
 
             Color band = row % 2 == 1 ? colors.Stripe : colors.Background;
@@ -217,7 +218,6 @@ public sealed partial class FileListView
             Move(1, y);
             AddStr(marked ? "*" : " ");
 
-            FindRow found = list._shown[row];
             if (found.Line is { } line)
             {
                 DrawLine(list, found, line, y, width, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute);
@@ -230,7 +230,7 @@ public sealed partial class FileListView
             if (nameWidth > 0)
             {
                 Move(NameGutter, y);
-                int drawn = DrawName(list.NameLineOf(row), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
+                int drawn = DrawName(list.NameLineOf(row, nameWidth), nameWidth, colors.Cells, isCursor, marked, focused, band, rowStyle, bandAttribute, faint);
                 SetAttribute(bandAttribute);
                 AddStr(new string(' ', Math.Max(0, nameWidth - drawn)));
             }

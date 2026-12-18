@@ -184,7 +184,7 @@ file means the last active document when the browser is selected. It selects the
 document's folder and selects the file. Open shell here and Run command use the browser's folder when the
 browser is selected, otherwise the document's parent.
 
-There are no OK or Cancel buttons. The tab has a path row, a find row while finding (directly below the path row, above the list), the list, and a hints row. The name find, Find in files and the Recent filter all sit there, at the top (decided 2026-12-18). Retain path entry with
+There are no OK or Cancel buttons. The tab has a path row, a find row while finding (directly below the path row, above the list), the list, and a hints row. The name find and Find in files both sit there, at the top (decided 2026-12-18). Retain path entry with
 completion, search, sorting, file types, icons, modified times, and Left, Right, Alt+Left and Alt+Right.
 
 With file operands the browser tab is present but not selected, and it lists its folder only when first
@@ -284,10 +284,12 @@ path), file rows with their match count, and below each file its line rows: the 
 matches in the find colours. A line row stands for its file in marks and file commands. Left collapses a file row.
 The results have no columns: while a content search shows, the list draws neither the column header nor the Size,
 Modified, Type, Mode and Owner cells, and the rows take the full width and the header's row. The name find keeps its columns.
-- Right on a line row shows the preview with the query in its find bar and the cursor on the match. A match beyond the
-  1 MB the preview shows says so in the message line.
-- Enter on a line row opens the file. The text editor and mdedit put the caret on the line. csvedit and cfgedit open
-  the file as Enter on a file row does.
+- Right on a line row shows the preview, and Enter opens the file, at the match (decided 2026-12-18): its row is in the
+  middle of the text rows, as far as the text allows, the find bar holds the query without the focus, and the match is
+  selected. The preview opens without the cursor, as any preview does, and Space puts it on the match; Enter there opens
+  the file at the selected match. A match beyond the 1 MB the preview shows says so in the message line.
+- The text editor and mdedit go to the match (`ILineNavigation.GoToMatch`). csvedit, cfgedit and logvu open the file as
+  Enter on a file row does.
 
 **Code.**
 
@@ -297,49 +299,43 @@ Modified, Type, Mode and Owner cells, and the rows take the full width and the h
 | Shared.Tui | `FindRows` with file and line rows. The content mode of `FileListView`. |
 | Termex | The find area's second row and toggles in `BrowserPane`, opening the preview and the editors at a line. |
 
-### Recent files
+### The name find and the recent files
 
-Decided 2026-12-18: Recent files is a mode of the browser pane, not a popup. The pane's list shows the recent files in
-place of the folder, drawn as the name find's results are, with the same columns.
+Decided 2026-12-18: the recent files are part of the name find, not a mode or a popup of their own. Ctrl+F with an empty
+field lists the recent files. With words it lists the recent files that match, then a `Found in <folder>` header and the
+results of the search. Ctrl+P opens the same find from anywhere, with an empty field when it comes from a document.
 
-**Rows.** `RecentTree` keeps its groups and its folding rules (folders with fewer than three files folded into the one
-above, a folder whose only child is a folder merged with it, pins first). `RecentRows` (Termex, pure) turns the groups
-into the list's rows, one file per row:
-- The `In` and `In repository` groups are directory rows at depth 0 whose entry is the group's folder (the context, the
-  repository root), named by the header text (`In ~/src/cmdr`, `In repository cmdr`).
-- The `Elsewhere` group has no row of its own: its folders and files are rows at depth 0, with their paths from `~` or
-  from the top, as the group shows them now.
-- A folder node is a directory row named as the node (`src/Termex`); a file row shows its directory part in the folder
-  colour (`sub/`) and its name, as a find result does.
+**One meaning per key.** A key does the same on every row, whichever part the row is in: Space marks, Del moves to the
+Trash, Ctrl+R renames. Pinning has its own key, Alt+P, and removing a file from the recent list is a menu command without
+a key. Keys that depend on the row were considered and rejected. The exception is the header rows, which are never
+marked, hidden or given to a file operation, so that Del on `Found in` cannot delete the folder searched.
+
+**One way to match.** The words match the names of the recent files as they match the found ones (`FuzzyQuery`,
+`FuzzyMatch`), so narrowing, hidden folders and the file type apply to both parts too. The recent files keep their order
+of recency. A file that is a recent row is left out of the found rows and of their count.
+
+**Rows.** `RecentTree` makes the groups and folds the folders (folders with fewer than three files folded into the one
+above, a folder whose only child is a folder merged with it, pins first). `RecentRows` (Termex, pure) turns them into
+rows:
+- The `In` and `In repository` groups are header rows at depth 0 whose entry is the group's folder. The other files have
+  no header: their rows are at depth 0, with their paths from `~` or from the top.
 - A pinned file or folder has `•` before its name. A missing file, and a missing pinned folder, is drawn faint.
-- A typed filter keeps the matching files, with the matched characters in the find colours, and shows every folder
-  expanded; clearing it restores the folders as they were.
 
-**List.** `FileListView` (Shared.Tui) gets a third mode of its find session, `FindMode.Given`: the owner gives the rows
-(`ShowGiven`) and the list draws them with its columns, its tree keys and its details. In this mode:
-- Left collapses an expanded folder row or goes to the row above it; Right expands a collapsed folder row or goes to its
-  first row; Right on a file asks for its preview, as in the name find.
-- Enter or a double click on a folder row raises `FolderActivated`; on a file, `FileActivated`.
-- There are no marks, no type-ahead, no scopes (Alt+Left/Right, Ctrl+D do nothing) and no sorting by a header click; the
-  header's format menus still work. Space, Delete, Backspace and printable keys are left to the owner.
-- The collapsed folders are given with the rows and can be read back, so that the owner keeps them for the process.
-- Ending the mode shows the folder again with the selection it had, as the end of a find does.
+**List.** The name find of `FileListView` (Shared.Tui) takes rows from its owner (`GivenSource`) and lists them above its
+results. They are asked for when the words, the scope, the hidden folders or the filter change, and not as results
+arrive, so the rows above do not move while a search runs. A folder can have a row in both parts, so the cursor and the
+collapsed rows are kept per part. The cursor starts on the first match. The collapsed folders of the empty find are the
+owner's set, kept for the process; a find with words starts with every folder expanded.
 
-**Pane.** Ctrl+P, or Recent files in the F10 menu or the palette, selects the browser tab and shows Recent in the active
-pane, relative to the folder of the document that was shown, or to the browser's folder. A shown preview or find closes
-first. Ctrl+P while Recent shows gives the list the focus.
-- The path row is a read-only header with the full path of the row under the cursor; the status says `Recent, N files`.
-- A `Filter:` row at the top (below the path row, where the find row is) takes a printable key typed in the list. Down, Tab and Enter in it go to the list (Enter
-  also acts on the row under the cursor); Esc clears it and goes to the list.
-- Enter on a file opens it and ends Recent. A file that no longer exists shows an error and Recent stays.
-- Enter on a folder row ends Recent and shows that folder in the browser. A folder that no longer exists shows an error.
-- Right on a file shows its preview; closing the preview comes back to Recent.
-- Space pins or unpins the file or folder under the cursor (not a group row); Del removes the file from the recent list.
-  Both save the list and keep the cursor in place.
-- Esc clears the filter, then ends Recent (the folder shows again), then leaves the browser as before.
-- The commands that change files (rename, delete, copy, move, new file, new folder, refresh, split) do nothing while
-  Recent shows. Ctrl+L, Ctrl+F and Alt+F end Recent first. The context menu has Open, Open with…, Pin or Unpin, and
-  Remove from list (files only).
+**Folders.** Enter on a folder shows it when the field is empty, and narrows the find to it when there are words, also
+when it is outside the browser's folder. The groups are relative to the document's folder (Ctrl+P) or the browser's, and
+the search always runs below the browser's folder; the headers name both.
+
+**The list follows the files.** A rename or move in the browser keeps the entry's place and pin, and a delete removes it.
+A file removed elsewhere stays, faint.
+
+**Paths.** Wherever a path is shown, only its last part is in the folder or file colour; the rest, and words such as
+`In`, are in the normal foreground.
 
 ### The fork
 

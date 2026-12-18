@@ -146,6 +146,42 @@ internal sealed class DocumentSearch
     }
 
     /// <summary>
+    /// Opens the bar with a query, without the focus, and goes to the match that starts at an offset of the source: that match is the active one,
+    /// selected with its row in the middle of the rows, as far as the document allows. A match that the view does not show (a link's target, or
+    /// markup) starts nowhere in the rendered text, so no match starts at the offset then, and nothing is selected: the caller goes to the line.
+    /// </summary>
+    /// <param name="query">The query of the search that found the match.</param>
+    /// <param name="offset">The offset in the source of the match.</param>
+    /// <returns>True when the match was selected.</returns>
+    public bool GoToMatch(SearchQuery query, int offset)
+    {
+        Open(focusBar: false);
+        if (query.Text.Length > 0)
+        {
+            _lastQuery = query;
+        }
+
+        Bar.SetQuery(query);
+        _pattern = Compile(query);
+        Recompute();
+        int index = 0;
+        while (index < _matches.Length && _matches[index].Start != offset)
+        {
+            index++;
+        }
+
+        if (index == _matches.Length)
+        {
+            return false;
+        }
+
+        _active = index;
+        _target.SelectCentred(_matches[index]);
+        _target.ShowMatches(_matches, _active);
+        return true;
+    }
+
+    /// <summary>
     /// Closes the bar: remembers the text, keeps the last non-empty query for <c>n</c>, <c>N</c> and F3 (with the bar's options), clears the
     /// highlights and hides the bar. The focus goes back to the document when the bar had it. Does nothing when the bar is closed.
     /// </summary>

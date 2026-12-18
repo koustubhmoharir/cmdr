@@ -28,14 +28,15 @@ public sealed partial class FileListView
             return RaiseContextAtCursor();
         }
 
-        if (IsGiven)
-        {
-            return GivenKey(key);
-        }
-
         if (IsSearching && FindKey(key))
         {
             return true;
+        }
+
+        // A name find types into its owner's field, so the owner sees the letters and Backspace.
+        if (IsNameFind && IsTypedByOwner(key))
+        {
+            return false;
         }
 
         if (key == Key.CursorUp.WithAlt)
@@ -137,8 +138,8 @@ public sealed partial class FileListView
             return true;
         }
 
-        Rune rune = key.AsRune;
-        if (rune != default && !Rune.IsControl(rune) && rune != new Rune(' '))
+        Rune rune = TypedRune(key);
+        if (rune != default)
         {
             int? target = _typeAhead.Type(TypeAheadEntries(), _cursor, rune.ToString(), _clock());
             if (target is { } found)
@@ -152,6 +153,18 @@ public sealed partial class FileListView
 
         return false;
     }
+
+    // The character a key types, or default for a key that types none. Space is not one: it marks the row, as it does not start a type-ahead.
+    private static Rune TypedRune(Key key)
+    {
+        Rune rune = key.AsRune;
+        return rune != default && !Rune.IsControl(rune) && rune != new Rune(' ') ? rune : default;
+    }
+
+    // Whether a name find leaves a key to its owner, which types it into its field: Backspace, Shift+Backspace and the letters. A control or Alt
+    // combination is not typed, so Ctrl+A marks the rows as it does in any find.
+    private static bool IsTypedByOwner(Key key) =>
+        key == Key.Backspace || key == Key.Backspace.WithShift || (!key.IsCtrl && !key.IsAlt && TypedRune(key) != default);
 
     // The entries that typed letters jump between. A line row of a content search stands for its file, so it is given a nameless entry that no
     // letters match: the jump lands on the file's own row, never on one of its lines.
@@ -221,14 +234,13 @@ public sealed partial class FileListView
                 return true;
             }
 
-            // A Given session has no marks, so Ctrl and Shift only move the cursor there.
             _run = null;
-            if (mouse.Flags.HasFlag(MouseFlags.Ctrl) && !IsGiven)
+            if (mouse.Flags.HasFlag(MouseFlags.Ctrl))
             {
                 MoveCursorTo(row);
                 ToggleMarkAt(row);
             }
-            else if (mouse.Flags.HasFlag(MouseFlags.Shift) && !IsGiven)
+            else if (mouse.Flags.HasFlag(MouseFlags.Shift))
             {
                 if (!IsLoading)
                 {
@@ -252,7 +264,7 @@ public sealed partial class FileListView
             {
                 _run = null;
                 MoveCursorTo(row);
-                if (!_marks.Contains(_entries[row].FullPath))
+                if (!IsMarked(_shown[row]))
                 {
                     _marks.Clear();
                     Notify();
@@ -272,17 +284,18 @@ public sealed partial class FileListView
     }
 
     // The keys of a find session that differ from a listing's: Left and Right move in the tree of results and never change the folder, Alt+Left and
-    // Alt+Right and Backspace move between the folders the search has been in, Alt+Up does nothing, and Ctrl+D hides the folder under the cursor.
-    // Returns false for the other keys, which a listing handles as it does.
+    // Alt+Right move between the folders the search has been in, Alt+Up does nothing, and Ctrl+D hides the folder under the cursor. In a content search
+    // Backspace and Shift+Backspace move between the folders too, as in a name find they type. Returns false for the other keys, which a listing handles
+    // as it does.
     private bool FindKey(Key key)
     {
-        if (key == Key.CursorLeft.WithAlt || key == Key.Backspace)
+        if (key == Key.CursorLeft.WithAlt || (key == Key.Backspace && SearchMode == FindMode.Content))
         {
             ScopeBack();
             return true;
         }
 
-        if (key == Key.CursorRight.WithAlt || key == Key.Backspace.WithShift)
+        if (key == Key.CursorRight.WithAlt || (key == Key.Backspace.WithShift && SearchMode == FindMode.Content))
         {
             ScopeForward();
             return true;
@@ -314,47 +327,9 @@ public sealed partial class FileListView
         return false;
     }
 
-    // The keys of a Given session. The movement keys move (Shift does not mark), Left and Right are the tree keys, and Enter opens the row. Alt+Left,
-    // Alt+Right and Alt+Up do nothing, and so does Ctrl+D: a Given session has no scopes and hides no folder. Every other key is left to the owner, which
-    // includes Space, Insert, Delete, Backspace, Ctrl+A and the printable keys, as a Given session has no marks and no type-ahead.
-    private bool GivenKey(Key key)
-    {
-        if (key == Key.CursorLeft.WithAlt || key == Key.CursorRight.WithAlt || key == Key.CursorUp.WithAlt || key == Key.D.WithCtrl)
-        {
-            return true;
-        }
-
-        if (MoveTarget(key) is { } row)
-        {
-            _run = null;
-            MoveCursorTo(row);
-            return true;
-        }
-
-        if (key == Key.CursorLeft)
-        {
-            LeftInFind();
-            return true;
-        }
-
-        if (key == Key.CursorRight)
-        {
-            RightInFind();
-            return true;
-        }
-
-        if (key == Key.Enter)
-        {
-            Activate();
-            return true;
-        }
-
-        return false;
-    }
-
-    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find session a folder narrows the search to it
-    // instead, and a line row of a content search raises LineActivated for its file and line. In a Given session a folder raises FolderActivated,
-    // as the owner shows it. Nothing happens while a folder is loading.
+    // Opens the entry under the cursor when it is a folder, else raises FileActivated for it. In a find with words a folder, or a header, narrows the search
+    // to it instead, and a line row of a content search raises LineActivated for its file and line. In an empty find a folder raises FolderActivated, as
+    // the owner shows it, since no search runs there. Nothing happens while a folder is loading.
     private void Activate()
     {
         if (IsLoading || Current is not { } entry)
@@ -370,17 +345,17 @@ public sealed partial class FileListView
 
         if (entry.IsFolder)
         {
-            if (IsGiven)
+            if (!IsSearching)
+            {
+                Open(entry.FullPath);
+            }
+            else if (IsEmptyFind)
             {
                 FolderActivated?.Invoke(entry);
             }
-            else if (IsSearching)
-            {
-                Narrow(entry.FullPath);
-            }
             else
             {
-                Open(entry.FullPath);
+                Narrow(entry.FullPath);
             }
         }
         else
@@ -446,37 +421,42 @@ public sealed partial class FileListView
         MoveCursorTo(row);
         _marks.Clear();
         _marks.UnionWith(marksBefore);
-        int from = Math.Min(anchor, _cursor);
-        int to = Math.Max(anchor, _cursor);
-        for (int i = from; i <= to && i < _entries.Length; i++)
-        {
-            _marks.Add(_entries[i].FullPath);
-        }
-
+        AddMarks(anchor, _cursor);
         Notify();
     }
 
     // Marks the rows from one row to another, both included, without unmarking any.
     private void MarkBetween(int first, int last)
     {
-        int from = Math.Min(first, last);
-        int to = Math.Max(first, last);
-        for (int i = Math.Max(0, from); i <= to && i < _entries.Length; i++)
-        {
-            _marks.Add(_entries[i].FullPath);
-        }
-
+        AddMarks(first, last);
         Notify();
     }
 
+    // Marks the rows from one row to another, both included, except the headers: a header is never marked. The rows are as shown.
+    private void AddMarks(int first, int last)
+    {
+        int from = Math.Max(0, Math.Min(first, last));
+        int to = Math.Max(first, last);
+        for (int i = from; i <= to && i < _shown.Length; i++)
+        {
+            if (!_shown[i].IsHeader)
+            {
+                _marks.Add(_shown[i].Entry.FullPath);
+            }
+        }
+    }
+
+    // Whether a row is marked. A header is never marked, though its path may be marked by a row of the owner's with the same folder.
+    private bool IsMarked(FindRow row) => !row.IsHeader && _marks.Contains(row.Entry.FullPath);
+
     private void ToggleMarkAt(int row)
     {
-        if (IsLoading || row < 0 || row >= _entries.Length)
+        if (IsLoading || row < 0 || row >= _shown.Length || _shown[row].IsHeader)
         {
             return;
         }
 
-        string path = _entries[row].FullPath;
+        string path = _shown[row].Entry.FullPath;
         if (!_marks.Remove(path))
         {
             _marks.Add(path);
@@ -494,11 +474,7 @@ public sealed partial class FileListView
 
         _run = null;
         _marks.Clear();
-        foreach (FolderEntry entry in _entries)
-        {
-            _marks.Add(entry.FullPath);
-        }
-
+        AddMarks(0, _shown.Length - 1);
         Notify();
     }
 
@@ -534,8 +510,8 @@ public sealed partial class FileListView
             return true;
         }
 
-        // A Given session keeps the order it was given, so a click on the header sorts nothing there.
-        if (IsGiven)
+        // A name find keeps the order of its rows, so a click on the header sorts nothing there.
+        if (IsNameFind)
         {
             return true;
         }

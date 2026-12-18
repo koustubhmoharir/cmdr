@@ -6,12 +6,12 @@ using Terminal.Gui.Input;
 namespace Termex.Tests;
 
 /// <summary>
-/// Recent mode of the browser through its keys: the recent files in the list, the filter, Enter, Space, Del, Right and Left, the Esc steps, the keys
-/// that change files and do nothing, the menu, the refresh, and the find row that Recent takes the place of.
+/// The name find of the browser through its keys, with the recent files it lists above the names it finds: the field and the list keys, the header that
+/// names the cursor's row, the pin, the removal, the menu, the opening, the Esc steps, the file operations on recent and found rows, and the status and hints.
 /// </summary>
 public sealed partial class BrowserViewTests
 {
-    // The state a Recent test runs with: the browser, the recent list, the collapsed folders it keeps, and the store file the list is saved to.
+    // The state a find test runs with: the browser, the recent list, the collapsed folders it keeps, and the store file the list is saved to.
     private sealed record RecentFixture(Harness H, RecentFiles Recent, HashSet<string> Collapsed, string Store);
 
     // The folder of the recent files: docs with a.txt, b.txt and c.txt, which are the three recent files, most recent first.
@@ -33,12 +33,8 @@ public sealed partial class BrowserViewTests
     // The home folder of a test is one that does not exist, so that no path is shown as under it.
     private static string NoHome => System.IO.Path.Combine(System.IO.Path.GetTempPath(), "termex-no-home");
 
-    // Recent mode over the browser's folder, with the list's collapsed folders kept in the session's set.
-    private static void ShowRecent(Harness h, RecentFiles? recent, HashSet<string> collapsed) =>
-        h.Browser.ShowRecent(new RecentSession(recent, h.Root, NoHome, _ => null, File.Exists, Directory.Exists, collapsed));
-
-    // Runs the body in a browser over the folder of SeedDocs, with the recent list of its three files and Recent mode shown over the browser's folder.
-    // With inDocs, the browser lists docs first, so the groups' context is one folder up from the list. The store is deleted with the test.
+    // Runs the body in a browser over the folder of SeedDocs, with the recent list of its three files, and the name find open. The host gives the list's
+    // session for any folder. With inDocs, the browser lists docs first, so the groups' context is docs. The store is deleted with the test.
     private static void RecentScenario(Func<RecentFixture, IEnumerable<bool>> body, int width = 120, int height = 24, bool inDocs = false)
     {
         string store = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"termex-recent-{Guid.NewGuid():N}.json");
@@ -54,11 +50,13 @@ public sealed partial class BrowserViewTests
                     foreach (bool tick in WaitFor(() => h.List.Folder == DocsOf(h) && !h.List.IsLoading, "The docs folder")) yield return tick;
                 }
 
-                // The most recent file is added last, so that the list holds c.txt last.
+                // The most recent file is added last, so that the list holds a.txt first.
                 RecentFiles recent = RecentFiles.Load(store);
                 foreach (string file in new[] { FileC(h), FileB(h), FileA(h) }) recent.Add(file);
-                var collapsed = new HashSet<string>();
-                ShowRecent(h, recent, collapsed);
+                var collapsed = new HashSet<string>(PathComparison.Comparer);
+                h.Host.Recent = folder => new RecentSession(recent, folder, NoHome, _ => null, File.Exists, Directory.Exists, collapsed);
+                Press(h, Key.F.WithCtrl);
+                yield return true;
                 foreach (bool tick in body(new RecentFixture(h, recent, collapsed, store))) yield return tick;
             }
         }
@@ -68,110 +66,211 @@ public sealed partial class BrowserViewTests
         }
     }
 
-    // The entries of the list that are files, by name.
+    // The file names of the list, in order, as the rows show them: the recent files and the found files, without the folders.
     private static string[] FileNames(FileListView list) => list.Entries.Where(entry => !entry.IsFolder).Select(entry => entry.Name).ToArray();
+
+    // The names of the files the search found, below its header. A recent file that the search also finds is not listed twice, so it is not here.
+    private static string[] FoundFileNames(Harness h) => h.List.FoundEntries.Where(entry => !entry.IsFolder).Select(entry => entry.Name).ToArray();
 
     // Whether some row of the screen contains the text.
     private static bool ScreenHas(Harness h, string text) => Enumerable.Range(0, h.App.Screen.Height).Any(row => Row(h, row).Contains(text, StringComparison.Ordinal));
 
-    // Moves the cursor of the list to the named entry, with the list's keys, as CursorTo does for the folder's rows.
+    // Takes the focus from the find's field to the list, as Tab does, so that the list's keys act on its rows. A list that has the focus is left as it is.
+    private static void ToList(Harness h)
+    {
+        if (h.Browser.Active.FindField.HasFocus) Press(h, Key.Tab);
+        Assert.True(h.List.HasFocus, "The list has the focus");
+    }
+
+    // Moves the cursor of the list to the named entry, up or down, with the list's keys. The focus is given to the list first.
     private static void RecentCursorTo(Harness h, string name)
     {
+        ToList(h);
         int guard = 0;
+        bool up = true;
         while (h.List.Current?.Name != name)
         {
-            Press(h, Key.CursorUp);
+            FolderEntry? before = h.List.Current;
+            Press(h, up ? Key.CursorUp : Key.CursorDown);
+            if (h.List.Current == before)
+            {
+                // The top is reached when Up does not move, and then the row is below it.
+                up = false;
+            }
+
             Assert.True(++guard < 100, $"The cursor reaches {name}");
         }
     }
 
     [Fact]
-    public void Recent_lists_the_recent_files_with_the_cursor_on_the_most_recent_one_and_a_status_that_counts_them()
+    public void Ctrl_F_lists_the_recent_files_with_the_cursor_on_the_most_recent_and_a_status_that_counts_them()
     {
         RecentScenario(Body, width: 160);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Assert.True(h.Browser.Active.IsRecent);
-            Assert.Equal(FindMode.Given, h.List.SearchMode);
+            Assert.True(h.Browser.Active.IsNameFind);
+            Assert.Equal(FindMode.Name, h.List.SearchMode);
             Assert.Equal(FileA(h), h.List.Current?.FullPath);
             Assert.Equal("Recent, 3 files", h.Browser.StatusLabel.Text);
             yield return true;
 
-            Assert.True(h.Browser.Active.RecentRow.Visible);
+            Assert.True(h.Browser.FindRow.Visible);
             Assert.False(h.Path.Visible);
+            Assert.True(h.Browser.Active.PreviewHeaderView.Visible);
             Assert.Contains(FileA(h), Row(h, 0));
         }
     }
 
     [Fact]
-    public void A_printable_key_in_the_list_starts_the_filter_and_the_rows_are_the_matching_files()
+    public void The_recent_rows_are_the_files_under_their_folder_with_its_group_header_first()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Type(h, "b");
             yield return true;
 
-            Assert.True(h.Browser.Active.RecentFilter.HasFocus);
-            Assert.Equal("b", h.Browser.Active.RecentFilter.Text);
-            Assert.Equal(["b.txt"], FileNames(h.List));
-            Assert.Equal("Recent, 1 file", h.Browser.StatusLabel.Text);
-            Assert.Equal(FileB(h), h.List.Current?.FullPath);
+            // The group's header names the context, which is the browser's folder, and the docs folder is one level below it.
+            Assert.Equal(["header", "docs", "a.txt", "b.txt", "c.txt"], h.List.GivenEntries.Select(entry => entry.IsFolder ? (entry.FullPath == h.Root ? "header" : Path.GetFileName(entry.FullPath)) : entry.Name));
         }
     }
 
     [Fact]
-    public void A_filter_with_no_match_shows_its_own_empty_text()
-    {
-        RecentScenario(Body);
-
-        IEnumerable<bool> Body(RecentFixture f)
-        {
-            Type(f.H, "zz");
-            yield return true;
-
-            Assert.Empty(FileNames(f.H.List));
-            Assert.True(ScreenHas(f.H, "No recent file matches the filter."));
-        }
-    }
-
-    [Fact]
-    public void Down_and_Tab_in_the_filter_go_to_the_list_and_Esc_clears_the_filter_and_goes_to_the_list()
+    public void Ctrl_F_while_the_find_is_open_takes_the_focus_to_its_field()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Type(h, "b");
             Press(h, Key.CursorDown);
             yield return true;
             Assert.True(h.List.HasFocus);
-            Assert.Equal("b", h.Browser.Active.RecentFilter.Text);
 
-            Press(h, Key.Tab);
+            Press(h, Key.F.WithCtrl);
             yield return true;
-            Assert.True(h.Browser.Active.RecentFilter.HasFocus);
-            Press(h, Key.Tab);
-            yield return true;
-            Assert.True(h.List.HasFocus);
 
-            Type(h, "c");
-            Press(h, Key.Esc);
-            yield return true;
-            Assert.True(h.List.HasFocus);
-            Assert.Equal(string.Empty, h.Browser.Active.RecentFilter.Text);
-            Assert.True(h.Browser.Active.IsRecent);
-            Assert.Equal(0, h.Host.LeaveCount);
+            Assert.True(h.Browser.Active.FindField.HasFocus);
+            Assert.True(h.Browser.Active.IsNameFind);
         }
     }
 
     [Fact]
-    public void Enter_in_the_filter_opens_the_first_match_and_ends_Recent()
+    public void While_the_find_is_open_the_header_names_the_cursor_row_and_Ctrl_L_closes_the_find_and_edits_the_path()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.Equal(FileB(h), h.List.Current?.FullPath);
+            Assert.Contains(FileB(h), Row(h, 0));
+
+            Press(h, Key.L.WithCtrl);
+            yield return true;
+
+            Assert.False(h.Browser.Active.IsNameFind);
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.True(h.Path.HasFocus);
+            Assert.Equal(h.Root, h.Path.Text);
+        }
+    }
+
+    [Fact]
+    public void Alt_F_from_the_name_find_shows_the_path_row_again_for_the_find_in_files()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Press(h, Key.F.WithAlt);
+            yield return true;
+
+            Assert.False(h.Browser.Active.IsNameFind);
+            Assert.True(h.Path.Visible);
+            Assert.True(h.Browser.ContentFind.Visible);
+        }
+    }
+
+    [Fact]
+    public void Typing_in_the_list_goes_to_the_field_and_the_results_are_the_matching_recent_files()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "b");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+
+            Assert.True(h.Browser.Active.FindField.HasFocus);
+            Assert.Equal("b", h.Browser.Active.FindField.Text);
+            Assert.Equal(["b.txt"], FileNames(h.List));
+            Assert.Equal("1 recent, 0 found", h.Browser.StatusLabel.Text);
+        }
+    }
+
+    [Fact]
+    public void A_typed_word_with_results_lists_the_recent_row_then_the_found_header_and_the_found_files()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "a");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+
+            // a.txt is a recent file, so it is the owner's row, and the search finds nothing else of that name.
+            Assert.Equal(["a.txt"], FileNames(h.List));
+            Assert.Empty(FoundFileNames(h));
+            Assert.Equal("1 recent, 0 found", h.Browser.StatusLabel.Text);
+        }
+    }
+
+    [Fact]
+    public void Down_in_the_field_moves_the_cursor_one_row_down_and_gives_the_list_the_focus()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            int before = h.List.Entries.ToList().IndexOf(h.List.Current!);
+            Assert.True(h.Browser.Active.FindField.HasFocus);
+            Press(h, Key.CursorDown);
+            yield return true;
+
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(before + 1, h.List.Entries.ToList().IndexOf(h.List.Current!));
+        }
+    }
+
+    [Fact]
+    public void Tab_in_the_field_gives_the_list_the_focus_without_moving_the_cursor()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            FolderEntry? before = h.List.Current;
+            Press(h, Key.Tab);
+            yield return true;
+
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(before, h.List.Current);
+        }
+    }
+
+    [Fact]
+    public void Enter_in_the_field_opens_the_cursor_row_and_the_find_stays_when_it_has_text()
     {
         RecentScenario(Body);
 
@@ -183,14 +282,13 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             Assert.Equal([FileB(h)], h.Host.Opened);
-            Assert.False(h.Browser.Active.IsRecent);
-            Assert.False(h.List.IsSearching);
-            Assert.Equal(h.Root, h.List.Folder);
+            Assert.True(h.Browser.Active.IsNameFind);
+            Assert.True(h.List.HasFocus);
         }
     }
 
     [Fact]
-    public void Backspace_in_the_list_takes_the_last_character_of_the_filter()
+    public void Backspace_in_the_list_takes_the_last_character_of_the_field_and_keeps_the_focus_in_the_list()
     {
         RecentScenario(Body);
 
@@ -202,13 +300,72 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Backspace);
             yield return true;
 
-            Assert.Equal("a", h.Browser.Active.RecentFilter.Text);
+            Assert.Equal("a", h.Browser.Active.FindField.Text);
             Assert.True(h.List.HasFocus);
         }
     }
 
     [Fact]
-    public void Enter_on_a_file_opens_it_and_ends_Recent_with_the_folder_shown_again()
+    public void A_printable_key_in_the_list_goes_to_the_end_of_the_field_and_takes_the_focus()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Press(h, Key.CursorDown);
+            Type(h, "a");
+            yield return true;
+
+            Assert.True(h.Browser.Active.FindField.HasFocus);
+            Assert.Equal("a", h.Browser.Active.FindField.Text);
+        }
+    }
+
+    [Fact]
+    public void Space_marks_the_cursor_row_in_the_find_and_does_not_type_into_the_field()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            ToList(h);
+            Press(h, Key.Space);
+            yield return true;
+
+            Assert.Equal(1, h.List.MarkedCount);
+            Assert.Equal(string.Empty, h.Browser.Active.FindField.Text);
+            Assert.True(h.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void Space_marks_a_found_file_as_it_marks_a_recent_file()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Touch(System.IO.Path.Combine(DocsOf(h), "d.txt"));
+            Type(h, "d");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
+
+            ToList(h);
+            CursorTo(h, "d.txt");
+            ToList(h);
+            Press(h, Key.Space);
+            yield return true;
+
+            Assert.Equal(1, h.List.MarkedCount);
+            Assert.Equal("d", h.Browser.Active.FindField.Text);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_a_recent_file_opens_it_and_the_empty_find_closes()
     {
         RecentScenario(Body);
 
@@ -219,14 +376,14 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             Assert.Equal([FileA(h)], h.Host.Opened);
-            Assert.False(h.Browser.Active.IsRecent);
+            Assert.False(h.Browser.Active.IsNameFind);
             Assert.False(h.List.IsSearching);
             Assert.Equal(h.Root, h.List.Folder);
         }
     }
 
     [Fact]
-    public void Enter_on_a_file_that_no_longer_exists_shows_the_error_and_Recent_stays()
+    public void Enter_on_a_recent_file_that_no_longer_exists_shows_the_error_and_the_find_stays()
     {
         RecentScenario(Body);
 
@@ -239,31 +396,96 @@ public sealed partial class BrowserViewTests
 
             Assert.Empty(h.Host.Opened);
             Assert.Equal([$"File no longer exists: {FileA(h)}"], h.Host.Errors);
-            Assert.True(h.Browser.Active.IsRecent);
+            Assert.True(h.Browser.Active.IsNameFind);
         }
     }
 
     [Fact]
-    public void Enter_on_a_folder_row_shows_that_folder_and_ends_Recent()
+    public void Open_in_the_menu_with_several_marked_files_in_an_empty_find_opens_them_all()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.CursorUp);
-            Assert.Equal(DocsOf(h), h.List.Current?.FullPath);
+            ToList(h);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            ToList(h);
+            Press(h, Key.Space);
+            yield return true;
+            Assert.Equal(2, h.List.MarkedCount);
+
+            // The first file closes the empty find, so the second is opened after the find is gone, and both are opened in order.
+            RunCommand(h, "Open");
+            yield return true;
+
+            Assert.Equal(2, h.Host.Opened.Count);
+            Assert.Equal(FileA(h), h.Host.Opened[0]);
+            Assert.Equal(FileB(h), h.Host.Opened[1]);
+        }
+    }
+
+    [Fact]
+    public void Open_in_the_menu_with_several_marked_files_opens_none_when_one_of_them_is_missing()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            File.Delete(FileB(h));
+            ToList(h);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            ToList(h);
+            Press(h, Key.Space);
+            RunCommand(h, "Open");
+            yield return true;
+
+            Assert.Empty(h.Host.Opened);
+            Assert.Equal([$"File no longer exists: {FileB(h)}"], h.Host.Errors);
+        }
+    }
+
+    [Fact]
+    public void Enter_opens_only_the_cursor_file_when_files_are_marked_as_in_a_listing()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
             Press(h, Key.Enter);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
+            Assert.Equal([FileB(h)], h.Host.Opened);
+        }
+    }
+
+    [Fact]
+    public void Enter_on_a_recent_folder_row_shows_that_folder_and_ends_the_find()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
+            Press(h, Key.Enter);
+            yield return true;
+
+            Assert.False(h.Browser.Active.IsNameFind);
             Assert.Equal(DocsOf(h), h.List.Folder);
             Assert.Empty(h.Host.Opened);
         }
     }
 
     [Fact]
-    public void Enter_on_the_group_row_shows_its_folder_from_another_folder()
+    public void Enter_on_the_group_header_shows_its_folder_and_ends_the_find()
     {
         RecentScenario(Body, inDocs: true);
 
@@ -271,32 +493,49 @@ public sealed partial class BrowserViewTests
         {
             Harness h = f.H;
             Assert.Equal(DocsOf(h), h.List.Folder);
-            RecentCursorTo(h, "docs");
+            ToList(h);
             yield return true;
 
-            // The row above the docs folder is the group's: the browser's context, which is the root.
+            // The browser is in docs, so the group's folder is docs and its header is the first row, above the files.
             Press(h, Key.CursorUp);
-            Assert.Equal(RecentCursorKind.Group, RecentCursorKindOf(h));
+            Assert.True(h.List.CurrentIsHeader);
             Press(h, Key.Enter);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
-            Assert.Equal(h.Root, h.List.Folder);
+            Assert.False(h.Browser.Active.IsNameFind);
+            Assert.Equal(DocsOf(h), h.List.Folder);
+            Assert.Empty(h.Host.Opened);
         }
     }
 
-    // The kind of the cursor's row in the active pane's Recent mode.
-    private static RecentCursorKind RecentCursorKindOf(Harness h) => h.Browser.Active.CursorKind;
+    [Fact]
+    public void Show_folder_from_the_menu_of_a_header_shows_its_folder_and_ends_the_find()
+    {
+        RecentScenario(Body, inDocs: true);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            Press(h, Key.CursorUp);
+            Assert.True(h.List.CurrentIsHeader);
+            RunCommand(h, "Show folder");
+            yield return true;
+
+            Assert.Equal(DocsOf(h), h.List.Folder);
+            Assert.False(h.Browser.Active.IsNameFind);
+        }
+    }
 
     [Fact]
-    public void Space_pins_the_file_and_saves_the_list_and_the_cursor_stays_on_it()
+    public void Alt_P_on_a_recent_file_pins_it_saves_the_list_and_the_cursor_stays_on_it()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.Space);
+            Press(h, Key.P.WithAlt);
             yield return true;
 
             Assert.True(f.Recent.IsPinned(FileA(h)));
@@ -306,15 +545,15 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Space_on_a_folder_row_pins_the_folder()
+    public void Alt_P_on_a_folder_row_pins_the_folder()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.CursorUp);
-            Press(h, Key.Space);
+            RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
+            Press(h, Key.P.WithAlt);
             yield return true;
 
             Assert.True(RecentFiles.Load(f.Store).IsPinned(DocsOf(h)));
@@ -322,16 +561,16 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Space_on_a_group_row_does_nothing()
+    public void Alt_P_on_a_header_does_nothing()
     {
         RecentScenario(Body, inDocs: true);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            RecentCursorTo(h, "docs");
+            ToList(h);
             Press(h, Key.CursorUp);
-            Press(h, Key.Space);
+            Press(h, Key.P.WithAlt);
             yield return true;
 
             Assert.Empty(f.Recent.Pinned);
@@ -340,95 +579,139 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Del_removes_the_file_from_the_list_and_saves_it_and_the_cursor_takes_its_place()
+    public void Alt_P_on_a_found_file_adds_it_to_the_recent_files_and_pins_it()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.Delete);
+            string added = System.IO.Path.Combine(DocsOf(h), "d.txt");
+            Touch(added);
+            Type(h, "d");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
+
+            CursorTo(h, "d.txt");
+            Press(h, Key.P.WithAlt);
+            yield return true;
+
+            Assert.Contains(added, f.Recent.Files);
+            Assert.True(f.Recent.IsPinned(added));
+            Assert.True(RecentFiles.Load(f.Store).IsPinned(added));
+        }
+    }
+
+    [Fact]
+    public void Remove_from_recent_files_in_the_menu_removes_the_file_from_the_list_and_saves_it()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            RunCommand(h, "Remove from recent files");
             yield return true;
 
             Assert.DoesNotContain(FileA(h), f.Recent.Files);
             Assert.DoesNotContain(FileA(h), RecentFiles.Load(f.Store).Files);
-            // The docs folder has two files left, so it has no row, and the cursor keeps its index: the row that now holds it is c.txt.
             Assert.Equal(FileC(h), h.List.Current?.FullPath);
             Assert.Equal("Recent, 2 files", h.Browser.StatusLabel.Text);
         }
     }
 
     [Fact]
-    public void Right_on_a_file_previews_it_and_closing_the_preview_brings_Recent_back()
+    public void The_menu_of_a_recent_file_has_pin_and_remove_and_that_of_a_folder_has_show_and_pin_but_no_remove()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.CursorRight);
-            foreach (bool tick in WaitFor(() => h.Browser.Active.IsPreviewing, "The preview")) yield return tick;
+            var menus = new List<string[]>();
+            h.Browser.ShowMenu = (_, groups) => menus.Add(groups.SelectMany(group => group).Select(command => command.Name).ToArray());
+            ToList(h);
+            Press(h, Key.F10.WithShift);
+            RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
+            ToList(h);
+            Press(h, Key.F10.WithShift);
+            yield return true;
 
-            Assert.False(h.Browser.Active.RecentRow.Visible);
-            Assert.True(h.Browser.Active.IsRecent);
+            string[] file = menus[0];
+            string[] folder = menus[1];
+            Assert.Contains("Open", file);
+            Assert.Contains("Pin", file);
+            Assert.Contains("Remove from recent files", file);
+            // In an empty find Enter shows a folder row already, so the menu does not repeat it: Show folder is for headers and for the find's words.
+            Assert.DoesNotContain("Show folder", folder);
+            Assert.Contains("Pin", folder);
+            Assert.DoesNotContain("Remove from recent files", folder);
+        }
+    }
 
+    [Fact]
+    public void The_menu_of_a_header_offers_show_folder_and_no_pin_hide_rename_or_delete()
+    {
+        RecentScenario(Body, inDocs: true);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            var menus = new List<string[]>();
+            h.Browser.ShowMenu = (_, groups) => menus.Add(groups.SelectMany(group => group).Select(command => command.Name).ToArray());
+            ToList(h);
+            Press(h, Key.CursorUp);
+            Assert.True(h.List.CurrentIsHeader);
+            ToList(h);
+            Press(h, Key.F10.WithShift);
+            yield return true;
+
+            string[] header = menus[0];
+            Assert.Contains("Show folder", header);
+            Assert.DoesNotContain("Pin", header);
+            Assert.DoesNotContain("Unpin", header);
+            Assert.DoesNotContain("Hide folder", header);
+            Assert.DoesNotContain("Rename", header);
+            Assert.DoesNotContain("Delete", header);
+        }
+    }
+
+    [Fact]
+    public void Ctrl_Enter_opens_the_file_with_an_editor_of_the_choice_and_the_empty_find_closes()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            ToList(h);
+            Press(h, Key.Enter.WithCtrl);
+            yield return true;
+
+            Assert.Equal(FileA(h), h.Host.OpenedWith.Single().Path);
+            Assert.False(h.Browser.Active.IsNameFind);
+        }
+    }
+
+    [Fact]
+    public void Esc_in_the_field_clears_its_text_and_keeps_the_find_open_with_the_focus_in_the_field()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "b");
             Press(h, Key.Esc);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsPreviewing);
-            Assert.True(h.Browser.Active.IsRecent);
-            Assert.True(h.Browser.Active.RecentRow.Visible);
-            Assert.Equal(FileA(h), h.List.Current?.FullPath);
+            Assert.Equal(string.Empty, h.Browser.Active.FindField.Text);
+            Assert.True(h.Browser.Active.IsNameFind);
+            Assert.True(h.Browser.Active.FindField.HasFocus);
         }
     }
 
     [Fact]
-    public void Left_collapses_a_folder_row_and_Right_expands_it_again()
-    {
-        RecentScenario(Body);
-
-        IEnumerable<bool> Body(RecentFixture f)
-        {
-            Harness h = f.H;
-            int expanded = h.List.Entries.Count;
-            Press(h, Key.CursorUp);
-            Press(h, Key.CursorLeft);
-            yield return true;
-
-            int collapsed = h.List.Entries.Count;
-            Press(h, Key.CursorRight);
-            yield return true;
-
-            Assert.True(collapsed < expanded);
-            Assert.Equal(expanded, h.List.Entries.Count);
-        }
-    }
-
-    [Fact]
-    public void A_collapsed_folder_stays_collapsed_when_Recent_is_shown_again()
-    {
-        RecentScenario(Body);
-
-        IEnumerable<bool> Body(RecentFixture f)
-        {
-            Harness h = f.H;
-            Press(h, Key.CursorUp);
-            Press(h, Key.CursorLeft);
-            Press(h, Key.Esc);
-            yield return true;
-
-            Assert.False(h.Browser.Active.IsRecent);
-            Assert.Contains(DocsOf(h), f.Collapsed);
-
-            ShowRecent(h, f.Recent, f.Collapsed);
-            yield return true;
-
-            Assert.Equal(2, h.List.Entries.Count);
-        }
-    }
-
-    [Fact]
-    public void Esc_clears_the_filter_then_ends_Recent_then_the_browser_leaves()
+    public void Esc_twice_from_a_typed_find_ends_it_and_a_third_Esc_leaves_the_browser()
     {
         RecentScenario(Body);
 
@@ -440,13 +723,13 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Esc);
             yield return true;
 
-            Assert.True(h.Browser.Active.IsRecent);
-            Assert.Equal(string.Empty, h.Browser.Active.RecentFilter.Text);
+            Assert.True(h.Browser.Active.IsNameFind);
+            Assert.Equal(string.Empty, h.Browser.Active.FindField.Text);
 
             Press(h, Key.Esc);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
+            Assert.False(h.Browser.Active.IsNameFind);
             Assert.Equal(0, h.Host.LeaveCount);
 
             Press(h, Key.Esc);
@@ -457,111 +740,260 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Ctrl_L_and_Ctrl_F_end_Recent_before_they_do_their_own_work()
+    public void Esc_in_the_list_with_an_empty_find_closes_it_and_the_list_has_the_focus()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.F.WithCtrl);
+            Press(h, Key.CursorDown);
+            Press(h, Key.Esc);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
-            Assert.True(h.Browser.FindRow.Visible);
-            Assert.False(h.Browser.Active.RecentRow.Visible);
+            Assert.False(h.Browser.Active.IsNameFind);
+            Assert.False(h.Browser.FindRow.Visible);
+            Assert.True(h.List.HasFocus);
+        }
+    }
 
-            ShowRecent(h, f.Recent, f.Collapsed);
+    [Fact]
+    public void Ctrl_L_closes_the_find_before_the_path_takes_the_focus()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
             Press(h, Key.L.WithCtrl);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
+            Assert.False(h.Browser.Active.IsNameFind);
             Assert.True(h.Path.HasFocus);
         }
     }
 
     [Fact]
-    public void The_keys_that_change_files_do_nothing_in_Recent()
+    public void The_keys_that_change_files_act_the_same_on_a_recent_row_and_on_a_found_row()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
+            Touch(System.IO.Path.Combine(DocsOf(h), "d.txt"));
+            Type(h, "d");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length > 0, "The found file")) yield return tick;
+
+            // The rename asks for a name on a found row, and on a recent row of the next find, with the same keys.
             var asked = new List<string>();
-            h.Browser.AskName = (title, _, _) => asked.Add(title);
-            h.Browser.AskNewItem = (_, _, _) => asked.Add("New");
-            h.Browser.Choose = (title, _, _, _) => asked.Add(title);
-            foreach (Key key in new[] { Key.F2, Key.R.WithCtrl, Key.N.WithCtrl, Key.C.WithAlt, Key.M.WithAlt, Key.Delete.WithShift, Key.F5, Key.A.WithCtrl })
-            {
-                Press(h, key);
-            }
+            h.Browser.AskName = (title, _, done) => { asked.Add(title); done(null); };
+            ToList(h);
+            CursorTo(h, "d.txt");
+            Press(h, Key.R.WithCtrl);
+            Assert.Single(asked);
 
+            Press(h, Key.Esc);
+            Press(h, Key.Esc);
+            Press(h, Key.F.WithCtrl);
             yield return true;
 
-            Assert.Empty(asked);
+            ToList(h);
+            CursorTo(h, "a.txt");
+            Press(h, Key.F2);
+            yield return true;
+
+            Assert.Equal(2, asked.Count);
+        }
+    }
+
+    [Fact]
+    public void A_folder_in_both_the_recent_part_and_the_found_part_is_listed_in_each()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            // The three files are not recent files, so the search finds them in docs, which has a node of its own in the results, as it has in the owner's rows.
+            foreach (string name in new[] { "tdoc1.txt", "tdoc2.txt", "tdoc3.txt" }) Touch(System.IO.Path.Combine(DocsOf(h), name));
+            Type(h, "t");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning && FoundFileNames(h).Length == 3, "The found files")) yield return tick;
+
+            Assert.Contains(h.List.GivenEntries, entry => entry.IsFolder && entry.Name == "docs");
+            Assert.Contains(h.List.FoundEntries, entry => entry.IsFolder && entry.Name == "docs");
+        }
+    }
+
+    [Fact]
+    public void A_recent_file_that_the_search_finds_is_listed_once()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "b");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+
+            Assert.Single(FileNames(h.List), name => name == "b.txt");
+        }
+    }
+
+    [Fact]
+    public void Delete_on_a_recent_file_deletes_the_file_from_disk_after_the_choice()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
+            ToList(h);
+            Press(h, Key.Delete);
+            yield return true;
+
+            // The recent list follows the job in the workspace, which the fake host does not run, so it is not checked here.
+            Assert.False(File.Exists(FileA(h)));
+            Assert.Single(h.Host.Jobs);
+        }
+    }
+
+    [Fact]
+    public void Rename_of_a_recent_file_tells_the_host_so_that_the_recent_list_follows()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            h.Browser.AskName = (_, _, done) => done("renamed.txt");
+            ToList(h);
+            Press(h, Key.F2);
+            yield return true;
+
+            Assert.Equal([(FileA(h), System.IO.Path.Combine(DocsOf(h), "renamed.txt"))], h.Host.Renames);
+        }
+    }
+
+    [Fact]
+    public void Rename_of_a_recent_file_that_no_longer_exists_shows_the_error_and_changes_nothing()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            File.Delete(FileA(h));
+            bool asked = false;
+            h.Browser.AskName = (_, _, _) => asked = true;
+            ToList(h);
+            Press(h, Key.F2);
+            yield return true;
+
+            Assert.False(asked);
+            Assert.Equal([$"File no longer exists: {FileA(h)}"], h.Host.Errors);
+            Assert.Empty(h.Host.Renames);
+        }
+    }
+
+    [Fact]
+    public void A_file_operation_on_several_entries_checks_them_all_before_any_is_touched()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            File.Delete(FileB(h));
+            ToList(h);
+            Press(h, Key.Space);
+            Press(h, Key.CursorDown);
+            ToList(h);
+            Press(h, Key.Space);
+            ToList(h);
+            Press(h, Key.Delete);
+            yield return true;
+
+            Assert.True(File.Exists(FileA(h)));
+            Assert.Equal([$"File no longer exists: {FileB(h)}"], h.Host.Errors);
             Assert.Empty(h.Host.Jobs);
-            Assert.True(h.Browser.Active.IsRecent);
-            Assert.Equal(3, f.Recent.Files.Count);
         }
     }
 
     [Fact]
-    public void F6_does_not_split_the_browser_in_Recent()
+    public void The_status_of_the_find_counts_the_recent_rows_and_the_found_files_and_names_their_scope()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.F6);
-            yield return true;
+            Type(h, "a");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
 
-            Assert.Null(h.Browser.Other);
-            Assert.True(h.Browser.Active.IsRecent);
+            Assert.StartsWith("1 recent,", h.Browser.StatusLabel.Text);
+            Assert.Contains("found", h.Browser.StatusLabel.Text);
         }
     }
 
     [Fact]
-    public void The_menu_of_a_file_has_open_pin_and_remove_and_that_of_a_folder_has_show_and_pin_but_no_remove()
+    public void The_status_of_an_empty_find_counts_one_file_in_the_singular()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            var menus = new List<string[]>();
-            h.Browser.ShowMenu = (_, groups) => menus.Add(groups.SelectMany(group => group).Select(command => command.Name).ToArray());
-            Press(h, Key.F10.WithShift);
-            Press(h, Key.CursorUp);
-            Press(h, Key.F10.WithShift);
+            RunCommand(h, "Remove from recent files");
+            RunCommand(h, "Remove from recent files");
             yield return true;
 
-            string[] file = menus[0];
-            string[] folder = menus[1];
-            Assert.Contains("Open", file);
-            Assert.Contains("Open with…", file);
-            Assert.Contains("Pin", file);
-            Assert.Contains("Remove from list", file);
-            Assert.Contains("Show folder", folder);
-            Assert.Contains("Pin", folder);
-            Assert.DoesNotContain("Remove from list", folder);
+            Assert.Equal("Recent, 1 file", h.Browser.StatusLabel.Text);
         }
     }
 
     [Fact]
-    public void Ctrl_Enter_opens_the_file_with_an_editor_of_the_choice_and_ends_Recent()
+    public void A_collapsed_folder_stays_collapsed_when_the_find_is_shown_again()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.Enter.WithCtrl);
+            RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
+            ToList(h);
+            Press(h, Key.CursorLeft);
             yield return true;
 
-            Assert.Equal(FileA(h), h.Host.OpenedWith.Single().Path);
-            Assert.False(h.Browser.Active.IsRecent);
+            Assert.Contains(DocsOf(h), f.Collapsed);
+            Press(h, Key.Esc);
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+
+            Assert.Contains(DocsOf(h), f.Collapsed);
+        }
+    }
+
+    [Fact]
+    public void Collapsing_a_row_keeps_the_cursor_on_it_while_the_results_arrive()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            // The word matches all three recent files, so docs has its node, and the collapse is made before the search has ended.
+            Type(h, "t");
+            yield return true;
+
+            RecentCursorTo(h, Path.GetFileName(DocsOf(h)));
+            Press(h, Key.CursorLeft);
+            yield return true;
+
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+            Assert.Equal(Path.GetFileName(DocsOf(h)), h.List.Current?.Name);
+            Assert.True(h.List.Current?.IsFolder);
         }
     }
 
@@ -585,46 +1017,181 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void The_find_row_is_not_shown_and_has_no_text_after_Recent_is_shown_or_ended()
+    public void The_find_row_is_not_shown_and_has_no_text_after_the_find_is_ended()
     {
         RecentScenario(Body);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             Harness h = f.H;
-            Press(h, Key.F.WithCtrl);
             Type(h, "a");
             yield return true;
 
-            ShowRecent(h, f.Recent, f.Collapsed);
-            yield return true;
-
-            Assert.False(h.Browser.FindRow.Visible);
-            Assert.Equal(string.Empty, h.Browser.FindField.Text);
-
+            Press(h, Key.Esc);
             Press(h, Key.Esc);
             yield return true;
 
-            Assert.False(h.Browser.Active.IsRecent);
             Assert.False(h.Browser.FindRow.Visible);
             Assert.Equal(string.Empty, h.Browser.FindField.Text);
         }
     }
 
     [Fact]
-    public void The_hints_of_Recent_name_its_keys()
+    public void Narrowing_to_a_recent_folder_outside_the_pane_folder_lists_only_the_files_under_it()
     {
-        RecentScenario(Body);
+        RecentScenario(Body, inDocs: true);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Type(h, "b");
+            yield return true;
+
+            Assert.Equal(["b.txt"], FileNames(h.List));
+        }
+    }
+
+    [Fact]
+    public void The_hints_of_the_find_name_its_keys_and_the_right_part_names_the_menu_and_quit_without_the_find_key()
+    {
+        RecentScenario(Body, width: 120);
 
         IEnumerable<bool> Body(RecentFixture f)
         {
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Contains("Enter Open", Row(f.H, last));
-            Assert.Contains("Space Pin", Row(f.H, last));
-            Assert.Contains("Del Remove", Row(f.H, last));
-            Assert.Contains("Esc Close", Row(f.H, last));
+            Assert.Contains("Enter Open  ← → Tree  Space Mark  Alt+P Pin  Del Delete", Row(f.H, last));
+            Assert.EndsWith("F10 Menu  ^Q Quit", Row(f.H, last).TrimEnd());
+            Assert.DoesNotContain("^F Find", Row(f.H, last));
+        }
+    }
+
+    [Fact]
+    public void The_hints_of_the_find_fit_in_80_columns()
+    {
+        RecentScenario(Body, width: 80);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            yield return true;
+
+            int last = f.H.App.Screen.Height - 1;
+            Assert.Matches("^Enter Open  ← → Tree  Space Mark  Alt\\+P Pin  Del Delete +F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
+        }
+    }
+
+    [Fact]
+    public void Two_panes_each_show_their_find_and_a_removal_in_one_refreshes_the_other_and_the_collapsed_folders_are_shared()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+
+            // F6 splits the browser and the new pane is the active one, with no find of its own. The first pane keeps its find.
+            Press(h, Key.F6);
+            foreach (bool tick in WaitFor(() => h.Browser.Other is not null, "The second pane")) yield return tick;
+            BrowserPane first = h.Browser.Other!;
+            Assert.True(first.IsNameFind);
+            Assert.False(h.Browser.Active.IsNameFind);
+
+            // The find of the new pane lists the same recent files, and the cursor starts on the most recent one.
+            foreach (bool tick in WaitFor(() => !h.Browser.Active.List.IsLoading && h.Browser.Active.List.Folder == h.Root, "The new pane's folder")) yield return tick;
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+            Assert.True(h.Browser.Active.IsNameFind);
+            Assert.Equal(3, first.List.GivenEntries.Count(entry => !entry.IsFolder));
+
+            // Removing a recent file in the active pane refreshes the first pane's rows too, since both panes read the same recent files.
+            RunCommand(h, "Remove from recent files");
+            yield return true;
+            Assert.Equal(2, first.List.GivenEntries.Count(entry => !entry.IsFolder));
+            Assert.DoesNotContain(FileA(h), f.Recent.Files);
+
+            // The two files left in docs have no folder row, so the group's header is the row to collapse. Collapsing it in the active pane collapses it
+            // for the first pane too, as the collapsed folders are one set for every pane.
+            ToList(h);
+            int guard = 0;
+            while (!h.List.CurrentIsHeader)
+            {
+                Press(h, Key.CursorUp);
+                Assert.True(++guard < 100, "The cursor reaches the group header");
+            }
+
+            Press(h, Key.CursorLeft);
+            yield return true;
+            Assert.Contains(h.Root, first.List.GivenCollapsed);
+        }
+    }
+
+    [Fact]
+    public void The_group_header_and_the_found_header_show_the_home_folder_as_tilde()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+
+            // The browser's folder is the home folder here, so the headers name it as ~, as the tree does for any folder under home.
+            h.Host.Recent = folder => new RecentSession(f.Recent, folder, h.Root, _ => null, File.Exists, Directory.Exists, f.Collapsed);
+            Press(h, Key.Esc);
+            Press(h, Key.F.WithCtrl);
+            yield return true;
+
+            Assert.True(ScreenHas(h, "In ~"));
+            Type(h, "t");
+            foreach (bool tick in WaitFor(() => !h.List.IsSearchRunning, "The search")) yield return tick;
+            Assert.True(ScreenHas(h, "Found in ~"));
+        }
+    }
+
+    [Fact]
+    public void Changing_the_file_type_updates_the_recent_rows_of_the_find()
+    {
+        RecentScenario(Body);
+
+        IEnumerable<bool> Body(RecentFixture f)
+        {
+            Harness h = f.H;
+            Assert.Equal(3, h.List.GivenEntries.Count(entry => !entry.IsFolder));
+
+            // The type shows no file, so no recent file is listed, and a group without a file has no rows at all; the list asks for its rows again.
+            h.Browser.Active.SetFileType(new FileTypeFilter("None", _ => false));
+            yield return true;
+            Assert.Empty(h.List.GivenEntries);
+
+            h.Browser.Active.SetFileType(null);
+            yield return true;
+            Assert.Equal(3, h.List.GivenEntries.Count(entry => !entry.IsFolder));
+        }
+    }
+
+    [Fact]
+    public void Deleting_a_broken_symlink_from_the_listing_works_on_Linux()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+
+        string link = string.Empty;
+        Scenario(root =>
+        {
+            link = System.IO.Path.Combine(root, "dangling");
+            File.CreateSymbolicLink(link, System.IO.Path.Combine(root, "missing"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            // The link is an entry of the listing even though its target is gone, and Delete removes the link itself.
+            Assert.Contains("dangling", Names(h.List));
+            h.Browser.Choose = (_, _, choices, chosen) => chosen(DeleteChoice.Permanently(choices));
+            CursorTo(h, "dangling");
+            Press(h, Key.Delete);
+            yield return true;
+
+            Assert.False(Path.Exists(link));
+            Assert.DoesNotContain("dangling", Names(h.List));
         }
     }
 }

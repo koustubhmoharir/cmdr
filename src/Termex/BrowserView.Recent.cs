@@ -6,175 +6,129 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>
-/// Recent mode of the browser: the keys of its list and its filter, its menu, and the opening of its files and folders. The pane makes the rows and
-/// keeps the mode (see <see cref="BrowserPane.ShowRecent"/>); this part routes the keys and the commands to it. The list's own keys, the movements,
-/// Left, Right and Enter, are the list's, and Esc is the pane's (see <see cref="BrowserPane.EscapeStep"/>).
+/// The keys and the commands of the name find that the recent files are part of (see <see cref="BrowserPane.ShowFind"/>), and the opening of its files and
+/// folders. The keys that change files are the list's, as in a listing; this part adds the keys the recent files have, and routes the find's own opening.
 /// </summary>
 internal sealed partial class BrowserView
 {
-    // The hints of Recent mode, shown at the left. The filter takes the same keys as the list.
-    private static Hint RecentHints => KeyHints.Join(
+    // The hints of the name find, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
+    private static Hint NameFindHints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.CursorLeft, "← → Tree"),
-        KeyHints.Bound(Key.Space, "Space Pin"),
-        KeyHints.Bound(Key.Delete, "Del Remove"),
-        KeyHints.Bound(Key.Esc, "Esc Close"));
+        KeyHints.Bound(Key.Space, "Space Mark"),
+        KeyHints.Bound(Key.P.WithAlt, "Alt+P Pin"),
+        KeyHints.Bound(Key.Delete, "Del Delete"));
 
-    /// <summary>
-    /// Shows the recent files in the active pane (Recent mode). Recent mode is in one pane at a time, so the other pane's ends first. See
-    /// <see cref="BrowserPane.ShowRecent"/>.
-    /// </summary>
-    /// <param name="session">What the list is made of.</param>
-    internal void ShowRecent(RecentSession session)
+    // The keys of the name find that the list does not have: Alt+P pins the cursor's row, and the printable keys and Backspace go to the find's field. A
+    // printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace takes the field's last character and the
+    // focus stays in the list. Space marks, as in a listing, and a control or Alt combination is left to the other keys. True when the key was handled.
+    private bool NameFindKey(Key key)
     {
-        foreach (BrowserPane pane in _panes) pane.EndRecent();
-        _active.ShowRecent(session);
-        ShowHints();
-    }
-
-    /// <summary>Whether a pane shows the recent files.</summary>
-    internal bool ShowsRecent => _panes.Any(pane => pane.IsRecent);
-
-    /// <summary>Ctrl+P while the recent files show: gives the focus to their list, after a preview over it closes.</summary>
-    internal void FocusRecent()
-    {
-        BrowserPane pane = _panes.FirstOrDefault(candidate => candidate.IsRecent) ?? _active;
-        pane.ClosePreview();
-        pane.List.SetFocus();
-    }
-
-    // The keys of the Recent filter: Down goes to the list, and Enter goes to the list and acts on the cursor's row as Enter does. The text keys are the
-    // field's, and Esc and Tab are handled before this.
-    private bool RecentFilterKey(Key key)
-    {
-        if (key == Key.CursorDown)
+        if (key == Key.P.WithAlt)
         {
-            _active.List.SetFocus();
+            PinCursorOfActive();
             return true;
         }
 
-        if (key == Key.Enter)
+        if (key == Key.Backspace || key == Key.Backspace.WithShift)
         {
-            _active.List.SetFocus();
-            _active.List.NewKeyDownEvent(Key.Enter);
+            _active.FindField.Text = WithoutLastCharacter(_active.FindField.Text);
             return true;
         }
 
-        return false;
-    }
-
-    // The keys of the list in Recent mode. Space pins, Del removes and Ctrl+Enter opens with; Backspace takes the last character of the filter; a printable
-    // key starts the filter. The keys that change files do nothing here.
-    private bool RecentListKey(Key key)
-    {
-        if (key == Key.Space) return Run(_active.PinRecentCursor);
-        if (key == Key.Delete) return Run(_active.RemoveRecentCursor);
-        if (key == Key.Enter.WithCtrl) return Run(OpenWithSelected);
-        if (key == Key.Backspace)
-        {
-            TextField field = _active.RecentFilter;
-            field.Text = WithoutLastCharacter(field.Text);
-            return true;
-        }
-
-        if (IsFileChangeKey(key)) return true;
-
-        // A printable key starts the filter with that character, as the filter would take it typed.
         Rune rune = key.AsRune;
         if (key.IsCtrl || key.IsAlt || rune == default || Rune.IsControl(rune) || rune == new Rune(' ')) return false;
 
-        TextField filter = _active.RecentFilter;
-        filter.SetFocus();
-        filter.Text += rune.ToString();
-        filter.MoveEnd();
+        TextField field = _active.FindField;
+        field.SetFocus();
+        field.Text += rune.ToString();
+        field.MoveEnd();
         return true;
     }
-
-    // The keys that change files, which do nothing in Recent mode: a new file or folder, rename, copy, move, refresh, and the marks of a select-all and insert.
-    private static bool IsFileChangeKey(Key key) =>
-        key == Key.N.WithCtrl
-        || key == Key.N.WithCtrl.WithShift
-        || key == Key.R.WithCtrl
-        || key == Key.F2
-        || key == Key.Delete.WithShift
-        || key == Key.C.WithAlt
-        || key == Key.M.WithAlt
-        || key == Key.F5
-        || key == Key.A.WithCtrl
-        || key == Key.InsertChar;
 
     // The text without its last character, which is two UTF-16 units when that character is the low half of a surrogate pair.
     private static string WithoutLastCharacter(string text) =>
         text.Length == 0 ? text : text[..^(text.Length > 1 && char.IsLowSurrogate(text[^1]) ? 2 : 1)];
 
-    // Opens a file from a pane. In Recent mode the file is opened as the recent files open (see OpenRecentFile); else as the browser opens files.
-    private void OpenFromPane(BrowserPane pane, string path)
+    // Alt+P for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
+    private void PinCursorOfActive()
     {
-        if (pane.IsRecent) OpenRecentFile(pane, path, _host.OpenFile);
-        else _host.OpenFile(path);
+        _active.PinCursor();
+        RefreshFinds();
     }
 
-    // Opens a file of the recent files with the open the caller gives. A file that no longer exists shows an error, and Recent stays. Otherwise the file is
-    // opened, and Recent ends when it opened.
-    private void OpenRecentFile(BrowserPane pane, string path, Func<string, bool> open)
+    // The menu's Remove from recent files for the cursor's file, and then every pane that shows the name find is read again.
+    private void RemoveCursorOfActive()
     {
-        if (!pane.Recent!.Exists(path))
+        _active.RemoveCursorFromRecent();
+        RefreshFinds();
+    }
+
+    // Every pane's name find is read again, so that the recent files it shows are the ones that are saved now. The list does nothing outside a name find.
+    private void RefreshFinds()
+    {
+        foreach (BrowserPane pane in _panes) pane.List.RefreshGiven();
+    }
+
+    // Opens a file from a pane, at a match of the preview's find when a place is given. In the name find the file is opened as the find opens it (see
+    // OpenFindFile); else as the browser opens files.
+    private void OpenFromPane(BrowserPane pane, string path, FilePlace? place = null)
+    {
+        Func<string, bool> open = place is { } at
+            ? file => _host.OpenFileAt(file, at.Query, at.Line, at.Column)
+            : _host.OpenFile;
+        if (pane.IsNameFind) OpenFindFile(pane, path, open);
+        else open(path);
+    }
+
+    // Opens a file of the name find with the open the caller gives. A file that no longer exists shows an error, and the find stays. Otherwise the file is
+    // opened, and the find closes when it was empty; a find with words stays as it is.
+    private void OpenFindFile(BrowserPane pane, string path, Func<string, bool> open)
+    {
+        if (!File.Exists(path))
         {
             _host.ShowError($"File no longer exists: {path}");
             return;
         }
 
-        if (open(path)) pane.EndRecent();
+        if (open(path) && pane.List.SearchTerms.Length == 0) pane.CloseFindRow(focusList: false);
     }
 
-    // Enter on a folder of the recent files: a folder that no longer exists shows an error, and Recent stays. Otherwise Recent ends and the browser shows
-    // the folder.
+    // Shows a folder from the name find: Show folder, Enter on a folder of an empty find, or Enter on its header. A folder that no longer exists shows an error,
+    // and the find stays. Otherwise the find closes and the browser shows the folder.
     private void ShowRecentFolder(BrowserPane pane, string folder)
     {
-        if (!pane.Recent!.FolderExists(folder))
+        if (!Directory.Exists(folder))
         {
             _host.ShowError($"Folder no longer exists: {folder}");
             return;
         }
 
-        pane.EndRecent();
+        pane.CloseFindRow(focusList: false);
         pane.List.Open(folder);
     }
 
-    // The commands of Recent mode for the row under the cursor. A file has Open, Open with…, Pin or Unpin and Remove from list; a folder has Show folder and
-    // Pin or Unpin; a group's row has Show folder only, since a group has no pin.
-    private IReadOnlyList<PaletteCommand>[] RecentGroups()
+    // The commands of the name find for the row under the cursor, after the browser's own: Pin or Unpin, Remove from recent files, and Show folder for a folder
+    // or a header. A header has no pin, and a row that is not a recent file has no removal. In an empty find Enter shows the folder, which the browser's own
+    // Open does for a folder row, so Show folder is only there for a header; with words Enter narrows the find, so Show folder has no key.
+    private IReadOnlyList<PaletteCommand>[] NameFindGroups()
     {
-        RecentCursorKind kind = _active.CursorKind;
-        var open = new List<PaletteCommand>();
-        if (kind == RecentCursorKind.File)
-        {
-            open.Add(new PaletteCommand("Open", OpenCursorFile, "Enter"));
-            open.Add(new PaletteCommand("Open with…", OpenWithSelected, "^Enter"));
-        }
-        else if (kind is RecentCursorKind.Folder or RecentCursorKind.Group)
-        {
-            open.Add(new PaletteCommand("Show folder", ShowCursorFolder, "Enter"));
-        }
-
         var pin = new List<PaletteCommand>();
-        if (kind is RecentCursorKind.Folder or RecentCursorKind.File)
+        if (_active.CanPinCursor) pin.Add(new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", PinCursorOfActive, "Alt+P"));
+        if (_active.CursorInRecent) pin.Add(new PaletteCommand("Remove from recent files", RemoveCursorOfActive));
+
+        var show = new List<PaletteCommand>();
+        bool empty = _active.List.SearchTerms.Length == 0;
+        if (_active.List.Current is { IsFolder: true } && (!empty || _active.List.CurrentIsHeader))
         {
-            pin.Add(new PaletteCommand(_active.CursorPinned ? "Unpin" : "Pin", _active.PinRecentCursor, "Space"));
+            show.Add(new PaletteCommand("Show folder", ShowCursorFolder, empty ? "Enter" : string.Empty));
         }
 
-        if (kind == RecentCursorKind.File) pin.Add(new PaletteCommand("Remove from list", _active.RemoveRecentCursor, "Del"));
-        IReadOnlyList<PaletteCommand>[] groups = [open, pin];
+        IReadOnlyList<PaletteCommand>[] groups = [pin, show];
         return groups.Where(group => group.Count > 0).ToArray();
     }
 
-    // Open for the cursor's file, from the menu: as Enter opens it.
-    private void OpenCursorFile()
-    {
-        if (_active.List.Current is { IsFolder: false } file) OpenFromPane(_active, file.FullPath);
-    }
-
-    // Show folder for the cursor's folder row, from the menu: as Enter shows it.
+    // Show folder for the cursor's folder row or header, from the menu: as Enter shows it.
     private void ShowCursorFolder()
     {
         if (_active.List.Current is { IsFolder: true } folder) ShowRecentFolder(_active, folder.FullPath);
