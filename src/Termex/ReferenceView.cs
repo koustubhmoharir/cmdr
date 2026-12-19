@@ -361,11 +361,12 @@ internal sealed class ReferenceView : View
         bool hit = node.Index >= 0;
         int start = hit ? full.Length - _previews[node.Index].Length : _shown[row].Depth * 2 + 2;
         int end = hit ? full.TrimEnd().Length : start + node.Name.Length;
+        var defaults = App?.Driver?.DefaultAttribute;
         var color = hit ? normal.Foreground : node.Key.StartsWith("d:", StringComparison.Ordinal)
-            ? PickerColors.FolderName(normal.Background) : PickerColors.Name(normal.Background);
-        var body = node.Key == _selection
-            ? SelectionColors.OnOwnColor(color, TextStyle.Bold, dimmed: !HasFocus)
-            : normal with { Foreground = color };
+            ? PickerColors.FolderName(normal.Background, defaults) : PickerColors.Name(normal.Background, defaults);
+        var body = normal with { Foreground = color };
+        if (node.Key == _selection)
+            body = SelectionColors.OnOwnColor(body with { Style = TextStyle.Bold }, defaults, dimmed: !HasFocus);
 
         Move(0, y);
         SetAttribute(hit ? normal with { Style = TextStyle.Faint } : normal);
@@ -387,7 +388,7 @@ internal sealed class ReferenceView : View
         if (!hit || string.IsNullOrEmpty(Symbol)) return;
         int match = _offsets is null ? full.IndexOf(Symbol, start, StringComparison.Ordinal) : start + _offsets[node.Index];
         if (match >= start && match < full.Length && full.AsSpan(match).StartsWith(Symbol, StringComparison.Ordinal))
-            Paint(match, Symbol.Length, body with { Foreground = PickerColors.Match(body.Background), Style = TextStyle.Bold });
+            Paint(match, Symbol.Length, body with { Foreground = PickerColors.Match(body.Background, defaults), Style = TextStyle.Bold });
     }
 
     private static string Slice(string text, int left)

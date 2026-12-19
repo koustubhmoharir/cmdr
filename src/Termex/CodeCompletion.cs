@@ -32,7 +32,8 @@ internal sealed class CodeCompletion : IDisposable
                 SetAttribute(normal); Move(0, i + 1); AddStr("│" + new string(' ', w - 2) + "│");
                 string label = TextWidth.Truncate(TextWidth.Clean(Labels[i]), w - 4);
                 Move(2, i + 1);
-                if (i == Selected) SetAttribute(SelectionColors.OnOwnColor(normal.Foreground, TextStyle.Bold, dimmed: false));
+                if (i == Selected)
+                    SetAttribute(SelectionColors.OnOwnColor(normal with { Style = TextStyle.Bold }, App?.Driver?.DefaultAttribute, dimmed: false));
                 AddStr(label);
             }
             return true;

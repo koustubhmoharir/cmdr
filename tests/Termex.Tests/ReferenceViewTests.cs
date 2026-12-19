@@ -70,6 +70,46 @@ public sealed class ReferenceViewTests
     }
 
     [Fact]
+    public void Selection_highlights_excerpt_with_terminal_default_colors()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(70, 8);
+        using var window = new Window { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), BorderStyle = LineStyle.None };
+        CodeLocation[] items = [new("/project/a.cs", new(0, 0)), new("/project/a.cs", new(1, 0))];
+        using var view = new ReferenceView("/project", items, ["alpha symbol tail", "beta symbol tail"])
+        { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Symbol = "symbol" };
+        view.SetScheme(new Scheme(new Terminal.Gui.Drawing.Attribute(Color.None, Color.None)));
+        window.Add(view);
+        UiScenario.Run(app, window, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            view.SetFocus();
+            yield return true;
+            int first = UiScenario.Row(app, 2).IndexOf("alpha", StringComparison.Ordinal);
+            int second = UiScenario.Row(app, 3).IndexOf("beta", StringComparison.Ordinal);
+            Assert.True(first > 0 && second > 0);
+            var cells = app.Driver!.Contents!;
+            var normal = cells[3, second].Attribute!.Value.Background;
+            var selected = cells[2, first].Attribute!.Value.Background;
+            Assert.NotEqual(normal, selected);
+            Assert.NotEqual(0, selected.A);
+            Assert.Equal(selected, cells[2, first + "alpha ".Length].Attribute!.Value.Background);
+            Assert.Equal(normal, cells[2, 0].Attribute!.Value.Background);
+            Assert.Equal(normal, cells[2, 69].Attribute!.Value.Background);
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            yield return true;
+            cells = app.Driver!.Contents!;
+            Assert.Equal(normal, cells[2, first].Attribute!.Value.Background);
+            Assert.Equal(selected, cells[3, second].Attribute!.Value.Background);
+            Assert.Equal(selected, cells[3, second + "beta ".Length].Attribute!.Value.Background);
+            Assert.Equal(normal, cells[3, 0].Attribute!.Value.Background);
+            Assert.Equal(normal, cells[3, 69].Attribute!.Value.Background);
+        }
+    }
+
+    [Fact]
     public void Renders_groups_and_supports_scrolling_and_detach_click()
     {
         using IApplication app = Application.Create();
@@ -89,6 +129,7 @@ public sealed class ReferenceViewTests
         using var view = new ReferenceView("/project", items,
             [new string('x', 70) + " END_MARKER", "second code", "third code", "fourth code", "fifth code", "sixth code", "seventh code"])
         { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
+        view.SetScheme(new Scheme(new Terminal.Gui.Drawing.Attribute(new Color(210, 220, 230), new Color(20, 30, 40))));
         window.Add(view);
         bool detached = false;
         view.Detach += () => detached = true;
