@@ -160,9 +160,9 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Alt+S | Save as… |
 | Ctrl+F4 | Close the tab |
 | Ctrl+Shift+F4 | Close the connection |
-| Ctrl+[ / Ctrl+] | Previous / next tab (Ctrl+PgUp / Ctrl+PgDn work too) |
+| Ctrl+PgUp / Ctrl+PgDn | Previous / next tab (Ctrl+[ / Ctrl+] also work) |
 | Alt+1 … Alt+9 | Select tab 1 … 9 of the connection (the number the Sessions tab shows) |
-| Ctrl+Shift+[ / Ctrl+Shift+] | Previous / next connection (Alt+PgUp / Alt+PgDn work too) |
+| Alt+PgUp / Alt+PgDn | Previous / next connection (Ctrl+Shift+PgUp / Ctrl+Shift+PgDn and Ctrl+Shift+[ / Ctrl+Shift+] also work) |
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
@@ -171,8 +171,9 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
 protocol, or Windows. A legacy terminal sends Ctrl+[ as the Escape key, which never switches tabs, and sends Ctrl+] and
-Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available. The PgUp and
-PgDn keys always work.
+Ctrl+Shift+] as the same key, so there Ctrl+] moves to the next query tab and Ctrl+Shift+[ is not available.
+[Kitty’s default bindings](https://sw.kovidgoyal.net/kitty/conf/) intercept Ctrl+Shift+[ / Ctrl+Shift+] and Ctrl+Shift+PgUp / Ctrl+Shift+PgDn.
+Use Alt+PgUp / Alt+PgDn or F10 to switch connections.
 
 **Definitions.** Press F12 on a table or view name in the SQL editor, or right-click the name and choose
 **Show definition**. Its columns open in the Definitions tab below. The menu uses the name you clicked

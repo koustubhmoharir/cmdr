@@ -151,8 +151,8 @@ public sealed class DbxHintsTests
         Assert.Equal(
             ["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(commands));
-        Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[6]);
-        Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[9]);
+        Assert.Equal(new PaletteCommand("Previous tab", Key.PageUp.WithCtrl, "^PgUp"), commands[6]);
+        Assert.Equal(new PaletteCommand("Next connection", Key.PageDown.WithAlt, "Alt+PgDn"), commands[9]);
     }
 
     [Fact]
@@ -244,14 +244,14 @@ public sealed class DbxHintsTests
     }
 
     [Fact]
-    public void The_tab_keys_are_the_canonical_keys_and_the_paging_keys_are_alternates()
+    public void Paging_and_bracket_keys_find_the_same_commands()
     {
         Assert.Equal(DbxAction.PreviousQuery, DbxHints.Find(new Key('[').WithCtrl)?.Action);
         Assert.Equal(DbxAction.NextQuery, DbxHints.Find(new Key(']').WithCtrl)?.Action);
         Assert.Equal(DbxAction.PreviousConnection, DbxHints.Find(new Key('[').WithCtrl.WithShift)?.Action);
         Assert.Equal(DbxAction.NextConnection, DbxHints.Find(new Key(']').WithCtrl.WithShift)?.Action);
 
-        // The paging keys still work, as alternates of the same commands.
+        // Paging keys are the primary shortcuts.
         Assert.Equal(DbxAction.PreviousQuery, DbxHints.Find(Key.PageUp.WithCtrl)?.Action);
         Assert.Equal(DbxAction.NextQuery, DbxHints.Find(Key.PageDown.WithCtrl)?.Action);
         Assert.Equal(DbxAction.PreviousConnection, DbxHints.Find(Key.PageUp.WithAlt)?.Action);
@@ -263,14 +263,18 @@ public sealed class DbxHintsTests
     {
         IReadOnlyList<PaletteCommand> palette = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, true));
 
-        Assert.DoesNotContain(palette, command => command.Key == Key.PageUp.WithCtrl || command.Key == Key.PageDown.WithAlt);
-        Assert.DoesNotContain(palette, command => command.KeyText.Contains("PgUp", StringComparison.Ordinal) || command.KeyText.Contains("PgDn", StringComparison.Ordinal));
+        Assert.Contains(palette, command => command.Key == Key.PageUp.WithCtrl && command.KeyText == "^PgUp");
+        Assert.Contains(palette, command => command.Key == Key.PageDown.WithAlt && command.KeyText == "Alt+PgDn");
     }
 
     // The key a terminal sends for a kitty keyboard protocol sequence, as the fork's parser reads it (the same parser a terminal's input goes through).
     private static Key? Kitty(string sequence) => new AnsiKeyboardParser().IsKeyboard(sequence)?.GetKey(sequence);
 
     [Theory]
+    [InlineData("\u001b[5;6~", "PreviousConnection")]
+    [InlineData("\u001b[6;6~", "NextConnection")]
+    [InlineData("\u001b[5;3~", "PreviousConnection")]
+    [InlineData("\u001b[6;3~", "NextConnection")]
     [InlineData("\u001b[91;5u", "PreviousQuery")]
     [InlineData("\u001b[93;5u", "NextQuery")]
     [InlineData("\u001b[91;6u", "PreviousConnection")]

@@ -413,15 +413,18 @@ public sealed class MainWindowTests : IDisposable
         Assert.Equal(" alpha ▾ ┃ Query 1 │ Query 2 │ Query 3 │", screens[^1].Text(0));
     }
 
-    [Fact]
-    public void Alt_PageDown_and_Alt_PageUp_move_between_connections_and_wrap()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Page_shortcuts_move_between_connections_and_wrap(bool ctrlShift)
     {
         Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Press(Key.PageDown.WithAlt),
+            () => Assert.True(_window.EditorFor(_window.Workspace.SelectedQueryTab!)!.HasFocus),
+            () => Press(ctrlShift ? Key.PageDown.WithCtrl.WithShift : Key.PageDown.WithAlt),
             () => Assert.Equal("alpha", _window.Workspace.SelectedConnectionTab!.Title),
-            () => Press(Key.PageUp.WithAlt),
+            () => Press(ctrlShift ? Key.PageUp.WithCtrl.WithShift : Key.PageUp.WithAlt),
             () => Assert.Equal("beta", _window.Workspace.SelectedConnectionTab!.Title));
     }
 
