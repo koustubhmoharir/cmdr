@@ -87,7 +87,7 @@ public sealed class LanguageStartColorTests
 public sealed class LanguageFieldTests
 {
     [Fact]
-    public void Long_solution_rows_keep_the_name_and_selection_background()
+    public void Long_solution_rows_highlight_only_the_filename()
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
@@ -116,12 +116,56 @@ public sealed class LanguageFieldTests
             Assert.Contains("Inner.slnx", UiScenario.Row(app, row));
             var selected = app.Driver.Contents![row, name].Attribute ?? default;
             var prefix = app.Driver.Contents![row, directory].Attribute ?? default;
-            Assert.NotEqual(normal.Background, selected.Background);
-            Assert.Equal(prefix.Background, selected.Background);
-            Assert.NotEqual(prefix.Foreground, selected.Foreground);
-            Assert.True(selected.Style.HasFlag(TextStyle.Bold));
+            Assert.Equal(SelectionColors.OnOwnColor(normal.Foreground, TextStyle.Bold, dimmed: false), selected);
+            Assert.Equal(normal.Background, prefix.Background);
             dialog.RequestStop();
             yield return true;
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Server_and_trust_lists_highlight_only_the_folder_and_dim_it_on_blur(bool servers)
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 25);
+        using var window = new Window();
+        string root = Path.GetPathRoot(Path.GetTempPath())!;
+        string[] paths = [root, Path.Combine(root, "src", "second")];
+        Runnable dialog = servers
+            ? new LanguageServersDialog(app, paths.Select(path => new DialogField("Go", path, FieldKind.Folder, "  (2 tabs)")).ToArray())
+            : new TrustedFoldersDialog(app, paths);
+        window.Add(dialog);
+        UiScenario.Run(app, window, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            var list = Assert.Single(dialog.SubViews.OfType<ListView>());
+            list.SetFocus();
+            yield return true;
+            int row = Enumerable.Range(0, app.Screen.Height).Single(i => UiScenario.Row(app, i).Contains(paths[1]));
+            string text = UiScenario.Row(app, row);
+            int name = text.IndexOf("second", StringComparison.Ordinal);
+            Terminal.Gui.Drawing.Attribute Cell(int column) => app.Driver!.Contents![row, column].Attribute!.Value;
+            var normal = Cell(name);
+            int rootColumn = text.IndexOf(paths[1], StringComparison.Ordinal);
+            Assert.Equal(normal.Foreground, app.Driver!.Contents![row - 1, rootColumn].Attribute!.Value.Background);
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+            yield return true;
+            Assert.Equal(SelectionColors.OnOwnColor(normal.Foreground, TextStyle.Bold, dimmed: false), Cell(name));
+            Assert.Equal(normal.Background, Cell(name - 1).Background);
+            Assert.Equal(normal.Background, Cell(name + "second".Length).Background);
+            if (servers)
+            {
+                Assert.Equal(normal.Background, Cell(text.IndexOf("Go:", StringComparison.Ordinal)).Background);
+                Assert.Equal(normal.Background, Cell(text.IndexOf("tabs", StringComparison.Ordinal)).Background);
+            }
+            app.Keyboard.RaiseKeyDownEvent(Key.Tab);
+            yield return true;
+            Assert.False(list.HasFocus);
+            Assert.Equal(SelectionColors.OnOwnColor(normal.Foreground, TextStyle.Bold, dimmed: true), Cell(name));
         }
     }
 

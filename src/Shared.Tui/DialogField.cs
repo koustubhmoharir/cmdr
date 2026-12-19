@@ -53,14 +53,16 @@ public sealed record DialogField(string Label, string Value, FieldKind Kind = Fi
         return rows;
     }
 
-    internal void Draw(View view, int width, int labelWidth, Attribute normal)
+    internal void Draw(View view, int width, int labelWidth, Attribute normal, bool selectName = false, bool selected = false)
     {
         int left = width;
-        void Write(string text, Color foreground, bool bold = false)
+        void Write(string text, Color foreground, bool bold = false, bool highlight = false)
         {
             if (left <= 0 || text.Length == 0) return;
             string shown = TextWidth.Truncate(TextWidth.Clean(text), left);
-            view.SetAttribute(new Attribute(foreground, normal.Background, bold ? normal.Style | TextStyle.Bold : normal.Style));
+            view.SetAttribute(highlight
+                ? SelectionColors.OnOwnColor(foreground, TextStyle.Bold, dimmed: !view.HasFocus)
+                : new Attribute(foreground, normal.Background, bold ? normal.Style | TextStyle.Bold : normal.Style));
             view.AddStr(shown);
             left -= TextWidth.Columns(shown);
         }
@@ -71,8 +73,12 @@ public sealed record DialogField(string Label, string Value, FieldKind Kind = Fi
             int suffixWidth = TextWidth.Columns(Suffix);
             bool showSuffix = suffixWidth + TextWidth.Columns(Path.GetFileName(Value)) <= left;
             var (directory, name) = FilePaths.FitPath(Value, left - (showSuffix ? suffixWidth : 0));
+            var defaults = selectName ? view.App?.Driver?.DefaultAttribute : null;
+            var nameColor = Kind == FieldKind.File ? PickerColors.Name(normal.Background, defaults) : PickerColors.FolderName(normal.Background, defaults);
+            // A filesystem root has no separate name to highlight.
+            if (selectName && name.Length == 0) (directory, name) = ("", directory);
             Write(directory, PickerColors.Directory);
-            Write(name, Kind == FieldKind.File ? PickerColors.Name(normal.Background) : PickerColors.FolderName(normal.Background), true);
+            Write(name, nameColor, bold: true, highlight: selectName && selected);
             if (showSuffix) Write(Suffix, normal.Foreground);
         }
         else
@@ -89,10 +95,10 @@ public sealed record DialogField(string Label, string Value, FieldKind Kind = Fi
         if (left > 0) view.AddStr(new string(' ', left));
     }
 
-    /// <summary>A list source that fits each path to the current row and retains the list's selection background.</summary>
-    public static IListDataSource List(IReadOnlyList<DialogField> fields) => new FieldSource(fields);
+    /// <summary>Fit paths to the row. With <paramref name="selectName"/>, highlight only the selected path's name.</summary>
+    public static IListDataSource List(IReadOnlyList<DialogField> fields, bool selectName = false) => new FieldSource(fields, selectName);
 
-    private sealed class FieldSource(IReadOnlyList<DialogField> fields)
+    private sealed class FieldSource(IReadOnlyList<DialogField> fields, bool selectName)
         : ListWrapper<string>(new ObservableCollection<string>(fields.Select(f => f.Value))), IListDataSource
     {
         private readonly int _labelWidth = fields.Select(f => TextWidth.Columns(f.Label) + 2).DefaultIfEmpty().Max();
@@ -103,7 +109,8 @@ public sealed record DialogField(string Label, string Value, FieldKind Kind = Fi
         void IListDataSource.Render(ListView list, bool selected, int item, int col, int row, int width, int viewportX)
         {
             list.Move(col, row);
-            fields[item].Draw(list, width, _labelWidth, list.GetCurrentAttribute());
+            fields[item].Draw(list, width, _labelWidth,
+                selectName ? list.GetAttributeForRole(VisualRole.Normal) : list.GetCurrentAttribute(), selectName, selected);
         }
     }
 }

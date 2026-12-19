@@ -19,7 +19,7 @@ internal sealed class LanguageServersDialog : Dialog<(int Index, bool Restart)?>
         if (rows.Count > 0)
         {
             list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-            list.Source = DialogField.List(rows);
+            list.Source = DialogField.List(rows, selectName: true);
             list.SelectedItem = 0;
             Add(list);
         }

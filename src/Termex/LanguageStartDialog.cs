@@ -63,7 +63,7 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
             string baseDirectory = Path.GetDirectoryName(paths[0])!;
             var names = paths.Select(path => Path.GetRelativePath(baseDirectory, path));
             var list = new ListView { X = 0, Y = 9, Width = Dim.Fill(), Height = Dim.Fill() };
-            list.Source = DialogField.List(names.Select(name => new DialogField("", name, FieldKind.File)).ToArray());
+            list.Source = DialogField.List(names.Select(name => new DialogField("", name, FieldKind.File)).ToArray(), selectName: true);
             int index = Array.FindIndex(paths, path => PathComparison.Comparer.Equals(path, profile.Solution));
             list.SelectedItem = Math.Max(0, index);
             selected = profile.SelectSolution(paths[list.SelectedItem ?? 0]);

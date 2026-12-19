@@ -19,7 +19,7 @@ internal sealed class TrustedFoldersDialog : Dialog
         var list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
         if (folders.Count > 0)
         {
-            list.Source = DialogField.List(folders.Select(path => new DialogField("", path, FieldKind.Folder)).ToArray());
+            list.Source = DialogField.List(folders.Select(path => new DialogField("", path, FieldKind.Folder)).ToArray(), selectName: true);
             list.SelectedItem = 0;
             Add(list);
         }
