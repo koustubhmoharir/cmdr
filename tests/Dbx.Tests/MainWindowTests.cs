@@ -868,7 +868,7 @@ public sealed class MainWindowTests : IDisposable
 
         // Beta is selected, with one query tab: its Tab 1 is listed, and no other numbered tab.
         IReadOnlyList<string> expected = DbxHints.PaletteCommands(new CommandState(true, true, true, false, true, false, TabCount: 1)).Select(command => command.Name).ToList();
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
+        Assert.Equal(["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Previous connection", "Next connection", "Tab 1", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], expected);
         foreach (string name in expected)
         {
             Assert.Contains(name, drawn, StringComparison.Ordinal);
