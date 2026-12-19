@@ -827,14 +827,16 @@ public sealed class MainWindowTests : IDisposable
         Assert.True(_window.QuitRequested);
     }
 
-    [Fact]
-    public void Ctrl_F1_opens_the_palette_with_the_commands_of_the_state_and_no_others()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ctrl_F1_or_Shift_F10_opens_the_palette_with_the_commands_of_the_state_and_no_others(bool shifted)
     {
         string drawn = string.Empty;
         Run(() =>
         {
             using var watch = new PaletteWatch(_app, (_, text) => drawn = text());
-            Press(CommandPalette.OpenKey);
+            Press(shifted ? Key.F10.WithShift : CommandPalette.OpenKey);
             watch.Finish();
         });
 
@@ -949,8 +951,10 @@ public sealed class MainWindowTests : IDisposable
             });
     }
 
-    [Fact]
-    public void A_click_on_the_selector_opens_the_connections_menu_and_a_choice_selects_that_connection()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Clicking_selector_or_F10_opens_the_connections_menu_and_a_choice_selects_that_connection(bool keyboard)
     {
         using var player = new DialogPlayer(_app, null,
         [
@@ -969,7 +973,7 @@ public sealed class MainWindowTests : IDisposable
         List<TerminalScreen> screens = Run(
             () => _window.OpenConnection(WorkspaceTests.Spec("alpha_one")),
             () => _window.OpenConnection(WorkspaceTests.Spec("beta")),
-            () => Click(1, 0));
+            () => { if (keyboard) Press(Key.F10); else Click(1, 0); });
         player.Finish();
         Assert.Equal("alpha_one", _window.Workspace.SelectedConnectionTab!.Title);
         Assert.Equal(" alpha_one ▾ ┃ Query 1 │", screens[^1].Text(0));

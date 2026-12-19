@@ -94,14 +94,14 @@ public sealed class DbxHintsTests
     [Fact]
     public void The_palette_with_no_connection_lists_connections_edit_config_and_quit()
     {
-        Assert.Equal(["Connections", "Edit config", "Quit"], Names(DbxHints.PaletteCommands(None)));
+        Assert.Equal(["Connection menu", "Connections", "Edit config", "Quit"], Names(DbxHints.PaletteCommands(None)));
     }
 
     [Fact]
     public void The_palette_with_a_connection_and_a_query_lists_the_commands_of_the_state()
     {
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(DbxHints.PaletteCommands(WithQuery)));
     }
 
@@ -149,10 +149,10 @@ public sealed class DbxHintsTests
         IReadOnlyList<PaletteCommand> commands = DbxHints.PaletteCommands(more);
 
         Assert.Equal(
-            ["Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
+            ["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Previous tab", "Next tab", "Previous connection", "Next connection", "Switch pane", "Edit config", "Run", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"],
             Names(commands));
-        Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[5]);
-        Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[8]);
+        Assert.Equal(new PaletteCommand("Previous tab", new Key('[').WithCtrl, "^["), commands[6]);
+        Assert.Equal(new PaletteCommand("Next connection", new Key(']').WithCtrl.WithShift, "^Shift+]"), commands[9]);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public sealed class DbxHintsTests
         Assert.DoesNotContain("F5 Run", DbxHints.Left(running).Text, StringComparison.Ordinal);
         Assert.Contains("F5 Run", DbxHints.Left(idle).Text, StringComparison.Ordinal);
         Assert.DoesNotContain("Cancel", DbxHints.Left(idle).Text, StringComparison.Ordinal);
-        Assert.Equal(["Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
+        Assert.Equal(["Connection menu", "Connections", "New query", "Close tab", "Close connection", "Open…", "Switch pane", "Edit config", "Cancel", "Find", "Find next", "Find previous", "Complete", "Show definition", "Toggle comment", "Refresh schema", "Quit"], Names(DbxHints.PaletteCommands(running)));
     }
 
     [Fact]

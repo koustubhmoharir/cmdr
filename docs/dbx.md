@@ -147,6 +147,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 
 | Key | Action |
 |---|---|
+| F10 | Open the connection selector menu. |
 | Ctrl+O | Connections: open, add, edit, remove, test |
 | Ctrl+N | New query tab |
 | Ctrl+P | Open a built-in tab, a saved query or a built-in query of the connection |
@@ -165,7 +166,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
+| Ctrl+F1 or Shift+F10 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
@@ -221,7 +222,7 @@ ends the session (an open transaction is rolled back). Errors appear in Messages
 ### Connections
 
 The connections dialog lists name, provider and the connection string with passwords as `********`. Enter opens the
-selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins adds one, F2 edits, Del
+selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins or Ctrl+N adds one, F2 or Ctrl+R edits, Del
 removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
 `********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
 (`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
@@ -249,7 +250,7 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views) and [Sessions](#sessions)), then its saved
 queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts).
-Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 renames and Del
+Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 or Ctrl+R renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
 value used in the tab or the declared default.
 

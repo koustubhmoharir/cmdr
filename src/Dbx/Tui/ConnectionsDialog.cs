@@ -26,7 +26,7 @@ namespace Dbx.Tui;
 internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
 {
     /// <summary>The hints row of the dialog.</summary>
-    internal const string HintsText = "Enter Open  F2 Edit  Ins Add  Del Remove  ^T Test  Esc Close";
+    internal const string HintsText = "Enter Open  F2/^R Edit  Ins/^N Add  Del Remove  ^T Test  Esc Close";
 
     // The margin around the dialog in columns on each side, and in rows on each side.
     private const int HorizontalMargin = 2;
@@ -141,11 +141,11 @@ internal sealed class ConnectionsDialog : Dialog<ConnectionSpec?>
         {
             Open();
         }
-        else if (key == Key.F2)
+        else if (key == Key.F2 || key == Key.R.WithCtrl)
         {
             Edit();
         }
-        else if (key == Key.InsertChar)
+        else if (key == Key.InsertChar || key == Key.N.WithCtrl)
         {
             Add();
         }

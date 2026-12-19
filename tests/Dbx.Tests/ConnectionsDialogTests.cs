@@ -293,8 +293,10 @@ public sealed class ConnectionsDialogTests : IDisposable
         Assert.Equal(before, File.ReadAllText(_path));
     }
 
-    [Fact]
-    public void Ins_adds_a_connection_to_the_file_and_selects_it_and_the_untouched_text_stays()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Ins_or_Ctrl_N_adds_a_connection_to_the_file_and_selects_it_and_the_untouched_text_stays(bool control)
     {
         using ConnectionsDialog dialog = Open(Config());
         string alphaLine = "    \"alpha\": { \"provider\": \"Npgsql\", \"connectionString\": \"Host=postgres;Database=alpha;Password=S3cr3t-Value;\", \"queries\": { \"all\": { \"sql\": \"select 1\" }, \"one\": { \"sql\": \"select 2\" } } },\n";
@@ -302,7 +304,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(control ? Key.N.WithCtrl : Key.InsertChar)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -438,15 +440,17 @@ public sealed class ConnectionsDialogTests : IDisposable
         Assert.Equal(before, File.ReadAllText(_path));
     }
 
-    [Fact]
-    public void F2_edits_the_selected_connection_with_its_string_masked_and_a_rename_is_saved()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void F2_or_Ctrl_R_edits_the_selected_connection_with_its_string_masked_and_a_rename_is_saved(bool control)
     {
         using ConnectionsDialog dialog = Open(Config());
 
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.F2)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(control ? Key.R.WithCtrl : Key.F2)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 Assert.Equal("alpha", edit.NameField.Text);
@@ -777,7 +781,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 _app.Driver!.SetScreenSize(50, 14);
                 TerminalScreen screen = ScreenReader.Read(_app, 50, 14);
                 string rows = string.Join("\n", Enumerable.Range(0, 14).Select(screen.Text));
-                Assert.Contains("Enter Open  F2 Edit", rows, StringComparison.Ordinal);
+                Assert.Contains("Enter Open  F2/^R Edit", rows, StringComparison.Ordinal);
                 Assert.Contains("⚠ alpha", rows, StringComparison.Ordinal);
                 Press(Key.Esc);
             }));

@@ -393,7 +393,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             return true;
         }
 
-        if (key == CommandPalette.OpenKey)
+        if (key == CommandPalette.OpenKey || key == Key.F10.WithShift)
         {
             // From a search bar the palette's commands are those of the content it searches, and the chosen key goes to that content (the field would
             // type it): the results pane for the grid's bar, the query editor for the text's.
@@ -455,6 +455,9 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
     {
         switch (action)
         {
+            case DbxAction.ConnectionMenu:
+                ShowConnectionMenu();
+                break;
             case DbxAction.Connections:
                 ShowConnections();
                 break;
