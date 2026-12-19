@@ -69,6 +69,59 @@ public sealed class MainWindowTests : IDisposable
     }
 
     [Fact]
+    public void Terminal_mouse_click_dismisses_command_palette()
+    {
+        bool injected = false, timedOut = false, dismissed = false;
+        Run(() =>
+        {
+            _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (_app.TopRunnableView is not CommandPaletteDialog) return true;
+                var injector = _app.GetInputInjector();
+                var options = new InputInjectionOptions { Mode = InputInjectionMode.Pipeline };
+                var point = new System.Drawing.Point(Width - 1, Height - 1);
+                injector.InjectMouse(new Mouse { Flags = MouseFlags.LeftButtonPressed, ScreenPosition = point }, options);
+                injector.InjectMouse(new Mouse { Flags = MouseFlags.LeftButtonReleased, ScreenPosition = point }, options);
+                injected = true;
+                return false;
+            });
+            _app.AddTimeout(TimeSpan.FromSeconds(2), () => { timedOut = true; Press(Key.Esc); return false; });
+            Press(CommandPalette.OpenKey);
+            dismissed = ReferenceEquals(_app.TopRunnableView, _window);
+        });
+        Assert.True(injected);
+        Assert.False(timedOut);
+        Assert.True(dismissed);
+    }
+
+    [Fact]
+    public void Outside_click_dismisses_command_palette_and_keeps_window_open()
+    {
+        bool dismissed = false, clicked = false, timedOut = false;
+        Run(() =>
+        {
+            _app.AddTimeout(TimeSpan.FromMilliseconds(20), () =>
+            {
+                if (_app.TopRunnableView is not CommandPaletteDialog) return true;
+                foreach (var flag in new[] { MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = new System.Drawing.Point(Width - 1, Height - 1) };
+                    _app.Mouse.RaiseMouseEvent(mouse);
+                    Assert.True(mouse.Handled);
+                }
+                clicked = true;
+                return false;
+            });
+            _app.AddTimeout(TimeSpan.FromSeconds(2), () => { timedOut = true; Press(Key.Esc); return false; });
+            Press(CommandPalette.OpenKey);
+            dismissed = ReferenceEquals(_app.TopRunnableView, _window);
+        });
+        Assert.True(clicked);
+        Assert.False(timedOut);
+        Assert.True(dismissed);
+    }
+
+    [Fact]
     public void With_no_connection_the_top_row_is_empty_and_the_centred_text_is_in_the_area_below_it()
     {
         TerminalScreen screen = Run()[0];

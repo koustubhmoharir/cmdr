@@ -234,6 +234,9 @@ public sealed class ChoicePicker
         return true;
     }
 
+    /// <summary>Whether a screen position is inside the open popup.</summary>
+    public bool ContainsScreenPosition(System.Drawing.Point position) => IsOpen && _popup.FrameToScreen().Contains(position);
+
     /// <summary>Closes the popup, if it is open, without accepting anything.</summary>
     public void Close()
     {

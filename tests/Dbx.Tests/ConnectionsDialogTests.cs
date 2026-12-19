@@ -324,6 +324,32 @@ public sealed class ConnectionsDialogTests : IDisposable
     }
 
     [Fact]
+    public void Outside_click_closes_provider_list_without_closing_dialog_or_changing_provider()
+    {
+        using ConnectionsDialog dialog = Open(Config());
+        DialogPlayer.Run(_app, dialog,
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionEditDialog>(edit =>
+            {
+                edit.ProviderChoice.SetFocus();
+                Press(Key.CursorDown);
+                Assert.True(edit.ProviderChoice.Picker!.IsOpen);
+                var point = new System.Drawing.Point(edit.FrameToScreen().Left, edit.FrameToScreen().Top);
+                foreach (var flag in new[] { MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = point };
+                    _app.Mouse.RaiseMouseEvent(mouse);
+                    Assert.True(mouse.Handled);
+                }
+                Assert.False(edit.ProviderChoice.Picker.IsOpen);
+                Assert.Equal(0, edit.ProviderChoice.Index);
+                Assert.Same(edit, _app.TopRunnableView);
+                Choose(edit, "Cancel");
+            }),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.Esc)));
+    }
+
+    [Fact]
     public void Down_on_the_provider_opens_the_list_of_providers_with_the_current_one_highlighted_and_Esc_closes_only_the_list()
     {
         string before = File.ReadAllText(_path);

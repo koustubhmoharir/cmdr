@@ -165,7 +165,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 | Open the command palette near the current selection. Click X or press Esc to close it. |
+| Ctrl+F1 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard

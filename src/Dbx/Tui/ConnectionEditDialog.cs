@@ -149,6 +149,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
 
         // Attached last, so that the provider's drop-down is drawn over the rows below it.
         _provider.Attach(this);
+        _app.Mouse.MouseEvent += OnProviderOutsideMouse;
 
         // Terminal.Gui makes the last button the default; Enter must mean OK.
         _okButton.IsDefault = true;
@@ -193,6 +194,29 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
         using var dialog = new ConnectionEditDialog(app, config, existing, tester);
         app.Run(dialog);
         return dialog.Result;
+    }
+
+    private bool _outsideProviderPress;
+
+    private void OnProviderOutsideMouse(object? sender, Mouse mouse)
+    {
+        var picker = _provider.Picker!;
+        if (_app.TopRunnableView != this || !picker.IsOpen) return;
+        bool outside = !_provider.FrameToScreen().Contains(mouse.ScreenPosition)
+            && !picker.ContainsScreenPosition(mouse.ScreenPosition);
+        if (mouse.IsPressed) _outsideProviderPress = outside;
+        if (outside && mouse.IsSingleDoubleOrTripleClicked)
+        {
+            mouse.Handled = true;
+            picker.Close();
+        }
+        else if (_outsideProviderPress && (mouse.IsPressed || mouse.IsReleased)) mouse.Handled = true;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _app.Mouse.MouseEvent -= OnProviderOutsideMouse;
+        base.Dispose(disposing);
     }
 
     /// <summary>

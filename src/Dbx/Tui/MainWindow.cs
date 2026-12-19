@@ -399,15 +399,15 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             // type it): the results pane for the grid's bar, the query editor for the text's.
             if (_search.Bar.HasFieldFocus)
             {
-                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands);
+                CommandPalette.Show(_app, _search.Bar, () => _results.SetFocus(), WindowPaletteCommands, dismissOutside: true);
             }
             else if (_textSearch.Bar.HasFieldFocus)
             {
-                CommandPalette.Show(_app, _textSearch.Bar, () => _shown?.SetFocus(), WindowPaletteCommands);
+                CommandPalette.Show(_app, _textSearch.Bar, () => _shown?.SetFocus(), WindowPaletteCommands, dismissOutside: true);
             }
             else
             {
-                CommandPalette.Show(_app, WindowPaletteCommands());
+                CommandPalette.Show(_app, WindowPaletteCommands(), dismissOutside: true);
             }
 
             return true;
