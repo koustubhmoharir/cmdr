@@ -475,8 +475,10 @@ public sealed partial class MainWindowTests
 
     private static Func<View, bool> IsDialogTitled(string title) => view => view is Dialog<int> dialog && dialog.Title == title;
 
-    // The message of a question: the dialog's text, as cfgedit's tests read it.
-    private static string MessageOf(View dialog) => dialog.Text;
+    // Structured questions render their values in a list. Plain messages use the dialog's text.
+    private static string MessageOf(View dialog) =>
+        dialog.SubViews.OfType<ListView>().SingleOrDefault()?.Source is { } rows
+            ? string.Join(" ", rows.ToList().Cast<string>()) : dialog.Text;
 
     // The text rows of a 40 by 12 window: the rows between the frame's border and the message line.
     private static string Body(TerminalScreen screen) => string.Concat(Enumerable.Range(1, 9).Select(row => screen.Text(row)));

@@ -135,7 +135,9 @@ public sealed partial class MainWindowTests
                 Assert.False(save.Opened, "Ctrl+S asked about the changed file after Keep mine");
             });
 
-        Assert.Equal($"{Path.GetFileName(file.Path)} changed on disk. Reload it or keep your changes?", question);
+        Assert.Contains(Path.GetFileName(file.Path), question);
+        Assert.Contains("Reloading discards your unsaved changes.", question);
+        Assert.Contains("The file changed on disk. Reload it or keep your changes?", question);
         Assert.StartsWith("Kept your changes", session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
         Assert.Contains("[edit]", session.Screens[3].Text(MessageRow), StringComparison.Ordinal);
         Assert.True(dirtyAfterKeep);
@@ -232,7 +234,9 @@ public sealed partial class MainWindowTests
                 window.NewKeyDownEvent(Key.S.WithCtrl);
             });
 
-        Assert.Equal($"{Path.GetFileName(file.Path)} was deleted or moved on disk.", question);
+        Assert.Contains(Path.GetFileName(file.Path), question);
+        Assert.Contains("The file was deleted or moved on disk.", question);
+        Assert.DoesNotContain("unsaved changes", question);
         Assert.Equal("The file was deleted on d…", MessageLeft(session.Screens[1]));
         Assert.True(dirtyBeforeSave);
         Assert.Equal(Small, File.ReadAllText(file.Path).Replace("\r\n", "\n"));

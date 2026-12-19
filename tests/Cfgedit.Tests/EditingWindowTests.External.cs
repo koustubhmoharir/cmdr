@@ -106,7 +106,8 @@ public sealed partial class EditingWindowTests
                 save.Finish(expectOpened: false);
             });
 
-        Assert.Contains("settings.json changed on disk. Reload it or keep your changes?", question, StringComparison.Ordinal);
+        Assert.Contains("settings.json", question, StringComparison.Ordinal);
+        Assert.Contains("The file changed on disk. Reload it or keep your changes?", question, StringComparison.Ordinal);
         Assert.DoesNotContain("discards", question, StringComparison.Ordinal);
         Assert.Equal("Kept your changes; Ctrl+S overwrites the file", Head(session.Screens[1].Text(22), "Kept your changes; Ctrl+S overwrites the file"));
         Assert.Equal(EditedJson, TreeText(session.Window));
@@ -254,7 +255,8 @@ public sealed partial class EditingWindowTests
                 save.Finish(expectOpened: false);
             });
 
-        Assert.Contains("settings.json was deleted or moved on disk.", question, StringComparison.Ordinal);
+        Assert.Contains("settings.json", question, StringComparison.Ordinal);
+        Assert.Contains("The file was deleted or moved on disk.", question, StringComparison.Ordinal);
         Assert.DoesNotContain("discards", question, StringComparison.Ordinal);
         Assert.Equal("The file was deleted on disk", Head(session.Screens[1].Text(22), "The file was deleted on disk"));
         Assert.Contains("settings.json* ▾ [jsonc]", session.Screens[1].Text(0), StringComparison.Ordinal);
@@ -321,6 +323,8 @@ public sealed partial class EditingWindowTests
     // The document's text as the tree holds it.
     private static string TreeText(MainWindow window) => Encoding.UTF8.GetString(window.Tree.Document!.Source.Encode());
 
-    // The message of a question: a message box holds it as the dialog's text.
-    private static string MessageOf(View dialog) => dialog.Text;
+    // Structured questions render their values in a list. Plain messages use the dialog's text.
+    private static string MessageOf(View dialog) =>
+        dialog.SubViews.OfType<ListView>().SingleOrDefault()?.Source is { } rows
+            ? string.Join("\n", rows.ToList().Cast<string>()) : dialog.Text;
 }

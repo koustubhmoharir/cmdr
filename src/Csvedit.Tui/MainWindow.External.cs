@@ -156,7 +156,7 @@ internal sealed partial class MainWindow
     // the edits. The answer is taken when the question closes.
     private void AskChangedOnDisk()
     {
-        Confirm.Choose(Ui, this, "Changed on disk", $"{FileName} changed on disk.", ["Keep mine", "Reload"], AnswerChangedOnDisk);
+        Confirm.Choose(Ui, this, "Changed on disk", Confirm.FileQuestion(_opened.Path, "The file changed on disk. Reload it or keep your changes?", "Reloading discards your unsaved changes."), ["Keep mine", "Reload"], AnswerChangedOnDisk);
     }
 
     private void AnswerChangedOnDisk(int? choice)
@@ -194,11 +194,11 @@ internal sealed partial class MainWindow
     {
         if (!_document.IsDirty)
         {
-            Confirm.Choose(Ui, this, "Deleted", $"{FileName} was deleted.", ["Close"], _ => CloseTab());
+            Confirm.Choose(Ui, this, "Deleted", Confirm.FileQuestion(_opened.Path, "The file was deleted. Close it?"), ["Close"], _ => CloseTab());
             return;
         }
 
-        Confirm.Choose(Ui, this, "Deleted", $"{FileName} was deleted. Close discards your unsaved changes.", ["Keep", "Close"], AnswerDeleted);
+        Confirm.Choose(Ui, this, "Deleted", Confirm.FileQuestion(_opened.Path, "The file was deleted. Keep it or close it?", "Close discards your unsaved changes."), ["Keep", "Close"], AnswerDeleted);
     }
 
     private void AnswerDeleted(int? choice)

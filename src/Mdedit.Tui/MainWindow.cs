@@ -1223,7 +1223,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             Ui,
             this,
             "Save",
-            $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
+            Confirm.FileQuestion(_opened.Path, "Overwrite it, reload it, or cancel?", "The file changed on disk since it was opened."),
             ["Overwrite", "Reload", "Cancel"],
             choice => answered(choice switch
             {
@@ -1353,7 +1353,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void AskReloadOverMine(Action<bool> answered)
     {
-        Confirm.Choose(Ui, this, "Changed on disk", $"{FileName} changed on disk. Reload it or keep your changes?", ["Keep mine", "Reload"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Changed on disk", Confirm.FileQuestion(_opened.Path, "The file changed on disk. Reload it or keep your changes?", "Reloading discards your unsaved changes."), ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
     /// <summary>
@@ -1362,13 +1362,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void AskKeepDeleted(Action<bool> answered)
     {
-        string message = $"{FileName} was deleted or moved on disk.";
-        if (_dirty)
-        {
-            message += " Close discards your unsaved changes.";
-        }
+        string? warning = _dirty ? "Close discards your unsaved changes." : null;
 
-        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
+        Confirm.Choose(Ui, this, "Deleted on disk", Confirm.FileQuestion(_opened.Path, "The file was deleted or moved on disk. Keep it or close it?", warning), ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     private bool OnExternalTick()

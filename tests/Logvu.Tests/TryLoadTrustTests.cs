@@ -1,6 +1,7 @@
 using Logvu.Core.Config;
 using Logvu.Tui;
 using Shared.Core;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.ViewBase;
 
@@ -144,19 +145,17 @@ public sealed class TryLoadTrustTests : IDisposable
     }
 
     [Fact]
-    public void The_question_names_the_file_the_command_and_the_folder_and_cuts_a_long_path_to_fit()
+    public void The_question_shows_full_values_and_the_scope_of_trust()
     {
         var question = new TrustQuestion("logvu.json", "sh -c \"" + new string('x', 200) + "\"", "/very/" + new string('d', 200));
 
-        string message = TrustDialog.Message(question);
+        IReadOnlyList<DialogField> fields = TrustDialog.Fields(question);
 
-        string[] lines = message.Split('\n');
-        Assert.StartsWith("logvu.json runs a script when it is opened:", lines[0], StringComparison.Ordinal);
-        Assert.StartsWith("sh -c \"", lines[1], StringComparison.Ordinal);
-        Assert.StartsWith("Trust /very/", lines[3], StringComparison.Ordinal);
-        Assert.EndsWith(" and run it?", lines[3], StringComparison.Ordinal);
-        Assert.Contains('…', message);
-        Assert.All(lines, line => Assert.True(line.Length <= 80, $"the line is {line.Length} characters: {line}"));
+        Assert.Contains(new DialogField("File", question.FileName, FieldKind.File), fields);
+        Assert.Contains(new DialogField("Command", question.Command), fields);
+        Assert.Contains(new DialogField("Folder", question.Folder, FieldKind.Folder), fields);
+        Assert.Contains(fields, f => f.Kind == FieldKind.Warning && f.Value.Contains("runs the script", StringComparison.Ordinal));
+        Assert.Contains(fields, f => f.Kind == FieldKind.Warning && f.Value.Contains("subfolders and Termex language servers", StringComparison.Ordinal));
     }
 
     private void Ask(IApplication app, View? from, TrustQuestion question, Action<bool> answered)

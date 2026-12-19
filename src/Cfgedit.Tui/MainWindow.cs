@@ -1362,7 +1362,7 @@ internal sealed class MainWindow : Window, ISearchHost
         string description = EditController.Describe(error);
         MoveTextCursor(ErrorOffset(error));
         ShowMessage(description, error: true);
-        Confirm.Choose(Ui, this, "Save", $"{description}. Save anyway?", ["Cancel", "Save"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Save", Confirm.FileQuestion(_opened.Path, "Save anyway?", description), ["Cancel", "Save"], choice => answered(choice == 1));
     }
 
     private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
@@ -4018,25 +4018,17 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The question for a changed file. Keep mine is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Reload.</summary>
     private void AskReloadOverMine(bool discardsText, Action<bool> answered)
     {
-        string message = $"{FileName} changed on disk. Reload it or keep your changes?";
-        if (discardsText)
-        {
-            message += " Reloading discards the text you typed.";
-        }
+        string? warning = discardsText ? "Reloading discards the text you typed." : null;
 
-        Confirm.Choose(Ui, this, "Changed on disk", message, ["Keep mine", "Reload"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Changed on disk", Confirm.FileQuestion(_opened.Path, "The file changed on disk. Reload it or keep your changes?", warning), ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
     /// <summary>The question for a deleted file. Keep is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Keep.</summary>
     private void AskKeepDeleted(Action<bool> answered)
     {
-        string message = $"{FileName} was deleted or moved on disk.";
-        if (_controller.IsDirty)
-        {
-            message += " Close discards your unsaved changes.";
-        }
+        string? warning = _controller.IsDirty ? "Close discards your unsaved changes." : null;
 
-        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
+        Confirm.Choose(Ui, this, "Deleted on disk", Confirm.FileQuestion(_opened.Path, "The file was deleted or moved on disk. Keep it or close it?", warning), ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     // The timer runs while the window runs: it starts when the window starts running and stops when it stops.
@@ -4387,7 +4379,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void AskUnsaved(string action, Action<UnsavedChoice> answered)
     {
-        Confirm.Choose(Ui, this, action, $"Save changes to {FileName}?", ["Save", "Discard", "Cancel"], choice => answered(choice switch
+        Confirm.Choose(Ui, this, action, Confirm.FileQuestion(_opened.Path, "Save changes?", "Discard removes your unsaved edits."), ["Save", "Discard", "Cancel"], choice => answered(choice switch
         {
             0 => UnsavedChoice.Save,
             1 => UnsavedChoice.Discard,
@@ -4401,7 +4393,7 @@ internal sealed class MainWindow : Window, ISearchHost
             Ui,
             this,
             "Save",
-            $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
+            Confirm.FileQuestion(_opened.Path, "Overwrite it, reload it, or cancel?", "The file changed on disk since it was opened."),
             ["Overwrite", "Reload", "Cancel"],
             choice => answered(choice switch
             {
@@ -4412,7 +4404,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     private void ConfirmReload(Action<bool> answered) =>
-        Confirm.Choose(Ui, this, "Reload", "Reloading discards the undo history. Reload anyway?", ["Reload", "Cancel"], choice => answered(choice == 0));
+        Confirm.Choose(Ui, this, "Reload", Confirm.FileQuestion(_opened.Path, "Reload anyway?", "Reloading discards the undo history."), ["Reload", "Cancel"], choice => answered(choice == 0));
 
     private void Stop()
     {
