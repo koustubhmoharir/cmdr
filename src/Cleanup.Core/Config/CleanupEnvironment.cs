@@ -17,6 +17,9 @@ public sealed record CleanupEnvironment(
     string CurrentFolder,
     string? ConfigPath)
 {
+    /// <summary>Where the search for a git repository above an item stops; null for the root (see <see cref="Safety.GitState"/>).</summary>
+    internal string? GitCeiling { get; init; }
+
     /// <summary>The environment of this process, with a configuration file or without one.</summary>
     public static CleanupEnvironment ForThisSystem(string? configPath) =>
         new(CleanupPlatforms.ForThisSystem(), () => DateTime.UtcNow, GoCache(Environment.GetEnvironmentVariable("GOCACHE")), Environment.CurrentDirectory, configPath);

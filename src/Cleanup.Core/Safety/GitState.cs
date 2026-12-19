@@ -25,7 +25,8 @@ internal interface IGitAnswers
 /// time limit, and git missing while the item may lie in a repository refuse the item. Git runs without its optional locks and without the
 /// repository's own program hooks (fsmonitor), so that a repository cannot run code here.
 /// </summary>
-internal sealed class GitState : IGitAnswers
+/// <param name="ceiling">A folder where the search for a <c>.git</c> above an item stops, or null to go up to the root. Tests stop at their own folder.</param>
+internal sealed class GitState(string? ceiling = null) : IGitAnswers
 {
     private static readonly TimeSpan TimeLimit = TimeSpan.FromSeconds(30);
     private const int ArgumentBatch = 200;
@@ -183,7 +184,8 @@ internal sealed class GitState : IGitAnswers
         }
 
         // Most items are in no repository, and then git is not started at all.
-        if (!MayBeInRepository(parent))
+        string? entry = GitEntryAbove(parent);
+        if (entry is null)
         {
             return _repositories[parent] = new Repository(null, null);
         }
@@ -194,7 +196,7 @@ internal sealed class GitState : IGitAnswers
             (int exit, string output, string error) = Run(parent, ["rev-parse", "--show-toplevel"], null);
             found = exit == 0
                 ? new Repository(output.TrimEnd('\r', '\n'), null)
-                : new Repository(null, $"git could not read the repository it is in: {error.Trim()}");
+                : new Repository(null, $"{entry} is above it, and git could not read that repository: {error.Trim()}");
         }
         catch (Win32Exception)
         {
@@ -209,18 +211,19 @@ internal sealed class GitState : IGitAnswers
         return found;
     }
 
-    /// <summary>Whether a folder or one above it holds a <c>.git</c>, which says a repository may be there.</summary>
-    private static bool MayBeInRepository(string folder)
+    /// <summary>The nearest <c>.git</c> in a folder or above it, which says a repository may be there, or null when there is none.</summary>
+    private string? GitEntryAbove(string folder)
     {
-        for (string? current = folder; current is not null; current = Path.GetDirectoryName(current))
+        for (string? current = folder; current is not null && !PathComparison.Comparer.Equals(current, ceiling); current = Path.GetDirectoryName(current))
         {
-            if (Path.Exists(Path.Combine(current, ".git")))
+            string entry = Path.Combine(current, ".git");
+            if (Path.Exists(entry))
             {
-                return true;
+                return entry;
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Runs git in a folder with the arguments, and returns its exit code and output. Throws when git cannot be started or takes too long.</summary>

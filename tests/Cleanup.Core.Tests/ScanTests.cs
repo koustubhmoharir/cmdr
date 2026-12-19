@@ -90,7 +90,7 @@ public class ScanTests
         world.File("tmp/worker-agent-logs-1/x.log", 5000);
         var progress = new CleanupProgress();
         var announced = new List<string>();
-        progress.CategoryFinished += id => { lock (announced) { announced.Add(id); } };
+        progress.CategoryFinished += category => { lock (announced) { announced.Add(category.Id); } };
 
         CleanupScanResult result = CleanupScan.Run(CleanupSettings.Default, world.Env(), progress, CancellationToken.None);
 

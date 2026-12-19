@@ -102,14 +102,25 @@ public class CleanupSchemaTests
     {
         yield return [ "{}", true ];
         yield return [ "{ \"allowed\": [\"/srv/x\", \"C:\\\\work\", \"C:/data/\", \"~/keep\"] }", true ];
-        yield return [ "{ \"allowed\": [\"relative\"] }", false ];
+        foreach (string path in new[] { "relative", ".", "./", "..", "./a/b", "../a", "../../a/", "a/b", "a b/c", "./~x" })
+        {
+            yield return [ $"{{ \"allowed\": [\"{path}\"] }}", true ];
+            yield return [ $"{{ \"excluded\": [\"{path}\"] }}", true ];
+            yield return [ $"{{ \"categories\": {{ \"testOutput\": {{ \"folders\": [\"{path}\", \"{path}/*/bin\"] }} }} }}", !path.EndsWith('/') ];
+        }
+
+        foreach (string path in new[] { "", " ", "a/../b", "a/.", "a//b", "a/*", "~", "~x", "C:a", "a\\\\b", "a/b:c", "a/b?" })
+        {
+            yield return [ $"{{ \"allowed\": [\"{path}\"] }}", false ];
+        }
+
         yield return [ "{ \"allowed\": [\"/\"] }", false ];
         yield return [ "{ \"allowed\": [\"~/\"] }", false ];
         yield return [ "{ \"allowed\": [\"/a/*\"] }", false ];
         yield return [ "{ \"allowed\": [\"/a//b\"] }", false ];
         yield return [ "{ \"allowed\": [\"/a/../b\"] }", false ];
         yield return [ "{ \"excluded\": [\"XldrHelper\", \"*.tmp\", \"/x/keep\", \"C:\\\\Users\\\\x\\\\keep\"] }", true ];
-        yield return [ "{ \"excluded\": [\"a/b\"] }", false ];
+        yield return [ "{ \"excluded\": [\"a/b\"] }", true ];
         yield return [ "{ \"categories\": { \"noSuchCategory\": { \"enabled\": true } } }", false ];
         yield return [ "{ \"categories\": { \"goBuildCache\": { \"idle\": \"2d\", \"largeIdle\": \"4h\", \"largeSize\": \"20MB\" } } }", true ];
         yield return [ "{ \"categories\": { \"goBuildCache\": { \"largeSize\": \"20mb\" } } }", false ];
@@ -142,7 +153,7 @@ public class CleanupSchemaTests
     {
         try
         {
-            _ = CleanupConfigLoader.Read("/x/cleanup.json", text);
+            _ = CleanupConfigLoader.Read("/x/y/z/w/cleanup.json", text);
             return true;
         }
         catch (CleanupConfigException)

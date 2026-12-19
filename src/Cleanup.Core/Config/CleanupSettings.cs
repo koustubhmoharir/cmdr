@@ -1,4 +1,5 @@
 using Cleanup.Core.Categories;
+using Shared.Core;
 
 namespace Cleanup.Core.Config;
 
@@ -49,6 +50,16 @@ public sealed class CleanupSettings
     /// <summary>The settings of the categories that the configuration mentions, by category id.</summary>
     public IReadOnlyDictionary<string, CategorySettings> Categories { get; }
 
+    /// <summary>Whether the configuration starts the category ticked: its <c>selected</c> setting, or the category's default.</summary>
+    /// <param name="category">The category.</param>
+    public bool SelectedBy(CleanupCategory category)
+    {
+        ArgumentNullException.ThrowIfNull(category);
+        return Categories.TryGetValue(category.Id, out CategorySettings? given) && given.Selected is { } selected
+            ? selected
+            : category.DefaultSelected;
+    }
+
     /// <summary>The category's settings with the defaults filled in, and its folders found on this system.</summary>
     internal EffectiveCategory Resolve(CleanupCategory category, CleanupEnvironment environment)
     {
@@ -59,17 +70,26 @@ public sealed class CleanupSettings
         IReadOnlyList<string> patterns = given.Folders is null
             ? category.DefaultFolders(environment)
             : given.Folders.Select(folder => folder.On(platform, home)).OfType<string>().ToList();
+        IReadOnlyList<string> existing = given.Folders is null ? FolderPatterns.Existing(patterns) : Existing(given.Folders, platform, home);
 
         return new EffectiveCategory(
             category,
             given.Enabled ?? category.DefaultEnabled,
             given.Selected ?? category.DefaultSelected,
             patterns,
-            FolderPatterns.Existing(patterns),
+            existing,
             given.Idle ?? category.DefaultIdle,
             given.LargeIdle ?? category.DefaultLargeIdle,
             given.LargeSize ?? category.DefaultLargeSize);
     }
+
+    // The folders that exist. A relative path with a * may find a link that leads out of the repository of the configuration, which is left out.
+    private static List<string> Existing(IReadOnlyList<ConfiguredPath> folders, PlatformKind platform, string home) =>
+        folders
+            .Where(folder => folder.On(platform, home) is not null)
+            .SelectMany(folder => FolderPatterns.Existing([folder.On(platform, home)!]).Where(found => folder.Start?.Holds(found) != false))
+            .Distinct(PathComparison.Comparer)
+            .ToList();
 }
 
 /// <summary>A category with its settings resolved: the folders it looks in, found on this system.</summary>

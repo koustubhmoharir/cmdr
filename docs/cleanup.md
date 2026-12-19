@@ -1,0 +1,90 @@
+# Clean up disk
+
+A tab of termex that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
+tick. It works on Linux. On Windows it only says that it is not supported yet. The design is in
+[cleanup-design.md](cleanup-design.md).
+
+Open it with **Clean up disk** in the F10 menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
+until you press Del and answer the question.
+
+## Use
+
+The tab lists categories, the biggest first once the check has ended. The two rows above the hints say why a category is
+safe to delete and what that costs, such as a slower next build.
+
+| Key | Action |
+|---|---|
+| Right / Left | Open a category / close it, or go to the row above |
+| Alt+0 | Open or close all |
+| Space, or a click on the box | Tick or untick an item, or a whole category |
+| Enter, or double-click | Show the item, or the folder of the category, in a browser tab |
+| Del | Delete what is ticked, after a question |
+| F5 | Check again. The ticks stay |
+| F4 | Edit the config, in the same tab. Saving it checks again |
+| Esc | Stop the check or the deletion |
+| Ctrl+F1, or right-click | All commands |
+
+- **The header** shows when the check was made, the size of what is ticked, and the free space before and after.
+- **`cannot be rebuilt`** marks the categories whose items do not come back, such as logs. They start unticked.
+- **`Kept`** lists what was found but is not offered, with the reason: used too recently, in use, excluded and so on.
+- **`Paths not found`** lists the paths of the config that are not on this computer. Look at it after editing `excluded`: a path
+  with a typing error protects nothing.
+
+**Deleting is permanent.** Nothing goes to the Trash, as that would free no space. The items are not checked again when you
+press Del, so look at the time of the check. When it is more than an hour old, the question says so and offers to check again.
+An item that is, or holds, a file open in a tab is kept. Links are deleted as links; what they point to is not touched.
+
+## What it finds
+
+| Category | What | Unused for | Ticked |
+|---|---|---|---|
+| `goBuildCache` | Entries of the Go build cache. Those over 20 MB after 4 hours | 2 days | yes |
+| `goBuildTemp` | Work folders of Go builds in `/tmp` | 3 hours | yes |
+| `msbuildTemp` | Temp folders of MSBuild in `/tmp` whose process has ended | 6 hours | yes |
+| `dotnetPipes` | Debugger pipes in `/tmp` of .NET processes that have ended | | yes |
+| `vitestCaches` | Vitest transform caches in `/tmp` | 1 day | yes |
+| `testRepositories` | Throwaway git repositories of tests in `/tmp`, with no remote | 7 days | yes |
+| `emptyTempFolders` | Empty folders in `/tmp` with a name of 6 letters and digits | 6 hours | yes |
+| `dotnetBundles` | Unpacked copies of single-file .NET apps in `~/.net` | 3 days | yes |
+| `testOutput` | Test results, coverage, logs and debugger binaries of your projects | 3 days | yes |
+| `dotnetBuildOutput` | `debug*` and `release*` build output of .NET projects | 14 days | no |
+| `nugetHttpCache` | The NuGet download cache. Installed packages stay | 1 day | no |
+| `npmCache` | The npm download cache | 1 hour | no |
+| `claudeScratch` | Session folders of Claude in `/tmp`. Cannot be rebuilt | 7 days | no |
+| `workerLogs` | Logs of worker agents in `/tmp`. Cannot be rebuilt | 7 days | no |
+
+`testOutput` and `dotnetBuildOutput` look only in the folders that the config names.
+
+In every category, an item is offered only when it is yours, in an allowed folder, not excluded, not used by a process, and
+unused for the time above. In a git repository it must also be ignored by git, with no tracked file in it. A process of the host
+or of another container cannot be seen. A file that has another hard link elsewhere counts as freeing nothing.
+
+## Config
+
+Every setting has a default, so no config is needed. **Clean up disk** uses `cleanup.json` beside termex's settings
+(`~/.local/share/termex`), and F4 offers to make it. Any other `.json` file with this `$schema` opens in the tab too, so a
+config can be kept in a repository:
+
+```jsonc
+{
+  "$schema": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cleanup-config.schema.json",
+  "version": 1,
+  "allowed": ["/srv/devshare/projects", "/srv/devshare/artifacts"],
+  "excluded": ["XldrHelper", "./keep"],
+  "categories": {
+    "testOutput": { "folders": ["/srv/devshare/projects"] },
+    "dotnetBuildOutput": { "selected": false, "idle": "14d", "folders": ["/srv/devshare/artifacts/*/bin"] },
+    "vitestCaches": { "enabled": false }
+  }
+}
+```
+
+- `allowed`: more folders whose contents may be deleted. `/tmp` and the caches in the home folder always are.
+- `excluded`: a path protects itself and all below it. A name without a `/` protects every file and folder of that name, and
+  may have `*` and `?`. For one entry beside the config, write `./keep`.
+- `categories`: for each, `enabled`, `selected` (whether it starts ticked), `folders` (in place of its own; `*` stands for one
+  folder name) and `idle` (a whole number and `m`, `h` or `d`). `goBuildCache` also has `largeIdle` and `largeSize`.
+
+**Paths** are absolute, start with `~/`, or are relative to the folder of the config, with `/`. When the config is in a git
+repository, a relative path must stay in it; the other forms may point anywhere. One config can serve several computers, with
+Linux and Windows: a path that is not there, or is of the other system, is no error.

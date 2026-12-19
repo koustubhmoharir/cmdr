@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cleanup-config.schema.json",
   "title": "Cleanup configuration",
-  "description": "The configuration of the cleanup tab, which finds what can be deleted to free disk space. The categories are built in; this file sets their parameters, the allowed and excluded places. Comments and trailing commas are allowed. A path may be absolute for Linux (/x), absolute for Windows (C:\\x or C:/x), or under the home folder (~/x). The paths of the other system are valid and ignored.",
+  "description": "The configuration of the cleanup tab, which finds what can be deleted to free disk space. The categories are built in; this file sets their parameters, the allowed and excluded places. Comments and trailing commas are allowed. A path may be absolute for Linux (/x), absolute for Windows (C:\\x or C:/x), under the home folder (~/x), or relative to the folder of this file (x, ./x or ../x, with / separators). When this file is in a git repository, a relative path must stay in the repository. The paths of the other system are valid and ignored.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
@@ -29,7 +29,7 @@
           { "$ref": "#/definitions/name" }
         ]
       },
-      "description": "Places that are never deleted. A path protects that path and everything below it. A name without a separator protects every entry of that name, and may hold * (any characters) and ? (one character)."
+      "description": "Places that are never deleted. A path protects that path and everything below it; a relative one needs a /, such as ./keep. A name without a separator protects every entry of that name, and may hold * (any characters) and ? (one character)."
     },
     "categories": {
       "type": "object",
@@ -55,11 +55,12 @@
   },
   "definitions": {
     "path": {
-      "description": "An absolute path of Linux, an absolute path of Windows, or a path under the home folder. No wildcards.",
+      "description": "An absolute path of Linux, an absolute path of Windows, a path under the home folder, or a path relative to the folder of this file, which must stay in its git repository. No wildcards.",
       "anyOf": [
         { "type": "string", "pattern": "^/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000*?]+/)*[^/\\u0000*?]+/?$" },
         { "type": "string", "pattern": "^[A-Za-z]:[\\\\/](?!(?:.*[\\\\/])?\\.{1,2}(?:[\\\\/]|$))(?:[^<>:\"|?*\\\\/\\u0000]+[\\\\/])*[^<>:\"|?*\\\\/\\u0000]+[\\\\/]?$" },
-        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000*?]+/)*[^/\\u0000*?]+/?$" }
+        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000*?]+/)*[^/\\u0000*?]+/?$" },
+        { "type": "string", "pattern": "^(?=.*\\S)(?![/~]|[A-Za-z]:)(?:\\.{1,2}(?:/|$))*(?:(?!\\.{1,2}(?:/|$))[^<>:\"|?*/\\\\\\u0000]+(?:/|$))*$" }
       ]
     },
     "folderPath": {
@@ -67,7 +68,8 @@
       "anyOf": [
         { "type": "string", "pattern": "^/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000?]+/)*[^/\\u0000?]+/?$" },
         { "type": "string", "pattern": "^[A-Za-z]:[\\\\/](?!(?:.*[\\\\/])?\\.{1,2}(?:[\\\\/]|$))(?:[^<>:\"|?\\\\/\\u0000]+[\\\\/])*[^<>:\"|?\\\\/\\u0000]+[\\\\/]?$" },
-        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000?]+/)*[^/\\u0000?]+/?$" }
+        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000?]+/)*[^/\\u0000?]+/?$" },
+        { "type": "string", "pattern": "^(?=.*\\S)(?![/~]|[A-Za-z]:)(?:\\.{1,2}(?:/|$))*(?:(?!\\.{1,2}(?:/|$))[^<>:\"|?/\\\\\\u0000]+(?:/|$))*$" }
       ]
     },
     "name": {

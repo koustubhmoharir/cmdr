@@ -3,8 +3,8 @@
 A termex tab that shows what can be deleted to free disk space, how much each part would free, and deletes what the user
 chose. It replaces a shell script (`clean-disk.sh`), whose categories and conditions are the starting point.
 
-Status: in progress. The scanner is done (`src/Cleanup.Core`), without any code that deletes. On 2026-12-19 it listed the same
-22,991 items (19.4 GB) as the script's dry run with `--all`, in 6 to 8 seconds instead of 67. The tab and the deletion are next.
+Status: done on Linux (`src/Cleanup.Core`, `src/Cleanup.Tui`); Windows is open. On 2026-12-19 the scanner listed the same
+22,991 items (19.4 GB) as the script's dry run with `--all`, in 6 to 8 seconds instead of 67.
 
 ## Decisions (2026-12-19)
 
@@ -14,6 +14,8 @@ Status: in progress. The scanner is done (`src/Cleanup.Core`), without any code 
 - **Every parameter has a default**, so the tab works with no config. The defaults name only places every user has (the temp
   folder and the caches in the home folder). Folders of projects and build output come from the config.
 - **Opening the tab only scans.** Deleting is always a key, then a question. Nothing is automatic or scheduled.
+- **One check, with its time shown.** The items are not checked again before they are deleted, as that adds little. The tab shows
+  when the check was made, and the question warns when that is more than an hour ago and offers a new check.
 - **Deletion is permanent**, since the Trash would free nothing.
 - **Linux first, Windows later.** Everything that depends on the system is behind one interface, `ICleanupPlatform`: the walk
   and its sizes, whether an item is in use, whether a process runs, who owns an item, and the default folders. Until Windows
@@ -40,9 +42,9 @@ error, and a newer `version` is refused, as in cmdr and logvu.
 }
 ```
 
-- `allowed`: folders whose contents may be deleted, besides the built-in ones. Absolute (`/x`, `C:\x` or `C:/x`), or starting
-  with `~/`.
-- `excluded`: such a path protects that path and all below it. A name without a `/`, which may have `*` and `?`,
+- `allowed`: folders whose contents may be deleted, besides the built-in ones. Absolute (`/x`, `C:\x` or `C:/x`), starting
+  with `~/`, or relative to the folder of the file (`x`, `./x`, `../x`, with `/`).
+- `excluded`: such a path protects that path and all below it. A relative one needs a `/`, such as `./keep`. A name without a `/`, which may have `*` and `?`,
   protects every entry of that name and all below it. An item is also refused when something protected is inside it.
 - Each category takes `enabled`, `selected` and `folders`. `folders` replaces the default, and a `*` stands for one folder
   name. The categories whose items have no telling names (`dotnetBundles`, `dotnetBuildOutput`, `nugetHttpCache`, `claudeScratch`,
@@ -68,8 +70,7 @@ error, and a newer `version` is refused, as in cmdr and logvu.
 
 ## Safety
 
-One function decides whether an item may go. The scan calls it, and the deletion calls it again for each item just before
-deleting it, with a new look at the processes. It refuses an item when:
+One function decides whether an item may go, and the scan calls it for each item. It refuses an item when:
 
 1. it is not strictly below an allowed location, by its physical path, or a link, a mount point or another user's;
 2. it is, or contains, the home folder, an allowed location, a folder of a category, the config or the current folder;
@@ -78,11 +79,65 @@ deleting it, with a new look at the processes. It refuses an item when:
 5. a process has it, or something in it, open, mapped, as its program or as its current folder;
 6. something in it changed within the idle time, or has a time in the future;
 7. part of it cannot be read, or is on another file system;
-8. the category's own condition does not hold any more, or the entry is not the one that was found (device and inode).
+8. the category's own condition does not hold.
 
 Whether an item is in use can also be unknown, and that refuses it too: a process of the same user that cannot be read makes it so.
-Processes of other users in the same container can never be read, so the result counts them for the tab to show. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
+Processes of other users in the same container can never be read, so the result counts them for the tab to show. A `.git` that a program leaves in
+a shared folder such as `/tmp` makes rule 4 refuse everything in it, with the path of that `.git` as the reason. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
 against them. Nothing is scanned or deleted as root.
 
 **Size** is the disk space that deleting the item gives back: allocated blocks, with a file that has more hard links than
 the item holds counted as nothing.
+
+The deletion takes only what the check listed and the user ticked. It leaves out an item that holds a document open in a tab,
+whose changes may be unsaved, and never follows a link.
+
+## A config in a repository
+
+The same file can be used on several machines, with Windows and Linux. A path that does not apply is no error:
+
+- A path of the other system (`C:\x` on Linux, `/x` on Windows) is ignored.
+- A folder in `folders` that does not exist is skipped. A category with none of its folders shows that in place of a size.
+- A folder in `allowed` that does not exist allows nothing.
+- A path in `excluded` that does not exist protects nothing. It may be a typing error, so the tab lists the configured paths of
+  this system that are not there.
+- `~/` is the home folder on both systems.
+- **A relative path must stay in the repository** (decided 2026-12-19): when the file is in a git repository, the nearest one, a
+  relative path that leads out of it is an error, by its text or through a link. So a file that came with a checkout cannot reach
+  the rest of the disk with one. Absolute and `~/` paths have no such limit, and without a repository a relative path has none.
+  A file that is reached through a link counts where it really is.
+
+## The tab
+
+```
+ docs/ │ cleanup.json │
+Checked at 14:32, 12 minutes ago                     Selected 3.2 GB of 19.4 GB · Free 861 GB → 864 GB
+  What                                                       Size     Items  Last used
+[ ] ▸ .NET build output                                   11.8 GB        68
+[x] ▾ Vitest transform caches                              1.7 GB        71
+[x]     /tmp/Ab3…                                           48 MB            2026-12-16 09:10
+[ ] ▸ Claude session scratch  cannot be rebuilt            115 MB        26
+    ▸ Kept                                                           11,124
+Vitest builds the cache again when a test runs.
+The first test run after this is slower.
+Space Tick  → Open  Enter Show  Del Delete  F5 Check  F4 Config        ^F1 Commands  ^Q Quit
+```
+
+| Key | Action |
+| --- | --- |
+| Up, Down, PgUp, PgDn, Home, End, wheel | Move |
+| Right, Left | Expand; collapse, or go to the row above |
+| Alt+0 | Expand or collapse all, as in the browser |
+| Space, or a click on the box | Tick or untick the item, or the whole category |
+| Enter, double-click | Show the item, or the category's folder, in a browser tab |
+| Del | Delete the ticked items, after a question |
+| F5 | Check again. The ticks are kept |
+| F4 | The config, in the same tab. The check runs again when it was saved |
+| Esc | Stop the check or the deletion |
+| Ctrl+F1, right-click | All commands |
+
+- Categories are ordered by size once the check has ended. `Kept` lists what was refused, by category, with the reasons.
+- The two rows above the hints explain the row under the cursor: why it is safe and what it costs, or the path and the reason.
+- After a deletion its items leave the list, and the time of the check stays. What could not be deleted stays, with the reason.
+- The tab opens from a file whose `$schema` names the schema, or from **Clean up disk** in the F10 menu, which uses
+  `cleanup.json` beside termex's settings. Without that file all parameters have their defaults, and F4 offers to make it.

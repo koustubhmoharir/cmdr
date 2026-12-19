@@ -174,12 +174,7 @@ internal static class CleanupGuard
             return Refuse(RefusalKind.Unreadable, "part of it cannot be read, or lies on another file system");
         }
 
-        // Rule 8: it is still the entry that was found, and its category's own condition holds.
-        if (candidate.ExpectedIdentity is { } expected && report.Identity != expected)
-        {
-            return Refuse(RefusalKind.Changed, "is not the entry that was found");
-        }
-
+        // Rule 8: its category's own condition holds.
         if (!candidate.Category.ConditionHolds(path, environment))
         {
             return Refuse(RefusalKind.Changed, "no longer matches its category");

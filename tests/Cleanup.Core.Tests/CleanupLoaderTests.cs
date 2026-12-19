@@ -45,15 +45,6 @@ public class CleanupLoaderTests
         Assert.Null(settings.Categories["testOutput"].Folders![1].On(PlatformKind.Linux, "/home/u"));
     }
 
-    [Fact]
-    public void A_relative_path_is_refused_with_its_pointer()
-    {
-        CleanupConfigException error = Refused("{ \"allowed\": [\"/ok\", \"relative/path\"] }");
-
-        Assert.Equal("/allowed/1", error.Pointer);
-        Assert.False(error.OnKey);
-    }
-
     [Theory]
     [InlineData("/", "/allowed/0")]
     [InlineData("C:\\", "/allowed/0")]
@@ -73,7 +64,7 @@ public class CleanupLoaderTests
     [Fact]
     public void An_excluded_entry_that_is_neither_a_path_nor_a_name_is_refused()
     {
-        CleanupConfigException error = Refused("{ \"excluded\": [\"a/b\"] }");
+        CleanupConfigException error = Refused("{ \"excluded\": [\"a\\\\b\"] }");
 
         Assert.Equal("/excluded/0", error.Pointer);
     }

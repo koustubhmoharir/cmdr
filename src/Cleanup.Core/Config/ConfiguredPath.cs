@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Cleanup.Core.Config;
 
-/// <summary>The three forms a path takes in the configuration: an absolute path of Linux, an absolute path of Windows, or one under the home folder.</summary>
+/// <summary>The forms a path takes in the configuration: an absolute path of Linux or of Windows, one under the home folder, or one relative to the file.</summary>
 public enum ConfiguredPathKind
 {
     /// <summary>An absolute path that starts with <c>/</c>.</summary>
@@ -13,6 +13,9 @@ public enum ConfiguredPathKind
 
     /// <summary>A path that starts with <c>~/</c>, under the home folder.</summary>
     Home,
+
+    /// <summary>A path relative to the folder of the configuration file, with <c>/</c> separators.</summary>
+    Relative,
 }
 
 /// <summary>
@@ -22,10 +25,12 @@ public enum ConfiguredPathKind
 /// <param name="Kind">The form of the path.</param>
 /// <param name="Text">
 /// The normalized path: a full path for <see cref="ConfiguredPathKind.Unix"/> and <see cref="ConfiguredPathKind.Windows"/> (with the system's
-/// separators), and the part after <c>~/</c>, with <c>/</c> separators, for <see cref="ConfiguredPathKind.Home"/>. A <c>*</c> in a folder name
+/// separators), the part after <c>~/</c>, with <c>/</c> separators, for <see cref="ConfiguredPathKind.Home"/>, and the full path on this system for
+/// <see cref="ConfiguredPathKind.Relative"/>. A <c>*</c> in a folder name
 /// stands for any characters of that name, where the setting allows it.
 /// </param>
-public sealed record ConfiguredPath(ConfiguredPathKind Kind, string Text)
+/// <param name="Start">The folder a relative path started from, or null for the other forms.</param>
+public sealed record ConfiguredPath(ConfiguredPathKind Kind, string Text, ConfigFolder? Start = null)
 {
     private static readonly Regex WindowsRoot = new(@"^[A-Za-z]:[\\/]", RegexOptions.CultureInvariant);
     private static readonly char[] WindowsInvalid = ['<', '>', ':', '"', '|', '?'];
@@ -41,6 +46,7 @@ public sealed record ConfiguredPath(ConfiguredPathKind Kind, string Text)
             ConfiguredPathKind.Unix when platform == PlatformKind.Linux => Text,
             ConfiguredPathKind.Windows when platform == PlatformKind.Windows => Text,
             ConfiguredPathKind.Home => Path.Join(homeFolder, Text.Replace('/', Path.DirectorySeparatorChar)),
+            ConfiguredPathKind.Relative => Text,
             _ => null,
         };
     }
@@ -54,7 +60,8 @@ public sealed record ConfiguredPath(ConfiguredPathKind Kind, string Text)
     /// between separators must be non-empty, not <c>.</c> or <c>..</c>, and free of characters that a path of that system cannot hold. A
     /// <c>*</c> is allowed only where <paramref name="allowWildcards"/> is set, and a <c>?</c> never.
     /// </summary>
-    public static ConfiguredPath? Parse(string text, bool allowWildcards, out string? problem)
+    /// <param name="start">The folder that a relative path starts from, and the repository it must stay in.</param>
+    public static ConfiguredPath? Parse(string text, bool allowWildcards, ConfigFolder start, out string? problem)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -82,9 +89,44 @@ public sealed record ConfiguredPath(ConfiguredPathKind Kind, string Text)
             return Names(text[3..].Replace('/', '\\'), '\\', ConfiguredPathKind.Windows, root, allowWildcards, windows: true, out problem);
         }
 
-        return Fail(
-            out problem,
-            $"'{text}' is not a path of the configuration: use an absolute path (/x, C:\\x or C:/x), or a path that starts with ~/");
+        return FromFile(text, allowWildcards, start, out problem);
+    }
+
+    /// <summary>
+    /// A relative path: any number of <c>.</c> and <c>..</c> first, then names. It is made full here, as the file's folder does not change. The part
+    /// before the first <c>*</c> must stay in the repository; the folders that a <c>*</c> finds are checked when they are found.
+    /// </summary>
+    private static ConfiguredPath? FromFile(string text, bool allowWildcards, ConfigFolder start, out string? problem)
+    {
+        if (text.StartsWith('~') || (text.Length > 1 && text[1] == ':') || text.Contains('\\'))
+        {
+            return Fail(
+                out problem,
+                $"'{text}' is not a path of the configuration: use /x, C:\\x or C:/x, ~/x, or a path relative to the file with / separators");
+        }
+
+        string[] names = (text.EndsWith('/') ? text[..^1] : text).Split('/');
+        int leading = names.TakeWhile(name => name is "." or "..").Count();
+        string rest = string.Join('/', names[leading..]);
+        if (rest.Length > 0 && Names(rest, '/', ConfiguredPathKind.Relative, string.Empty, allowWildcards, windows: true, out problem) is null)
+        {
+            return null;
+        }
+
+        string full = Path.GetFullPath(Path.Combine([start.Folder, .. names]));
+        if (Path.GetPathRoot(full) == full)
+        {
+            return Fail(out problem, "must not be the root of a drive or of the file system");
+        }
+
+        string fixedPart = Path.GetFullPath(Path.Combine([start.Folder, .. names.TakeWhile(name => !name.Contains('*'))]));
+        if (!start.Holds(fixedPart))
+        {
+            return Fail(out problem, $"'{text}' leads out of the repository {start.Repository}, which a relative path must not do");
+        }
+
+        problem = null;
+        return new ConfiguredPath(ConfiguredPathKind.Relative, full, start);
     }
 
     /// <summary>

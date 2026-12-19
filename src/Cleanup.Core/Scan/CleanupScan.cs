@@ -11,6 +11,35 @@ namespace Cleanup.Core.Scan;
 /// </summary>
 public static class CleanupScan
 {
+    /// <summary>
+    /// The number of categories a check of this system runs: those that exist on this system and are enabled. Zero where the check would not run
+    /// (on another system, or as root). Reads the processes once, through the environment's platform.
+    /// </summary>
+    /// <param name="settings">The configuration.</param>
+    /// <param name="environment">The run's environment, which a check of the same settings uses.</param>
+    public static int CountEnabled(CleanupSettings settings, CleanupEnvironment environment)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(environment);
+        if (!environment.Platform.IsSupported || environment.Platform.RunsElevated)
+        {
+            return 0;
+        }
+
+        return Enabled(settings, environment).Count;
+    }
+
+    // The categories of this system that are enabled, with their settings resolved, in the design's order.
+    private static List<EffectiveCategory> Enabled(CleanupSettings settings, CleanupEnvironment environment)
+    {
+        ICleanupPlatform platform = environment.Platform;
+        return CleanupCategories.All
+            .Where(category => category.Platforms.Contains(platform.Kind))
+            .Select(category => settings.Resolve(category, environment))
+            .Where(category => category.Enabled)
+            .ToList();
+    }
+
     /// <summary>Runs the scan. Off Linux, and as root, it answers with a message and scans nothing.</summary>
     /// <exception cref="OperationCanceledException"><paramref name="cancellation"/> was cancelled.</exception>
     public static CleanupScanResult Run(CleanupSettings settings, CleanupEnvironment environment, CleanupProgress progress, CancellationToken cancellation)
@@ -30,13 +59,9 @@ public static class CleanupScan
             return new CleanupScanResult("Cleanup does not run as root or as an administrator. Run it as your own user.", []);
         }
 
-        List<EffectiveCategory> categories = CleanupCategories.All
-            .Where(category => category.Platforms.Contains(platform.Kind))
-            .Select(category => settings.Resolve(category, environment))
-            .Where(category => category.Enabled)
-            .ToList();
+        List<EffectiveCategory> categories = Enabled(settings, environment);
 
-        var git = new GitState();
+        var git = new GitState(environment.GitCeiling);
         CleanupLocations locations = CleanupLocations.For(settings, environment);
         var results = new CategoryResult[categories.Count];
         var options = new ParallelOptions
@@ -47,10 +72,61 @@ public static class CleanupScan
         Parallel.For(0, categories.Count, options, i =>
         {
             results[i] = RunCategory(categories[i], settings, environment, locations, git, progress, cancellation);
-            progress.CategoryDone(categories[i].Category.Id);
+            progress.CategoryDone(results[i]);
         });
 
-        return new CleanupScanResult(null, Unique(results), platform.UncheckedProcesses);
+        IReadOnlyList<CategoryResult> unique = Unique(results);
+        return new CleanupScanResult(
+            null,
+            unique,
+            platform.UncheckedProcesses,
+            CheckedAtUtc: environment.UtcNow(),
+            MissingPaths: Missing(settings, environment, categories));
+    }
+
+    /// <summary>
+    /// The configured paths of this system that do not exist: allowed folders, excluded paths, and the folders of each category that have no
+    /// <c>*</c>. A path of the other system is not one of them.
+    /// </summary>
+    private static List<MissingPath> Missing(CleanupSettings settings, CleanupEnvironment environment, IReadOnlyList<EffectiveCategory> categories)
+    {
+        ICleanupPlatform platform = environment.Platform;
+        string home = platform.HomeFolder;
+        var missing = new List<MissingPath>();
+
+        foreach (ConfiguredPath path in settings.Allowed)
+        {
+            if (path.On(platform.Kind, home) is { } full && !Directory.Exists(full))
+            {
+                missing.Add(new MissingPath(full, "allowed"));
+            }
+        }
+
+        foreach (ExcludedEntry entry in settings.Excluded)
+        {
+            if (entry.Path?.On(platform.Kind, home) is { } full && !Directory.Exists(full) && !File.Exists(full))
+            {
+                missing.Add(new MissingPath(full, "excluded"));
+            }
+        }
+
+        foreach (EffectiveCategory category in categories)
+        {
+            if (!settings.Categories.TryGetValue(category.Category.Id, out CategorySettings? given) || given.Folders is null)
+            {
+                continue;
+            }
+
+            foreach (ConfiguredPath folder in given.Folders)
+            {
+                if (folder.On(platform.Kind, home) is { } full && !folder.Text.Contains('*') && !Directory.Exists(full))
+                {
+                    missing.Add(new MissingPath(full, $"categories.{category.Category.Id}.folders"));
+                }
+            }
+        }
+
+        return missing;
     }
 
     private static CategoryResult RunCategory(
@@ -65,18 +141,18 @@ public static class CleanupScan
         CleanupCategory category = effective.Category;
         if (effective.Patterns.Count == 0)
         {
-            return Empty(category, "No folder is configured for it on this system.");
+            return Empty(effective, "The config names no folder for it on this system.");
         }
 
         if (effective.Folders.Count == 0)
         {
-            return Empty(category, $"None of its folders exists: {string.Join(", ", effective.Patterns)}");
+            return Empty(effective, $"None of its folders exists: {string.Join(", ", effective.Patterns)}");
         }
 
         List<string> folders = effective.Folders.Where(category.AcceptsFolder).ToList();
         if (folders.Count == 0)
         {
-            return Empty(category, $"It takes only {category.ExpectedFolder}, not {string.Join(", ", effective.Folders)}");
+            return Empty(effective, $"It takes only {category.ExpectedFolder}, not {string.Join(", ", effective.Folders)}");
         }
 
         try
@@ -98,7 +174,7 @@ public static class CleanupScan
                     continue;
                 }
 
-                var candidate = new CleanupCandidate(category, path, category.IdleFor(path, effective, environment), ExpectedIdentity: null);
+                var candidate = new CleanupCandidate(category, path, category.IdleFor(path, effective, environment));
                 CleanupRefusal? refusal = CleanupGuard.Check(candidate, settings, environment, git, out TreeUsageReport? measure, cancellation, locations);
                 if (refusal is not null)
                 {
@@ -107,25 +183,44 @@ public static class CleanupScan
                 }
 
                 TreeUsageReport report = measure!;
-                items.Add(new ScanItem(path, category.Id, report.AllocatedBytes, report.EntryCount, LastUsed(report, category.Clock), report.Identity));
+                items.Add(new ScanItem(path, category.Id, report.AllocatedBytes, report.EntryCount, LastUsed(report, category.Clock)));
                 progress.ItemAccepted(report.AllocatedBytes);
             }
 
-            return new CategoryResult(
-                category.Id,
-                category.Title,
+            return Result(
+                effective,
                 null,
                 items.OrderByDescending(item => item.Size).ThenBy(item => item.Path, PathComparison.Comparer).ToList(),
                 refused.OrderBy(item => item.Path, PathComparison.Comparer).ToList());
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return Empty(category, $"The scan of this category failed: {ex.Message}");
+            return Empty(effective, $"The scan of this category failed: {ex.Message}");
         }
     }
 
-    private static CategoryResult Empty(CleanupCategory category, string message) =>
-        new(category.Id, category.Title, message, [], []);
+    private static CategoryResult Empty(EffectiveCategory effective, string message) =>
+        Result(effective, message, [], []);
+
+    private static CategoryResult Result(
+        EffectiveCategory effective,
+        string? message,
+        IReadOnlyList<ScanItem> items,
+        IReadOnlyList<RefusedItem> refused)
+    {
+        CleanupCategory category = effective.Category;
+        return new CategoryResult(
+            category.Id,
+            category.Title,
+            message,
+            items,
+            refused,
+            category.Why,
+            category.Cost,
+            category.Rebuildable,
+            effective.Selected,
+            effective.Folders);
+    }
 
     /// <summary>
     /// Lists each item once. Categories are taken in their order, and an item that is the same as, inside or around an item already listed is

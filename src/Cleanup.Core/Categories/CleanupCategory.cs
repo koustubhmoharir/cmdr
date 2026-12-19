@@ -80,8 +80,8 @@ public abstract class CleanupCategory
     internal abstract IEnumerable<string> Candidates(IReadOnlyList<string> folders, CleanupEnvironment environment);
 
     /// <summary>
-    /// The category's own condition on an item: its name, its contents, the process it belongs to. It is checked when the item is found and
-    /// again just before deletion, so it reads the item as it is now.
+    /// The category's own condition on an item: its name, its contents, the process it belongs to. It is checked once, when the item is found;
+    /// the items are not checked again before they are deleted.
     /// </summary>
     internal abstract bool ConditionHolds(string path, CleanupEnvironment environment);
 

@@ -35,7 +35,8 @@ public static class CleanupConfigLoader
         return Build(fullPath, ReadBytes(fullPath));
     }
 
-    /// <summary>As <see cref="Read(string)"/>, but parses <paramref name="text"/> as the file's content. The path names the file in messages only.</summary>
+    /// <summary>As <see cref="Read(string)"/>, but parses <paramref name="text"/> as the file's content. The path names the file in
+    /// messages, and relative paths start from its folder.</summary>
     /// <exception cref="CleanupConfigException">The text is malformed, is of a newer format, or has an invalid setting.</exception>
     public static CleanupSettings Read(string configPath, string text)
     {
@@ -144,11 +145,12 @@ public static class CleanupConfigLoader
             throw Error(path, "version", $"must be 1 or more, got {version}", Pointer("version"));
         }
 
+        ConfigFolder start = StartOf(path);
         var allowed = new List<ConfiguredPath>();
         List<string?> allowedDocuments = document.Allowed ?? [];
         for (int i = 0; i < allowedDocuments.Count; i++)
         {
-            allowed.Add(PathOf(path, $"allowed[{i}]", Pointer("allowed", i.ToString(CultureInfo.InvariantCulture)), allowedDocuments[i], wildcards: false));
+            allowed.Add(PathOf(path, $"allowed[{i}]", Pointer("allowed", i.ToString(CultureInfo.InvariantCulture)), allowedDocuments[i], wildcards: false, start));
         }
 
         var excluded = new List<ExcludedEntry>();
@@ -163,9 +165,10 @@ public static class CleanupConfigLoader
                 throw Error(path, display, "must be a string, not null", pointer);
             }
 
-            if (ConfiguredPath.LooksLikePath(text))
+            // A text with a separator is a path, relative to the file when it is not absolute. Without one it is a name, but for . and ..
+            if (ConfiguredPath.LooksLikePath(text) || text.Contains('/') || text is "." or "..")
             {
-                excluded.Add(new ExcludedEntry(PathOf(path, display, pointer, text, wildcards: false), null));
+                excluded.Add(new ExcludedEntry(PathOf(path, display, pointer, text, wildcards: false, start), null));
             }
             else if (ConfiguredPath.IsName(text))
             {
@@ -173,7 +176,7 @@ public static class CleanupConfigLoader
             }
             else
             {
-                throw Error(path, display, $"'{text}' is neither a path (/x, C:\\x, C:/x or ~/x) nor a name without a separator", pointer);
+                throw Error(path, display, $"'{text}' is neither a path (/x, C:\\x, C:/x, ~/x or a/x) nor a name without a separator", pointer);
             }
         }
 
@@ -182,14 +185,26 @@ public static class CleanupConfigLoader
         {
             foreach ((string id, CategoryDocument? category) in document.Categories)
             {
-                categories[id] = Category(path, id, category);
+                categories[id] = Category(path, id, category, start);
             }
         }
 
         return new CleanupSettings(allowed, excluded, categories);
     }
 
-    private static CategorySettings Category(string path, string id, CategoryDocument? document)
+    private static ConfigFolder StartOf(string path)
+    {
+        try
+        {
+            return ConfigFolder.Of(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new CleanupConfigException($"The folder of '{path}' cannot be read: {ex.Message}", ex.Message, null, innerException: ex);
+        }
+    }
+
+    private static CategorySettings Category(string path, string id, CategoryDocument? document, ConfigFolder start)
     {
         string display = $"categories.{id}";
         string pointer = Pointer("categories", id);
@@ -207,7 +222,7 @@ public static class CleanupConfigLoader
             for (int i = 0; i < document.Folders.Count; i++)
             {
                 string folderPointer = Pointer("categories", id, "folders", i.ToString(CultureInfo.InvariantCulture));
-                list.Add(PathOf(path, $"{display}.folders[{i}]", folderPointer, document.Folders[i], wildcards: true));
+                list.Add(PathOf(path, $"{display}.folders[{i}]", folderPointer, document.Folders[i], wildcards: true, start));
             }
 
             folders = list;
@@ -272,14 +287,14 @@ public static class CleanupConfigLoader
         return amount * unit;
     }
 
-    private static ConfiguredPath PathOf(string path, string display, string pointer, string? text, bool wildcards)
+    private static ConfiguredPath PathOf(string path, string display, string pointer, string? text, bool wildcards, ConfigFolder start)
     {
         if (text is null)
         {
             throw Error(path, display, "must be a string, not null", pointer);
         }
 
-        ConfiguredPath? parsed = ConfiguredPath.Parse(text, wildcards, out string? problem);
+        ConfiguredPath? parsed = ConfiguredPath.Parse(text, wildcards, start, out string? problem);
         return parsed ?? throw Error(path, display, problem ?? "is not valid", pointer);
     }
 

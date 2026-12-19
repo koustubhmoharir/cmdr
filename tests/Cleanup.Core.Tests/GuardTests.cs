@@ -21,11 +21,10 @@ public class GuardTests
         string category = "dotnetBundles",
         CleanupSettings? settings = null,
         TimeSpan? idle = null,
-        string? expectedIdentity = null,
         string? currentFolder = null)
     {
-        var candidate = new CleanupCandidate(CleanupCategories.Find(category)!, path, idle ?? TimeSpan.FromDays(7), expectedIdentity);
-        return CleanupGuard.Check(candidate, settings ?? CleanupSettings.Default, world.Env(currentFolder: currentFolder), new GitState(), out measure);
+        var candidate = new CleanupCandidate(CleanupCategories.Find(category)!, path, idle ?? TimeSpan.FromDays(7));
+        return CleanupGuard.Check(candidate, settings ?? CleanupSettings.Default, world.Env(currentFolder: currentFolder), new GitState(world.Root), out measure);
     }
 
     private static CleanupRefusal? Judge(CleanupWorld world, string path, string category = "dotnetBundles") =>
@@ -257,17 +256,6 @@ public class GuardTests
         {
             File.SetUnixFileMode(locked, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         }
-    }
-
-    [Fact]
-    public void Rule_8_an_entry_that_is_not_the_one_that_was_found_is_changed()
-    {
-        using var world = new CleanupWorld();
-        string box = world.Make("tmp/box");
-
-        CleanupRefusal? refusal = Judge(world, box, expectedIdentity: "1:2:3", measure: out _);
-
-        Assert.Equal(RefusalKind.Changed, refusal?.Kind);
     }
 
     [Fact]

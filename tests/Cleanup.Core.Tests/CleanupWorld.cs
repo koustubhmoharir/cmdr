@@ -10,7 +10,8 @@ namespace Cleanup.Core.Tests;
 /// <summary>
 /// A temporary world for the cleanup: a home folder, a temporary folder, a projects folder, a fake proc folder and the folder the process runs in.
 /// The clock is set in the world, so that items made now are old enough (<see cref="Now"/> is a month ahead) or too recent (set to the real time).
-/// The folder is deleted on disposal, after its permissions are restored. Nothing outside it is written.
+/// The folder is deleted on disposal, after its permissions are restored. Nothing outside it is written, and the search for a repository stops at it, as
+/// other programs may make a <c>.git</c> in the shared temporary folder at any time.
 /// </summary>
 internal sealed class CleanupWorld : IDisposable
 {
@@ -42,7 +43,7 @@ internal sealed class CleanupWorld : IDisposable
     public ICleanupPlatform Platform => new LinuxCleanupPlatform(Home, Temp, Proc);
 
     public CleanupEnvironment Env(string? goCache = null, string? configPath = null, string? currentFolder = null) =>
-        new(Platform, () => Now, goCache, currentFolder ?? Current, configPath);
+        new(Platform, () => Now, goCache, currentFolder ?? Current, configPath) { GitCeiling = Root };
 
     /// <summary>A folder below the root, created.</summary>
     public string Make(string relative)

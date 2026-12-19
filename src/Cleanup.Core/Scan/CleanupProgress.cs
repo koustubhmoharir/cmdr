@@ -17,8 +17,8 @@ public sealed class CleanupProgress
     private long _itemsSeen;
     private long _bytesFound;
 
-    /// <summary>Raised when a category has finished, with its id.</summary>
-    public event Action<string>? CategoryFinished;
+    /// <summary>Raised when a category has finished, with its result as the category found it (before the items listed in more than one category are dropped).</summary>
+    public event Action<CategoryResult>? CategoryFinished;
 
     /// <summary>The progress at this moment.</summary>
     public CleanupProgressSnapshot Snapshot()
@@ -45,13 +45,13 @@ public sealed class CleanupProgress
         }
     }
 
-    internal void CategoryDone(string id)
+    internal void CategoryDone(CategoryResult result)
     {
         lock (_lock)
         {
             _categoriesFinished++;
         }
 
-        CategoryFinished?.Invoke(id);
+        CategoryFinished?.Invoke(result);
     }
 }

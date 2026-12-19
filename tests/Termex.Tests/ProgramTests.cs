@@ -46,6 +46,7 @@ public sealed class ProgramTests
     {
         Assert.True(Program.IsEditorId("cmdr"));
         Assert.True(Program.IsEditorId("logvu"));
+        Assert.True(Program.IsEditorId("cleanup"));
         Assert.True(Program.IsEditorId("CMDR"));
         Assert.True(Program.IsEditorId(new CommandEditorFactory().Id));
         Assert.False(Program.IsEditorId("nope"));

@@ -18,8 +18,8 @@ termex --version
 
 `--version` prints `termex` and the version, and exits. With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
-resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr` or `logvu` and exactly
-one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
+resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr`, `logvu` or
+`cleanup` and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
 By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, a cmdr or logvu configuration opens in its
 tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. A Markdown
@@ -44,7 +44,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
 | Ctrl+Q | Quit |
 
-The menu lists the browser and the open documents, then Reveal active file, Find and recent files, the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
+The menu lists the browser and the open documents, then Reveal active file, Find and recent files, [Clean up disk](cleanup.md), the tab commands (including Copy file path), the terminal actions and Quit. The copy items are `Copy name`, `Copy relative path` (to the repository, or the current directory) and `Copy full path`. A copy goes to the terminal and to the clipboard, and the last row says what was copied until the next key or click. Tab labels
 show `*` for unsaved changes. Switching tabs keeps each document's state. Closing dirty documents asks
 whether to save, discard or cancel. CSV formula columns exist only for the session, so closing or
 reloading a grid with populated formulas warns even after a save. See [CSV formulas](csvedit-formulas.md).

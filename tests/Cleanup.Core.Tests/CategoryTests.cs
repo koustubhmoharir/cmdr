@@ -201,7 +201,7 @@ public class CategoryTests
         CategoryResult result = world.Scan(CleanupSettings.Default, "testOutput");
 
         Assert.Empty(result.Items);
-        Assert.Equal("No folder is configured for it on this system.", result.Message);
+        Assert.Equal("The config names no folder for it on this system.", result.Message);
         Assert.True(ScanAssert.Absent(result, results));
     }
 

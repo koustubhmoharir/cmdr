@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Cfgedit.Tui;
+using Cleanup.Core.Config;
+using Cleanup.Tui;
 using Cmdr.Core.Config;
 using Cmdr.Tui;
 using Csvedit.Tui;
@@ -17,7 +19,7 @@ namespace Termex;
 internal static class Program
 {
     // The editors --as accepts, by the id of their factory.
-    private static readonly string[] EditorIds = ["text", "md", "cfg", "csv", "cmdr", "logvu"];
+    private static readonly string[] EditorIds = ["text", "md", "cfg", "csv", "cmdr", "logvu", "cleanup"];
 
     private static int Main(string[] args) => Run(args);
 
@@ -80,10 +82,10 @@ internal static class Program
         {
             app.Init();
             AppLook.Apply();
-            IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck()];
+            IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck(), new CleanupConfigCheck()];
 
-            // The configuration editor matches every JSON file, so the cmdr and logvu factories come before it: a config of theirs opens in them.
-            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
+            // The configuration editor matches every JSON file, so the cmdr, logvu and cleanup factories come before it: a config of theirs opens in them.
+            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
             var foreground = new ForegroundActions(app, workspace);
             workspace.TerminalActionRequested = foreground.Request;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
