@@ -207,6 +207,12 @@ public sealed class FileListViewDrawTests
     [Fact]
     public void Control_characters_in_a_name_are_drawn_as_their_control_pictures()
     {
+        // Windows does not allow control characters in a file name, so there is no such name to draw there.
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
         using var temp = new TempFolder();
         temp.AddFile("a\u0001b.txt", 1, Modified);
         using IApplication app = Host.Start(80, 12);

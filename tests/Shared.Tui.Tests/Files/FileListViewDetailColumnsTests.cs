@@ -34,9 +34,10 @@ public sealed class FileListViewDetailColumnsTests
         temp.AddFolder("docs");
         var clock = new TestClock(new DateTime(2026, 12, 13, 12, 0, 0));
         var queue = new UiQueue();
+        // The application is started first: it sets the culture, and the Modified column takes the culture when it is built.
+        using IApplication app = Host.Start(width, 12);
         IReadOnlyList<FileListColumn> columns =
             [.. FileListColumns.Standard(() => clock.Now), FileListColumns.Permissions(), FileListColumns.Owner(), FileListColumns.Blocked()];
-        using IApplication app = Host.Start(width, 12);
         FileListView view = Make.View(app, post: queue.Post, columns: columns, clock: clock, details: entry => DetailsOf(entry, downloadBlocked));
 
         List<TerminalScreen> screens = Host.Run(

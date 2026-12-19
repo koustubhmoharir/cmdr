@@ -28,9 +28,13 @@ public sealed class NerdFontDetectorTests
     // The files that exist, by path; every other path is missing.
     private static Func<string, string?> Files(params (string Path, string Text)[] files)
     {
-        Dictionary<string, string> map = files.ToDictionary(f => f.Path, f => f.Text);
-        return path => map.TryGetValue(path, out string? text) ? text : null;
+        Dictionary<string, string> map = files.ToDictionary(f => Key(f.Path), f => f.Text);
+        return path => map.TryGetValue(Key(path), out string? text) ? text : null;
     }
+
+    // The fake disk keys its paths with '/'. The product builds paths with Path.Combine, which uses '\\' on Windows, so every path is
+    // normalised before it is used as a key or compared. A lookup then finds the file whatever separator the product used.
+    private static string Key(string path) => path.Replace('\\', '/');
 
     private static bool Decide(Func<string, string?> env, Func<string, string?>? files = null) =>
         NerdFontDetector.DetectWith(env, files ?? (_ => null), _ => [], _ => null);
@@ -38,12 +42,12 @@ public sealed class NerdFontDetectorTests
     // A fake disk for the Windows drive mount: each file has its text and last write time, and a folder lists the folders directly under it.
     private static bool DecideOnDisk(Func<string, string?> env, params (string Path, string Text, DateTime Modified)[] files)
     {
-        Dictionary<string, (string Text, DateTime Modified)> disk = files.ToDictionary(f => f.Path, f => (f.Text, f.Modified));
+        Dictionary<string, (string Text, DateTime Modified)> disk = files.ToDictionary(f => Key(f.Path), f => (f.Text, f.Modified));
         return NerdFontDetector.DetectWith(
             env,
-            path => disk.TryGetValue(path, out (string Text, DateTime Modified) file) ? file.Text : null,
-            folder => SubfoldersOf(folder, disk.Keys),
-            path => disk.TryGetValue(path, out (string Text, DateTime Modified) file) ? file.Modified : null);
+            path => disk.TryGetValue(Key(path), out (string Text, DateTime Modified) file) ? file.Text : null,
+            folder => SubfoldersOf(Key(folder), disk.Keys),
+            path => disk.TryGetValue(Key(path), out (string Text, DateTime Modified) file) ? file.Modified : null);
     }
 
     private static IEnumerable<string> SubfoldersOf(string folder, IEnumerable<string> paths)
