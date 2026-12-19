@@ -36,13 +36,18 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         a.Family == b.Family &&
         a.Executable == b.Executable && a.Arguments.SequenceEqual(b.Arguments) && a.Settings.GetRawText() == b.Settings.GetRawText();
 
-    private ServerProfile? Resolve(CodeDocument doc, bool report)
+    private ServerProfile? Resolve(CodeDocument doc, bool report, Action? retry = null)
     {
         try
         {
             var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride);
             if (profile is null && report) { doc.Cancel(); doc.Message("Language server disabled in settings.", true); }
             return profile;
+        }
+        catch (MissingServerException missing)
+        {
+            if (report) OfferInstall(doc, missing.Plan, retry ?? doc.Start);
+            return null;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException or UnauthorizedAccessException
             or System.Text.Json.JsonException or System.Xml.XmlException or NotSupportedException)
@@ -68,7 +73,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     {
         if (doc.Server is { Running: true }) { ready(); return; }
         if (doc.Server is { } dead) Stop(dead);
-        if (Resolve(doc, true) is not { } profile) return;
+        if (Resolve(doc, true, () => Use(doc, ready)) is not { } profile) return;
         var project = _projects.Find(p => Same(p.Server.Profile, profile));
         if (project != null)
         {
@@ -208,6 +213,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     public void Dispose()
     {
         _disposed = true;
+        foreach (var install in _installing.Values) install.Cancel();
         foreach (var project in _projects.ToArray()) Stop(project.Server);
         Task.WhenAll(_stopping).GetAwaiter().GetResult();
     }

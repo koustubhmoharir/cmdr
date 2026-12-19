@@ -357,7 +357,7 @@ For editor-specific controls and format limits, see the linked editor guides abo
 
 Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
 in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
-a code command directly. The first request shows the executable, arguments and
+a code command directly. Before starting a server, termex shows its executable, arguments and
 project directory. Only choose **Trust and start** for projects and tools you trust.
 Loading a project can execute code. Cancel leaves the file editable. Nothing is
 installed or launched just by opening a file in a fresh workspace.
@@ -376,23 +376,43 @@ If a terminal intercepts a shortcut, use the palette. Esc cancels a pending requ
 An accepted completion and its same-file import edits undo together. Items requiring
 snippets or commands, remote locations and decompiled virtual documents are unsupported.
 
-Install the tools you need and put their commands on PATH. These versions were
-tested with .NET SDK 10.0.107 on Linux x64.
+#### Installing language servers
 
-```sh
-dotnet tool install --global roslyn-language-server --version 5.13.0-1.26514.10
-go install golang.org/x/tools/gopls@v0.25.0
-npm install --global typescript-language-server@6.1.0 typescript@5.9.3
-```
+If a default server is missing, a code command offers **Cancel** (the default)
+and **Install**. Check the displayed command and destination. Install runs the
+package manager as your account in a versioned directory under `tools` beside
+termex's [settings.json](#columns-and-formats). Esc in the initiating tab cancels
+the install. No sudo, administrator prompt, global package install or changes to
+the project's dependencies are needed. Project trust is a separate decision.
+Install the prerequisite SDK or package manager yourself if it is missing.
+An explicit executable or argument list disables automatic installation.
 
-C# uses Microsoft's prerelease Roslyn server with automatic project loading and
-telemetry disabled. It looks for a containing solution or project. Indexing may
-continue after startup. Retry a query if the project was still loading. Go uses
-a covering go.work or the module directory. TypeScript uses tsconfig.json, then
-package.json. The TypeScript server needs a TypeScript installation with
-`lib/tsserver.js`. A project-local TypeScript 5.9.3 worked in testing. TypeScript
-7.1.2 alone did not. If discovery fails, set `settings.tsserver.path` to the
-absolute path of a compatible tsserver.js.
+| Language | What termex looks for | Private installation if missing |
+| --- | --- | --- |
+| C# | `roslyn-language-server` on PATH | Microsoft Roslyn 5.13.0-1.26514.10 via `dotnet tool install --tool-path` |
+| Go | `gopls` on PATH | gopls v0.25.0 via `go install` with a private GOBIN |
+| TypeScript 7 | Project `typescript/bin/tsc --lsp --stdio` via Node | With no project TypeScript, use a detected global TS7 CLI or install TypeScript 7.1.2 privately |
+| TypeScript 5 or 6 | Project `tsserver.js` plus a local or PATH `typescript-language-server` | Only the wrapper, version 6.1.0 |
+
+**TypeScript does not need a global install.** Restore the project's dependencies
+first so termex can select its compiler. Termex checks ancestor node_modules
+directories up to the repository root. A TS7 project uses Microsoft's native
+language server. Older projects use their own compiler through the wrapper.
+For private installs termex uses the `languageServers.typescript.packageManager`
+setting, then the project's `packageManager` name, then the nearest lockfile.
+Without a preference, it prefers pnpm when available and falls back to npm.
+Only pnpm and npm are supported for automatic installs. The manager comes from
+PATH and its version may differ from the version pinned for the project.
+
+**Server and project versions.** Roslyn needs a .NET 10 or later runtime.
+Keep the SDK and targeting packs the project requires, including any SDK pinned
+in global.json. The server selects a containing solution or project and loads
+in the background. Retry a query if indexing was still in progress. Go uses a
+covering go.work or the module directory. Building gopls v0.25.0 requires Go 1.27,
+which Go can download automatically when toolchain switching is enabled.
+The project's go.mod and build tags still govern source language features.
+TypeScript server selection does not change the project's emitted JS target
+or Node runtime. The legacy wrapper 6.1.0 requires Node 22.22.2 or newer.
 
 Tabs sharing a server see one another's unsaved changes. The last tab closing gives
 the server ten seconds before shutdown. Termex also stops its servers on quit.
@@ -411,6 +431,7 @@ the paths below.
 {
   "languageServers": {
     "typescript": {
+      "packageManager": "pnpm",
       "folders": {
         "/home/me/web": { "root": "/home/me/web" }
       }

@@ -4,7 +4,7 @@ using System.Xml.Linq;
 
 namespace Termex.Lsp;
 
-public sealed record ServerProfile(string LanguageId, string Root, string Executable, string[] Arguments, JsonElement Settings, string? Warning)
+public sealed partial record ServerProfile(string LanguageId, string Root, string Executable, string[] Arguments, JsonElement Settings, string? Warning)
 {
     public static bool Supports(string path) => Language(path) is not null;
     public string Family => LanguageId == "typescriptreact" ? "typescript" : LanguageId;
@@ -80,19 +80,21 @@ public sealed record ServerProfile(string LanguageId, string Root, string Execut
             "typescript" => ["--stdio"],
             _ => []
         } : ReadArguments(Pick("arguments"));
-        if (OperatingSystem.IsWindows() && key == "typescript" &&
-            Path.GetFileNameWithoutExtension(exe).Equals("typescript-language-server", StringComparison.OrdinalIgnoreCase)
-            && (exe == "typescript-language-server" || exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase)))
+        // Explicit commands always take precedence. Never offer to replace a missing custom command.
+        if (Pick("executable").ValueKind == JsonValueKind.Undefined && Pick("arguments").ValueKind == JsonValueKind.Undefined)
         {
-            if (!Path.IsPathFullyQualified(exe) && exe.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0)
-                throw new ArgumentException("Executable must be absolute or a bare command name.");
-            var command = Path.IsPathFullyQualified(exe)
-                ? exe
-                : FindShim(exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase) ? exe[..^4] : exe);
-            var script = Path.Combine(Path.GetDirectoryName(command)!, "node_modules", "typescript-language-server", "lib", "cli.mjs");
-            if (!File.Exists(script)) throw new FileNotFoundException($"Cannot find npm language server entry point: {script}");
-            exe = FindExecutable("node");
-            args = [script, .. args];
+            var tools = settingsPath == null ? null : Path.Combine(Path.GetDirectoryName(Path.GetFullPath(settingsPath))!, "tools");
+            if (key == "typescript")
+                (exe, args) = TypeScript(directory, tools, Pick("packageManager"));
+            else exe = CompiledServer(key, exe, tools);
+        }
+        else if (OperatingSystem.IsWindows() && key == "typescript" && (exe == "typescript-language-server" ||
+            Path.GetFileName(exe).Equals("typescript-language-server.cmd", StringComparison.OrdinalIgnoreCase)))
+        {
+            var wrapper = GlobalWrapper(exe == "typescript-language-server" ? null : FindExecutable(exe))
+                ?? throw new FileNotFoundException("Cannot find typescript-language-server.");
+            exe = wrapper.Executable;
+            args = [.. wrapper.Arguments.SkipLast(1), .. args];
         }
         else if (OperatingSystem.IsWindows() && exe.EndsWith(".cmd", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Specify the executable and its arguments directly instead of a command script.");
@@ -111,21 +113,18 @@ public sealed record ServerProfile(string LanguageId, string Root, string Execut
         value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().Select(x => String(x, "argument")).ToArray()
             : throw new ArgumentException("arguments must be an array.");
 
-    private static string FindShim(string name)
-    {
-        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
-            if (Path.IsPathFullyQualified(dir) && File.Exists(Path.Combine(dir, name + ".cmd"))) return Path.Combine(dir, name + ".cmd");
-        throw new FileNotFoundException($"Language server npm shim not found: {name}");
-    }
     private static string FindExecutable(string name)
     {
         if (Path.IsPathFullyQualified(name)) return File.Exists(name) ? name : throw new FileNotFoundException($"Language server executable not found: {name}");
         if (name.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) >= 0) throw new ArgumentException("Executable must be absolute or a bare command name.");
+        // A Windows npm installation often includes an extensionless POSIX shell
+        // script beside the .cmd shim. It cannot be launched by CreateProcess.
+        if (OperatingSystem.IsWindows() && !Path.HasExtension(name)) name += ".exe";
         foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
         {
             if (!Path.IsPathFullyQualified(dir)) continue;
-            foreach (var suffix in OperatingSystem.IsWindows() ? new[] { ".exe", "" } : new[] { "" })
-            { var file = Path.Combine(dir, name + suffix); if (File.Exists(file)) return file; }
+            string file = Path.Combine(dir, name);
+            if (File.Exists(file)) return file;
         }
         throw new FileNotFoundException($"Language server executable not found on trusted PATH: {name}");
     }

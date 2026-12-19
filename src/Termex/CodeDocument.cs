@@ -28,6 +28,7 @@ internal sealed class CodeDocument : IDisposable
     internal TextEditorSession Editor { get; }
     internal LanguageSession? Server { get; private set; }
     internal string? RootOverride { get; set; }
+    internal int Interaction => _typing;
     internal bool CompletionVisible => _completion.Visible;
     internal bool Active => !_disposed && Host.Active == Editor;
     private bool Focused => Active && Area.HasFocus && Host.App.TopRunnableView == Host &&
@@ -164,6 +165,7 @@ internal sealed class CodeDocument : IDisposable
         Editor.Editor.Status.ClearMessage();
         _typed = null;
         if (_completion.HandleKey(key)) return true;
+        if (key == Key.Esc && _owner.CancelInstall(this)) { Cancel(); return true; }
         if (key == Key.Esc && _request != null) { Cancel(); return true; }
         if (key == Key.F12) Run(Feature.Definition);
         else if (key == Key.F12.WithShift) Run(Feature.References);
@@ -204,7 +206,7 @@ internal sealed class CodeDocument : IDisposable
         Cancel();
         if (!Active || (feature is Feature.Completion or Feature.Resolve && (Area.HasMultipleCarets || Area.HasSelection))) return;
         _owner.ClearFailedServer(this);
-        var request = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var request = new CancellationTokenSource();
         _request = request;
         int caret = Area.CaretOffset;
         long revision = Editor.Revision;
@@ -213,6 +215,7 @@ internal sealed class CodeDocument : IDisposable
         {
             if (_request != request || Server is not { } server) return;
             if (!Active || caret != Area.CaretOffset || Editor.Revision != revision) { Cancel(); return; }
+            request.CancelAfter(TimeSpan.FromSeconds(45));
             _owner.Flush(server);
             long epoch = _owner.Epoch;
             var response = server.Request(feature, _uri, At(caret), request.Token, include, item, trigger);
