@@ -671,6 +671,34 @@ public sealed class DialogScopeTests
     }
 
     [Fact]
+    public void Scrolling_a_long_question_does_not_accept_it_and_Esc_cancels()
+    {
+        using IApplication app = NewApp();
+        var t = new Tabs();
+        var fields = Enumerable.Range(1, 50).Select(i => new DialogField("Line", $"Item {i}")).ToArray();
+        var answers = new List<int?>();
+        Drive(app, t.Top,
+            () => t.ContentA.SetFocus(),
+            () => Confirm.Choose(app, t.ContentA, "Question", fields, ["Yes", "No"], answers.Add),
+            () => Press(app, Key.Tab.WithShift),
+            () => Press(app, Key.End),
+            () =>
+            {
+                var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+                var body = shown.SubViews.OfType<ListView>().Single();
+                Assert.True(body.HasFocus);
+                Assert.Equal(49, body.SelectedItem);
+                Press(app, Key.Enter);
+            },
+            () =>
+            {
+                Assert.Empty(answers);
+                Press(app, Key.Esc);
+            },
+            () => Assert.Equal(new int?[] { null }, answers));
+    }
+
+    [Fact]
     public void Confirm_dialog_has_the_same_properties_as_the_message_box_it_replaces()
     {
         using IApplication app = NewApp();

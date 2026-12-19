@@ -482,6 +482,10 @@ acting, or captures a snapshot and acts only on that.
   normal values. Keep the parent path muted and the final name bold, using the browser’s file
   and folder colours. Use amber for warnings, with wording that makes the risk clear without colour.
   Use `DialogField.List` for selectable rows and `DialogField.Wrap` for full details.
+  Pass explicit fields to `Confirm.Choose` for confirmations with several values. Use
+  `Confirm.FileQuestion` for a single path, an optional warning and a question. The same
+  layout works in a tab or a modal dialog. Prose wraps at word boundaries, while paths
+  and labelled commands keep every character.
 - The command line shown in the info pane and copied with `c` is POSIX sh syntax, or PowerShell syntax on
   Windows (`CommandLineFormatter`; a program that is quoted, or that PowerShell would read as a keyword, a number
   or an operator, gets the `&` call operator). PowerShell passes batch-file arguments in its legacy mode, so a command

@@ -18,6 +18,23 @@ public sealed class ConfirmTests
     private const string Message = "Remove these files?";
 
     [Fact]
+    public void Hosted_file_question_distinguishes_the_label_directory_name_and_warning()
+    {
+        using IApplication app = NewApp();
+        View content = HostedContent(out Window window);
+        var fields = Confirm.FileQuestion(Path.Combine("reports", "draft.txt"), "Save changes?", "Unsaved edits will be lost.");
+        var screens = TerminalHarness.RunWindow(app, window, W, H,
+            () => Confirm.Choose(app, content, Title, fields, ["Yes", "No"], _ => { }),
+            () => { });
+
+        TerminalScreen screen = screens[^1];
+        Assert.NotEqual(screen.At("File:").Foreground, screen.At("reports").Foreground);
+        Assert.NotEqual(screen.At("reports").Foreground, screen.At("draft.txt").Foreground);
+        Assert.NotEqual(screen.At("Unsaved edits").Foreground, screen.At("Save changes?").Foreground);
+        Assert.Equal(screen.At("Save changes?").Background, screen.At("draft.txt").Background);
+    }
+
+    [Fact]
     public void Hosted_confirm_draws_its_title_and_message_with_the_normal_attribute_and_the_focused_button_with_focus()
     {
         using IApplication app = NewApp();

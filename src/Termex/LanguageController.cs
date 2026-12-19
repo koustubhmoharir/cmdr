@@ -237,10 +237,9 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         if (profile.Solution != null) fields.Add(new("Solution", profile.Solution, FieldKind.File));
         fields.Add(new(server?.Running == true ? "Features" : "Status", state));
         if (details.Length > 0) fields.Add(new("Error", details[..Math.Min(300, details.Length)], FieldKind.Warning));
-        var dialog = new LanguageInfoDialog(workspace.App, "Language server", fields, choices.ToArray());
-        DialogScope.Show(workspace.App, doc.Editor.View, dialog, closed =>
+        Confirm.Choose(workspace.App, doc.Editor.View, "Language server", fields, choices.ToArray(), choice =>
         {
-            if (closed.Result is not int index) return;
+            if (choice is not int index) return;
             switch (choices[index])
             {
                 case "Start": doc.Start(); break;

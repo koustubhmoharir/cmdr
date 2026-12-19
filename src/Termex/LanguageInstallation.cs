@@ -35,10 +35,9 @@ internal sealed partial class LanguageController
             new("", "The package manager runs outside the project."),
             new("", "No administrator privileges will be requested.")
         ];
-        var dialog = new LanguageInfoDialog(workspace.App, "Install language server", fields, ["Cancel", "Install"]);
-        DialogScope.Show(workspace.App, doc.Editor.View, dialog, closed =>
+        Confirm.Choose(workspace.App, doc.Editor.View, "Install language server", fields, ["Cancel", "Install"], choice =>
         {
-            if (closed.Result != 1 || !doc.Active || _disposed) { doc.Cancel(); return; }
+            if (choice != 1 || !doc.Active || _disposed) { doc.Cancel(); return; }
             if (_installing.Count != 0) { doc.Cancel(); doc.Message("Another installation is running."); return; }
             var cancellation = new CancellationTokenSource(TimeSpan.FromMinutes(5));
             _installing.Add(doc, cancellation);

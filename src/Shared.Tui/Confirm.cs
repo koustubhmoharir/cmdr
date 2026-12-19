@@ -15,6 +15,35 @@ namespace Shared.Tui;
 /// </remarks>
 public static class Confirm
 {
+    /// <summary>Present the affected file, any consequence, and the question on distinct rows.</summary>
+    public static IReadOnlyList<DialogField> FileQuestion(string path, string question, string? warning = null)
+    {
+        var fields = new List<DialogField> { new("File", path, FieldKind.File) };
+        if (!string.IsNullOrWhiteSpace(warning)) fields.Add(new("", warning, FieldKind.Warning));
+        if (!string.IsNullOrWhiteSpace(question)) fields.Add(new("", question));
+        return fields;
+    }
+
+    /// <summary>Show explicitly styled fields and return the selected button index, or null for Esc.</summary>
+    public static int? Choose(IApplication app, string title, IReadOnlyList<DialogField> fields, params string[] choices)
+    {
+        int? answer = null;
+        Choose(app, null, title, fields, choices, choice => answer = choice);
+        return answer;
+    }
+
+    /// <summary>Show styled fields in the caller's tab, or application-modally when there is no scope.</summary>
+    public static void Choose(IApplication app, View? from, string title, IReadOnlyList<DialogField> fields,
+        string[] choices, Action<int?> chosen)
+    {
+        ArgumentNullException.ThrowIfNull(chosen);
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(choices);
+        if (choices.Length == 0) throw new ArgumentException("At least one choice is required.", nameof(choices));
+
+        DialogScope.Show(app, from, new ConfirmDialog(app, title, fields, choices), dialog => chosen(dialog.Choice));
+    }
+
     /// <summary>Asks a yes/no question with Yes as the default. Returns true only for Yes; Esc and No return false.</summary>
     public static bool Ask(IApplication app, string title, string message)
     {

@@ -22,6 +22,13 @@ public sealed record DialogField(string Label, string Value, FieldKind Kind = Fi
         foreach (var field in fields)
         {
             int available = Math.Max(1, width - (field.Label.Length > 0 ? column : 0));
+            // Prefer word boundaries for prose. Preserve every character of paths and command lines.
+            if (field.Kind == FieldKind.Warning || (field.Kind == FieldKind.Text && field.Label.Length == 0))
+            {
+                rows.AddRange(TextWidth.Wrap(field.Value, available).Select((line, index) =>
+                    field with { Value = line, Continuation = index > 0 }));
+                continue;
+            }
             int start = 0, used = 0;
             bool path = field.Kind is FieldKind.File or FieldKind.Folder;
             int name = path ? field.Value.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) + 1 : 0;

@@ -29,6 +29,49 @@ internal sealed class ConfirmDialog : Dialog, IScopedDialog
     // Set while the message is drawn. The buttons are drawn through this dialog too, so their focus stays the focus attribute.
     private bool _drawingText;
 
+    /// <summary>Wrap structured rows to the actual dialog width. Long messages scroll independently of the buttons.</summary>
+    public ConfirmDialog(IApplication app, string title, IReadOnlyList<DialogField> fields, string[] choices)
+        : this(app, title, string.Empty, choices, error: false)
+    {
+        int labels = fields.Select(f => TextWidth.Columns(f.Label) + 2).DefaultIfEmpty().Max();
+        int content = fields.Select(f => TextWidth.Columns(f.Value) + (f.Label.Length > 0 ? labels : 0)).DefaultIfEmpty().Max();
+        int buttons = choices.Sum(c => TextWidth.Columns(c) + 6);
+        int preferred = Math.Max(buttons, Math.Clamp(content + 4, 44, 100));
+        Width = Dim.Func(_ => Math.Max(1, Math.Min(preferred, SuperView?.Viewport.Width ?? app.Screen.Width)));
+        int lastWidth = -1;
+        IReadOnlyList<DialogField> rows = fields;
+        void Reflow(int width)
+        {
+            if (width <= 0 || width == lastWidth) return;
+            lastWidth = width;
+            rows = DialogField.Wrap(fields, width);
+        }
+        Height = Dim.Func(_ =>
+        {
+            Reflow(Math.Min(preferred, SuperView?.Viewport.Width ?? app.Screen.Width) - 2);
+            return Math.Max(1, Math.Min(rows.Count + 5, SuperView?.Viewport.Height ?? app.Screen.Height));
+        });
+
+        var list = new ListView { Width = Dim.Fill(), Height = Dim.Fill(), CanFocus = false };
+        // Activating a row while scrolling must never accept the default action.
+        list.Accepting += (_, args) => args.Handled = true;
+        int renderedWidth = -1;
+        list.ViewportChanged += (_, _) =>
+        {
+            int width = list.Viewport.Width;
+            if (width <= 0) return;
+            if (renderedWidth != width)
+            {
+                renderedWidth = width;
+                Reflow(width);
+                list.Source = DialogField.List(rows);
+                list.SelectedItem = null;
+            }
+            list.CanFocus = list.Source?.Count > list.Viewport.Height;
+        };
+        Add(list);
+    }
+
     /// <summary>Creates the dialog. It is shown with <see cref="DialogScope.Show{TDialog}"/>, not run here.</summary>
     /// <param name="app">The application the dialog belongs to.</param>
     /// <param name="title">The title.</param>

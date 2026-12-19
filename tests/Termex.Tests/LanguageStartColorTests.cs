@@ -69,7 +69,7 @@ public sealed class LanguageStartColorTests
                 Assert.True((Cell(file).Style & TextStyle.Bold) != 0);
                 app.Keyboard.RaiseKeyDownEvent(Key.D.WithAlt);
                 yield return true;
-                Assert.IsType<LanguageInfoDialog>(DialogScope.Of(window)!.TopDialog);
+                Assert.Equal("Language server details", DialogScope.Of(window)!.TopDialog!.Title);
                 var executable = Find("Executable:");
                 var tool = Find("roslyn-language-server");
                 Assert.NotEqual(Cell(executable).Foreground, Cell(tool).Foreground);
@@ -151,9 +151,8 @@ public sealed class LanguageFieldTests
         IEnumerable<bool> Steps()
         {
             int? result = null;
-            var dialog = new LanguageInfoDialog(app, "Install language server",
-                [new("Command", "example"), new("Destination", "/tools", FieldKind.Folder)], ["Cancel", "Install"]);
-            DialogScope.Show(app, window, dialog, closed => result = closed.Result);
+            Confirm.Choose(app, window, "Install language server",
+                [new("Command", "example"), new("Destination", "/tools", FieldKind.Folder)], ["Cancel", "Install"], choice => result = choice);
             yield return true;
             if (tab) app.Keyboard.RaiseKeyDownEvent(Key.Tab);
             app.Keyboard.RaiseKeyDownEvent(Key.Enter);

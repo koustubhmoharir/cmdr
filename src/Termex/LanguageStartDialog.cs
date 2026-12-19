@@ -91,7 +91,7 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
             fields.Add(new("Executable", selected.Executable, FieldKind.File));
             foreach (string argument in selected.Arguments)
                 fields.Add(new("Argument", argument, Path.IsPathFullyQualified(argument) ? FieldKind.File : FieldKind.Text));
-            DialogScope.Show(app, this, new LanguageInfoDialog(app, "Language server details", fields, ["_OK"]), _ => { });
+            Confirm.Choose(app, this, "Language server details", fields, ["_OK"], _ => { });
         };
         AddButton(start);
         AddButton(details);
