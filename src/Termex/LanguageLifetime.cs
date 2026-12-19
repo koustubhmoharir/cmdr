@@ -55,39 +55,20 @@ internal sealed partial class LanguageController
         return true;
     }
 
-    private sealed record ServerAction(Project Project, bool Restart, string Label);
-
-    private sealed class ServerMenu(Workspace host, IReadOnlyList<ServerAction> actions)
-        : FilterListDialog(host.App, $"Language servers ({actions.Count / 2})", 112, actions.Count, 0,
-            (filter, width) => actions.Select((action, index) => new FilterRow(index, action.Label))
-                .Where(row => row.Label.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                .Select(row => row with { Label = FilePaths.CutMiddle(row.Label, width) }).ToArray(),
-            singleClickAccepts: true);
-
     internal void ShowServers()
     {
         var projects = Running.OrderBy(p => p.Server.Profile.Family).ThenBy(p => p.Server.Profile.Root).ToArray();
-        if (projects.Length == 0)
-        {
-            Confirm.Choose(workspace.App, "Language servers", "No language servers are running.", "Close");
-            return;
-        }
-
-        var actions = new List<ServerAction>();
-        foreach (var project in projects)
+        var rows = projects.Select(project =>
         {
             int tabs = _documents.Count(d => d.Server == project.Server);
-            string label = $"{Label(project.Server.Profile)}  ({tabs} {(tabs == 1 ? "tab" : "tabs")})";
-            actions.Add(new(project, true, $"Restart  {label}"));
-            actions.Add(new(project, false, $"Stop     {label}"));
-        }
-        using var dialog = new ServerMenu(workspace, actions);
+            return $"{Label(project.Server.Profile)}  ({tabs} {(tabs == 1 ? "tab" : "tabs")})";
+        }).ToArray();
+        using var dialog = new LanguageServersDialog(workspace.App, rows);
         workspace.App.Run(dialog);
-        if (dialog.Result is not int index) return;
-        var selected = actions[index].Project;
+        if (dialog.Result is not { } action) return;
+        var selected = projects[action.Index];
         if (!_projects.Contains(selected)) return;
         Stop(selected.Server);
-        // Restart the same trusted executable and root, even if it no longer has any tabs.
-        if (actions[index].Restart) Launch(selected.Server.Profile, null);
+        if (action.Restart) Launch(selected.Server.Profile, null);
     }
 }

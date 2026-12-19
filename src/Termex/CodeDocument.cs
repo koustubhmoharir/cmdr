@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Shared.Tui;
 using Termex.Lsp;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 using Position = Termex.Lsp.Position;
 
 namespace Termex;
@@ -20,6 +22,9 @@ internal sealed class CodeDocument : IDisposable
     private CancellationTokenSource? _refresh;
     private bool _disposed, _dirty, _flushScheduled;
     private int _version, _typing, _foldUpdate;
+    private int? _contextOffset;
+    private readonly Line _contextSeparator;
+    private readonly MenuItem _definitionItem, _referencesItem;
     private string? _typed;
     private Position _start, _end;
     private TextArea Area => Editor.Editor.Area;
@@ -40,10 +45,37 @@ internal sealed class CodeDocument : IDisposable
         Editor = editor;
         _uri = new Uri(editor.Path).AbsoluteUri;
         _completion = new CodeCompletion(Area, editor.View);
+        _contextSeparator = new Line();
+        _definitionItem = new MenuItem("Go to definition", Key.F12, () => RunContext(Feature.Definition));
+        _referencesItem = new MenuItem("Find all references", Key.F12.WithShift, () => RunContext(Feature.References));
+        Area.ContextMenu!.Root!.Add(_contextSeparator, _definitionItem, _referencesItem);
+        Host.App.Mouse.MouseEvent += ContextMouse;
         Buffer.Changing += Changing;
         Buffer.Changed += Changed;
         Area.CaretChanged += Moved;
         Area.HasFocusChanged += (_, _) => { if (!Area.HasFocus) _completion.Dismiss(); };
+    }
+
+    private void RunContext(Feature feature)
+    {
+        // Let the editor dismiss its popover before a project trust dialog takes focus.
+        int? offset = _contextOffset;
+        long revision = Editor.Revision;
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
+        {
+            if (!_disposed && Active && Editor.Revision == revision) Run(feature, offset: offset);
+            return false;
+        });
+    }
+
+    // As in Dbx's QueryEditor, use the pinned editor's hit test for gutters, tabs and wide glyphs.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "MousePositionToOffset")]
+    private static extern int MouseOffset(Terminal.Gui.Editor.Editor editor, System.Drawing.Point position);
+
+    private void ContextMouse(object? sender, Mouse mouse)
+    {
+        if (Active && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked) && mouse.View == Area)
+            _contextOffset = MouseOffset(Area, Area.ScreenToViewport(mouse.ScreenPosition));
     }
 
     private Position At(int offset)
@@ -162,6 +194,7 @@ internal sealed class CodeDocument : IDisposable
     internal bool HandleKey(Key key)
     {
         if (!Focused) return false;
+        _contextOffset = null;
         Editor.Editor.Status.ClearMessage();
         _typed = null;
         if (_completion.HandleKey(key)) return true;
@@ -201,7 +234,7 @@ internal sealed class CodeDocument : IDisposable
 
     internal void Start() => _owner.Use(this, () => { if (Active) Message("Language server connected."); });
 
-    internal void Run(Feature feature, bool include = false, bool automatic = false, string? trigger = null, JsonElement item = default)
+    internal void Run(Feature feature, bool include = false, bool automatic = false, string? trigger = null, JsonElement item = default, int? offset = null)
     {
         Cancel();
         if (!Active || (feature is Feature.Completion or Feature.Resolve && (Area.HasMultipleCarets || Area.HasSelection))) return;
@@ -209,6 +242,7 @@ internal sealed class CodeDocument : IDisposable
         var request = new CancellationTokenSource();
         _request = request;
         int caret = Area.CaretOffset;
+        int position = offset ?? caret;
         long revision = Editor.Revision;
         if (!automatic) Message("Requesting " + feature.ToString().ToLowerInvariant() + "…");
         _owner.Use(this, () =>
@@ -218,7 +252,8 @@ internal sealed class CodeDocument : IDisposable
             request.CancelAfter(TimeSpan.FromSeconds(45));
             _owner.Flush(server);
             long epoch = _owner.Epoch;
-            var response = server.Request(feature, _uri, At(caret), request.Token, include, item, trigger);
+            var at = At(position);
+            var response = server.Request(feature, _uri, at, request.Token, include, item, trigger);
             _ = Receive(response, (result, error) =>
             {
                 if (_request != request) return;
@@ -226,7 +261,7 @@ internal sealed class CodeDocument : IDisposable
                 if (!Focused || Server != server || caret != Area.CaretOffset || revision != Editor.Revision) return;
                 if (epoch != _owner.Epoch) { if (!automatic) Message("Files changed. Repeat the command."); return; }
                 if (error != null) { if (!automatic) Message(error.Message, true); return; }
-                try { Present(feature, result, automatic, include); }
+                try { Present(feature, result, automatic, include, at); }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or JsonException or FormatException)
                 { Message(ex.Message, true); }
             });
@@ -242,7 +277,7 @@ internal sealed class CodeDocument : IDisposable
         _owner.Post(() => { if (!_disposed) done(result, error); });
     }
 
-    private void Present(Feature feature, JsonElement result, bool automatic, bool include)
+    private void Present(Feature feature, JsonElement result, bool automatic, bool include, Position at)
     {
         switch (feature)
         {
@@ -270,7 +305,7 @@ internal sealed class CodeDocument : IDisposable
                 if (locations.Count == 0)
                     Message(result.ValueKind == JsonValueKind.Object && feature == Feature.Definition
                         ? "Definition is not a local file." : $"No {feature.ToString().ToLowerInvariant()} results.");
-                else _owner.Show(this, feature, locations, include);
+                else _owner.Show(this, feature, locations, include, at);
                 break;
         }
     }
@@ -301,6 +336,13 @@ internal sealed class CodeDocument : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Host.App.Mouse.MouseEvent -= ContextMouse;
+        Area.ContextMenu?.Root?.Remove(_contextSeparator);
+        Area.ContextMenu?.Root?.Remove(_definitionItem);
+        Area.ContextMenu?.Root?.Remove(_referencesItem);
+        _contextSeparator.Dispose();
+        _definitionItem.Dispose();
+        _referencesItem.Dispose();
         _owner.Remove(this);
         Cancel();
         _refresh?.Dispose();

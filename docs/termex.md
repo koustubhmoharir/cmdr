@@ -61,7 +61,7 @@ one cannot be closed.
 
 | Key or gesture | Action |
 |---|---|
-| Lang Serv (N) or Shift+F12 | Show running language servers for all projects. Choose Restart or Stop for a server. |
+| Lang Serv (N) or Shift+F12 | Open the language servers dialog. Ctrl+Shift+L also opens it from an editor. |
 | Enter or double-click | Open the file, or enter the folder |
 | Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
@@ -359,23 +359,37 @@ For editor-specific controls and format limits, see the linked editor guides abo
 Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
 in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
 a code command directly. Before starting a server, termex shows its executable, arguments and
-project directory. Only choose **Trust and start** for projects and tools you trust.
-Loading a project can execute code. Cancel leaves the file editable. Nothing is
+project directory. **Enter accepts Trust and start**. Check the location and
+executable first because loading a project can execute code. Esc declines and leaves the file editable. Nothing is
 installed or launched just by opening a file in a fresh workspace.
 
 | Key or palette command | Action |
 | --- | --- |
 | F12 | Jump to a definition. Choose from a filtered list if there are several. |
-| Shift+F12 | List references. The palette also offers references including the declaration and reopening the last list. |
+| Shift+F12 | Show references below the editor. The palette also offers references including the declaration and reopening the last list. |
+| Ctrl+Shift+L | Manage all running language servers. |
 | Alt+Left / Alt+Right | Go back / forward through jumps to open tabs. |
 | Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Enter to apply, Esc to dismiss. Tab still indents. |
 | Ctrl+Shift+O | Filter the document outline by symbol or containing type and jump to a name. |
 | Toggle fold / Expand all folds | Collapse or expand the current region, or show the whole file. |
 | Language server | Inspect, restart or stop the server, or choose a different absolute root directory for this tab. |
 
+Right-click a symbol for **Go to definition** or **Find all references**.
+The command uses the clicked position even when the caret is elsewhere.
 If a terminal intercepts a shortcut, use the palette. Esc cancels a pending request.
 An accepted completion and its same-file import edits undo together. Items requiring
 snippets or commands, remote locations and decompiled virtual documents are unsupported.
+
+#### Working with references
+
+Results are grouped by file. Each match shows its line, column and source text.
+Type to filter by path or source text. Use Up and Down to select a match, Left
+and Right to read long lines, and Enter or a click to jump to the source.
+F6 switches focus between the editor and the results.
+
+Press **Ctrl+T** in the results or click **Move to tab** to keep that list in
+its own tab while you search for other symbols. Results are snapshots. Run the
+search again after editing. Esc clears the filter first, then closes the list.
 
 #### Installing language servers
 
@@ -429,9 +443,10 @@ tab using a server, choose **Stop**, **Leave running** or **Cancel close**.
 Closing several tabs asks once per affected server. A server left running stays
 available when you reopen a file in the same project.
 
-Click **Lang Serv (N)** in the directory browser or press Shift+F12 to manage
-running servers, including those with no open tabs. Filter by language or project
-directory and choose **Stop** or **Restart**. Restart reconnects open buffers
+Press **Ctrl+Shift+L** or choose **Language servers** from the F10 menu.
+In the directory browser you can also click **Lang Serv (N)** or press Shift+F12.
+Each row shows the language, project root and number of open tabs. Select a row
+and choose **Stop** or **Restart**. Restart reconnects open buffers
 with their unsaved text. Quitting termex stops every server without this prompt.
 
 Optional overrides go in the same [settings.json](#columns-and-formats) as browser

@@ -93,12 +93,11 @@ while True:
                 Assert.False(File.Exists(marker));
                 app.Keyboard.RaiseKeyDownEvent(Key.Space.WithCtrl);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Trust prompt")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog == null, "Dismissed trust prompt")) yield return tick;
                 Assert.False(File.Exists(marker));
                 app.Keyboard.RaiseKeyDownEvent(Key.Space.WithCtrl);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Second trust prompt")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => session.Code?.Server?.Running == true, "Language server")) yield return tick;
                 Assert.True(File.Exists(marker));
@@ -120,9 +119,21 @@ while True:
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 0, "Outline jump")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);
-                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "References")) yield return tick;
+                foreach (bool tick in UiScenario.Until(() => workspace.DockedReferences is { HasFocus: true }, "References")) yield return tick;
+                var references = workspace.DockedReferences!;
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 1, "Reference jump")) yield return tick;
+                Assert.Same(references, workspace.DockedReferences);
+                app.Keyboard.RaiseKeyDownEvent(Key.F6);
+                Assert.True(references.HasFocus);
+                app.Keyboard.RaiseKeyDownEvent(Key.T.WithCtrl);
+                Assert.Null(workspace.DockedReferences);
+                var referenceTab = workspace.Active!;
+                Assert.Same(references, referenceTab.View);
+                Assert.True(references.Detached);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => workspace.Active == session, "Reference tab jump")) yield return tick;
+                workspace.Close(referenceTab);
                 if (!csharp) yield break;
                 var server = session.Code!.Server;
                 Assert.True(workspace.Open(nestedFile));
@@ -132,10 +143,13 @@ while True:
                 Assert.Same(server, nestedSession.Code!.Server);
                 Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
                 app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);
-                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "Nested references")) yield return tick;
+                foreach (bool tick in UiScenario.Until(() => workspace.DockedReferences is { HasFocus: true }, "Nested references")) yield return tick;
                 Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => nestedView.Area.CaretOffset == 1, "Nested reference jump")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.F6);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                Assert.Null(workspace.DockedReferences);
             }
         }
         finally { Directory.Delete(folder, true); }

@@ -179,7 +179,7 @@ public class ServerToolsTests
             foreach (bool tick in UiScenario.Until(() => File.Exists(marker), "Installer execution")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Trust prompt")) yield return tick;
             Assert.True(File.Exists(Path.Combine(s.Root, "tools", "gopls", "v0.25.0", "gopls")));
-            app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            app.Keyboard.RaiseKeyDownEvent(Key.Esc);
             foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog == null, "Declined trust")) yield return tick;
             Assert.True(session.Code?.Server?.Running != true);
         }

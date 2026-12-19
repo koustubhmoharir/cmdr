@@ -94,9 +94,9 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     {
         string question = $"{profile.Executable} {string.Join(' ', profile.Arguments)}\n{profile.Root}\n{profile.Warning}\n" +
             "Loading a project can run code. Trust this server and project for this session?";
-        Confirm.Choose(workspace.App, doc.Editor.View, "Start language server", question, ["Cancel", "Trust and start"], choice =>
+        Confirm.Choose(workspace.App, doc.Editor.View, "Start language server", question, ["Trust and start", "Cancel"], choice =>
         {
-            if (choice != 1 || !doc.Active) { doc.Cancel(); return; }
+            if (choice != 0 || !doc.Active) { doc.Cancel(); return; }
             if (_projects.Any(p => Same(p.Server.Profile, profile))) { Use(doc, ready); return; }
             doc.Message(profile.AutoLoadsCSharpProjects
                 ? "Starting language server and loading C# projects…" : "Starting language server…");
@@ -158,7 +158,8 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         var buffer = document.Editor.Editor.Area.Document!;
         if (location.Start.Line >= buffer.LineCount) return "";
         var line = buffer.GetLineByNumber(location.Start.Line + 1);
-        return buffer.GetText(line.Offset, Math.Min(line.Length, 200)).Trim();
+        int offset = PreviewOffset(line.Length, location);
+        return PreviewText(buffer.GetText(line.Offset + offset, Math.Min(line.Length - offset, PreviewLength)), offset);
     }
 
     internal void Manage(CodeDocument doc)
@@ -167,9 +168,9 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         if (server is null && Resolve(doc, true) is { } profile)
         {
             Confirm.Choose(workspace.App, doc.Editor.View, "Language server stopped",
-                $"{profile.Executable}\n{profile.Root}\n{profile.Warning}", ["Close", "Start", "Change root"], choice =>
+                $"{profile.Executable}\n{profile.Root}\n{profile.Warning}", ["Start", "Close", "Change root"], choice =>
                 {
-                    if (choice == 1) doc.Start();
+                    if (choice == 0) doc.Start();
                     if (choice == 2) ChangeRoot(doc, profile.Root);
                 });
         }

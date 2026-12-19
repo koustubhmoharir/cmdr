@@ -3,11 +3,36 @@ using Shared.Tui;
 using Shared.Core;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 
 namespace Termex.Tests;
 
 public sealed class LanguageLifetimeTests
 {
+    [Fact]
+    public void Server_dialog_actions_apply_to_selected_row()
+    {
+        using IApplication app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(80, 25);
+        using var window = new Window();
+        UiScenario.Run(app, window, Steps);
+
+        IEnumerable<bool> Steps()
+        {
+            using var dialog = new LanguageServersDialog(app, ["Go /first (1 tab)", "Go /second (2 tabs)"]);
+            app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
+            {
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+                app.Keyboard.RaiseKeyDownEvent(Key.R.WithAlt);
+                return false;
+            });
+            app.Run(dialog);
+            Assert.Equal((1, true), dialog.Result);
+            yield break;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -65,7 +90,6 @@ while True:
                 var view = Assert.IsType<TextEditorView>(firstSession.View);
                 app.Keyboard.RaiseKeyDownEvent(Key.Space.WithCtrl);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Trust prompt")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => firstSession.Code?.Server?.Running == true, "Server start")) yield return tick;
                 var server = firstSession.Code!.Server!;
@@ -86,6 +110,14 @@ while True:
                 Assert.True(server.Running);
                 yield return true;
                 Assert.Contains("Lang Serv (1)", UiScenario.Row(app, 24));
+                app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
+                {
+                    Assert.IsType<LanguageServersDialog>(app.TopRunnableView);
+                    app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                    return false;
+                });
+                app.Keyboard.RaiseKeyDownEvent(Key.L.WithCtrl.WithShift);
+                Assert.True(server.Running);
                 if (usePopup)
                 {
                     ClickServerAction(restart: true);
@@ -127,9 +159,8 @@ while True:
                 bool shown = false;
                 app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
                 {
-                    shown = app.TopRunnableView is FilterListDialog;
-                    if (!restart) app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
-                    app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                    shown = app.TopRunnableView is LanguageServersDialog;
+                    app.Keyboard.RaiseKeyDownEvent(restart ? Key.R.WithAlt : Key.S.WithAlt);
                     return false;
                 });
                 app.Mouse.RaiseMouseEvent(new Mouse

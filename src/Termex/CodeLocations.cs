@@ -15,13 +15,13 @@ internal sealed partial class LanguageController
         public void RefreshPreviews() => RefreshLabels();
     }
 
-    private sealed record References(string Source, Position At, bool Include, long Epoch, IReadOnlyList<CodeLocation> Items);
+    private sealed record References(string Root, string Source, Position At, bool Include, long Epoch, IReadOnlyList<CodeLocation> Items);
     private References? _references;
 
     internal void Reopen(CodeDocument doc)
     {
         if (_references is not { } last) { doc.Message("No previous references."); return; }
-        if (last.Epoch == Epoch) Show(doc, Feature.References, last.Items, last.Include, true);
+        if (last.Epoch == Epoch) ShowReferences(last);
         else
         {
             workspace.GoToCode(last.Source, last.At.Line + 1, last.At.Character, () =>
@@ -32,18 +32,18 @@ internal sealed partial class LanguageController
         }
     }
 
-    internal void Show(CodeDocument doc, Feature feature, IReadOnlyList<CodeLocation> items, bool include, bool reopen = false)
+    internal void Show(CodeDocument doc, Feature feature, IReadOnlyList<CodeLocation> items, bool include, Position at)
     {
-        var area = doc.Editor.Editor.Area;
-        if (feature == Feature.References && !reopen)
+        string root = doc.Server?.Profile.Root ?? Path.GetDirectoryName(doc.Editor.Path)!;
+        if (feature == Feature.References)
         {
-            var pos = area.Document!.GetLocation(area.CaretOffset);
-            _references = new(doc.Editor.Path, new(pos.Line - 1, pos.Column - 1), include, Epoch, items);
+            _references = new(root, doc.Editor.Path, at, include, Epoch, items);
+            ShowReferences(_references);
+            return;
         }
         int index = 0;
         if (feature != Feature.Definition || items.Count > 1)
         {
-            string root = doc.Server?.Profile.Root ?? Path.GetDirectoryName(doc.Editor.Path)!;
             var missing = new List<(CodeLocation Item, int Index)>();
             string[] labels = items.Select((item, i) =>
             {
@@ -57,7 +57,7 @@ internal sealed partial class LanguageController
             using var dialog = new Picker(workspace, $"{feature} ({items.Count})", labels);
             long before = Epoch;
             using var loading = new CancellationTokenSource();
-            if (missing.Count != 0) _ = LoadPreviews(dialog, labels, missing, loading.Token);
+            if (missing.Count != 0) _ = LoadPreviews(dialog.RefreshPreviews, labels, missing, loading.Token);
             try { workspace.App.Run(dialog); }
             finally { loading.Cancel(); }
             if (dialog.Result is not int selected || before != Epoch || !doc.Active) return;
@@ -67,8 +67,30 @@ internal sealed partial class LanguageController
         workspace.GoToCode(target.Path, target.Start.Line + 1, target.Start.Character);
     }
 
-    // Read each closed file once, in result order, without blocking the modal picker.
-    private async Task LoadPreviews(Picker picker, string[] labels,
+    private void ShowReferences(References results)
+    {
+        var missing = new List<(CodeLocation Item, int Index)>();
+        string[] previews = results.Items.Select((item, index) =>
+        {
+            if (Preview(item) is { } preview) return preview;
+            missing.Add((item, index));
+            return "";
+        }).ToArray();
+        var view = new ReferenceView(results.Root, results.Items, previews);
+        var loading = new CancellationTokenSource();
+        workspace.ShowReferences(view, results.Source, results.At.Line + 1, loading);
+        if (missing.Count != 0) _ = LoadPreviews(view.RefreshPreviews, previews, missing, loading.Token);
+    }
+
+    // Bound memory for generated files, keeping the match in the preview even on very long lines.
+    private const int PreviewLength = 1024;
+    private static int PreviewOffset(int length, CodeLocation item) =>
+        length <= PreviewLength ? 0 : Math.Max(0, Math.Min(length, item.Start.Character) - 40);
+    private static string PreviewText(string text, int offset) =>
+        (offset > 0 ? "…" : "") + text.Trim().Replace("\t", "    ");
+
+    // Read each closed file once, in result order, without blocking the UI.
+    private async Task LoadPreviews(Action refresh, string[] labels,
         List<(CodeLocation Item, int Index)> missing, CancellationToken token)
     {
         await Task.Run(() =>
@@ -94,7 +116,8 @@ internal sealed partial class LanguageController
                             if (line == null) break;
                         }
                         if (line is null) break;
-                        batch.Add((index, line[..Math.Min(200, line.Length)].Trim()));
+                        int offset = PreviewOffset(line.Length, item);
+                        batch.Add((index, PreviewText(line.Substring(offset, Math.Min(PreviewLength, line.Length - offset)), offset)));
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -111,7 +134,7 @@ internal sealed partial class LanguageController
                 {
                     if (token.IsCancellationRequested) return;
                     foreach (var (index, text) in ready) labels[index] += text;
-                    picker.RefreshPreviews();
+                    refresh();
                 });
             }
         }).ConfigureAwait(false);
