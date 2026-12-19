@@ -88,7 +88,62 @@ public sealed class TablesAndViewsTests : IDisposable
         Assert.Contains("~12 004 rows", screen.Text(customers), StringComparison.Ordinal);
         Assert.Contains("~1 204 331 rows", screen.Text(screen.RowOf("sales.orders")), StringComparison.Ordinal);
         Assert.True(screen.RowOf("sales.v_open_orders") > screen.RowOf("sales.orders"));
-        Assert.StartsWith("Enter Open  ^F Find  ←→ Fold  ^C Copy  Alt+R Refresh", screen.Text(HintsRow), StringComparison.Ordinal);
+        Assert.StartsWith("Ins Create  Enter Open  ^F Find  ←→ Fold  ^C Copy", screen.Text(HintsRow), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Insert_opens_create_table_on_empty_listing_and_cancel_opens_no_query(bool outline)
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => { if (outline) Press(Key.CursorDown); },
+            () => PressAndPlay(Key.InsertChar, PlayerStep.On<CreateTableDialog>(_ => Press(Key.Esc))),
+        ]);
+
+        Assert.Null(SelectedQuery());
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
+        Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
+        Assert.Equal(Key.InsertChar, View.PaletteCommands.Single(command => command.Name == "Create table…").Key);
+    }
+
+    [Fact]
+    public void Create_table_preview_opens_query_without_executing_it()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => PressAndPlay(Key.InsertChar,
+                PlayerStep.On<CreateTableDialog>(dialog =>
+                {
+                    dialog.SchemaField.Text = "sales";
+                    dialog.NameField.Text = "Orders";
+                    dialog.ColumnsList.SetFocus();
+                    Press(Key.InsertChar);
+                }),
+                PlayerStep.On<ColumnDialog>(dialog =>
+                {
+                    dialog.NameField.Text = "id";
+                    dialog.TypeField.Text = "integer";
+                    dialog.NullableBox.Value = CheckState.UnChecked;
+                    dialog.PrimaryKeyBox.Value = CheckState.Checked;
+                    Press(Key.Enter);
+                }),
+                PlayerStep.On<CreateTableDialog>(dialog =>
+                {
+                    Assert.Single(dialog.Columns);
+                    Press(Key.Enter);
+                })),
+        ]);
+
+        QueryTab query = SelectedQuery()!;
+        Assert.Equal("create Orders", query.Title);
+        Assert.Contains("CREATE TABLE", query.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Orders", query.Text, StringComparison.Ordinal);
+        Assert.Contains("PRIMARY KEY", query.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
     }
 
     [Fact]

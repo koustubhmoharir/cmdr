@@ -258,8 +258,12 @@ value used in the tab or the declared default.
 ### Tables and views
 
 The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of the connection's database and shows each
-one's details in place. It is read-only. It works on every provider; SQL Server and PostgreSQL show the most. A connection
+one's details in place. It works on every provider; SQL Server and PostgreSQL show the most. A connection
 opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
+
+Press Insert or choose **Create table…** from the command palette to design a table. Enter its exact name, including case,
+and optionally its schema. Add columns with their types and choose nullable and primary key settings. **Preview SQL** opens
+the generated statement in a query tab. Press F5 to execute it, then return to Tables and views and press Alt+R to refresh.
 
 ```
  Filter: ord▏                                                        37 of 412
@@ -308,6 +312,7 @@ opens on this tab, alone and selected, when its provider offers it; otherwise it
 
 | Key | Action |
 |---|---|
+| Insert | Create a table. In the designer, use Insert to add a column, F2 to edit it and Delete to remove it. |
 | Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
 | Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
 | Shift+Right | Expand the object with all its sections |

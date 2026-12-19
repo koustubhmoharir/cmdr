@@ -44,6 +44,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     private static readonly IReadOnlyList<PaletteCommand> Commands =
     [
+        new PaletteCommand("Create table…", Key.InsertChar, "Ins"),
         new PaletteCommand("Expand all", Key.CursorRight.WithShift, "⇧→"),
         new PaletteCommand("Copy line", Key.C.WithCtrl, "^C"),
         new PaletteCommand("Refresh", Key.R.WithAlt, "Alt+R"),
@@ -137,7 +138,9 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     }
 
     /// <inheritdoc/>
-    public override Hint? Hints => KeyHints.Join(
+    public override Hint? Hints => _definitionsOnly ? CommonHints : KeyHints.Join(KeyHints.Bound(Key.InsertChar, "Ins Create"), CommonHints);
+
+    private static Hint CommonHints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.CursorRight, "←→ Fold"),
@@ -147,7 +150,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
-        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab).ToArray() :
+        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab && command.Key != Key.InsertChar).ToArray() :
         _outline.Capabilities.HasFlag(CatalogCapabilities.ColumnSearch) ? CommandsWithColumnSearch : Commands;
 
     /// <summary>The line the cursor is on, for the tests and the outline's drawing.</summary>
@@ -531,7 +534,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     // focus; Esc clears the text when it has some. Returns true for a key it handled.
     private bool OnFilterKey(Key key)
     {
-        if (OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
+        if (CreateTable(key) || OnColumnKey(key) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -563,7 +566,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     /// <returns><c>true</c> when the key is handled; a key that is declined goes to the window.</returns>
     internal bool OnOutlineKey(Key key)
     {
-        if ((!_definitionsOnly && OnColumnKey(key)) || OnSearchKey(key) || OnStatementKey(key))
+        if ((!_definitionsOnly && (CreateTable(key) || OnColumnKey(key))) || OnSearchKey(key) || OnStatementKey(key))
         {
             return true;
         }
@@ -646,6 +649,21 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         }
 
         return false;
+    }
+
+    private bool CreateTable(Key key)
+    {
+        if (key != Key.InsertChar)
+        {
+            return false;
+        }
+
+        if (CreateTableDialog.Ask(_app, _connection.Spec.ProviderInfo) is { } result)
+        {
+            _openQuery("create " + result.Name, result.Sql);
+        }
+
+        return true;
     }
 
     // The cursor moves by the keys of navigation. Returns true for a key of navigation.
