@@ -641,8 +641,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
                 int? decision;
                 if (ClosePrompt != null) decision = ClosePrompt(tab.Session);
                 else if (!tab.Session.IsDirty)
-                    decision = Confirm.Choose(App, "Close document", $"{tab.Session.Path}\n{tab.Session.LossWarning}", "_Close", "_Cancel") == 0 ? 1 : 2;
-                else decision = Confirm.Choose(App, "Close document", $"{tab.Session.SavePath}\n{tab.Session.LossWarning}\nSave changes?", "_Save", "_Discard", "_Cancel");
+                    decision = Confirm.Choose(App, "Close document", Confirm.FileQuestion(tab.Session.Path, "Close this document?", tab.Session.LossWarning), "_Close", "_Cancel") == 0 ? 1 : 2;
+                else decision = Confirm.Choose(App, "Close document", Confirm.FileQuestion(tab.Session.SavePath, "Save changes?", tab.Session.LossWarning ?? "Discard removes your unsaved edits."), "_Save", "_Discard", "_Cancel");
                 if (decision is null or 2) { Abort(tab); return; }
                 if (decision == 0)
                 {
@@ -1265,25 +1265,24 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         || (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
         || _jobs.Unseen is not null;
 
-    /// <summary>
-    /// The question about the items that could not go to the Trash: one item by its name, with its reason, else the names of up to three and how many more.
-    /// Pure.
-    /// </summary>
-    internal static string SetAsideQuestion(IReadOnlyList<FileJobError> items)
+    /// <summary>Ask separately about items that could not be moved to the Trash.</summary>
+    internal static IReadOnlyList<DialogField> SetAsideQuestion(IReadOnlyList<FileJobError> items)
     {
-        ArgumentNullException.ThrowIfNull(items);
+        var fields = new List<DialogField>
+        {
+            new("", $"{Items(items.Count)} cannot go to the {TrashBin.Name}.", FieldKind.Heading)
+        };
+        foreach (var item in items.Take(3)) fields.Add(new("Path", item.Path, FieldKind.File));
+        if (items.Count > 3) fields.Add(new("", $"and {items.Count - 3:N0} more"));
         if (items.Count == 1)
         {
-            // The message starts with the quoted full path; the dialog names the item, as the confirmation did.
-            FileJobError item = items[0];
-            string quoted = $"'{item.Path}'";
-            string message = item.Message.StartsWith(quoted, StringComparison.Ordinal) ? Path.GetFileName(item.Path) + item.Message[quoted.Length..] : item.Message;
-            return $"{message} Delete it permanently?";
+            var item = items[0];
+            string prefix = $"'{item.Path}' cannot go to the {TrashBin.Name}: ";
+            string reason = item.Message.StartsWith(prefix, StringComparison.Ordinal) ? item.Message[prefix.Length..] : item.Message;
+            fields.Add(new("Reason", reason));
         }
-
-        string names = string.Join(", ", items.Take(3).Select(item => Path.GetFileName(item.Path)));
-        string more = items.Count > 3 ? $" and {items.Count - 3} more" : string.Empty;
-        return $"{Items(items.Count)} cannot go to the {TrashBin.Name}: {names}{more}. Delete them permanently?";
+        fields.Add(new("", items.Count == 1 ? "Delete it permanently?" : "Delete them permanently?", FieldKind.Warning));
+        return fields;
     }
 
     private bool Recheck()

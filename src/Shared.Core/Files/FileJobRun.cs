@@ -660,7 +660,8 @@ internal sealed partial class FileJobRun
     {
         (long? sourceSize, DateTime? sourceModified) = DetailsOf(source, kind);
         (long? targetSize, DateTime? targetModified) = DetailsOf(target, targetKind);
-        return new FileConflict(source, target, folderInvolved, canOverwrite, sourceSize, sourceModified, targetSize, targetModified);
+        return new FileConflict(source, target, folderInvolved, canOverwrite, sourceSize, sourceModified, targetSize, targetModified)
+            { TargetIsFolder = targetKind == EntryKind.Folder };
     }
 
     private static (long? Size, DateTime? Modified) DetailsOf(string path, EntryKind kind)

@@ -191,7 +191,7 @@ public sealed class WorkspaceJobTests
             foreach (bool tick in UiScenario.Until(() => c.Browser.List.Current?.Name == "a.txt", "The cursor")) yield return tick;
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            c.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
+            c.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message.Single().Value, choices)); chosen(0); };
             Press(c, Key.M.WithAlt);
             foreach (bool tick in UiScenario.Until(() => File.Exists(System.IO.Path.Combine(c.Destination, "a.txt")), "The move")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -373,13 +373,18 @@ public sealed class WorkspaceJobTests
     {
         string trash = TrashBin.Name;
         var one = new FileJobError("/src/a.txt", $"'/src/a.txt' cannot go to the {trash}: its file system has no Trash you can write to.");
-        Assert.Equal(
-            $"a.txt cannot go to the {trash}: its file system has no Trash you can write to. Delete it permanently?",
-            Workspace.SetAsideQuestion([one]));
+        var question = Workspace.SetAsideQuestion([one]);
+        Assert.Equal(new DialogField("Path", one.Path, FieldKind.File), question[1]);
+        Assert.Equal("its file system has no Trash you can write to.", question[2].Value);
+        Assert.Equal(FieldKind.Warning, question[^1].Kind);
+        Assert.Equal("Delete it permanently?", question[^1].Value);
 
         FileJobError[] several = new[] { "a", "b", "c", "d" }.Select(name => new FileJobError($"/src/{name}.txt", "a reason")).ToArray();
-        Assert.Equal($"2 items cannot go to the {trash}: a.txt, b.txt. Delete them permanently?", Workspace.SetAsideQuestion(several[..2]));
-        Assert.Equal($"4 items cannot go to the {trash}: a.txt, b.txt, c.txt and 1 more. Delete them permanently?", Workspace.SetAsideQuestion(several));
+        var many = Workspace.SetAsideQuestion(several);
+        Assert.Equal($"4 items cannot go to the {trash}.", many[0].Value);
+        Assert.Equal(several.Take(3).Select(item => item.Path), many.Skip(1).Take(3).Select(f => f.Value));
+        Assert.Equal("and 1 more", many[^2].Value);
+        Assert.Equal("Delete them permanently?", many[^1].Value);
     }
 
     [Fact]

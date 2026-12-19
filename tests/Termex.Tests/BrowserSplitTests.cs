@@ -415,7 +415,7 @@ public sealed class BrowserSplitTests
             CursorTo(h, "a.txt");
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
+            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message.Single().Value, choices)); chosen(0); };
             Press(h, Key.C.WithAlt);
             yield return true;
             Assert.Equal(new[] { ("Copy", $"Copy a.txt to {sub}?", new[] { "Copy", "_Cancel" }) }, asked);
@@ -448,7 +448,7 @@ public sealed class BrowserSplitTests
             Press(h, Key.Space);
 
             var asked = new List<(string Title, string Message, string[] Choices)>();
-            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message, choices)); chosen(0); };
+            h.Browser.Choose = (title, message, choices, chosen) => { asked.Add((title, message.Single().Value, choices)); chosen(0); };
             Press(h, Key.M.WithAlt);
             yield return true;
             Assert.Equal(new[] { ("Move", $"Move 2 items to {sub}?", new[] { "Move", "_Cancel" }) }, asked);

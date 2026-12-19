@@ -25,21 +25,23 @@ internal sealed partial class BrowserView
     private static FileTypeFilter OfExtensions(string name, params string[] extensions) =>
         new(name, entry => entry.IsFolder || extensions.Contains(entry.Extension, StringComparer.OrdinalIgnoreCase));
 
-    /// <summary>The message that asks before entries are deleted. Pure.</summary>
-    internal static string DeleteQuestion(IReadOnlyList<FolderEntry> entries)
+    /// <summary>Keep the selected names and the consequences of deletion visually separate.</summary>
+    internal static List<DialogField> DeleteQuestion(IReadOnlyList<FolderEntry> entries)
     {
-        if (entries.Count == 1)
+        var fields = new List<DialogField>();
+        if (entries.Count > 1) fields.Add(new("Selected", $"{entries.Count:N0} items"));
+        foreach (var entry in entries.Take(3))
         {
-            FolderEntry entry = entries[0];
-            if (entry.IsReparsePoint) return $"Delete the link {entry.Name}? Only the link is deleted, not what it points to.";
-            if (entry.IsFolder) return $"Delete the folder {entry.Name}? Everything in it is deleted too.";
-            return $"Delete {entry.Name}?";
+            string label = entry.IsReparsePoint ? "Link" : entry.IsFolder ? "Folder" : "File";
+            fields.Add(new(label, entry.Name, entry.IsFolder ? FieldKind.Folder : FieldKind.File));
         }
-
-        string names = string.Join(", ", entries.Take(3).Select(entry => entry.Name));
-        string more = entries.Count > 3 ? $" and {entries.Count - 3} more" : string.Empty;
-        string folders = entries.Any(entry => entry.IsFolder) ? " Folders are deleted with everything in them." : string.Empty;
-        return $"Delete {entries.Count} items: {names}{more}?{folders}";
+        if (entries.Count > 3) fields.Add(new("", $"and {entries.Count - 3:N0} more"));
+        if (entries.Any(entry => entry.IsFolder && !entry.IsReparsePoint))
+            fields.Add(new("", "Deleting a folder also deletes its contents.", FieldKind.Warning));
+        if (entries.Any(entry => entry.IsReparsePoint))
+            fields.Add(new("", "Deleting a link leaves its target intact."));
+        fields.Add(new("", "Permanent deletion bypasses the " + TrashBin.Name + ".", FieldKind.Warning));
+        return fields;
     }
 
     // The menus: the groups of the context menu, which the palette lists as one. A group with no command is left out. They are for the active pane.
@@ -513,9 +515,9 @@ internal sealed partial class BrowserView
         string trash = $"Move to _{TrashBin.Name}";
         const string deleteForever = "Delete _permanently";
         string[] choices = permanent ? [deleteForever, trash, "_Cancel"] : [trash, deleteForever, "_Cancel"];
-        string message = DeleteQuestion(targets);
+        var message = DeleteQuestion(targets);
         List<(FolderEntry Entry, string Reason)> unavailable = CannotGoToTrash(targets);
-        if (unavailable.Count > 0) message += $"\n\n{TrashWarning(unavailable, targets.Count, TrashBin.Name)}";
+        if (unavailable.Count > 0) message.Add(new("", TrashWarning(unavailable, targets.Count, TrashBin.Name), FieldKind.Warning));
 
         Choose("Delete", message, choices, choice =>
         {
@@ -539,7 +541,7 @@ internal sealed partial class BrowserView
             string subject = targets.Count == 1 ? targets[0].Name : $"{targets.Count} items";
 
             // The button has no hot key: it would be Alt+C or Alt+M, so holding the key that asks the question would also answer it.
-            Choose(verb, $"{verb} {subject} to {destination}?", [verb, "_Cancel"], choice =>
+            Choose(verb, [new("", $"{verb} {subject} to {destination}?")], [verb, "_Cancel"], choice =>
             {
                 if (choice == 0) StartJob(kind, targets, destination);
             });

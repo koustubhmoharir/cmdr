@@ -24,13 +24,15 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>, IScopedDialog
     private ConflictDialog(FileConflict conflict, string? dateFormat)
     {
         Title = "Already exists";
-        Width = ContentWidth + 2;
+        var fields = InfoFields(conflict, CultureInfo.CurrentCulture, dateFormat);
+        int preferred = Math.Clamp(fields.Max(f => TextWidth.Columns(f.Value) + (f.Label.Length > 0 ? 10 : 0)), ContentWidth, 86);
+        Width = Dim.Func(_ => Math.Min(preferred + 2, SuperView?.Viewport.Width ?? App!.Screen.Width));
         Height = 12;
 
         int row = 0;
-        foreach (string line in InfoLines(conflict, CultureInfo.CurrentCulture, dateFormat))
+        foreach (DialogField field in fields)
         {
-            Add(new Label { X = 0, Y = row, Width = Dim.Fill(), Height = 1, Text = line });
+            Add(new FieldRow(10, field) { X = 0, Y = row, Width = Dim.Fill(), Height = 1 });
             row++;
         }
 
@@ -99,38 +101,31 @@ internal sealed class ConflictDialog : Dialog<ConflictAnswer?>, IScopedDialog
         return choices;
     }
 
-    /// <summary>
-    /// The lines above the choices: the target path cut to fit, the new and the existing item's size and date when they are known, and why the target
-    /// cannot be overwritten. The dates are in the date format (see <see cref="ModifiedText.Pattern"/>). Each line fits the content width. Pure apart from
-    /// the culture.
-    /// </summary>
-    /// <param name="dateFormat">The date format, which must be usable (see <see cref="ModifiedText.Problem"/>), or null for Automatic.</param>
-    internal static IReadOnlyList<string> InfoLines(FileConflict conflict, CultureInfo culture, string? dateFormat)
+    /// <summary>Fields above the choices, with matching columns for the two items.</summary>
+    internal static IReadOnlyList<DialogField> InfoFields(FileConflict conflict, CultureInfo culture, string? dateFormat)
     {
         ArgumentNullException.ThrowIfNull(conflict);
         ArgumentNullException.ThrowIfNull(culture);
-        IReadOnlyList<ModifiedRun> runs = ModifiedText.Split(ModifiedText.Pattern(dateFormat, culture));
-        var lines = new List<string> { FilePaths.CutMiddle(conflict.Target, ContentWidth) };
-        if (Describe(conflict.SourceSize, conflict.SourceModified, runs, culture) is { } source) lines.Add(Fit($"New: {source}"));
-        if (Describe(conflict.TargetSize, conflict.TargetModified, runs, culture) is { } target) lines.Add(Fit($"Existing: {target}"));
-        if (!conflict.CanOverwrite)
+        var runs = ModifiedText.Split(ModifiedText.Pattern(dateFormat, culture));
+        string? sourceSize = conflict.SourceSize is { } sourceBytes ? ByteSize.Format(sourceBytes, culture) : null;
+        string? targetSize = conflict.TargetSize is { } targetBytes ? ByteSize.Format(targetBytes, culture) : null;
+        int sizeWidth = Math.Max(TextWidth.Columns(sourceSize ?? ""), TextWidth.Columns(targetSize ?? ""));
+        var fields = new List<DialogField> { new("", conflict.Target, conflict.TargetIsFolder ? FieldKind.Folder : FieldKind.File) };
+        void AddItem(string label, string? size, DateTime? modified)
         {
-            lines.Add(Fit(conflict.IsFolderInvolved ? "A folder cannot be overwritten." : "The target is the source, so it cannot be overwritten."));
+            if (size is null && modified is null) return;
+            string date = modified is { } value ? ModifiedText.Format(value, runs, culture) : "";
+            string text = sizeWidth > 0 && date.Length > 0
+                ? TextWidth.Fit(size ?? "", sizeWidth) + "  " + date
+                : size ?? date;
+            fields.Add(new DialogField(label, text));
         }
-
-        return lines;
+        AddItem("New", sourceSize, conflict.SourceModified);
+        AddItem("Existing", targetSize, conflict.TargetModified);
+        if (!conflict.CanOverwrite)
+            fields.Add(new DialogField("", conflict.IsFolderInvolved ? "A folder cannot be overwritten." : "Source and target are the same file.", FieldKind.Warning));
+        return fields;
     }
-
-    // The size and the date of an item, each when it is known: a folder and a link have no size, and an unreadable path has no date.
-    private static string? Describe(long? size, DateTime? modified, IReadOnlyList<ModifiedRun> runs, CultureInfo culture)
-    {
-        var parts = new List<string>();
-        if (size is { } bytes) parts.Add(ByteSize.Format(bytes, culture));
-        if (modified is { } date) parts.Add(ModifiedText.Format(date, runs, culture));
-        return parts.Count == 0 ? null : string.Join(", ", parts);
-    }
-
-    private static string Fit(string text) => TextWidth.Truncate(text, ContentWidth);
 
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Shared.Core;
+using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
@@ -13,7 +14,7 @@ public sealed class JobDialogTests
     private static readonly FileConflict Overwritable = new(
         "/src/report.txt", "/dest/report.txt", false, true, 1536, new DateTime(2026, 12, 13, 10, 5, 0), 2048, new DateTime(2026, 11, 2, 8, 30, 0));
 
-    private static readonly FileConflict NotOverwritable = new("/src/docs", "/dest/docs", true, false, null, null, null, null);
+    private static readonly FileConflict NotOverwritable = new("/src/docs", "/dest/docs", true, false, null, null, null, null) { TargetIsFolder = true };
 
     // The keys that move the selection down, then the keys given.
     private static Key[] Down(int times, params Key[] then) => [.. Enumerable.Repeat(Key.CursorDown, times), .. then];
@@ -76,36 +77,49 @@ public sealed class JobDialogTests
     [Fact]
     public void The_lines_name_the_target_and_give_the_size_and_date_of_both_when_known()
     {
-        var lines = ConflictDialog.InfoLines(Overwritable, CultureInfo.InvariantCulture, null);
+        var lines = ConflictDialog.InfoFields(Overwritable, CultureInfo.InvariantCulture, null);
         Assert.Equal(
             new[]
             {
                 "/dest/report.txt",
-                "New: 1.5 KB, 2026-12-13 10:05",
-                "Existing: 2.0 KB, 2026-11-02 08:30",
+                "1.5 KB  2026-12-13 10:05",
+                "2.0 KB  2026-11-02 08:30",
             },
-            lines);
+            lines.Select(f => f.Value));
+    }
+
+    [Fact]
+    public void Conflict_fields_style_the_target_and_align_item_values()
+    {
+        var fields = ConflictDialog.InfoFields(Overwritable with { SourceSize = 2 }, CultureInfo.InvariantCulture, null);
+        Assert.Equal(FieldKind.File, fields[0].Kind);
+        Assert.Equal("/dest/report.txt", fields[0].Value);
+        Assert.Equal("New", fields[1].Label);
+        Assert.Equal("Existing", fields[2].Label);
+        Assert.Equal(fields[1].Value.IndexOf("2026", StringComparison.Ordinal), fields[2].Value.IndexOf("2026", StringComparison.Ordinal));
+        Assert.Equal(FieldKind.Warning, ConflictDialog.InfoFields(NotOverwritable, CultureInfo.InvariantCulture, null)[1].Kind);
     }
 
     [Fact]
     public void The_dates_are_in_the_chosen_date_format()
     {
-        var lines = ConflictDialog.InfoLines(Overwritable, CultureInfo.InvariantCulture, "dd/MM/yyyy h:mm tt");
+        var lines = ConflictDialog.InfoFields(Overwritable, CultureInfo.InvariantCulture, "dd/MM/yyyy h:mm tt");
         Assert.Equal(
             new[]
             {
                 "/dest/report.txt",
-                "New: 1.5 KB, 13/12/2026 10:05 AM",
-                "Existing: 2.0 KB, 02/11/2026 8:30 AM",
+                "1.5 KB  13/12/2026 10:05 AM",
+                "2.0 KB  02/11/2026 8:30 AM",
             },
-            lines);
+            lines.Select(f => f.Value));
     }
 
     [Fact]
     public void A_folder_conflict_says_why_it_cannot_be_overwritten_and_gives_no_size()
     {
-        var lines = ConflictDialog.InfoLines(NotOverwritable, CultureInfo.InvariantCulture, null);
-        Assert.Equal(new[] { "/dest/docs", "A folder cannot be overwritten." }, lines);
+        var lines = ConflictDialog.InfoFields(NotOverwritable, CultureInfo.InvariantCulture, null);
+        Assert.Equal(FieldKind.Folder, lines[0].Kind);
+        Assert.Equal(new[] { "/dest/docs", "A folder cannot be overwritten." }, lines.Select(f => f.Value));
     }
 
     [Fact]
@@ -113,7 +127,9 @@ public sealed class JobDialogTests
     {
         string target = "/" + new string('a', 60) + "/report-final-version.txt";
         var conflict = new FileConflict("/src/x", target, false, true, null, null, null, null);
-        string first = ConflictDialog.InfoLines(conflict, CultureInfo.InvariantCulture, null)[0];
+        var field = ConflictDialog.InfoFields(conflict, CultureInfo.InvariantCulture, null)[0];
+        var (dir, name) = FilePaths.FitPath(field.Value, ConflictDialog.ContentWidth);
+        string first = dir + name;
         Assert.True(Shared.Tui.TextWidth.Columns(first) <= 38);
         Assert.StartsWith("/aaa", first);
         Assert.EndsWith("final-version.txt", first);
@@ -187,17 +203,28 @@ public sealed class JobDialogTests
     public void The_problem_list_shows_the_first_eight_messages_and_how_many_more()
     {
         var errors = Enumerable.Range(1, 11).Select(i => new FileJobError($"/x/{i}", $"Cannot copy item {i}.")).ToArray();
-        string[] lines = ProblemsDialog.Lines(errors, 56);
-        Assert.Equal(9, lines.Length);
-        Assert.Equal("Cannot copy item 1.", lines[0]);
-        Assert.Equal("Cannot copy item 8.", lines[7]);
-        Assert.Equal("and 3 more", lines[8]);
+        var fields = ProblemsDialog.Fields(errors);
+        Assert.Equal(8, fields.Count(f => f.Kind == FieldKind.File));
+        Assert.Equal(new DialogField("Problem", "Cannot copy item 1.", FieldKind.Warning), fields[0]);
+        Assert.Equal("/x/8", fields[^2].Value);
+        Assert.Equal("and 3 more", fields[^1].Value);
     }
 
     [Fact]
-    public void A_short_problem_list_lists_every_message_and_no_count()
+    public void Repeated_problems_share_a_reason_and_preserve_the_paths_and_other_destinations()
     {
-        var errors = new[] { new FileJobError("/a", "Cannot copy a."), new FileJobError("/b", "Cannot copy b.") };
-        Assert.Equal(new[] { "Cannot copy a.", "Cannot copy b." }, ProblemsDialog.Lines(errors, 56));
+        FileJobError[] errors = [
+            new("/a", "Cannot copy '/a' to '/out'."),
+            new("/b", "Cannot copy '/b' to '/out'."),
+            new("/c", "No access.")
+        ];
+        Assert.Equal(new DialogField[]
+        {
+            new("Problem", "Cannot copy this item to '/out'.", FieldKind.Warning),
+            new("Path", "/a", FieldKind.File),
+            new("Path", "/b", FieldKind.File),
+            new("Problem", "No access.", FieldKind.Warning),
+            new("Path", "/c", FieldKind.File)
+        }, ProblemsDialog.Fields(errors));
     }
 }

@@ -139,7 +139,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             return;
         }
 
-        Confirm.Choose(_host.App, _view, "Changed on disk", $"{Path} changed on disk.", ["Cancel", "Reload", "Keep mine"], choice => AnswerChangedOnDisk(choice, done));
+        Confirm.Choose(_host.App, _view, "Changed on disk", Confirm.FileQuestion(Path, "Reload the file or keep your changes?", IsDirty ? "Reloading discards your unsaved changes." : null), ["Cancel", "Reload", "Keep mine"], choice => AnswerChangedOnDisk(choice, done));
     }
 
     private void AnswerChangedOnDisk(int? choice, Action<bool> done)
@@ -184,7 +184,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
         return true;
     }
 
-    private void FileError(string message, Action<bool> done) => Confirm.Choose(_host.App, _view, "File error", message, ["OK"], _ => done(false));
+    private void FileError(string message, Action<bool> done) => Confirm.Choose(_host.App, _view, "File error", Confirm.FileQuestion(Path, "", message), ["OK"], _ => done(false));
 
     public void Save(Action<bool> completed)
     {
@@ -217,7 +217,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             {
                 // The error box answers the save: completed is called when it closes, once.
                 asked = true;
-                Confirm.Choose(_host.App, _view, "Save error", ex.Message, ["OK"], _ => completed(false));
+                Confirm.Choose(_host.App, _view, "Save error", Confirm.FileQuestion(Path, "", ex.Message), ["OK"], _ => completed(false));
             }
             finally
             {

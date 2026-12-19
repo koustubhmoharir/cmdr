@@ -13,4 +13,8 @@ public sealed record FileConflict(
     long? SourceSize,
     DateTime? SourceModified,
     long? TargetSize,
-    DateTime? TargetModified);
+    DateTime? TargetModified)
+{
+    /// <summary>Whether the existing destination is a folder, independently of the source.</summary>
+    public bool TargetIsFolder { get; init; }
+}

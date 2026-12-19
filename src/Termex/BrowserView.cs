@@ -60,7 +60,7 @@ internal sealed partial class BrowserView : View
     /// Asks a question with buttons, the first being the default, in the browser's tab: the title, the message, the buttons, and the callback that
     /// receives the index of the button, or null when cancelled. Replaced by tests.
     /// </summary>
-    internal Action<string, string, string[], Action<int?>> Choose { get; set; }
+    internal Action<string, IReadOnlyList<DialogField>, string[], Action<int?>> Choose { get; set; }
 
     /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
     internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
