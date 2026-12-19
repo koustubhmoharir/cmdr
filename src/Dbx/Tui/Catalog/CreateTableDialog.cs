@@ -140,6 +140,7 @@ internal sealed class ColumnDialog : Dialog<NewColumn?>
     private readonly IApplication _app;
     private readonly Label _error;
     private readonly ChoicePicker _picker;
+    private readonly PickerOutsideClick _outsideClick;
     private readonly ProviderInfo _provider;
     internal TextField NameField { get; }
     internal TextField TypeField { get; }
@@ -161,6 +162,7 @@ internal sealed class ColumnDialog : Dialog<NewColumn?>
         _error = LiteralLabel.Literal(new Label { X = 0, Y = Pos.AnchorEnd(3), Width = Dim.Fill(), Height = 1 });
         Add(new Label { X = 0, Y = 0, Text = "Name:" }, NameField, new Label { X = 0, Y = 1, Text = "Type:" }, TypeField, NullableBox, PrimaryKeyBox, _error);
         _picker = ChoicePicker.ForField(this, TypeField, CreateTable.Types(provider), suggest: true);
+        _outsideClick = new PickerOutsideClick(app, this, TypeField, _picker);
         var cancel = new Button { Text = "Cancel" };
         cancel.Accepting += (_, e) => { e.Handled = true; Cancel(); };
         var ok = new Button { Text = "OK" };
@@ -170,6 +172,12 @@ internal sealed class ColumnDialog : Dialog<NewColumn?>
         cancel.IsDefault = false;
         NameField.SetFocus();
         TabRing.Attach(this);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _outsideClick.Dispose();
+        base.Dispose(disposing);
     }
 
     internal static NewColumn? Ask(IApplication app, ProviderInfo provider, NewColumn? column)

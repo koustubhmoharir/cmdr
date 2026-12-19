@@ -60,6 +60,7 @@ internal sealed partial class ActivityView : BuiltInTabView
     // The database box is replaced when the databases change (its labels are fixed), with its drop-down popup, which Attach adds to this view.
     // Both are set by AddDatabaseBox, which the constructor calls first.
     private ChoiceBox _database = null!;
+    private PickerOutsideClick? _databaseOutsideClick;
     private View? _databasePopup;
     private List<string> _databaseNames = [];
     private string? _chosenDatabase;
@@ -439,12 +440,14 @@ internal sealed partial class ActivityView : BuiltInTabView
         List<View> before = SubViews.ToList();
         box.Attach(this);
         _database = box;
+        _databaseOutsideClick = new PickerOutsideClick(_app, this, box, box.Picker!);
         _databasePopup = SubViews.FirstOrDefault(view => !before.Contains(view));
     }
 
     // Removes the box and its popup from this view and disposes them. Called only once the box exists (see AddDatabaseBox).
     private void RemoveDatabaseBox()
     {
+        _databaseOutsideClick?.Dispose();
         _database.Changed -= OnDatabaseChanged;
         Remove(_database);
         _database.Dispose();
@@ -453,6 +456,12 @@ internal sealed partial class ActivityView : BuiltInTabView
             Remove(popup);
             popup.Dispose();
         }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _databaseOutsideClick?.Dispose();
+        base.Dispose(disposing);
     }
 
     // A database picked in the box: All (index 0) keeps every database.

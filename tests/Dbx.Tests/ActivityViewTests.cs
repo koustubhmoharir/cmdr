@@ -382,6 +382,30 @@ public sealed class ActivityViewTests : IDisposable
     }
 
     [Fact]
+    public void Outside_click_closes_database_picker_without_changing_selection()
+    {
+        Run([
+            .. OpenActivityOf("alpha"),
+            () => _loader.Loads[0].Complete(Four()),
+            () => View.DatabaseBox.SetFocus(),
+            () => Press(Key.CursorDown),
+            () =>
+            {
+                Assert.True(View.DatabaseBox.Picker!.IsOpen);
+                var point = new System.Drawing.Point(View.FrameToScreen().Right - 1, View.FrameToScreen().Bottom - 1);
+                foreach (var flag in new[] { MouseFlags.LeftButtonPressed, MouseFlags.LeftButtonReleased, MouseFlags.LeftButtonClicked })
+                {
+                    var mouse = new Mouse { Flags = flag, ScreenPosition = point };
+                    _app.Mouse.RaiseMouseEvent(mouse);
+                    Assert.True(mouse.Handled);
+                }
+                Assert.False(View.DatabaseBox.Picker.IsOpen);
+                Assert.Equal(0, View.DatabaseBox.Index);
+            },
+        ]);
+    }
+
+    [Fact]
     public void The_chosen_database_stays_chosen_across_a_refresh_while_it_is_listed()
     {
         Run([
