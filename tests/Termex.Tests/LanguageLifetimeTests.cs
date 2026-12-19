@@ -109,7 +109,7 @@ while True:
                 Assert.Equal(2, prompts);
                 Assert.True(server.Running);
                 yield return true;
-                Assert.Contains("Lang Serv (1)", UiScenario.Row(app, 24));
+                Assert.Contains("⇧F12 Lang Serv (1)", UiScenario.Row(app, 24));
                 app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
                 {
                     Assert.IsType<LanguageServersDialog>(app.TopRunnableView);
@@ -126,7 +126,7 @@ while True:
                     Assert.Equal(2, File.ReadAllLines(starts).Length);
                     ClickServerAction(restart: false);
                     yield return true;
-                    Assert.Contains("Lang Serv (0)", UiScenario.Row(app, 24));
+                    Assert.Contains("⇧F12 Lang Serv (0)", UiScenario.Row(app, 24));
                     Assert.Equal(2, prompts);
                     yield break;
                 }
@@ -149,7 +149,7 @@ while True:
                 Assert.Equal(3, prompts);
                 foreach (bool tick in UiScenario.Until(() => !server.Running, "Server stop")) yield return tick;
                 yield return true;
-                Assert.Contains("Lang Serv (0)", UiScenario.Row(app, 24));
+                Assert.Contains("⇧F12 Lang Serv (0)", UiScenario.Row(app, 24));
             }
 
             void ClickServerAction(bool restart)

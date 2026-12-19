@@ -33,7 +33,7 @@ internal sealed partial class BrowserView : View
 
     internal void ShowServerCount(int count)
     {
-        _serversHint = KeyHints.Bound(ServersKey, $"Lang Serv ({count})");
+        _serversHint = KeyHints.Bound(ServersKey, $"⇧F12 Lang Serv ({count})");
         ShowHints();
     }
     private BrowserPane _active;
