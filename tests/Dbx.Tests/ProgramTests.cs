@@ -122,7 +122,7 @@ public sealed class ProgramTests
             Assert.Equal(1, code);
             Assert.False(started);
             Assert.Equal(
-                $"dbx: Configuration file '{full}': connection 'alpha': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql{Environment.NewLine}dbx: edit it with: termex {path}{Environment.NewLine}",
+                $"dbx: Configuration file '{full}': connection 'alpha': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client{Environment.NewLine}dbx: edit it with: termex {path}{Environment.NewLine}",
                 stderr.ToString());
         });
     }

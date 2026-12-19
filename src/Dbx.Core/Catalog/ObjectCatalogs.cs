@@ -7,12 +7,12 @@ public static class ObjectCatalogs
 {
     // One instance serves every connection: a catalog holds no state.
     private static readonly GenericCatalog Generic = new();
+    private static readonly OracleCatalog Oracle = new();
     private static readonly PostgresCatalog PostgreSql = new();
     private static readonly SqlServerCatalog SqlServer = new();
 
     /// <summary>
-    /// The catalog for a provider: the PostgreSQL catalog for PostgreSQL, the SQL Server catalog for SQL Server, and the generic catalog for
-    /// every other provider.
+    /// Selects a dedicated catalog for PostgreSQL, SQL Server or Oracle, with a generic fallback.
     /// </summary>
     /// <param name="provider">The provider of the connection.</param>
     /// <returns>The catalog to read the connection with.</returns>
@@ -28,6 +28,11 @@ public static class ObjectCatalogs
         if (string.Equals(provider.InvariantName, KnownProviders.SqlServer.InvariantName, StringComparison.OrdinalIgnoreCase))
         {
             return SqlServer;
+        }
+
+        if (string.Equals(provider.InvariantName, KnownProviders.Oracle.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            return Oracle;
         }
 
         return Generic;

@@ -105,4 +105,5 @@ See [Sessions](dbx-design.md#the-sessions-tab) and the [user guide](dbx.md#sessi
       into cfgedit; decide whether to split the check into a lighter assembly first).
 - [ ] Config check: placeholders only in values of keywords the provider types as text (checked today when opening).
 - [ ] PostgreSQL error lines in multi-statement texts (Npgsql reports positions within the failing statement).
-- [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, more providers (Oracle, MySQL, SQLite, ODBC), `envScript`.
+- [x] Oracle via managed ODP.NET, including named binds, built-in queries, catalog browsing and editor completion.
+- [ ] Next features: object explorer, GO batch splitting, transactions UI, grid editing, export, more providers (MySQL, SQLite, ODBC), `envScript`.

@@ -23,6 +23,7 @@ The versions are the ones the build resolves. When a dependency changes, update 
 | Microsoft.Extensions.Logging.Abstractions | 10.0.7 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime |
 | Microsoft.Extensions.Options, .Primitives | 10.0.13 | MIT | © Microsoft Corporation | https://github.com/dotnet/runtime |
 | Onigwrap (includes Oniguruma) | 1.0.11 | MIT; Oniguruma: BSD-2-Clause | Copyright (c) 2024 Aikawa Yataro; Oniguruma: Copyright (c) 2002-2021 K.Kosako | https://github.com/aikawayataro/Onigwrap |
+| Oracle.ManagedDataAccess.Core | 23.26.400 | [Oracle Free Distribution, Hosting, and Use Terms and Conditions](https://www.nuget.org/packages/Oracle.ManagedDataAccess.Core/23.26.400/License) | Copyright © 2026, Oracle and/or its affiliates | https://www.oracle.com/database/technologies/appdev/dotnet.html |
 | System.IO.Abstractions, TestableIO.System.IO.Abstractions, TestableIO.System.IO.Abstractions.Wrappers | 22.2.0 | MIT | Copyright © Tatham Oddie & friends 2010-2026 | https://github.com/TestableIO/System.IO.Abstractions |
 | Testably.Abstractions.FileSystem.Interface | 10.3.0 | MIT | Copyright (c) 2024-2026 Testably | https://github.com/Testably/Testably.Abstractions |
 | TextMateSharp, TextMateSharp.Grammars | 2.0.4 | MIT | Daniel Peñalba (author) | https://github.com/danipen/TextMateSharp |

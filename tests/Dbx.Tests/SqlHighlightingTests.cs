@@ -21,6 +21,14 @@ public sealed class SqlHighlightingTests
     /// <summary>The PostgreSQL definition, from the provider the application uses for it.</summary>
     private static readonly IHighlightingDefinition PostgreSql = SqlHighlighting.For(KnownProviders.PostgreSql)!;
 
+    [Fact]
+    public void Oracle_highlights_vocabulary_and_quoted_text()
+    {
+        var oracle = SqlHighlighting.For(KnownProviders.Oracle)!;
+        Assert.Equal(new[] { ("select", "Keyword"), ("nvl", "Function"), ("'x'", "String"), ("from", "Keyword"), ("\"Table\"", "QuotedName"), ("-- comment", "Comment") },
+            Single(oracle, "select nvl('x', col) from \"Table\" -- comment"));
+    }
+
     /// <summary>The colour names of the grammars, each with the Terminal.Gui role it names.</summary>
     public static TheoryData<string, VisualRole> ColourRoles => new()
     {

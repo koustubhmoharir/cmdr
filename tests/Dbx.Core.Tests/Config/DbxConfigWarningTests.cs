@@ -153,7 +153,7 @@ public class DbxConfigWarningTests
             """);
 
         Assert.Equal(3, problems.Count);
-        AssertError(problems[0], "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql", "/connections/c/provider", false);
+        AssertError(problems[0], "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client", "/connections/c/provider", false);
         AssertWarning(problems[1], "connection 'c': connectionString: keyword 'password' has a plain-text value; a secret placeholder keeps it out of the file", "/connections/c/connectionString");
         AssertWarning(problems[2], "connection 'd': connectionString: keyword 'password' has a plain-text value; a secret placeholder keeps it out of the file", "/connections/d/connectionString");
     }

@@ -75,9 +75,12 @@ public sealed class SchemaLoader
         await using OpenedConnection opened = await opener.OpenAsync(spec, cancellationToken).ConfigureAwait(false);
         try
         {
-            return dialect is PostgresDialect
-                ? await ReadPostgresNamesAsync(opened.Connection, cancellationToken).ConfigureAwait(false)
-                : await ReadSqlServerNamesAsync(opened.Connection, cancellationToken).ConfigureAwait(false);
+            return dialect switch
+            {
+                PostgresDialect => await ReadPostgresNamesAsync(opened.Connection, cancellationToken).ConfigureAwait(false),
+                OracleDialect => await ReadOracleNamesAsync(opened.Connection, cancellationToken).ConfigureAwait(false),
+                _ => await ReadSqlServerNamesAsync(opened.Connection, cancellationToken).ConfigureAwait(false),
+            };
         }
         catch (DbException) when (cancellationToken.IsCancellationRequested)
         {
@@ -131,7 +134,14 @@ public sealed class SchemaLoader
                 for (int start = 0; start < wanted.Count; start += columnChunkSize)
                 {
                     List<SchemaObject> chunk = wanted.GetRange(start, Math.Min(columnChunkSize, wanted.Count - start));
-                    await ReadSqlServerColumnsAsync(opened.Connection, chunk, grouped, cancellationToken).ConfigureAwait(false);
+                    if (dialect is OracleDialect)
+                    {
+                        await ReadOracleColumnsAsync(opened.Connection, chunk, grouped, cancellationToken).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        await ReadSqlServerColumnsAsync(opened.Connection, chunk, grouped, cancellationToken).ConfigureAwait(false);
+                    }
                 }
             }
 
@@ -152,7 +162,7 @@ public sealed class SchemaLoader
         return result;
     }
 
-    private static bool IsSupported(ISqlDialect? dialect) => dialect is PostgresDialect or SqlServerDialect;
+    private static bool IsSupported(ISqlDialect? dialect) => dialect is PostgresDialect or SqlServerDialect or OracleDialect;
 
     private static string Message(ConnectionSpec spec, string detail) => $"connection '{spec.Name}': {detail}";
 
@@ -197,6 +207,14 @@ public sealed class SchemaLoader
             .ConfigureAwait(false);
     }
 
+    private async Task<DbSchema> ReadOracleNamesAsync(DbConnection connection, CancellationToken token)
+    {
+        using DbCommand command = Command(connection, "select sys_context('USERENV', 'CURRENT_SCHEMA') from dual");
+        string? current = (await command.ExecuteScalarAsync(token).ConfigureAwait(false)) as string;
+        IReadOnlyList<string> searchPath = current is null ? [] : [current];
+        return await ReadCatalogAsync(connection, OracleCatalogSql, searchPath, token).ConfigureAwait(false);
+    }
+
     // Reads the rows of the catalog query: schema rows first, then objects and routines, in name order. The cap counts objects and
     // routines; the query lists a routine's overloads once per kind (and limits its rows to one past the cap), and the reader collapses
     // what is left into the first row of each name.
@@ -214,7 +232,7 @@ public sealed class SchemaLoader
         using DbCommand command = Command(connection, sql);
 
         // The database stops at one object past the cap, so a large catalog is not sent only to be dropped here.
-        AddParameter(command, "@limit", objectCap + 1L);
+        AddParameter(command, "limit", objectCap + 1L);
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         while (await reader.ReadAsync(token).ConfigureAwait(false))
         {
@@ -279,6 +297,33 @@ public sealed class SchemaLoader
             AddParameter(command, "@n" + i.ToString(CultureInfo.InvariantCulture), chunk[i].Name);
         }
 
+        await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
+        await ReadColumnRowsAsync(reader, chunk, grouped, token).ConfigureAwait(false);
+    }
+
+    private async Task ReadOracleColumnsAsync(
+        DbConnection connection,
+        IReadOnlyList<SchemaObject> chunk,
+        Dictionary<SchemaObject, List<SchemaColumn>> grouped,
+        CancellationToken token)
+    {
+        var pairs = new StringBuilder();
+        using DbCommand command = Command(connection, "");
+        for (int i = 0; i < chunk.Count; i++)
+        {
+            if (i > 0)
+            {
+                pairs.Append(", ");
+            }
+
+            string suffix = i.ToString(CultureInfo.InvariantCulture);
+            pairs.Append("(:s").Append(suffix).Append(", :n").Append(suffix).Append(')');
+            AddParameter(command, "s" + suffix, chunk[i].Schema);
+            AddParameter(command, "n" + suffix, chunk[i].Name);
+        }
+
+        command.CommandText = "select owner, table_name, column_name, data_type, column_id " +
+            "from all_tab_columns where (owner, table_name) in (" + pairs + ") order by owner, table_name, column_id";
         await using DbDataReader reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
         await ReadColumnRowsAsync(reader, chunk, grouped, token).ConfigureAwait(false);
     }
@@ -388,6 +433,23 @@ public sealed class SchemaLoader
             limit @limit
         ) limited
         order by sort_order, schema, name
+        """;
+
+    private const string OracleCatalogSql = """
+        select 0 as sort_order, 'schema' as kind, username as schema_name, username as name
+        from all_users
+        where oracle_maintained = 'N' or username = sys_context('USERENV', 'CURRENT_SCHEMA')
+        union all
+        select * from (
+            select 1 as sort_order, lower(o.object_type) as kind, o.owner as schema_name, o.object_name as name
+            from all_objects o
+            join all_users u on u.username = o.owner
+            where o.object_type in ('TABLE', 'VIEW', 'FUNCTION', 'PROCEDURE')
+              and (u.oracle_maintained = 'N' or u.username = sys_context('USERENV', 'CURRENT_SCHEMA'))
+            order by o.owner, o.object_name
+            fetch first :limit rows only
+        )
+        order by sort_order, schema_name, name
         """;
 
     private const string SqlServerCatalogSql = """

@@ -57,7 +57,7 @@ public class DbxConfigCheckTests
     {
         ConfigCheckProblem problem = Assert.Single(Check(Valid.Replace("\"provider\": \"Npgsql\"", "\"provider\": \"Mysql\"", StringComparison.Ordinal)));
 
-        AssertError(problem, "connection 'sk-dev': provider: unknown provider 'Mysql'; known providers are Microsoft.Data.SqlClient, Npgsql", "/connections/sk-dev/provider", false);
+        AssertError(problem, "connection 'sk-dev': provider: unknown provider 'Mysql'; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client", "/connections/sk-dev/provider", false);
     }
 
     [Fact]

@@ -30,14 +30,15 @@ public class KnownProvidersTests
     }
 
     [Fact]
-    public void All_lists_both_providers_in_order()
+    public void All_lists_known_providers_in_order()
     {
-        Assert.Equal(new[] { KnownProviders.SqlServer, KnownProviders.PostgreSql }, KnownProviders.All);
+        Assert.Equal(new[] { KnownProviders.SqlServer, KnownProviders.PostgreSql, KnownProviders.Oracle }, KnownProviders.All);
     }
 
     [Theory]
     [InlineData("Microsoft.Data.SqlClient", "Microsoft.Data.SqlClient")]
     [InlineData("microsoft.data.sqlclient", "Microsoft.Data.SqlClient")]
+    [InlineData("oracle.manageddataaccess.client", "Oracle.ManagedDataAccess.Client")]
     [InlineData("NPGSQL", "Npgsql")]
     [InlineData("npgsql", "Npgsql")]
     public void Find_matches_the_invariant_name_ignoring_case(string name, string expected)
@@ -49,7 +50,6 @@ public class KnownProvidersTests
     [InlineData("")]
     [InlineData(" Npgsql")]
     [InlineData("Npgsql ")]
-    [InlineData("Oracle.ManagedDataAccess.Client")]
     [InlineData("System.Data.SqlClient")]
     public void Find_is_null_for_an_unknown_name(string name)
     {

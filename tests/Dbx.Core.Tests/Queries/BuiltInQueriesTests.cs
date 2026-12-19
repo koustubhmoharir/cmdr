@@ -48,6 +48,12 @@ public sealed class BuiltInQueriesTests
     }
 
     [Fact]
+    public void Oracle_has_the_six_queries_by_name()
+    {
+        Assert.Equal(PostgresNames, BuiltInQueries.For(KnownProviders.Oracle).Select(query => query.Name));
+    }
+
+    [Fact]
     public void A_provider_without_built_in_queries_has_none()
     {
         Assert.Empty(BuiltInQueries.For(Unknown));
@@ -57,6 +63,7 @@ public sealed class BuiltInQueriesTests
     [InlineData("Npgsql")]
     [InlineData("npgsql")]
     [InlineData("Microsoft.Data.SqlClient")]
+    [InlineData("oracle.manageddataaccess.client")]
     public void The_provider_is_matched_by_its_invariant_name_ignoring_case(string invariantName)
     {
         var provider = new ProviderInfo(invariantName, "x", [], null, SqlClientFactory.Instance);
@@ -66,6 +73,7 @@ public sealed class BuiltInQueriesTests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
+    [InlineData(2)]
     public void Names_are_unique_and_ordered_within_each_provider(int providerIndex)
     {
         IReadOnlyList<BuiltInQuery> queries = BuiltInQueries.For(ProviderAt(providerIndex));
@@ -78,6 +86,7 @@ public sealed class BuiltInQueriesTests
     [Theory]
     [InlineData(0)]
     [InlineData(1)]
+    [InlineData(2)]
     public void Every_built_in_parses_and_its_declared_parameters_are_exactly_the_template_parameters(int providerIndex)
     {
         ProviderInfo provider = ProviderAt(providerIndex);
@@ -100,9 +109,19 @@ public sealed class BuiltInQueriesTests
     }
 
     [Fact]
+    public void Oracle_columns_and_indexes_take_only_a_table_parameter()
+    {
+        foreach (string name in new[] { "Columns of a table", "Indexes of a table" })
+        {
+            BuiltInQuery query = BuiltInQueries.For(KnownProviders.Oracle).Single(item => item.Name == name);
+            Assert.Equal(new[] { new ParameterSpec("table_name", ParameterType.Text, false, null, false) }, query.Parameters);
+        }
+    }
+
+    [Fact]
     public void Queries_without_parameters_declare_none()
     {
-        foreach (ProviderInfo provider in new[] { KnownProviders.PostgreSql, KnownProviders.SqlServer })
+        foreach (ProviderInfo provider in new[] { KnownProviders.PostgreSql, KnownProviders.SqlServer, KnownProviders.Oracle })
         {
             foreach (BuiltInQuery query in BuiltInQueries.For(provider).Where(query => !query.Name.Contains(" of a table", StringComparison.Ordinal)))
             {
@@ -137,5 +156,5 @@ public sealed class BuiltInQueriesTests
         }
     }
 
-    private static ProviderInfo ProviderAt(int index) => index == 0 ? KnownProviders.PostgreSql : KnownProviders.SqlServer;
+    private static ProviderInfo ProviderAt(int index) => index switch { 0 => KnownProviders.PostgreSql, 1 => KnownProviders.SqlServer, _ => KnownProviders.Oracle };
 }

@@ -16,7 +16,7 @@ keep. Progress is tracked in [dbx-tracker.md](dbx-tracker.md).
 - Query text is an SQL template (the `ckiecho/sqla` syntax, below).
 
 Later: object explorer tree, GO batch splitting, transaction UI, editing data in the grid, export, more providers
-(Oracle, MySQL, SQLite, ODBC, ...), `envScript`. Syntax highlighting and completion are planned below
+(MySQL, SQLite, ODBC, ...), `envScript`. Syntax highlighting and completion are planned below
 ([Highlighting and completion](#highlighting-and-completion)).
 
 ## Command line and config file
@@ -52,7 +52,7 @@ Later: object explorer tree, GO batch splitting, transaction UI, editing data in
 |---|---|
 | `secrets.aws.region` | Optional. The AWS region of secrets given by name (secrets given by ARN use the ARN's region). |
 | `connections` | Optional. Connection name → connection. A name is non-empty and has no control characters. |
-| `connections.*.provider` | **Required**, no default. The ADO.NET provider invariant name: `Microsoft.Data.SqlClient` or `Npgsql` in the first cut. Matched ignoring case, as SheetKraft does. |
+| `connections.*.provider` | **Required**, no default. The ADO.NET provider invariant name: `Microsoft.Data.SqlClient`, `Npgsql` or `Oracle.ManagedDataAccess.Client`. Matched ignoring case, as SheetKraft does. |
 | `connections.*.connectionString` | Required. An ADO.NET connection string in the provider's syntax, as in SheetKraft's `connections.config`; may contain secret placeholders. |
 | `connections.*.variables` | Optional. Name → text: the values of the template's `{{.key}}` forms for this connection's queries. |
 | `connections.*.queries` | Optional. Query name → saved query. Queries belong to one connection (they name its schemas and tables). |
@@ -127,9 +127,9 @@ logged, stored or put into a message. A TUI test checks that a resolved password
 
 A provider registry maps invariant names to providers. A provider supplies its `DbProviderFactory`, its password
 keywords, its login-failure test and, optionally, an SQL dialect. A dialect supplies what templates need (identifier and
-text quoting, keyword mapping, parameter style, LIKE escaping) and the provider's built-in queries. The first cut has
-SQL Server (`Microsoft.Data.SqlClient`) and PostgreSQL (`Npgsql`). Others are added later by registering a provider;
-plain SQL runs on a provider without a dialect, templates need one.
+text quoting, keyword mapping, parameter style, LIKE escaping) and the provider's built-in queries. The registry includes
+SQL Server (`Microsoft.Data.SqlClient`), PostgreSQL (`Npgsql`) and Oracle (`Oracle.ManagedDataAccess.Client`).
+Plain SQL runs on a provider without a dialect, templates need one.
 
 ## SQL templates
 

@@ -5,8 +5,8 @@ each one as a tab, runs queries in query tabs (each with its own database sessio
 Queries are SQL templates, so a saved query can name schemas through the connection's variables and take parameters.
 Passwords can come from AWS Secrets Manager; a password is never shown on screen.
 
-Runs on Linux and Windows. Supports SQL Server (`Microsoft.Data.SqlClient`) and PostgreSQL (`Npgsql`); more providers
-will follow. Built from this repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10 SDK
+Runs on Linux and Windows. Supports SQL Server (`Microsoft.Data.SqlClient`), PostgreSQL (`Npgsql`) and Oracle
+(`Oracle.ManagedDataAccess.Client`). Built from this repository alongside cmdr; see the main [README](../README.md#install) for the .NET 10 SDK
 and the Terminal.Gui submodule. Design: [dbx-design.md](dbx-design.md).
 
 ```sh
@@ -56,7 +56,7 @@ fix it with `termex <path>`.
 |---|---|
 | `secrets.aws.region` | The AWS region of secrets given by name. Secrets given by ARN use the ARN's region. |
 | `connections` | Connection name → connection. |
-| `provider` | Required: `Microsoft.Data.SqlClient` (SQL Server) or `Npgsql` (PostgreSQL), ignoring case. There is no default. |
+| `provider` | Required: `Microsoft.Data.SqlClient` (SQL Server), `Npgsql` (PostgreSQL) or `Oracle.ManagedDataAccess.Client` (Oracle), ignoring case. There is no default. |
 | `connectionString` | Required: an ADO.NET connection string in the provider's syntax, with optional secret placeholders. |
 | `variables` | Name → text: the values of `{{.name}}` in this connection's queries. |
 | `queries` | Query name → `{ "sql", "parameters" }`. Queries belong to one connection. |
@@ -65,6 +65,27 @@ fix it with `termex <path>`.
 Comments and trailing commas are allowed. dbx edits the file itself when you add, change or remove connections and save
 queries: it changes only what the edit touches, so comments and layout stay. F4 opens the file in cfgedit, which checks
 it against dbx's schema and rules as you type.
+
+### Oracle
+
+Add an entry like this under `connections`. Replace the host, service and user with your own values.
+The managed ODP.NET driver is included with dbx.
+
+```json
+"oracle-dev": {
+  "provider": "Oracle.ManagedDataAccess.Client",
+  "connectionString": "Data Source=oracle:1521/FREEPDB1;User Id=app"
+}
+```
+
+Run one SQL statement at a time and omit the trailing semicolon. For example, try
+`select sys_context('USERENV', 'CURRENT_SCHEMA') from dual`. For a PL/SQL block, keep the final
+`end;` and omit the SQL*Plus slash. Template parameters such as `{{@amount}}` bind by name.
+
+The browser and completion use Oracle 12c or later dictionary views. They include the current schema
+and accessible objects in non-system schemas. Table details include columns, indexes, primary keys and
+unique constraints. Built-in queries cover objects owned by the connected user. Enter table names as
+stored, usually in upper case. Table sizes count table segments, including partitions, excluding indexes and LOBs.
 
 ### Secrets
 
@@ -86,6 +107,8 @@ password is needed is read from the connection string, not found out by trying t
   file (the `Passfile` keyword, else `PGPASSFILE`, else `~/.pgpass` or `%APPDATA%\postgresql\pgpass.conf`). A server that
   needs no password (trust or peer authentication, Kerberos) cannot be told from the string: leave the prompt empty and
   press Enter to connect without one.
+- Oracle prompts for a named `User Id` when `Password` is missing or empty. External authentication
+  with `User Id=/` skips the prompt.
 
 ### SQL templates
 
@@ -93,7 +116,7 @@ Query text, saved or typed, is a template (the syntax of CodeKraft's `sqla`). Te
 
 | Form | Becomes |
 |---|---|
-| `{{name}}` | `name` quoted as an identifier: `[name]` on SQL Server, `"name"` on PostgreSQL |
+| `{{name}}` | `name` quoted as an identifier: `[name]` on SQL Server, `"name"` on PostgreSQL and Oracle |
 | `{{.key}}` | the connection variable `key`, quoted as an identifier |
 | `{{#text}}`, `{{.#key}}` | a quoted text value (`N'…'` on SQL Server) |
 | `{{.^key}}` | the variable, unquoted |

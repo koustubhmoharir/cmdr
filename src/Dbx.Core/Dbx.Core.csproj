@@ -9,6 +9,7 @@
     <PackageReference Include="AWSSDK.SecretsManager" Version="4.0.100.25" />
     <PackageReference Include="Microsoft.Data.SqlClient" Version="6.1.8" />
     <PackageReference Include="Npgsql" Version="10.0.3" />
+    <PackageReference Include="Oracle.ManagedDataAccess.Core" Version="23.26.400" />
   </ItemGroup>
 
   <ItemGroup>
