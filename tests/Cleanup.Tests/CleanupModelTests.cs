@@ -18,8 +18,8 @@ public sealed class CleanupModelTests
         var go = CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20));
         var npm = CleanupFixtures.Category(Npm, "npm", false, ("/npm/c", 99));
         model.SetResult(CleanupFixtures.Scan([go, npm]));
-        model.Expand(1);
-        model.CursorTo(3);
+        model.Expand(2);
+        model.CursorTo(IndexOf(model, CleanupRowKind.Item, "/work/b"));
         Assert.Equal("/work/b", model.Cursor?.Id);
 
         model.BeginCheck();
@@ -41,7 +41,7 @@ public sealed class CleanupModelTests
         model.AddCategory(go);
         model.SetResult(CleanupFixtures.Scan([go, npm]));
 
-        Assert.Equal(0, model.CursorIndex);
+        Assert.Equal(1, model.CursorIndex);
         Assert.Equal(Npm, model.Cursor?.Id); // the biggest
     }
 
@@ -50,21 +50,21 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
+        model.Expand(1);
 
         Assert.Equal(30, model.AllBytes);
         Assert.Equal(2, model.ItemCount);
         Assert.Equal(0, model.TickedCount);
 
-        Assert.True(model.TickAt(1));
+        Assert.True(model.TickAt(IndexOf(model, CleanupRowKind.Item, "/work/a")));
         Assert.Equal(1, model.TickedCount);
         Assert.Equal(10, model.TickedBytes);
-        Assert.Equal(CleanupBox.Some, model.BoxOf(model.Rows[0]));
-        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[1]));
+        Assert.Equal(CleanupBox.Some, model.BoxOf(model.Rows[1]));
+        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[IndexOf(model, CleanupRowKind.Item, "/work/a")]));
 
-        Assert.True(model.TickAt(1));
+        Assert.True(model.TickAt(IndexOf(model, CleanupRowKind.Item, "/work/a")));
         Assert.Equal(0, model.TickedCount);
-        Assert.Equal(CleanupBox.Off, model.BoxOf(model.Rows[0]));
+        Assert.Equal(CleanupBox.Off, model.BoxOf(model.Rows[1]));
     }
 
     [Fact]
@@ -72,21 +72,21 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
-
-        model.TickAt(0);
-        Assert.Equal(2, model.TickedCount);
-        Assert.Equal(30, model.TickedBytes);
-        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[0]));
+        model.Expand(1);
 
         model.TickAt(1);
-        Assert.Equal(CleanupBox.Some, model.BoxOf(model.Rows[0]));
-
-        model.TickAt(0);
         Assert.Equal(2, model.TickedCount);
-        model.TickAt(0);
+        Assert.Equal(30, model.TickedBytes);
+        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[1]));
+
+        model.TickAt(2);
+        Assert.Equal(CleanupBox.Some, model.BoxOf(model.Rows[1]));
+
+        model.TickAt(1);
+        Assert.Equal(2, model.TickedCount);
+        model.TickAt(1);
         Assert.Equal(0, model.TickedCount);
-        Assert.Equal(CleanupBox.Off, model.BoxOf(model.Rows[0]));
+        Assert.Equal(CleanupBox.Off, model.BoxOf(model.Rows[1]));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed class CleanupModelTests
 
         Assert.Equal(2, model.TickedCount);
         Assert.Equal(30, model.TickedBytes);
-        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[0]));
+        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[1]));
     }
 
     [Fact]
@@ -106,15 +106,15 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
-        model.TickAt(1);
+        model.Expand(1);
+        model.TickAt(IndexOf(model, CleanupRowKind.Item, "/work/a"));
 
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20), ("/work/c", 30))]));
 
         Assert.Equal(1, model.TickedCount);
         Assert.Equal(10, model.TickedBytes);
-        Assert.Equal(4, model.Rows.Count);
-        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[1]));
+        Assert.Equal(6, model.Rows.Count);
+        Assert.Equal(CleanupBox.On, model.BoxOf(model.Rows[IndexOf(model, CleanupRowKind.Item, "/work/a")]));
     }
 
     [Fact]
@@ -122,8 +122,8 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
-        model.TickAt(1);
+        model.Expand(1);
+        model.TickAt(IndexOf(model, CleanupRowKind.Item, "/work/a"));
 
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/b", 20))]));
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "Go temp", false, ("/work/a", 10), ("/work/b", 20))]));
@@ -138,14 +138,14 @@ public sealed class CleanupModelTests
         model.BeginCheck();
         model.AddCategory(CleanupFixtures.Category(Npm, "npm", false, ("/work/n", 5000)));
         model.AddCategory(CleanupFixtures.Category(Go, "go", false, ("/work/g", 100)));
-        Assert.Equal(new[] { "go", "npm" }, model.Rows.Select(row => row.Title).ToArray());
+        Assert.Equal(new[] { "Safe to delete", "go", "npm" }, model.Rows.Select(row => row.Title).ToArray());
 
         model.SetResult(CleanupFixtures.Scan([
             CleanupFixtures.Category(Go, "go", false, ("/work/g", 100)),
             CleanupFixtures.Category(Npm, "npm", false, ("/work/n", 5000)),
         ]));
 
-        Assert.Equal(new[] { "npm", "go" }, model.Rows.Select(row => row.Title).ToArray());
+        Assert.Equal(new[] { "Safe to delete", "npm", "go" }, model.Rows.Select(row => row.Title).ToArray());
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "go", true, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
+        model.Expand(1);
         ScanItem left = new("/work/a", Go, 10, 1, CleanupFixtures.Used);
 
         model.SetLeft([CleanupFixtures.Left(left, "It holds an open document, whose changes may be unsaved.")]);
@@ -250,7 +250,7 @@ public sealed class CleanupModelTests
 
         CleanupDeletePlan plan = model.PlanDelete();
 
-        Assert.Equal(new[] { "/work/g1", "/work/g2", "/tmp/claude/s/1" }, plan.Items.Select(item => item.Path).ToArray());
+        Assert.Equal(new[] { "/work/g2", "/work/g1", "/tmp/claude/s/1" }, plan.Items.Select(item => item.Path).ToArray());
         Assert.Equal(45, plan.Bytes);
         Assert.Equal(1, plan.CannotBeRebuilt);
         Assert.Equal(new[] { "Claude scratch" }, plan.CannotBeRebuiltTitles.ToArray());
@@ -262,18 +262,18 @@ public sealed class CleanupModelTests
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "go", false, ("/work/a", 10), ("/work/b", 20))]));
 
-        model.Right(0);
-        Assert.Equal(3, model.Rows.Count);
-        Assert.Equal(0, model.CursorIndex);
+        model.Right(1);
+        Assert.Equal(4, model.Rows.Count);
+        Assert.Equal(1, model.CursorIndex);
 
-        model.Right(0);
+        model.Right(1);
+        Assert.Equal(2, model.CursorIndex);
+
+        model.Left(2);
         Assert.Equal(1, model.CursorIndex);
 
         model.Left(1);
-        Assert.Equal(0, model.CursorIndex);
-
-        model.Left(0);
-        Assert.Single(model.Rows);
+        Assert.Equal(2, model.Rows.Count);
     }
 
     [Fact]
@@ -281,12 +281,12 @@ public sealed class CleanupModelTests
     {
         var model = new CleanupModel();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "go", false, ("/work/a", 10), ("/work/b", 20))]));
-        model.Expand(0);
+        model.Expand(1);
         model.CursorTo(2);
 
-        model.Collapse(0);
+        model.Collapse(1);
 
-        Assert.Equal(0, model.CursorIndex);
+        Assert.Equal(1, model.CursorIndex);
         Assert.Equal(new CleanupRowKey(CleanupRowKind.Category, Go), model.Cursor);
     }
 
@@ -302,11 +302,11 @@ public sealed class CleanupModelTests
         Assert.True(model.IsAnyCollapsed);
 
         model.ExpandAll();
-        Assert.Equal(5, model.Rows.Count);
+        Assert.Equal(6, model.Rows.Count);
         Assert.False(model.IsAnyCollapsed);
 
         model.CollapseAll();
-        Assert.Equal(2, model.Rows.Count);
+        Assert.Single(model.Rows);
     }
 
     [Fact]
@@ -317,11 +317,11 @@ public sealed class CleanupModelTests
             CleanupFixtures.Category(Go, "go", false, ("/work/a", 10), ("/work/b", 20)),
             CleanupFixtures.Category(Vitest, "vitest", false, ("/work/x", 5), ("/work/y", 6)),
         ]));
-        model.Expand(1);
-        model.CursorTo(model.Rows.Count - 1);
+        model.Expand(2);
+        model.CursorTo(IndexOf(model, CleanupRowKind.Item, "/work/y"));
         Assert.Equal(new CleanupRowKey(CleanupRowKind.Item, "/work/y"), model.Cursor);
 
-        model.Expand(0);
+        model.Expand(1);
 
         Assert.Equal(new CleanupRowKey(CleanupRowKind.Item, "/work/y"), model.Cursor);
         Assert.Equal(5, model.CursorIndex);
@@ -346,12 +346,12 @@ public sealed class CleanupModelTests
 
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.WithMessage(Go, "go", "The folder is not there.")]));
 
-        CleanupRow row = Assert.Single(model.Rows);
+        CleanupRow row = model.Rows[IndexOf(model, CleanupRowKind.Category, Go)];
         Assert.Equal("The folder is not there.", row.Message);
         Assert.Null(row.Count);
         Assert.Null(row.Size);
-        Assert.False(model.CanTick(0));
-        Assert.False(model.TickAt(0));
+        Assert.False(model.CanTick(1));
+        Assert.False(model.TickAt(1));
         Assert.Equal(CleanupBox.None, model.BoxOf(row));
     }
 
@@ -384,9 +384,70 @@ public sealed class CleanupModelTests
         ]));
 
         model.MoveCursor(5);
-        Assert.Equal(1, model.CursorIndex);
+        Assert.Equal(2, model.CursorIndex);
         model.MoveCursor(-5);
         Assert.Equal(0, model.CursorIndex);
+    }
+
+    [Fact]
+    public void Directory_groups_sum_descendants_and_toggle_them_together()
+    {
+        var model = new CleanupModel();
+        model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "go", false,
+            ("/work/cache/a", 10), ("/work/cache/b", 20), ("/work/cache/c", 5), ("/work/other/c", 5))]));
+        model.ExpandAll();
+        int directory = model.Rows.ToList().FindIndex(row => row.Key.Kind == CleanupRowKind.Directory &&
+            row.ShowPath?.TrimEnd('/') == "/work/cache");
+        Assert.True(directory >= 0);
+        Assert.Equal(35, model.Rows[directory].Size);
+        Assert.Equal(3, model.Rows[directory].Count);
+        Assert.True(model.TickAt(directory));
+        Assert.Equal(3, model.TickedCount);
+        Assert.Equal(35, model.TickedBytes);
+        Assert.Equal(new[] { "/work/cache/a", "/work/cache/b", "/work/cache/c" },
+            model.PlanDelete().Items.Select(item => item.Path).OrderBy(path => path).ToArray());
+    }
+
+    [Fact]
+    public void Unsafe_category_ticks_only_overridable_items_and_preserves_safe_selection()
+    {
+        var recent = new ScanItem("/work/unsafe", Go, 12, 1, CleanupFixtures.Used);
+        var category = CleanupFixtures.Category(Go, "go", true, ("/work/safe", 7)) with
+        {
+            Refused = [
+                new RefusedItem(recent.Path, 12, new Cleanup.Core.Safety.CleanupRefusal(Cleanup.Core.Safety.RefusalKind.TooRecent, "Recent"), recent),
+                new RefusedItem("/work/protected", null, new Cleanup.Core.Safety.CleanupRefusal(Cleanup.Core.Safety.RefusalKind.Protected, "Protected")),
+            ],
+        };
+        var model = new CleanupModel();
+        model.SetResult(CleanupFixtures.Scan([category]));
+        int group = IndexOf(model, CleanupRowKind.KeptCategory, Go);
+        Assert.Equal(12, model.Rows[group].Size);
+        Assert.True(model.Rows[group].PartialSize);
+        Assert.True(model.TickAt(group));
+        Assert.Equal(2, model.TickedCount);
+        Assert.Equal(19, model.TickedBytes);
+        Assert.Equal(1, model.UnsafeTickedCount);
+        Assert.Equal(12, model.UnsafeTickedBytes);
+        Assert.Single(model.PlanDelete().UnsafeItems);
+        model.Expand(group);
+        int protectedRow = IndexOf(model, CleanupRowKind.Refused, "/work/protected");
+        Assert.Equal(CleanupBox.None, model.BoxOf(model.Rows[protectedRow]));
+        Assert.False(model.TickAt(protectedRow));
+        model.SetResult(CleanupFixtures.Scan([category]));
+        Assert.Equal(0, model.UnsafeTickedCount);
+        Assert.Equal(1, model.TickedCount);
+    }
+
+    [Fact]
+    public void A_zero_byte_item_is_selectable_even_when_the_category_totals_zero()
+    {
+        var model = new CleanupModel();
+        model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category(Go, "go", false, ("/work/empty", 0))]));
+        model.ExpandAll();
+        Assert.True(model.TickAt(IndexOf(model, CleanupRowKind.Item, "/work/empty")));
+        Assert.Equal(0, model.TickedBytes);
+        Assert.Equal("/work/empty", Assert.Single(model.PlanDelete().Items).Path);
     }
 
     private static int IndexOf(CleanupModel model, CleanupRowKind kind, string id)

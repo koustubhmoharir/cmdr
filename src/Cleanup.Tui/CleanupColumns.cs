@@ -52,7 +52,11 @@ public static class CleanupColumns
         bool items = NameFits(width, items: true, last: true);
         bool last = items || NameFits(width, items: false, last: true);
 
-        int rightEdge = width;
+        // Reserve room for warnings once the numeric columns and a readable name fit.
+        const int fixedWidth = Gutter + Gap + SizeWidth + Gap + ItemsWidth + Gap + LastUsedWidth;
+        const int warningWidth = 20;
+        const int maximumName = 52;
+        int rightEdge = items ? Math.Clamp(width - Gap - warningWidth, fixedWidth + MinimumName, fixedWidth + maximumName) : width;
         int lastUsedX = rightEdge - LastUsedWidth;
         int lastUsedWidth = 0;
         if (last)

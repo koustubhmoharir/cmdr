@@ -5,6 +5,7 @@ using Cleanup.Core.Categories;
 using Cleanup.Core.Config;
 using Cleanup.Core.Deletion;
 using Cleanup.Core.Scan;
+using Cleanup.Core.Safety;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -276,6 +277,7 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
     // The tab's state, with the view drawn from it.
     private void SetState(CleanupState state)
     {
+        if (_state is CheckingState && state is not CheckingState) StopPoll();
         _state = state;
         _tab.SetState(state);
     }
@@ -311,7 +313,15 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
         SetState(new CheckingState(0, 0));
         CleanupSettings settings = _settings;
         string? configPath = _exists ? _path : null;
-        _ = Task.Run(() => RunCheck(id, settings, configPath, cancel.Token));
+        var documents = OpenDocuments().ToArray();
+        StopPoll();
+        _pollTimer = _host.App.AddTimeout(PollInterval, () =>
+        {
+            if (_disposed || id != _checkId || _state is not CheckingState) return false;
+            _tab.SetNeedsDraw();
+            return true;
+        });
+        _ = Task.Run(() => RunCheck(id, settings, configPath, documents, cancel.Token));
     }
 
     // Reads the configuration. A file that does not load shows its message in the tab, empties the list and keeps the last configuration that loaded,
@@ -348,19 +358,38 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
     }
 
     // The check, on a thread of its own. Its results are posted to the UI thread, in order, under its id.
-    private void RunCheck(int id, CleanupSettings settings, string? configPath, CancellationToken cancellation)
+    private void RunCheck(int id, CleanupSettings settings, string? configPath, string[] documents, CancellationToken cancellation)
     {
         try
         {
             IReadOnlyList<DiskSpaceInfo> startMounts = DiskSpace.Mounts();
             Post(id, () => _mounts = startMounts);
             CleanupEnvironment environment = _environmentFor(configPath);
-            Post(id, () => SetTotal(CleanupScan.CountEnabled(settings, environment)));
             var progress = new CleanupProgress();
-            progress.CategoryFinished += result => Post(id, () => AddCategory(result));
+            progress.CategoriesReady += categories => Post(id, () =>
+            {
+                _model.SetPending(categories);
+                SetTotal(categories.Count);
+            });
+            progress.CategoryProgress += (category, seen) => Post(id, () =>
+            {
+                _model.SetProgress(category, seen);
+                _tab.Update();
+                _tab.SetNeedsDraw();
+            });
+            var open = new System.Collections.Concurrent.ConcurrentDictionary<string, byte>(PathComparison.Comparer);
+            progress.CategoryFinished += category =>
+            {
+                var targets = category.Items.Concat(category.Refused.Select(i => i.OverrideItem).OfType<ScanItem>());
+                foreach (var item in CleanupDeletion.HoldingOpenDocuments(targets, documents)) open.TryAdd(item.Path, 0);
+                var shown = ProtectOpen(category, open);
+                Post(id, () => AddCategory(shown));
+            };
             CleanupScanResult result = CleanupScan.Run(settings, environment, progress, cancellation);
             cancellation.ThrowIfCancellationRequested(); // a stopped check shows nothing it found, even when the scan ended before it noticed
             IReadOnlyList<DiskSpaceInfo> mounts = DiskSpace.Mounts();
+            if (!open.IsEmpty)
+                result = result with { Categories = result.Categories.Select(c => ProtectOpen(c, open)).ToArray() };
             Post(id, () => FinishCheck(result, mounts));
         }
         catch (Exception) when (cancellation.IsCancellationRequested)
@@ -371,6 +400,22 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
         {
             Post(id, () => FailCheck(ex.GetBaseException().Message));
         }
+    }
+
+    private static CategoryResult ProtectOpen(CategoryResult category, IReadOnlyDictionary<string, byte> open)
+    {
+        if (open.Count == 0) return category;
+        var reason = new CleanupRefusal(RefusalKind.Protected, CleanupDeletion.HoldsOpenDocumentReason);
+        var refused = category.Refused.Select(item => open.ContainsKey(item.Path)
+            ? item with { OverrideItem = null, Refusal = reason } : item).ToList();
+        var items = new List<ScanItem>();
+        foreach (var item in category.Items)
+        {
+            if (open.ContainsKey(item.Path))
+                refused.Add(new RefusedItem(item.Path, item.Size, reason, LastUsedUtc: item.LastUsedUtc));
+            else items.Add(item);
+        }
+        return category with { Items = items, Refused = refused };
     }
 
     // The total is the number of categories this system runs, shown as the check goes: Checking… 8 of 14.
@@ -498,6 +543,22 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
             return;
         }
 
+        if (remaining.UnsafeItems.Count == 0)
+        {
+            ConfirmDelete(remaining, held);
+            return;
+        }
+
+        _asking = true;
+        Ask(_tab, "Not safe to delete", CleanupTexts.UnsafeQuestion(remaining.UnsafeItems), ["_Cancel", "C_ontinue"], choice =>
+        {
+            _asking = false;
+            if (choice == 1 && !_disposed && _state is ReadyState) ConfirmDelete(remaining, held);
+        });
+    }
+
+    private void ConfirmDelete(CleanupDeletePlan remaining, IReadOnlyList<ScanItem> held)
+    {
         TimeSpan? stale = StaleAge();
         CleanupQuestionText question = CleanupTexts.DeleteQuestion(remaining, held.Count, stale);
         string[] choices = stale is null ? ["_Delete", "_Cancel"] : ["_Delete", "_Check again", "_Cancel"];
@@ -559,7 +620,8 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
             _pollTimer = null;
         }
 
-        run.Task = CleanupDeletion.StartAsync(run.Items, _result, OpenDocuments(), run.Progress, run.Cancel.Token);
+        run.Task = CleanupDeletion.StartAsync(run.Items, _result, OpenDocuments(), run.Progress, run.Cancel.Token,
+            plan.UnsafeItems.Select(item => item.Path).ToHashSet(PathComparison.Comparer));
         _ = run.Task.ContinueWith(task => Outcome(run, task), TaskScheduler.Default);
     }
 
@@ -678,7 +740,11 @@ internal sealed class CleanupSession : IEditorSession, IEditorRunningWork
         return result with
         {
             Categories = result.Categories
-                .Select(category => category with { Items = category.Items.Where(item => !gone.Contains(item.Path)).ToList() })
+                .Select(category => category with
+                {
+                    Items = category.Items.Where(item => !gone.Contains(item.Path)).ToList(),
+                    Refused = category.Refused.Where(item => !gone.Contains(item.Path)).ToList(),
+                })
                 .ToList(),
         };
     }

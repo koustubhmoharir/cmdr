@@ -1,5 +1,7 @@
 using System.Globalization;
 using Shared.Tui;
+using Cleanup.Core.Scan;
+using Cleanup.Core.Safety;
 using Shared.Tui.Files;
 
 namespace Cleanup.Tui;
@@ -76,8 +78,9 @@ public static class CleanupTexts
     /// <param name="selected">The bytes of the ticked items.</param>
     /// <param name="all">The bytes of all the items.</param>
     /// <param name="free">The text of the free space (see <see cref="FreeChange"/>), or null when it is not shown.</param>
-    public static string HeaderRight(long selected, long all, string? free) =>
-        $"Selected {Size(selected)} of {Size(all)}" + (free is null ? string.Empty : " · " + free);
+    public static string HeaderRight(long selected, long all, string? free, long unsafeBytes = 0, int unsafeCount = 0) =>
+        (unsafeCount == 0 ? $"Selected {Size(selected)} of {Size(all)}"
+            : $"Unsafe selected {Size(unsafeBytes)} ({Count(unsafeCount)}) · Selected {Size(selected - unsafeBytes)} of {Size(all)} safe") + (free is null ? string.Empty : " · " + free);
 
     /// <summary>The free space before and after a deletion: <c>Free 861 GB → 864 GB</c>.</summary>
     public static string FreeChange(long before, long after) => $"Free {Size(before)} → {Size(after)}";
@@ -92,10 +95,10 @@ public static class CleanupTexts
     public static string LastUsed(DateTime utc, TimeZoneInfo zone) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone).ToString("yyyy-MM-dd HH:mm", Culture);
 
-    /// <summary>The note of <c>Kept</c>, with the processes of other users that could not be looked into, if there are any.</summary>
+    /// <summary>The note of <c>Not safe to delete</c>, with the processes of other users that could not be looked into, if there are any.</summary>
     public static string KeptNote(int uncheckedProcesses)
     {
-        const string note = "Refused by the checks, with the reasons.";
+        const string note = "These items failed a check. Disabled items cannot be deleted.";
         if (uncheckedProcesses == 0)
         {
             return note;
@@ -107,8 +110,22 @@ public static class CleanupTexts
         return note + " " + processes + ", so their files may be in use.";
     }
 
-    /// <summary>The note of a category under <c>Kept</c>: how many of its items were refused.</summary>
-    public static string KeptCategoryNote(int refused) => Items(refused) + " refused here.";
+    /// <summary>The note of a category under <c>Not safe to delete</c>: how many of its items were refused.</summary>
+    public static string KeptCategoryNote(int refused) => Items(refused) + " failed a check.";
+
+    public static string CategoryWarning(IReadOnlyList<RefusedItem> items)
+    {
+        var kind = items[0].Refusal.Kind;
+        if (items.Any(item => item.Refusal.Kind != kind)) return "Multiple warnings";
+        return kind switch
+        {
+            RefusalKind.InUse => "In use or unknown",
+            RefusalKind.TooRecent => "Recent or future",
+            RefusalKind.Unreadable => "Incomplete scan",
+            RefusalKind.Changed => "Changed or missing",
+            _ => "Protected",
+        };
+    }
 
     /// <summary>The note of <c>Paths not found</c>.</summary>
     public const string PathsNotFoundNote = "These paths are set in the configuration, for this system, and they are not there.";
@@ -131,10 +148,28 @@ public static class CleanupTexts
         (string first, string? second) = row.Key.Kind switch
         {
             CleanupRowKind.Item or CleanupRowKind.Refused or CleanupRowKind.MissingPath => (row.ShowPath ?? row.Title, row.Reason ?? row.Note),
+            CleanupRowKind.KeptCategory => (row.Note ?? row.Title, row.Reason),
+            CleanupRowKind.Category when row.Progress is { } progress => (row.Title, progress),
             CleanupRowKind.Category when row.Message is { } message => (message, row.Note),
             _ => (row.Note ?? row.Title, row.Cost),
         };
+        if (row.CannotBeRebuilt && row.Message is null)
+            second = ("Cannot be rebuilt. " + second).TrimEnd();
         return (TextWidth.Clean(first), TextWidth.Clean(second ?? string.Empty));
+    }
+
+    public static string UnsafeQuestion(IReadOnlyList<RefusedItem> items)
+    {
+        var lines = new List<string> { $"Selected despite warnings — {Items(items.Count)}", "" };
+        foreach (var group in items.GroupBy(item => item.Refusal.Kind))
+        {
+            string reason = group.Key == RefusalKind.InUse ? "In use or usage unknown" : "Recent or future timestamp";
+            lines.Add($"{reason}   {Items(group.Count())}   {Size(group.Sum(i => i.Size ?? 0))}");
+        }
+        lines.Add("");
+        lines.Add("Deleting these items could disrupt running programs or cause data loss.");
+        lines.Add("Continue to the permanent deletion confirmation?");
+        return string.Join("\n", lines);
     }
 
     /// <summary>

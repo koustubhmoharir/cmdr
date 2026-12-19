@@ -9,24 +9,31 @@ until you press Del and answer the question.
 
 ## Use
 
-The tab lists categories, the biggest first once the check has ended. The two rows above the hints say why a category is
-safe to delete and what that costs, such as a slower next build.
+Each category shows **Waiting**, **Checking** with a spinner, or its result. Once the check finishes, the largest
+categories appear first in each section. Expand a category to see its items grouped by folder. The two lines above
+the hints show the full path and warning for an item, or explain what deleting a category costs.
+
+- **Safe to delete** contains items that passed the checks. The config sets the initial ticks here.
+- **Not safe to delete** shows why other items failed. After the scan you can tick recently changed items, items
+  with future timestamps, and items in use or whose use is unknown. Ticking a folder or category skips disabled boxes.
+  Del asks you to confirm these warnings before the usual permanent deletion question.
+- A disabled box means there is nothing selectable in that row. Empty files and directories can be ticked.
+  A size of `?` is unknown. A total with `≥` counts only the sizes known so far.
 
 | Key | Action |
 |---|---|
-| Right / Left | Open a category / close it, or go to the row above |
+| Right / Left | Expand a row / collapse it, or go to its parent |
 | Alt+0 | Open or close all |
-| Space, or a click on the box | Tick or untick an item, or a whole category |
+| Space, or a click on the box | Tick or untick an item, folder group or whole category |
 | Enter, or double-click | Show the item, or the folder of the category, in a browser tab |
 | Del | Delete what is ticked, after a question |
-| F5 | Check again. The ticks stay |
+| F5 | Check again. Safe selections stay and unsafe selections reset |
 | F4 | Edit the config, in the same tab. Saving it checks again |
 | Esc | Stop the check or the deletion |
 | Ctrl+F1, or right-click | All commands |
 
 - **The header** shows when the check was made, the size of what is ticked, and the free space before and after.
 - **`cannot be rebuilt`** marks the categories whose items do not come back, such as logs. They start unticked.
-- **`Kept`** lists what was found but is not offered, with the reason: used too recently, in use, excluded and so on.
 - **`Paths not found`** lists the paths of the config that are not on this computer. Look at it after editing `excluded`: a path
   with a typing error protects nothing.
 
@@ -55,7 +62,7 @@ An item that is, or holds, a file open in a tab is kept. Links are deleted as li
 
 `testOutput` and `dotnetBuildOutput` look only in the folders that the config names.
 
-In every category, an item is offered only when it is yours, in an allowed folder, not excluded, not used by a process, and
+In every category, an item is classified as safe only when it is yours, in an allowed folder, not excluded, not used by a process, and
 unused for the time above. In a git repository it must also be ignored by git, with no tracked file in it. A process of the host
 or of another container cannot be seen. A file that has another hard link elsewhere counts as freeing nothing.
 

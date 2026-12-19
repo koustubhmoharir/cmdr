@@ -29,13 +29,14 @@ public sealed class CleanupViewTests
         Assert.Contains("Checked at 12:00, 12 minutes ago", screen.Text(0));
         Assert.Contains("Selected 0 B of 30.0 MB", screen.Text(0));
         Assert.Contains("What", screen.Text(1));
+        Assert.Equal(PickerColors.Section, screen.At("Safe to delete").Foreground);
         Assert.Contains("Size", screen.Text(1));
         Assert.Contains("Items", screen.Text(1));
         Assert.Contains("Last used", screen.Text(1));
-        Assert.StartsWith("[ ] ▸ Go temp", screen.Text(2));
-        Assert.Contains("30.0 MB", screen.Text(2));
-        Assert.StartsWith("[ ] ▸ Vitest caches", screen.Text(3));
-        Assert.Contains("2.0 KB", screen.Text(3));
+        Assert.Contains("Go temp", screen.Text(3));
+        Assert.Contains("30.0 MB", screen.Text(3));
+        Assert.Contains("Vitest caches", screen.Text(4));
+        Assert.Contains("2.0 KB", screen.Text(4));
     }
 
     [Fact]
@@ -59,7 +60,7 @@ public sealed class CleanupViewTests
 
         Screen screen = fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.Space));
 
-        Assert.StartsWith("[x] ▸ Go temp", screen.Text(2));
+        Assert.StartsWith("[x]", screen.Text(3));
         Assert.Contains("Selected 30.0 MB of 30.0 MB · Free 500.0 MB → 530.0 MB", screen.Text(0));
         Assert.Equal(2, fixture.Model.TickedCount);
     }
@@ -71,12 +72,12 @@ public sealed class CleanupViewTests
 
         Screen screen = fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight));
 
-        Assert.Contains("▾", screen.Text(2));
-        Assert.Equal(10, screen.ColumnOf("/work/goBuildTemp/a"));
-        Assert.StartsWith("[ ]", screen.Text(3));
-        Assert.Contains("/work/goBuildTemp/a", screen.Text(3));
+        Assert.Contains("▾", screen.Text(3));
+        Assert.Equal(14, screen.ColumnOf("/work/goBuildTemp/a"));
+        Assert.StartsWith("[ ]", screen.Text(4));
         Assert.Contains("/work/goBuildTemp/b", screen.Text(4));
-        Assert.StartsWith("[ ] ▸ Vitest caches", screen.Text(5));
+        Assert.Contains("/work/goBuildTemp/a", screen.Text(5));
+        Assert.Contains("Vitest caches", screen.Text(6));
     }
 
     [Fact]
@@ -86,7 +87,7 @@ public sealed class CleanupViewTests
 
         fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.Enter), app => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight), app => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown), app => app.Keyboard.RaiseKeyDownEvent(Key.Enter));
 
-        Assert.Equal(new[] { "/work/goBuildTemp", "/work/goBuildTemp/a" }, fixture.Events.Shown.ToArray());
+        Assert.Equal(new[] { "/work/goBuildTemp", "/work/goBuildTemp/b" }, fixture.Events.Shown.ToArray());
     }
 
     [Fact]
@@ -99,7 +100,7 @@ public sealed class CleanupViewTests
         Screen screen = fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown), app => app.Keyboard.RaiseKeyDownEvent(Key.Space));
 
         Assert.Equal(0, fixture.Model.TickedCount);
-        Assert.Contains("Refused by the checks, with the reasons.", screen.Text(11));
+        Assert.Contains("These items failed a check.", screen.Text(11));
     }
 
     [Fact]
@@ -164,8 +165,8 @@ public sealed class CleanupViewTests
         Screen screen = fixture.Run(100, 14);
 
         Assert.Contains("Checking… 2 of 14", screen.Text(0));
-        Assert.StartsWith("[ ] ▸ Go temp", screen.Text(2));
-        Assert.StartsWith("[ ] ▸ Vitest caches", screen.Text(3));
+        Assert.Contains("Go temp", screen.Text(3));
+        Assert.Contains("Vitest caches", screen.Text(4));
     }
 
     [Fact]
@@ -209,12 +210,12 @@ public sealed class CleanupViewTests
         var fixture = new Fixture();
 
         Screen screen = fixture.Run(100, 14,
-            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(1, 2) }),
-            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(4, 2) }));
+            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(1, 3) }),
+            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = new(8, 3) }));
 
         Assert.Equal(2, fixture.Model.TickedCount);
-        Assert.Contains("▾", screen.Text(2));
-        Assert.Contains("/work/goBuildTemp/a", screen.Text(3));
+        Assert.Contains("▾", screen.Text(3));
+        Assert.Contains("/work/goBuildTemp/b", screen.Text(4));
     }
 
     [Fact]
@@ -223,7 +224,7 @@ public sealed class CleanupViewTests
         var fixture = new Fixture();
 
         fixture.Run(100, 14,
-            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(20, 3) }),
+            app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.LeftButtonDoubleClicked, ScreenPosition = new(20, 4) }),
             app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.RightButtonClicked, ScreenPosition = new(20, 2) }));
 
         Assert.Equal(new[] { "/work/" + Vitest }, fixture.Events.Shown.ToArray());
@@ -255,7 +256,7 @@ public sealed class CleanupViewTests
 
         Screen screen = fixture.Run(100, 10, app => app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.WheeledDown, ScreenPosition = new(5, 5) }));
 
-        Assert.Contains("Cat 03", screen.Text(2));
+        Assert.Contains("Cat 02", screen.Text(2));
         Assert.Equal(3, fixture.Model.CursorIndex);
     }
 
@@ -271,21 +272,16 @@ public sealed class CleanupViewTests
         Screen forty = other.Run(40, 14);
         Assert.DoesNotContain("Last used", forty.Text(1));
         Assert.Contains("Size", forty.Text(1));
-        Assert.Contains("30.0 MB", forty.Text(2));
+        Assert.Contains("30.0 MB", forty.Text(3));
     }
 
     [Fact]
     public void The_category_row_is_drawn_as_exact_text_at_100_60_and_40_columns()
     {
-        // The size column starts at 63, 32 and 30 columns; the count, which is dropped below 100 columns, starts at 75.
-        Screen wide = new Fixture().Run(100, 14);
-        Assert.Equal("[ ] ▸ Go temp".PadRight(66) + "30.0 MB".PadRight(15) + "2", wide.Text(2));
-
-        Screen sixty = new Fixture().Run(60, 14);
-        Assert.Equal("[ ] ▸ Go temp".PadRight(35) + "30.0 MB", sixty.Text(2));
-
-        Screen forty = new Fixture().Run(40, 14);
-        Assert.Equal("[ ] ▸ Go temp".PadRight(33) + "30.0 MB", forty.Text(2));
+        const string name = "[ ]     ▸ Go temp";
+        Assert.Equal(name.PadRight(44) + "30.0 MB".PadRight(15) + "2", new Fixture().Run(100, 14).Text(3));
+        Assert.Equal(name.PadRight(35) + "30.0 MB", new Fixture().Run(60, 14).Text(3));
+        Assert.Equal(name.PadRight(33) + "30.0 MB", new Fixture().Run(40, 14).Text(3));
     }
 
     [Fact]
@@ -299,9 +295,9 @@ public sealed class CleanupViewTests
         Screen screen = fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.CursorRight));
 
         Assert.DoesNotContain('\u0001', string.Concat(Enumerable.Range(0, screen.Cells.Count).Select(screen.Text)));
-        Assert.Contains("界", screen.Text(3));
-        Assert.Contains("20.0 MB", screen.Text(3));
-        Assert.Contains("/work/a b", screen.Text(4));
+        Assert.Contains("界", screen.Text(4));
+        Assert.Contains("20.0 MB", screen.Text(4));
+        Assert.Contains("/work/a b", screen.Text(5));
     }
 
     [Fact]
@@ -313,7 +309,8 @@ public sealed class CleanupViewTests
 
         Screen screen = fixture.Run(100, 14);
 
-        Assert.Contains("Claude scratch  cannot be rebuilt", screen.Text(2));
+        Assert.Contains("Claude scratch", screen.Text(3));
+        Assert.Contains("cannot be rebuilt", screen.Text(3));
         Assert.Equal(StatusColors.Error, screen.At("cannot be rebuilt").Foreground);
     }
 
@@ -344,6 +341,25 @@ public sealed class CleanupViewTests
         Assert.Contains("Deleting is running. Esc stops it.", fixture.Screens[2].Text(12));
         Assert.DoesNotContain("Deleting is running. Esc stops it.", fixture.Screens[3].Text(12));
         Assert.Contains("It is slower the next time.", fixture.Screens[3].Text(12));
+    }
+
+    [Fact]
+    public void Pending_categories_show_disabled_boxes_and_distinct_progress()
+    {
+        var model = new CleanupModel();
+        model.BeginCheck();
+        model.SetPending([(Go, "Go temp"), (Vitest, "Vitest caches")]);
+        model.SetProgress(Go, 123);
+        var fixture = new Fixture(model, ready: false);
+        fixture.View.SetState(new CheckingState(0, 2));
+
+        Screen screen = fixture.Run(100, 14, app => app.Keyboard.RaiseKeyDownEvent(Key.Space));
+
+        Assert.Contains("Checking… 123", screen.Text(3));
+        Assert.Contains("Waiting…", screen.Text(4));
+        Assert.StartsWith("[ ]", screen.Text(3));
+        Assert.Equal(TextStyle.Faint, screen.At("[ ]").Style & TextStyle.Faint);
+        Assert.Equal(0, model.TickedCount);
     }
 
     /// <summary>A tab over a model with two categories, and the events it raised.</summary>

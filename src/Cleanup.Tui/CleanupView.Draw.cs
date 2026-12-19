@@ -21,7 +21,6 @@ namespace Cleanup.Tui;
 /// </remarks>
 public sealed partial class CleanupView
 {
-    private const string CannotBeRebuiltText = "  cannot be rebuilt";
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
@@ -95,9 +94,23 @@ public sealed partial class CleanupView
         }
 
         right = TextWidth.Truncate(TextWidth.Clean(right), width);
-        Move(Math.Max(0, width - TextWidth.Columns(right)), HeaderRow);
+        int start = Math.Max(0, width - TextWidth.Columns(right));
+        if (start < TextWidth.Columns(left) + CleanupColumns.Gap)
+        {
+            Move(0, HeaderRow);
+            SetAttribute(leftAttribute);
+            AddStr(TextWidth.Fit(left, Math.Max(0, start - CleanupColumns.Gap)) + new string(' ', Math.Min(start, CleanupColumns.Gap)));
+        }
+        Move(start, HeaderRow);
+        int split = _model.UnsafeTickedCount > 0 ? right.IndexOf(" · ", StringComparison.Ordinal) : 0;
+        if (split < 0) split = right.Length;
+        if (split > 0)
+        {
+            SetAttribute(new Attribute(StatusColors.Error, look.Normal.Background, TextStyle.Bold));
+            AddStr(right[..split]);
+        }
         SetAttribute(look.Normal);
-        AddStr(right);
+        AddStr(right[split..]);
     }
 
     // The column titles, bold on the header's colour, over the columns of the layout.
@@ -119,6 +132,12 @@ public sealed partial class CleanupView
         {
             Move(layout.LastUsedX, TitlesRow);
             AddStr(TextWidth.Fit("Last used", layout.LastUsedWidth));
+            int warning = layout.LastUsedX + layout.LastUsedWidth + CleanupColumns.Gap;
+            if (width - warning >= 7)
+            {
+                Move(warning, TitlesRow);
+                AddStr("Warning");
+            }
         }
     }
 
@@ -133,40 +152,47 @@ public sealed partial class CleanupView
         if (HasBox(row))
         {
             Move(0, y);
-            SetAttribute(plain);
+            SetAttribute(_model.BoxOf(row) == CleanupBox.None ? new Attribute(look.Normal.Foreground, band, TextStyle.Faint) : plain);
             AddStr(BoxText(_model.BoxOf(row)));
         }
 
+        int mark = MarkColumn(row.Depth, layout);
         if (row.Expandable)
         {
-            Move(MarkColumn(row.Depth), y);
+            Move(mark, y);
             SetAttribute(plain);
             AddStr(row.Expanded ? "▾" : "▸");
         }
 
-        int nameWidth = layout.NameWidth - Indent * row.Depth;
+        int nameWidth = layout.NameWidth - (mark - Mark);
         if (nameWidth > 0)
         {
-            DrawName(row, cursor, y, NameColumn(row.Depth), nameWidth, band, look);
+            DrawName(row, cursor, y, mark + CleanupColumns.Gutter - Mark, nameWidth, band, look);
         }
 
-        if (row.Message is { } message)
+        if (row.Progress != null || row.Message != null)
         {
-            // It follows the title, as it needs the room of the columns it has no values for.
-            int messageX = NameColumn(row.Depth) + Math.Min(nameWidth, TextWidth.Columns(TextWidth.Clean(row.Title))) + CleanupColumns.Gap;
-            int messageWidth = width - messageX;
-            if (messageWidth > 0)
-            {
-                Move(messageX, y);
-                SetAttribute(new Attribute(look.Normal.Foreground, band, TextStyle.Faint));
-                AddStr(TextWidth.Truncate(TextWidth.Clean(message), messageWidth));
-            }
+            bool active = row.Progress?.StartsWith("Checking", StringComparison.Ordinal) == true;
+            string status = row.Progress ?? row.Message!;
+            if (active)
+                status = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"[(int)(_utcNow().Ticks / TimeSpan.TicksPerMillisecond / 120 % 10)] + " " + status;
+            Move(layout.SizeX, y);
+            SetAttribute(new Attribute(active ? PickerColors.Section : look.Normal.Foreground, band, active ? TextStyle.Bold : TextStyle.Faint));
+            AddStr(TextWidth.Truncate(TextWidth.Clean(status), width - layout.SizeX));
+            return;
         }
-        else if (row.Size is { } bytes)
+        if (row.Size is { } bytes)
         {
             Move(layout.SizeX, y);
             SetAttribute(new Attribute(SizeColors.Of(bytes), band, TextStyle.None));
-            AddStr(TextWidth.FitRight(CleanupTexts.Size(bytes), layout.SizeWidth));
+            AddStr(TextWidth.FitRight((row.PartialSize ? "≥" : "") + CleanupTexts.Size(bytes), layout.SizeWidth));
+        }
+
+        if (row.Size is null && row.Key.Kind is CleanupRowKind.Kept or CleanupRowKind.KeptCategory or CleanupRowKind.Refused or CleanupRowKind.Directory)
+        {
+            Move(layout.SizeX, y);
+            SetAttribute(plain);
+            AddStr(TextWidth.FitRight("?", layout.SizeWidth));
         }
 
         if (row.Count is { } count && row.Message is null && layout.ItemsWidth > 0)
@@ -182,58 +208,64 @@ public sealed partial class CleanupView
             SetAttribute(plain);
             AddStr(TextWidth.Fit(CleanupTexts.LastUsed(lastUsed, _zone), layout.LastUsedWidth));
         }
+        string? warning = row.Reason ?? (row.CannotBeRebuilt ? "cannot be rebuilt" : null);
+        if (warning == null) return;
+        int warningX = layout.LastUsedX + layout.LastUsedWidth + CleanupColumns.Gap;
+        var color = row.CannotBeRebuilt ? StatusColors.Error : Warning;
+        SetAttribute(new Attribute(color, band, TextStyle.Bold));
+        if (layout.LastUsedWidth > 0 && width - warningX >= 7)
+        {
+            Move(warningX, y);
+            AddStr(TextWidth.Truncate(TextWidth.Clean(warning), width - warningX));
+        }
+        else
+        {
+            // The full reason stays in the detail area. Never overwrite the size or date.
+            Move(layout.SizeX - CleanupColumns.Gap, y);
+            AddStr("!");
+        }
     }
 
     // The name of a row. A path is cut in the middle, and its last name is in the name colour with the folders before it dim. A category's title is
     // followed by "cannot be rebuilt" in the error colour when its items do not come back. The cursor's name is on its own colour.
     private void DrawName(CleanupRow row, bool cursor, int y, int x, int width, Color band, Look look)
     {
-        if (row.Key.Kind is CleanupRowKind.Item or CleanupRowKind.Refused or CleanupRowKind.MissingPath)
+        if (row.Key.Kind is CleanupRowKind.Item or CleanupRowKind.Refused or CleanupRowKind.MissingPath or CleanupRowKind.Directory)
         {
             string shown = FilePaths.CutMiddle(row.Title, width);
             int split = shown.LastIndexOfAny(['/', '\\']) + 1;
             string folders = shown[..split];
             string leaf = shown[split..];
             Move(x, y);
-            if (cursor)
-            {
-                SetAttribute(SelectionColors.OnOwnColor(look.Name, TextStyle.Bold, dimmed: !HasFocus));
-                AddStr(shown);
-                return;
-            }
-
             SetAttribute(new Attribute(look.FolderName, band, TextStyle.None));
             AddStr(folders);
-            SetAttribute(new Attribute(look.Name, band, TextStyle.None));
+            var color = row.Key.Kind == CleanupRowKind.Directory ? PickerColors.FolderName(band, look.Defaults) : look.Name;
+            SetAttribute(cursor ? SelectionColors.OnOwnColor(color, TextStyle.Bold, dimmed: !HasFocus) : new Attribute(color, band));
             AddStr(leaf);
             return;
         }
 
+        bool heading = row.Key.Kind is CleanupRowKind.Safe or CleanupRowKind.Kept or CleanupRowKind.PathsNotFound;
+        Color titleColor = heading ? PickerColors.Section : look.Name;
         string title = TextWidth.Truncate(TextWidth.Clean(row.Title), width);
         Move(x, y);
         if (cursor)
         {
-            SetAttribute(SelectionColors.OnOwnColor(look.Name, TextStyle.Bold, dimmed: !HasFocus));
+            SetAttribute(SelectionColors.OnOwnColor(titleColor, TextStyle.Bold, dimmed: !HasFocus));
         }
         else
         {
-            SetAttribute(new Attribute(look.Name, band, TextStyle.None));
+            SetAttribute(new Attribute(titleColor, band, heading ? TextStyle.Bold : TextStyle.None));
         }
 
         AddStr(title);
-        if (row.CannotBeRebuilt && row.Key.Kind == CleanupRowKind.Category && TextWidth.Columns(title) + TextWidth.Columns(CannotBeRebuiltText) <= width)
-        {
-            SetAttribute(new Attribute(StatusColors.Error, band, TextStyle.None));
-            AddStr(CannotBeRebuiltText);
-        }
     }
 
     private static string BoxText(CleanupBox box) => box switch
     {
         CleanupBox.On => "[x]",
         CleanupBox.Some => "[-]",
-        CleanupBox.Off => "[ ]",
-        _ => "   ",
+        _ => "[ ]",
     };
 
     private void DrawBlankRow(int y, int width, Attribute attribute)

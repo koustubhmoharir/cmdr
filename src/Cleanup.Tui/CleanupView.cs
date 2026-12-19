@@ -76,7 +76,7 @@ public sealed partial class CleanupView : View
     private readonly Func<DateTime> _utcNow;
     private readonly TimeZoneInfo _zone;
     private readonly Func<IReadOnlyList<DiskSpaceInfo>> _disks;
-    private readonly MessageLine _explanationAbove = new();
+    private readonly FieldRow _explanationAbove = new(0, new DialogField("", ""));
     private readonly MessageLine _explanation = new();
     private readonly HintsLine _hints = new();
     private CleanupState _state = new ReadyState();
@@ -180,7 +180,13 @@ public sealed partial class CleanupView : View
         if (explanation != _shownExplanation)
         {
             _shownExplanation = explanation;
-            _explanationAbove.SetStatus(explanation.First);
+            var kind = CursorRow?.Key.Kind switch
+            {
+                CleanupRowKind.Directory => FieldKind.Folder,
+                CleanupRowKind.Refused or CleanupRowKind.Item or CleanupRowKind.MissingPath => FieldKind.File,
+                _ => FieldKind.Text,
+            };
+            _explanationAbove.Field = new DialogField("", explanation.First, kind);
             _explanation.SetStatus(explanation.Second);
         }
 
@@ -413,7 +419,7 @@ public sealed partial class CleanupView : View
         {
             TickCursor(index);
         }
-        else if (row.Expandable && point.X == MarkColumn(row.Depth))
+        else if (row.Expandable && point.X == MarkColumn(row.Depth, CleanupColumns.For(Viewport.Width)))
         {
             if (row.Expanded)
             {
@@ -463,14 +469,13 @@ public sealed partial class CleanupView : View
     // The number of rows the list shows: the rows between the titles and the explanation.
     internal int VisibleRows => Math.Max(0, Viewport.Height - FirstRow - 3);
 
-    // The column of a row's mark, and the column its name starts at: both move in by the indent of the depth.
-    private static int MarkColumn(int depth) => Mark + Indent * depth;
+    // Keep room for a name even in a deep tree on a narrow terminal.
+    private static int MarkColumn(int depth, CleanupColumnLayout layout) =>
+        Mark + Math.Min(Indent * depth, Math.Max(0, layout.NameWidth - 10));
 
-    private static int NameColumn(int depth) => CleanupColumns.Gutter + Indent * depth;
-
-    // Only a category with items and an item have a box to tick.
+    // Show a disabled box when a category, directory or item has no eligible targets.
     private static bool HasBox(CleanupRow row) =>
-        row.Key.Kind == CleanupRowKind.Item || (row.Key.Kind == CleanupRowKind.Category && row.Expandable);
+        row.Key.Kind is CleanupRowKind.Category or CleanupRowKind.KeptCategory or CleanupRowKind.Item or CleanupRowKind.Refused or CleanupRowKind.Directory;
 
     private bool Moved()
     {
@@ -504,6 +509,11 @@ public sealed partial class CleanupView : View
         if (IsDeleting)
         {
             return Busy(DeletingBusy);
+        }
+
+        if (index < 0 || _model.BoxOf(_model.Rows[index]) == CleanupBox.None)
+        {
+            return true;
         }
 
         if (!_model.TickAt(index))
@@ -650,7 +660,7 @@ public sealed partial class CleanupView : View
     {
         long selected = _model.TickedBytes;
         long all = _model.AllBytes;
-        string shortened = CleanupTexts.HeaderRight(selected, all, null);
+        string shortened = CleanupTexts.HeaderRight(selected, all, null, _model.UnsafeTickedBytes, _model.UnsafeTickedCount);
         IReadOnlyDictionary<string, long> drives = _model.TickedBytesByDrive();
         if (drives.Count != 1)
         {
@@ -664,7 +674,7 @@ public sealed partial class CleanupView : View
         }
 
         string change = CleanupTexts.FreeChange(free.FreeBytes, free.FreeBytes + bytes);
-        return (CleanupTexts.HeaderRight(selected, all, change), shortened);
+        return (CleanupTexts.HeaderRight(selected, all, change, _model.UnsafeTickedBytes, _model.UnsafeTickedCount), shortened);
     }
 
     // The application the tab is in, for the menu and the palette, which are shown in it.

@@ -34,10 +34,10 @@ public sealed class CleanupSessionTests : IDisposable
 
         Assert.Equal(2, session.Model.ItemCount);
         Assert.NotNull(session.Model.CheckedAtUtc);
-        Assert.Equal("goBuildTemp", session.Model.Rows[0].Key.Id);
-        session.Model.Expand(0);
-        Assert.EndsWith("go-build2", session.Model.Rows[1].Title, StringComparison.Ordinal);
-        Assert.EndsWith("go-build1", session.Model.Rows[2].Title, StringComparison.Ordinal);
+        Assert.Equal("goBuildTemp", session.Model.Rows[1].Key.Id);
+        session.Model.Expand(1);
+        Assert.EndsWith("go-build2", session.Model.Rows[2].Title, StringComparison.Ordinal);
+        Assert.EndsWith("go-build1", session.Model.Rows[3].Title, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -50,7 +50,7 @@ public sealed class CleanupSessionTests : IDisposable
         session.Tab.HandleKey(Key.Space);
 
         Assert.Equal(0, session.Model.TickedCount);
-        Assert.Equal(CleanupBox.Off, session.Model.BoxOf(session.Model.Rows[0]));
+        Assert.Equal(CleanupBox.Off, session.Model.BoxOf(session.Model.Rows[1]));
     }
 
     [Fact]
@@ -59,8 +59,8 @@ public sealed class CleanupSessionTests : IDisposable
         Folder("go-build1", 100);
         Folder("go-build2", 100);
         CleanupSession session = Checked();
-        session.Model.Expand(0);
-        session.Model.CursorTo(2);
+        session.Model.Expand(1);
+        session.Model.CursorTo(3);
         string cursor = session.Model.Cursor!.Value.Id;
         session.Tab.HandleKey(Key.Space);
         Assert.Equal(1, session.Model.TickedCount);
@@ -126,13 +126,54 @@ public sealed class CleanupSessionTests : IDisposable
     }
 
     [Fact]
+    public void A_document_open_during_the_scan_disables_its_folder()
+    {
+        Folder("go-build1", 100);
+        _fixture.Host.Open.Add(Path.Combine(_fixture.World.Temp, "go-build1", "data"));
+        var session = Checked();
+        session.Model.ExpandAll();
+        var row = Assert.Single(session.Model.Rows, r => r.Key.Kind == CleanupRowKind.Refused);
+        Assert.Equal(CleanupBox.None, session.Model.BoxOf(row));
+        Assert.Contains("open document", row.Reason);
+        Assert.Empty(session.Model.PlanDelete().Items);
+    }
+
+    [Fact]
+    public void Recent_items_require_two_affirmative_answers_and_cancellation_preserves_the_selection()
+    {
+        Folder("go-build1", 100);
+        _fixture.World.Now = DateTime.UtcNow;
+        var session = Checked();
+        var model = session.Model;
+        int group = model.Rows.ToList().FindIndex(r => r.Key.Kind == CleanupRowKind.KeptCategory && r.CategoryId == "goBuildTemp");
+        Assert.True(model.TickAt(group));
+        session.Delete();
+        Assert.Equal(new[] { "_Cancel", "C_ontinue" }, _fixture.Asked.Single().Choices);
+        _fixture.Answer(0);
+        Assert.Single(model.PlanDelete().UnsafeItems);
+        session.Delete();
+        _fixture.Answer(1);
+        Assert.Equal("Delete", _fixture.Asked.Last().Title);
+        _fixture.Answer(1);
+        string path = Path.Combine(_fixture.World.Temp, "go-build1");
+        Assert.True(Directory.Exists(path));
+        session.Delete();
+        _fixture.Answer(1);
+        _fixture.Answer(0);
+        _fixture.WaitUntil(() => !session.IsDeleting, "the deletion to end");
+        Assert.False(Directory.Exists(path));
+        Assert.Empty(model.PlanDelete().UnsafeItems);
+        Assert.DoesNotContain(session.LastResult!.Categories.SelectMany(c => c.Refused), i => i.Path == path);
+    }
+
+    [Fact]
     public void An_item_that_holds_an_open_document_is_counted_in_the_question_and_kept()
     {
         Folder("go-build1", 100);
         Folder("go-build2", 100);
         string document = Path.Combine(_fixture.World.Temp, "go-build1", "data");
-        _fixture.Host.Open.Add(document);
         CleanupSession session = Checked();
+        _fixture.Host.Open.Add(document);
         _fixture.AutoAnswer = choices => 0;
 
         session.Tab.HandleKey(Key.Delete);
