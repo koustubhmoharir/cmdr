@@ -3,7 +3,8 @@
 A termex tab that shows what can be deleted to free disk space, how much each part would free, and deletes what the user
 chose. It replaces a shell script (`clean-disk.sh`), whose categories and conditions are the starting point.
 
-Status: in progress. The scanner comes first, without any code that deletes.
+Status: in progress. The scanner is done (`src/Cleanup.Core`), without any code that deletes. On 2026-12-19 it listed the same
+22,991 items (19.4 GB) as the script's dry run with `--all`, in 6 to 8 seconds instead of 67. The tab and the deletion are next.
 
 ## Decisions (2026-12-19)
 
@@ -42,9 +43,10 @@ error, and a newer `version` is refused, as in cmdr and logvu.
 - `allowed`: folders whose contents may be deleted, besides the built-in ones. Absolute (`/x`, `C:\x` or `C:/x`), or starting
   with `~/`.
 - `excluded`: such a path protects that path and all below it. A name without a `/`, which may have `*` and `?`,
-  protects every entry of that name. An item is also refused when something protected is inside it.
+  protects every entry of that name and all below it. An item is also refused when something protected is inside it.
 - Each category takes `enabled`, `selected` and `folders`. `folders` replaces the default, and a `*` stands for one folder
-  name. All but `dotnetPipes` take `idle`: a whole number and `m`, `h` or `d`. `goBuildCache` also takes `largeIdle` and
+  name. The categories whose items have no telling names (`dotnetBundles`, `dotnetBuildOutput`, `nugetHttpCache`, `claudeScratch`,
+  `workerLogs`) take only folders with the expected name, so that a wrong folder offers nothing. All but `dotnetPipes` take `idle`: a whole number and `m`, `h` or `d`. `goBuildCache` also takes `largeIdle` and
   `largeSize` (a whole number and `KB`, `MB` or `GB`, of 1,024).
 
 | Category | Items | Idle | Ticked |
@@ -57,11 +59,11 @@ error, and a newer `version` is refused, as in cmdr and logvu.
 | `testRepositories` | `tmp` and 8 characters, holding only a `.git` with no remote. Only the times of files count | 7d | yes |
 | `emptyTempFolders` | Empty folders with a name of 6 letters and digits | 6h | yes |
 | `dotnetBundles` | `<app>/<version>` in `~/.net` | 3d | yes |
-| `testOutput` | `TestResults`, `test-results`, `playwright-report`, `coverage`, `lazygitk/test/_results/*`, `__debug_bin<digits>`, `.treesheet/*.log`, at most 6 levels down | 3d | yes |
-| `dotnetBuildOutput` | `<project>/debug*` and `release*` with no file in an `App_Data`. The change time counts, as copied files keep their modification time | 14d | no |
+| `testOutput` | `TestResults`, `test-results`, `playwright-report`, `coverage`, `lazygitk/test/_results/*`, `__debug_bin<digits>`, `*.log` below `.treesheet`, at most 6 levels down | 3d | yes |
+| `dotnetBuildOutput` | `<project>/debug*` and `release*` in a `bin` folder, with no file in an `App_Data`. The change time counts, as copied files keep their modification time | 14d | no |
 | `nugetHttpCache` | Files in `~/.local/share/NuGet/http-cache` | 1d | no |
 | `npmCache` | `~/.npm/_cacache` | 1h | no |
-| `claudeScratch` | Session folders in `/tmp/claude-<uid>`. Cannot be rebuilt | 7d | no |
+| `claudeScratch` | `s/<number>` and `-<project>/<session>` in `/tmp/claude-<uid>`. Cannot be rebuilt | 7d | no |
 | `workerLogs` | Files in `/tmp/worker-agent-logs-*`. Cannot be rebuilt | 7d | no |
 
 ## Safety
@@ -78,7 +80,8 @@ deleting it, with a new look at the processes. It refuses an item when:
 7. part of it cannot be read, or is on another file system;
 8. the category's own condition does not hold any more, or the entry is not the one that was found (device and inode).
 
-Whether an item is in use can also be unknown, and that refuses it too. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
+Whether an item is in use can also be unknown, and that refuses it too: a process of the same user that cannot be read makes it so.
+Processes of other users in the same container can never be read, so the result counts them for the tab to show. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
 against them. Nothing is scanned or deleted as root.
 
 **Size** is the disk space that deleting the item gives back: allocated blocks, with a file that has more hard links than

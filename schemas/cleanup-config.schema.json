@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/koustubhmoharir/cmdr/main/schemas/cleanup-config.schema.json",
+  "title": "Cleanup configuration",
+  "description": "The configuration of the cleanup tab, which finds what can be deleted to free disk space. The categories are built in; this file sets their parameters, the allowed and excluded places. Comments and trailing commas are allowed. A path may be absolute for Linux (/x), absolute for Windows (C:\\x or C:/x), or under the home folder (~/x). The paths of the other system are valid and ignored.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": [ "string", "null" ],
+      "description": "The URL of this schema, for editors: cfgedit and VS Code use it for validation, completion and help. The cleanup reads the member and ignores it."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1,
+      "description": "The configuration format of this file. Omitted means 1. The cleanup refuses to open a file of a newer format than it reads, asking to upgrade."
+    },
+    "allowed": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/path" },
+      "description": "Folders whose contents may be deleted, besides the built-in ones (the temporary folder and the caches in the home folder). Each is a folder, not a file, and its items are the entries inside it."
+    },
+    "excluded": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          { "$ref": "#/definitions/path" },
+          { "$ref": "#/definitions/name" }
+        ]
+      },
+      "description": "Places that are never deleted. A path protects that path and everything below it. A name without a separator protects every entry of that name, and may hold * (any characters) and ? (one character)."
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The settings of each category, by its id. A category that the configuration does not mention keeps its defaults.",
+      "properties": {
+        "goBuildCache": { "$ref": "#/definitions/categoryBuildCache", "description": "Go's build cache: entries xx/<hex>-a and -d in GOCACHE, or ~/.cache/go-build. Entries over largeSize are kept for largeIdle, the others for idle." },
+        "goBuildTemp": { "$ref": "#/definitions/categoryIdle", "description": "Go build work folders (go-build<digits>) in the temporary folder, of builds that have ended." },
+        "msbuildTemp": { "$ref": "#/definitions/categoryIdle", "description": "MSBuild temporary folders: MSBuildTemp<name>, and MSBuild<pid> of a process that has ended." },
+        "dotnetPipes": { "$ref": "#/definitions/categoryNoIdle", "description": ".NET debugger and diagnostic pipes (clr-debug-pipe-<pid>-… and dotnet-diagnostic-<pid>-…) of processes that have ended. Takes no idle time." },
+        "vitestCaches": { "$ref": "#/definitions/categoryIdle", "description": "Vitest transform caches: folders of 21 characters whose only entry is ssr." },
+        "testRepositories": { "$ref": "#/definitions/categoryIdle", "description": "Throwaway git repositories of tests: a folder tmp and eight characters holding only .git, with no remote. Only the times of files count." },
+        "emptyTempFolders": { "$ref": "#/definitions/categoryIdle", "description": "Empty folders of six letters and digits in the temporary folder." },
+        "dotnetBundles": { "$ref": "#/definitions/categoryIdle", "description": "The unpacked copies of single-file .NET apps: <app>/<version> in ~/.net." },
+        "testOutput": { "$ref": "#/definitions/categoryIdle", "description": "Test results, coverage and logs in the configured folders, at most six levels down, that git ignores." },
+        "dotnetBuildOutput": { "$ref": "#/definitions/categoryIdle", "description": ".NET build output: <folder>/<project>/debug* and release* with no file in an App_Data folder. The change time counts. Not ticked by default." },
+        "nugetHttpCache": { "$ref": "#/definitions/categoryIdle", "description": "Files of the NuGet download cache. Not ticked by default." },
+        "npmCache": { "$ref": "#/definitions/categoryIdle", "description": "The npm download cache, ~/.npm/_cacache. Not ticked by default." },
+        "claudeScratch": { "$ref": "#/definitions/categoryIdle", "description": "Claude session folders in /tmp/claude-<user>/s. They cannot be rebuilt. Not ticked by default." },
+        "workerLogs": { "$ref": "#/definitions/categoryIdle", "description": "Files of the worker agent logs (/tmp/worker-agent-logs-*). They cannot be rebuilt. Not ticked by default." }
+      }
+    }
+  },
+  "definitions": {
+    "path": {
+      "description": "An absolute path of Linux, an absolute path of Windows, or a path under the home folder. No wildcards.",
+      "anyOf": [
+        { "type": "string", "pattern": "^/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000*?]+/)*[^/\\u0000*?]+/?$" },
+        { "type": "string", "pattern": "^[A-Za-z]:[\\\\/](?!(?:.*[\\\\/])?\\.{1,2}(?:[\\\\/]|$))(?:[^<>:\"|?*\\\\/\\u0000]+[\\\\/])*[^<>:\"|?*\\\\/\\u0000]+[\\\\/]?$" },
+        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000*?]+/)*[^/\\u0000*?]+/?$" }
+      ]
+    },
+    "folderPath": {
+      "description": "A path as for allowed, in which a folder name may hold * for any characters of that name, for example /srv/projects/*/bin.",
+      "anyOf": [
+        { "type": "string", "pattern": "^/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000?]+/)*[^/\\u0000?]+/?$" },
+        { "type": "string", "pattern": "^[A-Za-z]:[\\\\/](?!(?:.*[\\\\/])?\\.{1,2}(?:[\\\\/]|$))(?:[^<>:\"|?\\\\/\\u0000]+[\\\\/])*[^<>:\"|?\\\\/\\u0000]+[\\\\/]?$" },
+        { "type": "string", "pattern": "^~/(?!(?:.*/)?\\.{1,2}(?:/|$))(?:[^/\\u0000?]+/)*[^/\\u0000?]+/?$" }
+      ]
+    },
+    "name": {
+      "description": "A name without a separator, which protects every entry of that name. It may hold * and ?.",
+      "type": "string",
+      "pattern": "^(?!\\.{1,2}$)[^/\\\\\\u0000]+$"
+    },
+    "idleTime": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,5}[mhd]$",
+      "description": "A whole number and m (minutes), h (hours) or d (days), such as 14d."
+    },
+    "largeSize": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,8}(KB|MB|GB)$",
+      "description": "A whole number and KB, MB or GB, of 1,024, such as 20MB."
+    },
+    "folders": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/folderPath" },
+      "description": "The folders the category looks in, replacing its default. A * in a folder name stands for any characters of that name."
+    },
+    "categoryNoIdle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true, "description": "Whether the category is scanned. Default true." },
+        "selected": { "type": "boolean", "description": "Whether its items are ticked when the tab opens. The default depends on the category: most are ticked." },
+        "folders": { "$ref": "#/definitions/folders", "description": "The folders the category looks in. Default: the temporary folder." }
+      }
+    },
+    "categoryIdle": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true, "description": "Whether the category is scanned. Default true." },
+        "selected": { "type": "boolean", "description": "Whether its items are ticked when the tab opens. The default depends on the category: most are ticked." },
+        "folders": { "$ref": "#/definitions/folders", "description": "The folders the category looks in, replacing its default." },
+        "idle": { "$ref": "#/definitions/idleTime", "description": "How long nothing in an item may have changed before it can go." }
+      }
+    },
+    "categoryBuildCache": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true, "description": "Whether the category is scanned. Default true." },
+        "selected": { "type": "boolean", "description": "Whether its items are ticked when the tab opens. The default depends on the category: most are ticked." },
+        "folders": { "$ref": "#/definitions/folders", "description": "The folders the category looks in, replacing its default: GOCACHE, or ~/.cache/go-build." },
+        "idle": { "$ref": "#/definitions/idleTime", "default": "2d", "description": "The idle time of an entry no larger than largeSize. Default 2d." },
+        "largeIdle": { "$ref": "#/definitions/idleTime", "default": "4h", "description": "The idle time of an entry larger than largeSize. Default 4h." },
+        "largeSize": { "$ref": "#/definitions/largeSize", "default": "20MB", "description": "The size from which largeIdle applies. Default 20MB." }
+      }
+    }
+  }
+}

@@ -1,0 +1,92 @@
+using System.Text.RegularExpressions;
+using Shared.Core;
+
+namespace Cleanup.Core.Config;
+
+/// <summary>Expands folder patterns: a full path in which a name may hold <c>*</c>, which stands for any characters of that name.</summary>
+internal static class FolderPatterns
+{
+    /// <summary>
+    /// The existing folders that the patterns match, each once, in the order of the patterns. A name without <c>*</c> must be a folder; a
+    /// link is not followed through a pattern, so the folders it names are not matched. A folder that cannot be listed matches nothing.
+    /// </summary>
+    public static IReadOnlyList<string> Existing(IEnumerable<string> patterns)
+    {
+        var found = new List<string>();
+        var seen = new HashSet<string>(PathComparison.Comparer);
+        foreach (string pattern in patterns)
+        {
+            foreach (string folder in Expand(pattern))
+            {
+                if (seen.Add(folder))
+                {
+                    found.Add(folder);
+                }
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether a name matches a pattern, whose <c>*</c> stands for any characters and <c>?</c> for one. Case follows the file system.</summary>
+    public static bool NameMatches(string name, string pattern)
+    {
+        string body = string.Concat(pattern.Select(c => c switch
+        {
+            '*' => ".*",
+            '?' => ".",
+            _ => Regex.Escape(c.ToString()),
+        }));
+        var options = RegexOptions.CultureInvariant | (PathComparison.Comparer.Equals("a", "A") ? RegexOptions.IgnoreCase : RegexOptions.None);
+        return Regex.IsMatch(name, "^" + body + "$", options);
+    }
+
+    private static IEnumerable<string> Expand(string pattern)
+    {
+        string root = Path.GetPathRoot(pattern) ?? string.Empty;
+        string[] names = pattern[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var current = new List<string> { root };
+        foreach (string name in names)
+        {
+            var next = new List<string>();
+            foreach (string folder in current)
+            {
+                if (name.Contains('*'))
+                {
+                    next.AddRange(Children(folder, name));
+                }
+                else
+                {
+                    string child = Path.Join(folder, name);
+                    if (Directory.Exists(child))
+                    {
+                        next.Add(child);
+                    }
+                }
+            }
+
+            current = next;
+        }
+
+        return current.Where(folder => folder.Length > 0 && Directory.Exists(folder));
+    }
+
+    private static IEnumerable<string> Children(string folder, string pattern)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return [];
+        }
+
+        try
+        {
+            return Directory.EnumerateDirectories(folder)
+                .Where(child => new DirectoryInfo(child).LinkTarget is null && NameMatches(Path.GetFileName(child), pattern))
+                .ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+}

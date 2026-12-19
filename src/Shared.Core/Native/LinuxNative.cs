@@ -80,11 +80,30 @@ internal static partial class LinuxNative
         [FieldOffset(24)]
         public uint Gid;
 
+        [FieldOffset(16)]
+        public uint Nlink;
+
         [FieldOffset(28)]
         public ushort Mode;
 
         [FieldOffset(32)]
         public ulong Ino;
+
+        /// <summary>The length in bytes.</summary>
+        [FieldOffset(40)]
+        public ulong Size;
+
+        /// <summary>The allocated blocks, in units of 512 bytes (<c>st_blocks</c>).</summary>
+        [FieldOffset(48)]
+        public ulong Blocks;
+
+        /// <summary>The change time in seconds (the last change of the inode, which a copy does not reset to the original time).</summary>
+        [FieldOffset(96)]
+        public long CtimeSec;
+
+        /// <summary>The modification time in seconds.</summary>
+        [FieldOffset(112)]
+        public long MtimeSec;
 
         /// <summary>The birth time in seconds, when STATX_BTIME is in the mask.</summary>
         [FieldOffset(80)]
