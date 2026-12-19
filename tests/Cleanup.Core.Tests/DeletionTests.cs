@@ -3,6 +3,7 @@ using Cleanup.Core.Categories;
 using Cleanup.Core.Config;
 using Cleanup.Core.Deletion;
 using Cleanup.Core.Scan;
+using Cleanup.Core.Safety;
 using Shared.Core;
 
 namespace Cleanup.Core.Tests;
@@ -15,6 +16,20 @@ public class DeletionTests
 
     private static ScanItem Item(CleanupScanResult scan, string path) =>
         scan.Categories.SelectMany(category => category.Items).Single(item => item.Path == path);
+
+    [Fact]
+    public void Refused_item_requires_approval_and_exact_scan_item()
+    {
+        using var world = new CleanupWorld();
+        string path = world.Make("projects/app/TestResults");
+        var item = new ScanItem(path, "testOutput", 100, 1, null);
+        var refused = new RefusedItem(path, 100, new CleanupRefusal(RefusalKind.TooRecent, "recent"), item);
+        var scan = new CleanupScanResult(null, [new CategoryResult("testOutput", "Test output", null, [], [refused], "", "", true, true, [])]);
+        var approved = new HashSet<string> { path };
+        Assert.Single(CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None).Left);
+        Assert.Single(CleanupDeletion.Run([item with { Size = 99 }], scan, [], new FileJobProgress(), CancellationToken.None, approved).Left);
+        Assert.Single(CleanupDeletion.Run([item], scan, [], new FileJobProgress(), CancellationToken.None, approved).Deleted);
+    }
 
     [Fact]
     public void A_listed_item_is_deleted_and_reported_with_its_bytes()

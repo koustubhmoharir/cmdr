@@ -1,6 +1,8 @@
 using Cleanup.Core.Categories;
 using Cleanup.Core.Config;
 using Cleanup.Core.Scan;
+using Cleanup.Core.Safety;
+using System.Collections.Concurrent;
 using Shared.Core;
 
 namespace Cleanup.Core.Tests;
@@ -99,6 +101,71 @@ public class ScanTests
         Assert.Equal(result.Categories.Count, announced.Count);
         Assert.True(snapshot.ItemsSeen >= 1);
         Assert.True(snapshot.BytesFound >= 5000);
+    }
+
+    [Fact]
+    public void Soft_refusals_are_overridable_only_after_nested_hard_checks_pass()
+    {
+        using var world = new CleanupWorld();
+        world.Now = DateTime.UtcNow;
+        string safe = world.Make("projects/app/TestResults");
+        world.File("projects/app/TestResults/result.trx");
+        string blocked = world.Make("projects/other/TestResults");
+        world.File("projects/other/TestResults/keep/secret.txt");
+        CleanupSettings settings = world.Settings($$"""
+            { "allowed": ["{{world.Projects}}"], "excluded": ["{{blocked}}/keep"],
+              "categories": { "testOutput": { "folders": ["{{world.Projects}}"] } } }
+            """);
+        var environment = new CleanupEnvironment(new InUsePlatform(world.Platform), () => world.Now, null, world.Current, null)
+            { GitCeiling = world.Root };
+
+        CategoryResult category = CleanupScan.Run(settings, environment, new CleanupProgress(), CancellationToken.None)
+            .Categories.Single(c => c.Id == "testOutput");
+        RefusedItem soft = Assert.Single(category.Refused, item => item.Path == safe);
+        Assert.Equal(RefusalKind.InUse, soft.Refusal.Kind);
+        Assert.NotNull(soft.OverrideItem);
+        Assert.NotNull(soft.Size);
+        Assert.NotNull(soft.LastUsedUtc);
+        RefusedItem hard = Assert.Single(category.Refused, item => item.Path == blocked);
+        Assert.Equal(RefusalKind.Protected, hard.Refusal.Kind);
+        Assert.Null(hard.OverrideItem);
+        Assert.Null(hard.Size);
+    }
+
+    [Fact]
+    public void Progress_announces_categories_before_work_and_reports_candidate_counts()
+    {
+        using var world = new CleanupWorld();
+        for (int i = 0; i < 256; i++) world.File($"tmp/worker-agent-logs-1/{i:D3}.log");
+        var progress = new CleanupProgress();
+        IReadOnlyList<(string Id, string Title)>? ready = null;
+        var updates = new ConcurrentBag<(string Id, long Count, bool Ready)>();
+        progress.CategoriesReady += categories => ready = categories;
+        progress.CategoryProgress += (id, count) => updates.Add((id, count, ready is not null));
+
+        CleanupScanResult result = CleanupScan.Run(CleanupSettings.Default, world.Env(), progress, CancellationToken.None);
+
+        Assert.NotNull(ready);
+        Assert.Equal(result.Categories.Select(c => (c.Id, c.Title)), ready);
+        Assert.All(updates, update => Assert.True(update.Ready));
+        Assert.All(ready, category => Assert.Contains(updates, update => update.Id == category.Id && update.Count == 0));
+        Assert.Contains(updates, update => update.Id == "workerLogs" && update.Count == 256);
+    }
+
+    private sealed class InUsePlatform(ICleanupPlatform inner) : ICleanupPlatform
+    {
+        public PlatformKind Kind => inner.Kind;
+        public bool IsSupported => inner.IsSupported;
+        public string HomeFolder => inner.HomeFolder;
+        public string TempFolder => inner.TempFolder;
+        public string UserToken => inner.UserToken;
+        public bool RunsElevated => inner.RunsElevated;
+        public bool BelongsToCurrentUser(string path) => inner.BelongsToCurrentUser(path);
+        public InUseAnswer InUse(string path) => InUseAnswer.Yes;
+        public int UncheckedProcesses => inner.UncheckedProcesses;
+        public bool IsProcessRunning(int processId) => inner.IsProcessRunning(processId);
+        public string? DeviceOf(string path) => inner.DeviceOf(path);
+        public TreeUsageReport Measure(string path, Func<string, bool>? onEntry, CancellationToken cancellation) => inner.Measure(path, onEntry, cancellation);
     }
 
     [Fact]

@@ -35,13 +35,15 @@ public static class CleanupDeletion
     /// <param name="openDocuments">The paths of the documents open in the editor. An item that is, or holds, one of them is left.</param>
     /// <param name="progress">Receives the progress of the job.</param>
     /// <param name="cancellation">Stops the job between items and within a file. The result still lists what is gone.</param>
+    /// <param name="approvedUnsafe">Paths explicitly approved after the warning, limited to override items from this scan.</param>
     /// <exception cref="ArgumentNullException">An argument or an item is null.</exception>
     public static Task<CleanupDeletionResult> StartAsync(
         IReadOnlyList<ScanItem> items,
         CleanupScanResult scan,
         IReadOnlyList<string> openDocuments,
         FileJobProgress progress,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        IReadOnlySet<string>? approvedUnsafe = null)
     {
         ArgumentNullException.ThrowIfNull(items);
         ArgumentNullException.ThrowIfNull(scan);
@@ -54,8 +56,9 @@ public static class CleanupDeletion
         }
 
         string[] documents = openDocuments.ToArray();
+        var approved = approvedUnsafe?.ToHashSet(PathComparison.Comparer);
         return Task.Factory.StartNew(
-            () => Run(snapshot, scan, documents, progress, cancellation),
+            () => Run(snapshot, scan, documents, progress, cancellation, approved),
             CancellationToken.None,
             TaskCreationOptions.LongRunning,
             TaskScheduler.Default);
@@ -67,7 +70,8 @@ public static class CleanupDeletion
         CleanupScanResult scan,
         IReadOnlyList<string> openDocuments,
         FileJobProgress progress,
-        CancellationToken cancellation)
+        CancellationToken cancellation,
+        IReadOnlySet<string>? approvedUnsafe = null)
     {
         var listed = new HashSet<string>(PathComparison.Comparer);
         foreach (CategoryResult category in scan.Categories)
@@ -77,6 +81,10 @@ public static class CleanupDeletion
                 listed.Add(item.Path);
             }
         }
+
+        var overrides = scan.Categories.SelectMany(category => category.Refused)
+            .Where(refused => refused.OverrideItem is not null)
+            .Select(refused => refused.OverrideItem!).ToHashSet();
 
         var deleted = new List<ScanItem>();
         var left = new List<LeftItem>();
@@ -89,7 +97,7 @@ public static class CleanupDeletion
                 continue;
             }
 
-            if (!listed.Contains(item.Path))
+            if (!listed.Contains(item.Path) && !(approvedUnsafe is not null && approvedUnsafe.Contains(item.Path) && overrides.Contains(item)))
             {
                 left.Add(new LeftItem(item, "It is not in the check, so it is not deleted."));
             }

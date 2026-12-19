@@ -61,6 +61,8 @@ public static class CleanupScan
 
         List<EffectiveCategory> categories = Enabled(settings, environment);
 
+        progress.Ready(categories.Select(c => (c.Category.Id, c.Category.Title)).ToArray());
+
         var git = new GitState(environment.GitCeiling);
         CleanupLocations locations = CleanupLocations.For(settings, environment);
         var results = new CategoryResult[categories.Count];
@@ -139,6 +141,7 @@ public static class CleanupScan
         CancellationToken cancellation)
     {
         CleanupCategory category = effective.Category;
+        progress.Advance(category.Id, 0);
         if (effective.Patterns.Count == 0)
         {
             return Empty(effective, "The config names no folder for it on this system.");
@@ -165,10 +168,12 @@ public static class CleanupScan
 
             var items = new List<ScanItem>();
             var refused = new List<RefusedItem>();
+            long seen = 0;
             foreach (string path in candidates)
             {
                 cancellation.ThrowIfCancellationRequested();
                 progress.ItemSeen();
+                if (++seen % 256 == 0) progress.Advance(category.Id, seen);
                 if (!category.ConditionHolds(path, environment))
                 {
                     continue;
@@ -178,7 +183,11 @@ public static class CleanupScan
                 CleanupRefusal? refusal = CleanupGuard.Check(candidate, settings, environment, git, out TreeUsageReport? measure, cancellation, locations);
                 if (refusal is not null)
                 {
-                    refused.Add(new RefusedItem(path, measure?.AllocatedBytes, refusal));
+                    DateTime? lastUsed = measure is null ? null : LastUsed(measure, category.Clock);
+                    ScanItem? overrideItem = measure is not null && refusal.Kind is RefusalKind.InUse or RefusalKind.TooRecent
+                        ? new ScanItem(path, category.Id, measure.AllocatedBytes, measure.EntryCount, lastUsed)
+                        : null;
+                    refused.Add(new RefusedItem(path, measure?.AllocatedBytes, refusal, overrideItem, lastUsed));
                     continue;
                 }
 

@@ -5,14 +5,13 @@ using Shared.Core;
 namespace Cleanup.Core.Safety;
 
 /// <summary>
-/// The one function of safety: whether one candidate may go. The scan calls it, and deletion calls it again for each item just before
-/// deleting it, with a new look at the processes. It takes the settings, the environment (its platform, so its processes) and the candidate,
-/// and nothing from the scan's state. It returns null when the item may go, or the first refusal in the order of the design's rules.
+/// Checks one candidate during the scan. Process and age warnings can be overridden only if every other check passes.
+/// A protection found later in the walk takes precedence over those warnings.
 /// </summary>
 internal static class CleanupGuard
 {
     /// <param name="locations">The places of these settings and this environment, when the caller has worked them out already.</param>
-    /// <param name="measure">The walk of the item, when the guard got as far as walking it; null otherwise.</param>
+    /// <param name="measure">The complete measurement, or null if the walk stopped early.</param>
     public static CleanupRefusal? Check(
         CleanupCandidate candidate,
         CleanupSettings settings,
@@ -92,12 +91,9 @@ internal static class CleanupGuard
 
         // Rule 5: no process has it, or anything in it, open, mapped, as its program or as its folder. Unknown refuses too.
         InUseAnswer use = platform.InUse(physicalItem);
-        if (use != InUseAnswer.No)
-        {
-            return Refuse(
-                RefusalKind.InUse,
-                use == InUseAnswer.Yes ? "a process uses it, or something in it" : "the processes cannot be checked for it");
-        }
+        CleanupRefusal? soft = use == InUseAnswer.No ? null : Refuse(
+            RefusalKind.InUse,
+            use == InUseAnswer.Yes ? "a process uses it, or something in it" : "the processes cannot be checked for it");
 
         // The walk: links are not followed, and it does not leave the device. Excluded entries inside it stop the walk.
         string? excludedFound = null;
@@ -118,7 +114,6 @@ internal static class CleanupGuard
             return Refuse(RefusalKind.Unreadable, $"cannot be walked: {ex.Message}");
         }
 
-        measure = report;
         if (report.Kind == TreeKind.Missing)
         {
             return Refuse(RefusalKind.Changed, "is no longer there");
@@ -134,6 +129,7 @@ internal static class CleanupGuard
             return Refuse(RefusalKind.Protected, excludedFound);
         }
 
+        if (!report.Unreadable && !report.OtherDeviceInside) measure = report;
         if (report.Kind == TreeKind.Link)
         {
             return Refuse(RefusalKind.Protected, "is a link");
@@ -156,13 +152,13 @@ internal static class CleanupGuard
         {
             if (time > now)
             {
-                return Refuse(RefusalKind.TooRecent, "has a time in the future");
+                soft ??= Refuse(RefusalKind.TooRecent, "has a time in the future");
             }
 
             TimeSpan age = now - time;
             if (candidate.Idle > TimeSpan.Zero && age < candidate.Idle)
             {
-                return Refuse(
+                soft ??= Refuse(
                     RefusalKind.TooRecent,
                     $"was changed {Describe(age)} ago, and the idle time is {Describe(candidate.Idle)}");
             }
@@ -180,7 +176,7 @@ internal static class CleanupGuard
             return Refuse(RefusalKind.Changed, "no longer matches its category");
         }
 
-        return null;
+        return soft;
     }
 
     private static CleanupRefusal Refuse(RefusalKind kind, string text) => new(kind, text);
