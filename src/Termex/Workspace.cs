@@ -22,6 +22,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         public IEditorFactory Factory = factory;
         public string Key = key;
         public View? Focus;
+
+        // The browser the document was opened from. Ctrl+O, Ctrl+P and Reveal go to it while it is still open (see BrowserFor).
+        public BrowserView? Origin;
     }
     private readonly List<Tab> _tabs = [];
     private readonly IReadOnlyList<IEditorFactory> _factories;
@@ -42,9 +45,13 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private Tab? _active;
     private Tab? _last;
     private bool _closing;
-    private readonly BrowserView _browser;
+    // The browser tabs, in the tab order, which is the order of the tab row. _browser is the one shown, or the one shown last.
+    private readonly List<BrowserView> _browsers = [];
+    private BrowserView _browser;
     private bool _browserShown;
     private bool _browserEverShown;
+    // The browser that started the file job, whose questions and report are shown there while it is shown (see JobBrowser).
+    private BrowserView? _jobBrowser;
     private readonly string _launchDirectory;
     private readonly RecentFiles? _recent;
     // The keys of the Recent files folders that are collapsed. They last for the session, so a folder stays collapsed when the find opens again.
@@ -72,6 +79,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     internal Action<TerminalAction, string, View?>? TerminalActionRequested { get; set; }
     public new IApplication App { get; }
     internal IReadOnlyList<IEditorSession> Sessions => _tabs.Select(t => t.Session).ToArray();
+    internal IReadOnlyList<BrowserView> Browsers => _browsers;
     internal IEditorSession? Active => _active?.Session;
     internal Func<IEditorSession, int?>? ClosePrompt { get; set; }
     internal Action<string>? ReportError { get; set; }
@@ -97,6 +105,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     /// <summary>Asks whether to stop a running job on quit. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
+
+    /// <summary>
+    /// Asks, over the workspace, what to do with a find that is open in a browser, before a Ctrl+P or a Reveal replaces it: the answer is the index of the
+    /// button, or null when cancelled. Replaced by tests.
+    /// </summary>
+    internal Func<string, string, string[], int?> FindPrompt { get; set; }
 
     public Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory)
         : this(app, factories, directory, LoadRecent()) { }
@@ -125,7 +139,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
         _jobStatus.Clicked += JobStatusClicked;
-        // The job's questions and report are shown over the browser tab, which is the tab that started the job (see ShowPending).
+        // The job's questions and report are shown in the browser that started the job, which is the shown one when they are asked (see ShowPending).
         ConflictPrompt = (conflict, answered) => ConflictDialog.Ask(app, _browser, conflict, _formats.Modified, answered);
         SetAsidePrompt = (items, answered) => Confirm.Choose(app, _browser, "Delete", SetAsideQuestion(items), ["Delete _permanently", items.Count == 1 ? "_Leave it" : "_Leave them"], choice =>
             answered(choice switch
@@ -136,6 +150,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             }));
         ProblemsPrompt = (title, errors, closed) => ProblemsDialog.Show(app, _browser, title, errors, closed);
         StopPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
+        FindPrompt = (title, message, choices) => Confirm.Choose(app, title, message, choices);
         EditorPrompt = ChooseEditor;
         X = 0;
         Y = 0;
@@ -149,12 +164,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _menu.Clicked += Menu;
         _bar.X = Pos.Right(_menu);
         _bar.TabSelected += BarSelected;
-        _bar.TabContextRequested += range => { if (range.Tab == 0) BrowserContext(range); else Context(_tabs[range.Tab - 1], range); };
+        _bar.TabContextRequested += range =>
+        {
+            if (range.Tab < _browsers.Count) BrowserContext(_browsers[range.Tab], range);
+            else Context(_tabs[range.Tab - _browsers.Count], range);
+        };
 
-        // The browser is the first tab. It is hidden until it is selected, and it is never closed.
-        _browser = new BrowserView(app, this, _launchDirectory) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
-        DialogScope.Mark(_browser);
-        _area.Add(_browser);
+        // The first browser is the first tab. It is hidden until it is selected. The last browser left is never closed.
+        _browser = AddBrowser(_launchDirectory, 0);
 
         // The overlay is added after the area, so it covers the active editor's last row while it is shown.
         Add(_area, _overlay, _rule, _bar, _jobStatus, _menu);
@@ -177,7 +194,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         if (key == Key.O.WithCtrl) Browse();
         else if (key == Key.P.WithCtrl) ShowRecent();
         else if (key == Key.Q.WithCtrl) Quit();
-        else if (key == Key.F4.WithCtrl && _active != null) Close(_active.Session);
+        else if (key == Key.F4.WithCtrl) CloseCurrent();
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
         else if (key == Key.PageDown.WithCtrl) Shift(1);
         else if (key == Key.S.WithCtrl && _active != null) Save(_active);
@@ -188,9 +205,11 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     /// <summary>
     /// Opens a path in its editor, or selects the tab that has it. A missing file is created: with <paramref name="newFile"/> without a question,
-    /// since the user asked for a new file of that name, else after the editor asks.
+    /// since the user asked for a new file of that name, else after the editor asks. A file opened from a browser gives that browser as its origin,
+    /// also when its tab is selected rather than opened.
     /// </summary>
-    public bool Open(string path, string? editor = null, bool select = true, bool newFile = false)
+    /// <param name="origin">The browser the file was opened from, or null for a file that was not opened from a browser.</param>
+    internal bool Open(string path, string? editor = null, bool select = true, bool newFile = false, BrowserView? origin = null)
     {
         if (_closing) return false;
         _openError = false;
@@ -205,7 +224,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             {
                 if (editor != null && !string.Equals(existing.Factory.Id, editor, StringComparison.OrdinalIgnoreCase))
                     Error($"{existing.Session.Path} is already open in {existing.Factory.Name}. Close it before choosing another editor.");
-                return !select || Select(existing);
+                bool selected = !select || Select(existing);
+                if (selected && origin != null) existing.Origin = origin;
+                return selected;
             }
             IEditorFactory? factory = editor == null ? DefaultEditor(full) : _factories.FirstOrDefault(f => string.Equals(f.Id, editor, StringComparison.OrdinalIgnoreCase));
             if (factory == null) { Error($"No editor is available for {full}."); return false; }
@@ -215,7 +236,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             FileCreation creation = !create ? FileCreation.None : newFile ? FileCreation.Confirmed : FileCreation.Ask;
             IEditorSession? session = factory.Open(this, full, creation);
             if (session == null) return false;
-            var tab = new Tab(session, factory, key);
+            var tab = new Tab(session, factory, key) { Origin = origin };
             _tabs.Add(tab);
             session.Changed += Refresh;
             session.View.X = 0;
@@ -287,42 +308,96 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _browserShown = false;
     }
 
-    // Ctrl+PgUp and Ctrl+PgDn cycle through the browser and the documents, wrapping.
+    // Ctrl+PgUp and Ctrl+PgDn cycle through the browsers and the documents, wrapping. The tab row lists the browsers first, then the documents.
     private void Shift(int delta)
     {
         if (_closing) return;
-        int count = _tabs.Count + 1;
-        int current = _browserShown ? 0 : _active == null ? -1 : _tabs.IndexOf(_active) + 1;
+        int browsers = _browsers.Count;
+        int count = browsers + _tabs.Count;
+        int current = ShownIndex();
         if (current < 0) { Browse(); return; }
         int next = (current + delta + count) % count;
-        if (next == 0) Browse();
-        else Select(_tabs[next - 1]);
+        if (next < browsers) ShowBrowser(_browsers[next]);
+        else Select(_tabs[next - browsers]);
     }
+
+    // The tab row's index of the shown tab: a browser's, or a document's after the browsers, or -1 when none is shown.
+    private int ShownIndex() =>
+        _browserShown ? _browsers.IndexOf(_browser) : _active == null ? -1 : _browsers.Count + _tabs.IndexOf(_active);
 
     private void BarSelected(int index)
     {
-        if (index == 0) Browse();
-        else Select(_tabs[index - 1]);
+        if (index < _browsers.Count) ShowBrowser(_browsers[index]);
+        else Select(_tabs[index - _browsers.Count]);
     }
 
     private void Refresh()
     {
-        var labels = _tabs.Select(t => Path.GetFileName(t.Session.Path)).ToArray();
+        string[] browserLabels = BrowserTabLabels();
+        var items = new List<TabBarItem>();
+        for (int i = 0; i < _browsers.Count; i++)
+        {
+            // The search of the Find in files is named only when there are several browsers, as the folder alone tells one browser apart.
+            string? search = _browsers.Count > 1 ? _browsers[i].ContentSearchText : null;
+            items.Add(new TabBarItem(BrowserTabText(browserLabels[i], search), false));
+        }
+
+        string[] labels = ShortestLabels(_tabs.Select(t => t.Session.Path).ToArray());
+        items.AddRange(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)));
+        _barItems = items;
+        _bar.Show(_barItems, ShownIndex());
+        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory.Name}";
+    }
+
+    // The labels of the browser tabs: the folder's name with a separator, such as docs/, and where the names are the same, the shortest parent suffix that
+    // tells the folders apart (see ShortestLabels). A root shows as itself.
+    private string[] BrowserTabLabels()
+    {
+        string[] folders = _browsers.Select(browser => Path.TrimEndingDirectorySeparator(browser.Folder)).ToArray();
+        string[] names = ShortestLabels(folders);
+        return _browsers.Select((browser, i) => Path.GetPathRoot(browser.Folder) == browser.Folder ? browser.Folder : names[i] + Path.DirectorySeparatorChar).ToArray();
+    }
+
+    /// <summary>
+    /// The label of each path: its file name, and where names are the same and the paths differ, the shortest parent suffix that no other path with that
+    /// name has. Equal paths get the same label. The paths are given as they are named, without a trailing separator. Pure.
+    /// </summary>
+    internal static string[] ShortestLabels(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        string[] labels = paths.Select(path => Path.GetFileName(path) ?? string.Empty).ToArray();
         for (int i = 0; i < labels.Length; i++)
         {
-            if (_tabs.Count(t => PathComparer.Equals(Path.GetFileName(t.Session.Path), labels[i])) < 2) continue;
-            string[] parts = _tabs[i].Session.Path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string[] others = paths.Where(path => !PathComparer.Equals(path, paths[i]) && PathComparer.Equals(Path.GetFileName(path), labels[i])).ToArray();
+            if (others.Length == 0) continue;
+            string[] parts = paths[i].Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             for (int n = 2; n <= parts.Length; n++)
             {
                 string suffix = string.Join(Path.DirectorySeparatorChar, parts.TakeLast(n));
-                if (_tabs.Where((_, j) => j != i).All(t => !PathComparer.Equals(string.Join(Path.DirectorySeparatorChar, t.Session.Path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).TakeLast(n)), suffix))) { labels[i] = suffix; break; }
+                if (others.All(path => !PathComparer.Equals(string.Join(Path.DirectorySeparatorChar, path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar).TakeLast(n)), suffix))) { labels[i] = suffix; break; }
             }
         }
-        var items = new List<TabBarItem> { new(BrowserLabel(_browser.Folder), false) };
-        items.AddRange(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)));
-        _barItems = items;
-        _bar.Show(_barItems, _browserShown ? 0 : _active == null ? -1 : _tabs.IndexOf(_active) + 1);
-        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory.Name}";
+
+        return labels;
+    }
+
+    /// <summary>
+    /// The label of a browser tab whose Find in files searches a text: the folder's label, then the text in quotes, in at most the width of a tab title. The
+    /// text is cut first, to what the folder leaves and at least 8 columns, then the folder to what the text leaves. Without a text the label is the folder's.
+    /// Pure.
+    /// </summary>
+    /// <param name="folderLabel">The label of the folder, as <see cref="BrowserLabel"/> gives it.</param>
+    /// <param name="searchText">The text the Find in files searches, or null or blank when there is none.</param>
+    internal static string BrowserTabText(string folderLabel, string? searchText)
+    {
+        ArgumentNullException.ThrowIfNull(folderLabel);
+        if (string.IsNullOrWhiteSpace(searchText)) return folderLabel;
+
+        // The space before the text and the two quotes, which always show.
+        const int quotes = 3;
+        string text = TextWidth.Truncate(searchText, Math.Max(8, TabBarLayout.MaxTitleWidth - TextWidth.Columns(folderLabel) - quotes));
+        string folder = TextWidth.Truncate(folderLabel, TabBarLayout.MaxTitleWidth - quotes - TextWidth.Columns(text));
+        return $"{folder} \"{text}\"";
     }
 
     // The browser's tab shows its folder's name with a separator, such as docs/; a root shows as itself.
@@ -342,13 +417,27 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         });
     }
 
-    public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), false);
-    public void Quit() => CloseSet(_tabs.ToArray(), true);
+    public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), [], false);
+    public void Quit() => CloseSet(_tabs.ToArray(), _browsers.ToArray(), true);
 
-    // Closes some tabs, or quits. The unsaved changes of each target are settled first. Then the running work of the sessions that have it is asked
-    // about, the running job is stopped on quit, and the sessions finish their running work in turn. A step that refuses abandons the close with the
-    // tab of the refusal selected, and the sessions asked about are released (see ReleaseAsked).
-    private void CloseSet(Tab[] targets, bool quit)
+    // Ctrl+F4 and the menus' Close: the shown document, or else the shown browser while there is more than one.
+    private void CloseCurrent()
+    {
+        if (_active != null) Close(_active.Session);
+        else if (_browserShown && _browsers.Count > 1) CloseBrowser(_browser);
+    }
+
+    // Closes a browser tab, which asks nothing about its find. The browser at the same index is shown when it was the shown one (see RemoveBrowsers).
+    private void CloseBrowser(BrowserView browser) => CloseSet([], [browser], false);
+
+    // The browsers but the first, which Close all and Close others from a document keep.
+    private BrowserView[] ExceptFirstBrowser() => _browsers.Skip(1).ToArray();
+
+    // Closes some tabs and browsers, or quits. The unsaved changes of each document target are settled first. Then the running work of the sessions that
+    // have it is asked about, the running job is stopped on quit, and the sessions finish their running work in turn. A step that refuses abandons the
+    // close with the tab of the refusal selected, and the sessions asked about are released (see ReleaseAsked). The browsers are removed when every
+    // document has finished; a quit leaves them to Dispose.
+    private void CloseSet(Tab[] targets, BrowserView[] browsers, bool quit)
     {
         if (_closing) return;
         _closing = true;
@@ -382,13 +471,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         bool asked = false;
         _cancelClose = () => { generation++; Abort(null); };
 
-        // The dialogs open over the targets are cancelled first, as Esc would, so their answers are settled before the tabs are asked about. A callback
-        // that opens another dialog keeps its tab, which is then selected so the user sees the dialog.
+        // The dialogs open over the targets and the browsers are cancelled first, as Esc would, so their answers are settled before the tabs are asked about. A
+        // callback that opens another dialog keeps its tab, which is then selected so the user sees the dialog.
         foreach (Tab t in targets)
         {
             if (DialogScope.Of(t.Session.View)?.CancelAll() == false) { Abort(t); return; }
         }
-        if (quit && DialogScope.Of(_browser)?.CancelAll() == false) { Abort(null); Browse(); return; }
+        foreach (BrowserView browser in browsers)
+        {
+            if (DialogScope.Of(browser)?.CancelAll() == false) { Abort(null); ShowBrowser(browser); return; }
+        }
         foreach (Tab t in targets)
         {
             if (!t.Session.PrepareToLeave()) { Abort(t); return; }
@@ -445,6 +537,9 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
             int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
             bool activeClosed = _active != null && targets.Contains(_active);
+
+            // The browser of the closed document is the one shown when no document is left.
+            BrowserView? leaveFor = activeClosed ? _active!.Origin : null;
             if (activeClosed) { _active!.Session.Deactivate(); _active = null; previousFocus = null; }
             foreach (Tab t in targets)
             {
@@ -453,6 +548,13 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                 _tabs.Remove(t);
                 t.Session.Dispose();
             }
+            if (!quit)
+            {
+                // The focus cannot go back to a view of a closed browser.
+                if (_browserShown && browsers.Contains(_browser)) previousFocus = null;
+                RemoveBrowsers(browsers);
+            }
+
             RestoreInput();
             PruneHistory();
             if (_last != null && !_tabs.Contains(_last)) _last = null;
@@ -465,7 +567,8 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                 _quitting = true;
                 App.RequestStop(this);
             }
-            else if (_active == null && !_browserShown) Browse();
+            else if (_active == null && !_browserShown) ShowBrowser(BrowserFor(leaveFor));
+            else ShowPending(); // The shown browser may have become the job's, whose own was closed.
         }
 
         void Next(int index)
@@ -528,27 +631,95 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         foreach ((_, IEditorRunningWork work) in pending) work.CancelClose();
     }
 
-    /// <summary>Shows the browser tab, going to its folder. When it is already shown, its list takes the focus.</summary>
-    public void Browse()
+    /// <summary>
+    /// Shows the browser that Ctrl+O goes to: the one the shown document was opened from, else the browser shown last. When a browser is shown, its list
+    /// takes the focus.
+    /// </summary>
+    public void Browse() => ShowBrowser(_active is { } shown ? BrowserFor(shown) : _browser);
+
+    /// <summary>
+    /// Shows a browser tab, leaving the shown document first and hiding the browser shown before. The browser's list takes the focus when it is already
+    /// shown. Returns false when the shown document refuses to be left.
+    /// </summary>
+    private bool ShowBrowser(BrowserView browser)
     {
-        if (_closing) return;
-        if (_browserShown)
+        if (_closing) return false;
+        if (_browserShown && _browser == browser)
         {
-            _browser.FocusList();
-            return;
+            browser.FocusList();
+            return true;
         }
-        if (_active != null && !_active.Session.PrepareToLeave()) return;
+
+        if (_active != null && !_active.Session.PrepareToLeave()) return false;
         HideActiveDocument();
+        HideBrowser();
+        _browser = browser;
         _browserShown = true;
         _browserEverShown = true;
         _browser.Visible = true;
         _browser.Activate();
         Refresh();
 
-        // Coming back to the browser asks again about a question that was left unanswered.
+        // Coming back to a browser asks again about a question that was left unanswered.
         _deferredQuestion = null;
         _deferredSetAside = null;
         ShowPending();
+        return true;
+    }
+
+    /// <summary>The browser of a document's origin while it is still a browser tab, else the browser shown last.</summary>
+    private BrowserView BrowserFor(Tab document) => BrowserFor(document.Origin);
+
+    /// <summary>The browser given while it is still a browser tab, else the browser shown last.</summary>
+    private BrowserView BrowserFor(BrowserView? origin) => origin != null && _browsers.Contains(origin) ? origin : _browser;
+
+    /// <summary>The browser that the file job's questions and report go to: the browser that started the job, or the one that took its place when it was closed (see RemoveBrowsers).</summary>
+    private BrowserView JobBrowser => _jobBrowser ?? _browser;
+
+    // Creates a browser tab for a folder, at an index of the tab row. Its dialogs are hosted in its tab, as a document's are, and it shows nothing until it is shown.
+    private BrowserView AddBrowser(string folder, int index)
+    {
+        var browser = new BrowserView(App, this, folder) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), Visible = false };
+        DialogScope.Mark(browser);
+        _area.Add(browser);
+        _browsers.Insert(index, browser);
+        return browser;
+    }
+
+    // A new browser tab from the state of a browser: it is first in the tab row and shown. When the shown document refuses to be left, the tab is removed.
+    // Returns the tab, or null when it was not shown.
+    private BrowserView? OpenBrowserTab(BrowserView source)
+    {
+        if (_closing) return null;
+        BrowserView tab = AddBrowser(source.Folder, 0);
+        tab.TakeStateFrom(source);
+        if (ShowBrowser(tab)) return tab;
+        RemoveBrowsers([tab]);
+        return null;
+    }
+
+    // Removes the browser tabs that were closed, and disposes them. The shown browser, when it is among them, is hidden, and the browser that is last used takes
+    // its place at the same index or the one before it, which the caller shows. The questions of a closed job browser are not lost: the
+    // browser last used becomes the job's, for good so that no question is asked in two, and a deferred question is asked again there. Nothing is done for a quit, which leaves the browsers to Dispose.
+    private void RemoveBrowsers(BrowserView[] closed)
+    {
+        if (closed.Length == 0) return;
+        int index = _browsers.IndexOf(_browser);
+        if (closed.Contains(_browser)) HideBrowser();
+        foreach (BrowserView browser in closed)
+        {
+            _browsers.Remove(browser);
+            _area.Remove(browser);
+            browser.Dispose();
+        }
+
+        if (closed.Contains(_browser)) _browser = _browsers[Math.Min(index, _browsers.Count - 1)];
+        if (_jobBrowser != null && closed.Contains(_jobBrowser))
+        {
+            _jobBrowser = _browser;
+            _deferredQuestion = null;
+            _deferredSetAside = null;
+        }
     }
 
     /// <summary>Leaves the browser for the document that was shown last, else the last tab. Does nothing when there is none.</summary>
@@ -559,9 +730,10 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         if (target != null) Select(target);
     }
 
+    // A file opened from the shown browser has that browser as its origin.
     private bool OpenFromBrowser(string path, string? editor = null, bool newFile = false)
     {
-        if (Open(path, editor, newFile: newFile)) return true;
+        if (Open(path, editor, newFile: newFile, origin: _browser)) return true;
         if (_openError && editor == null && File.Exists(path) && Confirm.Choose(App, "Open file", $"Could not open {path}. Choose another editor?", "Open _with", "_Cancel") == 0)
             return OpenWith(path, null);
         return false;
@@ -579,7 +751,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         IEditorFactory? enter = DefaultEditor(path);
         IReadOnlyList<IEditorFactory> editors = enter is null ? _factories : [enter, .. _factories.Where(f => f != enter)];
         IEditorFactory? chosen = EditorPrompt(editors, anchor);
-        return chosen is not null && Open(path, chosen.Id);
+        return chosen is not null && Open(path, chosen.Id, origin: _browser);
     }
 
     // The menu of the editors: beside the anchor when there is one, else centred. Cancelling chooses nothing.
@@ -595,7 +767,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private void RecordRecent(string path) { _recent?.Add(path); _recent?.TrySave(); }
 
     // Ctrl+P finds the recent files in the browser's active pane. In the browser it is the find of Ctrl+F. From a document the browser is shown, and its find
-    // starts empty, with the groups relative to the document's folder.
+    // starts empty, with the groups relative to the document's folder. That browser is the one the document was opened from (see BrowserFor).
     private void ShowRecent()
     {
         if (_browserShown)
@@ -604,9 +776,47 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             return;
         }
 
-        string context = _active is { } shown ? Path.GetDirectoryName(shown.Session.Path) ?? _browser.Folder : _browser.Folder;
-        Browse();
-        if (_browserShown) _browser.ShowRecentFind(context);
+        BrowserView target = _active is { } shown ? BrowserFor(shown) : _browser;
+        string context = _active is { } document ? Path.GetDirectoryName(document.Session.Path) ?? target.Folder : target.Folder;
+        GoToBrowser(target, browser => browser.ShowRecentFind(context));
+    }
+
+    /// <summary>
+    /// Shows the browser that a find or a reveal goes to, and does the action in it. A browser whose active pane has an open find with text is asked first,
+    /// before a document is left: Replace does the action in that browser, which replaces its find; New browser tab does it in a new tab from the
+    /// browser's state, and the browser keeps its find; Cancel does nothing. Returns false when nothing was done.
+    /// </summary>
+    private bool GoToBrowser(BrowserView browser, Action<BrowserView> action)
+    {
+        if (browser.ActiveFind is not { } find)
+        {
+            if (!ShowBrowser(browser)) return false;
+            action(browser);
+            return true;
+        }
+
+        int? choice = FindPrompt("Find open", FindOpenMessage(browser, find), ["_Replace", "_New browser tab", "_Cancel"]);
+        if (choice is null or 2) return false;
+        if (choice == 0)
+        {
+            if (!ShowBrowser(browser)) return false;
+            action(browser);
+            return true;
+        }
+
+        if (OpenBrowserTab(browser) is not { } tab) return false;
+        action(tab);
+        return true;
+    }
+
+    // The question about an open find of a browser: its folder's label, and the text of the find cut to 40 columns, as a Find in files names it.
+    private string FindOpenMessage(BrowserView browser, (string Text, bool InFiles) find)
+    {
+        string label = BrowserTabLabels()[_browsers.IndexOf(browser)];
+        string text = TextWidth.Truncate(find.Text, 40);
+        return find.InFiles
+            ? $"{label} has an open Find in files for \"{text}\". Replace it?"
+            : $"{label} has an open find for \"{text}\". Replace it?";
     }
 
     private void RunTerminalAction(TerminalAction action, string directory)
@@ -624,12 +834,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     }
 
     // Reveal the active file: the browser is selected at the folder of the last document shown, with the file selected.
+    // The reveal goes to the shown browser, or else to the browser of the document, which is the one it was opened from.
     internal void RevealActive()
     {
-        string? path = (_active ?? _last)?.Session.Path;
-        if (path is null) return;
-        Browse();
-        if (_browserShown) _browser.Reveal(path);
+        Tab? document = _active ?? _last;
+        if (document is null) return;
+        BrowserView target = _browserShown ? _browser : BrowserFor(document);
+        string path = document.Session.Path;
+        GoToBrowser(target, browser => browser.Reveal(path));
     }
 
     internal string? GuardFileOperation(string operation, string path)
@@ -654,7 +866,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     public void Navigate(string path, string? fragment)
     {
         var previous = Capture();
+
+        // A document opened by a link takes the origin of the document it was opened from. A link to a document that is open keeps its origin.
+        BrowserView? origin = _active?.Origin;
+        int opened = _tabs.Count;
         if (!Open(path)) return;
+        if (_tabs.Count > opened && _active is { } linked) linked.Origin = origin;
         if (fragment != null && _active?.Session is IEditorNavigation destination) destination.GoToFragment(fragment);
         if (previous != null) { _back.Push(previous.Value); _forward.Clear(); }
     }
@@ -698,7 +915,16 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _active?.Session.View.SetFocus();
         string HereDirectory() => _browserShown ? _browser.Folder : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
         Tab? active = _active;
-        var tabs = new List<PaletteCommand> { new($"{(_browserShown ? "●" : " ")} {_browser.Folder}", Browse, "^O") };
+
+        // The browsers come first, in the tab order, with the search of their Find in files when there are several. Ctrl+O's browser has its key.
+        BrowserView ctrlO = active is null ? _browser : BrowserFor(active);
+        var tabs = new List<PaletteCommand>();
+        foreach (BrowserView browser in _browsers)
+        {
+            string search = _browsers.Count > 1 && browser.ContentSearchText is { } text ? $" \"{text}\"" : string.Empty;
+            tabs.Add(new PaletteCommand($"{(_browserShown && browser == _browser ? "●" : " ")} {browser.Folder}{search}", () => ShowBrowser(browser), browser == ctrlO ? "^O" : string.Empty));
+        }
+
         tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))));
         var files = new List<PaletteCommand>();
         if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
@@ -713,9 +939,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         {
             tabCommands.Add(new PaletteCommand("Save", () => Save(active), "^S"));
             tabCommands.Add(new PaletteCommand("Close", () => Close(active.Session), "^F4"));
-            tabCommands.Add(new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != active).ToArray(), false)));
+            tabCommands.Add(new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != active).ToArray(), ExceptFirstBrowser(), false)));
         }
-        if (_tabs.Count > 0) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)));
+        else
+        {
+            if (_browsers.Count > 1) tabCommands.Add(new PaletteCommand("Close", () => CloseBrowser(_browser), "^F4"));
+            if (_browsers.Count > 1 || _tabs.Count > 0) tabCommands.Add(new PaletteCommand("Close others", () => CloseOthersOfBrowser(_browser)));
+        }
+        if (_tabs.Count > 0 || _browsers.Count > 1) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)));
         if (active != null) tabCommands.Add(new PaletteCommand("Copy file path…", ShowFilePathMenu, FilePathKeyText));
         var terminal = new List<PaletteCommand>
         {
@@ -736,19 +967,29 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
             CopyPathItems(tab),
             [
                 new PaletteCommand("Close", () => Close(tab.Session)),
-                new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != tab).ToArray(), false)),
-                new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)),
+                new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != tab).ToArray(), ExceptFirstBrowser(), false)),
+                new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)),
             ]);
     }
 
-    // The right-click menu of the browser's tab: the copy items of its folder, then Refresh, and Close all when a document is open.
-    private void BrowserContext(TabBarRange range)
+    // The right-click menu of a browser's tab: the copy items of its folder, then Refresh, then the close commands. Close others closes every document and
+    // every other browser, and Close all every document and every browser but the first. The browser is shown when the commands that keep it are chosen, so
+    // that it is the one left shown.
+    private void BrowserContext(BrowserView browser, TabBarRange range)
     {
         if (_closing) return;
-        var refresh = new List<PaletteCommand> { new("Refresh", _browser.Refresh) };
+        var refresh = new List<PaletteCommand> { new("Refresh", browser.Refresh) };
         var closing = new List<PaletteCommand>();
-        if (_tabs.Count > 0) closing.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), false)));
-        CommandPalette.ShowContext(App, TabAnchor(range), ((IBrowserHost)this).CopyPathItems(_browser.Folder), refresh, closing);
+        if (_browsers.Count > 1) closing.Add(new PaletteCommand("Close", () => CloseBrowser(browser), "^F4"));
+        if (_browsers.Count > 1 || _tabs.Count > 0) closing.Add(new PaletteCommand("Close others", () => CloseOthersOfBrowser(browser)));
+        if (_tabs.Count > 0 || _browsers.Count > 1) closing.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)));
+        CommandPalette.ShowContext(App, TabAnchor(range), ((IBrowserHost)this).CopyPathItems(browser.Folder), refresh, closing);
+    }
+
+    // Close others from a browser: the browser is shown first, so that it is the one left when the documents and the other browsers are closed.
+    private void CloseOthersOfBrowser(BrowserView browser)
+    {
+        if (ShowBrowser(browser)) CloseSet(_tabs.ToArray(), _browsers.Where(other => other != browser).ToArray(), false);
     }
 
     // The screen area of a tab's header, which a menu for the tab opens under.
@@ -770,7 +1011,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     private void ShowFilePathMenu()
     {
         if (_closing || _active == null) return;
-        int index = _tabs.IndexOf(_active) + 1;
+        int index = _browsers.Count + _tabs.IndexOf(_active);
         TabBarRange range = TabBarLayout.Layout(_barItems, _bar.Viewport.Width, index).Ranges.FirstOrDefault(r => r.Tab == index);
         CommandPalette.ShowContext(App, TabAnchor(range), CopyPathItems(_active));
     }
@@ -843,14 +1084,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         {
             _deferredQuestion = null;
             _deferredSetAside = null;
-            Browse();
+            ShowBrowser(JobBrowser);
             ShowPending();
             return;
         }
 
         if (_jobs.Kind is not { } kind) return;
         var rows = new List<PaletteCommand>();
-        if (_jobs.CurrentPath is { } path) rows.Add(new PaletteCommand(path, Browse) { Cut = FilePaths.CutMiddle });
+        if (_jobs.CurrentPath is { } path) rows.Add(new PaletteCommand(path, () => ShowBrowser(JobBrowser)) { Cut = FilePaths.CutMiddle });
         rows.Add(new PaletteCommand(CancelJobText(kind), _jobs.Cancel));
         CommandPalette.ShowContext(App, new System.Drawing.Rectangle(_jobStatus.ViewportToScreen(new System.Drawing.Point(0, 0)), new System.Drawing.Size(_jobStatusWidth, 1)), rows);
     }
@@ -859,11 +1100,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
     private static string CancelJobText(FileJobKind kind) => $"Cancel {FileJobRunner.Verb(kind).ToLowerInvariant()}";
 
-    // A question and the problems of a job are shown only on the browser tab, with no dialog over it. That keeps them from opening over a document
-    // the user types in. A question that was left unanswered with Esc is not asked again here.
+    // A question and the problems of a job are shown only on the tab of the browser that started the job, while it is shown, with no dialog over it. That
+    // keeps them from opening over a document the user types in, and from being asked in two browsers. A question that was left unanswered with Esc is not
+    // asked again here.
     private void ShowPending()
     {
-        if (_disposed || _quitting || !_browserShown) return;
+        if (_disposed || _quitting || !_browserShown || _browser != JobBrowser) return;
         if (_closing || App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || DialogScope.Of(_browser)?.HasOpenDialog == true)
         {
             // A dialog is on top, a dialog is open over the browser tab, or a close is being decided, so the question or the report waits for it to end. The
@@ -1023,20 +1265,22 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
     bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
     FileListFormats IBrowserHost.Formats => _formats;
 
+    // The choice applies to every browser tab, each showing its columns in it, even when the file cannot be written, which the user is told about.
     void IBrowserHost.SetFormats(FileListFormats formats)
     {
-        // The choice applies even when the file cannot be written, which the user is told about.
         _formats = formats;
         if (!_settings.Save(formats)) ShowInfo("Could not save the format to the settings file. It applies until termex closes.");
+        foreach (BrowserView browser in _browsers) browser.ShowFormats();
     }
 
     void IBrowserHost.RunTerminalAction(TerminalAction action, string directory) => RunTerminalAction(action, directory);
     void IBrowserHost.ShowInfo(string text) => ShowInfo(text);
-    void IBrowserHost.ShowError(string message, Action? closed)
+    void IBrowserHost.ShowError(BrowserView browser, string message, Action? closed)
     {
         if (ReportError != null) { ReportError(message); closed?.Invoke(); }
-        else Confirm.Error(App, _browser, "Termex", message, closed);
+        else Confirm.Error(App, browser, "Termex", message, closed);
     }
+    void IBrowserHost.NewBrowserTab(BrowserView source) => OpenBrowserTab(source);
     void IBrowserHost.LeaveBrowser() => LeaveBrowser();
     IReadOnlyList<PaletteCommand> IBrowserHost.CopyPathItems(string path) =>
         FilePathMenu.Commands(App, path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
@@ -1058,10 +1302,14 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
         _recent.TrySave();
     }
 
-    bool IBrowserHost.StartFileJob(FileJobRequest request)
+    // The job belongs to the browser that started it, which is set before the job starts, since its questions may be asked as it starts.
+    bool IBrowserHost.StartFileJob(BrowserView browser, FileJobRequest request)
     {
         if (_closing) return false;
+        BrowserView? previous = _jobBrowser;
+        _jobBrowser = browser;
         if (_jobs.Start(request, result => FinishJob(request, result))) return true;
+        _jobBrowser = previous;
         ShowInfo(StillRunning());
         return false;
     }
@@ -1076,7 +1324,7 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
 
             // The open dialogs of the tabs and the browser are cancelled before their views go, so no deferred teardown runs on a disposed view.
             foreach (Tab tab in _tabs) DialogScope.Of(tab.Session.View)?.CancelAll();
-            DialogScope.Of(_browser)?.CancelAll();
+            foreach (BrowserView browser in _browsers) DialogScope.Of(browser)?.CancelAll();
 
             // A session of an unfinished close is not released but disposed below: a release would go on with the starts it held.
             _asked.Clear();
@@ -1089,8 +1337,12 @@ public sealed class Workspace : Window, IEditorHost, IBrowserHost
                 tab.Session.Dispose();
             }
             _tabs.Clear();
-            _area.Remove(_browser);
-            _browser.Dispose();
+            foreach (BrowserView browser in _browsers.ToArray())
+            {
+                _area.Remove(browser);
+                browser.Dispose();
+            }
+            _browsers.Clear();
         }
         base.Dispose(disposing);
     }

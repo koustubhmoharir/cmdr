@@ -259,7 +259,7 @@ public sealed class WorkspaceJobTests
             int asked = 0;
             c.Workspace.ConflictPrompt = (_, answered) => { asked++; answered(new ConflictAnswer(ConflictChoice.Skip, false)); };
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
             yield return true;
 
@@ -297,7 +297,7 @@ public sealed class WorkspaceJobTests
                 answered(answer);
             };
             c.Workspace.Browse();
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => asked.Count == 1, "The first ask")) yield return tick;
             for (int i = 0; i < 5; i++) yield return true;
 
@@ -414,7 +414,7 @@ public sealed class WorkspaceJobTests
 
         IEnumerable<bool> Steps(Context c)
         {
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
             ChooseInPalette(c.App, "Cancel copy", () => Press(c, Key.F10));
@@ -434,10 +434,10 @@ public sealed class WorkspaceJobTests
 
         IEnumerable<bool> Steps(Context c)
         {
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
-            Assert.False(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/b.txt", c.Root)));
+            Assert.False(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/b.txt", c.Root)));
             Assert.Contains("A copy is still running.", LastRow(c));
             c.Workspace.Jobs.Cancel();
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -455,7 +455,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
 
             Assert.Empty(c.Problems);
@@ -487,7 +487,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, [System.IO.Path.Combine(c.Root, "a.txt")], c.Destination)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser,new FileJobRequest(FileJobKind.Copy, [System.IO.Path.Combine(c.Root, "a.txt")], c.Destination)));
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => LastRow(c).Contains("Copied 1 item to"), "The summary")) yield return tick;
             Assert.Empty(c.Problems);
@@ -511,7 +511,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             yield return true;
 
             List<string> rows = StatusMenuRows(c);
@@ -535,7 +535,7 @@ public sealed class WorkspaceJobTests
             c.Workspace.Browse();
             Row(c.App, 0);
             int before = c.Bar.Viewport.Width;
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
             string top = Row(c.App, 0);
@@ -563,7 +563,7 @@ public sealed class WorkspaceJobTests
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
             string top = Row(c.App, 0);
@@ -594,7 +594,7 @@ public sealed class WorkspaceJobTests
         {
             seen = c;
             c.Workspace.StopPrompt = (_, message, _) => { c.Stops.Add(message); return 0; };
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             yield return true;
 
             c.Workspace.Quit();
@@ -626,7 +626,7 @@ public sealed class WorkspaceJobTests
         {
             seen = c;
             c.Workspace.StopPrompt = (_, message, _) => { c.Stops.Add(message); return 0; };
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
             c.Workspace.Quit();
@@ -668,7 +668,7 @@ public sealed class WorkspaceJobTests
                 c.App.Run(question);
                 return 0;
             };
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser,new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], c.Root)));
             yield return true;
             c.Workspace.Quit();
             waited = LastRow(c).Contains("Cancelling…");
@@ -710,7 +710,7 @@ public sealed class WorkspaceJobTests
                 return 1;
             };
             c.Workspace.Browse();
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(new FileJobRequest(FileJobKind.Move, ["/src/a.txt"], c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser,new FileJobRequest(FileJobKind.Move, ["/src/a.txt"], c.Root)));
             c.Workspace.Quit();
             foreach (bool tick in UiScenario.Until(() => asked == 1, "The question")) yield return tick;
             foreach (bool tick in UiScenario.Until(() => !c.Workspace.Jobs.IsRunning, "The job")) yield return tick;
@@ -737,7 +737,7 @@ public sealed class WorkspaceJobTests
         {
             seen = c;
             c.Workspace.StopPrompt = (_, message, _) => { c.Stops.Add(message); return 1; };
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             yield return true;
 
             c.Workspace.Quit();
@@ -773,7 +773,7 @@ public sealed class WorkspaceJobTests
                 if (!started)
                 {
                     started = true;
-                    Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+                    Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
                     return true;
                 }
 
@@ -806,7 +806,7 @@ public sealed class WorkspaceJobTests
 
         IEnumerable<bool> Steps(Context c)
         {
-            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(CopyOf("/src/a.txt", c.Root)));
+            Assert.True(((IBrowserHost)c.Workspace).StartFileJob(c.Browser, CopyOf("/src/a.txt", c.Root)));
             foreach (bool tick in UiScenario.Until(() => c.Workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
         }
 

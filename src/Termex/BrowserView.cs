@@ -31,7 +31,8 @@ internal sealed partial class BrowserView : View
     private BrowserPane _active;
     private string _startFolder;
     private string? _startFile;
-    private string? _reportedFolder;
+    // The folder and the Find in files text that the host was told last (see ReportFolder).
+    private (string Folder, string? Search) _reportedLabel;
     private bool _activated;
     private View? _focusOnActivate;
 
@@ -245,6 +246,12 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
+        if (key == Key.F6.WithShift)
+        {
+            _host.NewBrowserTab(this);
+            return true;
+        }
+
         if (key == Key.Esc)
         {
             return Escape();
@@ -440,15 +447,25 @@ internal sealed partial class BrowserView : View
         ReportFolder();
     }
 
-    // Tells the host when the folder of the active pane changed, so that the tab label follows it.
+    // Tells the host when the folder of the active pane, or the text of its Find in files, changed, so that the tab label follows them.
     private void ReportFolder()
     {
-        if (Folder == _reportedFolder) return;
-        _reportedFolder = Folder;
+        var label = (Folder, Search: ContentSearchText);
+        if (label == _reportedLabel) return;
+        _reportedLabel = label;
         _host.BrowserChanged();
     }
 
-    /// <summary>F6: opens the split, or closes it, keeping the active pane.</summary>
+    /// <summary>The text of the Find in files that the active pane searches, or null. The browser's tab label shows it.</summary>
+    internal string? ContentSearchText => _active.SearchedContentText;
+
+    /// <summary>The text of the open find of the active pane, and whether it is the Find in files, or null when no find has text.</summary>
+    internal (string Text, bool InFiles)? ActiveFind => _active.OpenFindText;
+
+    /// <summary>
+    /// F6: with one side, opens the split with the active pane's folder; with two, closes the active side and keeps the other (see
+    /// <see cref="CloseSplit"/>).
+    /// </summary>
     internal void ToggleSplit()
     {
         if (_panes.Count > 1) CloseSplit();
@@ -464,8 +481,7 @@ internal sealed partial class BrowserView : View
         _panes.Add(pane);
         Add(pane);
         LayoutPanes();
-        pane.SetFileType(source.FileType);
-        pane.List.Sort(source.List.SortColumn, source.List.SortAscending);
+        CopyViewOf(pane, source);
         pane.List.Open(source.Folder, CursorNameIn(source));
         MakeActive(pane);
         UpdateDimming();
@@ -473,12 +489,21 @@ internal sealed partial class BrowserView : View
         ShowHints();
     }
 
-    // The pane that stays is the active one, whichever side it is on. The other pane is disposed, which cancels its work.
+    // The sort and the file type of the source pane, which a new pane or a new tab takes over.
+    private static void CopyViewOf(BrowserPane target, BrowserPane source)
+    {
+        target.SetFileType(source.FileType);
+        target.List.Sort(source.List.SortColumn, source.List.SortAscending);
+    }
+
+    // Closes the active side. The other side keeps its folder, find, results, cursor and marks, fills the width and becomes the active side, with the focus on
+    // the part that shows its folder or file. It is made active before the closed one is removed, so that the focus events of the removal cannot select the
+    // closed side. The closed side is disposed, which cancels its work.
     private void CloseSplit()
     {
-        BrowserPane keep = _active;
-        BrowserPane drop = _panes.Single(pane => pane != keep);
-        bool hadFocus = drop.HasFocus;
+        BrowserPane drop = _active;
+        BrowserPane keep = _panes.Single(pane => pane != drop);
+        MakeActive(keep);
         _panes.Remove(drop);
         Remove(drop);
         _hints.Unfollow(drop.Preview.FindBar);
@@ -486,8 +511,39 @@ internal sealed partial class BrowserView : View
         LayoutPanes();
         UpdateDimming();
         ShowHints();
-        if (hadFocus) keep.List.SetFocus();
+        ActiveBody.SetFocus();
         ReportFolder();
+    }
+
+    /// <summary>
+    /// Takes the state of another browser for a new tab, before its first activation: the folder, the cursor's entry, the sort and the file type of the
+    /// source's active pane. A source that was never shown gives its start folder and file instead. The new browser has one pane and no find.
+    /// </summary>
+    /// <param name="source">The browser whose state is taken.</param>
+    internal void TakeStateFrom(BrowserView source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (_activated) throw new InvalidOperationException("The browser was shown already, so it cannot take another browser's state.");
+        if (!source._activated)
+        {
+            if (source._startFile is { } file) StartAt(file);
+            else
+            {
+                _startFolder = source._startFolder;
+                _active.SetPathText(_startFolder);
+            }
+
+            return;
+        }
+
+        BrowserPane from = source._active;
+        CopyViewOf(_active, from);
+        if (CursorNameIn(from) is { } name) StartAt(Path.Combine(source.Folder, name));
+        else
+        {
+            _startFolder = source.Folder;
+            _active.SetPathText(_startFolder);
+        }
     }
 
     // The name of the cursor's entry when it is directly in the folder shown, so that another pane can put its cursor on the same entry.

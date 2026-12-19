@@ -468,7 +468,9 @@ public sealed class WorkspaceBrowserTests
             Assert.Contains("Copy ", text);
             Assert.Contains("Refresh", text);
             Assert.Contains("Close all", text);
-            Assert.DoesNotContain("Close others", text);
+
+            // Close others from a browser closes the documents as well, so it is offered while a document is open.
+            Assert.Contains("Close others", text);
             Assert.Null(c.Workspace.Active);
             Assert.True(c.Browser.Visible);
         });
@@ -733,8 +735,12 @@ public sealed class WorkspaceBrowserTests
             c.App.Keyboard.RaiseKeyDownEvent((Key)'a');
             Assert.True(c.Workspace.Open(System.IO.Path.Combine(c.Root, "a.txt")));
 
+            // The open find has the text "a", so Ctrl+P asks before it replaces the find: Replace is answered.
+            var asked = new List<string>();
+            c.Workspace.FindPrompt = (_, message, _) => { asked.Add(message); return 0; };
             c.App.Keyboard.RaiseKeyDownEvent(Key.P.WithCtrl);
 
+            Assert.Single(asked);
             Assert.True(c.Browser.Active.IsNameFind);
             Assert.Equal(string.Empty, c.Browser.Active.FindField.Text);
         });

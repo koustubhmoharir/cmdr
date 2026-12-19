@@ -103,7 +103,7 @@ internal sealed partial class BrowserView
     {
         if (!File.Exists(path))
         {
-            _host.ShowError($"File no longer exists: {path}");
+            _host.ShowError(this, $"File no longer exists: {path}");
             return;
         }
 
@@ -116,7 +116,7 @@ internal sealed partial class BrowserView
     {
         if (!Directory.Exists(folder))
         {
-            _host.ShowError($"Folder no longer exists: {folder}");
+            _host.ShowError(this, $"Folder no longer exists: {folder}");
             return;
         }
 

@@ -50,8 +50,17 @@ internal interface IBrowserHost
     /// <summary>Shows a message on the last row until the next key or click.</summary>
     void ShowInfo(string text);
 
-    /// <summary>Shows an error the user must dismiss, over the browser's tab. <paramref name="closed"/> runs once it is dismissed.</summary>
-    void ShowError(string message, Action? closed = null);
+    /// <summary>
+    /// Shows an error the user must dismiss, over the tab of <paramref name="browser"/>, the browser that reports it. <paramref name="closed"/> runs once it
+    /// is dismissed.
+    /// </summary>
+    void ShowError(BrowserView browser, string message, Action? closed = null);
+
+    /// <summary>
+    /// Opens a new browser tab from the state of <paramref name="source"/>: its folder, cursor entry, sort and file type, and no find (see
+    /// <see cref="BrowserView.TakeStateFrom"/>). The new tab is shown, first in the tab row.
+    /// </summary>
+    void NewBrowserTab(BrowserView source);
 
     /// <summary>Leaves the browser for the document that was active last, or the last tab.</summary>
     void LeaveBrowser();
@@ -70,8 +79,9 @@ internal interface IBrowserHost
     void Renamed(string oldPath, string newPath);
 
     /// <summary>
-    /// Starts a copy, move or delete in the background. Returns false, after telling the user, when another job is running, and then nothing is
-    /// started. The guards of the paths are the caller's.
+    /// Starts a copy, move or delete in the background, for <paramref name="browser"/>, the browser that started it: its questions and report are shown
+    /// in that browser's tab. Returns false, after telling the user, when another job is running, and then nothing is started. The guards of the paths
+    /// are the caller's.
     /// </summary>
-    bool StartFileJob(FileJobRequest request);
+    bool StartFileJob(BrowserView browser, FileJobRequest request);
 }

@@ -75,6 +75,10 @@ internal sealed class BrowserPane : View
     // The number of recent files the list's owner gave last, which the status counts.
     private int _recentFiles;
 
+    // The name find that was asked for before the pane had a folder: a list lists its folder asynchronously, and the find needs the folder. It is shown when the
+    // first folder has loaded, and a focus the user moved elsewhere is not taken back.
+    private (RecentSession Session, string? Text)? _pendingFind;
+
     /// <summary>Creates a pane with an empty list. The browser opens a folder in it, and gives the path its text.</summary>
     /// <param name="app">The application.</param>
     /// <param name="columns">The columns after the name of the list.</param>
@@ -246,6 +250,7 @@ internal sealed class BrowserPane : View
     /// </summary>
     public void FocusPath()
     {
+        _pendingFind = null;
         if (_preview.IsShown) ClosePreview();
         if (_recent is not null) CloseFindRow(focusList: false);
         _path.SetFocus();
@@ -254,7 +259,8 @@ internal sealed class BrowserPane : View
 
     /// <summary>
     /// Ctrl+F: shows the name find with the recent files of <paramref name="session"/>, or takes the focus back to its field when it is shown. While a
-    /// preview shows, it finds in the preview's text. The find's text is kept, so Find in files hands its name text over to the name find.
+    /// preview shows, it finds in the preview's text. The find's text is kept, so Find in files hands its name text over to the name find. A pane with no
+    /// folder yet remembers the find, which is shown when its first folder has loaded.
     /// </summary>
     /// <param name="session">What the recent files are made of, relative to the folder the find is in.</param>
     /// <param name="text">The text the find starts with, or null to keep the text it has.</param>
@@ -267,15 +273,26 @@ internal sealed class BrowserPane : View
             return;
         }
 
-        // A pane that shows no folder yet has nothing to find in.
-        if (Folder.Length == 0) return;
+        // A pane that shows no folder yet has nothing to find in, so the find waits for the folder (see OnListChanged).
+        if (Folder.Length == 0)
+        {
+            _pendingFind = (session, text);
+            return;
+        }
+
         if (_findRow.Visible && text is null)
         {
             _find.SetFocus();
             return;
         }
 
-        // The name row replaces the content find, which keeps its own text. The text is set while the row is hidden, so that the search is run once below.
+        ShowNameFind(session, text, focus: true);
+    }
+
+    // Shows the name find: its row replaces the content find, which keeps its own text. The text is set while the row is hidden, so that the search is run
+    // once below. The focus goes to the field when asked.
+    private void ShowNameFind(RecentSession session, string? text, bool focus)
+    {
         _content.Visible = false;
         _contentWasVisible = false;
         _findRow.Visible = false;
@@ -284,10 +301,28 @@ internal sealed class BrowserPane : View
         _list.GivenCollapsed = session.Collapsed;
         _findRow.Visible = true;
         UpdateListLayout();
-        _find.SetFocus();
+        if (focus) _find.SetFocus();
         _list.Search(_find.Text);
         UpdateHeaderRow();
     }
+
+    /// <summary>The text of the open name find, or of the open Find in files, when it has a text that is not blank. The Find in files has results shown or a text.</summary>
+    /// <returns>The text, and whether it is the Find in files, or null when no open find has text.</returns>
+    internal (string Text, bool InFiles)? OpenFindText
+    {
+        get
+        {
+            if (_recent is not null && !string.IsNullOrWhiteSpace(_find.Text)) return (_find.Text, false);
+            if (!_content.Visible) return null;
+            bool searched = _list.IsSearching && _list.SearchMode == FindMode.Content;
+            string text = searched ? _list.SearchTerms : _content.SearchText;
+            return !searched && string.IsNullOrWhiteSpace(text) ? null : (text, true);
+        }
+    }
+
+    /// <summary>The text of the Find in files that is searched, or null when it has none that is not blank: the browser's tab label shows it.</summary>
+    internal string? SearchedContentText =>
+        _list.IsSearching && _list.SearchMode == FindMode.Content && !string.IsNullOrWhiteSpace(_list.SearchTerms) ? _list.SearchTerms : null;
 
     /// <summary>
     /// Alt+F: shows the content find, or takes the focus back to its text when it is shown. When the area is shown, its text is kept, and a text that is
@@ -296,6 +331,7 @@ internal sealed class BrowserPane : View
     /// </summary>
     public void ShowContentFind()
     {
+        _pendingFind = null;
         if (_preview.IsShown) return;
         if (_content.Visible)
         {
@@ -321,6 +357,13 @@ internal sealed class BrowserPane : View
     /// </summary>
     public bool EscapeStep()
     {
+        // A find that waits for its folder is dropped first.
+        if (_pendingFind is not null)
+        {
+            _pendingFind = null;
+            return true;
+        }
+
         if (_preview.IsPending)
         {
             _preview.CancelPending();
@@ -381,6 +424,7 @@ internal sealed class BrowserPane : View
     /// <param name="focusList">Whether the focus goes to the list.</param>
     public void CloseFindRow(bool focusList)
     {
+        _pendingFind = null;
         bool hadFocus = _find.HasFocus;
 
         // The row is hidden first, so that clearing its text does not search again, and the find's session is ended by the list.
@@ -494,6 +538,13 @@ internal sealed class BrowserPane : View
         // A pending preview is dropped when the user did something with the list: the cursor, the folder, the marks, the sort or the search. The
         // results of a search that is still running do not count.
         if (_preview.IsPending && ListState.Of(_list) != _stateWhenRequested) _preview.CancelPending();
+
+        // The find that waited for the first folder is shown once that folder has loaded.
+        if (_pendingFind is { } pending && Folder.Length > 0 && !_list.IsLoading)
+        {
+            _pendingFind = null;
+            ShowNameFind(pending.Session, pending.Text, focus: HasFocus);
+        }
 
         bool searchEnded = _wasSearching && !_list.IsSearching;
         _wasSearching = _list.IsSearching;

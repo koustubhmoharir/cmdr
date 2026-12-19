@@ -162,21 +162,36 @@ and will keep gaining features. Share components between them, never one class w
 
 ### The tab
 
-There is one browser tab. It is always present, always first, and cannot be closed. Its label is the name of
+There is always at least one browser tab, and the browser tabs come before the documents. Its label is the name of
 the displayed folder with a trailing separator, such as `docs/`, so that it does not look like a document.
+
+Several browser tabs (decided 2026-12-19): Shift+F6 opens one before the others, so that a Find in files can stay open
+while the user browses or searches elsewhere. The new tab copies the folder, cursor, sort and file type, and no find.
+
+- **Origin:** a document keeps the browser tab it was opened from, and Ctrl+O, Ctrl+P, Reveal active file and the close of
+  the last document go there, or else to the browser tab used last. A linked document takes the origin of its source.
+- **A find is not lost silently:** Ctrl+P from a document and Reveal active file ask before they replace a find that has a
+  text, and offer a new browser tab. The question is app-modal, since it comes before the tab is chosen. An explicit close
+  of a browser tab, like F6 on a side, asks nothing.
+- **Closing:** the last browser tab stays. Close others from a document and Close all keep the first one.
+- **Jobs:** a file job belongs to the browser tab that started it, and its questions and problems show only there, so that no
+  question is asked twice. When that tab is closed, the job goes to the browser tab used last.
+- **Labels:** with more than one browser tab, the label has the text of a Find in files, cut so that the closing quote
+  shows, since tabs on the same folder would look the same.
 
 | Action | Result |
 | --- | --- |
-| Ctrl+O, or click the tab | Select the browser as it was left. |
+| Ctrl+O, or click the tab | Select the browser as it was left. Ctrl+O goes to the document's own browser tab. |
+| Shift+F6 | Open a new browser tab before the others, and go there. |
 | Ctrl+PgUp / Ctrl+PgDn | Cycle through all tabs, including the browser. |
 | Enter on a file | Open its tab, or select it when already open. |
 | Esc | Cancel the innermost state first (inline input, then search). Otherwise select the last active document. Do nothing when there is none. |
-| Ctrl+F4, Close others, Close all | Never close the browser. Closing the last document selects it. |
+| Ctrl+F4, Close others, Close all | Never close the last browser tab. Closing the last document selects a browser tab. |
 | Ctrl+Q | The regular quit path. Esc no longer exits termex. |
 | F10 | The workspace menu, as on every tab. |
 | Right-click or the context menu key | Commands for the selected entries: Open with, rename, delete and so on. |
 | Space, Insert, Shift+movement, Ctrl+A, Ctrl+click, Shift+click | Mark entries. Commands act on the marked entries, or on the cursor's entry when none is marked. Marks survive sort and refresh, and end with the folder. |
-| Right-click on the browser tab | Copy the folder's path, Refresh, Close all documents. |
+| Right-click on the browser tab | Copy the folder's path, Refresh, Close, Close others, Close all. |
 | Shift+F1 | Copy a path of the selected entry. |
 
 After closing a document, select a neighbouring document while any remain, not the browser. Reveal active
@@ -202,8 +217,8 @@ nearest readable ancestor, then the launch directory, and say so.
 | Shared.Tui | `FileListView`: one folder as rows it draws itself, with configurable columns, marks, selection memory, history, search, and our colours and icons. Knows nothing about tabs, documents or dialogs. |
 | Termex | `BrowserView`: the path row, one or two file lists, hints and commands. |
 
-The browser is not an IEditorSession, because it has no document to save. There is only ever one, so the
-workspace holds it next to its list of documents rather than behind a common tab contract. No document is
+The browser is not an IEditorSession, because it has no document to save. The workspace holds its list of browsers
+next to its list of documents rather than behind a common tab contract. No document is
 active while the browser is shown, so saving, closing and link history never touch a hidden one.
 
 List folders away from the UI thread and discard results for a folder that is no longer shown. Fill in slow
@@ -223,7 +238,8 @@ checks on rename and new folder, and refusal to rename or delete open documents 
   of the file. A file that is not a settings object is never overwritten, and a choice that cannot be saved still applies.
 - **Column fit:** the name column is as wide as the widest name on screen plus a margin, so scrolling does not move the
   other columns for a name a little longer than those seen.
-- **Split:** two file lists side by side in the one tab, each with its own folder, history and search.
+- **Split:** two file lists side by side in one tab, each with its own folder, history and search. F6 opens the second and
+  goes there, and F6 again closes the active one, so that F6 twice gives back the first as it was.
 - **Copy, move and delete:** copy and move go from one list to the other, or to a typed folder. The workspace owns the running operation, so it continues
   while the user edits. Show progress on every tab and offer cancel. Ask about conflicts before overwriting.
   Quit asks when an operation is running. Apply the open-document check to the source of a move and to every

@@ -32,13 +32,13 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 
 | Key or gesture | Action |
 |---|---|
-| Ctrl+O | Select the browser tab |
+| Ctrl+O | Select the browser tab the document was opened from (see [Several browser tabs](#several-browser-tabs)) |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
 | Esc in the browser | Back to the last document |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |
-| Ctrl+F4 | Close the active tab |
+| Ctrl+F4 | Close the active tab. The last browser tab stays |
 | Ctrl+S | Save the active document |
 | Ctrl+P | Find, starting with the files opened lately, in the browser (see [Find and recent files](#find-and-recent-files)) |
 | F10 or the `termex ▾` title on the tab row | Open the workspace menu and searchable tab list |
@@ -55,8 +55,9 @@ described in the [trust section of logvu](logvu.md#trust).
 
 ## Browser
 
-The first tab is the browser. It is labelled with its folder, such as `docs/`, and it cannot be closed. It keeps
-its folder, cursor, marks and history while you work in documents. Closing the last document selects it.
+The first tab is the browser. It is labelled with its folder, such as `docs/`. It keeps its folder, cursor, marks and
+history while you work in documents. Closing the last document selects it. Shift+F6 opens more browser tabs, and the last
+one cannot be closed.
 
 | Key or gesture | Action |
 |---|---|
@@ -92,7 +93,8 @@ its folder, cursor, marks and history while you work in documents. Closing the l
 | Delete | Move the marked entries, or the one under the cursor, to the Trash (Recycle Bin on Windows), or delete them permanently |
 | Shift+Delete | The same, with Delete permanently as the default |
 | Alt+C / Alt+M | Copy / move them: to the other side of a split, or else to a folder you type |
-| F6 | Split the browser in two, or close the side you are not in |
+| F6 | Split the browser in two and go to the new side, or close the side you are in |
+| Shift+F6 | Open a new browser tab before the others, and go there |
 | Tab, in a split's list | Go to the other side |
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
@@ -114,12 +116,30 @@ plus a margin, so the other columns stay where they are while the list scrolls.
 
 Some terminals send Ctrl+Enter as Enter. There, use the right-click menu's Open with… instead.
 
+### Several browser tabs
+
+Shift+F6 opens a new browser tab at the left of all the tabs and goes there. It starts with the folder, cursor, sort and
+file type of the side you were in, and with no find. So a find stays in its tab while you browse, or run another find, in
+a new one. Each tab has its own sides, folders, finds and history.
+
+- With more than one browser tab, a tab with a Find in files has its text in the label, such as `docs/ "parseLine"`, and
+  tabs whose folders have the same name show the folder above too.
+- A document remembers the browser tab it was opened from. Ctrl+O, Ctrl+P and Reveal active file go there, and so does
+  closing the last document. When that tab is closed, or the file came from the command line, they go to the browser tab
+  you used last. A document opened by a link belongs to the same browser tab as the document with the link.
+- Ctrl+P from a document, and Reveal active file, replace the find of the browser tab they go to. When that find has a
+  text, termex asks first: Replace, New browser tab, which does it in a new tab and keeps the find, or Cancel.
+- Ctrl+F4, or Close in the tab's menu, closes a browser tab while there is another one. Close others, from a document,
+  closes the other documents and all browser tabs but the first. From a browser tab, it closes every other tab. Close all
+  leaves only the first browser tab. Closing a browser tab ends its find without a question.
+
 ### Find and recent files
 
 Ctrl+F opens the find, with the focus in its `Find:` field. With nothing typed it lists the files opened lately. With a
 text it lists the recent files that match, and below them, under a `Found in` row, the other matches in the folder and
 below it. A file that is listed as recent is not listed again as found. Ctrl+P, or Find and recent files in the F10
-menu, does the same from anywhere; from a document it opens the browser's tab, and the find starts empty.
+menu, does the same from anywhere; from a document it opens the browser's tab, and the find starts empty. If that tab has
+a find with a text, termex asks before it is replaced.
 
 | Key | In the field | In the list |
 | --- | --- | --- |
@@ -299,7 +319,8 @@ progress on every tab. Click it, or use the F10 menu, to cancel. Quitting asks f
 
 When a name is already taken, termex asks whether to skip the item, overwrite it or keep both, for that item or
 for all the rest. Two folders with the same name are merged. A folder is never overwritten. Questions and problems
-appear only on the browser tab; on other tabs the tab row says that something waits. Esc leaves a question for later.
+appear only on the browser tab that started the work; on other tabs the tab row says that something waits, and a click
+on it goes there. Esc leaves a question for later.
 
 A copy into the same folder gets a new name, such as `notes (2).txt`. A link is copied as a link. Copies keep the
 modified time and, on Linux, the permissions, but not the owner or extended attributes. A cancelled or failed

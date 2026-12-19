@@ -29,7 +29,9 @@ public sealed class BrowserSplitTests
         public string? GuardFileOperation(string operation, string path) => null;
         public void RunTerminalAction(TerminalAction action, string directory) { }
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public void ShowError(BrowserView browser, string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public List<BrowserView> NewTabs { get; } = [];
+        public void NewBrowserTab(BrowserView source) => NewTabs.Add(source);
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [];
         public void BrowserChanged() { }
@@ -41,7 +43,7 @@ public sealed class BrowserSplitTests
         public Action? AfterJob { get; set; }
 
         // A job runs at once here, and its problems are the errors the browser shows.
-        public bool StartFileJob(FileJobRequest request)
+        public bool StartFileJob(BrowserView browser, FileJobRequest request)
         {
             Jobs.Add(request);
             FileJobResult result = SynchronousJob.Run(request, (_, _) => null);
@@ -181,14 +183,16 @@ public sealed class BrowserSplitTests
     }
 
     [Fact]
-    public void F6_again_closes_the_split_and_keeps_the_active_pane_with_its_folder()
+    public void F6_again_closes_the_active_side_and_keeps_the_other_with_its_folder_and_the_focus()
     {
         Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body);
 
         IEnumerable<bool> Body(Harness h)
         {
             foreach (bool tick in Split(h)) yield return tick;
-            BrowserPane kept = h.Active;
+
+            // The split's new pane is the active one, so the pane that was there before the split is the one kept.
+            BrowserPane kept = h.Other;
             string folder = kept.Folder;
             Press(h, Key.F6);
             yield return true;
@@ -201,13 +205,43 @@ public sealed class BrowserSplitTests
     }
 
     [Fact]
-    public void Closing_the_split_from_the_left_pane_keeps_that_pane_in_place_at_full_width()
+    public void F6_twice_from_a_find_in_files_keeps_the_pane_its_results_and_its_text_and_the_focus_on_its_list()
+    {
+        Scenario(
+            root => File.WriteAllText(System.IO.Path.Combine(root, "a.txt"), "text\n"),
+            Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithAlt);
+            foreach (char ch in "text") Press(h, (Key)ch);
+            Press(h, Key.Enter);
+            foreach (bool tick in UiScenario.Until(() => h.Browser.List.ContentQuery is not null && !h.Browser.List.IsSearchRunning && h.Browser.List.MatchCount == 1, "The content search")) yield return tick;
+
+            // The first F6 splits, and the new pane is the active one. The second closes it and keeps the pane with the find.
+            BrowserPane kept = h.Browser.Active;
+            Press(h, Key.F6);
+            foreach (bool tick in UiScenario.Until(() => h.Browser.Other is not null, "The second pane")) yield return tick;
+            Press(h, Key.F6);
+            yield return true;
+
+            Assert.Null(h.Browser.Other);
+            Assert.Same(kept, h.Browser.Active);
+            Assert.Equal("text", h.Browser.List.SearchTerms);
+            Assert.Equal(1, h.Browser.List.MatchCount);
+            Assert.True(h.Browser.List.HasFocus);
+        }
+    }
+
+    [Fact]
+    public void F6_from_the_left_side_after_Tab_closes_the_left_and_the_right_fills_the_width_from_column_0()
     {
         Scenario(root => Directory.CreateDirectory(System.IO.Path.Combine(root, "sub")), Body, width: 80, height: 12);
 
         IEnumerable<bool> Body(Harness h)
         {
             foreach (bool tick in Split(h)) yield return tick;
+            BrowserPane right = h.Active;
             Press(h, Key.Tab);
             yield return true;
             BrowserPane left = h.Active;
@@ -218,9 +252,10 @@ public sealed class BrowserSplitTests
             h.App.LayoutAndDraw();
 
             Assert.Null(h.Browser.Other);
-            Assert.Same(left, h.Browser.Active);
-            Assert.Equal(80, left.FrameToScreen().Width);
-            Assert.Equal(0, left.FrameToScreen().X);
+            Assert.Same(right, h.Browser.Active);
+            Assert.True(right.List.HasFocus);
+            Assert.Equal(80, right.FrameToScreen().Width);
+            Assert.Equal(0, right.FrameToScreen().X);
             Assert.All(Enumerable.Range(0, 11), row => Assert.NotEqual("│", CellAt(h, row, 40).Grapheme));
         }
     }
@@ -550,7 +585,7 @@ public sealed class BrowserSplitTests
             foreach (bool tick in Split(h)) yield return tick;
 
             List<string> names = PaletteNames(h);
-            Assert.Contains("Close split", names);
+            Assert.Contains("Close this side", names);
             Assert.Contains("Other side to this folder", names);
             Assert.DoesNotContain("Split", names);
         }

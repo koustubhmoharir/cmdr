@@ -249,7 +249,7 @@ public sealed class TabDialogTests
                 workspace.Browse();
                 BrowserView browser = Descendants(workspace).OfType<BrowserView>().Single();
                 DialogScope scope = DialogScope.Of(browser)!;
-                Assert.True(((IBrowserHost)workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
+                Assert.True(((IBrowserHost)workspace).StartFileJob(browser, new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
                 foreach (bool tick in UiScenario.Until(() => scope.TopDialog is ConflictDialog, "The conflict question")) yield return tick;
 
                 View question = scope.TopDialog!;

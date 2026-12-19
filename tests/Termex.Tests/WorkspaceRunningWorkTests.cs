@@ -113,9 +113,14 @@ public sealed class WorkspaceRunningWorkTests
         return context;
     }
 
+    // The browser tab of a workspace, which starts the file jobs.
+    private static BrowserView BrowserOf(View view) => Descendants(view).OfType<BrowserView>().Single();
+
+    private static IEnumerable<View> Descendants(View view) => view.SubViews.SelectMany(child => new[] { child }.Concat(Descendants(child)));
+
     // Starts a copy whose job is the one the workspace was given.
     private static void StartJob(Context c) =>
-        Assert.True(((IBrowserHost)c.Workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
+        Assert.True(((IBrowserHost)c.Workspace).StartFileJob(BrowserOf(c.Workspace), new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
 
     [Fact]
     public void Close_asks_the_running_work_with_Close_and_a_refusal_keeps_the_tab_and_selects_it()
@@ -319,7 +324,7 @@ public sealed class WorkspaceRunningWorkTests
         {
             Assert.True(workspace.Open("a.test"));
             Assert.True(workspace.Open("b.test"));
-            Assert.True(((IBrowserHost)workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
+            Assert.True(((IBrowserHost)workspace).StartFileJob(BrowserOf(workspace), new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
             workspace.Quit();
             Assert.True(workspace.Jobs.IsRunning);
 

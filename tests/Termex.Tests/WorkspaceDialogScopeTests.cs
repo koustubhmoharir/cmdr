@@ -327,7 +327,7 @@ public sealed class WorkspaceDialogScopeTests
             DialogScope scope = DialogScope.Of(browser)!;
             Assert.True(scope.HasOpenDialog);
 
-            Assert.True(((IBrowserHost)workspace).StartFileJob(new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
+            Assert.True(((IBrowserHost)workspace).StartFileJob(browser, new FileJobRequest(FileJobKind.Copy, ["/src/a.txt"], "/dest")));
             foreach (bool tick in UiScenario.Until(() => workspace.Jobs.NeedsAnswer, "The question")) yield return tick;
 
             // Several passes of the recheck timer go by while the dialog is open: the question is not asked over it.

@@ -54,7 +54,8 @@ public sealed class FilePreviewBrowserTests
         public string? GuardFileOperation(string operation, string path) => null;
         public void RunTerminalAction(TerminalAction action, string directory) { }
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public void ShowError(BrowserView browser, string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public void NewBrowserTab(BrowserView source) { }
         public void LeaveBrowser() { }
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() { }
@@ -64,7 +65,7 @@ public sealed class FilePreviewBrowserTests
         public void Renamed(string oldPath, string newPath) { }
 
         // A job runs at once here, and its problems are the errors the browser shows.
-        public bool StartFileJob(FileJobRequest request)
+        public bool StartFileJob(BrowserView browser, FileJobRequest request)
         {
             Jobs.Add(request);
             FileJobResult result = SynchronousJob.Run(request, (_, _) => null);
@@ -884,7 +885,7 @@ public sealed class FilePreviewBrowserTests
     }
 
     [Fact]
-    public void Closing_the_split_with_F6_from_the_other_pane_disposes_the_preview_pane_safely()
+    public void Closing_the_side_that_previews_with_F6_disposes_it_safely()
     {
         Scenario(root => Write(root, "text.txt", Text()), Body);
 
@@ -893,7 +894,6 @@ public sealed class FilePreviewBrowserTests
             Press(h, Key.F6);
             foreach (bool tick in UiScenario.Until(() => h.Browser.Other is not null, "The split")) yield return tick;
             foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
-            Press(h, Key.Tab);
 
             Press(h, Key.F6);
 

@@ -37,7 +37,9 @@ public sealed partial class BrowserViewTests
         public string? GuardFileOperation(string operation, string path) => Guard(operation, path);
         public void RunTerminalAction(TerminalAction action, string directory) => Terminal.Add((action, directory));
         public void ShowInfo(string text) => Info.Add(text);
-        public void ShowError(string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public void ShowError(BrowserView browser, string message, Action? closed = null) { Errors.Add(message); closed?.Invoke(); }
+        public void NewBrowserTab(BrowserView source) => NewTabs.Add(source);
+        public List<BrowserView> NewTabs { get; } = [];
         public void LeaveBrowser() => LeaveCount++;
         public IReadOnlyList<PaletteCommand> CopyPathItems(string path) => [new PaletteCommand($"Copy {System.IO.Path.GetFileName(path)}", () => { })];
         public void BrowserChanged() => ChangedCount++;
@@ -52,7 +54,7 @@ public sealed partial class BrowserViewTests
         public Action? AfterJob { get; set; }
 
         // A job runs at once here, and its problems are the errors the browser shows.
-        public bool StartFileJob(FileJobRequest request)
+        public bool StartFileJob(BrowserView browser, FileJobRequest request)
         {
             Jobs.Add(request);
             FileJobResult result = SynchronousJob.Run(request, Guard);
@@ -1289,7 +1291,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New file…", "New folder…", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New file…", "New folder…", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1302,7 +1304,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1329,7 +1331,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
         }
     }
 

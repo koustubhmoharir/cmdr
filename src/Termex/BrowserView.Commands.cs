@@ -74,7 +74,8 @@ internal sealed partial class BrowserView
             new("File types…", ChooseFileType),
             .. FormatCommands(),
             new("Refresh", list.Refresh, "F5"),
-            _panes.Count > 1 ? new PaletteCommand("Close split", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
+            _panes.Count > 1 ? new PaletteCommand("Close this side", ToggleSplit, "F6") : new PaletteCommand("Split", ToggleSplit, "F6"),
+            new("New browser tab", () => _host.NewBrowserTab(this), "⇧F6"),
         ];
         if (list.IsSearching) view.AddRange(FindCommands(list));
         if (Other is { } other) view.Add(new PaletteCommand("Other side to this folder", () => other.List.Open(_active.Folder)));
@@ -186,7 +187,7 @@ internal sealed partial class BrowserView
         {
             // A link whose target is gone is still an entry, which can be deleted or renamed, so the check does not follow it.
             if (Path.Exists(entry.FullPath)) continue;
-            _host.ShowError($"File no longer exists: {entry.FullPath}");
+            _host.ShowError(this, $"File no longer exists: {entry.FullPath}");
             return false;
         }
 
@@ -316,7 +317,13 @@ internal sealed partial class BrowserView
     private void ApplyFormats(FileListFormats formats)
     {
         _host.SetFormats(formats);
-        _columns = FileListColumns.ForThisSystem(formats: formats);
+        ShowFormats();
+    }
+
+    /// <summary>Shows the columns of the formats the host keeps, in every pane. The workspace calls it for each browser when the formats change.</summary>
+    internal void ShowFormats()
+    {
+        _columns = FileListColumns.ForThisSystem(formats: _host.Formats);
         foreach (BrowserPane pane in _panes) pane.List.SetColumns(_columns);
     }
 
@@ -343,7 +350,7 @@ internal sealed partial class BrowserView
             }
 
             // Asked again once the error is dismissed: shown over the browser, the error would otherwise lie under the new question.
-            _host.ShowError(refusal, () => AskUntil(ask, given.Text, given.Button, attempt, done));
+            _host.ShowError(this, refusal, () => AskUntil(ask, given.Text, given.Button, attempt, done));
         });
     }
 
@@ -399,7 +406,7 @@ internal sealed partial class BrowserView
         string? refusal = _host.GuardFileOperation("rename", entry.FullPath);
         if (refusal is not null)
         {
-            _host.ShowError(refusal);
+            _host.ShowError(this, refusal);
             return;
         }
 
@@ -568,7 +575,7 @@ internal sealed partial class BrowserView
             string? refusal = _host.GuardFileOperation(operation, entry.FullPath);
             if (refusal is not null)
             {
-                _host.ShowError(refusal);
+                _host.ShowError(this, refusal);
                 return false;
             }
         }
@@ -580,6 +587,6 @@ internal sealed partial class BrowserView
     private void StartJob(FileJobKind kind, IReadOnlyList<FolderEntry> targets, string? destination)
     {
         var paths = targets.Select(entry => entry.FullPath).ToArray();
-        if (_host.StartFileJob(new FileJobRequest(kind, paths, destination))) _active.List.ClearMarks();
+        if (_host.StartFileJob(this, new FileJobRequest(kind, paths, destination))) _active.List.ClearMarks();
     }
 }
