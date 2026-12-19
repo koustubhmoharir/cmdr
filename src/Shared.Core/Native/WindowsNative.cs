@@ -50,7 +50,8 @@ internal static partial class WindowsNative
         uint copyFlags);
 
     /// <summary>BY_HANDLE_FILE_INFORMATION: the attributes, the volume serial number and the file index (which with the serial identifies a file).</summary>
-    [StructLayout(LayoutKind.Sequential)]
+    // Native FILETIME consists of two DWORDs and has four-byte alignment.
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
     internal struct BY_HANDLE_FILE_INFORMATION
     {
         public uint FileAttributes;
