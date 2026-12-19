@@ -114,8 +114,8 @@ while True:
                 app.Keyboard.RaiseKeyDownEvent(Key.S.WithCtrl);
                 Assert.False(session.IsDirty);
 
-                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl.WithShift);
-                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "Outline")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.O.WithAlt);
+                foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog is FilterListDialog, "Outline")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 0, "Outline jump")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);

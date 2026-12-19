@@ -98,6 +98,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     {
         // Another tab may have changed the line numbers while this one was hidden.
         _view.ApplyLineNumbers();
+        _view.ApplyWrap();
 
         // The focus is set first, so that a question about a change on disk, shown over the editor, returns the focus here when it closes.
         _view.Area.SetFocus();
@@ -247,11 +248,6 @@ internal sealed class TextEditorView : View
     /// <summary>Ctrl+R: replaces the matches of the search.</summary>
     internal static readonly Key ReplaceKey = Key.R.WithCtrl;
 
-    /// <summary>
-    /// Ctrl+H: the alias of <see cref="ReplaceKey"/>. It has no hint, because many terminals send Ctrl+H as Backspace.
-    /// </summary>
-    internal static readonly Key ReplaceAliasKey = Key.H.WithCtrl;
-
     /// <summary>Ctrl+G: goes to a line.</summary>
     internal static readonly Key GoToLineKey = Key.G.WithCtrl;
 
@@ -295,7 +291,7 @@ internal sealed class TextEditorView : View
         _display = display;
         _path = path;
         CanFocus = true;
-        Area = new TextArea
+        Area = new DocumentArea
         {
             X = 0,
             Y = 0,
@@ -312,17 +308,15 @@ internal sealed class TextEditorView : View
         _find.Bar.Height = 1;
         _find.Bar.Visible = false;
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = Dim.Fill(), Height = 1 };
-        var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
-        hints.Follow(_find.Bar);
-        Add(Area, _find.Bar, _message, hints);
+        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        _hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
+        _hints.Follow(_find.Bar);
+        Add(Area, _find.Bar, _message, _hints);
 
         // The search bar passes these keys to this view, and the text area does not bind them, so the keys reach the view.
-        _find.Bar.PassThroughKeys.Add(ReplaceAliasKey);
         _find.Bar.PassThroughKeys.Add(ReplaceKey);
         _find.Bar.PassThroughKeys.Add(GoToLineKey);
         Area.KeyBindings.Remove(GoToLineKey);
-        Area.KeyBindings.Remove(ReplaceAliasKey);
         Area.KeyBindings.Remove(ReplaceKey);
         Load(text);
         Area.Document!.TextChanged += (_, _) => UpdatePosition();
@@ -331,7 +325,36 @@ internal sealed class TextEditorView : View
 
     /// <summary>The text area, which holds the text of the file.</summary>
     internal TextArea Area { get; }
-    internal CodeDocument? Code { get; set; }
+    private readonly HintsLine _hints;
+    internal CodeDocument? Code
+    {
+        get;
+        set
+        {
+            field = value;
+            ApplyLineNumbers();
+            _hints.Show(value == null ? TextEditorHints.Edit : TextEditorHints.Code, TextEditorHints.Right);
+        }
+    }
+
+    private sealed class DocumentArea : TextArea
+    {
+        protected override bool OnKeyDown(Key key)
+        {
+            if (key == Key.CursorUp.WithCtrl || key == Key.CursorDown.WithCtrl)
+            {
+                ScrollRow(key == Key.CursorDown.WithCtrl ? 1 : -1);
+                return true;
+            }
+            return base.OnKeyDown(key);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) WordWrap = false;
+            base.Dispose(disposing);
+        }
+    }
     internal MessageLine Status => _message;
 
     /// <summary>Loads the text of a file that was opened. The caret goes to the start, and the undo history is cleared.</summary>
@@ -441,12 +464,27 @@ internal sealed class TextEditorView : View
     /// Applies the run's choice of the line numbers to the text area's gutter: the numbers, or no gutter, so that the text starts at the first
     /// column. Another tab may change the choice, so the session applies it again when it is shown (see <see cref="TextEditorSession.Activate"/>).
     /// </summary>
-    internal void ApplyLineNumbers() => Area.GutterOptions = _display.LineNumbers ? GutterOptions.LineNumbers : GutterOptions.None;
+    internal void ApplyLineNumbers() => Area.GutterOptions =
+        (_display.LineNumbers ? GutterOptions.LineNumbers : GutterOptions.None) |
+        (Code != null ? GutterOptions.Folding : GutterOptions.None);
+
+    internal void ApplyWrap()
+    {
+        bool wrap = ReadingPreferences.For(_host.App).Wrap;
+        if (Area.WordWrap != wrap) Area.WordWrap = wrap;
+    }
 
     /// <summary>Runs the editor's keys that the text area does not take: the search, Replace, Go to line, the line numbers, and the command palette.</summary>
     /// <param name="key">The key.</param>
     protected override bool OnKeyDown(Key key)
     {
+        if (key == Key.W.WithAlt)
+        {
+            ReadingPreferences.For(_host.App).ToggleWrap();
+            ApplyWrap();
+            return true;
+        }
+
         if (key == LineNumbersKey)
         {
             _display.LineNumbers = !_display.LineNumbers;
@@ -469,7 +507,7 @@ internal sealed class TextEditorView : View
             return true;
         }
 
-        if (key == ReplaceKey || key == ReplaceAliasKey)
+        if (key == ReplaceKey)
         {
             Replace();
             return true;
@@ -515,68 +553,6 @@ internal sealed class TextEditorView : View
     private void Replace()
     {
         _find.Reveal();
-        SearchPattern? pattern = _find.Pattern;
-        if (pattern is null)
-        {
-            _find.Bar.SetStatus(_find.Error ?? "Enter a search term first");
-            _find.Bar.FocusField(true);
-            return;
-        }
-
-        IReadOnlyList<SearchMatch> matches = _find.Matches;
-        if (pattern.TimedOut || matches.Count == 0)
-        {
-            _find.Bar.SetStatus(pattern.TimedOut ? TextAreaSearch.TimedOut : TextAreaSearch.NoMatches);
-            return;
-        }
-
-        // The question and the replacement text are asked in this editor's tab, one after the other. The document cannot change while they are open: keys
-        // go to the dialogs, so the matches still hold when the replacement is given.
-        Confirm.Choose(_host.App, this, "Replace", matches.Count == 1 ? "Replace 1 match?" : $"Replace in {matches.Count} matches?", ["Replace next", "Replace all", "Cancel"], choice =>
-        {
-            if (choice is not (0 or 1))
-            {
-                return;
-            }
-
-            TextInputDialog.Ask(_host.App, this, "Replace with", string.Empty, replacement =>
-            {
-                if (replacement is null)
-                {
-                    return;
-                }
-
-                ReplaceMatches(matches, choice.Value, replacement.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", Area.LineBreak));
-            });
-        });
-    }
-
-    // Replaces the next match after the caret or selection, or all of them, with the replacement in the line break of the file.
-    private void ReplaceMatches(IReadOnlyList<SearchMatch> matches, int choice, string replacement)
-    {
-        if (choice == 0)
-        {
-            int origin = Area.HasSelection ? Area.SelectionStart : Area.CaretOffset;
-            SearchMatch match = matches.FirstOrDefault(m => m.Start >= origin, matches[0]);
-            Area.Document!.Replace(match.Start, match.Length, replacement);
-            Area.CaretOffset = match.Start + replacement.Length;
-        }
-        else
-        {
-            string text = Area.Text;
-            var result = new StringBuilder(text.Length);
-            int offset = 0;
-            foreach (SearchMatch match in matches)
-            {
-                result.Append(text, offset, match.Start - offset);
-                result.Append(replacement);
-                offset = match.End;
-            }
-
-            result.Append(text, offset, text.Length - offset);
-            Area.Document!.Replace(0, text.Length, result.ToString());
-        }
-
-        Area.SetFocus();
+        TextAreaReplace.Run(_host.App, this, Area, _find.Bar, _find.Pattern, _find.Matches);
     }
 }

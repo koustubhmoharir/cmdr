@@ -41,14 +41,24 @@ internal sealed partial class LanguageController
             ShowReferences(_references);
             return;
         }
+        if (feature == Feature.Outline)
+        {
+            long epoch = Epoch;
+            var dialog = new CodeOutlineDialog(workspace.App, items, at);
+            DialogScope.Show(workspace.App, doc.Editor.View, dialog, closed =>
+            {
+                if (closed.Result is int selected && epoch == Epoch && doc.Active)
+                    Navigate(items[selected], doc.Server?.Profile);
+            });
+            return;
+        }
         int index = 0;
-        if (feature != Feature.Definition || items.Count > 1)
+        if (items.Count > 1)
         {
             var missing = new List<(CodeLocation Item, int Index)>();
             string[] labels = items.Select((item, i) =>
             {
                 var start = item.Start;
-                if (item.Symbol != null) return $"{start.Line + 1,5}  {item.Symbol}";
                 var file = Path.GetRelativePath(root, item.Path);
                 string? preview = Preview(item)?.Text;
                 if (preview is null) missing.Add((item, i));

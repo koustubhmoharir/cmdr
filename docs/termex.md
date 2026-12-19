@@ -336,9 +336,14 @@ permanently, or leave them where they are. On Linux the Trash is the freedesktop
 
 ## Text editor
 
+Ctrl+Up and Ctrl+Down scroll one visible row, keeping the caret and selection in place.
+Scrolling stops when the caret would leave the screen. Alt+W toggles wrapping. It starts
+on and is shared for the session across text tabs, Markdown source and rendered code
+blocks, and browser and reference previews. In a search field Alt+W toggles Whole word.
+With wrapping off, use Shift+Left and Shift+Right to scroll a preview without its cursor.
+
 The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
-F3 / Shift+F3 find the next / previous match, Ctrl+R replaces (Ctrl+H does too, but is not shown, as many
-terminals send it as Backspace) and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
+F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
 termex closes. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
 line with the encoding, the newline convention, the caret's line and column, and the line count. The search
@@ -375,10 +380,15 @@ that lose trust. A separate approval for a subfolder remains in effect.
 | Shift+F12 | Show references below the editor. The palette also offers references including the declaration and reopening the last list. |
 | Ctrl+Shift+L | Manage all running language servers. |
 | Alt+Left / Alt+Right | Go back / forward through jumps to open tabs. |
-| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Enter to apply, Esc to dismiss. Tab still indents. |
-| Ctrl+Shift+O | Filter the document outline by symbol or containing type and jump to a name. |
-| Toggle fold / Expand all folds | Collapse or expand the current region, or show the whole file. |
+| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down or Page Up / Page Down, Enter to apply, Esc to dismiss. The border arrows indicate more suggestions. Tab still indents. |
+| Alt+O | Open the outline at the current symbol. Filter by name or containing type, then press Enter to jump. |
+| Alt+Z | Toggle the region at the caret. Clicking the marker beside a declaration also toggles it. |
+| Alt+0 | Expand all folds if any are collapsed, otherwise collapse all. |
 | Language server | Inspect, restart or stop the server, or choose a different absolute root directory for this tab. |
+
+C#, Go and TypeScript have local brace folding before the language server starts.
+The server can add regions such as comments and imports. A dim `{...}` beside a
+declaration stands for its hidden body. Alt+L leaves the fold markers visible.
 
 Right-click a symbol for **Go to definition** or **Find all references**.
 The command uses the clicked position even when the caret is elsewhere.
@@ -390,7 +400,7 @@ snippets or commands, remote locations and decompiled virtual documents are unsu
 
 Results form a folder and file tree. Each match shows its line, column and source text.
 Type to filter by path or source text. Use Up and Down to select, Left and Right
-to collapse or expand, and Right on a match to preview it. Left returns from preview.
+to collapse or expand, and Right on a match to preview it with its path and filename above the text. Left returns from preview.
 Shift+Left and Shift+Right scroll long lines. Enter or a click jumps to the source.
 Alt+0 folds or expands the tree. Drag the separator to resize the pane.
 F6 switches focus between the editor and the results.

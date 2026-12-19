@@ -119,6 +119,7 @@ internal sealed partial class BrowserView
             new("Find", FilePreview.FindKey, "^F"),
             new("Find next", Key.F3, "F3"),
             new("Find previous", Key.F3.WithShift, "⇧F3"),
+            new("Word wrap", Key.W.WithAlt, "Alt+W"),
             new(cursor ? "Hide cursor" : "Show cursor", FilePreview.CursorKey, "Space"),
         };
         if (cursor) view.Add(new PaletteCommand("Copy", FilePreview.CopyKey, "^C"));

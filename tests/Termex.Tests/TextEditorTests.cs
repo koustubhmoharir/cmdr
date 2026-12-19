@@ -12,6 +12,68 @@ namespace Termex.Tests;
 public sealed class TextEditorTests
 {
     [Fact]
+    public void Folding_a_method_moves_the_marker_to_the_signature_and_survives_hiding_line_numbers()
+    {
+        const string source = "public void Save()\r\n{\r\n    Persist();\r\n}\r\nafter";
+        OpenInWorkspace(source, (app, session) =>
+        {
+            var view = session.Editor;
+            session.GoToLine(3, 4);
+            app.Keyboard.RaiseKeyDownEvent(Key.Z.WithAlt);
+            app.Keyboard.RaiseKeyDownEvent(Key.L.WithAlt);
+            app.LayoutAndDraw();
+            Assert.Contains("▸ public void Save() {...}", RowText(app, view, 0));
+            Assert.Contains("after", RowText(app, view, 1));
+            app.Keyboard.RaiseKeyDownEvent(Key.D0.WithAlt);
+            app.LayoutAndDraw();
+            Assert.Contains("Persist();", RowText(app, view, 2));
+            Assert.False(session.IsDirty);
+        }, ".cs");
+    }
+
+    [Fact]
+    public void Wrap_starts_on_and_scrolling_preserves_the_caret_and_selection()
+    {
+        OpenInWorkspace(string.Join("\n", Enumerable.Repeat("text", 60)), (app, session) =>
+        {
+            var area = session.Editor.Area;
+            app.LayoutAndDraw();
+            Assert.True(area.WordWrap);
+            session.GoToLine(10, 1);
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorRight.WithShift);
+            int caret = area.CaretOffset;
+            int anchor = area.SelectionStart;
+            int top = area.Viewport.Y;
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorDown.WithCtrl);
+            Assert.Equal(top + 1, area.Viewport.Y);
+            Assert.Equal(caret, area.CaretOffset);
+            Assert.True(area.HasSelection);
+            Assert.Equal(anchor, area.SelectionStart);
+            app.Keyboard.RaiseKeyDownEvent(Key.CursorUp.WithCtrl);
+            Assert.Equal(top, area.Viewport.Y);
+            app.Keyboard.RaiseKeyDownEvent(Key.W.WithAlt);
+            Assert.False(area.WordWrap);
+            Assert.False(ReadingPreferences.For(app).Wrap);
+        });
+    }
+
+    [Fact]
+    public void Folded_code_displays_marker_with_wrap_and_preserves_suffix()
+    {
+        const string source = "class C {\n  void M() {}\n};\nafter";
+        OpenInWorkspace(source, (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            if (!view.Area.WordWrap) app.Keyboard.RaiseKeyDownEvent(Key.W.WithAlt);
+            app.Keyboard.RaiseKeyDownEvent(Key.Z.WithAlt);
+            app.LayoutAndDraw();
+            var row = RowText(app, view, 0);
+            Assert.Contains("class C {...};", row);
+            Assert.Equal(source, view.Area.Text);
+        }, ".cs");
+    }
+
+    [Fact]
     public void Mounted_editor_round_trips_mixed_endings_and_undo_clears_dirty()
     {
         string path = Path.GetTempFileName();
@@ -193,7 +255,7 @@ public sealed class TextEditorTests
             app.LayoutAndDraw();
             Assert.Equal(height - 2, view.Area.Viewport.Height);
             Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
-            Assert.StartsWith("^F Find  F3 Next  ⇧F3 Previous", HintsRow(app, view), StringComparison.Ordinal);
+            Assert.StartsWith("^S Save  ^F Find  ^R Replace", HintsRow(app, view), StringComparison.Ordinal);
             Assert.EndsWith("^F1 Commands  ^Q Quit", HintsRow(app, view), StringComparison.Ordinal);
             Assert.DoesNotContain("^H", HintsRow(app, view), StringComparison.Ordinal);
 
@@ -261,17 +323,16 @@ public sealed class TextEditorTests
     }
 
     [Fact]
-    public void Ctrl_H_is_an_alias_of_replace_and_is_not_hinted()
+    public void Ctrl_H_does_not_invoke_replace()
     {
         OpenInWorkspace("one", (app, session) =>
         {
             var view = Assert.IsType<TextEditorView>(session.View);
             var search = view.SubViews.OfType<SearchBar>().Single();
 
-            app.Keyboard.RaiseKeyDownEvent(TextEditorView.ReplaceAliasKey);
+            app.Keyboard.RaiseKeyDownEvent(Key.H.WithCtrl);
 
-            Assert.True(search.Visible);
-            Assert.Equal("Enter a search term first", search.Status);
+            Assert.False(search.Visible);
             Assert.DoesNotContain("^H", HintsRow(app, view), StringComparison.Ordinal);
         });
     }
@@ -400,14 +461,11 @@ public sealed class TextEditorTests
     {
         var expected = new (string Label, Key Key)[]
         {
-            ("^F Find", TextEditorView.FindKey),
-            ("F3 Next", TextEditorView.FindNextKey),
-            ("⇧F3 Previous", TextEditorView.FindPreviousKey),
-            ("^R Replace", TextEditorView.ReplaceKey),
-            ("^G Go to line", TextEditorView.GoToLineKey),
-            ("^Z Undo", TextEditorView.UndoKey),
-            ("^Y Redo", TextEditorView.RedoKey),
             ("^S Save", TextEditorView.SaveKey),
+            ("^F Find", TextEditorView.FindKey),
+            ("^R Replace", TextEditorView.ReplaceKey),
+            ("Alt+W Wrap", Key.W.WithAlt),
+            ("^G Go to line", TextEditorView.GoToLineKey),
             ("Alt+L Lines", TextEditorView.LineNumbersKey),
         };
         Hint hint = TextEditorHints.Edit;
@@ -423,7 +481,7 @@ public sealed class TextEditorTests
     {
         IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
 
-        string[] names = ["Find", "Find next", "Find previous", "Replace", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
+        string[] names = ["Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
         Assert.Equal(names, commands.Select(command => command.Name));
         Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
         Assert.Equal(TextEditorView.FilePathKey, commands[^2].Key);

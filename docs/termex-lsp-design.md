@@ -19,8 +19,8 @@ each command accessible when a terminal intercepts the shortcut.
 | Go to definition | F12 | Jump for one result. For several, show a filterable location list. |
 | Find references | Shift+F12 | List usages by file and line. Offer Include declaration and Reopen last results. |
 | Complete | Ctrl+Space | Show suggestions at the caret. Also trigger on typing a server trigger character or after a short pause in an identifier once connected. |
-| Document outline | Ctrl+Shift+O | Search the current file's symbol tree by name or containing type. Enter jumps to the name. |
-| Toggle fold | Palette | Collapse or expand the innermost region at the caret. Also offer Expand all. |
+| Document outline | Alt+O | Search the current file's symbol tree by name or containing type. Enter jumps to the name. |
+| Toggle fold | Alt+Z | Collapse or expand the innermost region at the caret. Alt+0 toggles all folds. |
 | Back / Forward | Alt+Left / Alt+Right | Traverse successful jumps using workspace history. |
 | Language server | Palette | Show command, root, state, capabilities and recent server output. Allow start, restart, stop and change root. |
 
@@ -168,7 +168,10 @@ descending offset order in one undo group and adjust the final caret for earlier
 imports. Do not advertise snippets or execute completion commands initially. Skip
 items requiring unsupported behavior. One Undo must remove both completion and import.
 
-**Outlining.** Use documentSymbol for a filterable hierarchy in source order.
+**Outlining.** Compute multiline brace folds locally for C#, Go and TypeScript.
+Keep the declaration visible, including when the opening brace starts the next line.
+Merge additional server ranges after connection without restarting a server for folding.
+Use documentSymbol for a filterable hierarchy in source order.
 Accept flat SymbolInformation too. Keep parents visible when filtering. Use
 foldingRange independently for collapsible regions, requesting line-only ranges.
 Reuse the FoldingManager approach in [mdedit](../src/Mdedit.Tui/EditorFolds.cs)

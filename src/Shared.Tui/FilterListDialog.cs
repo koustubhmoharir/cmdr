@@ -12,6 +12,10 @@ namespace Shared.Tui;
 /// <param name="Label">The row's text.</param>
 public sealed record FilterRow(int Item, string Label)
 {
+    public bool IsContext { get; init; }
+    public Color? Foreground { get; init; }
+    public string LineNumber { get; init; } = "";
+
     // The visible shortcut is a suffix of Label, including when the list was narrowed.
     internal string Shortcut { get; init; } = string.Empty;
 }
@@ -94,7 +98,7 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
         }
 
         ShowRows(string.Empty, initialRow, null);
-        Filter.ValueChanged += (_, _) => ShowRows(Filter.Text, 0, null);
+        Filter.ValueChanged += (_, _) => ShowRows(Filter.Text, null, null);
 
         // The rows depend on the width, which is known only once the list is laid out. A change of it recomputes them, keeping the selection.
         _list.ViewportChanged += (_, _) =>
@@ -132,6 +136,8 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
         _list.Source = new FilterSource(_rows);
 
         int selected = rowIndex ?? RowOf(item) ?? 0;
+        if (item is null && rowIndex is null)
+            while (selected + 1 < _rows.Count && _rows[selected].IsContext) selected++;
         _list.SelectedItem = _rows.Count == 0 ? null : Math.Clamp(selected, 0, _rows.Count - 1);
     }
 
@@ -216,6 +222,18 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
             if (row.Item < 0 || viewportX != 0 || width <= SidePadding)
             {
                 base.Render(list, selected, item, col, line, width, viewportX);
+                return;
+            }
+
+            if (row.LineNumber.Length > 0)
+            {
+                var style = list.GetCurrentAttribute();
+                list.Move(col, line);
+                if (!selected && row.Foreground is { } color) list.SetAttribute(style with { Foreground = color });
+                list.AddStr(" " + row.Label[..^row.LineNumber.Length]);
+                list.SetAttribute(selected ? style : style with { Foreground = PickerColors.Directory });
+                list.AddStr(row.LineNumber + " ");
+                list.SetAttribute(style);
                 return;
             }
 

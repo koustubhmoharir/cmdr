@@ -305,6 +305,46 @@ public sealed class TabDialogTests
     }
 
     [Fact]
+    public void Markdown_replace_from_read_mode_edits_source_and_shares_wrap_with_text_tabs()
+    {
+        string folder = NewFolder(("doc.md", "**one** two one"), ("other.txt", "example"));
+        try
+        {
+            using IApplication app = Application.Create();
+            app.Init("ansi");
+            app.Driver!.SetScreenSize(80, 25);
+            using var workspace = new Workspace(app, [new Mdedit.Tui.MarkdownEditorFactory(), new TextEditorFactory()], folder, null);
+            UiScenario.Run(app, workspace, Steps);
+
+            IEnumerable<bool> Steps()
+            {
+                string path = Path.Combine(folder, "doc.md");
+                Assert.True(workspace.Open(path));
+                yield return true;
+                var scope = DialogScope.Of(workspace.Active!.View)!;
+                Press(app, Key.W.WithAlt);
+                Assert.False(ReadingPreferences.For(app).Wrap);
+                Press(app, Key.F.WithCtrl);
+                foreach (char c in "one") Press(app, new Key(c));
+                Press(app, Key.R.WithCtrl);
+                Assert.Equal("Replace", scope.TopDialog?.Title);
+                Press(app, Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => scope.TopDialog is TextInputDialog, "Replace with")) yield return tick;
+                TypeAndAccept(app, scope.TopDialog!, "1");
+                foreach (bool tick in UiScenario.Until(() => !scope.HasOpenDialog, "Replace finished")) yield return tick;
+                Press(app, Key.Esc);
+                Press(app, Key.Esc);
+                Press(app, Key.S.WithCtrl);
+                foreach (bool tick in UiScenario.Until(() => !workspace.Active!.IsDirty, "Save Markdown")) yield return tick;
+                Assert.Equal("**1** two one", File.ReadAllText(path));
+                Assert.True(workspace.Open(Path.Combine(folder, "other.txt")));
+                Assert.False(Assert.IsType<TextEditorView>(workspace.Active!.View).Area.WordWrap);
+            }
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [Fact]
     public void Replace_in_an_editor_is_hosted_in_its_tab_and_asks_the_replacement_in_it()
     {
         string folder = NewFolder(("doc.txt", "one two one"));

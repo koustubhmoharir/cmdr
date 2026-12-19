@@ -218,6 +218,28 @@ public sealed class FilePreviewBrowserTests
     // Point 1: Right on a file shows its text, and Right on a folder enters it.
 
     [Fact]
+    public void Preview_shares_wrap_and_scrolls_long_lines_without_moving_the_cursor()
+    {
+        Scenario(root => Write(root, "text.txt", new string('a', 180)), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            foreach (bool tick in OpenPreview(h, "text.txt")) yield return tick;
+            Assert.True(h.Preview.Area.WordWrap);
+            Press(h, Key.W.WithAlt);
+            yield return true;
+            Assert.False(h.Preview.Area.WordWrap);
+            Assert.False(ReadingPreferences.For(h.App).Wrap);
+            Press(h, Key.CursorRight.WithShift);
+            yield return true;
+            Assert.True(h.Preview.Area.Viewport.X > 0);
+            Press(h, Key.W.WithAlt);
+            yield return true;
+            Assert.Equal(0, h.Preview.Area.Viewport.X);
+        }
+    }
+
+    [Fact]
     public void Right_on_a_file_shows_its_text_in_place_of_the_list_with_the_header_of_the_preview()
     {
         Scenario(root => Write(root, "text.txt", Text()), Body);
@@ -232,7 +254,7 @@ public sealed class FilePreviewBrowserTests
             Assert.False(h.PathBox.Enabled);
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
-            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Enter Open", hints);
+            Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Alt+W Wrap", hints);
             Assert.EndsWith("F10 Menu  ^Q Quit", hints.TrimEnd());
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }
@@ -1205,7 +1227,7 @@ public sealed class FilePreviewBrowserTests
             Assert.Contains("Show cursor", names);
             Assert.DoesNotContain("Hide cursor", names);
             Assert.DoesNotContain("Copy", names);
-            foreach (string name in new[] { "Find", "Find next", "Find previous", "Open", "Close", "Refresh", "Path" })
+            foreach (string name in new[] { "Find", "Find next", "Find previous", "Word wrap", "Open", "Close", "Refresh", "Path" })
             {
                 Assert.Contains(name, names);
             }

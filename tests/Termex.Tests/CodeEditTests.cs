@@ -65,4 +65,38 @@ public class CodeEditTests
         folds.Reveal(3);
         Assert.DoesNotContain(area.FoldingManager!.AllFoldings, f => f.IsFolded);
     }
+    [Fact]
+    public void LocalFoldsIgnoreStringsAndPreserveTrailingText()
+    {
+        const string source = "class C\n{\n  string s = \"{ }\"; // {\n  void M() {\n  }\n};";
+        using var area = new TextArea { Document = new TextDocument(source) };
+        using var folds = new CodeFolds(area);
+        folds.UpdateLocal("x.cs");
+        var regions = area.FoldingManager!.AllFoldings.ToArray();
+        Assert.Equal(2, regions.Length);
+        Assert.Equal(source.LastIndexOf('}') + 1, regions[0].EndOffset);
+        area.CaretOffset = 0;
+        Assert.True(folds.Toggle());
+        folds.UpdateLocal("x.cs");
+        Assert.True(area.FoldingManager.AllFoldings.First().IsFolded);
+    }
+
+    [Theory]
+    [InlineData("main.go", "func Save() {\n    s := `}`\n}\n")]
+    [InlineData("main.mts", "function save() {\n    let s = `}`;\n}\n")]
+    [InlineData("service.cs", "void Save()\n{\n    var s = \"}\"; // {\n}\n")]
+    public void Server_refresh_keeps_a_single_collapsed_brace_region(string path, string text)
+    {
+        using var area = new TextArea { Document = new TextDocument(text) };
+        using var folds = new CodeFolds(area);
+        folds.UpdateLocal(path);
+        Assert.True(folds.Toggle());
+        int line = path.EndsWith(".cs", StringComparison.Ordinal) ? 1 : 0;
+        folds.Update(JsonSerializer.SerializeToElement(new[] { new { startLine = line, endLine = line + 2 } }), path);
+        var fold = Assert.Single(area.FoldingManager!.AllFoldings);
+        Assert.True(fold.IsFolded);
+        Assert.Equal(0, area.Document!.GetLineByOffset(fold.StartOffset).Offset);
+        Assert.Equal(text.LastIndexOf('}') + 1, fold.EndOffset);
+        Assert.Contains("{...}", fold.Title);
+    }
 }
