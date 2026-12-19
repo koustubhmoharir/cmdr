@@ -19,6 +19,8 @@ internal sealed class CodeDocument : IDisposable
     private readonly List<Change> _changes = [];
     private readonly CodeFolds _folds;
     private CancellationTokenSource? _request;
+    private CancellationTokenSource? _details;
+    private (JsonElement Item, JsonElement Result)? _resolved;
     private CancellationTokenSource? _refresh;
     private bool _disposed, _dirty, _flushScheduled;
     private int _version, _typing, _foldUpdate;
@@ -45,6 +47,8 @@ internal sealed class CodeDocument : IDisposable
         Editor = editor;
         _uri = new Uri(editor.Path).AbsoluteUri;
         _completion = new CodeCompletion(Area, editor.View);
+        _completion.SelectionChanged += RequestDetails;
+        _completion.Dismissed += CancelDetails;
         _contextSeparator = new Line();
         _definitionItem = new MenuItem("Go to definition", Key.F12, () => RunContext(Feature.Definition));
         _referencesItem = new MenuItem("Find all references", Key.F12.WithShift, () => RunContext(Feature.References));
@@ -226,6 +230,7 @@ internal sealed class CodeDocument : IDisposable
     internal void Cancel()
     {
         _typing++;
+        _resolved = null;
         if (_request != null)
         {
             _request.Cancel();
@@ -284,6 +289,44 @@ internal sealed class CodeDocument : IDisposable
         _owner.Post(() => { if (!_disposed) done(result, error); });
     }
 
+    private void CancelDetails()
+    {
+        _details?.Cancel();
+        _details?.Dispose();
+        _details = null;
+    }
+
+    // Resolving documentation must never dismiss the popup or apply edits. Only
+    // acceptance may use the returned edits, and only for that exact item.
+    private void RequestDetails(JsonElement item)
+    {
+        CancelDetails();
+        _resolved = null;
+        if (Server is not { Running: true } server || !server.Supports(Feature.Resolve)) return;
+        if (item.TryGetProperty("documentation", out var docs) && docs.ValueKind != JsonValueKind.Null &&
+            item.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String) return;
+
+        long epoch = _owner.Epoch;
+        var pending = _details = new CancellationTokenSource();
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(180), () =>
+        {
+            if (_details != pending || !Focused || Server != server || epoch != _owner.Epoch) return false;
+            pending.CancelAfter(TimeSpan.FromSeconds(5));
+            _ = Receive(server.Request(Feature.Resolve, _uri, default, pending.Token, item: item), (result, error) =>
+            {
+                if (_details != pending) return;
+                _details = null;
+                pending.Dispose();
+                if (error != null || !Focused || Server != server || epoch != _owner.Epoch ||
+                    result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("label", out var label) ||
+                    !JsonElement.DeepEquals(label, item.GetProperty("label"))) return;
+                _resolved = (item, result);
+                _completion.ShowDetails(result);
+            });
+            return false;
+        });
+    }
+
     private void Present(Feature feature, JsonElement result, bool automatic, bool include, Position at)
     {
         switch (feature)
@@ -293,7 +336,9 @@ internal sealed class CodeDocument : IDisposable
                 _completion.Show(result, item =>
                 {
                     if (epoch != _owner.Epoch || Area.HasSelection || Area.HasMultipleCarets || !Focused) return;
-                    if (Server!.Supports(Feature.Resolve) && item.TryGetProperty("data", out _))
+                    if (_resolved is { } resolved && resolved.Item.Equals(item))
+                        Apply(resolved.Result);
+                    else if (Server!.Supports(Feature.Resolve) && item.TryGetProperty("data", out _))
                         Run(Feature.Resolve, item: item);
                     else Apply(item);
                 });

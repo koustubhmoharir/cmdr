@@ -43,6 +43,8 @@ public sealed class CodeWorkspaceTests
 import json, sys
 open(sys.argv[1], 'w').close()
 i, o = sys.stdin.buffer, sys.stdout.buffer
+pending = None
+text = ''
 while True:
     headers = {}
     while True:
@@ -55,7 +57,7 @@ while True:
     method = msg.get('method')
     if method == 'initialize':
         result = {'capabilities': {'textDocumentSync': {'openClose': True, 'change': 1, 'save': {'includeText': True}},
-                  'completionProvider': {}, 'documentSymbolProvider': True, 'referencesProvider': True}}
+                  'completionProvider': {'resolveProvider': True}, 'documentSymbolProvider': True, 'referencesProvider': True}}
     elif method == 'textDocument/didChange':
         assert 'range' not in msg['params']['contentChanges'][0]
         text = msg['params']['contentChanges'][0]['text']
@@ -68,7 +70,19 @@ while True:
     elif method == 'textDocument/references':
         assert not msg['params']['context']['includeDeclaration']
         result = [{'uri':msg['params']['textDocument']['uri'],'range':{'start':{'line':0,'character':1}}}]
-    elif method == 'textDocument/completion': result = [{'label': 'xyz'}]
+    elif method == 'textDocument/completion':
+        result = [{'label': 'xy', 'data': 1}, {'label': 'xyz', 'data': 2}]
+    elif method == 'completionItem/resolve':
+        if text == 'x' and msg['params']['data'] == 1:
+            pending = msg['id']
+            open(sys.argv[1] + '.pending', 'w').close()
+            continue
+        result = dict(msg['params'], documentation='Docs for ' + msg['params']['label'])
+    elif method == '$/cancelRequest' and msg['params']['id'] == pending:
+        msg['id'] = pending
+        pending = None
+        open(sys.argv[1] + '.cancelled', 'w').close()
+        result = {'label': 'xy', 'documentation': 'Stale description'}
     elif 'id' in msg: result = None
     else: continue
     data = json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': result}).encode()
@@ -107,7 +121,14 @@ while True:
                 app.Keyboard.RaiseKeyDownEvent(Key.X);
                 Assert.Equal("x", view.Area.Text);
                 foreach (bool tick in UiScenario.Until(() => session.Code!.CompletionVisible, "Automatic completion")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => File.Exists(marker + ".pending"), "Pending resolve")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+                foreach (bool tick in UiScenario.Until(() => File.Exists(marker + ".cancelled"), "Cancelled resolve")) yield return tick;
+                foreach (bool tick in UiScenario.Until(() => Enumerable.Range(0, app.Screen.Height)
+                    .Any(y => UiScenario.Row(app, y).Contains("Docs for xyz")), "Resolved documentation")) yield return tick;
+                Assert.Equal("x", view.Area.Text);
+                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
+                // Acceptance uses the result already returned for the selected item.
                 Assert.Equal("xyz", view.Area.Text);
                 app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
                 Assert.Equal("x", view.Area.Text);

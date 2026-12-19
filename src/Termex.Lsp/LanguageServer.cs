@@ -75,7 +75,9 @@ public sealed class LanguageServer : IAsyncDisposable
                         completion = new { completionItem = new
                         {
                             snippetSupport = false,
-                            resolveSupport = new { properties = new[] { "additionalTextEdits" } }
+                            documentationFormat = new[] { "plaintext", "markdown" },
+                            labelDetailsSupport = true,
+                            resolveSupport = new { properties = new[] { "additionalTextEdits", "detail", "documentation" } }
                         } }
                     }
                 },

@@ -155,11 +155,13 @@ folds, navigate via `ILineNavigation` and center the row. Record only successful
 **Completion.** The pinned Terminal.Gui.Editor 2.5.7 provider synchronously returns
 label and insertion text. Use a small nonmodal popup owned by Text for asynchronous
 results and precise edits. Keep typing in the editor, use arrows to select, Enter
-to accept and Esc to dismiss. Leave Tab indentation intact. Suppress automatic
+or Tab to accept and Esc to dismiss. Tab indents when the list is closed. Suppress automatic
 requests during paste, search, selection and multiple-caret editing. Accept lists
 and arrays, honor filterText and sortText, and requery incomplete lists.
 
-Resolve a selected item when needed, then recheck the buffer and caret. Use the
+Resolve missing documentation after the selection settles. Discard late responses after a selection
+change or dismissal. Only acceptance applies edits. Reuse the selected item's resolved response
+when available and recheck the buffer and caret. Use the
 server's text edit, choosing the insert range for insert/replace edits. Otherwise
 replace the captured prefix with insertText or label. Validate all ranges against
 one snapshot, including additional edits such as imports. Reject overlaps and
