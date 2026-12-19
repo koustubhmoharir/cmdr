@@ -188,7 +188,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Esc_clears_the_text_then_closes_the_bar_and_returns_the_focus_to_the_view()
+    public void Esc_closes_the_bar_and_returns_the_focus_to_the_view()
     {
         OpenedFile file = Opened("notes.md", Found);
         bool viewFocus = false;
@@ -200,7 +200,6 @@ public sealed partial class MainWindowTests
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Esc),
-            (_, window) => window.NewKeyDownEvent(Key.Esc),
             (_, window) => viewFocus = window.View.HasFocus);
 
         TerminalScreen screen = session.Screens[^1];
@@ -209,6 +208,23 @@ public sealed partial class MainWindowTests
         Assert.True(viewFocus);
         Assert.DoesNotContain("Find:", screen.Text(BarRow), StringComparison.Ordinal);
         Assert.Empty(Highlighted(screen));
+    }
+
+    [Fact]
+    public void Replace_from_view_preserves_query_and_caret_when_entering_source()
+    {
+        int offset = Found.IndexOf("web", StringComparison.Ordinal);
+        Session session = Run(
+            Opened("notes.md", Found), 60, 12,
+            (_, window) => window.View.PlaceCaret(offset, null),
+            (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.R.WithAlt),
+            (_, window) => Type(window, "["),
+            (_, window) => window.NewKeyDownEvent(Key.R.WithCtrl));
+        Assert.True(session.Window.InEditMode);
+        Assert.Equal(offset, session.Window.Editor.CaretOffset);
+        Assert.Equal("[", session.Window.Search.Bar.Query.Text);
+        Assert.True(session.Window.Search.Bar.Query.Regex);
     }
 
     // ----- Helpers -----

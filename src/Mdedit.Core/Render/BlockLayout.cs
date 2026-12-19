@@ -53,13 +53,13 @@ public sealed class BlockLayout
     /// <param name="foldedLines">
     /// The number of source lines hidden by the block's fold unit when the block is a folded head, or null when it is not folded.
     /// </param>
-    public static BlockLayout Layout(RenderBlock block, int width, int? foldedLines = null)
+    public static BlockLayout Layout(RenderBlock block, int width, int? foldedLines = null, int? unwrappedCodeViewport = null)
     {
         ArgumentNullException.ThrowIfNull(block);
         ArgumentOutOfRangeException.ThrowIfLessThan(width, 1);
 
         return new BlockLayout(
-            BlockLayouter.Layout(block, width, foldedLines), BlockLayouter.ContentWidth(block, width), block.Kind == BlockKind.Table);
+            BlockLayouter.Layout(block, width, foldedLines), BlockLayouter.ContentWidth(block, unwrappedCodeViewport ?? width), block.Kind == BlockKind.Table || unwrappedCodeViewport is not null);
     }
 
     /// <summary>

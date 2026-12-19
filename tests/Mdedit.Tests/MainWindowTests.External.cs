@@ -54,7 +54,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -71,7 +71,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 reloaded = window.Editor.Buffer.Text;
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Changed, reloaded);
@@ -89,13 +89,13 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 File.WriteAllText(file.Path, Changed);
                 window.CheckExternalChange();
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Equal(Changed, session.Window.Editor.Buffer.Text);
         Assert.Equal(Row("▾ Two"), session.Screens[^1].Line(0));
@@ -113,7 +113,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -157,7 +157,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -172,7 +172,7 @@ public sealed partial class MainWindowTests
                 prompt.Finish();
                 reloaded = window.Editor.Buffer.Text;
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal("Reloaded: the fil…", MessageLeft(session.Screens[3]));
@@ -190,7 +190,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -203,7 +203,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 prompt.Finish();
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(Small, session.Window.Editor.Buffer.Text);
@@ -264,7 +264,7 @@ public sealed partial class MainWindowTests
             12,
             () =>
             {
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
                 window.Editor.CaretOffset = 0;
                 Type(window, "Z");
                 File.Delete(file.Path);
@@ -287,7 +287,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -388,14 +388,14 @@ public sealed partial class MainWindowTests
                 window.View.ToggleFold(window.View.Units[1]);
                 window.View.ToggleFold(window.View.Units[2]);
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 File.WriteAllText(file.Path, FourSectionsChanged);
                 window.CheckExternalChange();
                 editorFolds = window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList();
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         // The editor's folds are the anchors that survived the reload. Its pending fold update cannot run inside the harness's steps, so the
         // folds are read before it; leaving edit mode updates them, and the view takes the editor's folds.
@@ -415,7 +415,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 window.Editor.CaretOffset = window.Editor.Buffer.TextLength;
@@ -432,7 +432,7 @@ public sealed partial class MainWindowTests
                 window.CheckExternalChange();
                 reloaded = window.Editor.Buffer.Text;
             },
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.Z.WithCtrl));
 
         Assert.Equal(FourSectionsChanged, reloaded);

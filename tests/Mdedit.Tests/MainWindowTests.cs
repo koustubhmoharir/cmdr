@@ -48,7 +48,7 @@ public sealed partial class MainWindowTests : IDisposable
             40,
             12,
             (_, window) => window.View.PlaceCaret(0, null),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => Type(window, "X"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => window.NewKeyDownEvent(Key.CursorDown));
@@ -85,7 +85,7 @@ public sealed partial class MainWindowTests : IDisposable
             file,
             20,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens[^1];
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens[^1];
 
         // The position with its mode is 20 columns, the right part takes at most half the line, so it is cut to its first 10 columns, and the
         // left text has none left: the message line is the cut position alone.
@@ -141,7 +141,7 @@ public sealed partial class MainWindowTests : IDisposable
     {
         OpenedFile file = Opened("notes.md", Small);
 
-        TerminalScreen screen = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens[^1];
+        TerminalScreen screen = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens[^1];
 
         Assert.Equal(Status(string.Empty, "[edit]  1:3  9 lines"), screen.Line(MessageRow));
         Assert.All(screen.Cells[10], cell => Assert.Equal(MdColors.StatusBackground, cell.Attribute.Background));
@@ -156,7 +156,7 @@ public sealed partial class MainWindowTests : IDisposable
 
         // At 40 columns the palette's key and the quit key take 21 columns, and the gap two more, so the row is cut inside Save; the cut keeps its
         // first characters.
-        Assert.Equal(Status("^E Source  ^S Sa…", "^F1 Commands  ^Q Quit"), screen.Text(11));
+        Assert.Equal(Status("Alt+E Source  ^S…", "^F1 Commands  ^Q Quit"), screen.Text(11));
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed partial class MainWindowTests : IDisposable
         TerminalScreen screen = Run(file, 80, 12).Screens[0];
 
         // The palette's key and the quit key take 21 of the 80 columns, and the gap two, so the left part has 57: Outline is cut inside its name.
-        Assert.Equal("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O …  ^F1 Commands  ^Q Quit", screen.Text(11));
+        Assert.Equal("Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt…  ^F1 Commands  ^Q Quit", screen.Text(11));
     }
 
     [Fact]

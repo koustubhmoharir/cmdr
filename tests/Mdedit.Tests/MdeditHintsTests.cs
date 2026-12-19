@@ -10,9 +10,9 @@ namespace Mdedit.Tests;
 public sealed class MdeditHintsTests
 {
     [Fact]
-    public void The_view_row_names_Ctrl_E_for_the_source_and_Alt_Z_for_the_fold()
+    public void The_view_row_names_Alt_E_for_the_source_and_Alt_Z_for_the_fold()
     {
-        Assert.StartsWith("^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Browse", MdeditHints.View.Text, StringComparison.Ordinal);
+        Assert.StartsWith("Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^O Browse", MdeditHints.View.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -23,9 +23,9 @@ public sealed class MdeditHintsTests
     }
 
     [Fact]
-    public void The_edit_row_names_Ctrl_E_for_the_view_and_Alt_W_for_the_wrap_and_Alt_Z_for_the_fold()
+    public void The_edit_row_names_Alt_E_for_the_view_and_Alt_W_for_the_wrap_and_Alt_Z_for_the_fold()
     {
-        Assert.StartsWith("^E View  ^S Save  ^F Find  Alt+W Wrap  Alt+Z Fold  Alt+O Outline", MdeditHints.Edit.Text, StringComparison.Ordinal);
+        Assert.StartsWith("Alt+E View  ^S Save  ^F Find  Alt+W Wrap  Alt+Z Fold  Alt+O Outline", MdeditHints.Edit.Text, StringComparison.Ordinal);
     }
 
     [Fact]

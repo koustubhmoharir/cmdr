@@ -32,7 +32,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.GoToLine(12, 2));
 
         Assert.True(session.Window.InEditMode);
@@ -49,7 +49,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.GoToLine(99, 500),
             (_, window) => Assert.Equal(Unterminated.Length, window.Editor.CaretOffset),
             (_, window) => window.GoToLine(0, -3));

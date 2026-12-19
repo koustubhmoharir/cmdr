@@ -37,9 +37,10 @@ public sealed class LayoutCache
     /// <param name="block">The block.</param>
     /// <param name="width">The screen width.</param>
     /// <param name="foldedLines">The hidden line count when the block is a folded head, or null (see <see cref="BlockLayout.Layout"/>).</param>
-    internal BlockLayout Get(RenderDocument doc, RenderBlock block, int width, int? foldedLines = null)
+    internal BlockLayout Get(RenderDocument doc, RenderBlock block, int width, int? foldedLines = null, int? unwrappedCodeViewport = null)
     {
-        var key = new LayoutKey(doc.Text.Substring(block.Start, block.End - block.Start), block, width, doc.ReferenceKey, foldedLines);
+        int layoutWidth = unwrappedCodeViewport is null ? width : int.MaxValue;
+        var key = new LayoutKey(doc.Text.Substring(block.Start, block.End - block.Start), block, unwrappedCodeViewport ?? width, doc.ReferenceKey, foldedLines, unwrappedCodeViewport.HasValue);
         if (_entries.TryGetValue(key, out LinkedListNode<KeyValuePair<LayoutKey, BlockLayout>>? node))
         {
             _recent.Remove(node);
@@ -47,7 +48,7 @@ public sealed class LayoutCache
             return node.Value.Value;
         }
 
-        BlockLayout layout = BlockLayout.Layout(block, width, foldedLines);
+        BlockLayout layout = BlockLayout.Layout(block, layoutWidth, foldedLines, unwrappedCodeViewport);
         _entries[key] = _recent.AddFirst(new KeyValuePair<LayoutKey, BlockLayout>(key, layout));
         while (_entries.Count > _capacity)
         {

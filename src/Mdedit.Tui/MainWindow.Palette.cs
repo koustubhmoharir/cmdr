@@ -15,6 +15,46 @@ internal sealed partial class MainWindow
     /// </summary>
     private IReadOnlyList<PaletteCommand> PaletteCommands()
     {
+        var commands = ModeCommands().ToList();
+        if (!_editing) commands.Add(new("Word wrap", SourceEditor.WrapKey, "Alt+W"));
+        commands.Add(new("Reading width", ChooseReadingWidth));
+        return commands;
+    }
+
+    private static readonly int?[] Widths = [80, 100, 120, null];
+
+    private sealed class WidthDialog(Terminal.Gui.App.IApplication app, int? current)
+        : FilterListDialog(app, "Reading width", 32, Widths.Length, Array.IndexOf(Widths, current),
+            (filter, _) => Widths.Select((width, index) => new FilterRow(index,
+                width.HasValue ? $"{width} columns" : "Unlimited"))
+                .Where(row => row.Label.Contains(filter, StringComparison.OrdinalIgnoreCase)).ToList());
+
+    private void ChooseReadingWidth()
+    {
+        var settings = ReadingPreferences.For(_host.App);
+        DialogScope.Show(Ui, this, new WidthDialog(Ui, settings.ReadingWidth), dialog =>
+        {
+            if (dialog.Result is not int index) return;
+            settings.ReadingWidth = Widths[index];
+            ApplyReadingPreferences();
+        });
+    }
+
+    private void ToggleWrap()
+    {
+        ReadingPreferences.For(_host.App).ToggleWrap();
+        ApplyReadingPreferences();
+    }
+
+    private void ApplyReadingPreferences()
+    {
+        var settings = ReadingPreferences.For(_host.App);
+        if (_editor.Wrap != settings.Wrap) _editor.Wrap = settings.Wrap;
+        _view.SetReadingWidth(settings.ReadingWidth, settings.Wrap);
+    }
+
+    private IReadOnlyList<PaletteCommand> ModeCommands()
+    {
         if (_editing)
         {
             return MdeditHints.EditCommands();

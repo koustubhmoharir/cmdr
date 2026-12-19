@@ -20,7 +20,7 @@ public sealed partial class MainWindowTests
     private const string CodeBlock = "Intro.\n\n```csharp\nint x = 1;\nint y = 2;\n```\n\nAfter.\n";
 
     [Fact]
-    public void A_section_folded_in_the_view_is_folded_in_the_editor_after_Ctrl_E_and_shows_only_its_heading()
+    public void A_section_folded_in_the_view_is_folded_in_the_editor_after_Alt_E_and_shows_only_its_heading()
     {
         OpenedFile file = Opened("notes.md", Small);
 
@@ -30,7 +30,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => foldings = window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList());
 
         Assert.Equal([true, false], foldings);
@@ -50,9 +50,9 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.FoldingManager!.AllFoldings.First().IsFolded = false,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Contains("Intro text.", session.Screens[^1].Text(2), StringComparison.Ordinal);
         Assert.False(session.Window.View.IsFolded(session.Window.View.Units[0]));
@@ -67,9 +67,9 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.FoldingManager!.AllFoldings.Single().IsFolded = true,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Equal(FoldUnitKind.Code, session.Window.View.Units[0].Kind);
         Assert.True(session.Window.View.IsFolded(session.Window.View.Units[0]));
@@ -87,10 +87,10 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = 0,
             (_, window) => Type(window, "Hi there. "),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Single(session.Window.View.Units);
         Assert.True(session.Window.View.IsFolded(session.Window.View.Units[0]));
@@ -108,7 +108,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "Intro"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -130,7 +130,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = 0,
             (_, window) => window.NewKeyDownEvent(Key.Space),
             (_, window) => state = (window.Editor.Buffer.Text, window.Editor.FoldingManager!.AllFoldings.Any(folding => folding.IsFolded)));
@@ -143,7 +143,7 @@ public sealed partial class MainWindowTests
     {
         OpenedFile file = Opened("notes.md", Small);
 
-        Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+        Session session = Run(file, 40, 12, (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains(Enumerable.Range(0, screen.Cells.Count), row => screen.Text(row).Contains("\u25BE # Install", StringComparison.Ordinal));
@@ -160,7 +160,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         string viewSummary = SummaryIn(session.Screens[1]);
         Assert.Equal($"\u2026 {session.Window.View.Units[0].HiddenLines} lines", viewSummary);
@@ -177,7 +177,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         string viewSummary = SummaryIn(session.Screens[1]);
         Assert.Equal("\u2026 2 lines", viewSummary);
@@ -197,7 +197,7 @@ public sealed partial class MainWindowTests
             38,
             14,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         TerminalScreen screen = session.Screens[^1];
         int[] rows = Enumerable.Range(0, screen.Cells.Count).Where(row => screen.Text(row).Contains(" \u2026 ", StringComparison.Ordinal)).ToArray();
@@ -217,7 +217,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         string viewSummary = SummaryIn(session.Screens[1]);
         Assert.Equal("\u2026 2 lines", viewSummary);
@@ -234,7 +234,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         Assert.Equal("\u2026 1 line", SummaryIn(session.Screens[1]));
         Assert.Equal("\u2026 1 line", SummaryIn(session.Screens[^1]));
@@ -250,7 +250,7 @@ public sealed partial class MainWindowTests
             40,
             12,
             (_, window) => window.View.ToggleFold(window.View.Units[0]),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
         TerminalScreen screen = session.Screens[^1];
         int row = Enumerable.Range(0, screen.Cells.Count).First(r => screen.Text(r).Contains(" \u2026 ", StringComparison.Ordinal));
@@ -267,9 +267,9 @@ public sealed partial class MainWindowTests
             file,
             80,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl));
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt));
 
-        Assert.Contains("^E View  ^S Save  ^F Find  Alt+W Wrap  Alt+Z Fold", session.Screens[^1].Text(11), StringComparison.Ordinal);
+        Assert.Contains("Alt+E View  ^S Save  ^F Find  Alt+W Wrap  Alt+Z Fold", session.Screens[^1].Text(11), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -282,13 +282,13 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(Small, "Intro"),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => states.Add(window.Editor.FoldingManager!.AllFoldings.First().IsFolded),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => states.Add(window.View.IsFolded(window.View.Units[0])),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => states.Add(window.Editor.FoldingManager!.AllFoldings.First().IsFolded));
 
@@ -309,7 +309,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(Nested, "a text"),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
@@ -338,7 +338,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.D0.WithAlt),
             (_, window) => foldedAll = window.Editor.FoldingManager!.AllFoldings.Any() && window.Editor.FoldingManager.AllFoldings.All(f => f.IsFolded),
             (_, window) => window.NewKeyDownEvent(Key.D0.WithAlt),
@@ -358,7 +358,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithAlt),
             (_, window) => folded = window.Editor.FoldingManager!.AllFoldings.Any(f => f.IsFolded));
 
@@ -375,7 +375,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(Nested, "# Title") + 3,
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
@@ -395,7 +395,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(text, "int y"),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => state = (window.Editor.FoldingManager!.AllFoldings.Select(folding => folding.IsFolded).ToList(), window.Editor.CaretOffset));
@@ -414,7 +414,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(Nested, "a text"),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
@@ -433,7 +433,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = 0,
             (_, window) => window.NewKeyDownEvent(Key.Enter),
             (_, window) => state = (window.Editor.Buffer.Text, window.Editor.FoldingManager!.AllFoldings.Any(folding => folding.IsFolded)));
@@ -451,10 +451,10 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => ClickGutter(window, row: 0),
             (_, window) => states.Add(window.Editor.FoldingManager!.AllFoldings.First().IsFolded),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => states.Add(window.View.IsFolded(window.View.Units[0])));
 
         Assert.Equal([true, true], states);
@@ -476,7 +476,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) =>
             {
                 inEditMode = window.InEditMode;

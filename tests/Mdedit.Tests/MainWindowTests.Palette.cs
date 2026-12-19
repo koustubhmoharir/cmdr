@@ -21,6 +21,33 @@ public sealed partial class MainWindowTests
     private const string PaletteRight = "^F1 Commands  ^Q Quit";
 
     [Fact]
+    public void Reading_width_starts_at_100_and_Unlimited_reflows_the_rendered_paragraph()
+    {
+        var file = Opened("wide.md", new string('a', 112) + " END");
+        var session = Run(file, 150, 12, (app, window) =>
+        {
+            using var width = new DialogWatch(app, "reading width", view => view.Title == "Reading width", view =>
+            {
+                var dialog = Assert.IsAssignableFrom<FilterListDialog>(view);
+                Assert.Equal(1, dialog.List.SelectedItem);
+                app.Keyboard.RaiseKeyDownEvent(Key.End);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            }, null);
+            using var palette = WatchPalette(app, dialog =>
+            {
+                dialog.Filter.Text = "reading width";
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+            });
+            window.NewKeyDownEvent(CommandPalette.OpenKey);
+            palette.Finish();
+            width.Finish();
+            Assert.Null(ReadingPreferences.For(app).ReadingWidth);
+        });
+        Assert.DoesNotContain("END", session.Screens[0].Text(0));
+        Assert.Contains("END", session.Screens[^1].Text(0));
+    }
+
+    [Fact]
     public void Ctrl_F1_in_view_mode_opens_the_palette_titled_Commands_listing_the_view_commands()
     {
         OpenedFile file = Opened("notes.md", PaletteNotes);
@@ -43,9 +70,9 @@ public sealed partial class MainWindowTests
             });
 
         Assert.Equal(string.Empty, title);
-        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false).Count, labels.Count);
+        Assert.Equal(MdeditHints.ViewCommands(onLink: false, inTable: false).Count + 2, labels.Count);
         Assert.StartsWith("Edit source", labels[0], StringComparison.Ordinal);
-        Assert.EndsWith("^E", labels[0], StringComparison.Ordinal);
+        Assert.EndsWith("Alt+E", labels[0], StringComparison.Ordinal);
         Assert.Contains(labels, label => label.StartsWith("Line numbers", StringComparison.Ordinal) && label.EndsWith("Alt+L", StringComparison.Ordinal));
     }
 
@@ -59,7 +86,7 @@ public sealed partial class MainWindowTests
             file,
             80,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (app, window) =>
             {
                 using var palette = WatchPalette(app, dialog => labels.AddRange(dialog.Rows.Select(row => row.Label)));
@@ -67,7 +94,7 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.Equal(MdeditHints.EditCommands().Count, labels.Count);
+        Assert.Equal(MdeditHints.EditCommands().Count + 1, labels.Count);
         Assert.Contains(labels, label => label.StartsWith("Word wrap", StringComparison.Ordinal) && label.EndsWith("Alt+W", StringComparison.Ordinal));
     }
 

@@ -9,7 +9,7 @@ using Terminal.Gui.Input;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// Read mode: Ctrl+R shows the view read-only, from view mode or from edit mode, with the caret kept. Every key, paste and menu entry that would
+/// Read mode: Alt+R shows the view read-only, from view mode or from edit mode, with the caret kept. Every key, paste and menu entry that would
 /// change the text is refused with <see cref="MainWindow.ReadOnlyMessage"/> and changes nothing; copy, search, folding, links, table moves, the
 /// palette without its editing commands, and a reload from disk work. The window opens in read mode when the run's display choice says so, and
 /// the choice follows the mode.
@@ -45,7 +45,7 @@ public sealed partial class MainWindowTests
     private const string WideTable = "| Abcdefghijklmnopqrst | Bcdefghijklmnopqrstu | Cdefghijklmnopqrstuv |\n|---|---|---|\n| one | two | three |\n\nAfter the table.\n";
 
     [Fact]
-    public void Ctrl_R_from_view_mode_enters_read_mode_at_the_caret_and_says_so_on_the_message_line()
+    public void Alt_R_from_view_mode_enters_read_mode_at_the_caret_and_says_so_on_the_message_line()
     {
         Session session = RunReading(
             Opened("notes.md", Sentence),
@@ -61,7 +61,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_R_from_edit_mode_shows_the_view_read_only_with_the_caret_kept()
+    public void Alt_R_from_edit_mode_shows_the_view_read_only_with_the_caret_kept()
     {
         Session session = RunReading(
             Opened("notes.md", Sentence),
@@ -78,7 +78,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_E_from_read_mode_goes_to_edit_mode()
+    public void Alt_E_from_read_mode_goes_to_edit_mode()
     {
         Session session = RunReading(
             Opened("notes.md", Sentence),
@@ -93,7 +93,7 @@ public sealed partial class MainWindowTests
     }
 
     [Fact]
-    public void Ctrl_R_in_read_mode_does_nothing()
+    public void Alt_R_in_read_mode_does_nothing()
     {
         Session session = RunReading(
             Opened("notes.md", Sentence),
@@ -530,7 +530,7 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.Contains(labels, label => label.StartsWith("Read mode", StringComparison.Ordinal) && label.EndsWith("^R", StringComparison.Ordinal));
+        Assert.Contains(labels, label => label.StartsWith("Read mode", StringComparison.Ordinal) && label.EndsWith("Alt+R", StringComparison.Ordinal));
     }
 
     [Fact]

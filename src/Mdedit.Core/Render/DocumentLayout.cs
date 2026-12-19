@@ -72,7 +72,7 @@ public sealed class DocumentLayout
     /// The keys (absolute start offsets) of the folded fold units. A folded unit hides the blocks after its head, and for a code
     /// unit its code lines; a key that is not the start of a unit is ignored. Null means nothing is folded.
     /// </param>
-    public static DocumentLayout Build(RenderDocument doc, int width, LayoutCache cache, IReadOnlySet<int>? folded = null)
+    public static DocumentLayout Build(RenderDocument doc, int width, LayoutCache cache, IReadOnlySet<int>? folded = null, int? readingWidth = null, bool wrapCode = true)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(cache);
@@ -105,7 +105,8 @@ public sealed class DocumentLayout
             }
             else
             {
-                BlockLayout layout = cache.Get(doc, block, width, folds.FoldedLines[index]);
+                int blockWidth = block.Kind == BlockKind.Table ? width : Math.Min(width, readingWidth ?? width);
+                BlockLayout layout = cache.Get(doc, block, blockWidth, folds.FoldedLines[index], block.Kind == BlockKind.Code && !wrapCode ? width : null);
                 searchStarts.Add(block.Start + Math.Min(0, layout.MinOffset));
                 blocks.Add(layout);
                 lines.AddRange(layout.Lines);
