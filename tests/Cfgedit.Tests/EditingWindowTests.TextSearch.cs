@@ -49,7 +49,7 @@ public sealed partial class EditingWindowTests
         Assert.Equal([first, second, first], selections);
         Assert.Contains("2 of 3", BarOf(session.Screens[5]), StringComparison.Ordinal);
         Assert.Contains("1 of 3", BarOf(session.Screens[^1]), StringComparison.Ordinal);
-        Assert.Equal(BarRow, bottom);
+        Assert.Equal(22, bottom);
     }
 
     [Fact]
@@ -157,8 +157,8 @@ public sealed partial class EditingWindowTests
         Assert.Equal(EditMode.Text, session.Window.Controller.Mode);
         Assert.Equal(changed, text);
         Assert.True(session.Window.TextView.Visible);
-        Assert.Contains("Find: web", BarOf(session.Screens[^1]), StringComparison.Ordinal);
-        Assert.Contains(" of 5", BarOf(session.Screens[^1]), StringComparison.Ordinal);
+        Assert.Contains("Find: web", session.Screens[^1].Text(1), StringComparison.Ordinal);
+        Assert.Contains(" of 5", session.Screens[^1].Text(1), StringComparison.Ordinal);
         Assert.Equal("web", changed.Substring(start, 3));
     }
 

@@ -6,7 +6,7 @@ namespace Cfgedit.Tui;
 /// <summary>What the search needs from the window that owns it: the bar's row, the focus and the message line.</summary>
 internal interface ISearchHost
 {
-    /// <summary>Shows or hides the search bar's row, above the detail line.</summary>
+    /// <summary>Shows or hides the search bar's row, above the document.</summary>
     /// <param name="open">True to show the bar.</param>
     void ShowSearchBar(bool open);
 
@@ -85,7 +85,7 @@ internal sealed class TreeSearch
         Bar.FindRequested += backward => Find(next: !backward);
     }
 
-    /// <summary>The search bar. The window places it above the detail line.</summary>
+    /// <summary>The search bar. The window places it above the document.</summary>
     public SearchBar Bar { get; }
 
     /// <summary>Whether the search bar is open. A closed bar has no highlights.</summary>

@@ -245,7 +245,7 @@ public sealed class TextEditorTests
     }
 
     [Fact]
-    public void The_message_line_and_the_hints_are_the_last_two_rows_and_the_search_bar_takes_a_row_above_them_when_open()
+    public void The_message_line_and_the_hints_are_the_last_two_rows_and_the_search_bar_takes_the_first_row_when_open()
     {
         OpenInWorkspace("one\ntwo\nthree", (app, session) =>
         {
@@ -263,7 +263,8 @@ public sealed class TextEditorTests
             Assert.True(search.Visible);
             app.LayoutAndDraw();
             Assert.Equal(height - 3, view.Area.Viewport.Height);
-            Assert.StartsWith("Find:", RowText(app, view, height - 3), StringComparison.Ordinal);
+            Assert.StartsWith("Find:", RowText(app, view, 0), StringComparison.Ordinal);
+            Assert.Equal(1, view.Area.Frame.Y);
             Assert.EndsWith("UTF-8  LF  1:1  3 lines", MessageRow(app, view), StringComparison.Ordinal);
             Assert.StartsWith("Alt+C Case  Alt+W Word  Alt+R Regex", HintsRow(app, view), StringComparison.Ordinal);
 
@@ -541,7 +542,7 @@ public sealed class TextEditorTests
             Assert.False(view.SubViews.OfType<SearchBar>().Single().HasFieldFocus);
 
             app.Keyboard.RaiseKeyDownEvent(TextEditorView.LineNumbersKey);
-            Assert.StartsWith("one", RowText(app, view, 0), StringComparison.Ordinal);
+            Assert.StartsWith("one", RowText(app, view, 1), StringComparison.Ordinal);
         });
     }
 

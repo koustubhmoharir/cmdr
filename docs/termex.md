@@ -342,7 +342,7 @@ on and is shared for the session across text tabs, Markdown source and rendered 
 blocks, and browser and reference previews. In a search field Alt+W toggles Whole word.
 With wrapping off, use Shift+Left and Shift+Right to scroll a preview without its cursor.
 
-The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
+The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
 termex closes. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message

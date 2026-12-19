@@ -308,7 +308,7 @@ public sealed class MainLayoutTests
     }
 
     [Fact]
-    public void Edit_mode_panes_stop_above_the_search_bar_while_it_is_open()
+    public void Edit_mode_panes_start_below_the_search_bar_while_it_is_open()
     {
         using TempSession temp = TempSession.Sample();
 
@@ -331,8 +331,8 @@ public sealed class MainLayoutTests
             Assert.True(bar.Visible);
             Assert.Equal(Height - 4, list.Frame.Height);
             Assert.Equal(Height - 4, details.Frame.Height);
-            Assert.Equal(Height - 3, divider.Frame.Height);
-            Assert.Equal(Height - 3, bar.Frame.Y);
+            Assert.Equal(Height - 2, divider.Frame.Height);
+            Assert.Equal(1, bar.Frame.Y);
         });
     }
 

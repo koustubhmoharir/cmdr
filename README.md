@@ -500,7 +500,7 @@ at least four rows (the header and three lines); below it, across the full width
 The last two rows are the message line and the key hints. The message line shows the file of the focused row (its path,
 and `(base, read-only)` for a base file) when the config has a base file, and `[run]` or `[edit]` at the right. A message,
 or an error in red, replaces the file for a while and the key hints stay. Edit mode has no output pane: the list and the
-info pane fill the window above the search bar or the message line. The info pane and the output pane can be scrolled,
+info pane fill the window above the message line. The info pane and the output pane can be scrolled,
 and text in them can be selected with the mouse.
 
 `+` or `=` maximizes the output pane over the whole screen and hides the list and the info pane. The same
@@ -571,7 +571,8 @@ escape (OSC 52); Windows Terminal, iTerm2, kitty and most modern terminals suppo
 
 ### Search
 
-`/` or Ctrl+F opens a search bar above the message line. It searches the pane that has the focus: the names of the groups
+`/` or Ctrl+F opens a search bar below the headers for the list and info panes, or above the message line for output.
+The bar follows the focused pane and searches the names of the groups
 and commands in the list, the info pane's text, or the output (every retained line, partial lines included). Search only
 highlights; it does not filter. All matches are highlighted in yellow, and the current match in cyan, scrolled into view.
 In the output pane, moving to a match pauses following (End resumes it). In the list it focuses that row, expanding

@@ -230,7 +230,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
 }
 
 /// <summary>
-/// The view of a text file: the text area, the search bar above the message line, the message line with the file's encoding, line break, caret
+/// The view of a text file: the text area, the search bar above the text, the message line with the file's encoding, line break, caret
 /// place and line count, and the key hints on the last row (see <see cref="TextEditorHints"/>). The keys are the editor's: the search, Replace,
 /// Go to line, undo and redo, and the command palette. The workspace takes Ctrl+S, Ctrl+Q and Shift+F1 when the editor does not.
 /// </summary>
@@ -303,7 +303,7 @@ internal sealed class TextEditorView : View
         ApplyLineNumbers();
         _find = new TextAreaSearch(() => Area, SetSearchOpen);
         _find.Bar.X = 0;
-        _find.Bar.Y = Pos.AnchorEnd(ClosedRows + 1);
+        _find.Bar.Y = 0;
         _find.Bar.Width = Dim.Fill();
         _find.Bar.Height = 1;
         _find.Bar.Visible = false;
@@ -450,14 +450,14 @@ internal sealed class TextEditorView : View
     }
 
     /// <summary>
-    /// Shows or hides the search bar, on the row above the message line. The text area is one row shorter while the bar is open, so the bar
+    /// Shows or hides the search bar, on the first row. The text area is one row shorter while the bar is open, so the bar
     /// takes a row of its own and no row of the text or the hints is hidden.
     /// </summary>
     /// <param name="open">Whether the bar is open.</param>
     private void SetSearchOpen(bool open)
     {
         _find.Bar.Visible = open;
-        Area.Height = open ? Dim.Fill(ClosedRows + 1) : Dim.Fill(ClosedRows);
+        Area.Y = open ? 1 : 0;
     }
 
     /// <summary>

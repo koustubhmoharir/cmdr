@@ -36,6 +36,14 @@ public sealed class ReferencePreviewTests
                 var header = references.SubViews.OfType<PreviewHeader>().Single();
                 Assert.True(header.Visible);
                 Assert.Contains("source.txt", UiScenario.Row(app, header.ViewportToScreen(System.Drawing.Point.Empty).Y));
+                app.Keyboard.RaiseKeyDownEvent(Key.F.WithCtrl);
+                yield return true;
+                Assert.True(preview.FindOpen);
+                Assert.StartsWith("Find:", UiScenario.Row(app, preview.ViewportToScreen(System.Drawing.Point.Empty).Y));
+                Assert.Equal(1, preview.Area.Frame.Y);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                yield return true;
+                Assert.Equal(0, preview.Area.Frame.Y);
                 app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
                 Assert.False(header.Visible);
                 Assert.False(preview.IsShown);

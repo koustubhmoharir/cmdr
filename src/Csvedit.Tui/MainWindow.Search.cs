@@ -226,9 +226,10 @@ internal sealed partial class MainWindow : IGridSearchHost
     /// <inheritdoc/>
     void IGridSearchHost.ShowSearchBar(bool open)
     {
-        // The bar takes the row above the message line, and the grid gives it up one row. A count belongs to the bar's pattern, so it ends with it.
+        // The bar takes the first row, and the grid gives it up one row. A count belongs to the bar's pattern, so it ends with it.
         _search.Bar.Visible = open;
-        _grid.Height = Dim.Fill(open ? 3 : 2);
+        _grid.Y = open ? 1 : 0;
+        _grid.Height = Dim.Fill(2);
         if (!open)
         {
             CancelCount(message: false);

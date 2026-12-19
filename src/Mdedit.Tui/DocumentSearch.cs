@@ -68,7 +68,7 @@ internal sealed class DocumentSearch
         Bar.FindRequested += backward => Find(next: !backward);
     }
 
-    /// <summary>The search bar. The window places it above the message line.</summary>
+    /// <summary>The search bar. The window places it above the document.</summary>
     public SearchBar Bar { get; }
 
     /// <summary>Whether the search bar is open. A closed bar has no highlights.</summary>

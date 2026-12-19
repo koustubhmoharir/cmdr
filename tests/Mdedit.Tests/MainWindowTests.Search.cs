@@ -10,7 +10,7 @@ using Attribute = Terminal.Gui.Drawing.Attribute;
 namespace Mdedit.Tests;
 
 /// <summary>
-/// The view search in the window, as drawn: the bar above the message line, the moves to matches (from the cursor, with wrapping and its
+/// The view search in the window, as drawn: the bar above the document, the moves to matches (from the cursor, with wrapping and its
 /// message), the selection of the active match, the highlights, the messages for no match and an invalid pattern, and Esc.
 /// </summary>
 public sealed partial class MainWindowTests
@@ -18,13 +18,13 @@ public sealed partial class MainWindowTests
     // Two matches of "web", in the first and the third paragraph. The bar is row 9 and the message line row 10 at 40 by 12.
     private const string Found = "First web.\n\nOther text.\n\nSecond web here.\n";
 
-    private const int BarRow = 9;
+    private const int BarRow = 0;
 
     private static readonly Color MatchBackground = new(ColorName16.BrightYellow);
     private static readonly Color ActiveBackground = new(ColorName16.BrightCyan);
 
     [Fact]
-    public void Ctrl_F_opens_the_bar_above_the_message_line_with_the_focus_in_it()
+    public void Ctrl_F_opens_the_bar_above_the_document_with_the_focus_in_it()
     {
         OpenedFile file = Opened("notes.md", Found);
 
@@ -34,9 +34,9 @@ public sealed partial class MainWindowTests
 
         TerminalScreen screen = session.Screens[1];
         Assert.StartsWith("Find:", screen.Text(BarRow), StringComparison.Ordinal);
-        // The document area ends on the row above the bar, with no border: its first row is the first line at column 0, and its last row is blank.
-        Assert.Equal(Row("  First web."), screen.Line(0));
-        Assert.Equal(Row(string.Empty), screen.Line(BarRow - 1));
+        // The document starts below the bar and ends above the message line.
+        Assert.Equal(Row("  First web."), screen.Line(1));
+        Assert.Equal(Row(string.Empty), screen.Line(9));
         Assert.True(fieldFocus);
     }
 
@@ -248,7 +248,7 @@ public sealed partial class MainWindowTests
     {
         var runs = new List<string>();
         var run = new StringBuilder();
-        foreach (var row in screen.Cells.Take(BarRow))
+        foreach (var row in screen.Cells.Skip(1).Take(9))
         {
             foreach (var cell in row)
             {

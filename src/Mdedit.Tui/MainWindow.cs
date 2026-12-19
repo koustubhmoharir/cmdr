@@ -250,9 +250,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _search.Bar.PassThroughKeys.Add(Key.R.WithCtrl);
         _search.Bar.EscapeCloses = true;
 
-        // The search bar sits above the message line. It is shown with the document area one row shorter (see ShowSearchBar).
+        // The search bar sits above the document. It is shown with the document area one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(3);
+        _search.Bar.Y = 0;
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
@@ -1015,7 +1015,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <inheritdoc/>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = open ? 1 : 0;
+        _content.Height = Dim.Fill(2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }

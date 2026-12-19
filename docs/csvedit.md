@@ -301,7 +301,7 @@ file is not checked for write access, so csvedit does not hold it open for writi
 
 ## Search
 
-Ctrl+F opens the search bar above the message line. It searches the selected columns (click column names, or Ctrl+Space),
+Ctrl+F opens the search bar above the grid. It searches the selected columns (click column names, or Ctrl+Space),
 or every column when none is selected, with the options of the bar: case, whole word, regular expression. Exact,
 starts-with and ends-with searches are regular expressions: `^Paris$`, `^Par`, `ris$`. Enter goes to the next match and
 F3 / Shift+F3 to the next / previous one, wrapping at the ends; the search runs in the background over the whole file,

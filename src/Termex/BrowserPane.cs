@@ -134,7 +134,7 @@ internal sealed class BrowserPane : View
         _content.SearchRequested += query => _list.SearchContent(query);
         _content.ListRequested += () => _list.SetFocus();
 
-        // The preview takes the list's place, from the row below the path to the bottom of the pane, and its find bar takes the last row.
+        // The preview takes the list's place, from the row below the path to the bottom of the pane, and its find bar takes the first preview row.
         _preview = new FilePreview(app) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill() };
         _preview.Changed += OnPreviewChanged;
         _preview.Shown += OnPreviewShown;

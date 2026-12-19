@@ -433,7 +433,7 @@ internal sealed class FilePreview : View
         _area.ViewportChanged += (_, _) => _gutter.Refresh();
         _find = new TextAreaSearch(() => _area, SetFindOpen);
         _find.Bar.X = 0;
-        _find.Bar.Y = Pos.AnchorEnd(1);
+        _find.Bar.Y = Pos.Top(this);
         _find.Bar.Width = Dim.Fill();
         _find.Bar.Height = 1;
         _find.Bar.Visible = false;
@@ -983,12 +983,12 @@ internal sealed class FilePreview : View
         Changed?.Invoke();
     }
 
-    // Shows the find bar's row at the bottom of the preview, and takes it from the text.
+    // Shows the find bar's row at the top of the preview, and takes it from the text.
     private void SetFindOpen(bool open)
     {
         _find.Bar.Visible = open;
-        _area.Height = open ? Dim.Fill(1) : Dim.Fill();
-        _gutter.Height = open ? Dim.Fill(1) : Dim.Fill();
+        _area.Y = open ? 1 : 0;
+        _gutter.Y = open ? 1 : 0;
     }
 
     // Starts a read of a file on the thread pool. The read is applied on the UI thread, when it is still the latest one.

@@ -26,7 +26,7 @@ public sealed class SearchBarTests
     private const string SearchKeys = "Alt+C Case  Alt+W Word  Alt+R Regex  F3 Next  ⇧F3 Prev  Enter Pane";
 
     [Fact]
-    public void Slash_in_the_list_opens_the_bar_above_the_status_line_and_Esc_closes_it_and_restores_the_layout()
+    public void Slash_in_the_list_opens_the_bar_below_the_headers_and_Esc_restores_the_layout()
     {
         using TempSession temp = Session();
 
@@ -45,9 +45,8 @@ public sealed class SearchBarTests
 
             Assert.True(bar.Visible);
             Assert.True(bar.HasFieldFocus);
-            Assert.Equal(status.Frame.Y - 2, bar.Frame.Y);
-            Assert.Equal(closedHeight - 1, output.Frame.Height);
-            Assert.Equal(bar.Frame.Y, output.Frame.Bottom);
+            Assert.Equal(1, bar.Frame.Y);
+            Assert.Equal(closedHeight, output.Frame.Height);
 
             Press(app, Key.Esc);
 
@@ -75,12 +74,39 @@ public sealed class SearchBarTests
             Assert.True(bar.Visible);
             Assert.True(bar.HasFieldFocus);
             Assert.Equal(closedHeight - 1, output.Frame.Height);
+            Assert.Equal(Height - 3, bar.Frame.Y);
+
+            Field<CommandListView>(controller, "_list").SetFocus();
+            Tick(controller);
+            app.LayoutAndDraw();
+            Assert.Equal(1, bar.Frame.Y);
+            output.SetFocus();
+            Tick(controller);
+            app.LayoutAndDraw();
+            Assert.Equal(Height - 3, bar.Frame.Y);
 
             Press(app, Key.Esc);
 
             Assert.False(bar.Visible);
             Assert.True(output.HasFocus);
             Assert.Equal(closedHeight, output.Frame.Height);
+        });
+    }
+
+    [Fact]
+    public void Output_search_stays_at_the_bottom_when_output_is_maximized()
+    {
+        using TempSession temp = Session();
+        RunLaidOut(temp, Width, Height, (app, controller) =>
+        {
+            Assert.True(controller.OnGlobalKey((Key)'+'));
+            app.LayoutAndDraw();
+            OutputView output = Field<OutputView>(controller, "_output");
+            output.SetFocus();
+            Press(app, Key.F.WithCtrl);
+            SearchBar bar = Field<SearchBar>(controller, "_searchBar");
+            Assert.Equal(Height - 3, bar.Frame.Y);
+            Assert.Equal(bar.Frame.Y, output.Frame.Bottom);
         });
     }
 

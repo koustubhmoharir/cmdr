@@ -229,7 +229,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     public void Build()
     {
         // The panes have no boxes: each has a one-row header, and the list and the details are divided by a column. The bottom rows are the
-        // message line above the hints, and the search bar above both while it is open. The layout is set in ApplyLayout. The widths and
+        // message line above the hints, with the output search above both. The layout is set in ApplyLayout. The widths and
         // heights are functions of the window, which is created first.
         _window = new MainWindow(this) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
 
@@ -258,7 +258,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
         _messageLine = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
 
-        // The search bar sits above the message line and is shown only while a search is open (see SetSearchBarOpen).
+        // ApplyLayout places the search bar below the headers or at the foot of the output pane.
         _searchBar = new SearchBar { X = 0, Y = Pos.AnchorEnd(3), Width = Dim.Fill(), Height = 1, Visible = false };
         _hints.Follow(_searchBar);
         _searchBar.QueryChanged += OnSearchQueryChanged;
@@ -433,13 +433,17 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// Lays out the main window for the session's mode, the maximize state and the search bar. Run mode: the top row (the list, the divider and the
     /// details, each with its header) is as tall as the list needs, with the output header and the output below it; maximized, the output alone
     /// takes the area, with no divider and no junction on its header. Edit mode: no output pane, and the top row fills the area above the bottom
-    /// rows. The bottom rows are the hints, the message line and, while it is open, the search bar. Every change of these calls this, so the
+    /// rows. The bottom rows are the hints and message line; output search also places its bar there. Every change of these calls this, so the
     /// layout is decided here.
     /// </summary>
     private void ApplyLayout()
     {
         bool edit = IsEditMode;
-        int rowsBelow = _searchBar.Visible ? 3 : 2;
+        bool topSearch = _searchBar.Visible && !ReferenceEquals(_searchPane, _output);
+        int rowsBelow = _searchBar.Visible && !topSearch ? 3 : 2;
+        _searchBar.Y = topSearch ? 1 : Pos.AnchorEnd(3);
+        _list.Y = topSearch ? 2 : 1;
+        _details.Y = topSearch ? 2 : 1;
         bool top = !_maximized;
 
         _listHeader.Visible = top;
@@ -447,9 +451,9 @@ internal sealed class MainController : IDisposable, IListSearchHost
         _divider.Visible = top;
         _detailsHeader.Visible = top;
         _details.Visible = top;
-        // The bodies start one row below the headers and end on the last row of the top row, where the divider ends.
-        _list.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - 1, _window);
-        _details.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - 1, _window);
+        // The list and details share their first row and end at the bottom of the divider.
+        _list.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - (topSearch ? 2 : 1), _window);
+        _details.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(view => TopRowHeight(view) - (topSearch ? 2 : 1), _window);
         _divider.Height = edit ? Dim.Fill(rowsBelow) : Dim.Func(TopRowHeight, _window);
 
         _outputHeader.Visible = !edit;
@@ -1678,6 +1682,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         SearchTargetFor(_searchPane!).SetSearch(null);
         _searchPane = pane;
         SearchTargetFor(pane).SetSearch(_searchPattern);
+        ApplyLayout();
         RefreshSearchStatus();
     }
 

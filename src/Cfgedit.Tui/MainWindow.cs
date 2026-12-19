@@ -273,15 +273,15 @@ internal sealed class MainWindow : Window, ISearchHost
         _tree.SetProblemSource(CheckCurrent);
         _tableView.SetProblemSource(CheckCurrent);
 
-        // The search bars sit above the detail line, on the same row: the tree's and the text's, of which one is open at a time. The document
+        // The search bars sit below the title, on the same row: the tree's and the text's, of which one is open at a time. The document
         // area is one row shorter while a bar is open (see ShowSearchBar and ShowTextSearchBar).
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(3);
+        _search.Bar.Y = EditorHost is null ? 1 : 0;
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
         _textSearch.Bar.X = 0;
-        _textSearch.Bar.Y = Pos.AnchorEnd(3);
+        _textSearch.Bar.Y = EditorHost is null ? 1 : 0;
         _textSearch.Bar.Width = Dim.Fill();
         _textSearch.Bar.Height = 1;
         _textSearch.Bar.Visible = false;
@@ -634,7 +634,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The search bar's row and the document area's height: the area gives the bar one row while it is open.</summary>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = (EditorHost is null ? 1 : 0) + (open ? 1 : 0);
+        _content.Height = Dim.Fill(2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -651,7 +652,8 @@ internal sealed class MainWindow : Window, ISearchHost
             _search.Close();
         }
 
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = (EditorHost is null ? 1 : 0) + (open ? 1 : 0);
+        _content.Height = Dim.Fill(2);
         _textSearch.Bar.Visible = open;
         SetNeedsLayout();
     }

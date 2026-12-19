@@ -147,7 +147,7 @@ public sealed partial class MainWindowTests
                 palette.Finish();
             });
 
-        Assert.StartsWith("1 ▾ Notes", session.Screens[^1].Text(0), StringComparison.Ordinal);
+        Assert.StartsWith("1 ▾ Notes", session.Screens[^1].Text(1), StringComparison.Ordinal);
         Assert.Equal("abc", session.Window.Search.Bar.Query.Text);
         Assert.True(session.Window.Search.IsOpen);
     }

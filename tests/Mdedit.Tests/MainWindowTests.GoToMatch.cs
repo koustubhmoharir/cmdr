@@ -75,7 +75,7 @@ public sealed partial class MainWindowTests
         List<TerminalScreen> screens = TerminalHarness.RunWindow(app, window, 40, 12, () => { });
 
         Assert.Equal(new SourceRange(start, start + FifteenText.Length), window.View.SelectionRange);
-        Assert.Equal(MiddleRow, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -130,7 +130,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(start, window.Editor.SelectionStart);
         Assert.Equal(MiddleRow, window.Editor.CaretVisibleRow - window.Editor.Viewport.Y);
-        Assert.Equal(MiddleRow, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
