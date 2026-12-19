@@ -549,7 +549,7 @@ public sealed class SearchBarTests
             app.LayoutAndDraw();
             Tick(controller);
             string paneHints = StatusText(status);
-            Assert.Contains("+ Max  ^E Edit", paneHints);
+            Assert.Contains("+ Max  Alt+E Edit", paneHints);
 
             Press(app, (Key)'/');
             Tick(controller);

@@ -16,7 +16,7 @@ namespace Cmdr.Tests;
 
 /// <summary>
 /// Starting commands whose group has an environment script, in the main window: Enter and F5 run the script in the background first
-/// (the row reads "preparing env…" meanwhile), Enter or F5 again says they are already running, Ctrl+C cancels the start, Ctrl+E is
+/// (the row reads "preparing env…" meanwhile), Enter or F5 again says they are already running, Ctrl+C cancels the start, Alt+E is
 /// refused, and a refused start runs no script. The scripts are real <c>sh</c> scripts, so these tests run on Linux only.
 /// </summary>
 /// <remarks>
@@ -192,7 +192,7 @@ public sealed class EnvScriptStartTests
     }
 
     [Fact]
-    public void Ctrl_E_is_refused_while_the_scripts_run()
+    public void Alt_E_is_refused_while_the_scripts_run()
     {
         if (!OperatingSystem.IsLinux()) return;
 
@@ -206,7 +206,7 @@ public sealed class EnvScriptStartTests
         Assert.True(controller.OnListKey(Key.Enter));
         Assert.Equal(1, Preparing(controller));
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Equal(SessionMode.Run, f.Session.Mode);
         Assert.Equal(PreparingRefusal, Message(controller));

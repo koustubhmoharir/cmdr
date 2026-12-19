@@ -67,8 +67,8 @@ internal static class PaletteCommands
 
     private static readonly Hint SaveHint = KeyHints.Bound(Key.S.WithCtrl, "^S Save");
     private static readonly Hint MaxHint = KeyHints.Bound((Key)'+', "+ Max");
-    private static readonly Hint ToEditHint = KeyHints.Bound(Key.E.WithCtrl, "^E Edit");
-    private static readonly Hint ToRunHint = KeyHints.Bound(Key.E.WithCtrl, "^E Run");
+    private static readonly Hint ToEditHint = KeyHints.Bound(Key.E.WithAlt, "Alt+E Edit");
+    private static readonly Hint ToRunHint = KeyHints.Bound(Key.E.WithAlt, "Alt+E Run");
     private static readonly Hint EditFileHint = KeyHints.Bound(Key.F4, "F4 Edit config");
     private static readonly Hint NewCommandHint = KeyHints.Bound(Key.N.WithCtrl, "^N Command");
     private static readonly Hint NewGroupHint = KeyHints.Bound(Key.G.WithCtrl, "^G Group");
@@ -86,8 +86,8 @@ internal static class PaletteCommands
 
     private static readonly Part SavePart = Single(SaveHint, new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
     private static readonly Part MaxPart = Single(MaxHint, new PaletteCommand("Maximize output", (Key)'+', "+"));
-    private static readonly Part ToEditPart = Single(ToEditHint, new PaletteCommand("Edit mode", Key.E.WithCtrl, "^E"));
-    private static readonly Part ToRunPart = Single(ToRunHint, new PaletteCommand("Run mode", Key.E.WithCtrl, "^E"));
+    private static readonly Part ToEditPart = Single(ToEditHint, new PaletteCommand("Edit mode", Key.E.WithAlt, "Alt+E"));
+    private static readonly Part ToRunPart = Single(ToRunHint, new PaletteCommand("Run mode", Key.E.WithAlt, "Alt+E"));
     private static readonly Part EditFilePart = Single(EditFileHint, new PaletteCommand("Edit config", Key.F4, "F4"));
 
     // The commands with no hint: the search and the focus keys, and Quit (its key is in the right part too).

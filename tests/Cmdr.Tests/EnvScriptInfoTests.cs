@@ -21,7 +21,7 @@ namespace Cmdr.Tests;
 public sealed class EnvScriptInfoTests : IDisposable
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
-    private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
+    private const string RunOnlyMessage = "Press Alt+E for run mode to start or stop commands.";
     private const string WillRunAgain = "Environment scripts will run again at the next start";
     private const string NoneApply = "No environment scripts apply here";
     private const string CopiedPartially = "Copied; variables of env scripts without a successful run are not included";

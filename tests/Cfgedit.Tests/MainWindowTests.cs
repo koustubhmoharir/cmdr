@@ -85,7 +85,7 @@ public sealed class MainWindowTests : IDisposable
             24,
             null,
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.CursorDown),
             (_, window) => window.NewKeyDownEvent(Key.End)).Screens;
 
@@ -98,7 +98,7 @@ public sealed class MainWindowTests : IDisposable
     {
         OpenedFile file = Open("settings.json", JsonText);
 
-        TerminalScreen screen = RunNested(file, 80, 24, null, (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl)).Screens[^1];
+        TerminalScreen screen = RunNested(file, 80, 24, null, (_, window) => window.NewKeyDownEvent(Key.E.WithAlt)).Screens[^1];
 
         Assert.Contains("1:1  4 lines", screen.Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("4 lines", screen.Text(22), StringComparison.Ordinal);

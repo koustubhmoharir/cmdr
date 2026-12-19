@@ -287,7 +287,7 @@ public sealed class MainLayoutTests
             list.SetFocus();
             app.LayoutAndDraw();
 
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
 
             Assert.Equal(SessionMode.Edit, temp.Session.Mode);
@@ -325,7 +325,7 @@ public sealed class MainLayoutTests
             app.LayoutAndDraw();
             // Tab-like move of the focus off the find field, so the bar stays open on the list.
             list.SetFocus();
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
 
             Assert.True(bar.Visible);
@@ -346,7 +346,7 @@ public sealed class MainLayoutTests
             CommandListView list = Field<CommandListView>(controller, "_list");
             OutputView output = Field<OutputView>(controller, "_output");
             list.SetFocus();
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
             Rectangle listFrame = list.Frame;
 
@@ -380,9 +380,9 @@ public sealed class MainLayoutTests
             Rectangle normalHeader = header.Frame;
             Rectangle normalOutput = output.Frame;
 
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
 
             Assert.Equal(SessionMode.Run, temp.Session.Mode);
@@ -413,7 +413,7 @@ public sealed class MainLayoutTests
             app.LayoutAndDraw();
             Assert.True(output.HasFocus);
 
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
 
             Assert.True(list.Visible);
@@ -450,7 +450,7 @@ public sealed class MainLayoutTests
                 app.LayoutAndDraw();
                 Rectangle normalHeader = header.Frame;
 
-                Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+                Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
                 app.LayoutAndDraw();
 
                 Assert.Equal(SessionMode.Run, temp.Session.Mode);

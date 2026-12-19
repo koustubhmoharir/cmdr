@@ -22,7 +22,7 @@ public sealed partial class EditingWindowTests : IDisposable
     private const string JsonText = "{\n  \"name\": \"web\",\n  \"port\": 8080\n}";
     // The tree's hints at 80 columns, as far as the row shows them: the palette's key and the quit key take the right part, so the left part is cut
     // inside Tab Next, with the gap before the right part (see HintsAt80 in MainWindowTests).
-    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text  Tab Nex";
+    private const string TreeHints = "a/i Add  d Dup  t Type  / Find  c Copy  Alt+E Text  Tab …";
     private const string EditingHints = "F4 Multi-line  Tab Next  Esc Cancel  Enter Commit";
     private const string SearchHints = "Alt+C Case  Alt+W Word  Alt+R Regex";
     private const string QuitHint = "^Q Quit";
@@ -463,7 +463,7 @@ public sealed partial class EditingWindowTests : IDisposable
         Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.CursorDown, Key.CursorRight, Key.Enter));
 
         Assert.Equal("{\n  \"cr\": \"a\\rb\"\n}", Text(session));
-        Assert.Equal("this value can only be edited in text mode (Ctrl+E)", Head(session.Screens[^1].Text(22), "this value can only be edited in text mode (Ctrl+E)"));
+        Assert.Equal("this value can only be edited in text mode (Alt+E)", Head(session.Screens[^1].Text(22), "this value can only be edited in text mode (Alt+E)"));
     }
 
     [Fact]

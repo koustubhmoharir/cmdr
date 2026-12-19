@@ -23,7 +23,7 @@ namespace Cfgedit.Tui;
 /// <remarks>
 /// <para>
 /// <b>Editing.</b> Enter or F2 edits the focused part: a single-line field over it, or the multi-line editor when the text needs it. While
-/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Ctrl+E
+/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Alt+E
 /// commit the field first, and when the commit fails they do nothing.
 /// </para>
 /// <para>
@@ -432,7 +432,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.E.WithCtrl)
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;
@@ -661,14 +661,14 @@ internal sealed class MainWindow : Window, ISearchHost
     void ISearchHost.ShowMessage(string text, bool error) => ShowMessage(text, error);
 
     /// <summary>
-    /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
+    /// The keys in text mode. F5 and Alt+E reparse (Alt+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
     /// <see cref="Quit"/>), Ctrl+O shows the host's file browser, and Ctrl+F, F3 and Shift+F3 open and move the text's search. Esc closes an open
     /// search and does nothing else. Every other key is the text view's: typing, its own undo and redo.
     /// </summary>
     private bool HandleTextKey(Key key)
     {
         SyncText();
-        if (key == Key.F5 || key == Key.E.WithCtrl)
+        if (key == Key.F5 || key == Key.E.WithAlt)
         {
             ReparseText();
             return true;
@@ -1184,7 +1184,7 @@ internal sealed class MainWindow : Window, ISearchHost
     // ----- Text mode -----
 
     /// <summary>
-    /// Ctrl+E in the tree, the table and an open field: the text of the document. An open field is committed first, and when the commit fails
+    /// Alt+E in the tree, the table and an open field: the text of the document. An open field is committed first, and when the commit fails
     /// nothing happens. A table is left for the tree first, so the text opens at the cell's node.
     /// </summary>
     private void SwitchToText()
@@ -1308,7 +1308,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// F5 and Ctrl+E: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
+    /// F5 and Alt+E: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
     /// stays in text mode, with the cursor at the error and its message on the message line.
     /// </summary>
     private void ReparseText()
@@ -1472,8 +1472,8 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        // Ctrl+E is the text switch. The field would take it as its own (end of the line), so the switch is made here, and it commits the field first.
-        if (key == Key.E.WithCtrl)
+        // Alt+E is the text switch. The field would take it as its own (end of the line), so the switch is made here, and it commits the field first.
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;
@@ -3202,7 +3202,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The table's keys: the table view's cursor keys first, then Enter and F2 (edit), Delete (clear or delete a row), d (duplicate a row), a and i
     /// (add a row), Alt+Up and Alt+Down (move a row), c and Y (copy), and Esc (leave). The controller's keys (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+Q and Ctrl+O)
-    /// work as in the tree, and Ctrl+E leaves the table for the text.
+    /// work as in the tree, and Alt+E leaves the table for the text.
     /// The search keys say they are not available. While the editor is open, the table takes no keys except those.
     /// </summary>
     private bool HandleTableKey(Key key)
@@ -3242,7 +3242,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.E.WithCtrl)
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;

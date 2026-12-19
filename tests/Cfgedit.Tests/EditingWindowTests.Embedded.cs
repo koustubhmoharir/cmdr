@@ -116,7 +116,7 @@ public sealed partial class EditingWindowTests
         {
             tab = fixture;
             fixture.Window.BackRequested += () => backs++;
-            Keys(fixture.Window, Key.E.WithCtrl, Key.F4);
+            Keys(fixture.Window, Key.E.WithAlt, Key.F4);
         });
 
         Assert.Equal(1, backs);

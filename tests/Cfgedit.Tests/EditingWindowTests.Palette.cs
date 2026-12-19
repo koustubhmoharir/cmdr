@@ -104,7 +104,7 @@ public sealed partial class EditingWindowTests
 
         Run(file, 100, 40, null, (app, w) =>
         {
-            Keys(w, Key.E.WithCtrl);
+            Keys(w, Key.E.WithAlt);
             using var palette = WatchPalette(app, top =>
             {
                 TerminalScreen screen = TerminalHarness.Snapshot(app, top, 100, 40);
@@ -119,7 +119,7 @@ public sealed partial class EditingWindowTests
         Assert.NotNull(parseRow);
         Assert.EndsWith("F5", parseRow, StringComparison.Ordinal);
         Assert.NotNull(treeRow);
-        Assert.EndsWith("^E", treeRow, StringComparison.Ordinal);
+        Assert.EndsWith("Alt+E", treeRow, StringComparison.Ordinal);
     }
 
     [Fact]

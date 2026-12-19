@@ -30,7 +30,7 @@ internal static class CfgeditHints
 
         hints.Add(KeyHints.Bound('/', "/ Find"));
         hints.Add(KeyHints.Bound('c', "c Copy"));
-        hints.Add(KeyHints.Bound(Key.E.WithCtrl, "^E Text"));
+        hints.Add(KeyHints.Bound(Key.E.WithAlt, "Alt+E Text"));
         hints.Add(KeyHints.Bound(Key.Tab, "Tab Next"));
         if (!hosted)
         {
@@ -121,7 +121,7 @@ internal static class CfgeditHints
     /// <summary>The key hints while the text is shown (text mode). The quit key stays on the right, as in the tree.</summary>
     public static Hint TextMode { get; } = KeyHints.Join(
         KeyHints.Bound(Key.F5, "F5 Parse"),
-        KeyHints.Bound(Key.E.WithCtrl, "^E Tree"),
+        KeyHints.Bound(Key.E.WithAlt, "Alt+E Tree"),
         KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
 
@@ -244,7 +244,7 @@ internal static class CfgeditHints
         commands.Add(new PaletteCommand("Undo", Key.Z.WithCtrl, "^Z"));
         commands.Add(new PaletteCommand("Redo", Key.Y.WithCtrl, "^Y"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
-        commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
+        commands.Add(new PaletteCommand("Text mode", Key.E.WithAlt, "Alt+E"));
         if (host is null && backTo is null)
         {
             commands.Add(new PaletteCommand("Schema", Key.K.WithCtrl, "^K"));
@@ -292,7 +292,7 @@ internal static class CfgeditHints
         commands.Add(new PaletteCommand("Undo", Key.Z.WithCtrl, "^Z"));
         commands.Add(new PaletteCommand("Redo", Key.Y.WithCtrl, "^Y"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
-        commands.Add(new PaletteCommand("Text mode", Key.E.WithCtrl, "^E"));
+        commands.Add(new PaletteCommand("Text mode", Key.E.WithAlt, "Alt+E"));
         if (host is null)
         {
             commands.Add(new PaletteCommand("Browse files", Key.O.WithCtrl, "^O"));
@@ -312,7 +312,7 @@ internal static class CfgeditHints
         var commands = new List<PaletteCommand>
         {
             new("Parse", Key.F5, "F5"),
-            new("Tree", Key.E.WithCtrl, "^E"),
+            new("Tree", Key.E.WithAlt, "Alt+E"),
             new("Save", Key.S.WithCtrl, "^S"),
             new("Find", Key.F.WithCtrl, "^F"),
             new("Find next", Key.F3, "F3"),

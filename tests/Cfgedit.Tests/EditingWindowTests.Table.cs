@@ -126,17 +126,17 @@ public sealed partial class EditingWindowTests
 
         // The root is the array of objects, a table; its first item is one of the table's rows, so T shows the table too. Its name is a value
         // inside the row, which is not a table.
-        Assert.StartsWith("a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text", session.Screens[0].Text(23), StringComparison.Ordinal);
-        Assert.Equal("a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text…  ^F1 Commands  ^Q Quit", session.Screens[1].Text(23));
+        Assert.StartsWith("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E T…", session.Screens[0].Text(23), StringComparison.Ordinal);
+        Assert.Equal("a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E T…  ^F1 Commands  ^Q Quit", session.Screens[1].Text(23));
         Assert.DoesNotContain("T Table", session.Screens[2].Text(23), StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Ctrl_E_in_the_table_leaves_it_for_the_text_of_the_document()
+    public void Alt_E_in_the_table_leaves_it_for_the_text_of_the_document()
     {
         OpenedFile file = Open("list.json", TableArray);
 
-        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')), (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('T')), (_, w) => Keys(w, Key.E.WithAlt));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.Contains("[text]", screen.Text(22), StringComparison.Ordinal);
@@ -145,7 +145,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_E_in_an_open_table_editor_commits_the_cell_and_shows_the_text()
+    public void Alt_E_in_an_open_table_editor_commits_the_cell_and_shows_the_text()
     {
         OpenedFile file = Open("list.json", TableArray);
 
@@ -156,7 +156,7 @@ public sealed partial class EditingWindowTests
             null,
             (_, w) => Keys(w, new Key('T'), Key.Enter, Key.End),
             (_, w) => Type(w, "x"),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt));
 
         Assert.Contains("[text]", session.Screens[^1].Text(22), StringComparison.Ordinal);
         Assert.Equal("[\n  {\"name\": \"webx\", \"port\": 8080},\n  {\"name\": \"db\", \"port\": 5432, \"tags\": \"x\"}\n]", ViewText(session));

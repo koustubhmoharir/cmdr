@@ -407,9 +407,9 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt));
 
-        // The bar's field takes Ctrl+E, so the focus goes back to the tree first (Enter does that).
+        // The bar's field takes Alt+E, so the focus goes back to the tree first (Enter does that).
         Assert.DoesNotContain("Find:", session.Screens[^1].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[^1]));
     }
@@ -582,7 +582,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[0];
         Assert.StartsWith("a/i Add  d Dup  t Type  / Find  c Copy  ", screen.Text(23), StringComparison.Ordinal);
-        Assert.Contains("^E Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
+        Assert.Contains("Alt+E Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
         Assert.EndsWith(QuitHint, screen.Text(23), StringComparison.Ordinal);
     }
 }

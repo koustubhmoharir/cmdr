@@ -21,7 +21,7 @@ namespace Cmdr.Tests;
 public sealed class FileRowTests
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
-    private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
+    private const string EditOnlyMessage = "Press Alt+E for edit mode to change groups and commands.";
 
     /// <summary>The keys that a file row takes and does nothing with, in either mode (Ctrl+N and Ctrl+G are not among them).</summary>
     private static readonly Key[] IgnoredKeys =
@@ -277,7 +277,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -290,7 +290,7 @@ public sealed class FileRowTests
         FocusKey(controller, temp.Session.MainSource);
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config", HintLeft(controller));
+        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  Alt+E Run  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]

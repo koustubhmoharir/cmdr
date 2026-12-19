@@ -61,7 +61,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Start  ^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit",
+            "Enter Start  ^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -70,7 +70,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         string group = Bar(controller);
-        Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold  + Max  ^E Edit", group, StringComparison.Ordinal);
+        Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit", group, StringComparison.Ordinal);
         Assert.DoesNotContain("c Copy", group, StringComparison.Ordinal);
         AssertLabelsPerformTheirKeys(controller);
     }
@@ -91,7 +91,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  c Copy command  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
+            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  c Copy command  ^S Save  Alt+E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -100,7 +100,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
         Assert.Equal(
-            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
+            "Enter Edit  ^N Command  ^G Group  Del Delete  Alt+↑↓ Move  z Fold  ^S Save  Alt+E Run  F4 Edit config  ^F1 Commands  ^Q Quit",
             Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
@@ -108,14 +108,14 @@ public sealed class KeyHintsTests
         Focus(controller, first);
         Field<DetailsView>(controller, "_details").SetFocus();
         Tick(controller);
-        Assert.Equal("Enter Edit  Del Delete  c Copy command  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
+        Assert.Equal("Enter Edit  Del Delete  c Copy command  ^S Save  Alt+E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
         AssertLabelsPerformTheirKeys(controller);
 
         // The info pane on a group header: nothing to edit there.
         Focus(controller, temp.Session.Groups.First());
         Field<DetailsView>(controller, "_details").SetFocus();
         Tick(controller);
-        Assert.Equal("^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
+        Assert.Equal("^S Save  Alt+E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
     }
 
     [Fact]
@@ -131,7 +131,7 @@ public sealed class KeyHintsTests
         Field<CommandListView>(controller, "_list").SetFocus();
         Tick(controller);
 
-        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
+        Assert.Equal("Enter Edit  ^N Command  ^G Group  ^S Save  Alt+E Run  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller));
     }
 
     [Fact]
@@ -196,8 +196,8 @@ public sealed class KeyHintsTests
             ("c Copy line", (Key)'c'),
             ("^S Save", Key.S.WithCtrl),
             ("+ Max", (Key)'+'),
-            ("^E Edit", Key.E.WithCtrl),
-            ("^E Run", Key.E.WithCtrl),
+            ("Alt+E Edit", Key.E.WithAlt),
+            ("Alt+E Run", Key.E.WithAlt),
             ("F4 Edit config", Key.F4),
             ("^N Command", Key.N.WithCtrl),
             ("^G Group", Key.G.WithCtrl),

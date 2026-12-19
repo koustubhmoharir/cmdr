@@ -188,7 +188,7 @@ public sealed partial class EditingWindowTests
                     IsDialogTitled("Changed on disk"),
                     v => question = MessageOf(v),
                     "Reload");
-                Keys(w, Key.E.WithCtrl);
+                Keys(w, Key.E.WithAlt);
                 Type(w, "x");
                 w.CheckExternalChange();
                 prompt.Finish();

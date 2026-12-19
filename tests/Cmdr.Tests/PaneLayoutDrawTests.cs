@@ -57,7 +57,7 @@ public sealed class PaneLayoutDrawTests
 
         Run(temp, Width, Height, (app, controller) =>
         {
-            Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+            Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
             app.LayoutAndDraw();
 
             Assert.Equal("┬", CellText(app, 0, Divider));

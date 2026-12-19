@@ -67,7 +67,7 @@ asks for a path.
 **Files that fail to parse open in text mode.** The text mode is a plain multi-line editor (Terminal.Gui TextView) on the
 source. It puts the cursor at the error position and shows `line:col: message` in the detail line. F5 (and Ctrl+S, before
 writing) reparses. When the text parses, the tree view returns, and the text edits become one undo step. Saving text
-that does not parse needs a Confirm (Save is the default). Ctrl+E switches between tree and text at any time on a file
+that does not parse needs a Confirm (Save is the default). Alt+E switches between tree and text at any time on a file
 that parses, so the source can be viewed or hand-edited. The cursor maps to the source offset of the focused part and
 back. On the command line, `--check` only prints `path:line:col: message` and exits 1, so the parse can be run from
 scripts.

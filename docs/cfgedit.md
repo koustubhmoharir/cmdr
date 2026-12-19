@@ -50,7 +50,7 @@ web.config ▾ [xml]
       <compilation debug="false" targetFramework="4.8"
                    batch="true"/>
 /configuration/appSettings/add[1]/@value  attribute  Production
-a/i Add  d Dup  t Type  T Table  / Find  c Copy  ^E Text  Tab Next …^F1 Commands  ^Q Quit
+a/i Add  d Dup  t Type  T Table  / Find  c Copy  Alt+E Text  Tab Next …^F1 Commands  ^Q Quit
 ```
 
 Each row has one or more parts: a JSON key and its value, an XML element name and each attribute's name and value, a
@@ -94,7 +94,7 @@ first attribute. The title bar on the first row shows the file name, then `[form
 | `/`, Ctrl+F | Find in keys, names and values; n / F3 next, N / Shift+F3 previous. Enter goes to the next match; Esc closes the search |
 | `c` / `Y` | Copy the value / the path to the clipboard |
 | Ctrl+Z, `u` / Ctrl+Y | Undo / redo |
-| Ctrl+E | Switch between the tree and the text |
+| Alt+E | Switch between the tree and the text |
 | Ctrl+S | Save |
 | Ctrl+O | Browse for another file, with the host's file browser (nested, it does nothing) |
 | Ctrl+Q | Quit |
@@ -226,7 +226,7 @@ An alias in a cell shows its name (`*b`) and is read-only. Esc returns to the tr
 ## Text mode
 
 A file that does not parse opens as plain text, with the cursor at the error and the error shown under it. Fix it and
-press F5 to see the tree. Ctrl+E switches between the tree and the text at any time, keeping the cursor on the same place.
+press F5 to see the tree. Alt+E switches between the tree and the text at any time, keeping the cursor on the same place.
 Ctrl+S on text that does not parse asks before saving it anyway.
 
 Text mode shows the file's text exactly as it is, line endings included, and saving writes back only what you changed.

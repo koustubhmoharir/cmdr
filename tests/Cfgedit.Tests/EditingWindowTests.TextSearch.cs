@@ -29,7 +29,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (_, w) => Keys(w, Key.F.WithCtrl),
             (_, w) => Type(w, "web"),
             (_, w) => selections.Add(w.TextView.SelectionStart),
@@ -62,7 +62,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (_, w) => Keys(w, Key.F.WithCtrl),
             (_, w) => Keys(w, Key.Enter),
             (_, w) => Keys(w, Key.Esc));
@@ -78,7 +78,7 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
-        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl), (_, w) => Keys(w, Key.Esc));
+        Session session = Run(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithAlt), (_, w) => Keys(w, Key.Esc));
 
         Assert.Equal(EditMode.Text, session.Window.Controller.Mode);
         Assert.Equal(SearchJson, ViewText(session));
@@ -86,7 +86,7 @@ public sealed partial class EditingWindowTests
     }
 
     [Fact]
-    public void Ctrl_E_from_the_text_search_to_the_tree_closes_the_text_search()
+    public void Alt_E_from_the_text_search_to_the_tree_closes_the_text_search()
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
@@ -95,17 +95,17 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (_, w) => Keys(w, Key.F.WithCtrl),
             (_, w) => Type(w, "web"),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt));
 
         Assert.Equal(EditMode.Tree, session.Window.Controller.Mode);
         Assert.False(BarOf(session.Screens[^1]).StartsWith("Find:", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void Ctrl_E_from_the_tree_search_to_the_text_closes_the_tree_search()
+    public void Alt_E_from_the_tree_search_to_the_text_closes_the_tree_search()
     {
         OpenedFile file = Open("settings.json", SearchJson);
 
@@ -116,7 +116,7 @@ public sealed partial class EditingWindowTests
             null,
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt));
 
         Assert.Equal(EditMode.Text, session.Window.Controller.Mode);
         Assert.False(BarOf(session.Screens[^1]).StartsWith("Find:", StringComparison.Ordinal));
@@ -139,7 +139,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (_, w) => Keys(w, Key.F.WithCtrl),
             (_, w) => Type(w, "web"),
             (_, w) =>
@@ -182,7 +182,7 @@ public sealed partial class EditingWindowTests
 
         Run(file, 100, 40, null, (app, w) =>
         {
-            Keys(w, Key.E.WithCtrl);
+            Keys(w, Key.E.WithAlt);
             Keys(w, Key.F.WithCtrl);
             using var palette = WatchPalette(app, top =>
             {
@@ -209,7 +209,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (_, w) => Keys(w, Key.F.WithCtrl),
             (_, w) => Type(w, "x"));
 
@@ -224,7 +224,7 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            fixture => Keys(fixture.Window, Key.E.WithCtrl),
+            fixture => Keys(fixture.Window, Key.E.WithAlt),
             fixture => Keys(fixture.Window, Key.F.WithCtrl),
             fixture => Type(fixture.Window, "x"),
             fixture => Keys(fixture.Window, Key.F3));

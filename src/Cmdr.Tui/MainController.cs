@@ -28,8 +28,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
 {
     private static readonly TimeSpan MessageDuration = TimeSpan.FromSeconds(5);
     // The hint bar's texts and the command palette's commands are built by PaletteCommands from one ActionState (see CurrentActionState).
-    private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
-    private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
+    private const string EditOnlyMessage = "Press Alt+E for edit mode to change groups and commands.";
+    private const string RunOnlyMessage = "Press Alt+E for run mode to start or stop commands.";
     private const string AlreadyPreparingMessage = "Environment scripts are already running for this start";
     private const string AlreadyListingMessage = "Input values are already being listed for this start";
     private const string ListingStatus = "Listing input values…";
@@ -351,7 +351,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return true;
         }
 
-        if (key == Key.E.WithCtrl)
+        if (key == Key.E.WithAlt)
         {
             SwitchMode();
             return true;
@@ -470,7 +470,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     private int? JunctionColumn() => _divider.Visible ? _divider.Frame.X : null;
 
     /// <summary>
-    /// Ctrl+E. In run mode, switches to edit mode unless environment scripts are running for a start or <see cref="Session.SwitchToEdit"/>
+    /// Alt+E. In run mode, switches to edit mode unless environment scripts are running for a start or <see cref="Session.SwitchToEdit"/>
     /// refuses (the refusal is shown and nothing changes). Entering edit mode clears the marks, restores the output when it was maximized, and moves the focus off the output
     /// pane, which is hidden there, to the list. The open search follows the focus to the list. In edit mode, switches to run mode and
     /// keeps the focus where it is. Either way the layout, the status and the hints follow the mode.

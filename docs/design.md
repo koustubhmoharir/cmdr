@@ -40,7 +40,7 @@ cmdr has no executable of its own. Termex opens a config as a tab: `CommandEdito
 whose `$schema` names cmdr's schema and opens it in run mode. A file that does not exist is created only when termex asks
 with `create`: `TuiHost.AskCreate` asks first (No opens nothing), and Yes opens the new file in edit mode. A file that
 does not load shows its error in the host. The tab owns the session and disposes it when the tab closes. In the main
-window Ctrl+E switches modes (`MainController.SwitchMode`);
+window Alt+E switches modes (`MainController.SwitchMode`);
 `ApplyLayout` is the one place that lays the window out for the mode (edit mode hides the output header and output, and
 the top row fills the window), the maximize state and the search bar. The hint bar (`HintsLine` in Shared.Tui) is built per mode
 and is drawn in `BarColors`, the one bar style that cmdr and logvu share.
