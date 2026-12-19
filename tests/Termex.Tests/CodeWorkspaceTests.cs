@@ -10,18 +10,34 @@ namespace Termex.Tests;
 
 public sealed class CodeWorkspaceTests
 {
-    [Fact]
-    public void Trusted_server_starts_on_command_and_automatic_completion_is_undoable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Trusted_server_starts_on_command_and_automatic_completion_is_undoable(bool csharp)
     {
         if (OperatingSystem.IsWindows()) return;
         string folder = Directory.CreateTempSubdirectory("termex-trust").FullName;
-        string file = Path.Combine(folder, "main.go");
+        string file = Path.Combine(folder, csharp ? "main.cs" : "main.go");
+        string nested = Path.Combine(folder, "nested");
+        string nestedFile = Path.Combine(nested, "nested.cs");
+        if (csharp)
+        {
+            Directory.CreateDirectory(nested);
+            File.WriteAllText(nestedFile, "abc");
+            File.WriteAllText(Path.Combine(nested, ".git"), "gitdir: elsewhere");
+            File.WriteAllText(Path.Combine(nested, "nested.csproj"), "");
+            File.WriteAllText(Path.Combine(nested, "nested.slnx"), "<Solution><Project Path=\"nested.csproj\" /></Solution>");
+            File.WriteAllText(Path.Combine(folder, "parent.csproj"), "");
+            File.WriteAllText(Path.Combine(folder, "parent.slnx"), "<Solution><Project Path=\"parent.csproj\" /><Project Path=\"nested/nested.csproj\" /></Solution>");
+        }
         string script = Path.Combine(folder, "server.py");
         string marker = Path.Combine(folder, "started");
         File.WriteAllText(file, "");
         File.WriteAllText(Path.Combine(folder, "settings.json"), JsonSerializer.Serialize(new
         {
-            languageServers = new { go = new { executable = "python3", arguments = new[] { script, marker }, root = folder } }
+            languageServers = csharp
+                ? (object)new { csharp = new { executable = "python3", arguments = new[] { script, marker, "--autoLoadProjects" } } }
+                : new { go = new { executable = "python3", arguments = new[] { script, marker }, root = folder } }
         }));
         File.WriteAllText(script, """
 import json, sys
@@ -107,6 +123,19 @@ while True:
                 foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "References")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 1, "Reference jump")) yield return tick;
+                if (!csharp) yield break;
+                var server = session.Code!.Server;
+                Assert.True(workspace.Open(nestedFile));
+                var nestedSession = Assert.IsType<TextEditorSession>(workspace.Active);
+                var nestedView = Assert.IsType<TextEditorView>(nestedSession.View);
+                foreach (bool tick in UiScenario.Until(() => nestedSession.Code?.Server != null, "Reused server")) yield return tick;
+                Assert.Same(server, nestedSession.Code!.Server);
+                Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);
+                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "Nested references")) yield return tick;
+                Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => nestedView.Area.CaretOffset == 1, "Nested reference jump")) yield return tick;
             }
         }
         finally { Directory.Delete(folder, true); }

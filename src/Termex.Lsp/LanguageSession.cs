@@ -26,7 +26,8 @@ public sealed class LanguageSession(ServerProfile profile) : IAsyncDisposable
         add => _server.Disconnected += value;
         remove => _server.Disconnected -= value;
     }
-    public bool Running => _server.IsRunning && !_written.IsFaulted;
+    private volatile bool _ready;
+    public bool Running => _ready && _server.IsRunning && !_written.IsFaulted;
     public string Error => _written.Exception?.GetBaseException().Message ?? _server.LastError;
     private JsonElement Sync => _server.Capabilities.Field("textDocumentSync");
     public bool Incremental => (Sync.ValueKind == JsonValueKind.Number ? Sync : Sync.Field("change")).ToString() == "2";
@@ -36,6 +37,23 @@ public sealed class LanguageSession(ServerProfile profile) : IAsyncDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         await _server.StartAsync(timeout.Token).ConfigureAwait(false);
+        // Roslyn answers initialize before loading the solution. A loose file has no
+        // project to load, so in that case there is no completion notification.
+        if (profile.AutoLoadsCSharpProjects && _server.IsRoslyn && Directory.EnumerateFiles(profile.Root)
+            .Any(path => Path.GetExtension(path).ToLowerInvariant() is ".csproj" or ".sln" or ".slnx"))
+        {
+            bool loaded;
+            try
+            {
+                loaded = await _server.ProjectReady.WaitAsync(TimeSpan.FromMinutes(3), _lifetime.Token).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                throw new TimeoutException("C# projects did not finish loading within 3 minutes. Check the project root and try again.");
+            }
+            if (!loaded) throw new InvalidOperationException("Language server disconnected while loading C# projects.");
+        }
+        _ready = true;
     }
 
     public bool Supports(Feature feature)

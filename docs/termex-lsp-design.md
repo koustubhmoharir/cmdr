@@ -84,8 +84,13 @@ Send one workspace folder for the chosen root. Roslyn checks
 a limit. Show any conflicting setting before launch. For ambiguous roots, verify
 explicit solution loading against the pinned version before offering a solution
 picker. Until then offer a narrower project root and avoid a broad automatic scan.
-Do not rewrite VS Code settings. Distinguish protocol initialization from background
-project loading. Test cross-project references in Cmdr.slnx after loading completes.
+Do not rewrite VS Code settings. Roslyn can return empty results or decompiled
+definitions after the protocol handshake while projects are loading. With
+`--autoLoadProjects` and a project or solution at the root, wait for
+`workspace/projectInitializationComplete` before attaching buffers and running
+queued commands. Loose files can receive no such notification. Test the first
+definition request from a cold start, including navigation from AddDialog to
+ChoiceBox and from ChoiceBox to the Terminal.Gui fork in Cmdr.slnx.
 
 Share one process per profile, canonical root and selected project/configuration.
 For example, Cmdr.slnx should serve both Termex and Shared.Tui. Different solutions

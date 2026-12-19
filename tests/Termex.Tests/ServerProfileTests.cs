@@ -52,6 +52,31 @@ public sealed class ServerProfileTests : IDisposable
         Assert.Equal(dir, ServerProfile.Resolve(Path.Combine(module, "a.go"), Config("go"))!.Root);
     }
     [Fact]
+    public void Active_parent_solution_reuses_only_compatible_listed_projects_without_overriding_explicit_roots()
+    {
+        var nested = Path.Combine(dir, "nested");
+        var sibling = Path.Combine(dir, "sibling");
+        Directory.CreateDirectory(nested); Directory.CreateDirectory(sibling);
+        File.WriteAllText(Path.Combine(nested, ".git"), "gitdir: elsewhere");
+        File.WriteAllText(Path.Combine(nested, "nested.csproj"), "");
+        File.WriteAllText(Path.Combine(nested, "nested.slnx"), "<Solution><Project Path=\"nested.csproj\" /></Solution>");
+        File.WriteAllText(Path.Combine(sibling, "sibling.csproj"), "");
+        File.WriteAllText(Path.Combine(dir, "parent.slnx"), "<Solution><Project Path=\"nested/nested.csproj\" /></Solution>");
+        var config = Config("csharp");
+        var parent = ServerProfile.Resolve(Path.Combine(dir, "parent.cs"), config, dir)!;
+        var file = Path.Combine(nested, "file.cs");
+
+        Assert.Equal(nested, ServerProfile.Resolve(file, config)!.Root);
+        Assert.Equal(dir, ServerProfile.Resolve(file, config, activeProfiles: [parent])!.Root);
+        Assert.Equal(sibling, ServerProfile.Resolve(Path.Combine(sibling, "file.cs"), config, activeProfiles: [parent])!.Root);
+        Assert.Equal(nested, ServerProfile.Resolve(file, config, nested, [parent])!.Root);
+        Assert.Equal(nested, ServerProfile.Resolve(file, config, activeProfiles: [parent with { Arguments = ["different"] }])!.Root);
+        var exact = ServerProfile.Resolve(file, config)!;
+        Assert.Equal(nested, ServerProfile.Resolve(file, config, activeProfiles: [parent, exact])!.Root);
+        var configured = Config("csharp", new { executable = parent.Executable, root = nested });
+        Assert.Equal(nested, ServerProfile.Resolve(file, configured, activeProfiles: [parent])!.Root);
+    }
+    [Fact]
     public void Most_specific_folder_override_replaces_base_values()
     {
         var child = Path.Combine(dir, "child");

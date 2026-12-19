@@ -407,10 +407,19 @@ PATH and its version may differ from the version pinned for the project.
 
 **Server and project versions.** Roslyn needs a .NET 10 or later runtime.
 Keep the SDK and targeting packs the project requires, including any SDK pinned
-in global.json. The server selects a containing solution or project and loads
-in the background. Retry a query if indexing was still in progress. Go uses a
-covering go.work or the module directory. Building gopls v0.25.0 requires Go 1.27,
-which Go can download automatically when toolchain switching is enabled.
+in global.json. When Roslyn loads a solution or project, termex queues the first
+command until project loading finishes. You can keep editing while it loads.
+Moving the caret or editing the document cancels the pending navigation.
+If loading takes more than three minutes, check the selected root and try again.
+
+When you open a C# file in a nested repository, termex can reuse a running
+parent solution that lists its project. For example, after navigating from
+ChoiceBox to the Terminal.Gui fork, Shift+F12 searches both the fork and the
+rest of Cmdr.slnx. An explicit root or an already running session for the
+nested solution takes precedence.
+
+Go uses a covering go.work or the module directory. Building gopls v0.25.0
+requires Go 1.27, which Go can download automatically when toolchain switching is enabled.
 The project's go.mod and build tags still govern source language features.
 TypeScript server selection does not change the project's emitted JS target
 or Node runtime. The legacy wrapper 6.1.0 requires Node 22.22.2 or newer.

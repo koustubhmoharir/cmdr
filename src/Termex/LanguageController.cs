@@ -33,15 +33,14 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     }
 
     private static bool Same(ServerProfile a, ServerProfile b) =>
-        PathComparison.Comparer.Equals(a.Root, b.Root) &&
-        a.Family == b.Family &&
-        a.Executable == b.Executable && a.Arguments.SequenceEqual(b.Arguments) && a.Settings.GetRawText() == b.Settings.GetRawText();
+        PathComparison.Comparer.Equals(a.Root, b.Root) && a.CompatibleWith(b);
 
     private ServerProfile? Resolve(CodeDocument doc, bool report, Action? retry = null)
     {
         try
         {
-            var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride);
+            var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride,
+                _projects.Where(p => p.Starting || p.Server.Running).Select(p => p.Server.Profile));
             if (profile is null && report) { doc.Cancel(); doc.Message("Language server disabled in settings.", true); }
             return profile;
         }
@@ -78,19 +77,29 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         var project = _projects.Find(p => Same(p.Server.Profile, profile));
         if (project != null)
         {
-            if (project.Starting) project.Ready.Add(ready);
+            if (project.Starting)
+            {
+                project.Ready.Add(ready);
+                if (profile.AutoLoadsCSharpProjects) doc.Message("Loading C# projects…");
+            }
             else if (project.Server.Running) { doc.Connect(project.Server, profile.LanguageId); ready(); }
             else { Stop(project.Server); Use(doc, ready); }
             return;
         }
 
+        ConfirmStart(doc, profile, ready);
+    }
+
+    private void ConfirmStart(CodeDocument doc, ServerProfile profile, Action ready)
+    {
         string question = $"{profile.Executable} {string.Join(' ', profile.Arguments)}\n{profile.Root}\n{profile.Warning}\n" +
             "Loading a project can run code. Trust this server and project for this session?";
         Confirm.Choose(workspace.App, doc.Editor.View, "Start language server", question, ["Cancel", "Trust and start"], choice =>
         {
             if (choice != 1 || !doc.Active) { doc.Cancel(); return; }
             if (_projects.Any(p => Same(p.Server.Profile, profile))) { Use(doc, ready); return; }
-            doc.Message("Starting language server…");
+            doc.Message(profile.AutoLoadsCSharpProjects
+                ? "Starting language server and loading C# projects…" : "Starting language server…");
             Launch(profile, doc, ready);
         });
     }
@@ -177,7 +186,11 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
                     else if (choice is 1 or 2)
                     {
                         Stop(server);
-                        if (choice == 1) doc.Start();
+                        if (choice == 1 && p.Family != "csharp") doc.Start();
+                        else if (choice == 1)
+                        {
+                            ConfirmStart(doc, p, () => { if (doc.Active) doc.Message("Language server connected."); });
+                        }
                     }
                 });
         }

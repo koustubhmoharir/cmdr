@@ -7,6 +7,7 @@ namespace Termex.Lsp;
 public sealed partial record ServerProfile(string LanguageId, string Root, string Executable, string[] Arguments, JsonElement Settings, string? Warning)
 {
     public static bool Supports(string path) => Language(path) is not null;
+    public bool AutoLoadsCSharpProjects => LanguageId == "csharp" && Arguments.Contains("--autoLoadProjects");
     public string Family => LanguageId == "typescriptreact" ? "typescript" : LanguageId;
 
     private static string? Language(string path) => Path.GetExtension(path).ToLowerInvariant() switch
@@ -18,7 +19,7 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         _ => null
     };
 
-    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null)
+    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null, IEnumerable<ServerProfile>? activeProfiles = null)
     {
         var language = Language(path);
         if (language is null) return null;
@@ -64,7 +65,8 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         string? warning = null;
         var overrideValue = Pick("root");
         string? configuredRoot = overrideValue.ValueKind == JsonValueKind.Undefined ? null : String(overrideValue, "root");
-        string root = rootOverride ?? configuredRoot ?? FindRoot(directory, key, out warning);
+        string[] projects = [];
+        string root = rootOverride ?? configuredRoot ?? FindRoot(directory, key, out warning, out projects);
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Root must be an absolute path.");
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Language server root does not exist: {root}");
@@ -102,8 +104,34 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         var settings = Pick("settings");
         if (settings.ValueKind == JsonValueKind.Undefined) settings = JsonSerializer.SerializeToElement(new { });
         else if (settings.ValueKind != JsonValueKind.Object) throw new ArgumentException("settings must be an object.");
-        return new(language, root, exe, args, settings.Clone(), warning);
+        var profile = new ServerProfile(language, root, exe, args, settings.Clone(), warning);
+        if (key == "csharp" && rootOverride is null && configuredRoot is null && activeProfiles is not null)
+            profile = ReuseActive(profile, projects, activeProfiles);
+        return profile;
     }
+
+    // Root discovery stops at .git. A running parent solution may explicitly include
+    // the submodule project, in which case its server also knows the parent callers.
+    private static ServerProfile ReuseActive(ServerProfile profile, string[] projects, IEnumerable<ServerProfile> activeProfiles)
+    {
+        var candidates = activeProfiles.Where(profile.CompatibleWith).ToArray();
+        if (candidates.Any(p => p.Root.Equals(profile.Root, Comparison)) || projects.Length != 1) return profile;
+        foreach (var candidate in candidates.OrderByDescending(p => p.Root.Length))
+        {
+            var prefix = Path.EndsInDirectorySeparator(candidate.Root) ? candidate.Root : candidate.Root + Path.DirectorySeparatorChar;
+            if (!projects[0].StartsWith(prefix, Comparison)) continue;
+            try
+            {
+                var solutions = Directory.GetFiles(candidate.Root, "*.sln").Concat(Directory.GetFiles(candidate.Root, "*.slnx")).ToArray();
+                if (solutions.Length == 1 && SolutionIncludes(solutions[0], projects))
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException or NotSupportedException) { }
+        }
+        return profile;
+    }
+    public bool CompatibleWith(ServerProfile other) => Family == other.Family && Executable == other.Executable &&
+        Arguments.SequenceEqual(other.Arguments) && Settings.GetRawText() == other.Settings.GetRawText();
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static string String(JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
@@ -128,9 +156,10 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         }
         throw new FileNotFoundException($"Language server executable not found on trusted PATH: {name}");
     }
-    private static string FindRoot(string directory, string key, out string? warning)
+    private static string FindRoot(string directory, string key, out string? warning, out string[] nearestProjects)
     {
         warning = null;
+        nearestProjects = [];
         var ancestors = new List<string>();
         for (string? d = directory; d is not null; d = Directory.GetParent(d)?.FullName)
         {
@@ -165,6 +194,7 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
             if (projectDir is not null)
             {
                 var projects = Directory.GetFiles(projectDir, "*.csproj");
+                nearestProjects = projects;
                 foreach (var d in ancestors)
                 {
                     var solutions = Directory.GetFiles(d, "*.sln").Concat(Directory.GetFiles(d, "*.slnx")).ToArray();
