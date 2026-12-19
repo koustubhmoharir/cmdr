@@ -119,6 +119,9 @@ public abstract class FilterListDialog : FilterDialogBase<int?>
     /// <param name="available">The height available. Not used: the height is the item count, and the base limits it.</param>
     protected override int DesiredHeight(int available) => _itemCount + 1 + GetAdornmentsThickness().Vertical;
 
+    /// <summary>Rebuilds rows after asynchronous label changes, preserving filter and selection.</summary>
+    protected void RefreshLabels() => ShowRows(_rowsFilter, null, SelectedItem());
+
     // Shows the rows of a filter and selects a row: the row at rowIndex when it is given, else the row whose item is the given one, else the
     // first row. Nothing is selected when the filter leaves no row.
     private void ShowRows(string filter, int? rowIndex, int? item)

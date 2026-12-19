@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Termex/Termex.csproj" />
+    <Project Path="src/Termex.Lsp/Termex.Lsp.csproj" />
     <Project Path="src/Cmdr.Core/Cmdr.Core.csproj" />
     <Project Path="src/Cmdr.Tui/Cmdr.Tui.csproj" />
     <Project Path="src/Shared.Core/Shared.Core.csproj" />

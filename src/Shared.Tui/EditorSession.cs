@@ -80,9 +80,14 @@ public interface IEditorHostFiles
     void Reveal(string path);
 }
 
-/// <summary>Optional document navigation for links and history.</summary>
-public interface IEditorNavigation
+/// <summary>Captures a position for workspace Back and Forward.</summary>
+public interface IEditorHistory
 {
     Action CapturePosition();
+}
+
+/// <summary>Optional document navigation for links and history.</summary>
+public interface IEditorNavigation : IEditorHistory
+{
     void GoToFragment(string fragment);
 }

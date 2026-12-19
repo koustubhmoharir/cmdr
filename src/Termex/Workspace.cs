@@ -63,6 +63,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     private readonly HashSet<string> _recentCollapsed = new(PathComparison.Comparer);
     // The settings the browser's formats are saved in, and the formats the browser's columns show.
     private readonly TermexSettings _settings;
+    private readonly LanguageController _languages;
     private FileListFormats _formats;
     private bool _openError;
     // The file job of the browser's copies, moves and deletes, and its status at the right end of the tab row.
@@ -140,6 +141,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         _launchDirectory = Path.GetFullPath(directory);
         _recent = recent;
         _settings = TermexSettings.Load(TermexSettings.PathFor(recent));
+        _languages = new LanguageController(this, TermexSettings.PathFor(recent));
         _formats = _settings.Formats;
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
@@ -194,6 +196,11 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
+        if (Active is TextEditorSession { Code: { } code } && code.HandleKey(key))
+        {
+            key.Handled = true;
+            return;
+        }
         // Ctrl+P is free in every editor termex hosts (it is dbx's Open, but dbx is not hosted). It takes over the lists' emacs-style Ctrl+P (Up),
         // which the arrow keys cover.
         if (key == Key.O.WithCtrl) Browse();
@@ -214,7 +221,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     /// also when its tab is selected rather than opened.
     /// </summary>
     /// <param name="origin">The browser the file was opened from, or null for a file that was not opened from a browser.</param>
-    internal bool Open(string path, string? editor = null, bool select = true, bool newFile = false, BrowserView? origin = null)
+    internal bool Open(string path, string? editor = null, bool select = true, bool newFile = false, BrowserView? origin = null, bool existingOnly = false)
     {
         if (_closing) return false;
         _openError = false;
@@ -236,6 +243,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             IEditorFactory? factory = editor == null ? DefaultEditor(full) : _factories.FirstOrDefault(f => string.Equals(f.Id, editor, StringComparison.OrdinalIgnoreCase));
             if (factory == null) { Error($"No editor is available for {full}."); return false; }
             bool create = !File.Exists(full);
+            if (create && existingOnly) { Error($"Target no longer exists: {full}"); return false; }
             if (create && !Directory.Exists(Path.GetDirectoryName(full))) { Error($"Directory does not exist: {Path.GetDirectoryName(full)}"); return false; }
             if (select && _active != null && !_active.Session.PrepareToLeave()) return false;
             FileCreation creation = !create ? FileCreation.None : newFile ? FileCreation.Confirmed : FileCreation.Ask;
@@ -253,6 +261,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             // The document's dialogs are hosted in its tab, so the other tabs stay switchable while one is open.
             DialogScope.Mark(session.View);
             _area.Add(session.View);
+            if (session is TextEditorSession text) _languages.Register(text);
             if (select && !Select(tab))
             {
                 session.Changed -= Refresh;
@@ -910,20 +919,41 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         { return $"Cannot {operation}: {ex.Message}"; }
         return null;
     }
-    public void Navigate(string path, string? fragment)
+    public void Navigate(string path, string? fragment) => Jump(path, false, () =>
+    {
+        if (fragment != null && Active is IEditorNavigation destination) destination.GoToFragment(fragment);
+    });
+
+    internal void GoToCode(string path, int line, int column, Action? arrived = null) => Jump(path, true, () =>
+    {
+        if (Active is ILineNavigation nav) nav.GoToLine(line, column);
+        if (Active is TextEditorSession text) text.Editor.Area.CenterCaretRow();
+        arrived?.Invoke();
+    });
+
+    private void Jump(string path, bool existingOnly, Action move)
     {
         var previous = Capture();
-
-        // A document opened by a link takes the origin of the document it was opened from. A link to a document that is open keeps its origin.
         BrowserView? origin = _active?.Origin;
         int opened = _tabs.Count;
-        if (!Open(path)) return;
+        if (!Open(path, existingOnly: existingOnly)) return;
         if (_tabs.Count > opened && _active is { } linked) linked.Origin = origin;
-        if (fragment != null && _active?.Session is IEditorNavigation destination) destination.GoToFragment(fragment);
-        if (previous != null) { _back.Push(previous.Value); _forward.Clear(); }
+        AfterActivation(() =>
+        {
+            move();
+            if (previous != null) { _back.Push(previous.Value); _forward.Clear(); }
+        });
     }
+
+    private void AfterActivation(Action move)
+    {
+        if (Active is TextEditorSession text)
+            text.WhenReady(() => { if (!_disposed && Active == text) move(); });
+        else move();
+    }
+
     private (IEditorSession Session, Action Position)? Capture() =>
-        _active?.Session is IEditorNavigation nav ? (_active.Session, nav.CapturePosition()) : null;
+        _active?.Session is IEditorHistory nav ? (_active.Session, nav.CapturePosition()) : null;
     public void History(bool forward)
     {
         if (_closing) return;
@@ -937,7 +967,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             var current = Capture();
             if (!Select(tab)) { source.Push(item); return; }
             if (current != null) destination.Push(current.Value);
-            item.Position();
+            AfterActivation(item.Position);
             return;
         }
     }
@@ -1368,6 +1398,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         {
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
+            _languages.Dispose();
             _jobs.Dispose();
 
             // The open dialogs of the tabs and the browser are cancelled before their views go, so no deferred teardown runs on a disposed view.

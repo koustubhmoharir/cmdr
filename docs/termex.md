@@ -353,6 +353,72 @@ shown without colours.
 
 For editor-specific controls and format limits, see the linked editor guides above.
 
+### Language services for source code
+
+Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
+in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
+a code command directly. The first request shows the executable, arguments and
+project directory. Only choose **Trust and start** for projects and tools you trust.
+Loading a project can execute code. Cancel leaves the file editable. Nothing is
+installed or launched just by opening a file in a fresh workspace.
+
+| Key or palette command | Action |
+| --- | --- |
+| F12 | Jump to a definition. Choose from a filtered list if there are several. |
+| Shift+F12 | List references. The palette also offers references including the declaration and reopening the last list. |
+| Alt+Left / Alt+Right | Go back / forward through jumps to open tabs. |
+| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Enter to apply, Esc to dismiss. Tab still indents. |
+| Ctrl+Shift+O | Filter the document outline by symbol or containing type and jump to a name. |
+| Toggle fold / Expand all folds | Collapse or expand the current region, or show the whole file. |
+| Language server | Inspect, restart or stop the server, or choose a different absolute root directory for this tab. |
+
+If a terminal intercepts a shortcut, use the palette. Esc cancels a pending request.
+An accepted completion and its same-file import edits undo together. Items requiring
+snippets or commands, remote locations and decompiled virtual documents are unsupported.
+
+Install the tools you need and put their commands on PATH. These versions were
+tested with .NET SDK 10.0.107 on Linux x64.
+
+```sh
+dotnet tool install --global roslyn-language-server --version 5.13.0-1.26514.10
+go install golang.org/x/tools/gopls@v0.25.0
+npm install --global typescript-language-server@6.1.0 typescript@5.9.3
+```
+
+C# uses Microsoft's prerelease Roslyn server with automatic project loading and
+telemetry disabled. It looks for a containing solution or project. Indexing may
+continue after startup. Retry a query if the project was still loading. Go uses
+a covering go.work or the module directory. TypeScript uses tsconfig.json, then
+package.json. The TypeScript server needs a TypeScript installation with
+`lib/tsserver.js`. A project-local TypeScript 5.9.3 worked in testing. TypeScript
+7.1.2 alone did not. If discovery fails, set `settings.tsserver.path` to the
+absolute path of a compatible tsserver.js.
+
+Tabs sharing a server see one another's unsaved changes. The last tab closing gives
+the server ten seconds before shutdown. Termex also stops its servers on quit.
+Choose Restart after a crash or a project configuration change.
+
+Optional overrides go in the same [settings.json](#columns-and-formats) as browser
+preferences. The language keys are `csharp`, `go` and `typescript`. Each accepts
+`enabled`, `executable` (an absolute path or a command on PATH), `arguments` (an
+array that replaces the default arguments), `root`, `settings` and `folders`.
+The most specific matching absolute folder overrides individual properties.
+The settings object is sent at initialization and serves workspace configuration
+requests. For example, to share one TypeScript server across a monorepo, adapt
+the paths below.
+
+```json
+{
+  "languageServers": {
+    "typescript": {
+      "folders": {
+        "/home/me/web": { "root": "/home/me/web" }
+      }
+    }
+  }
+}
+```
+
 ## Run a program
 
 Choose Open shell here or Run command from the workspace or browser menu. The working directory is

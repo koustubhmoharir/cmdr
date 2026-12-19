@@ -1,0 +1,309 @@
+using System.Text;
+using System.Text.Json;
+using Shared.Tui;
+using Termex.Lsp;
+using Terminal.Gui.Editor.Document;
+using Terminal.Gui.Input;
+using Position = Termex.Lsp.Position;
+
+namespace Termex;
+
+/// <summary>One live Text buffer, including when its tab is hidden. All methods except Receive run on the UI thread.</summary>
+internal sealed class CodeDocument : IDisposable
+{
+    private readonly LanguageController _owner;
+    private readonly string _uri;
+    private readonly CodeCompletion _completion;
+    private readonly List<Change> _changes = [];
+    private CodeFolds? _folds;
+    private CancellationTokenSource? _request;
+    private CancellationTokenSource? _refresh;
+    private bool _disposed, _dirty, _flushScheduled;
+    private int _version, _typing, _foldUpdate;
+    private string? _typed;
+    private Position _start, _end;
+    private TextArea Area => Editor.Editor.Area;
+    private TextDocument Buffer => Area.Document!;
+    private Workspace Host => _owner.Workspace;
+    internal TextEditorSession Editor { get; }
+    internal LanguageSession? Server { get; private set; }
+    internal string? RootOverride { get; set; }
+    internal bool CompletionVisible => _completion.Visible;
+    internal bool Active => !_disposed && Host.Active == Editor;
+    private bool Focused => Active && Area.HasFocus && Host.App.TopRunnableView == Host &&
+        DialogScope.Of(Editor.View)?.HasOpenDialog != true;
+
+    internal CodeDocument(LanguageController owner, TextEditorSession editor)
+    {
+        _owner = owner;
+        Editor = editor;
+        _uri = new Uri(editor.Path).AbsoluteUri;
+        _completion = new CodeCompletion(Area, editor.View);
+        Buffer.Changing += Changing;
+        Buffer.Changed += Changed;
+        Area.CaretChanged += Moved;
+        Area.HasFocusChanged += (_, _) => { if (!Area.HasFocus) _completion.Dismiss(); };
+    }
+
+    private Position At(int offset)
+    {
+        var point = Buffer.GetLocation(offset);
+        return new(point.Line - 1, point.Column - 1);
+    }
+
+    private Func<string> Snapshot()
+    {
+        var source = Buffer.CreateSnapshot();
+        return () => source.Text;
+    }
+
+    internal void Connect(LanguageSession server, string language)
+    {
+        Server = server;
+        _version = 1;
+        server.Open(_uri, language, Snapshot());
+        _owner.Edited();
+    }
+
+    internal void Disconnect()
+    {
+        Cancel();
+        _refresh?.Cancel();
+        _foldUpdate++;
+        _folds?.Dispose();
+        _folds = null;
+        if (Server is { Running: true } server) server.Close(_uri);
+        Server = null;
+        _dirty = false;
+        _changes.Clear();
+        _owner.Edited();
+    }
+
+    private void Changing(object? sender, DocumentChangeEventArgs e)
+    {
+        if (Server is not { Running: true, Incremental: true }) return;
+        _start = At(e.Offset);
+        _end = At(e.Offset + e.RemovalLength);
+    }
+
+    private void Changed(object? sender, DocumentChangeEventArgs e)
+    {
+        var typed = _typed;
+        _typed = null;
+        Cancel();
+        if (Server is not { Running: true } server) return;
+        _owner.Edited();
+        _dirty = true;
+        if (server.Incremental) _changes.Add(new(_start, _end, e.InsertedText.Text));
+        if (!_flushScheduled)
+        {
+            _flushScheduled = true;
+            Host.App.AddTimeout(TimeSpan.FromMilliseconds(70), () =>
+            {
+                _flushScheduled = false;
+                if (!_disposed) Flush();
+                return false;
+            });
+        }
+        if (_folds != null) ScheduleFolds();
+        if (typed is null || e.InsertionLength != typed.Length || e.InsertedText.Text != typed || e.RemovalLength != 0 || !server.Supports(Feature.Completion)) return;
+        bool trigger = server.IsTrigger(typed);
+        if (!trigger && typed != "_" && !Rune.IsLetterOrDigit(Rune.GetRuneAt(typed, 0))) return;
+        int ticket = ++_typing;
+        int expected = e.Offset + e.InsertionLength;
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(trigger ? 35 : 175), () =>
+        {
+            if (Focused && ticket == _typing && Area.CaretOffset == expected && Server == server && server.Running)
+                Run(Feature.Completion, automatic: true, trigger: trigger ? typed : null);
+            return false;
+        });
+    }
+
+    internal void Flush()
+    {
+        if (!_dirty || Server is not { Running: true } server) return;
+        server.Changed(_uri, ++_version, _changes.ToArray(), Snapshot());
+        _changes.Clear();
+        _dirty = false;
+    }
+
+    internal void Saved()
+    {
+        Flush();
+        if (Server is { Running: true } server) server.Saved(_uri, Snapshot());
+    }
+
+    private void Moved(object? sender, EventArgs e)
+    {
+        _completion.Dismiss();
+        if (_request != null) Cancel();
+        if (_folds != null) Reveal(At(Area.CaretOffset).Line + 1);
+    }
+
+    internal void Reveal(int line) => _folds?.Reveal(line);
+
+    internal IReadOnlyList<PaletteCommand> Commands =>
+    [
+        new("Go to definition", () => Run(Feature.Definition), "F12"),
+        new("Find references", () => Run(Feature.References), "⇧F12"),
+        new("Find references including declaration", () => Run(Feature.References, include: true)),
+        new("Reopen last references", () => _owner.Reopen(this)),
+        new("Complete", () => Run(Feature.Completion), "^Space"),
+        new("Document outline", () => Run(Feature.Outline), "^⇧O"),
+        new("Toggle fold", () => Run(Feature.Folds)),
+        new("Expand all folds", () => _folds?.ExpandAll()),
+        new("Back", () => Host.History(false), "Alt+Left"),
+        new("Forward", () => Host.History(true), "Alt+Right"),
+        new("Language server", () => _owner.Manage(this)),
+        .. TextEditorHints.Commands
+    ];
+
+    internal bool HandleKey(Key key)
+    {
+        if (!Focused) return false;
+        Editor.Editor.Status.ClearMessage();
+        _typed = null;
+        if (_completion.HandleKey(key)) return true;
+        if (key == Key.Esc && _request != null) { Cancel(); return true; }
+        if (key == Key.F12) Run(Feature.Definition);
+        else if (key == Key.F12.WithShift) Run(Feature.References);
+        else if (key == Key.O.WithCtrl.WithShift) Run(Feature.Outline);
+        else if (key == Key.Space.WithCtrl) Run(Feature.Completion);
+        else if (key == Key.CursorLeft.WithAlt) Host.History(false);
+        else if (key == Key.CursorRight.WithAlt) Host.History(true);
+        else
+        {
+            Cancel();
+            if (!key.IsCtrl && !key.IsAlt && !Rune.IsControl(key.AsRune) && !Area.HasSelection && !Area.HasMultipleCarets)
+                _typed = key.AsRune.ToString();
+            return false;
+        }
+        return true;
+    }
+
+    internal void Cancel()
+    {
+        _typing++;
+        if (_request != null)
+        {
+            _request.Cancel();
+            _request.Dispose();
+            _request = null;
+            Editor.Editor.Status.ClearMessage();
+        }
+        _completion.Dismiss();
+    }
+
+    internal void Message(string text, bool error = false) =>
+        Editor.Editor.Status.ShowMessage(text.ReplaceLineEndings(" "), error);
+
+    internal void Start() => _owner.Use(this, () => { if (Active) Message("Language server connected."); });
+
+    internal void Run(Feature feature, bool include = false, bool automatic = false, string? trigger = null, JsonElement item = default)
+    {
+        Cancel();
+        if (!Active || (feature is Feature.Completion or Feature.Resolve && (Area.HasMultipleCarets || Area.HasSelection))) return;
+        _owner.ClearFailedServer(this);
+        var request = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        _request = request;
+        int caret = Area.CaretOffset;
+        long revision = Editor.Revision;
+        if (!automatic) Message("Requesting " + feature.ToString().ToLowerInvariant() + "…");
+        _owner.Use(this, () =>
+        {
+            if (_request != request || Server is not { } server) return;
+            if (!Active || caret != Area.CaretOffset || Editor.Revision != revision) { Cancel(); return; }
+            _owner.Flush(server);
+            long epoch = _owner.Epoch;
+            var response = server.Request(feature, _uri, At(caret), request.Token, include, item, trigger);
+            _ = Receive(response, (result, error) =>
+            {
+                if (_request != request) return;
+                Cancel();
+                if (!Focused || Server != server || caret != Area.CaretOffset || revision != Editor.Revision) return;
+                if (epoch != _owner.Epoch) { if (!automatic) Message("Files changed. Repeat the command."); return; }
+                if (error != null) { if (!automatic) Message(error.Message, true); return; }
+                try { Present(feature, result, automatic, include); }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or JsonException or FormatException)
+                { Message(ex.Message, true); }
+            });
+        });
+    }
+
+    private async Task Receive(Task<JsonElement> response, Action<JsonElement, Exception?> done)
+    {
+        JsonElement result = default;
+        Exception? error = null;
+        try { result = await response.ConfigureAwait(false); }
+        catch (Exception ex) { error = ex; }
+        _owner.Post(() => { if (!_disposed) done(result, error); });
+    }
+
+    private void Present(Feature feature, JsonElement result, bool automatic, bool include)
+    {
+        switch (feature)
+        {
+            case Feature.Completion:
+                long epoch = _owner.Epoch;
+                _completion.Show(result, item =>
+                {
+                    if (epoch != _owner.Epoch || Area.HasSelection || Area.HasMultipleCarets || !Focused) return;
+                    if (Server!.Supports(Feature.Resolve) && item.TryGetProperty("data", out _))
+                        Run(Feature.Resolve, item: item);
+                    else Apply(item);
+                });
+                if (!_completion.Visible && !automatic) Message("No completions.");
+                break;
+            case Feature.Resolve:
+                Apply(result);
+                break;
+            case Feature.Folds:
+                _folds ??= new CodeFolds(Area);
+                _folds.Update(result);
+                if (!_folds.Toggle()) Message("No folding region here.");
+                break;
+            default:
+                var locations = CodeLocation.Parse(result, feature == Feature.Outline ? Editor.Path : null);
+                if (locations.Count == 0)
+                    Message(result.ValueKind == JsonValueKind.Object && feature == Feature.Definition
+                        ? "Definition is not a local file." : $"No {feature.ToString().ToLowerInvariant()} results.");
+                else _owner.Show(this, feature, locations, include);
+                break;
+        }
+    }
+
+    private void Apply(JsonElement item)
+    {
+        if (!_completion.Apply(item)) Message("Completion requires unsupported or conflicting edits.", true);
+    }
+
+    private void ScheduleFolds()
+    {
+        _refresh?.Cancel();
+        int ticket = ++_foldUpdate;
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(500), () =>
+        {
+            if (_disposed || ticket != _foldUpdate || Server is not { Running: true } server) return false;
+            Flush();
+            _refresh?.Dispose();
+            _refresh = new(TimeSpan.FromSeconds(15));
+            _ = Receive(server.Request(Feature.Folds, _uri, default, _refresh.Token), (result, error) =>
+            {
+                if (ticket == _foldUpdate && error == null) _folds?.Update(result);
+            });
+            return false;
+        });
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _owner.Remove(this);
+        Cancel();
+        _refresh?.Dispose();
+        Buffer.Changing -= Changing;
+        Buffer.Changed -= Changed;
+        Area.CaretChanged -= Moved;
+        _completion.Dispose();
+    }
+}

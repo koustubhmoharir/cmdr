@@ -48,7 +48,7 @@ public sealed class TextEditorFactory : IEditorFactory
     }
 }
 
-internal sealed class TextEditorSession : IEditorSession, ILineNavigation
+internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEditorHistory
 {
     private readonly IEditorHost _host;
     private readonly TextFile _file;
@@ -64,6 +64,28 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
         _view = new TextEditorView(host, file.Path, file.Text, display);
         _view.Area.Document!.TextChanged += (_, _) => { if (!_loading) { _revision++; _dirty = _view.Area.Text != _baseline; Changed?.Invoke(); } };
     }
+    internal TextEditorView Editor => _view;
+    internal CodeDocument? Code { get => _view.Code; set => _view.Code = value; }
+    private bool _checking;
+    private Action? _afterCheck;
+
+    internal void WhenReady(Action move)
+    {
+        if (_checking) _afterCheck = move;
+        else move();
+    }
+
+    public Action CapturePosition()
+    {
+        var position = _view.Area.Document!.GetLocation(_view.Area.CaretOffset);
+        int top = _view.Area.Viewport.Y;
+        return () =>
+        {
+            GoToLine(position.Line, position.Column - 1);
+            _view.Area.Viewport = _view.Area.Viewport with { Y = top };
+        };
+    }
+
     public View View => _view;
     public string Path => _file.Path;
     public bool IsDirty => !_file.Exists || _dirty;
@@ -79,9 +101,16 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
 
         // The focus is set first, so that a question about a change on disk, shown over the editor, returns the focus here when it closes.
         _view.Area.SetFocus();
-        CheckDisk(_ => { });
+        _checking = true;
+        CheckDisk(_ =>
+        {
+            _checking = false;
+            Action? move = _afterCheck;
+            _afterCheck = null;
+            move?.Invoke();
+        });
     }
-    public void Deactivate() { }
+    public void Deactivate() { _afterCheck = null; Code?.Cancel(); }
 
     /// <summary>Goes to a line and a column, as Ctrl+G does (see <see cref="TextEditorView.GoToLine"/>).</summary>
     public void GoToLine(int line, int column) => _view.GoToLine(line, column);
@@ -182,7 +211,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
                 if (text.Text.Contains('\0')) throw new TextFileException("Text contains a NUL character.");
                 if (text.Encoding.GetByteCount(text.Text) + (text.HasBom ? (text.Encoding.CodePage == 65001 ? 3 : 2) : 0) > TextEditorFactory.MaxBytes)
                     throw new TextFileException("The text exceeds the 16 MiB limit.");
-                _file.Save(text); _format = text; _baseline = text.Text; _dirty = false; success = true; Changed?.Invoke();
+                _file.Save(text); _format = text; _baseline = text.Text; _dirty = false; success = true; Code?.Saved(); Changed?.Invoke();
             }
             catch (TextFileException ex)
             {
@@ -196,7 +225,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation
             }
         });
     }
-    public void Dispose() => _view.Dispose();
+    public void Dispose() { Code?.Dispose(); _view.Dispose(); }
 }
 
 /// <summary>
@@ -302,6 +331,8 @@ internal sealed class TextEditorView : View
 
     /// <summary>The text area, which holds the text of the file.</summary>
     internal TextArea Area { get; }
+    internal CodeDocument? Code { get; set; }
+    internal MessageLine Status => _message;
 
     /// <summary>Loads the text of a file that was opened. The caret goes to the start, and the undo history is cleared.</summary>
     /// <param name="text">The text of the file.</param>
@@ -368,6 +399,7 @@ internal sealed class TextEditorView : View
     /// <param name="column">The column, counted from 0 in UTF-16 units.</param>
     internal void GoToLine(int line, int column)
     {
+        Code?.Reveal(line);
         DocumentLine target = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount));
         Area.CaretOffset = target.Offset + Math.Clamp(column, 0, target.Length);
         UpdatePosition();
@@ -383,6 +415,7 @@ internal sealed class TextEditorView : View
     /// <param name="column">The column of the match, counted from 0 in UTF-16 units.</param>
     internal void GoToMatch(SearchQuery query, int line, int column)
     {
+        Code?.Reveal(line);
         DocumentLine target = Area.Document!.GetLineByNumber(Math.Clamp(line, 1, Area.Document.LineCount));
         if (!_find.FindAt(query, target.Offset + Math.Clamp(column, 0, target.Length)))
         {
@@ -473,7 +506,7 @@ internal sealed class TextEditorView : View
     /// Ctrl+F1: shows the command palette over the editor. While the search field has the focus, the focus first goes to the text, so that the
     /// chosen key does not type into the field, and cancelling gives the focus back to the field (see <see cref="CommandPalette"/>).
     /// </summary>
-    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => TextEditorHints.Commands);
+    private void ShowPalette() => CommandPalette.Show(_host.App, _find.Bar, () => Area.SetFocus(), () => Code?.Commands ?? TextEditorHints.Commands);
 
     /// <summary>
     /// Replaces the matches of the search: the next one, or all of them, after the search, the choice and the replacement text are given. The
