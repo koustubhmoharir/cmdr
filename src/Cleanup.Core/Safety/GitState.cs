@@ -108,10 +108,12 @@ internal sealed class GitState(string? ceiling = null) : IGitAnswers
         {
             var ignored = IgnoredOf(top, relative);
             var tracked = TrackedOf(top, relative);
+            StringComparison comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             for (int i = 0; i < items.Count; i++)
             {
                 // Tracked content is the specific refusal, and it is checked first: git may not call an ignored folder ignored once files in it are tracked.
-                _answers[items[i]] = tracked.Any(path => path == relative[i] || path.StartsWith(relative[i] + "/", StringComparison.Ordinal))
+                _answers[items[i]] = tracked.Any(path =>
+                    path.Equals(relative[i], comparison) || path.StartsWith(relative[i] + "/", comparison))
                     ? GitVerdict.Refused("a file in it is tracked by git")
                     : !ignored.Contains(relative[i])
                         ? GitVerdict.Refused("git does not ignore it")
@@ -153,8 +155,9 @@ internal sealed class GitState(string? ceiling = null) : IGitAnswers
         var tracked = new List<string>();
         foreach (IReadOnlyList<string> batch in Batches(relative))
         {
-            var arguments = new List<string> { "--literal-pathspecs", "ls-files", "-z", "--" };
-            arguments.AddRange(batch);
+            var arguments = new List<string> { "ls-files", "-z", "--" };
+            string magic = OperatingSystem.IsWindows() ? ":(literal,icase)" : ":(literal)";
+            arguments.AddRange(batch.Select(path => magic + path));
             (int exit, string output, string error) = Run(top, arguments, null);
             if (exit != 0)
             {
@@ -232,6 +235,8 @@ internal sealed class GitState(string? ceiling = null) : IGitAnswers
         var start = new ProcessStartInfo("git")
         {
             RedirectStandardInput = true,
+            StandardInputEncoding = new System.Text.UTF8Encoding(false),
+            StandardOutputEncoding = System.Text.Encoding.UTF8,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,

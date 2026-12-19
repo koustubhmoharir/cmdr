@@ -26,14 +26,20 @@ internal sealed record CleanupLocations(
         string home = platform.HomeFolder;
 
         // The built-in ones are the temporary folder and the caches of the home folder: places every user has.
-        var allowed = new List<string>
+        var allowed = new List<string> { platform.TempFolder };
+        if (platform.Kind == PlatformKind.Windows)
         {
-            platform.TempFolder,
-            Path.Join(home, ".cache"),
-            Path.Join(home, ".npm"),
-            Path.Join(home, ".local", "share", "NuGet"),
-            Path.Join(home, ".net"),
-        };
+            allowed.Add(Path.Join(environment.LocalAppData, "go-build"));
+            allowed.Add(Path.Join(environment.LocalAppData, "npm-cache"));
+            allowed.Add(Path.Join(environment.LocalAppData, "NuGet", "v3-cache"));
+        }
+        else
+        {
+            allowed.Add(Path.Join(home, ".cache"));
+            allowed.Add(Path.Join(home, ".npm"));
+            allowed.Add(Path.Join(home, ".local", "share", "NuGet"));
+            allowed.Add(Path.Join(home, ".net"));
+        }
         if (environment.GoCacheFolder is not null)
         {
             allowed.Add(environment.GoCacheFolder);
@@ -60,6 +66,7 @@ internal sealed record CleanupLocations(
         }
 
         List<string> categoryFolders = CleanupCategories.All
+            .Where(category => category.Platforms.Contains(platform.Kind))
             .SelectMany(category => settings.Resolve(category, environment).Folders)
             .ToList();
 

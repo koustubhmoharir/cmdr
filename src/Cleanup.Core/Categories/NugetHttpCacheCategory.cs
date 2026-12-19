@@ -15,16 +15,16 @@ public sealed class NugetHttpCacheCategory : CleanupCategory
 
     public override bool Rebuildable => true;
 
-    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux];
+    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux, PlatformKind.Windows];
 
     public override TimeSpan DefaultIdle => TimeSpan.FromDays(1);
 
     public override IReadOnlyList<string> DefaultFolders(CleanupEnvironment environment) =>
-        [Path.Join(environment.Platform.HomeFolder, ".local", "share", "NuGet", "http-cache")];
+        [environment.Platform.Kind == PlatformKind.Windows ? Path.Join(environment.LocalAppData, "NuGet", "v3-cache") : Path.Join(environment.Platform.HomeFolder, ".local", "share", "NuGet", "http-cache")];
 
-    internal override bool AcceptsFolder(string folder) => CategoryHelpers.NameOf(folder) == "http-cache";
+    internal override bool AcceptsFolder(string folder) => CategoryHelpers.NameOf(folder) is "http-cache" or "v3-cache";
 
-    internal override string ExpectedFolder => "a folder named http-cache";
+    internal override string ExpectedFolder => "a folder named http-cache or v3-cache";
 
     internal override IEnumerable<string> Candidates(IReadOnlyList<string> folders, CleanupEnvironment environment) =>
         folders.SelectMany(CategoryHelpers.FilesBelow);

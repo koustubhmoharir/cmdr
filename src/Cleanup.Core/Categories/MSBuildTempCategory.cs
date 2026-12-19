@@ -20,7 +20,7 @@ public sealed class MSBuildTempCategory : CleanupCategory
 
     public override bool Rebuildable => true;
 
-    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux];
+    public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Linux, PlatformKind.Windows];
 
     public override bool DefaultSelected => true;
 
@@ -47,6 +47,6 @@ public sealed class MSBuildTempCategory : CleanupCategory
         }
 
         int? pid = CategoryHelpers.ProcessIdOf(PidName, name);
-        return pid is { } id && !environment.Platform.IsProcessRunning(id);
+        return environment.Platform.Kind == PlatformKind.Linux && pid is { } id && !environment.Platform.IsProcessRunning(id);
     }
 }

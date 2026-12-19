@@ -3,7 +3,7 @@
 A termex tab that shows what can be deleted to free disk space, how much each part would free, and deletes what the user
 chose. It replaces a shell script (`clean-disk.sh`), whose categories and conditions are the starting point.
 
-Status: done on Linux (`src/Cleanup.Core`, `src/Cleanup.Tui`); Windows is open. On 2026-12-19 the scanner listed the same
+Linux and Windows share `src/Cleanup.Core` and `src/Cleanup.Tui`. On 2026-12-19 the Linux scanner listed the same
 22,991 items (19.4 GB) as the script's dry run with `--all`, in 6 to 8 seconds instead of 67.
 
 ## Decisions (2026-12-19)
@@ -17,10 +17,9 @@ Status: done on Linux (`src/Cleanup.Core`, `src/Cleanup.Tui`); Windows is open. 
 - **One check, with its time shown.** The items are not checked again before they are deleted, as that adds little. The tab shows
   when the check was made, and the question warns when that is more than an hour ago and offers a new check.
 - **Deletion is permanent**, since the Trash would free nothing.
-- **Linux first, Windows later.** Everything that depends on the system is behind one interface, `ICleanupPlatform`: the walk
-  and its sizes, whether an item is in use, whether a process runs, who owns an item, and the default folders. Until Windows
-  is done, the scan says there that it is not supported. What has to be found out first is in
-  [cleanup-windows-questions.md](cleanup-windows-questions.md).
+- **Platform checks.** Linux takes a process snapshot from `/proc`. Windows checks sharing during the tree walk,
+  uses the current user SID for ownership and reads allocation, link counts and change times from file handles.
+  See the [Windows investigation](cleanup-windows-questions.md) for measurements and open questions.
 - **One config for both systems.** A category exists on some systems and is not shown on the others. A path of the other
   system is valid and ignored.
 

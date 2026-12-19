@@ -1,7 +1,7 @@
 # Clean up disk
 
 A tab of termex that shows what can be deleted to free disk space, and how much each part would free, and deletes what you
-tick. It works on Linux. On Windows it only says that it is not supported yet. The design is in
+tick. It works on Linux and Windows as a non-elevated user. The design is in
 [cleanup-design.md](cleanup-design.md).
 
 Open it with **Clean up disk** in the F10 menu, or by opening a [config](#config). Opening it only checks; nothing is deleted
@@ -40,6 +40,30 @@ the hints show the full path and warning for an item, or explain what deleting a
 **Deleting is permanent.** Nothing goes to the Trash, as that would free no space. The items are not checked again when you
 press Del, so look at the time of the check. When it is more than an hour old, the question says so and offers to check again.
 An item that is, or holds, a file open in a tab is kept. Links are deleted as links; what they point to is not touched.
+
+## Windows
+
+Windows scans the following locations by default. The table below gives the idle times and initial selections.
+
+| Category | Windows location |
+|---|---|
+| `goBuildTemp`, `msbuildTemp` | `go-build<digits>` and `MSBuildTemp<letters or digits>` under the Windows temporary folder |
+| `dotnetBundles` | Unpacked versions under `%TEMP%\.net` |
+| `goBuildCache` | `%LOCALAPPDATA%\go-build` or a configured `GOCACHE` folder named `go-build` |
+| `nugetHttpCache` | Files under `%LOCALAPPDATA%\NuGet\v3-cache` |
+| `npmCache` | `%LOCALAPPDATA%\npm-cache\_cacache` |
+
+Windows also supports configured `testOutput` and `dotnetBuildOutput` folders. For example, with
+`"allowed": ["C:/work"]` and `"dotnetBuildOutput": { "folders": ["C:/work/artifacts/bin"] }` under
+`categories`, the scanner looks for paths such as `C:/work/artifacts/bin/MyApp/Debug`. Other categories in
+the table below are Linux-only.
+
+The scanner compares the owner SID with the current user and refuses trees containing reparse points
+(including junctions) or offline entries. It briefly requests exclusive delete access on each entry and
+closes the handle without deleting anything. A sharing conflict triggers an in-use warning. Other failures
+to establish exclusive access trigger an unknown-use warning. This check may briefly block a competing open.
+It can miss activity such as mapped images without an open handle and use from another system. Stop builds
+and applications that use the selected folders and refresh with F5 before deleting.
 
 ## What it finds
 

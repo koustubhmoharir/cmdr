@@ -32,7 +32,8 @@ internal static class CategoryHelpers
     public static IEnumerable<string> Folders(string folder) => Entries(folder).Where(IsFolder);
 
     /// <summary>Whether the path is a folder, not a link to one.</summary>
-    public static bool IsFolder(string path) => Directory.Exists(path) && new DirectoryInfo(path).LinkTarget is null;
+    public static bool IsFolder(string path) => Directory.Exists(path) &&
+        (new DirectoryInfo(path).Attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline)) == 0;
 
     /// <summary>Whether the path is a file, not a link to one.</summary>
     public static bool IsFile(string path) => File.Exists(path) && new FileInfo(path).LinkTarget is null;
