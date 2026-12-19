@@ -20,7 +20,7 @@ public sealed class LanguageLifetimeTests
 
         IEnumerable<bool> Steps()
         {
-            using var dialog = new LanguageServersDialog(app, ["Go /first (1 tab)", "Go /second (2 tabs)"]);
+            using var dialog = new LanguageServersDialog(app, [new("Go", "/first", FieldKind.Folder), new("Go", "/second", FieldKind.Folder)]);
             app.AddTimeout(TimeSpan.FromMilliseconds(40), () =>
             {
                 app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);

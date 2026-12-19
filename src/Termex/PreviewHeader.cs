@@ -82,20 +82,8 @@ internal sealed class PreviewHeader : View
             return new PreviewHeaderLayout(string.Empty, string.Empty, shownStatus);
         }
 
-        // The path is split after its last separator, so that the directory keeps its trailing separator.
-        string shownPath = TextWidth.Clean(path);
-        int separator = shownPath.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
-        string directory = shownPath[..(separator + 1)];
-        string name = shownPath[(separator + 1)..];
-
-        // A name that does not fit alone is the only part that is cut at its end: the directory is then not shown at all.
-        int nameWidth = TextWidth.Columns(name);
-        if (nameWidth > room)
-        {
-            return new PreviewHeaderLayout(string.Empty, TextWidth.Truncate(name, room), shownStatus);
-        }
-
-        return new PreviewHeaderLayout(FilePaths.CutMiddle(directory, room - nameWidth), name, shownStatus);
+        var (directory, name) = FilePaths.FitPath(path, room);
+        return new PreviewHeaderLayout(directory, name, shownStatus);
     }
 
     /// <inheritdoc/>

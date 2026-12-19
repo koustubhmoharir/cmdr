@@ -16,11 +16,10 @@ internal sealed partial class LanguageController
         foreach (var browser in workspace.Browsers) browser.ShowServerCount(count);
     }
 
-    private static string Label(ServerProfile profile)
-    {
-        string language = profile.Family switch { "csharp" => "C#", "go" => "Go", _ => "TypeScript" };
-        return $"{language}  {profile.Solution ?? profile.Root}";
-    }
+    private static string Language(ServerProfile profile) =>
+        profile.Family switch { "csharp" => "C#", "go" => "Go", _ => "TypeScript" };
+
+    private static string Label(ServerProfile profile) => $"{Language(profile)}  {profile.Solution ?? profile.Root}";
 
     // A server that is still initializing has not yet sent didOpen for its tabs.
     private bool BelongsTo(CodeDocument doc, Project project) =>
@@ -62,7 +61,9 @@ internal sealed partial class LanguageController
         var rows = projects.Select(project =>
         {
             int tabs = _documents.Count(d => d.Server == project.Server);
-            return $"{Label(project.Server.Profile)}  ({tabs} {(tabs == 1 ? "tab" : "tabs")})";
+            var profile = project.Server.Profile;
+            return new DialogField(Language(profile), profile.Solution ?? profile.Root,
+                profile.Solution == null ? FieldKind.Folder : FieldKind.File, $"  ({tabs} {(tabs == 1 ? "tab" : "tabs")})");
         }).ToArray();
         using var dialog = new LanguageServersDialog(workspace.App, rows);
         workspace.App.Run(dialog);

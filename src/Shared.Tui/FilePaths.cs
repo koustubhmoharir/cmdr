@@ -166,4 +166,16 @@ public static class FilePaths
         tail = shown.Length - tailStart;
         return shown[..headEnd] + ellipsis + shown[tailStart..];
     }
+
+    /// <summary>Keep the last path segment whole when possible, shortening the directory first.</summary>
+    public static (string Directory, string Name) FitPath(string path, int width)
+    {
+        string shown = TextWidth.Clean(path);
+        int start = shown.LastIndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]) + 1;
+        string name = shown[start..];
+        int remaining = width - TextWidth.Columns(name);
+        return remaining < 0
+            ? ("", TextWidth.Truncate(name, Math.Max(0, width)))
+            : (CutMiddle(shown[..start], remaining), name);
+    }
 }

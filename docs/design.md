@@ -478,6 +478,10 @@ acting, or captures a snapshot and acts only on that.
 - **Dialogs** use the fork’s `DefaultButtonIndex` to set the default independently of button order.
   `Confirm.Ask` and `Confirm.Choose` default to the first choice. Dialog buttons take
   the bottom ~4 content rows: a view at content row r needs `Height ≥ r + 7`.
+- For read-only dialog information, use `FieldRow` and `DialogField` to align blue labels with
+  normal values. Keep the parent path muted and the final name bold, using the browser’s file
+  and folder colours. Use amber for warnings, with wording that makes the risk clear without colour.
+  Use `DialogField.List` for selectable rows and `DialogField.Wrap` for full details.
 - The command line shown in the info pane and copied with `c` is POSIX sh syntax, or PowerShell syntax on
   Windows (`CommandLineFormatter`; a program that is quoted, or that PowerShell would read as a keyword, a number
   or an operator, gets the `&` call operator). PowerShell passes batch-file arguments in its legacy mode, so a command

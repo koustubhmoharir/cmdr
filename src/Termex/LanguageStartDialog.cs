@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using Shared.Core;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -18,21 +17,28 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
         App = app;
         Title = "Start language server";
         Width = Dim.Func(_ => Math.Max(1, Math.Min(90, app.Screen.Width)));
-        Height = Dim.Func(_ => Math.Max(1, Math.Min(chooseSolution ? Math.Clamp(profile.Solutions.Length + 11, 14, 22) : 10, app.Screen.Height)));
+        Height = Dim.Func(_ => Math.Max(1, Math.Min(chooseSolution ? Math.Clamp(profile.Solutions.Length + 13, 16, 23) : 12, app.Screen.Height)));
         ServerProfile selected = profile;
         string language = profile.LanguageId switch { "csharp" => "C#", "go" => "Go", "typescript" => "TypeScript", "typescriptreact" => "TypeScript React", _ => profile.LanguageId };
-        Add(new Label { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Text = $"{language}: {ServerName(profile)}" });
-        var root = new Label { X = 0, Y = 1, Width = Dim.Fill(), Height = 1 };
-        var solution = new Label { X = 0, Y = 2, Width = Dim.Fill(), Height = 1 };
-        var trust = new Label { X = 0, Y = 3, Width = Dim.Fill(), Height = 1 };
-        var explanation = new Label { X = 0, Y = 4, Width = Dim.Fill(), Height = 2, Text = "Trust includes subfolders and is shared with Logvu.\nProject files and language servers may execute code." };
-        Add(root, solution, trust, explanation);
+        FieldRow Row(int y, DialogField field)
+        {
+            var row = new FieldRow(Math.Max(14, TextWidth.Columns(language) + 2), field) { X = 0, Y = y, Width = Dim.Fill(), Height = 1 };
+            Add(row);
+            return row;
+        }
+
+        Row(0, new(language, ServerName(profile)));
+        var root = Row(1, new("", ""));
+        var solution = Row(2, new("", ""));
+        var trust = Row(3, new("", ""));
+        var warning = Row(5, new("", "Projects can execute code during startup.", FieldKind.Warning));
+        var explanation = Row(6, new("", "Trust covers subfolders and is shared with Logvu."));
         var start = new Button { Text = "_Start" };
         void Refresh()
         {
-            int width = Math.Max(1, Math.Min(90, app.Screen.Width) - 19);
-            root.Text = $"Directory: {FilePaths.CutMiddle(selected.Root, width)}";
-            solution.Text = selected.Solution is { } s ? $"Solution: {Path.GetFileName(s)}" : selected.ProjectPath is { } p ? $"Project: {Path.GetFileName(p)}" : "";
+            root.Field = new("Directory", selected.Root, FieldKind.Folder);
+            solution.Field = selected.Solution is { } s ? new("Solution", Path.GetFileName(s), FieldKind.File)
+                : selected.ProjectPath is { } p ? new("Project", Path.GetFileName(p), FieldKind.File) : new("", "");
             bool needsTrust = trusted?.IsDirectoryTrusted(selected.Root) != true;
             try
             {
@@ -43,12 +49,12 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
             {
                 TrustFolder = null;
                 start.Enabled = false;
-                trust.Text = "Unable to resolve the trust folder.";
-                explanation.Visible = false;
+                trust.Field = new("Trust folder", "Unable to resolve this directory.", FieldKind.Warning);
+                warning.Visible = explanation.Visible = false;
                 return;
             }
-            trust.Text = TrustFolder == null ? "Folder is trusted." : $"Trust folder: {FilePaths.CutMiddle(TrustFolder, width)}";
-            explanation.Visible = needsTrust;
+            trust.Field = TrustFolder == null ? new("Trust", "Folder is trusted.") : new("Trust folder", TrustFolder, FieldKind.Folder);
+            warning.Visible = explanation.Visible = needsTrust;
             start.Text = needsTrust ? "_Trust and start" : "_Start";
         }
         if (chooseSolution && profile.Solutions.Length > 0)
@@ -56,8 +62,8 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
             var paths = profile.Solutions;
             string baseDirectory = Path.GetDirectoryName(paths[0])!;
             var names = paths.Select(path => Path.GetRelativePath(baseDirectory, path));
-            var list = new ListView { X = 0, Y = 7, Width = Dim.Fill(), Height = Dim.Fill() };
-            list.Source = new ListWrapper<string>(new ObservableCollection<string>(names));
+            var list = new ListView { X = 0, Y = 9, Width = Dim.Fill(), Height = Dim.Fill() };
+            list.Source = DialogField.List(names.Select(name => new DialogField("", name, FieldKind.File)).ToArray());
             int index = Array.FindIndex(paths, path => PathComparison.Comparer.Equals(path, profile.Solution));
             list.SelectedItem = Math.Max(0, index);
             selected = profile.SelectSolution(paths[list.SelectedItem ?? 0]);
@@ -67,7 +73,8 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
                 selected = profile.SelectSolution(paths[i]);
                 Refresh();
             };
-            Add(new Label { X = 0, Y = 6, Width = Dim.Fill(), Height = 1, Text = "Choose a solution:" }, list);
+            Row(8, new("", "Choose a solution", FieldKind.Heading));
+            Add(list);
         }
         Refresh();
         start.Accepting += (_, e) => { e.Handled = true; Result = selected; RequestStop(); };
@@ -77,10 +84,14 @@ internal sealed class LanguageStartDialog : Dialog<ServerProfile?>, IScopedDialo
         details.Accepting += (_, e) =>
         {
             e.Handled = true;
-            string command = string.Join(" ", new[] { selected.Executable }.Concat(selected.Arguments)
-                .Select(a => System.Text.Json.JsonSerializer.Serialize(a)));
-            Confirm.Choose(app, this, "Language server details",
-                $"{selected.Solution ?? selected.Root}\n{TrustFolder}\n{command}", ["OK"], _ => { });
+            var fields = new List<DialogField> { new("Directory", selected.Root, FieldKind.Folder) };
+            if (selected.Solution is { } path) fields.Add(new("Solution", path, FieldKind.File));
+            else if (selected.ProjectPath is { } project) fields.Add(new("Project", project, FieldKind.File));
+            if (TrustFolder != null) fields.Add(new("Trust folder", TrustFolder, FieldKind.Folder));
+            fields.Add(new("Executable", selected.Executable, FieldKind.File));
+            foreach (string argument in selected.Arguments)
+                fields.Add(new("Argument", argument, Path.IsPathFullyQualified(argument) ? FieldKind.File : FieldKind.Text));
+            DialogScope.Show(app, this, new LanguageInfoDialog(app, "Language server details", fields, ["_OK"]), _ => { });
         };
         AddButton(start);
         AddButton(details);

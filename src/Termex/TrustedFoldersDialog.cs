@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using Shared.Tui;
 using Terminal.Gui.App;
 using Terminal.Gui.Input;
@@ -18,20 +17,10 @@ internal sealed class TrustedFoldersDialog : Dialog
         Width = Dim.Func(_ => Math.Max(1, Math.Min(112, app.Screen.Width)));
         Height = Dim.Func(_ => Math.Max(1, Math.Min(Math.Max(6, folders.Count + 4), app.Screen.Height)));
         var list = new ListView { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill() };
-        int previousWidth = -1;
-        void RefreshRows()
-        {
-            int width = Math.Max(1, list.Viewport.Width);
-            if (width == previousWidth) return;
-            previousWidth = width;
-            int selected = list.SelectedItem ?? 0;
-            list.Source = new ListWrapper<string>(new ObservableCollection<string>(folders.Select(path => FilePaths.CutMiddle(path, width))));
-            list.SelectedItem = selected;
-        }
-        list.ViewportChanged += (_, _) => RefreshRows();
         if (folders.Count > 0)
         {
-            RefreshRows();
+            list.Source = DialogField.List(folders.Select(path => new DialogField("", path, FieldKind.Folder)).ToArray());
+            list.SelectedItem = 0;
             Add(list);
         }
         else

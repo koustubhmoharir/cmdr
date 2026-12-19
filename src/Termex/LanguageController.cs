@@ -229,25 +229,32 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         string state = server is null ? "Stopped" : server.Running
             ? string.Join(", ", Enum.GetValues<Feature>().Where(server.Supports)) : "Disconnected";
         string details = server?.Error ?? "";
-        Confirm.Choose(workspace.App, doc.Editor.View, "Language server",
-            $"{LanguageStartDialog.ServerName(profile)}\n{profile.Solution ?? profile.Root}\n{state}\n{details[..Math.Min(300, details.Length)]}",
-            choices.ToArray(), choice =>
+        var fields = new List<DialogField>
+        {
+            new("Server", LanguageStartDialog.ServerName(profile)),
+            new("Directory", profile.Root, FieldKind.Folder)
+        };
+        if (profile.Solution != null) fields.Add(new("Solution", profile.Solution, FieldKind.File));
+        fields.Add(new(server?.Running == true ? "Features" : "Status", state));
+        if (details.Length > 0) fields.Add(new("Error", details[..Math.Min(300, details.Length)], FieldKind.Warning));
+        var dialog = new LanguageInfoDialog(workspace.App, "Language server", fields, choices.ToArray());
+        DialogScope.Show(workspace.App, doc.Editor.View, dialog, closed =>
+        {
+            if (closed.Result is not int index) return;
+            switch (choices[index])
             {
-                if (choice is not int index) return;
-                switch (choices[index])
-                {
-                    case "Start": doc.Start(); break;
-                    case "Change root": ChangeRoot(doc, profile.Root); break;
-                    case "Change solution":
-                        AskToStart(doc, available, () => doc.Message("Language server connected."), choose: true);
-                        break;
-                    case "Stop": Stop(server!); break;
-                    case "Restart":
-                        Stop(server!);
-                        UseProfile(doc, profile, () => doc.Message("Language server connected."));
-                        break;
-                }
-            });
+                case "Start": doc.Start(); break;
+                case "Change root": ChangeRoot(doc, profile.Root); break;
+                case "Change solution":
+                    AskToStart(doc, available, () => doc.Message("Language server connected."), choose: true);
+                    break;
+                case "Stop": Stop(server!); break;
+                case "Restart":
+                    Stop(server!);
+                    UseProfile(doc, profile, () => doc.Message("Language server connected."));
+                    break;
+            }
+        });
     }
 
     private void ChangeRoot(CodeDocument doc, string root) =>
