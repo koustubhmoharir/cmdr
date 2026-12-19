@@ -28,6 +28,14 @@ internal sealed partial class BrowserView : View
     private readonly List<BrowserPane> _panes = [];
     private readonly View _divider;
     private readonly HintsLine _hints;
+    internal static readonly Key ServersKey = Key.F12.WithShift;
+    private Hint? _serversHint;
+
+    internal void ShowServerCount(int count)
+    {
+        _serversHint = KeyHints.Bound(ServersKey, $"Lang Serv ({count})");
+        ShowHints();
+    }
     private BrowserPane _active;
     private string _startFolder;
     private string? _startFile;
@@ -595,6 +603,7 @@ internal sealed partial class BrowserView : View
             return;
         }
 
+        if (_serversHint != null) right = KeyHints.Join(_serversHint, right);
         Hint middle = _panes.Count > 1
             ? KeyHints.Join(KeyHints.Bound(Key.C.WithAlt, "Alt+C Copy"), KeyHints.Bound(Key.M.WithAlt, "Alt+M Move"))
             : KeyHints.Bound(Key.Space, "Space Mark");

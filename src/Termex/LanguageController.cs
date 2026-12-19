@@ -12,6 +12,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         public readonly LanguageSession Server = new(profile);
         public readonly List<Action> Ready = [];
         public bool Starting = true;
+        public bool KeepOnStart;
     }
 
     private readonly List<CodeDocument> _documents = [];
@@ -89,15 +90,21 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         {
             if (choice != 1 || !doc.Active) { doc.Cancel(); return; }
             if (_projects.Any(p => Same(p.Server.Profile, profile))) { Use(doc, ready); return; }
-            var created = new Project(profile);
-            _projects.Add(created);
-            created.Ready.Add(ready);
             doc.Message("Starting language server…");
-            _ = Start(created, doc);
+            Launch(profile, doc, ready);
         });
     }
 
-    private async Task Start(Project project, CodeDocument origin)
+    private void Launch(ServerProfile profile, CodeDocument? origin, Action? ready = null)
+    {
+        var project = new Project(profile) { KeepOnStart = origin == null };
+        project.Server.Disconnected += () => Post(RefreshCounts);
+        _projects.Add(project);
+        if (ready != null) project.Ready.Add(ready);
+        _ = Start(project, origin);
+    }
+
+    private async Task Start(Project project, CodeDocument? origin)
     {
         Exception? failure = null;
         try { await Task.Run(project.Server.StartAsync).ConfigureAwait(false); }
@@ -109,13 +116,15 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
             if (failure != null)
             {
                 Stop(project.Server);
-                if (_documents.Contains(origin)) { origin.Cancel(); origin.Message(failure.Message, true); }
+                if (origin != null && _documents.Contains(origin)) { origin.Cancel(); origin.Message(failure.Message, true); }
+                else ((IBrowserHost)workspace).ShowInfo($"Language server failed: {failure.Message}");
                 return;
             }
             foreach (var doc in _documents) Attach(doc);
-            if (_documents.All(d => d.Server != project.Server)) Stop(project.Server);
+            if (!project.KeepOnStart && _documents.All(d => d.Server != project.Server)) Stop(project.Server);
             else
             {
+                RefreshCounts();
                 foreach (var action in project.Ready) action();
                 project.Ready.Clear();
             }
@@ -179,7 +188,9 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         {
             if (path is null) return;
             if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path)) { doc.Message("Enter an existing absolute path.", true); return; }
-            Detach(doc);
+            var previous = doc.Server;
+            doc.Disconnect();
+            if (previous != null && _documents.All(d => d.Server != previous)) Stop(previous);
             doc.RootOverride = path;
             doc.Start();
         });
@@ -188,25 +199,14 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     {
         if (_projects.RemoveAll(p => p.Server == server) == 0) return;
         foreach (var doc in _documents.Where(d => d.Server == server)) doc.Disconnect();
+        RefreshCounts();
         _stopping.RemoveAll(t => t.IsCompleted);
         _stopping.Add(Task.Run(async () => await server.DisposeAsync()));
     }
 
-    private void Detach(CodeDocument doc)
-    {
-        if (doc.Server is not { } server) return;
-        doc.Disconnect();
-        if (_disposed) return;
-        workspace.App.AddTimeout(TimeSpan.FromSeconds(10), () =>
-        {
-            if (!_disposed && _documents.All(d => d.Server != server)) Stop(server);
-            return false;
-        });
-    }
-
     internal void Remove(CodeDocument doc)
     {
-        Detach(doc);
+        if (doc.Server != null) doc.Disconnect();
         _documents.Remove(doc);
     }
 

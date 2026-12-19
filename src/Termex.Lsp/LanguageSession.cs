@@ -21,6 +21,11 @@ public sealed class LanguageSession(ServerProfile profile) : IAsyncDisposable
     private Task _written = Task.CompletedTask;
     private readonly CancellationTokenSource _lifetime = new();
     public ServerProfile Profile => profile;
+    public event Action? Disconnected
+    {
+        add => _server.Disconnected += value;
+        remove => _server.Disconnected -= value;
+    }
     public bool Running => _server.IsRunning && !_written.IsFaulted;
     public string Error => _written.Exception?.GetBaseException().Message ?? _server.LastError;
     private JsonElement Sync => _server.Capabilities.Field("textDocumentSync");

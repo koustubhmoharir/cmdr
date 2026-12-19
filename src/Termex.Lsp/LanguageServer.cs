@@ -19,6 +19,7 @@ public sealed class LanguageServer : IAsyncDisposable
     private volatile bool disposed, initialized, failed;
     private string lastError = "";
     public string LastError => lastError;
+    internal event Action? Disconnected;
     public bool IsRunning => initialized && process is { HasExited: false };
     public JsonElement Capabilities { get; private set; }
 
@@ -171,6 +172,7 @@ public sealed class LanguageServer : IAsyncDisposable
             {
                 lastError = ex.Message;
                 Kill();
+                Disconnected?.Invoke();
             }
             foreach (var entry in pending)
                 if (pending.TryRemove(entry.Key, out var request)) request.TrySetException(ex);

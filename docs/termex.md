@@ -61,6 +61,7 @@ one cannot be closed.
 
 | Key or gesture | Action |
 |---|---|
+| Lang Serv (N) or Shift+F12 | Show running language servers for all projects. Choose Restart or Stop for a server. |
 | Enter or double-click | Open the file, or enter the folder |
 | Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
@@ -414,9 +415,15 @@ The project's go.mod and build tags still govern source language features.
 TypeScript server selection does not change the project's emitted JS target
 or Node runtime. The legacy wrapper 6.1.0 requires Node 22.22.2 or newer.
 
-Tabs sharing a server see one another's unsaved changes. The last tab closing gives
-the server ten seconds before shutdown. Termex also stops its servers on quit.
-Choose Restart after a crash or a project configuration change.
+Tabs sharing a server see one another's unsaved changes. When you close the last
+tab using a server, choose **Stop**, **Leave running** or **Cancel close**.
+Closing several tabs asks once per affected server. A server left running stays
+available when you reopen a file in the same project.
+
+Click **Lang Serv (N)** in the directory browser or press Shift+F12 to manage
+running servers, including those with no open tabs. Filter by language or project
+directory and choose **Stop** or **Restart**. Restart reconnects open buffers
+with their unsaved text. Quitting termex stops every server without this prompt.
 
 Optional overrides go in the same [settings.json](#columns-and-formats) as browser
 preferences. The language keys are `csharp`, `go` and `typescript`. Each accepts

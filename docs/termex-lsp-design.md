@@ -106,8 +106,11 @@ on server capabilities. A missing provider disables only that feature.
 
 After initialization send didOpen for every registered buffer in that session using
 its latest in-memory contents, including hidden and newly created files. Order later
-opens and edits behind that snapshot. Keep hidden tabs synchronized. On last close,
-allow a short idle grace period, then shutdown and exit. On quit bound the wait and
+opens and edits behind that snapshot. Keep hidden tabs synchronized. Before closing the last
+tab of each affected server, ask whether to stop it or leave it running. Defer
+these decisions until the whole close succeeds. The browser's Lang Serv count
+includes idle servers. Its popup can stop or restart one using its existing
+trusted profile, even without a tab. On quit bound the wait and
 terminate remaining owned children. A crash invalidates pending operations. Restart
 on explicit retry, repeat initialization and replay live buffers. Avoid restart loops.
 

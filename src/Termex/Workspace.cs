@@ -109,7 +109,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     /// <summary>Chooses the editor of a file from the editors offered, beside the anchor when there is one. Null when cancelled. Replaced by tests.</summary>
     internal Func<IReadOnlyList<IEditorFactory>, System.Drawing.Rectangle?, IEditorFactory?> EditorPrompt { get; set; }
 
-    /// <summary>Asks whether to stop a running job on quit. Replaced by tests.</summary>
+    /// <summary>Asks about a running job on quit or a server losing its last document. Replaced by tests.</summary>
     internal Func<string, string, string[], int?> StopPrompt { get; set; }
 
     /// <summary>
@@ -196,6 +196,12 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
+        if (_browserShown && key == BrowserView.ServersKey && DialogScope.Of(_browser)?.HasOpenDialog != true)
+        {
+            key.Handled = true;
+            _languages.ShowServers();
+            return;
+        }
         if (Active is TextEditorSession { Code: { } code } && code.HandleKey(key))
         {
             key.Handled = true;
@@ -542,6 +548,14 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
                 }
             }
 
+            // Decide once per affected project before committing any close. Quit always shuts down all servers.
+            Action? settleServers = null;
+            if (!quit && !_languages.PrepareClose(targets.Select(t => t.Session), out settleServers))
+            {
+                Abort(null);
+                return;
+            }
+
             // Each session finishes its running work in turn. One that keeps its tab stops the close, and the sessions not finished yet are released.
             while (_asked.Count > 0)
             {
@@ -550,6 +564,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
                 if (!work.FinishClose()) { Abort(tab); return; }
             }
 
+            settleServers?.Invoke();
             int oldIndex = _active == null ? 0 : _tabs.TakeWhile(t => t != _active).Count(t => !targets.Contains(t));
             bool activeClosed = _active != null && targets.Contains(_active);
 
@@ -698,6 +713,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         DialogScope.Mark(browser);
         _area.Add(browser);
         _browsers.Insert(index, browser);
+        browser.ShowServerCount(_languages.RunningCount);
         return browser;
     }
 
