@@ -79,7 +79,7 @@ public sealed class SavedQueryTests : IDisposable
             clock: () => TimeSpan.Zero,
             writeRaw: _ => { },
             // The Activity tab is left out: these tests are about the saved queries of the Open list, whose rows they count and position.
-            builtInTabs: provider => _offersBuiltIns ? BuiltInTabs.For(provider).Where(definition => definition.Kind != BuiltInTabs.Activity).ToList() : []);
+            builtInTabs: provider => _offersBuiltIns ? BuiltInTabs.For(provider).Where(definition => definition.Kind == BuiltInTabs.TablesAndViews).ToList() : []);
     }
 
     [Fact]

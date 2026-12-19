@@ -1,4 +1,5 @@
 using Dbx.Core.Activity;
+using Dbx.Core.Connections;
 using Dbx.Core.Providers;
 using Shared.Tui;
 using Terminal.Gui.App;
@@ -55,6 +56,7 @@ internal abstract class BuiltInTabView : View
 /// <param name="Activity">The activity loader of the window's configuration, as it is when the view is made.</param>
 /// <param name="FindSessionTab">Finds the query tab of this window that runs a server session (by its id) on the same server as the connection, or null.</param>
 /// <param name="GoToTab">Selects a query tab of this window (its connection and tab) and gives its editor the focus.</param>
+/// <param name="Opener">Opens connections using the window configuration.</param>
 internal sealed record BuiltInTabContext(
     IApplication App,
     ConnectionTab Connection,
@@ -64,7 +66,8 @@ internal sealed record BuiltInTabContext(
     Action<string, string> OpenQuery,
     IActivityLoader Activity,
     Func<int, TabOwner?> FindSessionTab,
-    Action<TabOwner> GoToTab);
+    Action<TabOwner> GoToTab,
+    ConnectionOpener Opener);
 
 /// <summary>A query tab of a connection tab, which owns a server session: the connection the tab is in, and the tab.</summary>
 /// <param name="Connection">The connection tab that holds the query tab.</param>
@@ -111,6 +114,22 @@ internal static class BuiltInTabs
                 Activity,
                 "The sessions on the server: what they run and for how long.",
                 context => new ActivityView(context)));
+        }
+
+        if (string.Equals(provider.InvariantName, KnownProviders.SqlServer.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            tabs.Add(new(new("sql-server-access", "Logins and users"), "Manage server logins, database users, mappings and role memberships.",
+                context => new SqlServerAccessView(context)));
+        }
+        else if (string.Equals(provider.InvariantName, KnownProviders.PostgreSql.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            tabs.Add(new(new("postgres-access", "Roles and users"), "Manage login and group roles, memberships and database access.",
+                context => new PostgresAccessView(context)));
+        }
+        else if (string.Equals(provider.InvariantName, KnownProviders.Oracle.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            tabs.Add(new(new("oracle-access", "Users and roles"), "Manage users and role grants in the current container.",
+                context => new OracleAccessView(context)));
         }
 
         return tabs;

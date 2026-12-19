@@ -1158,7 +1158,8 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
         OpenGeneratedQuery,
         _activityLoader,
         session => FindSessionTab(connection, session),
-        GoToTab);
+        GoToTab,
+        OpenerFor(Config));
 
     // A built-in tab's request for a query tab with generated text: the tab opens after the selected one, unmodified, and the editor shows it
     // with the focus, as a new query does.

@@ -249,7 +249,7 @@ and the result of the attempt in its status row. Cancelling the dialog leaves db
 
 ### Queries
 
-Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views) and [Sessions](#sessions)), then its saved
+Ctrl+P lists the connection's built-in tabs first (marked `tab`, see [Tables and views](#tables-and-views), [Accounts](#accounts) and [Sessions](#sessions)), then its saved
 queries and the provider's built-in ones (tables, views, columns and indexes of a table, routines, sizes or row counts).
 Type to filter; Enter opens the entry in a new tab, or selects its tab when it is open; F2 or Ctrl+R renames and Del
 removes a saved query. A query with `{{@p}}` parameters asks for their values before each run, prefilled with the last
@@ -324,6 +324,39 @@ the generated statement in a query tab. Press F5 to execute it, then return to T
 | Alt+R | Load the list again (expanded objects load their details again) |
 | Alt+S | Open the table statement menu (CRUD and supported DDL) or generate a select for a view |
 | Esc | In the filter: clear it |
+
+### Accounts
+
+Open **Ctrl+P** and type `users` to find the account tab for the selected connection. **Ctrl+F** filters the
+list. Move through the rows to see details, press **Enter** for actions on the selected row, **Insert** to
+create an account or **Alt+R** to reload. The database determines which accounts you can see and change.
+
+Changes use a separate connection with your current credentials. Check the account and action before
+choosing **Yes**. **No** is the default. Passwords are entered twice in masked fields and never put in a
+query tab. If you change a password used by a saved connection, update the connection or its secret
+separately before reconnecting.
+
+#### SQL Server — Logins and users
+
+Select a server login to see its default database, server roles and matching database users. You can
+create a SQL login, change its password, enable or disable it, set its default database and edit server
+role membership. To map a login, select **Create database user** on the login, choose a database and
+enter a user name. Select a database user to remap it to a different login or change its database roles.
+A missing mapping can mean the login is hidden from your account. Inaccessible databases are marked.
+
+#### PostgreSQL — Roles and users
+
+Insert creates a role with a password and LOGIN or a group role with NOLOGIN. Enter lets you switch
+LOGIN on or off, change a password, grant or revoke membership and edit direct CONNECT grants for a
+database. A role can retain effective CONNECT after a direct grant is revoked, for example through PUBLIC
+or an inherited role. LOGIN and the server's authentication rules still apply.
+
+#### Oracle — Users and roles
+
+The tab shows the current container, account status, direct roles and system privileges. With access
+to the DBA catalog you can create users and roles, change passwords, lock or unlock accounts and manage
+role grants and CREATE SESSION. A new user needs CREATE SESSION to sign in. Enter names in the exact case
+you want Oracle to store. With limited dictionary access the tab shows your own account and its grants.
 
 ### Sessions
 
