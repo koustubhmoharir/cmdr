@@ -8,4 +8,7 @@ public enum SqlDialectKind
 
     /// <summary>PostgreSQL.</summary>
     PostgreSql,
+
+    /// <summary>Oracle Database.</summary>
+    Oracle,
 }

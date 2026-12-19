@@ -56,10 +56,10 @@
       "properties": {
         "provider": {
           "anyOf": [
-            { "type": "string", "enum": [ "Microsoft.Data.SqlClient", "Npgsql" ] },
-            { "type": "string", "pattern": "^(?:[mM][iI][cC][rR][oO][sS][oO][fF][tT]\\.[dD][aA][tT][aA]\\.[sS][qQ][lL][cC][lL][iI][eE][nN][tT]|[nN][pP][gG][sS][qQ][lL])$" }
+            { "type": "string", "enum": [ "Microsoft.Data.SqlClient", "Npgsql", "Oracle.ManagedDataAccess.Client" ] },
+            { "type": "string", "pattern": "^(?:[mM][iI][cC][rR][oO][sS][oO][fF][tT]\\.[dD][aA][tT][aA]\\.[sS][qQ][lL][cC][lL][iI][eE][nN][tT]|[nN][pP][gG][sS][qQ][lL]|[oO][rR][aA][cC][lL][eE]\\.[mM][aA][nN][aA][gG][eE][dD][dD][aA][tT][aA][aA][cC][cC][eE][sS][sS]\\.[cC][lL][iI][eE][nN][tT])$" }
           ],
-          "description": "The ADO.NET provider: Microsoft.Data.SqlClient (SQL Server) or Npgsql (PostgreSQL). Matched ignoring case. There is no default; a connection always names one."
+          "description": "The ADO.NET provider: Microsoft.Data.SqlClient (SQL Server), Npgsql (PostgreSQL) or Oracle.ManagedDataAccess.Client (Oracle). Matched ignoring case. There is no default; a connection always names one."
         },
         "connectionString": {
           "type": "string",

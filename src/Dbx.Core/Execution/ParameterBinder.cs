@@ -1,5 +1,6 @@
 using System.Data.Common;
 using Dbx.Core.Templates;
+using Oracle.ManagedDataAccess.Client;
 
 namespace Dbx.Core.Execution;
 
@@ -19,6 +20,12 @@ internal static class ParameterBinder
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(dialect);
         ArgumentNullException.ThrowIfNull(values);
+
+        // ODP.NET defaults to positional binding, but a template can reuse a named bind.
+        if (command is OracleCommand oracle)
+        {
+            oracle.BindByName = true;
+        }
 
         foreach (BoundParameter value in values.OrderBy(parameter => parameter.Index))
         {

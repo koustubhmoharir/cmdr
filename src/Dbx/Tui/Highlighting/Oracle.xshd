@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Oracle lexical rules; vocabulary is added by SqlHighlighting. -->
+<SyntaxDefinition name="Oracle" xmlns="http://icsharpcode.net/sharpdevelop/syntaxdefinition/2008">
+  <Color name="Comment" foreground="#6a9955" category="CodeComment" />
+  <Color name="String" foreground="#ce9178" category="CodeString" />
+  <Color name="QuotedName" foreground="#9cdcfe" category="CodeIdentifier" />
+  <Color name="Number" foreground="#b5cea8" category="CodeNumber" />
+  <Color name="Keyword" foreground="#569cd6" category="CodeKeyword" />
+  <Color name="Function" foreground="#dcdcaa" category="CodeFunctionName" />
+  <Color name="Type" foreground="#4ec9b0" category="CodeType" />
+  <Color name="Variable" foreground="#9cdcfe" category="CodeAttribute" />
+  <Color name="Placeholder" foreground="#c586c0" category="CodePreprocessor" />
+
+  <!-- A template placeholder. A backslash before the braces makes it literal; an unclosed one runs to the end of its line. -->
+  <RuleSet name="Placeholders">
+    <Span color="Placeholder" begin="(?&lt;!\\)\{\{" end="\}\}" />
+  </RuleSet>
+
+  <!-- A block comment's contents: the same comment again, so that comments nest; and the placeholders. -->
+  <RuleSet name="BlockComment">
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" ruleSet="BlockComment" />
+    <Import ruleSet="Placeholders" />
+  </RuleSet>
+
+  <RuleSet ignoreCase="true">
+    <Import ruleSet="Placeholders" />
+
+    <Span color="Comment" begin="--" end="$">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+      </RuleSet>
+    </Span>
+    <Span color="Comment" multiline="true" begin="/\*" end="\*/" ruleSet="BlockComment" />
+
+    <Span color="String" multiline="true" begin="'" end="'(?!')">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+        <Span color="String" begin="'(?=')" end="'" />
+      </RuleSet>
+    </Span>
+
+    <!-- "name" with "" as the escaped quote, taken by a nested span as in SqlServer.xshd. -->
+    <Span color="QuotedName" begin="&quot;" end="&quot;(?!&quot;)">
+      <RuleSet>
+        <Import ruleSet="Placeholders" />
+        <Span color="QuotedName" begin="&quot;(?=&quot;)" end="&quot;" />
+      </RuleSet>
+    </Span>
+
+    <Rule color="Variable">:[A-Za-z_][A-Za-z0-9_]*</Rule>
+    <Rule color="Number">(?&lt;![\w.])(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?(?![\w.])</Rule>
+  </RuleSet>
+</SyntaxDefinition>

@@ -4,6 +4,7 @@ using System.Text;
 using Dbx.Core.Providers;
 using Microsoft.Data.SqlClient;
 using Npgsql;
+using Oracle.ManagedDataAccess.Client;
 
 namespace Dbx.Core.Connections;
 
@@ -28,7 +29,7 @@ public static class PasswordRequirement
     /// <summary>
     /// Says whether the connection needs a password to be asked for. SQL Server needs one for a SQL or Active Directory password
     /// login with a user id that the string gives no password for. PostgreSQL needs one for a password login with no integrated
-    /// security, no client certificate, no <c>PGPASSWORD</c> and no matching entry in the pgpass file. Other providers never need one.
+    /// security, no client certificate, no <c>PGPASSWORD</c> and no matching entry in the pgpass file. Oracle prompts for named users except external authentication (<c>/</c>).
     /// </summary>
     /// <param name="provider">The provider of the connection.</param>
     /// <param name="connectionString">The stored connection string, which may hold secret placeholders.</param>
@@ -63,6 +64,11 @@ public static class PasswordRequirement
             {
                 return null;
             }
+        }
+
+        if (builder is OracleConnectionStringBuilder oracle && !string.IsNullOrEmpty(oracle.UserID) && oracle.UserID != "/")
+        {
+            return new PasswordNeed(oracle.UserID);
         }
 
         if (string.Equals(provider.InvariantName, KnownProviders.SqlServer.InvariantName, StringComparison.OrdinalIgnoreCase))

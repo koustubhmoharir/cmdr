@@ -1,12 +1,12 @@
 using Dbx.Core.Templates;
 using Microsoft.Data.SqlClient;
 using Npgsql;
+using Oracle.ManagedDataAccess.Client;
 
 namespace Dbx.Core.Providers;
 
 /// <summary>
-/// The providers dbx supports in its first cut. This is data only: a provider's factory and login-failure test come with the
-/// registry that a later milestone adds. There is no default provider; a connection always names one.
+/// The providers dbx supports. There is no default provider; a connection always names one.
 /// </summary>
 public static class KnownProviders
 {
@@ -29,8 +29,16 @@ public static class KnownProviders
         PostgresDialect.Instance,
         NpgsqlFactory.Instance);
 
+    /// <summary>Oracle through the managed ODP.NET driver.</summary>
+    public static readonly ProviderInfo Oracle = new(
+        "Oracle.ManagedDataAccess.Client",
+        "Oracle",
+        ["Password"],
+        OracleDialect.Instance,
+        OracleClientFactory.Instance);
+
     /// <summary>Every known provider, in the order the messages list them.</summary>
-    public static readonly IReadOnlyList<ProviderInfo> All = [SqlServer, PostgreSql];
+    public static readonly IReadOnlyList<ProviderInfo> All = [SqlServer, PostgreSql, Oracle];
 
     /// <summary>
     /// The provider with the given invariant name, matched ignoring case as SheetKraft does; null when no known provider has it.

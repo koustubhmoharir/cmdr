@@ -10,7 +10,7 @@ namespace Dbx.Tui;
 
 /// <summary>
 /// The SQL highlighting definitions of the query editors: one per dialect, built from the embedded lexical grammar of the dialect
-/// (<c>SqlServer.xshd</c>, <c>PostgreSql.xshd</c>) and the dialect's <see cref="SqlVocabulary"/>. The vocabulary is added to the grammar's
+/// (<c>SqlServer.xshd</c>, <c>PostgreSql.xshd</c>, <c>Oracle.xshd</c>) and the dialect's <see cref="SqlVocabulary"/>. The vocabulary is added to the grammar's
 /// main rule set in code, so that the word lists exist once. The definitions are built once per process and are not registered in the
 /// global <see cref="HighlightingManager"/>.
 /// </summary>
@@ -33,6 +33,9 @@ internal static class SqlHighlighting
     private static readonly Lazy<IHighlightingDefinition> PostgreSqlDefinition =
         new(() => Build(SqlVocabulary.PostgreSql, "PostgreSql.xshd", dollarTags: true));
 
+    private static readonly Lazy<IHighlightingDefinition> OracleDefinition =
+        new(() => Build(SqlVocabulary.Oracle, "Oracle.xshd", dollarTags: false));
+
     /// <summary>
     /// The highlighting definition of the provider's SQL dialect. The same instance is returned on every call.
     /// </summary>
@@ -42,13 +45,13 @@ internal static class SqlHighlighting
     internal static IHighlightingDefinition? For(ProviderInfo provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
-        SqlVocabulary? vocabulary = SqlVocabulary.For(provider.Dialect);
-        if (vocabulary is null)
+        return SqlVocabulary.For(provider.Dialect)?.Dialect switch
         {
-            return null;
-        }
-
-        return ReferenceEquals(vocabulary, SqlVocabulary.SqlServer) ? SqlServerDefinition.Value : PostgreSqlDefinition.Value;
+            SqlDialectKind.SqlServer => SqlServerDefinition.Value,
+            SqlDialectKind.PostgreSql => PostgreSqlDefinition.Value,
+            SqlDialectKind.Oracle => OracleDefinition.Value,
+            _ => null,
+        };
     }
 
     /// <summary>

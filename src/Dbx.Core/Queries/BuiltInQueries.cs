@@ -11,6 +11,7 @@ public static class BuiltInQueries
 {
     private static readonly ParameterSpec PostgresSchema = new("schema", ParameterType.Text, true, "public", false);
     private static readonly ParameterSpec PostgresTable = new("table", ParameterType.Text, false, null, false);
+    private static readonly ParameterSpec OracleTable = new("table_name", ParameterType.Text, false, null, false);
     private static readonly ParameterSpec SqlServerSchema = new("schema", ParameterType.Text, true, "dbo", false);
     private static readonly ParameterSpec SqlServerTable = new("table", ParameterType.Text, false, null, false);
 
@@ -81,6 +82,63 @@ public static class BuiltInQueries
             from pg_catalog.pg_views
             where schemaname not in ('pg_catalog', 'information_schema')
             order by schemaname, viewname
+            """,
+            []),
+    ];
+
+    private static readonly IReadOnlyList<BuiltInQuery> OracleQueries =
+    [
+        new BuiltInQuery(
+            "Columns of a table",
+            """
+            select column_name as name, data_type as type, nullable, data_default as "default", column_id as ordinal
+            from user_tab_columns
+            where table_name = {{@table_name}}
+            order by column_id
+            """,
+            [OracleTable]),
+        new BuiltInQuery(
+            "Functions and procedures",
+            """
+            select object_name as name, object_type as kind
+            from user_objects
+            where object_type in ('FUNCTION', 'PROCEDURE')
+            order by object_name, object_type
+            """,
+            []),
+        new BuiltInQuery(
+            "Indexes of a table",
+            """
+            select index_name as name, index_type as kind, uniqueness as "unique"
+            from user_indexes
+            where table_name = {{@table_name}}
+            order by index_name
+            """,
+            [OracleTable]),
+        new BuiltInQuery(
+            "Table sizes",
+            """
+            select segment_name as name, sum(bytes) as table_bytes
+            from user_segments
+            where segment_type in ('TABLE', 'TABLE PARTITION', 'TABLE SUBPARTITION')
+            group by segment_name
+            order by table_bytes desc, name
+            """,
+            []),
+        new BuiltInQuery(
+            "Tables",
+            """
+            select table_name as name
+            from user_tables
+            order by table_name
+            """,
+            []),
+        new BuiltInQuery(
+            "Views",
+            """
+            select view_name as name
+            from user_views
+            order by view_name
             """,
             []),
     ];
@@ -180,6 +238,11 @@ public static class BuiltInQueries
         if (string.Equals(provider.InvariantName, KnownProviders.SqlServer.InvariantName, StringComparison.OrdinalIgnoreCase))
         {
             return SqlServerQueries;
+        }
+
+        if (string.Equals(provider.InvariantName, KnownProviders.Oracle.InvariantName, StringComparison.OrdinalIgnoreCase))
+        {
+            return OracleQueries;
         }
 
         return [];

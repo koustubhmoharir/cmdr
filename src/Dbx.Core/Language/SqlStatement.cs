@@ -60,6 +60,9 @@ public static class SqlStatement
     /// <summary>The keywords of SQL Server, compared ignoring case.</summary>
     private static readonly HashSet<string> SqlServerKeywords = new(SqlVocabulary.SqlServer.Keywords, StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The keywords of Oracle, compared ignoring case.</summary>
+    private static readonly HashSet<string> OracleKeywords = new(SqlVocabulary.Oracle.Keywords, StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The keywords of PostgreSQL, compared ignoring case.</summary>
     private static readonly HashSet<string> PostgreSqlKeywords = new(SqlVocabulary.PostgreSql.Keywords, StringComparer.OrdinalIgnoreCase);
 
@@ -105,7 +108,12 @@ public static class SqlStatement
             }
         }
 
-        var walk = new Walk(span, dialect == SqlDialectKind.SqlServer ? SqlServerKeywords : PostgreSqlKeywords);
+        var walk = new Walk(span, dialect switch
+        {
+            SqlDialectKind.SqlServer => SqlServerKeywords,
+            SqlDialectKind.Oracle => OracleKeywords,
+            _ => PostgreSqlKeywords,
+        });
         walk.Run();
         return new StatementAnalysis(start, end, walk.References, walk.FromListCommas);
     }

@@ -134,9 +134,9 @@ public sealed class SqlVocabularyTests
     }
 
     [Fact]
-    public void For_maps_a_missing_dialect_and_the_Oracle_dialect_to_null()
+    public void For_maps_a_missing_dialect_to_null()
     {
         Assert.Null(SqlVocabulary.For(null));
-        Assert.Null(SqlVocabulary.For(OracleDialect.Instance));
+        Assert.Same(SqlVocabulary.Oracle, SqlVocabulary.For(OracleDialect.Instance));
     }
 }

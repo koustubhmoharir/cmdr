@@ -121,6 +121,38 @@ public sealed class SqlVocabulary
         "varying", "xml",
     ];
 
+    private static readonly string[] OracleKeywords =
+    [
+        "access", "add", "all", "alter", "and", "any", "as", "asc", "audit", "between", "by", "case", "check", "cluster",
+        "column", "comment", "compress", "connect", "create", "current", "decimal", "default", "delete", "desc",
+        "distinct", "drop", "else", "end", "exclusive", "exists", "file", "float", "for", "from", "grant", "group",
+        "having", "identified", "immediate", "in", "increment", "index", "initial", "insert", "integer", "intersect",
+        "into", "is", "level", "like", "lock", "long", "maxextents", "minus", "mlslabel", "mode", "modify", "noaudit",
+        "nocompress", "not", "nowait", "null", "number", "of", "offline", "on", "online", "option", "or", "order",
+        "pctfree", "prior", "privileges", "public", "raw", "rename", "resource", "revoke", "row", "rowid", "rownum",
+        "rows", "select", "session", "set", "share", "size", "smallint", "start", "successful", "synonym", "sysdate",
+        "table", "then", "to", "trigger", "uid", "union", "unique", "update", "user", "validate", "values", "view",
+        "whenever", "where", "with", "join", "inner", "outer", "left", "right", "full", "fetch", "offset", "only", "over",
+        "partition", "merge", "when", "matched", "using", "begin", "commit", "rollback", "sequence", "procedure",
+        "function",
+    ];
+
+    private static readonly string[] OracleFunctions =
+    [
+        "abs", "avg", "cast", "coalesce", "count", "decode", "dense_rank", "extract", "length", "listagg", "lower", "max",
+        "min", "nvl", "nvl2", "nullif", "rank", "round", "row_number", "substr", "sum", "to_char", "to_date", "to_number",
+        "to_timestamp", "trim", "trunc", "upper",
+    ];
+
+    private static readonly string[] OracleTypes =
+    [
+        "binary_double", "binary_float", "blob", "char", "clob", "date", "nchar", "nclob", "nvarchar2", "timestamp",
+        "varchar", "varchar2",
+    ];
+
+    /// <summary>The vocabulary of Oracle Database.</summary>
+    public static readonly SqlVocabulary Oracle = new(SqlDialectKind.Oracle, OracleKeywords, OracleFunctions, OracleTypes);
+
     /// <summary>The vocabulary of Microsoft SQL Server (T-SQL). Declared after its word lists, which the static initialiser reads.</summary>
     public static readonly SqlVocabulary SqlServer = new(SqlDialectKind.SqlServer, SqlServerKeywords, SqlServerFunctions, SqlServerTypes);
 
@@ -161,11 +193,12 @@ public sealed class SqlVocabulary
     /// The vocabulary of a dialect, or null when the dialect has none (and so templates and highlighting are not offered for it).
     /// </summary>
     /// <param name="dialect">The dialect of a provider, or null for a provider without one.</param>
-    /// <returns>The vocabulary of Microsoft SQL Server or of PostgreSQL; null for any other dialect.</returns>
+    /// <returns>The vocabulary for the dialect, or null if the editor has none.</returns>
     public static SqlVocabulary? For(ISqlDialect? dialect) => dialect switch
     {
         SqlServerDialect => SqlServer,
         PostgresDialect => PostgreSql,
+        OracleDialect => Oracle,
         _ => null,
     };
 

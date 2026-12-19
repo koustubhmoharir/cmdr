@@ -15,9 +15,12 @@ public static class SqlNames
     /// <summary>The PostgreSQL keywords, compared ignoring case, for quoting.</summary>
     private static readonly HashSet<string> PostgreSqlKeywordSet = new(SqlVocabulary.PostgreSql.Keywords, StringComparer.OrdinalIgnoreCase);
 
+    private static readonly HashSet<string> OracleKeywordSet = new(
+        SqlVocabulary.Oracle.Keywords.Concat(SqlVocabulary.Oracle.Types), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// The text of a name in SQL. A name stays as it is when it is a plain word (a letter or underscore, then letters, digits or
-    /// underscores), is not a keyword of the dialect and, on PostgreSQL, has no upper-case letter. Any other name is quoted with the
+    /// underscores), is not a keyword of the dialect and keeps its case when unquoted. Any other name is quoted with the
     /// dialect's identifier quoting. With no known dialect, a name is quoted only when it is not a plain word, in ANSI double quotes,
     /// and no keyword is checked.
     /// </summary>
@@ -34,6 +37,13 @@ public static class SqlNames
         {
             // ANSI double quotes: the same text as PostgreSQL's quoting.
             return plain ? name : PostgresDialect.Instance.QuoteIdentifier(name);
+        }
+
+        if (dialect == SqlDialectKind.Oracle)
+        {
+            return plain && name[0] != '_' && !name.Any(char.IsLower) && !OracleKeywordSet.Contains(name)
+                ? name
+                : OracleDialect.Instance.QuoteIdentifier(name);
         }
 
         HashSet<string> keywords = dialect == SqlDialectKind.SqlServer ? SqlServerKeywordSet : PostgreSqlKeywordSet;

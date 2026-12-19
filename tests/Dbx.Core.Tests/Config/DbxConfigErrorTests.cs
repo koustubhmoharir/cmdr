@@ -37,8 +37,8 @@ public class DbxConfigErrorTests
         { """{"connections": {"c": {"connectionString": "Host=a"}}}""", "connection 'c': provider: is required", "/connections/c", false },
         { """{"connections": {"c": {"provider": "Npgsql"}}}""", "connection 'c': connectionString: is required", "/connections/c", false },
         { """{"connections": {"c": {"provider": 1, "connectionString": "Host=a"}}}""", "connection 'c': provider: expected a string, found a number", "/connections/c/provider", false },
-        { """{"connections": {"c": {"provider": "Oracle", "connectionString": "Host=a"}}}""", "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql", "/connections/c/provider", false },
-        { """{"connections": {"c": {"provider": "", "connectionString": "Host=a"}}}""", "connection 'c': provider: unknown provider ''; known providers are Microsoft.Data.SqlClient, Npgsql", "/connections/c/provider", false },
+        { """{"connections": {"c": {"provider": "Oracle", "connectionString": "Host=a"}}}""", "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client", "/connections/c/provider", false },
+        { """{"connections": {"c": {"provider": "", "connectionString": "Host=a"}}}""", "connection 'c': provider: unknown provider ''; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client", "/connections/c/provider", false },
         { """{"connections": {"c": {"provider": "Npgsql", "connectionString": 5}}}""", "connection 'c': connectionString: expected a string, found a number", "/connections/c/connectionString", false },
         { """{"connections": {"c": {"provider": "Npgsql", "connectionString": null}}}""", "connection 'c': connectionString: expected a string, found null", "/connections/c/connectionString", false },
         { """{"connections": {"c": {"provider": "Npgsql", "provider": "Npgsql", "connectionString": "Host=a"}}}""", "connection 'c': duplicate member 'provider'", "/connections/c/provider", true },
@@ -115,7 +115,7 @@ public class DbxConfigErrorTests
 
         Assert.Equal(3, problems.Count);
         AssertError(problems[0], "x: unknown member", "/x", true);
-        AssertError(problems[1], "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql", "/connections/c/provider", false);
+        AssertError(problems[1], "connection 'c': provider: unknown provider 'Oracle'; known providers are Microsoft.Data.SqlClient, Npgsql, Oracle.ManagedDataAccess.Client", "/connections/c/provider", false);
         AssertError(problems[2], "connection 'c', query 'q': sql: unclosed placeholder '{{' at line 1, column 8", "/connections/c/queries/q/sql", false);
     }
 
