@@ -9,6 +9,8 @@ namespace Termex;
 
 internal sealed class LanguageServersDialog : Dialog<(int Index, bool Restart)?>
 {
+    internal bool ManageTrustRequested { get; private set; }
+
     internal LanguageServersDialog(IApplication app, IReadOnlyList<string> rows)
     {
         Title = $"Language servers ({rows.Count})";
@@ -46,7 +48,13 @@ internal sealed class LanguageServersDialog : Dialog<(int Index, bool Restart)?>
         restart.Accepting += (_, e) => { e.Handled = true; Choose(true); };
         var close = new Button { Text = "_Close" };
         close.Accepting += (_, e) => { e.Handled = true; RequestStop(); };
-        AddButton(stop); AddButton(restart); AddButton(close);
+        var trust = new Button { Text = "_Manage trusted folders" };
+        trust.Accepting += (_, e) => { e.Handled = true; ManageTrustRequested = true; RequestStop(); };
+        AddButton(stop);
+        AddButton(restart);
+        AddButton(trust);
+        AddButton(close);
+        DefaultButtonIndex = 3;
         Initialized += (_, _) => (list ?? (View)close).SetFocus();
         TabRing.Attach(this);
     }

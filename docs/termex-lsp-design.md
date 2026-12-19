@@ -53,13 +53,14 @@ saving and quitting must work with no server installed or while one is starting.
 Prefer existing tools. Offer a per-user installation only on explicit requests for a missing default server. See [installation and version selection](termex.md#installing-language-servers). Store enabled state, executable, argument array, settings
 and per-folder overrides under `languageServers` in the existing user settings file.
 Preserve unknown settings. Resolve commands from user configuration or trusted tool
-locations, never implicitly from the browsed directory. Show the resolved executable
-and root before first launch and let the user trust that combination. Project loading
-can run build tools. A declined prompt leaves Text usable. Trust lasts for the lifetime of the server. A later launch requires a new decision.
+locations, never implicitly from the browsed directory. Project loading can run build tools.
+Ask for folder trust before launch when needed. Details shows the resolved command.
+Trust persists in logvu’s store and covers descendants. A trusted workspace starts
+without a prompt unless a solution choice is needed.
 
 | Files and LSP language ID | Suggested server | Root policy |
 | --- | --- | --- |
-| .cs · csharp | [Microsoft Roslyn](https://www.nuget.org/packages/roslyn-language-server) | Prefer a containing .slnx or .sln that includes the project, then the nearest .csproj directory. Warn and prefer the project directory when several solutions are present. |
+| .cs · csharp | [Microsoft Roslyn](https://www.nuget.org/packages/roslyn-language-server) | Prefer a containing .slnx or .sln that includes the project, then the nearest .csproj directory. Offer a solution choice when several solutions contain the project, unless a matching choice or session resolves it. |
 | .go · go | [gopls](https://go.dev/gopls/workspace) | Prefer the enclosing go.work covering the module, then go.mod. Let gopls determine build context. |
 | .ts, .mts, .cts · typescript and .tsx · typescriptreact | [TypeScript 7 native LSP](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) or [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) for older compilers | Nearest tsconfig.json, then package.json. Use an explicit common root for a multi-package workspace when needed. |
 | Later, .fs, .fsi, .fsx · fsharp | [FsAutoComplete](https://github.com/fsharp/FsAutoComplete) | Reuse solution discovery with .fsproj and add script handling. Verify any project-load requests separately. |
@@ -78,15 +79,12 @@ for SDK-style projects. The standalone tool is a prerelease. The guide lists the
 roslyn-language-server --stdio --autoLoadProjects --telemetryLevel off
 ```
 
-Send one workspace folder for the chosen root. Roslyn checks
-`dotnet.defaultSolution` in .vscode/settings.json before looking for a single
-.sln or .slnx at the root. Otherwise it may discover projects recursively up to
-a limit. Show any conflicting setting before launch. For ambiguous roots, verify
-explicit solution loading against the pinned version before offering a solution
-picker. Until then offer a narrower project root and avoid a broad automatic scan.
+For an identified solution, omit `--autoLoadProjects` and send `solution/open`
+with the chosen solution URI after initialization. Prefer the outermost matching
+solution and remember choices per project for the workspace lifetime.
 Do not rewrite VS Code settings. Roslyn can return empty results or decompiled
-definitions after the protocol handshake while projects are loading. With
-`--autoLoadProjects` and a project or solution at the root, wait for
+definitions while projects are loading. For explicit solutions and automatic
+project loading with a project or solution at the root, wait for
 `workspace/projectInitializationComplete` before attaching buffers and running
 queued commands. Loose files can receive no such notification. Test the first
 definition request from a cold start, including navigation from AddDialog to

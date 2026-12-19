@@ -1,4 +1,5 @@
 using Shared.Tui;
+using Shared.Core;
 using Termex.Lsp;
 
 namespace Termex;
@@ -18,7 +19,7 @@ internal sealed partial class LanguageController
     private static string Label(ServerProfile profile)
     {
         string language = profile.Family switch { "csharp" => "C#", "go" => "Go", _ => "TypeScript" };
-        return $"{language}  {profile.Root}";
+        return $"{language}  {profile.Solution ?? profile.Root}";
     }
 
     // A server that is still initializing has not yet sent didOpen for its tabs.
@@ -65,10 +66,65 @@ internal sealed partial class LanguageController
         }).ToArray();
         using var dialog = new LanguageServersDialog(workspace.App, rows);
         workspace.App.Run(dialog);
+        if (dialog.ManageTrustRequested) { ManageTrust(); return; }
         if (dialog.Result is not { } action) return;
         var selected = projects[action.Index];
         if (!_projects.Contains(selected)) return;
         Stop(selected.Server);
-        if (action.Restart) Launch(selected.Server.Profile, null);
+        if (!action.Restart) return;
+        var profile = selected.Server.Profile;
+        if (trusted != null && !trusted.IsDirectoryTrusted(profile.Root))
+        {
+            using var approval = new LanguageStartDialog(workspace.App, profile, false, trusted);
+            workspace.App.Run(approval);
+            if (approval.Result == null) return;
+            if (!SaveTrust(approval)) return;
+        }
+        Launch(profile, null);
+    }
+    internal void ManageTrust()
+    {
+        if (trusted is not { } store)
+        {
+            workspace.StopPrompt("Trusted folders", "The trusted folders store is unavailable.", ["_OK"]);
+            return;
+        }
+        while (store.TryRead(out var folders))
+        {
+            using var dialog = new TrustedFoldersDialog(workspace.App, folders);
+            workspace.App.Run(dialog);
+            if (dialog.AddRequested)
+            {
+                TextInputDialog.Ask(workspace.App, null, "Absolute directory path", "", path =>
+                {
+                    if (path == null) return;
+                    try
+                    {
+                        if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path)) throw new ArgumentException();
+                        string directory = PhysicalPath.ResolveExisting(path);
+                        if (workspace.StopPrompt("Trust directory", $"Trust {directory} and its descendants? Logvu scripts and Termex language servers may execute code there.", ["_Trust", "_Cancel"]) == 0
+                            && !store.TryTrust(directory))
+                            workspace.StopPrompt("Trusted folders", "Could not save trusted folders.", ["_OK"]);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        workspace.StopPrompt("Trusted folders", "Enter an existing absolute directory path.", ["_OK"]);
+                    }
+                });
+                continue;
+            }
+            if (dialog.RemovedIndex is not int index) return;
+            string folder = folders[index];
+            if (workspace.StopPrompt("Remove trust", $"Remove trust for {folder}? Servers that lose trust will stop.", ["_Remove", "_Cancel"]) != 0) continue;
+            var affected = _projects.Where(p => store.IsDirectoryTrusted(p.Server.Profile.Root)).ToArray();
+            if (!store.TryRemove(folder))
+            {
+                workspace.StopPrompt("Trusted folders", "Could not save trusted folders.", ["_OK"]);
+                continue;
+            }
+            foreach (var project in affected)
+                if (!store.IsDirectoryTrusted(project.Server.Profile.Root)) Stop(project.Server);
+        }
+        workspace.StopPrompt("Trusted folders", "Could not read trusted folders.", ["_OK"]);
     }
 }

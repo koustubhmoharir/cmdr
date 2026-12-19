@@ -10,38 +10,63 @@ namespace Termex.Tests;
 public sealed class ReferenceViewTests
 {
     [Fact]
-    public void Groups_filters_and_jumps_to_selected_match()
+    public void Groups_by_reference_count_and_navigates_collapsible_rows()
     {
         CodeLocation[] items =
         [
-            new("/project/a.cs", new(0, 1)),
-            new("/project/b.cs", new(2, 3)),
-            new("/project/a.cs", new(4, 5))
+            new("/project/src/deep/a.cs", new(0, 0)),
+            new("/project/src/deep/a.cs", new(1, 0)),
+            new("/project/src/deep/b.cs", new(2, 0)),
+            new("/project/other/c.cs", new(3, 0))
         ];
-        using var view = new ReferenceView("/project", items, ["alpha", "beta", "gamma"]);
-        Assert.Equal(new[] { -1, 0, 2, -1, 1 }, view.Rows.Select(row => row.Index));
-        CodeLocation? jumped = null;
-        view.Jump += item => jumped = item;
-        view.HandleKey(Key.CursorDown);
-        view.HandleKey(Key.Enter);
-        Assert.Equal(items[2], jumped);
-        view.HandleKey(Key.B);
-        Assert.Equal(new[] { -1, 1 }, view.Rows.Select(row => row.Index));
-        view.HandleKey(Key.Enter);
-        Assert.Equal(items[1], jumped);
-        view.HandleKey(Key.Esc);
-        Assert.Equal(5, view.Rows.Count);
+        using var view = new ReferenceView("/project", items, ["one", "two", "three", "four"]);
+        Assert.Contains("src/deep", view.Rows[0].Text);
+        Assert.Equal(0, view.SelectedIndex);
+        view.HandleKey(Key.CursorLeft); // file
+        view.HandleKey(Key.CursorLeft); // collapse file
+        Assert.DoesNotContain(view.Rows, r => r.Index == 0);
+        view.HandleKey(Key.CursorRight); // expand file
+        Assert.Contains(view.Rows, r => r.Index == 0);
+        view.HandleKey(Key.CursorLeft); // collapse file again
+        view.HandleKey(Key.CursorLeft); // directory
+        view.HandleKey(Key.CursorLeft); // collapse directory
+        Assert.DoesNotContain(view.Rows, r => r.Index == 2);
+        view.HandleKey(Key.CursorRight);
+        Assert.Contains(view.Rows, r => r.Index == 2);
     }
 
     [Fact]
-    public void Home_and_end_select_first_and_last_match()
+    public void Filtering_reveals_matches_and_restores_collapsed_state_and_selection()
     {
-        CodeLocation[] items = [new("/project/a", new(0, 0)), new("/project/b", new(1, 0))];
-        using var view = new ReferenceView("/project", items, ["one", "two"]);
-        view.HandleKey(Key.End);
+        CodeLocation[] items = [new("/project/src/a.cs", new(0, 0)), new("/project/src/a.cs", new(1, 0)), new("/project/src/b.cs", new(2, 0))];
+        using var view = new ReferenceView("/project", items, ["alpha", "beta", "gamma"]);
+        view.HandleKey(Key.CursorLeft);
+        view.HandleKey(Key.CursorLeft);
+        Assert.DoesNotContain(view.Rows, r => r.Index == 1);
+        view.HandleKey(Key.B);
+        Assert.Contains(view.Rows, r => r.Index == 1);
+        Assert.DoesNotContain(view.Rows, r => r.Index == 0);
+        view.HandleKey(Key.Esc);
+        Assert.DoesNotContain(view.Rows, r => r.Index == 1);
+        view.HandleKey(Key.CursorRight);
+        Assert.Contains(view.Rows, r => r.Index == 1);
+    }
+
+    [Fact]
+    public void Right_previews_and_enter_jumps_to_the_selected_match()
+    {
+        CodeLocation[] items = [new("/project/a.cs", new(0, 1)), new("/project/a.cs", new(2, 3))];
+        using var view = new ReferenceView("/project", items, ["alpha", "beta"]);
+        CodeLocation? preview = null, jump = null;
+        view.PreviewRequested += item => preview = item;
+        view.Jump += item => jump = item;
+        view.HandleKey(Key.CursorRight);
+        Assert.Equal(items[0], preview);
+        view.HandleKey(Key.CursorDown);
+        view.HandleKey(Key.Enter);
+        Assert.Equal(items[1], jump);
+        view.RefreshPreviews();
         Assert.Equal(1, view.SelectedIndex);
-        view.HandleKey(Key.Home);
-        Assert.Equal(0, view.SelectedIndex);
     }
 
     [Fact]
@@ -49,7 +74,7 @@ public sealed class ReferenceViewTests
     {
         using IApplication app = Application.Create();
         app.Init("ansi");
-        app.Driver!.SetScreenSize(60, 8);
+        app.Driver!.SetScreenSize(70, 8);
         using var window = new Window { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(), BorderStyle = LineStyle.None };
         CodeLocation[] items =
         [
@@ -73,20 +98,21 @@ public sealed class ReferenceViewTests
         {
             view.SetFocus();
             yield return true;
-            Assert.Contains("src/a.cs", UiScenario.Row(app, 1));
-            Assert.Contains("second code", UiScenario.Row(app, 3));
-            Assert.Contains("src/b.cs", UiScenario.Row(app, 4));
-            Assert.Contains("third code", UiScenario.Row(app, 5));
-            for (int i = 0; i < 8; i++) app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
+            Assert.Contains("src", UiScenario.Row(app, 1));
+            Assert.Contains("a.cs", UiScenario.Row(app, 2));
+            Assert.Contains("second code", UiScenario.Row(app, 4));
+            Assert.Contains("b.cs", UiScenario.Row(app, 5));
+            Assert.Contains("third code", UiScenario.Row(app, 6));
+            for (int i = 0; i < 8; i++) app.Keyboard.RaiseKeyDownEvent(Key.CursorRight.WithShift);
             yield return true;
-            Assert.Contains("END_MARKER", UiScenario.Row(app, 2));
-            for (int i = 0; i < 8; i++) app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+            Assert.Contains("END_MARKER", UiScenario.Row(app, 3));
+            for (int i = 0; i < 8; i++) app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft.WithShift);
             string beforeWheel = UiScenario.Row(app, 1);
             app.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.WheeledDown, ScreenPosition = new System.Drawing.Point(5, 3) });
             yield return true;
             string scrolled = UiScenario.Row(app, 1);
             Assert.NotEqual(beforeWheel, scrolled);
-            Assert.Contains("src/b.cs", scrolled);
+            Assert.Contains("second code", scrolled);
             view.SetNeedsDraw();
             yield return true;
             Assert.Equal(scrolled, UiScenario.Row(app, 1));

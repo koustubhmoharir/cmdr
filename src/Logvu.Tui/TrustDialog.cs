@@ -29,9 +29,10 @@ internal static class TrustDialog
         Confirm.Choose(app, from, "Trust folder", message, ["_Trust and run", "_Cancel"], choice => answered(choice == 0));
     }
 
-    /// <summary>The text of the dialog, as the three lines of the question.</summary>
+    /// <summary>The text of the dialog, including the scope of the approval.</summary>
     internal static string Message(TrustQuestion question) =>
         $"{FilePaths.CutMiddle(question.FileName, TextColumns)} runs a script when it is opened:\n"
         + $"{FilePaths.CutMiddle(question.Command, TextColumns)}\n\n"
-        + $"Trust {FilePaths.CutMiddle(question.Folder, TextColumns)} and run it?";
+        + $"Trust {FilePaths.CutMiddle(question.Folder, TextColumns)} and run it?\n"
+        + "Trust also covers subfolders and Termex language servers.";
 }

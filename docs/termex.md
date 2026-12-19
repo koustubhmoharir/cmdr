@@ -358,10 +358,16 @@ For editor-specific controls and format limits, see the linked editor guides abo
 
 Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
 in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
-a code command directly. Before starting a server, termex shows its executable, arguments and
-project directory. **Enter accepts Trust and start**. Check the location and
-executable first because loading a project can execute code. Esc declines and leaves the file editable. Nothing is
-installed or launched just by opening a file in a fresh workspace.
+a code command directly. Opening a file alone never installs or launches a server.
+Project loading can execute code, including custom analyzers. Before the first launch,
+termex asks you to trust the repository or, outside a repository, the project directory.
+**Details** shows the full paths and command. Esc leaves the file editable.
+Trust persists, covers subfolders and is [shared with logvu](logvu.md#trust).
+In a trusted folder the server starts automatically unless a solution choice is needed.
+
+Choose **Manage trusted folders** from the F10 menu or the language servers dialog
+to add or remove a directory. Removing an approval stops servers in this workspace
+that lose trust. A separate approval for a subfolder remains in effect.
 
 | Key or palette command | Action |
 | --- | --- |
@@ -382,9 +388,11 @@ snippets or commands, remote locations and decompiled virtual documents are unsu
 
 #### Working with references
 
-Results are grouped by file. Each match shows its line, column and source text.
-Type to filter by path or source text. Use Up and Down to select a match, Left
-and Right to read long lines, and Enter or a click to jump to the source.
+Results form a folder and file tree. Each match shows its line, column and source text.
+Type to filter by path or source text. Use Up and Down to select, Left and Right
+to collapse or expand, and Right on a match to preview it. Left returns from preview.
+Shift+Left and Shift+Right scroll long lines. Enter or a click jumps to the source.
+Alt+0 folds or expands the tree. Drag the separator to resize the pane.
 F6 switches focus between the editor and the results.
 
 Press **Ctrl+T** in the results or click **Move to tab** to keep that list in
@@ -426,11 +434,14 @@ command until project loading finishes. You can keep editing while it loads.
 Moving the caret or editing the document cancels the pending navigation.
 If loading takes more than three minutes, check the selected root and try again.
 
+When several solutions list the nearest C# project, termex offers the outermost
+solution first. The choice lasts for the workspace. To switch, use **Language server**
+then **Change solution**. If one matching server is already running, termex can reuse it.
+
 When you open a C# file in a nested repository, termex can reuse a running
 parent solution that lists its project. For example, after navigating from
 ChoiceBox to the Terminal.Gui fork, Shift+F12 searches both the fork and the
-rest of Cmdr.slnx. An explicit root or an already running session for the
-nested solution takes precedence.
+rest of Cmdr.slnx. An explicit root overrides discovery.
 
 Go uses a covering go.work or the module directory. Building gopls v0.25.0
 requires Go 1.27, which Go can download automatically when toolchain switching is enabled.

@@ -37,10 +37,12 @@ public sealed class LanguageSession(ServerProfile profile) : IAsyncDisposable
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         await _server.StartAsync(timeout.Token).ConfigureAwait(false);
+        if (profile.ExplicitRoslyn && _server.IsRoslyn && profile.Solution is not null)
+            await _server.NotifyAsync("solution/open", new { solution = new Uri(profile.Solution).AbsoluteUri }).ConfigureAwait(false);
         // Roslyn answers initialize before loading the solution. A loose file has no
         // project to load, so in that case there is no completion notification.
-        if (profile.AutoLoadsCSharpProjects && _server.IsRoslyn && Directory.EnumerateFiles(profile.Root)
-            .Any(path => Path.GetExtension(path).ToLowerInvariant() is ".csproj" or ".sln" or ".slnx"))
+        if ((profile.ExplicitRoslyn || profile.AutoLoadsCSharpProjects && Directory.EnumerateFiles(profile.Root)
+            .Any(path => Path.GetExtension(path).ToLowerInvariant() is ".csproj" or ".sln" or ".slnx")) && _server.IsRoslyn)
         {
             bool loaded;
             try

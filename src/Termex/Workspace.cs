@@ -121,7 +121,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     internal Func<string, string, string[], int?> FindPrompt { get; set; }
 
     public Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory)
-        : this(app, factories, directory, LoadRecent()) { }
+        : this(app, factories, directory, LoadRecent(), trusted: TrustedFolders.ForCodeExecution()) { }
 
     private static RecentFiles? LoadRecent()
     {
@@ -135,7 +135,8 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         IEnumerable<IEditorFactory> factories,
         string directory,
         RecentFiles? recent,
-        Func<FileJobRequest, IFileJobHost, FileJobProgress, CancellationToken, FileJobResult>? job = null)
+        Func<FileJobRequest, IFileJobHost, FileJobProgress, CancellationToken, FileJobResult>? job = null,
+        TrustedFolders? trusted = null)
     {
         App = app;
         WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
@@ -143,7 +144,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _launchDirectory = Path.GetFullPath(directory);
         _recent = recent;
         _settings = TermexSettings.Load(TermexSettings.PathFor(recent));
-        _languages = new LanguageController(this, TermexSettings.PathFor(recent));
+        _languages = new LanguageController(this, TermexSettings.PathFor(recent), trusted);
         _formats = _settings.Formats;
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
@@ -205,6 +206,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             _languages.ShowServers();
             return;
         }
+        if (HandleReferencePreviewKey(key)) { key.Handled = true; return; }
         if (key == Key.F6 && Active is TextEditorSession text && DockedReferences is { Visible: true } dock
             && DialogScope.Of(text.View)?.HasOpenDialog != true)
         {
@@ -1039,6 +1041,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         if ((_active ?? _last)?.Factory != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
+        files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
         if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>

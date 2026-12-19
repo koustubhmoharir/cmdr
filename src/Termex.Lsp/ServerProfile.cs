@@ -6,6 +6,11 @@ namespace Termex.Lsp;
 
 public sealed partial record ServerProfile(string LanguageId, string Root, string Executable, string[] Arguments, JsonElement Settings, string? Warning)
 {
+    public string? ProjectPath { get; init; }
+    public string? Solution { get; init; }
+    public string[] Solutions { get; init; } = [];
+    internal bool ExplicitRoslyn { get; init; }
+    public ServerProfile SelectSolution(string fullPath) => this with { Root = Path.GetDirectoryName(Path.GetFullPath(fullPath))!, Solution = Path.GetFullPath(fullPath) };
     public static bool Supports(string path) => Language(path) is not null;
     public bool AutoLoadsCSharpProjects => LanguageId == "csharp" && Arguments.Contains("--autoLoadProjects");
     public string Family => LanguageId == "typescriptreact" ? "typescript" : LanguageId;
@@ -105,31 +110,55 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         if (settings.ValueKind == JsonValueKind.Undefined) settings = JsonSerializer.SerializeToElement(new { });
         else if (settings.ValueKind != JsonValueKind.Object) throw new ArgumentException("settings must be an object.");
         var profile = new ServerProfile(language, root, exe, args, settings.Clone(), warning);
-        if (key == "csharp" && rootOverride is null && configuredRoot is null && activeProfiles is not null)
-            profile = ReuseActive(profile, projects, activeProfiles);
-        return profile;
+        if (projects.Length == 0) return profile;
+
+        var active = activeProfiles?.ToArray() ?? [];
+        string[] solutions = FindSolutions(directory, projects, active);
+        bool explicitRoslyn = solutions.Length > 0 && Pick("arguments").ValueKind == JsonValueKind.Undefined
+            && Path.GetFileNameWithoutExtension(exe).Equals("roslyn-language-server", Comparison);
+        profile = profile with
+        {
+            ProjectPath = projects.Length == 1 ? projects[0] : null,
+            Solutions = solutions,
+            ExplicitRoslyn = explicitRoslyn,
+            Arguments = explicitRoslyn ? args.Where(a => a != "--autoLoadProjects").ToArray() : args
+        };
+        if (solutions.Length == 0) return profile;
+
+        var matches = active.Where(p => profile.CompatibleWith(p) && p.Solution != null
+            && solutions.Any(s => s.Equals(p.Solution, Comparison))).ToArray();
+        return profile.SelectSolution(matches.Length == 1 ? matches[0].Solution! : solutions[0]);
     }
 
-    // Root discovery stops at .git. A running parent solution may explicitly include
-    // the submodule project, in which case its server also knows the parent callers.
-    private static ServerProfile ReuseActive(ServerProfile profile, string[] projects, IEnumerable<ServerProfile> activeProfiles)
+    // Nested repositories can participate in an enclosing solution. Include an already
+    // open parent beyond the boundary only when it explicitly lists this project.
+    private static string[] FindSolutions(string directory, string[] projects, ServerProfile[] active)
     {
-        var candidates = activeProfiles.Where(profile.CompatibleWith).ToArray();
-        if (candidates.Any(p => p.Root.Equals(profile.Root, Comparison)) || projects.Length != 1) return profile;
-        foreach (var candidate in candidates.OrderByDescending(p => p.Root.Length))
+        var ancestors = new List<string>();
+        for (string? d = directory; d != null; d = Directory.GetParent(d)?.FullName) ancestors.Add(d);
+        int last = ancestors.FindLastIndex(d => Directory.Exists(Path.Combine(d, ".git")) || File.Exists(Path.Combine(d, ".git")));
+        if (last < 0) last = ancestors.Count - 1;
+        var solutions = new List<string>();
+        for (int i = ancestors.Count - 1; i >= 0; i--)
         {
-            var prefix = Path.EndsInDirectorySeparator(candidate.Root) ? candidate.Root : candidate.Root + Path.DirectorySeparatorChar;
-            if (!projects[0].StartsWith(prefix, Comparison)) continue;
+            string dir = ancestors[i];
             try
             {
-                var solutions = Directory.GetFiles(candidate.Root, "*.sln").Concat(Directory.GetFiles(candidate.Root, "*.slnx")).ToArray();
-                if (solutions.Length == 1 && SolutionIncludes(solutions[0], projects))
-                    return candidate;
+                var candidates = i > last
+                    ? active.Where(p => p.Solution != null && p.Root.Equals(dir, Comparison)).Select(p => p.Solution!).Distinct()
+                    : Directory.GetFiles(dir, "*.sln").Concat(Directory.GetFiles(dir, "*.slnx"));
+                foreach (string path in candidates.Order(StringComparer.Ordinal))
+                {
+                    try { if (SolutionIncludes(path, projects)) solutions.Add(path); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException)
+                    { /* An unreadable or malformed sibling must not hide other solutions. */ }
+                }
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException or NotSupportedException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-        return profile;
+        return solutions.ToArray();
     }
+
     public bool CompatibleWith(ServerProfile other) => Family == other.Family && Executable == other.Executable &&
         Arguments.SequenceEqual(other.Arguments) && Settings.GetRawText() == other.Settings.GetRawText();
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
@@ -190,27 +219,10 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
 
         if (key == "csharp")
         {
-            var projectDir = ancestors.FirstOrDefault(d => Directory.GetFiles(d, "*.csproj").Length > 0);
-            if (projectDir is not null)
+            foreach (string dir in ancestors)
             {
-                var projects = Directory.GetFiles(projectDir, "*.csproj");
-                nearestProjects = projects;
-                foreach (var d in ancestors)
-                {
-                    var solutions = Directory.GetFiles(d, "*.sln").Concat(Directory.GetFiles(d, "*.slnx")).ToArray();
-                    var matches = solutions.Where(s => SolutionIncludes(s, projects)).ToArray();
-                    if (matches.Length == 0) continue;
-                    if (solutions.Length > 1)
-                    {
-                        warning = "Multiple solutions are present; using the project directory.";
-                        return projectDir;
-                    }
-                    var vs = Path.Combine(d, ".vscode", "settings.json");
-                    if (File.Exists(vs) && File.ReadAllText(vs).Contains("dotnet.defaultSolution"))
-                        warning = "VS Code dotnet.defaultSolution is configured; check it before launch.";
-                    return d;
-                }
-                return projectDir;
+                nearestProjects = Directory.GetFiles(dir, "*.csproj");
+                if (nearestProjects.Length > 0) return dir;
             }
         }
         warning = "No project configuration found; language server has limited project context.";

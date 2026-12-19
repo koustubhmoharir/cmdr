@@ -15,7 +15,7 @@ internal sealed partial class LanguageController
         public void RefreshPreviews() => RefreshLabels();
     }
 
-    private sealed record References(string Root, string Source, Position At, bool Include, long Epoch, IReadOnlyList<CodeLocation> Items);
+    private sealed record References(ServerProfile? Origin, string? Symbol, string Root, string Source, Position At, bool Include, long Epoch, IReadOnlyList<CodeLocation> Items);
     private References? _references;
 
     internal void Reopen(CodeDocument doc)
@@ -37,7 +37,7 @@ internal sealed partial class LanguageController
         string root = doc.Server?.Profile.Root ?? Path.GetDirectoryName(doc.Editor.Path)!;
         if (feature == Feature.References)
         {
-            _references = new(root, doc.Editor.Path, at, include, Epoch, items);
+            _references = new(doc.Server?.Profile, Identifier(doc, at), root, doc.Editor.Path, at, include, Epoch, items);
             ShowReferences(_references);
             return;
         }
@@ -50,7 +50,7 @@ internal sealed partial class LanguageController
                 var start = item.Start;
                 if (item.Symbol != null) return $"{start.Line + 1,5}  {item.Symbol}";
                 var file = Path.GetRelativePath(root, item.Path);
-                string? preview = Preview(item);
+                string? preview = Preview(item)?.Text;
                 if (preview is null) missing.Add((item, i));
                 return $"{file}:{start.Line + 1}:{start.Character + 1}  {preview}";
             }).ToArray();
@@ -64,38 +64,73 @@ internal sealed partial class LanguageController
             index = selected;
         }
         var target = items[index];
-        workspace.GoToCode(target.Path, target.Start.Line + 1, target.Start.Character);
+        Navigate(target, doc.Server?.Profile);
+    }
+
+    private static string? Identifier(CodeDocument doc, Position at)
+    {
+        var buffer = doc.Editor.Editor.Area.Document!;
+        if (at.Line >= buffer.LineCount) return null;
+        var line = buffer.GetLineByNumber(at.Line + 1);
+        int start = line.Offset + Math.Min(line.Length, at.Character);
+        int end = start;
+        static bool Part(char c) => char.IsLetterOrDigit(c) || c is '_' or '$';
+        while (start > line.Offset && Part(buffer.GetCharAt(start - 1))) start--;
+        while (end < line.EndOffset && Part(buffer.GetCharAt(end))) end++;
+        return end > start ? buffer.GetText(start, end - start) : null;
+    }
+
+    private void Navigate(CodeLocation target, ServerProfile? origin)
+    {
+        workspace.GoToCode(target.Path, target.Start.Line + 1, target.Start.Character, () =>
+        {
+            if (origin?.Solution != null && workspace.Active is TextEditorSession { Code: { } code }
+                && Running.FirstOrDefault(p => Same(p.Server.Profile, origin)) is { } project)
+                Follow(code, project.Server);
+        });
     }
 
     private void ShowReferences(References results)
     {
         var missing = new List<(CodeLocation Item, int Index)>();
+        int[] offsets = new int[results.Items.Count];
         string[] previews = results.Items.Select((item, index) =>
         {
-            if (Preview(item) is { } preview) return preview;
+            if (Preview(item) is { } preview)
+            {
+                offsets[index] = preview.Match;
+                return preview.Text;
+            }
             missing.Add((item, index));
             return "";
         }).ToArray();
-        var view = new ReferenceView(results.Root, results.Items, previews);
+        var view = new ReferenceView(results.Root, results.Items, previews, offsets) { Symbol = results.Symbol };
         var loading = new CancellationTokenSource();
-        workspace.ShowReferences(view, results.Source, results.At.Line + 1, loading);
-        if (missing.Count != 0) _ = LoadPreviews(view.RefreshPreviews, previews, missing, loading.Token);
+        workspace.ShowReferences(view, results.Source, results.At.Line + 1, loading, target => Navigate(target, results.Origin));
+        if (missing.Count != 0) _ = LoadPreviews(view.RefreshPreviews, previews, missing, loading.Token, offsets);
     }
 
     // Bound memory for generated files, keeping the match in the preview even on very long lines.
     private const int PreviewLength = 1024;
     private static int PreviewOffset(int length, CodeLocation item) =>
-        length <= PreviewLength ? 0 : Math.Max(0, Math.Min(length, item.Start.Character) - 40);
-    private static string PreviewText(string text, int offset) =>
-        (offset > 0 ? "…" : "") + text.Trim().Replace("\t", "    ");
+        Math.Max(0, Math.Min(length, item.Start.Character) - 40);
+    private static (string Text, int Match) PreviewText(string text, int offset, CodeLocation location)
+    {
+        // The LSP column counts UTF-16 units. Account for trimming and tab expansion
+        // so repeated occurrences on one line highlight the requested occurrence.
+        int column = Math.Clamp(location.Start.Character - offset, 0, text.Length);
+        string prefix = offset > 0 ? "…" : "";
+        string before = text[..column].TrimStart().Replace("\t", "    ");
+        return (prefix + text.Trim().Replace("\t", "    "), prefix.Length + before.Length);
+    }
 
     // Read each closed file once, in result order, without blocking the UI.
     private async Task LoadPreviews(Action refresh, string[] labels,
-        List<(CodeLocation Item, int Index)> missing, CancellationToken token)
+        List<(CodeLocation Item, int Index)> missing, CancellationToken token, int[]? offsets = null)
     {
         await Task.Run(() =>
         {
-            var batch = new List<(int Index, string Text)>();
+            var batch = new List<(int Index, string Text, int Match)>();
             foreach (var group in missing.GroupBy(p => p.Item.Path, PathComparison.Comparer))
             {
                 if (token.IsCancellationRequested) return;
@@ -117,7 +152,9 @@ internal sealed partial class LanguageController
                         }
                         if (line is null) break;
                         int offset = PreviewOffset(line.Length, item);
-                        batch.Add((index, PreviewText(line.Substring(offset, Math.Min(PreviewLength, line.Length - offset)), offset)));
+                        string snippet = line.Substring(offset, Math.Min(PreviewLength, line.Length - offset));
+                        var preview = PreviewText(snippet, offset, item);
+                        batch.Add((index, preview.Text, preview.Match));
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
@@ -133,7 +170,11 @@ internal sealed partial class LanguageController
                 Post(() =>
                 {
                     if (token.IsCancellationRequested) return;
-                    foreach (var (index, text) in ready) labels[index] += text;
+                    foreach (var (index, text, match) in ready)
+                    {
+                        labels[index] += text;
+                        if (offsets != null) offsets[index] = match;
+                    }
                     refresh();
                 });
             }

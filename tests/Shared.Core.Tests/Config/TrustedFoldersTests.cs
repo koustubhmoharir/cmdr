@@ -199,3 +199,33 @@ public class TrustedFoldersTests
         Assert.Equal(Path.GetDirectoryName(recent), Path.GetDirectoryName(trusted));
     }
 }
+
+public class TrustedFolderDirectoryTests
+{
+    [Fact]
+    public void Directory_trust_is_inherited_and_removing_parent_preserves_child()
+    {
+        using var dir = new TempDir();
+        var trusted = new TrustedFolders(dir.File("trusted.json"));
+        string parent = dir.File("parent");
+        string child = dir.File("parent/child");
+        Assert.True(trusted.TryTrust(parent));
+        Assert.True(trusted.IsDirectoryTrusted(child));
+        Assert.True(trusted.TryTrust(child));
+        Assert.True(trusted.TryRemove(parent));
+        Assert.False(trusted.IsDirectoryTrusted(parent));
+        Assert.True(new TrustedFolders(dir.File("trusted.json")).IsDirectoryTrusted(child));
+    }
+
+    [Fact]
+    public void Directory_link_inherits_target_trust()
+    {
+        if (!OperatingSystem.IsLinux()) return;
+        using var dir = new TempDir();
+        Directory.CreateDirectory(dir.File("target/child"));
+        Directory.CreateSymbolicLink(dir.File("link"), dir.File("target"));
+        var trusted = new TrustedFolders(dir.File("trusted.json"));
+        Assert.True(trusted.TryTrust(dir.File("target")));
+        Assert.True(trusted.IsDirectoryTrusted(dir.File("link/child")));
+    }
+}
