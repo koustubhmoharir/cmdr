@@ -101,6 +101,11 @@ public sealed class ReferenceViewTests
             Assert.Contains("src", UiScenario.Row(app, 1));
             Assert.Contains("a.cs", UiScenario.Row(app, 2));
             Assert.Contains("second code", UiScenario.Row(app, 4));
+            var cells = app.Driver!.Contents!;
+            int start = UiScenario.Row(app, 3).IndexOf('x');
+            Assert.True(start > 1);
+            Assert.Equal(cells[4, 0].Attribute!.Value.Background, cells[3, 0].Attribute!.Value.Background);
+            Assert.Equal(cells[4, start].Attribute!.Value.Foreground, cells[3, start].Attribute!.Value.Background);
             Assert.Contains("b.cs", UiScenario.Row(app, 5));
             Assert.Contains("third code", UiScenario.Row(app, 6));
             for (int i = 0; i < 8; i++) app.Keyboard.RaiseKeyDownEvent(Key.CursorRight.WithShift);

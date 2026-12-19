@@ -1,3 +1,4 @@
+using Terminal.Gui.Drawing;
 using System.Text.Json;
 using Shared.Tui;
 using Terminal.Gui.Input;
@@ -10,7 +11,33 @@ internal sealed class CodeCompletion : IDisposable
 {
     private readonly TextArea _area;
     private readonly View _parent;
-    private readonly Label _popup = new() { CanFocus = false, Visible = false };
+    private readonly Popup _popup = new() { CanFocus = false, Visible = false };
+    private sealed class Popup : View
+    {
+        public string[] Labels = [];
+        public int Selected;
+        public bool Previous, More;
+        protected override bool OnDrawingContent(DrawContext? context)
+        {
+            int w = Viewport.Width, h = Viewport.Height;
+            if (w < 4 || h < 3) return true;
+            var normal = GetAttributeForRole(VisualRole.Normal);
+            SetAttribute(normal);
+            Move(0, 0); AddStr("┌" + new string('─', w - 2) + "┐");
+            Move(0, h - 1); AddStr("└" + new string('─', w - 2) + "┘");
+            if (Previous) { Move(w - 2, 0); AddStr("▲"); }
+            if (More) { Move(w - 2, h - 1); AddStr("▼"); }
+            for (int i = 0; i < Math.Min(h - 2, Labels.Length); i++)
+            {
+                SetAttribute(normal); Move(0, i + 1); AddStr("│" + new string(' ', w - 2) + "│");
+                string label = TextWidth.Truncate(TextWidth.Clean(Labels[i]), w - 4);
+                Move(2, i + 1);
+                if (i == Selected) SetAttribute(SelectionColors.OnOwnColor(normal.Foreground, TextStyle.Bold, dimmed: false));
+                AddStr(label);
+            }
+            return true;
+        }
+    }
     private List<JsonElement> _items = [];
     private List<JsonElement> _filtered = [];
     private Action<JsonElement>? _accept;
@@ -62,19 +89,29 @@ internal sealed class CodeCompletion : IDisposable
             || String(i, "filterText")?.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) == true).ToList();
         if (_filtered.Count == 0) { Dismiss(); return; }
         _selected = Math.Clamp(_selected, 0, _filtered.Count - 1);
-        int first = Math.Clamp(_selected - 7, 0, Math.Max(0, _filtered.Count - 8));
-        var labels = _filtered.Skip(first).Take(8).Select((i, n) => (first + n == _selected ? "> " : "  ") + String(i, "label")).ToArray();
         var screen = _area.Cursor.Position ?? _area.ViewportToScreen(new System.Drawing.Point(0, 0));
         var point = _parent.ScreenToViewport(screen);
-        int width = Math.Min(Math.Max(1, _parent.Viewport.Width), Math.Max(3, labels.Max(TextWidth.Columns)));
-        int height = Math.Min(Math.Max(1, _parent.Viewport.Height), labels.Length);
-        int x = Math.Clamp(point.X, 0, Math.Max(0, _parent.Viewport.Width - width));
-        int y = point.Y + 1 + height <= _parent.Viewport.Height ? point.Y + 1 : point.Y - height;
-        _popup.X = x;
-        _popup.Y = Math.Clamp(y, 0, Math.Max(0, _parent.Viewport.Height - height));
+        var origin = _parent.ScreenToViewport(_area.ViewportToScreen(new System.Drawing.Point(0, 0)));
+        int left = Math.Max(0, origin.X), top = Math.Max(0, origin.Y);
+        int right = Math.Min(_parent.Viewport.Width, origin.X + _area.Viewport.Width);
+        int bottom = Math.Min(_parent.Viewport.Height, origin.Y + _area.Viewport.Height);
+        int below = bottom - point.Y - 1, above = point.Y - top;
+        bool useBelow = below >= Math.Min(8, _filtered.Count) + 2 || below >= above;
+        int space = useBelow ? below : above;
+        int count = Math.Min(Math.Min(8, _filtered.Count), space - 2);
+        if (count < 1 || right - left < 5) { _popup.Visible = false; return; }
+        int first = Math.Clamp(_selected - count + 1, 0, Math.Max(0, _filtered.Count - count));
+        var labels = _filtered.Skip(first).Take(count).Select(i => String(i, "label")!).ToArray();
+        int width = Math.Min(right - left, Math.Max(4, labels.Max(TextWidth.Columns) + 4));
+        int height = count + 2;
+        _popup.X = Math.Clamp(point.X, left, right - width);
+        _popup.Y = useBelow ? point.Y + 1 : point.Y - height;
         _popup.Width = width;
         _popup.Height = height;
-        _popup.Text = string.Join("\n", labels.Select(s => TextWidth.Truncate(s, width)));
+        _popup.Labels = labels;
+        _popup.Selected = _selected - first;
+        _popup.Previous = first > 0;
+        _popup.More = first + count < _filtered.Count;
         _popup.Visible = true;
         _popup.SetNeedsDraw();
     }
@@ -83,7 +120,14 @@ internal sealed class CodeCompletion : IDisposable
     {
         if (!Visible) return false;
         if (key == Key.Esc) { Dismiss(); return true; }
-        if (key == Key.CursorDown || key == Key.CursorUp) { _selected = Math.Clamp(_selected + (key == Key.CursorDown ? 1 : -1), 0, _filtered.Count - 1); Refresh(); return true; }
+        if (key == Key.CursorDown || key == Key.CursorUp || key == Key.PageDown || key == Key.PageUp)
+        {
+            int step = key == Key.PageDown || key == Key.PageUp ? _popup.Labels.Length : 1;
+            int delta = key == Key.CursorDown || key == Key.PageDown ? step : -step;
+            _selected = Math.Clamp(_selected + delta, 0, _filtered.Count - 1);
+            Refresh();
+            return true;
+        }
         if (key == Key.Enter) { var item = _filtered[_selected]; var accept = _accept; Dismiss(); accept?.Invoke(item); return true; }
         return false;
     }

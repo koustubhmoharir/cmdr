@@ -32,7 +32,12 @@ public sealed class ReferencePreviewTests
                 app.Keyboard.RaiseKeyDownEvent(Key.CursorRight);
                 var preview = references.SubViews.OfType<FilePreview>().Single();
                 foreach (bool tick in UiScenario.Until(() => preview.IsShown, "Reference preview")) yield return tick;
+                yield return true;
+                var header = references.SubViews.OfType<PreviewHeader>().Single();
+                Assert.True(header.Visible);
+                Assert.Contains("source.txt", UiScenario.Row(app, header.ViewportToScreen(System.Drawing.Point.Empty).Y));
                 app.Keyboard.RaiseKeyDownEvent(Key.CursorLeft);
+                Assert.False(header.Visible);
                 Assert.False(preview.IsShown);
                 Assert.True(references.HasFocus);
                 Assert.Equal(0, references.SelectedIndex);

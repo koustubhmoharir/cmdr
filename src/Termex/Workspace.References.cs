@@ -92,7 +92,7 @@ public sealed partial class Workspace
                 old.FindBar.Dispose();
                 old.Dispose();
             }
-            var preview = new FilePreview(App) { X = 0, Y = 0, Width = Dim.Fill(), Height = Dim.Fill(1) };
+            var preview = new FilePreview(App) { X = 0, Y = 1, Width = Dim.Fill(), Height = Dim.Fill(1) };
             preview.FindBar.Y = Pos.AnchorEnd(2);
             preview.Changed += () => owner.PreviewChanged(preview);
             _referencePreview = preview;

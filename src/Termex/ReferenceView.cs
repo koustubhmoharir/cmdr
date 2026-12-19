@@ -33,8 +33,7 @@ internal sealed class ReferenceView : View
     private string? _selection, _selectionBeforeFilter;
     private int _selected = -1, _top, _left, _count;
     private bool _detached;
-    private static readonly Attribute Selected = new(TabBar.SelectedText, TabBar.SelectedBackground);
-    private static readonly Attribute Inactive = new(BarColors.TargetText, BarColors.TargetBackground);
+    private readonly PreviewHeader _previewHeader = new() { Width = Dim.Fill(), Height = 1, Visible = false };
 
     public ReferenceView(string root, IReadOnlyList<CodeLocation> items, string[] previews, int[]? offsets = null)
     {
@@ -48,7 +47,7 @@ internal sealed class ReferenceView : View
         {
             if (mouse.IsPressed || mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked)) SetFocus();
         };
-        base.Add(_hints);
+        base.Add(_hints, _previewHeader);
         UpdateHints();
         HasFocusChanged += (_, _) => SetNeedsDraw();
         _tree = BuildTree();
@@ -289,7 +288,12 @@ internal sealed class ReferenceView : View
 
     internal void PreviewChanged(FilePreview preview)
     {
-        if (preview.IsShown) _hints.Show(FilePreview.Hints(preview.ShowsCursor));
+        _previewHeader.Visible = preview.IsShown;
+        if (preview.IsShown)
+        {
+            _previewHeader.Set(preview.FilePath ?? "", false, preview.StatusText());
+            _hints.Show(FilePreview.Hints(preview.ShowsCursor));
+        }
         else UpdateHints();
     }
 
@@ -340,27 +344,52 @@ internal sealed class ReferenceView : View
             else if (_top + y - 1 < _rows.Count)
             {
                 int row = _top + y - 1;
-                text = Slice(TextWidth.Clean(_rows[row].Text), _left);
-                if (_shown[row].Node.Key == _selection) attr = HasFocus ? Selected : Inactive;
-                else if (_rows[row].Index < 0) attr = new Attribute(_shown[row].Node.Key.StartsWith("d:") ? PickerColors.FolderName(normal.Background) : PickerColors.Name(normal.Background), normal.Background);
+                DrawRow(row, y, w, normal);
+                continue;
             }
             else text = y == 1 && _rows.Count == 0 ? " No matches" : "";
             SetAttribute(attr); Move(0, y); AddStr(TextWidth.Fit(text, w));
-            int rowIndex = _top + y - 1;
-            if (y == 0 || y == Viewport.Height - 1 || rowIndex >= _rows.Count || string.IsNullOrEmpty(Symbol)) continue;
-            int index = _rows[rowIndex].Index;
-            if (index < 0) continue;
-            int offset = _offsets == null ? text.IndexOf(Symbol, StringComparison.Ordinal)
-                : text.Length - _previews[index].Length + _offsets[index];
-            if (offset < 0 || offset >= text.Length || !text.AsSpan(offset).StartsWith(Symbol, StringComparison.Ordinal)) continue;
-            int column = TextWidth.Columns(text[..offset]);
-            if (column + TextWidth.Columns(Symbol) > w) continue;
-            SetAttribute(new Attribute(PickerColors.Match(attr.Background), attr.Background));
-            Move(column, y);
-            AddStr(Symbol);
         }
         return true;
     }
+    private void DrawRow(int row, int y, int width, Attribute normal)
+    {
+        var node = _shown[row].Node;
+        string full = TextWidth.Clean(_rows[row].Text);
+        string text = Slice(full, _left);
+        int skipped = full.Length - text.Length;
+        bool hit = node.Index >= 0;
+        int start = hit ? full.Length - _previews[node.Index].Length : _shown[row].Depth * 2 + 2;
+        int end = hit ? full.TrimEnd().Length : start + node.Name.Length;
+        var color = hit ? normal.Foreground : node.Key.StartsWith("d:", StringComparison.Ordinal)
+            ? PickerColors.FolderName(normal.Background) : PickerColors.Name(normal.Background);
+        var body = node.Key == _selection
+            ? SelectionColors.OnOwnColor(color, TextStyle.Bold, dimmed: !HasFocus)
+            : normal with { Foreground = color };
+
+        Move(0, y);
+        SetAttribute(hit ? normal with { Style = TextStyle.Faint } : normal);
+        AddStr(TextWidth.Fit(text, width));
+
+        void Paint(int offset, int length, Attribute style)
+        {
+            int first = Math.Max(0, offset - skipped);
+            int last = Math.Min(text.Length, offset + length - skipped);
+            if (first >= last) return;
+            int x = TextWidth.Columns(text[..first]);
+            if (x >= width) return;
+            SetAttribute(style);
+            Move(x, y);
+            AddStr(TextWidth.Truncate(text[first..last], width - x));
+        }
+
+        Paint(start, end - start, body);
+        if (!hit || string.IsNullOrEmpty(Symbol)) return;
+        int match = _offsets is null ? full.IndexOf(Symbol, start, StringComparison.Ordinal) : start + _offsets[node.Index];
+        if (match >= start && match < full.Length && full.AsSpan(match).StartsWith(Symbol, StringComparison.Ordinal))
+            Paint(match, Symbol.Length, body with { Foreground = PickerColors.Match(body.Background), Style = TextStyle.Bold });
+    }
+
     private static string Slice(string text, int left)
     {
         if (left == 0) return text;
