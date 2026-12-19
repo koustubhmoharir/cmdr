@@ -20,7 +20,7 @@ internal enum ValueEditorOutcome
 }
 
 /// <summary>
-/// The multi-line editor of a value: a text area over the screen, with Cancel and OK. Enter inserts the file's line break (the layout's newline),
+/// The multi-line editor of a value: a text area over the screen, with OK and Cancel. Enter inserts the file's line break (the layout's newline),
 /// Ctrl+Enter commits, Ctrl+S commits and asks for a save (both are offered, since some terminals send Ctrl+Enter as Enter), OK commits, and Esc
 /// cancels. A commit runs the apply function: when it returns an error, the error is shown above the buttons and the dialog stays open with the
 /// text as typed.
@@ -70,12 +70,10 @@ internal sealed class ValueEditorDialog : Dialog<bool>, IScopedDialog
             e.Handled = true;
             Commit(save: false);
         };
-        AddButton(cancel);
         AddButton(ok);
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; OK is the one a commit means.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
         TabRing.Attach(this);
     }
 

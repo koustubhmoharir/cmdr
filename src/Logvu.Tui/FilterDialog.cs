@@ -21,8 +21,7 @@ internal sealed record FilterEdit(EventFilter? Filter);
 /// and Esc end without a result.
 /// </summary>
 /// <remarks>
-/// The buttons are <b>Clear</b>, <b>Cancel</b> and <b>Apply</b>. Terminal.Gui makes the last button the default, and Enter must mean Apply, the
-/// action the user started the editor for.
+/// The buttons are <b>Apply</b>, <b>Clear</b> and <b>Cancel</b>. Enter applies the filter.
 /// </remarks>
 internal sealed class FilterDialog : Dialog<FilterEdit>, IScopedDialog
 {
@@ -135,7 +134,7 @@ internal sealed class FilterDialog : Dialog<FilterEdit>, IScopedDialog
         _level.SetFocus();
         _level.Value = FilterForm.LevelIndex(input.MinLevel);
 
-        // Buttons in the order Clear, Cancel, Apply. Clear and Cancel handle their own accept, so it does not reach OnAccepting, which is Apply.
+        // Buttons in the order Apply, Clear, Cancel. Clear and Cancel handle their own accept, so it does not reach OnAccepting, which is Apply.
         var clear = new Button { Text = "_Clear" };
         var cancel = new Button { Text = "_Cancel" };
         var apply = new Button { Text = "_Apply" };
@@ -149,14 +148,11 @@ internal sealed class FilterDialog : Dialog<FilterEdit>, IScopedDialog
             e.Handled = true;
             RequestStop();
         };
+        AddButton(apply);
         AddButton(clear);
         AddButton(cancel);
-        AddButton(apply);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter must mean Apply.
-        apply.IsDefault = true;
-        clear.IsDefault = false;
-        cancel.IsDefault = false;
         TabRing.Attach(this);
     }
 

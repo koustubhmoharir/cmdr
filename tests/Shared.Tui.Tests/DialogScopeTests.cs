@@ -614,8 +614,8 @@ public sealed class DialogScopeTests
                 Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
                 shown = DialogScope.Of(t.ContentA)!.TopDialog as Dialog;
                 Assert.NotNull(shown);
-                Assert.Equal(new[] { "_No", "_Yes" }, shown!.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[^1].HasFocus);
+                Assert.Equal(new[] { "_Yes", "_No" }, shown!.Buttons.Select(b => b.Text));
+                Assert.True(shown.Buttons[0].HasFocus);
                 Assert.Empty(answers);
                 Press(app, Key.Enter);
             },
@@ -642,8 +642,8 @@ public sealed class DialogScopeTests
             {
                 Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
                 var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                Assert.Equal(new[] { "Cancel", "Discard", "Save" }, shown.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[^1].HasFocus);
+                Assert.Equal(new[] { "Save", "Discard", "Cancel" }, shown.Buttons.Select(b => b.Text));
+                Assert.True(shown.Buttons[0].HasFocus);
                 Press(app, Key.Enter);
             },
             () =>

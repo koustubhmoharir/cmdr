@@ -62,13 +62,14 @@ internal sealed class ConnectingDialog : Dialog<ConnectingOutcome>
         _text.Text = $"Connecting to {connectionName}…";
         Add(_text);
 
-        var cancelButton = new Button { Text = "_Cancel", IsDefault = true };
+        var cancelButton = new Button { Text = "_Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             e.Handled = true;
             RequestCancel();
         };
         AddButton(cancelButton);
+        DefaultButtonIndex = 0;
         TabRing.Attach(this);
     }
 

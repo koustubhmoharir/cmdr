@@ -154,7 +154,6 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
         _skip.ValueChanged += (_, _) => Refresh();
         _header.ValueChanged += (_, _) => Refresh();
 
-        // Buttons in the order OK, Cancel. Terminal.Gui makes the last button the default, so OK is made the default after the others are added.
         var ok = new Button { Text = "OK" };
         var cancel = new Button { Text = "Cancel" };
         cancel.Accepting += (_, e) =>
@@ -164,8 +163,7 @@ internal sealed class LayoutDialog : Dialog<(char Delimiter, int SkipLines, bool
         };
         AddButton(ok);
         AddButton(cancel);
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
+        DefaultButtonIndex = 0;
 
         Refresh();
         _delimiter.SetFocus();

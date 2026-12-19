@@ -104,10 +104,8 @@ internal sealed class FileDialog : Dialog<bool>, IScopedDialog
         };
         AddButton(ok);
         AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter must mean OK.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
         TabRing.Attach(this);
     }
 

@@ -43,7 +43,7 @@ public sealed class ScopedDialogTests
 
             // A time to without a time of day is not a time, so Apply refuses it with a message that names the field.
             Control<TextField>(dialog, "_to").Text = "2026-11-18";
-            dialog.Buttons[2].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
 
             Dialog error = Assert.IsAssignableFrom<Dialog>(rig.Scope.TopDialog);
             Assert.NotSame(dialog, error);
@@ -83,7 +83,7 @@ public sealed class ScopedDialogTests
             FilterDialog dialog = Assert.IsType<FilterDialog>(rig.Scope.TopDialog);
             Control<TextField>(dialog, "_file").Text = "app";
 
-            dialog.Buttons[2].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
 
             // The answer is delivered when the editor has closed, one step later.
             Assert.True(rig.Scope.HasOpenDialog);

@@ -27,20 +27,15 @@ internal sealed class TextInputDialog : Dialog<string?>, IScopedDialog
         Add(_field);
         _defaultButton = defaultButton;
 
-        // The buttons are added in reverse, as Confirm adds them: the first one given ends up rightmost, where the message boxes put the first
-        // choice, and Tab moves through them as they are shown. AddButton makes the last one added the default; it is then set to the one asked for.
-        var added = new Button[buttons.Length];
-        for (int index = buttons.Length - 1; index >= 0; index--)
+        for (int index = 0; index < buttons.Length; index++)
         {
             int pressed = index;
             var button = new Button { Text = buttons[index] };
             button.Accepting += (_, e) => { e.Handled = true; Accept(pressed); };
             AddButton(button);
-            added[index] = button;
         }
 
-        for (int index = 0; index < added.Length; index++) added[index].IsDefault = index == defaultButton;
-        DefaultAcceptView = added[defaultButton];
+        DefaultButtonIndex = defaultButton;
         _field.SelectAll();
         TabRing.Attach(this);
     }

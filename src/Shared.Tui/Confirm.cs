@@ -5,8 +5,7 @@ using Terminal.Gui.Views;
 namespace Shared.Tui;
 
 /// <summary>
-/// Confirmation dialogs. The default button is the one the user initiated the action with: Terminal.Gui makes the last
-/// button of a message box the default and focuses it, so the buttons are passed in reverse.
+/// Confirmation dialogs. The first choice is the default and is focused.
 /// </summary>
 /// <remarks>
 /// The synchronous methods (<c>Ask</c>, <c>Choose</c>) run the dialog application-modally and return the answer. Use them where a
@@ -122,22 +121,4 @@ public static class Confirm
         return choice;
     }
 
-    /// <summary>
-    /// Maps the index of a button of a message box shown with the choices in reverse order back to the index of the
-    /// choice. Null (cancelled) stays null. Pure.
-    /// </summary>
-    public static int? ChoiceIndex(int? button, int count)
-    {
-        if (button is null)
-        {
-            return null;
-        }
-
-        if (button < 0 || button >= count)
-        {
-            throw new ArgumentOutOfRangeException(nameof(button), button, "The button is not one of the choices.");
-        }
-
-        return count - 1 - button;
-    }
 }

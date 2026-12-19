@@ -129,7 +129,7 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
             Caption("Password as", 3), _mode, _passwordCaption, _password, _savePassword, _explanation, _message);
         UpdateSavePassword();
 
-        // Buttons in the order Test, Cancel, OK. They have no mnemonic: a letter typed in a field must reach the field, not a button.
+        // Buttons in the order OK, Test, Cancel. They have no mnemonic: a letter typed in a field must reach the field, not a button.
         _testButton = new Button { Text = "^T Test" };
         var cancel = new Button { Text = "Cancel" };
         _okButton = new Button { Text = "OK" };
@@ -143,17 +143,14 @@ internal sealed class ConnectionEditDialog : Dialog<ConnectionEditResult?>
             e.Handled = true;
             Cancel();
         };
+        AddButton(_okButton);
         AddButton(_testButton);
         AddButton(cancel);
-        AddButton(_okButton);
+        DefaultButtonIndex = 0;
 
         // Attached last, so that the provider's drop-down is drawn over the rows below it.
         _provider.Attach(this);
 
-        // Terminal.Gui makes the last button the default; Enter must mean OK.
-        _okButton.IsDefault = true;
-        _testButton.IsDefault = false;
-        cancel.IsDefault = false;
         TabRing.Attach(this);
     }
 

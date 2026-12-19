@@ -94,7 +94,6 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
         // The keys of the dialog go to its fields and buttons as they are, with no letter as a hotkey: a letter typed in a field reaches the field.
         AssignHotKeys = false;
 
-        // Buttons in the order Replace all, Cancel. Terminal.Gui makes the last button the default, so Replace all is made the default after the other.
         var replaceAll = new Button { Text = "Replace all" };
         var cancel = new Button { Text = "Cancel" };
         cancel.Accepting += (_, e) =>
@@ -104,8 +103,7 @@ internal sealed class ReplaceDialog : Dialog<(SearchQuery Query, string Replacem
         };
         AddButton(replaceAll);
         AddButton(cancel);
-        replaceAll.IsDefault = true;
-        cancel.IsDefault = false;
+        DefaultButtonIndex = 0;
 
         _find.SetFocus();
         _find.SelectAll();

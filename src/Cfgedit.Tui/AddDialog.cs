@@ -71,12 +71,10 @@ internal sealed class AddDialog : Dialog<bool>, IScopedDialog
             e.Handled = true;
             Cancel();
         };
-        AddButton(cancel);
         AddButton(ok);
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter means OK.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
 
         // Attached last, so that the list is drawn over the rows below the kind. Accepting a kind changes the box, which raises Changed.
         _kind.Attach(this);

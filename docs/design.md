@@ -475,8 +475,8 @@ acting, or captures a snapshot and acts only on that.
   (`SelectionSeed` on the info and output panes, one line, ≤ 200 UTF-16 units) sets the pane's active match to the selection
   before an inclusive Find, so the selected occurrence comes first; when it is not a match the Find just continues from there. The target follows the focused pane (checked each
   tick); retargeting sets the pattern without moving.
-- **Dialogs**: `Confirm.Ask`/`Choose` make the action the user initiated the default — Terminal.Gui 2.5
-  makes the last button of a dialog the default, so choices are passed reversed. Dialog buttons take
+- **Dialogs** use the fork’s `DefaultButtonIndex` to set the default independently of button order.
+  `Confirm.Ask` and `Confirm.Choose` default to the first choice. Dialog buttons take
   the bottom ~4 content rows: a view at content row r needs `Height ≥ r + 7`.
 - The command line shown in the info pane and copied with `c` is POSIX sh syntax, or PowerShell syntax on
   Windows (`CommandLineFormatter`; a program that is quoted, or that PowerShell would read as a keyword, a number

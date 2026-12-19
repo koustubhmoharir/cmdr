@@ -63,12 +63,10 @@ internal sealed class PasswordPromptDialog : Dialog<string?>
             e.Handled = true;
             Cancel();
         };
-        AddButton(cancel);
         AddButton(ok);
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter means OK.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
         _password.SetFocus();
         TabRing.Attach(this);
     }

@@ -11,7 +11,7 @@ namespace Shared.Tui;
 /// <summary>
 /// The message box of <see cref="Confirm"/> as a dialog that can be hosted in a <see cref="DialogScope"/> or run application-modally. It has the
 /// settings of Terminal.Gui's message box (<c>MessageBox.Query</c>, or <c>MessageBox.ErrorQuery</c> when <paramref name="error"/> is set): the same
-/// title, message, alignment, border, scheme, buttons in reverse order with the first choice focused, and the same accepting handler.
+/// title, message, alignment, border, scheme, buttons in choice order with the first choice focused, and the same accepting handler.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -26,8 +26,6 @@ namespace Shared.Tui;
 /// </remarks>
 internal sealed class ConfirmDialog : Dialog, IScopedDialog
 {
-    private readonly int _count;
-
     // Set while the message is drawn. The buttons are drawn through this dialog too, so their focus stays the focus attribute.
     private bool _drawingText;
 
@@ -43,7 +41,6 @@ internal sealed class ConfirmDialog : Dialog, IScopedDialog
         ArgumentNullException.ThrowIfNull(title);
         ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(choices);
-        _count = choices.Length;
 
         // Same settings as MessageBox.QueryFull, in the same order.
         App = app;
@@ -58,9 +55,9 @@ internal sealed class ConfirmDialog : Dialog, IScopedDialog
         TextFormatter.WordWrap = true;
         TextFormatter.MultiLine = false;
 
-        // Reversed, so the first choice is the last button: AddButton makes the last button the default, and it is focused.
-        Buttons = choices.Reverse().Select(text => new Button { Text = text }).ToArray();
-        Buttons.FirstOrDefault(b => b.IsDefault)?.SetFocus();
+        DefaultButtonIndex = 0;
+        Buttons = choices.Select(text => new Button { Text = text }).ToArray();
+        Buttons.FirstOrDefault()?.SetFocus();
 
         Accepting += (sender, args) =>
         {
@@ -79,7 +76,7 @@ internal sealed class ConfirmDialog : Dialog, IScopedDialog
     /// The index into the choices of the button pressed, or <c>null</c> when the dialog was cancelled with Esc. Valid after the dialog
     /// has closed.
     /// </summary>
-    public int? Choice => Confirm.ChoiceIndex(Result, _count);
+    public int? Choice => Result;
 
     /// <inheritdoc/>
     protected override bool OnDrawingText()

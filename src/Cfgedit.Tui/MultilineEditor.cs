@@ -54,12 +54,9 @@ internal sealed class MultilineEditor : Dialog<bool>, IScopedDialog
             e.Handled = true;
             Commit();
         };
-        AddButton(cancel);
         AddButton(ok);
-
-        // Terminal.Gui makes the last button added the default; the OK button is the one Enter-style commits mean.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
         TabRing.Attach(this);
     }
 
