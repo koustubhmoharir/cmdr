@@ -100,7 +100,8 @@ one cannot be closed.
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
 | Right-click a Size, Modified or Mode header | The format of that column |
-| Right-click, Shift+F10 or Ctrl+F1 | Menu of the browser's commands |
+| Right-click or Shift+F10 | Open the context menu for the selected item |
+| Ctrl+F1 | Open the browser command palette |
 | Shift+F1 | Copy a path of the entry under the cursor |
 | Esc | Stop or close a search, then clear the marks, then return to the last document |
 
@@ -145,9 +146,9 @@ a find with a text, termex asks before it is replaced.
 | Key | In the field | In the list |
 | --- | --- | --- |
 | Enter | Open the file under the cursor | The same. On a folder: show it when nothing is typed, or else search in it |
-| Down, Tab | Go to the list: Down to the next row, Tab to the same row | Down moves the cursor |
+| Down, Tab | Focus the current result without moving the cursor | Down moves the cursor |
 | Letters and digits, Backspace | Type | Type in the field |
-| Up | | Moves the cursor, and on the first row goes back to the field |
+| Up | Stay in the field | Moves the cursor, and on the first row goes back to the field |
 | Ctrl+B | Pin or unpin the file or folder under the cursor | The same |
 | Ctrl+X | Cut the selected text | Remove the file under the cursor from the recent files |
 | Alt+0 | Expand or collapse all the rows | The same |
@@ -344,7 +345,7 @@ With wrapping off, use Shift+Left and Shift+Right to scroll a preview without it
 
 The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
 F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
-termex closes. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
+termex closes. Ctrl+Z and Ctrl+Y undo and redo. Shift+F10 opens the context menu at the caret. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
 line with the encoding, the newline convention, the caret's line and column, and the line count. The search
 bar opens above the message line. Text files are limited to 16 MiB and must decode
@@ -380,7 +381,7 @@ that lose trust. A separate approval for a subfolder remains in effect.
 | Shift+F12 | Show references below the editor. The palette also offers references including the declaration and reopening the last list. |
 | Ctrl+Shift+L | Manage all running language servers. |
 | Alt+Left / Alt+Right | Go back / forward through jumps to open tabs. |
-| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down or Page Up / Page Down, Enter to apply, Esc to dismiss. The border arrows indicate more suggestions. Tab still indents. |
+| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Page Up / Page Down or the wheel. Enter, Tab or a click applies a suggestion. Esc dismisses the list. |
 | Alt+O | Open the outline at the current symbol. Filter by name or containing type, then press Enter to jump. |
 | Alt+Z | Toggle the region at the caret. Clicking the marker beside a declaration also toggles it. |
 | Alt+0 | Expand all folds if any are collapsed, otherwise collapse all. |
@@ -390,7 +391,11 @@ C#, Go and TypeScript have local brace folding before the language server starts
 The server can add regions such as comments and imports. A dim `{...}` beside a
 declaration stands for its hidden body. Alt+L leaves the fold markers visible.
 
-Right-click a symbol for **Go to definition** or **Find all references**.
+Completion symbols indicate the kind of suggestion. The border arrows indicate more suggestions.
+When the server provides a signature or documentation, it appears beside the list or below it in a
+narrow editor. If there is too little room, only the list appears. Tab indents when the list is closed.
+
+Press Shift+F10 for the context menu at the caret, or right-click a symbol for **Go to definition** or **Find all references**.
 The command uses the clicked position even when the caret is elsewhere.
 If a terminal intercepts a shortcut, use the palette. Esc cancels a pending request.
 An accepted completion and its same-file import edits undo together. Items requiring

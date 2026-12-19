@@ -370,6 +370,23 @@ public sealed class TextEditorTests
     }
 
     [Fact]
+    public void Shift_F10_opens_editor_context_menu()
+    {
+        OpenInWorkspace("one\ntwo", (app, session) =>
+        {
+            var view = Assert.IsType<TextEditorView>(session.View);
+            view.Area.CaretOffset = 5;
+            app.LayoutAndDraw();
+            var caret = view.Area.Cursor.Position;
+            Assert.NotNull(caret);
+            app.Keyboard.RaiseKeyDownEvent(Key.F10.WithShift);
+            app.LayoutAndDraw();
+            Assert.True(view.Area.ContextMenu!.Visible);
+            Assert.Equal(caret, view.Area.ContextMenu.Root!.FrameToScreen().Location);
+        });
+    }
+
+    [Fact]
     public void Ctrl_G_opens_go_to_line()
     {
         OpenInWorkspace("one\ntwo", (app, session) =>
@@ -472,7 +489,7 @@ public sealed class TextEditorTests
         Hint hint = TextEditorHints.Edit;
         var labels = hint.Targets.Select(target => (Label: hint.Text.Substring(target.Start, target.Length), target.Key)).ToList();
         Assert.Equal(expected, labels);
-        var right = new (string Label, Key Key)[] { ("^F1 Commands", CommandPalette.OpenKey), ("^Q Quit", TextEditorView.QuitKey) };
+        var right = new (string Label, Key Key)[] { ("⇧F10 Context", Key.F10.WithShift), ("^F1 Commands", CommandPalette.OpenKey), ("^Q Quit", TextEditorView.QuitKey) };
         Hint rightHint = TextEditorHints.Right;
         Assert.Equal(right, rightHint.Targets.Select(target => (Label: rightHint.Text.Substring(target.Start, target.Length), target.Key)));
     }
@@ -482,7 +499,7 @@ public sealed class TextEditorTests
     {
         IReadOnlyList<PaletteCommand> commands = TextEditorHints.Commands;
 
-        string[] names = ["Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
+        string[] names = ["Context menu", "Find", "Find next", "Find previous", "Replace", "Word wrap", "Go to line", "Line numbers", "Undo", "Redo", "Save", "File path", "Quit"];
         Assert.Equal(names, commands.Select(command => command.Name));
         Assert.DoesNotContain(commands, command => command.Key == Key.H.WithCtrl);
         Assert.Equal(TextEditorView.FilePathKey, commands[^2].Key);

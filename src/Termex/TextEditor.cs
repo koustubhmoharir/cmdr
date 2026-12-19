@@ -341,6 +341,13 @@ internal sealed class TextEditorView : View
     {
         protected override bool OnKeyDown(Key key)
         {
+            if (key == Key.F10.WithShift)
+            {
+                var point = Cursor.Position ?? ViewportToScreen(System.Drawing.Point.Empty);
+                InvokeCommand(Command.Context);
+                ContextMenu?.SetPosition(point);
+                return true;
+            }
             if (key == Key.CursorUp.WithCtrl || key == Key.CursorDown.WithCtrl)
             {
                 ScrollRow(key == Key.CursorDown.WithCtrl ? 1 : -1);

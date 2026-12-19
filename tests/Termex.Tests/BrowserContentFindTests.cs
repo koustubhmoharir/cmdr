@@ -452,9 +452,14 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Tab);
             Press(h, Key.Tab);
             Type(h, "docs");
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.ContentFind.ExcludeField.HasFocus);
+            var current = h.List.Current?.FullPath;
             Press(h, Key.CursorDown);
             yield return true;
             Assert.True(h.List.HasFocus);
+            Assert.Equal(current, h.List.Current?.FullPath);
 
             Press(h, Key.Home);
             Press(h, Key.CursorUp);

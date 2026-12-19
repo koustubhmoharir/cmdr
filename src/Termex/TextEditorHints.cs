@@ -27,14 +27,18 @@ internal static class TextEditorHints
         return KeyHints.Join([.. hints]);
     }
 
-    /// <summary>The right part of the hints, at the right edge: the palette's key, then the quit key.</summary>
-    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(TextEditorView.QuitKey, "^Q Quit"));
+    /// <summary>The context menu, command palette and quit hints stay at the right edge.</summary>
+    public static Hint Right { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"),
+        CommandPalette.Hint,
+        KeyHints.Bound(TextEditorView.QuitKey, "^Q Quit"));
 
     /// <summary>
     /// The commands of the palette: the keys of the hints, then File path (Shift+F1, which the workspace shows for a hosted editor), then Quit.
     /// </summary>
     public static IReadOnlyList<PaletteCommand> Commands { get; } =
     [
+        new("Context menu", Key.F10.WithShift, "⇧F10"),
         new("Find", TextEditorView.FindKey, "^F"),
         new("Find next", TextEditorView.FindNextKey, "F3"),
         new("Find previous", TextEditorView.FindPreviousKey, "⇧F3"),

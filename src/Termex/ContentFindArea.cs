@@ -177,6 +177,8 @@ internal sealed class ContentFindArea : View
             return true;
         }
 
+        if (key == Key.CursorUp) return true;
+
         if (key == Key.CursorDown)
         {
             ListRequested?.Invoke();

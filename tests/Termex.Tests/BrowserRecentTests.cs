@@ -167,6 +167,7 @@ public sealed partial class BrowserViewTests
         {
             Harness h = f.H;
             Press(h, Key.CursorDown);
+            Press(h, Key.CursorDown);
             yield return true;
             Assert.Equal(FileB(h), h.List.Current?.FullPath);
             Assert.Contains(FileB(h), Row(h, 0));
@@ -235,7 +236,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void Down_in_the_field_moves_the_cursor_one_row_down_and_gives_the_list_the_focus()
+    public void Down_in_the_field_keeps_the_cursor_and_gives_the_list_the_focus()
     {
         RecentScenario(Body);
 
@@ -248,7 +249,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             Assert.True(h.List.HasFocus);
-            Assert.Equal(before + 1, h.List.Entries.ToList().IndexOf(h.List.Current!));
+            Assert.Equal(before, h.List.Entries.ToList().IndexOf(h.List.Current!));
         }
     }
 
@@ -1244,7 +1245,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Matches("^Enter Open  ↓ List  \\^B Pin  Alt\\+0 Fold +F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
+            Assert.Matches("^Enter Open  ↓ List  \\^B Pin  Alt\\+0 Fold +⇧F10 Context  F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
         }
     }
 

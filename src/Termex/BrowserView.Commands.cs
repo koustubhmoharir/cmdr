@@ -108,7 +108,12 @@ internal sealed partial class BrowserView
     private void ShowContextMenu(System.Drawing.Point point) =>
         ShowMenu(new System.Drawing.Rectangle(point, new System.Drawing.Size(1, 1)), CommandGroups());
 
-    private void ShowCommandPalette() => ShowPalette(CommandGroups().SelectMany(group => group).ToArray());
+    private void ShowCommandPalette()
+    {
+        IEnumerable<PaletteCommand> commands = CommandGroups().SelectMany(group => group);
+        if (!_active.IsPreviewing) commands = commands.Append(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
+        ShowPalette(commands.ToArray());
+    }
 
     // The commands of a shown preview, and the copy items of its file. The keys are the preview's, and each command raises its key.
     private IReadOnlyList<PaletteCommand>[] PreviewGroups()
