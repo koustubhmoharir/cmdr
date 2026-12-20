@@ -10,7 +10,7 @@ namespace Dbx.Tests;
 /// </summary>
 public sealed class ConnectionRowsTests
 {
-    private const string EmptyMessage = "No connections yet. Ins adds one.";
+    private const string EmptyMessage = "No connections yet. Ctrl+I adds one.";
 
     /// <summary>
     /// A configuration with three connections in file order: one with a plain-text password, one with a password written in the string, and

@@ -44,7 +44,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     private static readonly IReadOnlyList<PaletteCommand> Commands =
     [
-        new PaletteCommand("Create table…", Key.InsertChar, "Ins"),
+        new PaletteCommand("Create table…", Key.I.WithCtrl, "Ctrl+I"),
         new PaletteCommand("Expand all", Key.CursorRight.WithShift, "⇧→"),
         new PaletteCommand("Copy line", Key.C.WithCtrl, "^C"),
         new PaletteCommand("Refresh", Key.R.WithAlt, "Alt+R"),
@@ -138,7 +138,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     }
 
     /// <inheritdoc/>
-    public override Hint? Hints => _definitionsOnly ? CommonHints : KeyHints.Join(KeyHints.Bound(Key.InsertChar, "Ins Create"), CommonHints);
+    public override Hint? Hints => _definitionsOnly ? CommonHints : KeyHints.Join(KeyHints.Bound(Key.I.WithCtrl, "^I Create"), CommonHints);
 
     private static Hint CommonHints => KeyHints.Join(
         KeyHints.Bound(Key.Enter, "Enter Open"),
@@ -150,7 +150,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     /// <inheritdoc/>
     public override IReadOnlyList<PaletteCommand> PaletteCommands =>
-        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab && command.Key != Key.InsertChar).ToArray() :
+        _definitionsOnly ? Commands.Where(command => command.Key != Key.Tab && command.Key != Key.I.WithCtrl).ToArray() :
         _outline.Capabilities.HasFlag(CatalogCapabilities.ColumnSearch) ? CommandsWithColumnSearch : Commands;
 
     /// <summary>The line the cursor is on, for the tests and the outline's drawing.</summary>
@@ -653,7 +653,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
 
     private bool CreateTable(Key key)
     {
-        if (key != Key.InsertChar)
+        if (key != Key.I.WithCtrl)
         {
             return false;
         }

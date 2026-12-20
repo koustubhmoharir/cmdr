@@ -12,7 +12,7 @@ namespace Dbx.Tests;
 
 /// <summary>
 /// The connections dialog, the connecting window and the add and edit dialog, played with the fake driver and a fake tester: each key, Enter and
-/// Ctrl+T with their results, the Del confirmation, Ins and F2 saving to a temporary file, the plain-text confirmation, Test inside the edit
+/// Ctrl+T with their results, the Del confirmation, Ctrl+I and F2 saving to a temporary file, the plain-text confirmation, Test inside the edit
 /// dialog, cancel, a result that comes after the window closed, and the check that no secret is drawn.
 /// </summary>
 [Collection("Terminal GUI")]
@@ -296,7 +296,7 @@ public sealed class ConnectionsDialogTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Ins_or_Ctrl_N_adds_a_connection_to_the_file_and_selects_it_and_the_untouched_text_stays(bool control)
+    public void Ctrl_I_or_Ctrl_N_adds_a_connection_to_the_file_and_selects_it_and_the_untouched_text_stays(bool control)
     {
         using ConnectionsDialog dialog = Open(Config());
         string alphaLine = "    \"alpha\": { \"provider\": \"Npgsql\", \"connectionString\": \"Host=postgres;Database=alpha;Password=S3cr3t-Value;\", \"queries\": { \"all\": { \"sql\": \"select 1\" }, \"one\": { \"sql\": \"select 2\" } } },\n";
@@ -304,7 +304,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(control ? Key.N.WithCtrl : Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(control ? Key.N.WithCtrl : Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -330,7 +330,7 @@ public sealed class ConnectionsDialogTests : IDisposable
     {
         using ConnectionsDialog dialog = Open(Config());
         DialogPlayer.Run(_app, dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.ProviderChoice.SetFocus();
@@ -360,7 +360,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.ProviderChoice.SetFocus();
@@ -389,7 +389,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.ProviderChoice.SetFocus();
@@ -417,7 +417,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.ProviderChoice.SetFocus();
@@ -480,7 +480,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -516,7 +516,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -548,7 +548,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -577,7 +577,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -647,7 +647,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 TerminalScreen screen = ScreenReader.Read(_app, Width, Height);
@@ -689,7 +689,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 Assert.Contains("Connected to tcp://postgres:5432/dbx_tests: PostgreSQL a__b (0.42 s)", ScreenText(), StringComparison.Ordinal);
                 Press(Key.Esc);
             }),
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "dbx_tests";
@@ -744,7 +744,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 Assert.True(edit.NameField.HasFocus);
@@ -956,7 +956,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 Assert.True(edit.SavePasswordBox.Visible);
@@ -987,7 +987,7 @@ public sealed class ConnectionsDialogTests : IDisposable
                 Assert.Equal(CheckState.Checked, edit.SavePasswordBox.Value);
                 Press(Key.Esc);
             }),
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 Assert.Equal(CheckState.UnChecked, edit.SavePasswordBox.Value);
@@ -1022,7 +1022,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -1051,7 +1051,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -1081,7 +1081,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -1123,7 +1123,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";
@@ -1223,7 +1223,7 @@ public sealed class ConnectionsDialogTests : IDisposable
     }
 
     [Fact]
-    public void Ins_with_the_save_password_box_unchecked_keeps_the_typed_password_so_Enter_asks_nothing()
+    public void Ctrl_I_with_the_save_password_box_unchecked_keeps_the_typed_password_so_Enter_asks_nothing()
     {
         const string typed = "Typed-A1";
         using ConnectionsDialog dialog = Open(Config());
@@ -1231,7 +1231,7 @@ public sealed class ConnectionsDialogTests : IDisposable
         DialogPlayer.Run(
             _app,
             dialog,
-            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.InsertChar)),
+            PlayerStep.On<ConnectionsDialog>(_ => Press(Key.I.WithCtrl)),
             PlayerStep.On<ConnectionEditDialog>(edit =>
             {
                 edit.NameField.Text = "gamma";

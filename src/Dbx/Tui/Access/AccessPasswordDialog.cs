@@ -27,10 +27,9 @@ internal sealed class AccessPasswordDialog : Dialog<string?>
         var cancel = new Button { Text = "Cancel" };
         var ok = new Button { Text = "OK" };
         cancel.Accepting += (_, e) => { e.Handled = true; Cancel(); };
-        AddButton(cancel);
         AddButton(ok);
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
         _password.SetFocus();
         TabRing.Attach(this);
     }

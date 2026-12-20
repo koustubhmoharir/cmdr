@@ -36,20 +36,19 @@ internal sealed class CreateTableDialog : Dialog<(string Name, string Sql)?>
         var addColumn = new Button { X = 0, Y = 2, Text = "Add" };
         var editColumn = new Button { X = 12, Y = 2, Text = "Edit" };
         var removeColumn = new Button { X = 24, Y = 2, Text = "Remove" };
-        addColumn.Accepting += (_, e) => { e.Handled = true; HandleListKey(Key.InsertChar); };
+        addColumn.Accepting += (_, e) => { e.Handled = true; HandleListKey(Key.I.WithCtrl); };
         editColumn.Accepting += (_, e) => { e.Handled = true; HandleListKey(Key.F2); };
         removeColumn.Accepting += (_, e) => { e.Handled = true; HandleListKey(Key.Delete); };
         Add(addColumn, editColumn, removeColumn);
         Add(new Label { X = 0, Y = 0, Text = "Schema:" }, SchemaField,
             new Label { X = 0, Y = 1, Text = "Table:" }, NameField,
-            new Label { X = 0, Y = 3, Text = "Columns (Ins add, F2 edit, Del remove):" }, ColumnsList, _error);
+            new Label { X = 0, Y = 3, Text = "Columns (Ctrl+I add, F2 edit, Del remove):" }, ColumnsList, _error);
         var cancel = new Button { Text = "Cancel" };
         cancel.Accepting += (_, e) => { e.Handled = true; Cancel(); };
         var preview = new Button { Text = "Preview SQL" };
-        AddButton(cancel);
         AddButton(preview);
-        preview.IsDefault = true;
-        cancel.IsDefault = false;
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
         RefreshList(0);
         NameField.SetFocus();
         TabRing.Attach(this);
@@ -70,7 +69,7 @@ internal sealed class CreateTableDialog : Dialog<(string Name, string Sql)?>
             return true;
         }
 
-        if (key == Key.InsertChar || key == Key.F2)
+        if (key == Key.I.WithCtrl || key == Key.F2)
         {
             return HandleListKey(key);
         }
@@ -95,7 +94,7 @@ internal sealed class CreateTableDialog : Dialog<(string Name, string Sql)?>
     private bool HandleListKey(Key key)
     {
         int index = ColumnsList.SelectedItem ?? -1;
-        if (key == Key.InsertChar || key == Key.F2)
+        if (key == Key.I.WithCtrl || key == Key.F2)
         {
             bool edit = key == Key.F2;
             if (edit && (index < 0 || index >= _columns.Count)) return true;
@@ -166,10 +165,9 @@ internal sealed class ColumnDialog : Dialog<NewColumn?>
         var cancel = new Button { Text = "Cancel" };
         cancel.Accepting += (_, e) => { e.Handled = true; Cancel(); };
         var ok = new Button { Text = "OK" };
-        AddButton(cancel);
         AddButton(ok);
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
         NameField.SetFocus();
         TabRing.Attach(this);
     }

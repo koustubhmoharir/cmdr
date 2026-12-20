@@ -223,7 +223,7 @@ ends the session (an open transaction is rolled back). Errors appear in Messages
 ### Connections
 
 The connections dialog lists name, provider and the connection string with passwords as `********`. Enter opens the
-selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ins or Ctrl+N adds one, F2 or Ctrl+R edits, Del
+selected connection (it is tested first; a failure stays in the dialog), Ctrl+T tests it, Ctrl+I or Ctrl+N adds one, F2 or Ctrl+R edits, Del
 removes (with its saved queries), Esc closes. In the edit dialog the connection string is shown masked; leaving
 `********` keeps the stored password. The Password field sets a new password, or, as a secret reference, a placeholder
 (`dev/db#password` becomes `${aws-secret:dev/db#password}`). `^T Test` tries the connection without saving; Ctrl+T does the
@@ -261,7 +261,7 @@ The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of
 one's details in place. It works on every provider; SQL Server and PostgreSQL show the most. A connection
 opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 
-Press Insert or choose **Create table…** from the command palette to design a table. Enter its exact name, including case,
+Press Ctrl+I or choose **Create table…** from the command palette to design a table. Enter its exact name, including case,
 and optionally its schema. Add columns with their types and choose nullable and primary key settings. **Preview SQL** opens
 the generated statement in a query tab. Press F5 to execute it, then return to Tables and views and press Alt+R to refresh.
 
@@ -312,7 +312,7 @@ the generated statement in a query tab. Press F5 to execute it, then return to T
 
 | Key | Action |
 |---|---|
-| Insert | Create a table. In the designer, use Insert to add a column, F2 to edit it and Delete to remove it. |
+| Ctrl+I | Create a table. In the designer, use Ctrl+I to add a column, F2 to edit it and Delete to remove it. |
 | Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
 | Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
 | Shift+Right | Expand the object with all its sections |
@@ -328,7 +328,7 @@ the generated statement in a query tab. Press F5 to execute it, then return to T
 ### Accounts
 
 Open **Ctrl+P** and type `users` to find the account tab for the selected connection. **Ctrl+F** filters the
-list. Move through the rows to see details, press **Enter** for actions on the selected row, **Insert** to
+list. Move through the rows to see details, press **Enter** for actions on the selected row, **Ctrl+I** to
 create an account or **Alt+R** to reload. The database determines which accounts you can see and change.
 
 Changes use a separate connection with your current credentials. Check the account and action before
@@ -346,7 +346,7 @@ A missing mapping can mean the login is hidden from your account. Inaccessible d
 
 #### PostgreSQL — Roles and users
 
-Insert creates a role with a password and LOGIN or a group role with NOLOGIN. Enter lets you switch
+Ctrl+I creates a role with a password and LOGIN or a group role with NOLOGIN. Enter lets you switch
 LOGIN on or off, change a password, grant or revoke membership and edit direct CONNECT grants for a
 database. A role can retain effective CONNECT after a direct grant is revoked, for example through PUBLIC
 or an inherited role. LOGIN and the server's authentication rules still apply.

@@ -27,7 +27,7 @@ public sealed class AccessViewTests : IDisposable
             () => fields[0].Text = "ma",
             () => { lists[0].SetFocus(); Press(Key.CursorDown); },
             () => Press(Key.Enter),
-            () => Press(Key.InsertChar));
+            () => Press(Key.I.WithCtrl));
         Assert.Contains("detail gamma", ScreenReader.AllText(screens[2]));
         Assert.Equal(2, view.Opened);
         Assert.Equal(1, view.Created);
