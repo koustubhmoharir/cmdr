@@ -244,7 +244,7 @@ internal sealed partial class MainWindow
             return;
         }
 
-        var field = new CellField(text, rect.Width) { X = rect.X, Y = rect.Y };
+        var field = new CellField(text, rect.Width) { X = rect.X, Y = rect.Y, EnableMultiline = true, SaveKey = SaveKey };
         field.ActionRequested += OnFieldAction;
         _field = field;
         _editRow = row;
