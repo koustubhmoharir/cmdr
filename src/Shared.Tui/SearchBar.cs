@@ -65,11 +65,14 @@ public sealed class SearchBar : View
     public event Action? FieldStateChanged;
 
     /// <summary>
-    /// The keys, besides Ctrl+Q, Ctrl+S, Ctrl+E and Ctrl+F1, that the bar passes on to the main window while the field has the focus. The field
+    /// The keys, besides Ctrl+Q, Ctrl+S, Alt+E and Ctrl+F1, that the bar passes on to the main window while the field has the focus. The field
     /// declines them before its own handling, and the bar remembers its text (see <see cref="RememberQuery"/>) before it passes them on, as F3 does.
     /// Empty by default, so a key is taken by the bar unless the window asks for it here.
     /// </summary>
     public ICollection<Key> PassThroughKeys { get; } = new HashSet<Key>();
+
+    /// <summary>Closes on Escape even when the field is non-empty.</summary>
+    public bool EscapeCloses { get; set; }
 
     /// <summary>
     /// Creates the bar with its field, toggles, status and hint. The bar is focusable only so that its field can take the focus (a
@@ -80,12 +83,9 @@ public sealed class SearchBar : View
     {
         CanFocus = true;
         TabStop = TabBehavior.NoStop;
-        _field = new SearchField(HandleFieldKey, key => PassThroughKeys.Contains(key)) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
+        _field = new SearchField(HandleFieldKey, key => key == Key.E.WithAlt || PassThroughKeys.Contains(key)) { X = CaptionWidth, Y = 0, Width = MinFieldWidth, Height = 1 };
         TextFieldCopy.SendToTerminal(_field);
 
-        // Ctrl+E is the apps' mode switch (cmdr's run/edit, cfgedit's tree/text, mdedit's view/source), so the field does not take it as the
-        // end of its line (End still is): the field declines it and the bar passes it on to the window (see OnKeyDown).
-        _field.KeyBindings.Remove(Key.E.WithCtrl);
         _caseBox = new SearchOptionToggle(" Aa ", CaseWidth);
         _wordBox = new SearchOptionToggle(" Word ", WordWidth);
         _regexBox = new SearchOptionToggle(" .* ", RegexWidth);
@@ -237,7 +237,7 @@ public sealed class SearchBar : View
 
         if (key == Key.Esc)
         {
-            if (_field.Text is not { Length: > 0 })
+            if (EscapeCloses || _field.Text is not { Length: > 0 })
             {
                 Closed?.Invoke();
                 return true;
@@ -296,7 +296,7 @@ public sealed class SearchBar : View
     }
 
     /// <remarks>
-    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S, Ctrl+E (the
+    /// Runs after the focused field has declined the key, so every key the field does not use ends here. Ctrl+Q, Ctrl+S, Alt+E (the
     /// mode switch) and Ctrl+F1 (the command palette, see <see cref="CommandPalette"/>), and the keys in <see cref="PassThroughKeys"/>, are
     /// the only keys that pass on to the main window. A pass-through key remembers the text first, as F3 does.
     /// </remarks>
@@ -308,7 +308,7 @@ public sealed class SearchBar : View
             return false;
         }
 
-        return !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithCtrl || key == CommandPalette.OpenKey);
+        return !(key == Key.Q.WithCtrl || key == Key.S.WithCtrl || key == Key.E.WithAlt || key == CommandPalette.OpenKey);
     }
 
     /// <summary>

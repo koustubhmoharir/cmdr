@@ -15,7 +15,7 @@ public sealed partial class MainWindowTests
     private const string Bold = "Say **bold** word.\n";
 
     [Fact]
-    public void Ctrl_E_with_the_focus_in_the_search_field_switches_the_mode_and_Ctrl_T_does_not()
+    public void Alt_E_with_the_focus_in_the_search_field_switches_the_mode_and_Ctrl_T_does_not()
     {
         OpenedFile file = Opened("notes.md", Found);
 
@@ -26,14 +26,14 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.T.WithCtrl),
             (_, window) =>
             {
                 editingAfterT = window.InEditMode;
                 fieldFocusAfterT = window.Search.Bar.HasFieldFocus;
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
             },
             (_, window) => editingAfterE = window.InEditMode);
 
@@ -53,7 +53,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => window.NewKeyDownEvent(Key.W.WithAlt),
             (_, window) =>
@@ -77,7 +77,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) =>
             {
@@ -102,7 +102,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "**b"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -130,7 +130,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -157,7 +157,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "zzz"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -182,7 +182,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Esc),
@@ -203,7 +203,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -223,14 +223,14 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Esc),
             (_, window) => window.NewKeyDownEvent(Key.Esc),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(new Key('n')),
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F3),
             (_, window) => state = (window.InEditMode, window.Search.Matches.Length, window.Editor.SelectedText));
 
@@ -251,7 +251,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),
@@ -271,7 +271,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.NewKeyDownEvent(Key.F.WithCtrl),
             (_, window) => Type(window, "web"),
             (_, window) => window.NewKeyDownEvent(Key.Enter),

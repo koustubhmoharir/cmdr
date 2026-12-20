@@ -6,7 +6,13 @@ namespace Termex.Lsp;
 
 public sealed partial record ServerProfile(string LanguageId, string Root, string Executable, string[] Arguments, JsonElement Settings, string? Warning)
 {
+    public string? ProjectPath { get; init; }
+    public string? Solution { get; init; }
+    public string[] Solutions { get; init; } = [];
+    internal bool ExplicitRoslyn { get; init; }
+    public ServerProfile SelectSolution(string fullPath) => this with { Root = Path.GetDirectoryName(Path.GetFullPath(fullPath))!, Solution = Path.GetFullPath(fullPath) };
     public static bool Supports(string path) => Language(path) is not null;
+    public bool AutoLoadsCSharpProjects => LanguageId == "csharp" && Arguments.Contains("--autoLoadProjects");
     public string Family => LanguageId == "typescriptreact" ? "typescript" : LanguageId;
 
     private static string? Language(string path) => Path.GetExtension(path).ToLowerInvariant() switch
@@ -18,7 +24,7 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         _ => null
     };
 
-    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null)
+    public static ServerProfile? Resolve(string path, string? settingsPath, string? rootOverride = null, IEnumerable<ServerProfile>? activeProfiles = null)
     {
         var language = Language(path);
         if (language is null) return null;
@@ -64,7 +70,8 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         string? warning = null;
         var overrideValue = Pick("root");
         string? configuredRoot = overrideValue.ValueKind == JsonValueKind.Undefined ? null : String(overrideValue, "root");
-        string root = rootOverride ?? configuredRoot ?? FindRoot(directory, key, out warning);
+        string[] projects = [];
+        string root = rootOverride ?? configuredRoot ?? FindRoot(directory, key, out warning, out projects);
         if (!Path.IsPathFullyQualified(root)) throw new ArgumentException("Root must be an absolute path.");
         root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
         if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"Language server root does not exist: {root}");
@@ -102,8 +109,58 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         var settings = Pick("settings");
         if (settings.ValueKind == JsonValueKind.Undefined) settings = JsonSerializer.SerializeToElement(new { });
         else if (settings.ValueKind != JsonValueKind.Object) throw new ArgumentException("settings must be an object.");
-        return new(language, root, exe, args, settings.Clone(), warning);
+        var profile = new ServerProfile(language, root, exe, args, settings.Clone(), warning);
+        if (projects.Length == 0) return profile;
+
+        var active = activeProfiles?.ToArray() ?? [];
+        string[] solutions = FindSolutions(directory, projects, active);
+        bool explicitRoslyn = solutions.Length > 0 && Pick("arguments").ValueKind == JsonValueKind.Undefined
+            && Path.GetFileNameWithoutExtension(exe).Equals("roslyn-language-server", Comparison);
+        profile = profile with
+        {
+            ProjectPath = projects.Length == 1 ? projects[0] : null,
+            Solutions = solutions,
+            ExplicitRoslyn = explicitRoslyn,
+            Arguments = explicitRoslyn ? args.Where(a => a != "--autoLoadProjects").ToArray() : args
+        };
+        if (solutions.Length == 0) return profile;
+
+        var matches = active.Where(p => profile.CompatibleWith(p) && p.Solution != null
+            && solutions.Any(s => s.Equals(p.Solution, Comparison))).ToArray();
+        return profile.SelectSolution(matches.Length == 1 ? matches[0].Solution! : solutions[0]);
     }
+
+    // Nested repositories can participate in an enclosing solution. Include an already
+    // open parent beyond the boundary only when it explicitly lists this project.
+    private static string[] FindSolutions(string directory, string[] projects, ServerProfile[] active)
+    {
+        var ancestors = new List<string>();
+        for (string? d = directory; d != null; d = Directory.GetParent(d)?.FullName) ancestors.Add(d);
+        int last = ancestors.FindLastIndex(d => Directory.Exists(Path.Combine(d, ".git")) || File.Exists(Path.Combine(d, ".git")));
+        if (last < 0) last = ancestors.Count - 1;
+        var solutions = new List<string>();
+        for (int i = ancestors.Count - 1; i >= 0; i--)
+        {
+            string dir = ancestors[i];
+            try
+            {
+                var candidates = i > last
+                    ? active.Where(p => p.Solution != null && p.Root.Equals(dir, Comparison)).Select(p => p.Solution!).Distinct()
+                    : Directory.GetFiles(dir, "*.sln").Concat(Directory.GetFiles(dir, "*.slnx"));
+                foreach (string path in candidates.Order(StringComparer.Ordinal))
+                {
+                    try { if (SolutionIncludes(path, projects)) solutions.Add(path); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException or ArgumentException)
+                    { /* An unreadable or malformed sibling must not hide other solutions. */ }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        return solutions.ToArray();
+    }
+
+    public bool CompatibleWith(ServerProfile other) => Family == other.Family && Executable == other.Executable &&
+        Arguments.SequenceEqual(other.Arguments) && Settings.GetRawText() == other.Settings.GetRawText();
     private static StringComparison Comparison => OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static string String(JsonElement value, string name) =>
         value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
@@ -128,9 +185,10 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
         }
         throw new FileNotFoundException($"Language server executable not found on trusted PATH: {name}");
     }
-    private static string FindRoot(string directory, string key, out string? warning)
+    private static string FindRoot(string directory, string key, out string? warning, out string[] nearestProjects)
     {
         warning = null;
+        nearestProjects = [];
         var ancestors = new List<string>();
         for (string? d = directory; d is not null; d = Directory.GetParent(d)?.FullName)
         {
@@ -161,26 +219,10 @@ public sealed partial record ServerProfile(string LanguageId, string Root, strin
 
         if (key == "csharp")
         {
-            var projectDir = ancestors.FirstOrDefault(d => Directory.GetFiles(d, "*.csproj").Length > 0);
-            if (projectDir is not null)
+            foreach (string dir in ancestors)
             {
-                var projects = Directory.GetFiles(projectDir, "*.csproj");
-                foreach (var d in ancestors)
-                {
-                    var solutions = Directory.GetFiles(d, "*.sln").Concat(Directory.GetFiles(d, "*.slnx")).ToArray();
-                    var matches = solutions.Where(s => SolutionIncludes(s, projects)).ToArray();
-                    if (matches.Length == 0) continue;
-                    if (solutions.Length > 1)
-                    {
-                        warning = "Multiple solutions are present; using the project directory.";
-                        return projectDir;
-                    }
-                    var vs = Path.Combine(d, ".vscode", "settings.json");
-                    if (File.Exists(vs) && File.ReadAllText(vs).Contains("dotnet.defaultSolution"))
-                        warning = "VS Code dotnet.defaultSolution is configured; check it before launch.";
-                    return d;
-                }
-                return projectDir;
+                nearestProjects = Directory.GetFiles(dir, "*.csproj");
+                if (nearestProjects.Length > 0) return dir;
             }
         }
         warning = "No project configuration found; language server has limited project context.";

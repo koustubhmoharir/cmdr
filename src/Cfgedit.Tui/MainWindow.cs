@@ -23,7 +23,7 @@ namespace Cfgedit.Tui;
 /// <remarks>
 /// <para>
 /// <b>Editing.</b> Enter or F2 edits the focused part: a single-line field over it, or the multi-line editor when the text needs it. While
-/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Ctrl+E
+/// the field is open, the field takes the keys (see <see cref="HandleFieldKey"/>). Ctrl+Q, Ctrl+O, Ctrl+S, Ctrl+Z, Ctrl+Y and Alt+E
 /// commit the field first, and when the commit fails they do nothing.
 /// </para>
 /// <para>
@@ -273,15 +273,15 @@ internal sealed class MainWindow : Window, ISearchHost
         _tree.SetProblemSource(CheckCurrent);
         _tableView.SetProblemSource(CheckCurrent);
 
-        // The search bars sit above the detail line, on the same row: the tree's and the text's, of which one is open at a time. The document
+        // The search bars sit below the title, on the same row: the tree's and the text's, of which one is open at a time. The document
         // area is one row shorter while a bar is open (see ShowSearchBar and ShowTextSearchBar).
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(3);
+        _search.Bar.Y = EditorHost is null ? 1 : 0;
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
         _textSearch.Bar.X = 0;
-        _textSearch.Bar.Y = Pos.AnchorEnd(3);
+        _textSearch.Bar.Y = EditorHost is null ? 1 : 0;
         _textSearch.Bar.Width = Dim.Fill();
         _textSearch.Bar.Height = 1;
         _textSearch.Bar.Visible = false;
@@ -432,7 +432,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.E.WithCtrl)
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;
@@ -634,7 +634,8 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The search bar's row and the document area's height: the area gives the bar one row while it is open.</summary>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = (EditorHost is null ? 1 : 0) + (open ? 1 : 0);
+        _content.Height = Dim.Fill(2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -651,7 +652,8 @@ internal sealed class MainWindow : Window, ISearchHost
             _search.Close();
         }
 
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = (EditorHost is null ? 1 : 0) + (open ? 1 : 0);
+        _content.Height = Dim.Fill(2);
         _textSearch.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -661,14 +663,14 @@ internal sealed class MainWindow : Window, ISearchHost
     void ISearchHost.ShowMessage(string text, bool error) => ShowMessage(text, error);
 
     /// <summary>
-    /// The keys in text mode. F5 and Ctrl+E reparse (Ctrl+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
+    /// The keys in text mode. F5 and Alt+E reparse (Alt+E also switches back to the tree when the text parses), Ctrl+S saves, Ctrl+Q quits (see
     /// <see cref="Quit"/>), Ctrl+O shows the host's file browser, and Ctrl+F, F3 and Shift+F3 open and move the text's search. Esc closes an open
     /// search and does nothing else. Every other key is the text view's: typing, its own undo and redo.
     /// </summary>
     private bool HandleTextKey(Key key)
     {
         SyncText();
-        if (key == Key.F5 || key == Key.E.WithCtrl)
+        if (key == Key.F5 || key == Key.E.WithAlt)
         {
             ReparseText();
             return true;
@@ -1184,7 +1186,7 @@ internal sealed class MainWindow : Window, ISearchHost
     // ----- Text mode -----
 
     /// <summary>
-    /// Ctrl+E in the tree, the table and an open field: the text of the document. An open field is committed first, and when the commit fails
+    /// Alt+E in the tree, the table and an open field: the text of the document. An open field is committed first, and when the commit fails
     /// nothing happens. A table is left for the tree first, so the text opens at the cell's node.
     /// </summary>
     private void SwitchToText()
@@ -1308,7 +1310,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// F5 and Ctrl+E: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
+    /// F5 and Alt+E: parses the text. A text that parses shows the tree, with the focus on the node under the cursor. One that does not
     /// stays in text mode, with the cursor at the error and its message on the message line.
     /// </summary>
     private void ReparseText()
@@ -1362,7 +1364,7 @@ internal sealed class MainWindow : Window, ISearchHost
         string description = EditController.Describe(error);
         MoveTextCursor(ErrorOffset(error));
         ShowMessage(description, error: true);
-        Confirm.Choose(Ui, this, "Save", $"{description}. Save anyway?", ["Cancel", "Save"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Save", Confirm.FileQuestion(_opened.Path, "Save anyway?", description), ["Cancel", "Save"], choice => answered(choice == 1));
     }
 
     private static bool IsPlain(Key key, char ch) => !key.IsCtrl && !key.IsAlt && key.AsRune.Value == ch;
@@ -1472,8 +1474,8 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        // Ctrl+E is the text switch. The field would take it as its own (end of the line), so the switch is made here, and it commits the field first.
-        if (key == Key.E.WithCtrl)
+        // Alt+E is the text switch. The field would take it as its own (end of the line), so the switch is made here, and it commits the field first.
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;
@@ -3202,7 +3204,7 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>
     /// The table's keys: the table view's cursor keys first, then Enter and F2 (edit), Delete (clear or delete a row), d (duplicate a row), a and i
     /// (add a row), Alt+Up and Alt+Down (move a row), c and Y (copy), and Esc (leave). The controller's keys (Ctrl+Z, Ctrl+Y, Ctrl+S, Ctrl+Q and Ctrl+O)
-    /// work as in the tree, and Ctrl+E leaves the table for the text.
+    /// work as in the tree, and Alt+E leaves the table for the text.
     /// The search keys say they are not available. While the editor is open, the table takes no keys except those.
     /// </summary>
     private bool HandleTableKey(Key key)
@@ -3242,7 +3244,7 @@ internal sealed class MainWindow : Window, ISearchHost
             return true;
         }
 
-        if (key == Key.E.WithCtrl)
+        if (key == Key.E.WithAlt)
         {
             SwitchToText();
             return true;
@@ -4018,25 +4020,17 @@ internal sealed class MainWindow : Window, ISearchHost
     /// <summary>The question for a changed file. Keep mine is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Reload.</summary>
     private void AskReloadOverMine(bool discardsText, Action<bool> answered)
     {
-        string message = $"{FileName} changed on disk. Reload it or keep your changes?";
-        if (discardsText)
-        {
-            message += " Reloading discards the text you typed.";
-        }
+        string? warning = discardsText ? "Reloading discards the text you typed." : null;
 
-        Confirm.Choose(Ui, this, "Changed on disk", message, ["Keep mine", "Reload"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Changed on disk", Confirm.FileQuestion(_opened.Path, "The file changed on disk. Reload it or keep your changes?", warning), ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
     /// <summary>The question for a deleted file. Keep is the default, and Esc keeps the document. <paramref name="answered"/> gets true for Keep.</summary>
     private void AskKeepDeleted(Action<bool> answered)
     {
-        string message = $"{FileName} was deleted or moved on disk.";
-        if (_controller.IsDirty)
-        {
-            message += " Close discards your unsaved changes.";
-        }
+        string? warning = _controller.IsDirty ? "Close discards your unsaved changes." : null;
 
-        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
+        Confirm.Choose(Ui, this, "Deleted on disk", Confirm.FileQuestion(_opened.Path, "The file was deleted or moved on disk. Keep it or close it?", warning), ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     // The timer runs while the window runs: it starts when the window starts running and stops when it stops.
@@ -4387,7 +4381,7 @@ internal sealed class MainWindow : Window, ISearchHost
 
     private void AskUnsaved(string action, Action<UnsavedChoice> answered)
     {
-        Confirm.Choose(Ui, this, action, $"Save changes to {FileName}?", ["Save", "Discard", "Cancel"], choice => answered(choice switch
+        Confirm.Choose(Ui, this, action, Confirm.FileQuestion(_opened.Path, "Save changes?", "Discard removes your unsaved edits."), ["Save", "Discard", "Cancel"], choice => answered(choice switch
         {
             0 => UnsavedChoice.Save,
             1 => UnsavedChoice.Discard,
@@ -4401,7 +4395,7 @@ internal sealed class MainWindow : Window, ISearchHost
             Ui,
             this,
             "Save",
-            $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
+            Confirm.FileQuestion(_opened.Path, "Overwrite it, reload it, or cancel?", "The file changed on disk since it was opened."),
             ["Overwrite", "Reload", "Cancel"],
             choice => answered(choice switch
             {
@@ -4412,7 +4406,7 @@ internal sealed class MainWindow : Window, ISearchHost
     }
 
     private void ConfirmReload(Action<bool> answered) =>
-        Confirm.Choose(Ui, this, "Reload", "Reloading discards the undo history. Reload anyway?", ["Reload", "Cancel"], choice => answered(choice == 0));
+        Confirm.Choose(Ui, this, "Reload", Confirm.FileQuestion(_opened.Path, "Reload anyway?", "Reloading discards the undo history."), ["Reload", "Cancel"], choice => answered(choice == 0));
 
     private void Stop()
     {

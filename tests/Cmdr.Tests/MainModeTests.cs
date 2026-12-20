@@ -12,18 +12,18 @@ using Terminal.Gui.Views;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// The main window in each mode: which keys act, which of them say how to reach the other mode, and what Ctrl+E does to the focus,
+/// The main window in each mode: which keys act, which of them say how to reach the other mode, and what Alt+E does to the focus,
 /// the marks, the search and the title. The geometry of the switch is in <see cref="MainLayoutTests"/>.
 /// </summary>
 [Collection("Terminal GUI")]
 public sealed class MainModeTests
 {
     private const BindingFlags Members = BindingFlags.Instance | BindingFlags.NonPublic;
-    private const string EditOnlyMessage = "Press Ctrl+E for edit mode to change groups and commands.";
-    private const string RunOnlyMessage = "Press Ctrl+E for run mode to start or stop commands.";
+    private const string EditOnlyMessage = "Press Alt+E for edit mode to change groups and commands.";
+    private const string RunOnlyMessage = "Press Alt+E for run mode to start or stop commands.";
 
     [Fact]
-    public void Ctrl_E_in_run_mode_switches_to_edit_mode_and_the_position_on_the_message_line_follows()
+    public void Alt_E_in_run_mode_switches_to_edit_mode_and_the_position_on_the_message_line_follows()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -32,7 +32,7 @@ public sealed class MainModeTests
         Assert.Equal("Commands", ListTitle(controller));
         Assert.Equal("[run]", Position(controller));
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Equal(SessionMode.Edit, temp.Session.Mode);
         Assert.Equal("Commands", ListTitle(controller));
@@ -40,7 +40,7 @@ public sealed class MainModeTests
     }
 
     [Fact]
-    public void Ctrl_E_in_edit_mode_switches_to_run_mode_and_keeps_the_focus_and_the_position_follows()
+    public void Alt_E_in_edit_mode_switches_to_run_mode_and_keeps_the_focus_and_the_position_follows()
     {
         using TempSession temp = TempSession.Sample(SessionMode.Edit);
         using IApplication app = Application.Create();
@@ -49,7 +49,7 @@ public sealed class MainModeTests
         CommandListView list = Field<CommandListView>(controller, "_list");
         list.SetFocus();
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Equal(SessionMode.Run, temp.Session.Mode);
         Assert.True(list.HasFocus);
@@ -74,7 +74,7 @@ public sealed class MainModeTests
     }
 
     [Fact]
-    public void Ctrl_E_clears_the_marks_when_entering_edit_mode()
+    public void Alt_E_clears_the_marks_when_entering_edit_mode()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -85,13 +85,13 @@ public sealed class MainModeTests
         Assert.True(controller.OnListKey(Key.Space));
         Assert.Single(Field<Selection>(controller, "_selection").Marked);
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Empty(Field<Selection>(controller, "_selection").Marked);
     }
 
     [Fact]
-    public void Ctrl_E_from_the_output_pane_moves_the_focus_and_the_open_search_to_the_list()
+    public void Alt_E_from_the_output_pane_moves_the_focus_and_the_open_search_to_the_list()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -106,7 +106,7 @@ public sealed class MainModeTests
         // Focus back on the output pane with the bar open: the search target is the output.
         output.SetFocus();
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.True(list.HasFocus);
         Assert.False(output.HasFocus);
@@ -114,7 +114,7 @@ public sealed class MainModeTests
     }
 
     [Fact]
-    public void Ctrl_E_from_the_find_field_leaves_the_search_on_the_list_and_the_field_focused()
+    public void Alt_E_from_the_find_field_leaves_the_search_on_the_list_and_the_field_focused()
     {
         using TempSession temp = TempSession.Sample();
         using IApplication app = Application.Create();
@@ -127,7 +127,7 @@ public sealed class MainModeTests
         SearchBar bar = Field<SearchBar>(controller, "_searchBar");
         Assert.True(bar.HasFieldFocus);
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Equal(SessionMode.Edit, temp.Session.Mode);
         Assert.True(bar.HasFieldFocus);
@@ -195,13 +195,13 @@ public sealed class MainModeTests
         Field<CommandListView>(controller, "_list").SetFocus();
         temp.Session.AddCommand(temp.Session.AllGroups.First(), new CommandSpec { Name = "added", Program = "sh" });
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
         Tick(controller);
-        Assert.EndsWith("^S Save  + Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("^S Save  + Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
 
         temp.Session.Save();
         Tick(controller);
-        Assert.EndsWith("+ Max  ^E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
+        Assert.EndsWith("+ Max  Alt+E Edit  F4 Edit config  ^F1 Commands  ^Q Quit", Bar(controller), StringComparison.Ordinal);
         Assert.DoesNotContain("^S Save", Bar(controller), StringComparison.Ordinal);
     }
 
@@ -390,10 +390,10 @@ public sealed class MainModeTests
         Assert.True(controller.OnListKey(Key.C.WithCtrl));
         Assert.Equal(RunOnlyMessage, Message(controller));
 
-        Assert.True(controller.OnGlobalKey(Key.E.WithCtrl));
+        Assert.True(controller.OnGlobalKey(Key.E.WithAlt));
 
         Assert.Null(Message(controller));
-        Assert.Contains("^E Edit", Bar(controller));
+        Assert.Contains("Alt+E Edit", Bar(controller));
     }
 
     private static MainController Build(IApplication app, TempSession temp)

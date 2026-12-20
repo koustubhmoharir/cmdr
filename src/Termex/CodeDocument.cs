@@ -1,9 +1,11 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Shared.Tui;
 using Termex.Lsp;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Input;
+using Terminal.Gui.Views;
 using Position = Termex.Lsp.Position;
 
 namespace Termex;
@@ -15,11 +17,16 @@ internal sealed class CodeDocument : IDisposable
     private readonly string _uri;
     private readonly CodeCompletion _completion;
     private readonly List<Change> _changes = [];
-    private CodeFolds? _folds;
+    private readonly CodeFolds _folds;
     private CancellationTokenSource? _request;
+    private CancellationTokenSource? _details;
+    private (JsonElement Item, JsonElement Result)? _resolved;
     private CancellationTokenSource? _refresh;
     private bool _disposed, _dirty, _flushScheduled;
     private int _version, _typing, _foldUpdate;
+    private int? _contextOffset;
+    private readonly Line _contextSeparator;
+    private readonly MenuItem _definitionItem, _referencesItem;
     private string? _typed;
     private Position _start, _end;
     private TextArea Area => Editor.Editor.Area;
@@ -40,10 +47,41 @@ internal sealed class CodeDocument : IDisposable
         Editor = editor;
         _uri = new Uri(editor.Path).AbsoluteUri;
         _completion = new CodeCompletion(Area, editor.View);
+        _completion.SelectionChanged += RequestDetails;
+        _completion.Dismissed += CancelDetails;
+        _contextSeparator = new Line();
+        _definitionItem = new MenuItem("Go to definition", Key.F12, () => RunContext(Feature.Definition));
+        _referencesItem = new MenuItem("Find all references", Key.F12.WithShift, () => RunContext(Feature.References));
+        Area.ContextMenu!.Root!.Add(_contextSeparator, _definitionItem, _referencesItem);
+        Host.App.Mouse.MouseEvent += ContextMouse;
+        _folds = new CodeFolds(Area);
+        _folds.UpdateLocal(Editor.Path);
         Buffer.Changing += Changing;
         Buffer.Changed += Changed;
         Area.CaretChanged += Moved;
         Area.HasFocusChanged += (_, _) => { if (!Area.HasFocus) _completion.Dismiss(); };
+    }
+
+    private void RunContext(Feature feature)
+    {
+        // Let the editor dismiss its popover before a project trust dialog takes focus.
+        int? offset = _contextOffset;
+        long revision = Editor.Revision;
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
+        {
+            if (!_disposed && Active && Editor.Revision == revision) Run(feature, offset: offset);
+            return false;
+        });
+    }
+
+    // As in Dbx's QueryEditor, use the pinned editor's hit test for gutters, tabs and wide glyphs.
+    [UnsafeAccessor(UnsafeAccessorKind.Method, Name = "MousePositionToOffset")]
+    private static extern int MouseOffset(Terminal.Gui.Editor.Editor editor, System.Drawing.Point position);
+
+    private void ContextMouse(object? sender, Mouse mouse)
+    {
+        if (Active && mouse.Flags.HasFlag(MouseFlags.RightButtonClicked) && mouse.View == Area)
+            _contextOffset = MouseOffset(Area, Area.ScreenToViewport(mouse.ScreenPosition));
     }
 
     private Position At(int offset)
@@ -64,6 +102,7 @@ internal sealed class CodeDocument : IDisposable
         _version = 1;
         server.Open(_uri, language, Snapshot());
         _owner.Edited();
+        ScheduleFolds();
     }
 
     internal void Disconnect()
@@ -71,8 +110,7 @@ internal sealed class CodeDocument : IDisposable
         Cancel();
         _refresh?.Cancel();
         _foldUpdate++;
-        _folds?.Dispose();
-        _folds = null;
+        _folds.UpdateLocal(Editor.Path);
         if (Server is { Running: true } server) server.Close(_uri);
         Server = null;
         _dirty = false;
@@ -92,6 +130,7 @@ internal sealed class CodeDocument : IDisposable
         var typed = _typed;
         _typed = null;
         Cancel();
+        ScheduleFolds();
         if (Server is not { Running: true } server) return;
         _owner.Edited();
         _dirty = true;
@@ -106,7 +145,6 @@ internal sealed class CodeDocument : IDisposable
                 return false;
             });
         }
-        if (_folds != null) ScheduleFolds();
         if (typed is null || e.InsertionLength != typed.Length || e.InsertedText.Text != typed || e.RemovalLength != 0 || !server.Supports(Feature.Completion)) return;
         bool trigger = server.IsTrigger(typed);
         if (!trigger && typed != "_" && !Rune.IsLetterOrDigit(Rune.GetRuneAt(typed, 0))) return;
@@ -138,10 +176,10 @@ internal sealed class CodeDocument : IDisposable
     {
         _completion.Dismiss();
         if (_request != null) Cancel();
-        if (_folds != null) Reveal(At(Area.CaretOffset).Line + 1);
+        Reveal(At(Area.CaretOffset).Line + 1);
     }
 
-    internal void Reveal(int line) => _folds?.Reveal(line);
+    internal void Reveal(int line) => _folds.Reveal(line);
 
     internal IReadOnlyList<PaletteCommand> Commands =>
     [
@@ -150,9 +188,10 @@ internal sealed class CodeDocument : IDisposable
         new("Find references including declaration", () => Run(Feature.References, include: true)),
         new("Reopen last references", () => _owner.Reopen(this)),
         new("Complete", () => Run(Feature.Completion), "^Space"),
-        new("Document outline", () => Run(Feature.Outline), "^⇧O"),
-        new("Toggle fold", () => Run(Feature.Folds)),
-        new("Expand all folds", () => _folds?.ExpandAll()),
+        new("Document outline", () => Run(Feature.Outline), "Alt+O"),
+        new("Toggle fold", ToggleFold, "Alt+Z"),
+        new("Toggle all folds", _folds.ToggleAll, "Alt+0"),
+        new("Expand all folds", _folds.ExpandAll),
         new("Back", () => Host.History(false), "Alt+Left"),
         new("Forward", () => Host.History(true), "Alt+Right"),
         new("Language server", () => _owner.Manage(this)),
@@ -162,14 +201,17 @@ internal sealed class CodeDocument : IDisposable
     internal bool HandleKey(Key key)
     {
         if (!Focused) return false;
+        _contextOffset = null;
         Editor.Editor.Status.ClearMessage();
         _typed = null;
         if (_completion.HandleKey(key)) return true;
         if (key == Key.Esc && _owner.CancelInstall(this)) { Cancel(); return true; }
         if (key == Key.Esc && _request != null) { Cancel(); return true; }
-        if (key == Key.F12) Run(Feature.Definition);
+        if (key == Key.Z.WithAlt) ToggleFold();
+        else if (key == Key.D0.WithAlt) _folds.ToggleAll();
+        else if (key == Key.F12) Run(Feature.Definition);
         else if (key == Key.F12.WithShift) Run(Feature.References);
-        else if (key == Key.O.WithCtrl.WithShift) Run(Feature.Outline);
+        else if (key == Key.O.WithAlt) Run(Feature.Outline);
         else if (key == Key.Space.WithCtrl) Run(Feature.Completion);
         else if (key == Key.CursorLeft.WithAlt) Host.History(false);
         else if (key == Key.CursorRight.WithAlt) Host.History(true);
@@ -183,9 +225,12 @@ internal sealed class CodeDocument : IDisposable
         return true;
     }
 
+    private void ToggleFold() { if (!_folds.Toggle()) Message("No folding region here."); }
+
     internal void Cancel()
     {
         _typing++;
+        _resolved = null;
         if (_request != null)
         {
             _request.Cancel();
@@ -201,7 +246,7 @@ internal sealed class CodeDocument : IDisposable
 
     internal void Start() => _owner.Use(this, () => { if (Active) Message("Language server connected."); });
 
-    internal void Run(Feature feature, bool include = false, bool automatic = false, string? trigger = null, JsonElement item = default)
+    internal void Run(Feature feature, bool include = false, bool automatic = false, string? trigger = null, JsonElement item = default, int? offset = null)
     {
         Cancel();
         if (!Active || (feature is Feature.Completion or Feature.Resolve && (Area.HasMultipleCarets || Area.HasSelection))) return;
@@ -209,6 +254,7 @@ internal sealed class CodeDocument : IDisposable
         var request = new CancellationTokenSource();
         _request = request;
         int caret = Area.CaretOffset;
+        int position = offset ?? caret;
         long revision = Editor.Revision;
         if (!automatic) Message("Requesting " + feature.ToString().ToLowerInvariant() + "…");
         _owner.Use(this, () =>
@@ -218,7 +264,8 @@ internal sealed class CodeDocument : IDisposable
             request.CancelAfter(TimeSpan.FromSeconds(45));
             _owner.Flush(server);
             long epoch = _owner.Epoch;
-            var response = server.Request(feature, _uri, At(caret), request.Token, include, item, trigger);
+            var at = At(position);
+            var response = server.Request(feature, _uri, at, request.Token, include, item, trigger);
             _ = Receive(response, (result, error) =>
             {
                 if (_request != request) return;
@@ -226,7 +273,7 @@ internal sealed class CodeDocument : IDisposable
                 if (!Focused || Server != server || caret != Area.CaretOffset || revision != Editor.Revision) return;
                 if (epoch != _owner.Epoch) { if (!automatic) Message("Files changed. Repeat the command."); return; }
                 if (error != null) { if (!automatic) Message(error.Message, true); return; }
-                try { Present(feature, result, automatic, include); }
+                try { Present(feature, result, automatic, include, at); }
                 catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or JsonException or FormatException)
                 { Message(ex.Message, true); }
             });
@@ -242,7 +289,45 @@ internal sealed class CodeDocument : IDisposable
         _owner.Post(() => { if (!_disposed) done(result, error); });
     }
 
-    private void Present(Feature feature, JsonElement result, bool automatic, bool include)
+    private void CancelDetails()
+    {
+        _details?.Cancel();
+        _details?.Dispose();
+        _details = null;
+    }
+
+    // Resolving documentation must never dismiss the popup or apply edits. Only
+    // acceptance may use the returned edits, and only for that exact item.
+    private void RequestDetails(JsonElement item)
+    {
+        CancelDetails();
+        _resolved = null;
+        if (Server is not { Running: true } server || !server.Supports(Feature.Resolve)) return;
+        if (item.TryGetProperty("documentation", out var docs) && docs.ValueKind != JsonValueKind.Null &&
+            item.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String) return;
+
+        long epoch = _owner.Epoch;
+        var pending = _details = new CancellationTokenSource();
+        Host.App.AddTimeout(TimeSpan.FromMilliseconds(180), () =>
+        {
+            if (_details != pending || !Focused || Server != server || epoch != _owner.Epoch) return false;
+            pending.CancelAfter(TimeSpan.FromSeconds(5));
+            _ = Receive(server.Request(Feature.Resolve, _uri, default, pending.Token, item: item), (result, error) =>
+            {
+                if (_details != pending) return;
+                _details = null;
+                pending.Dispose();
+                if (error != null || !Focused || Server != server || epoch != _owner.Epoch ||
+                    result.ValueKind != JsonValueKind.Object || !result.TryGetProperty("label", out var label) ||
+                    !JsonElement.DeepEquals(label, item.GetProperty("label"))) return;
+                _resolved = (item, result);
+                _completion.ShowDetails(result);
+            });
+            return false;
+        });
+    }
+
+    private void Present(Feature feature, JsonElement result, bool automatic, bool include, Position at)
     {
         switch (feature)
         {
@@ -251,7 +336,9 @@ internal sealed class CodeDocument : IDisposable
                 _completion.Show(result, item =>
                 {
                     if (epoch != _owner.Epoch || Area.HasSelection || Area.HasMultipleCarets || !Focused) return;
-                    if (Server!.Supports(Feature.Resolve) && item.TryGetProperty("data", out _))
+                    if (_resolved is { } resolved && resolved.Item.Equals(item))
+                        Apply(resolved.Result);
+                    else if (Server!.Supports(Feature.Resolve) && item.TryGetProperty("data", out _))
                         Run(Feature.Resolve, item: item);
                     else Apply(item);
                 });
@@ -260,17 +347,12 @@ internal sealed class CodeDocument : IDisposable
             case Feature.Resolve:
                 Apply(result);
                 break;
-            case Feature.Folds:
-                _folds ??= new CodeFolds(Area);
-                _folds.Update(result);
-                if (!_folds.Toggle()) Message("No folding region here.");
-                break;
             default:
                 var locations = CodeLocation.Parse(result, feature == Feature.Outline ? Editor.Path : null);
                 if (locations.Count == 0)
                     Message(result.ValueKind == JsonValueKind.Object && feature == Feature.Definition
                         ? "Definition is not a local file." : $"No {feature.ToString().ToLowerInvariant()} results.");
-                else _owner.Show(this, feature, locations, include);
+                else _owner.Show(this, feature, locations, include, at);
                 break;
         }
     }
@@ -286,13 +368,20 @@ internal sealed class CodeDocument : IDisposable
         int ticket = ++_foldUpdate;
         Host.App.AddTimeout(TimeSpan.FromMilliseconds(500), () =>
         {
-            if (_disposed || ticket != _foldUpdate || Server is not { Running: true } server) return false;
+            if (_disposed || ticket != _foldUpdate) return false;
+            if (Server is not { Running: true } server || !server.Supports(Feature.Folds))
+            {
+                _folds.UpdateLocal(Editor.Path);
+                return false;
+            }
             Flush();
             _refresh?.Dispose();
             _refresh = new(TimeSpan.FromSeconds(15));
             _ = Receive(server.Request(Feature.Folds, _uri, default, _refresh.Token), (result, error) =>
             {
-                if (ticket == _foldUpdate && error == null) _folds?.Update(result);
+                if (ticket != _foldUpdate) return;
+                if (error == null && result.ValueKind == JsonValueKind.Array) _folds.Update(result, Editor.Path);
+                else _folds.UpdateLocal(Editor.Path);
             });
             return false;
         });
@@ -301,12 +390,20 @@ internal sealed class CodeDocument : IDisposable
     public void Dispose()
     {
         _disposed = true;
+        Host.App.Mouse.MouseEvent -= ContextMouse;
+        Area.ContextMenu?.Root?.Remove(_contextSeparator);
+        Area.ContextMenu?.Root?.Remove(_definitionItem);
+        Area.ContextMenu?.Root?.Remove(_referencesItem);
+        _contextSeparator.Dispose();
+        _definitionItem.Dispose();
+        _referencesItem.Dispose();
         _owner.Remove(this);
         Cancel();
         _refresh?.Dispose();
         Buffer.Changing -= Changing;
         Buffer.Changed -= Changed;
         Area.CaretChanged -= Moved;
+        _folds.Dispose();
         _completion.Dispose();
     }
 }

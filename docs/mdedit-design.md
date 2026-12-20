@@ -7,7 +7,7 @@ mdedit is a .NET 10 terminal viewer and editor for Markdown files on Windows and
 cfgedit, uses the repository's Terminal.Gui fork, and follows cfgedit's patterns: the recent-files picker, Ctrl+O, exact
 saving, the external-change check, the unsaved-changes flow, the hints line and the message line.
 
-A file opens **rendered**, in read mode (see Read mode). Ctrl+E switches to the **source** (edit mode), a text editor with Markdown syntax
+A file opens **rendered**, in read mode (see Read mode). Alt+E switches to the **source** (edit mode), a text editor with Markdown syntax
 colouring, and back, keeping the cursor on the same character. Saving writes the source exactly as edited.
 
 Decisions (user, 2026-11-26): the shared file layer moves to Shared.Core; Ctrl+T toggling is enough for now, but the
@@ -94,7 +94,7 @@ README.md                                              12%  120 lines
  8   • the Terminal.Gui submodule
 
 Install
-^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^Q Quit
+Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  Alt+O Outline  ^Q Quit
 ```
 
 - **No pane border:** the document takes every column, and every row between the title bar and the message line.
@@ -137,7 +137,7 @@ Install
 | Alt+Up/Down, Alt+Left/Right in a table | Move the row / column (M5) |
 | Alt+T in a table | Table menu: rows, columns, alignment (M5) |
 | Ctrl+Z / Ctrl+Y | Undo / redo: the same history as edit mode (see Source buffer and undo) |
-| Ctrl+E | Edit mode, with the caret on the source character under the view's cursor |
+| Alt+E | Edit mode, with the caret on the source character under the view's cursor |
 | Ctrl+S, Ctrl+O, Ctrl+Q | Save, open another file, quit (unsaved-changes flow) |
 
 ### Edit mode
@@ -147,7 +147,7 @@ dominant line ending), plus:
 
 | Key | |
 |---|---|
-| Ctrl+E, Esc | View mode, with the cursor on the rendered character of the caret's source character (or the nearest one, when the caret is on markup that is not shown). The view re-renders from the current text |
+| Alt+E | View mode, with the cursor on the rendered character of the caret's source character (or the nearest one, when the caret is on markup that is not shown). The view re-renders from the current text |
 | Ctrl+Z / Ctrl+Y | Undo / redo; one history for both modes, kept while the document is open |
 | Alt+W | Word wrap on / off (on by default) |
 | Alt+Z | Fold / unfold the section or code block at the caret; the fold gutter's `▾`/`▸` toggle on a click |
@@ -158,7 +158,7 @@ dominant line ending), plus:
 
 View mode has a cursor: a caret before a character of the rendered text (or after the last character of a block), drawn
 as the terminal cursor, moved with the arrow keys and by a
-click. Ctrl+E maps it to the source and back through the source map (see Renderer): view → edit puts the caret on the
+click. Alt+E maps it to the source and back through the source map (see Renderer): view → edit puts the caret on the
 cell's source offset; edit → view puts the cursor on the cell of the caret's offset, or of the nearest mapped offset at or
 after it when the caret is on markup that is not shown (`**`, `# `, an escape's backslash, the inside of an entity).
 
@@ -371,7 +371,7 @@ boundary (here `TextFileException` from Shared.Core plus host messages), untouch
 single-threaded UI, Confirm defaults, tests with independent oracles and visible platform skips.
 
 Large files: view mode re-renders the whole text on each switch. A file over 2 MB opens in edit mode
-with a message, and Ctrl+E to view mode asks first.
+with a message, and Alt+E to view mode asks first.
 
 ## Testing
 

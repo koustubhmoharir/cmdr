@@ -433,7 +433,7 @@ internal sealed class FilePreview : View
         _area.ViewportChanged += (_, _) => _gutter.Refresh();
         _find = new TextAreaSearch(() => _area, SetFindOpen);
         _find.Bar.X = 0;
-        _find.Bar.Y = Pos.AnchorEnd(1);
+        _find.Bar.Y = Pos.Top(this);
         _find.Bar.Width = Dim.Fill();
         _find.Bar.Height = 1;
         _find.Bar.Visible = false;
@@ -444,6 +444,16 @@ internal sealed class FilePreview : View
         // The bar is added by the owner, beside the preview and not inside it: while the field has the focus the preview counts as focused, and
         // SetFocus would then do nothing, so the focus could not go back to the text.
         Add(_gutter, _area);
+        ReadingPreferences.For(app).WrapChanged += ApplyWrap;
+    }
+
+    private void ApplyWrap()
+    {
+        if (!IsShown) return;
+        _area.WordWrap = ReadingPreferences.For(_app).Wrap;
+        _area.Viewport = _area.Viewport with { X = 0 };
+        _gutter.Refresh();
+        Changed?.Invoke();
     }
 
     /// <summary>Raised when the state shown changed: the file, its position, the cursor, the find bar or the read. Raised on the UI thread.</summary>
@@ -515,6 +525,7 @@ internal sealed class FilePreview : View
             KeyHints.Bound(Key.CursorDown, "↑↓←→ Move"),
             KeyHints.Bound(CursorKey, "Space Hide cursor"),
             KeyHints.Bound(FindKey, "^F Find"),
+            KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
             KeyHints.Bound(CopyKey, "^C Copy"),
             KeyHints.Bound(Key.Enter, "Enter Open"),
             KeyHints.Bound(Key.Esc, "Esc Back"))
@@ -522,6 +533,7 @@ internal sealed class FilePreview : View
             KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
             KeyHints.Bound(CursorKey, "Space Cursor"),
             KeyHints.Bound(FindKey, "^F Find"),
+            KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
             KeyHints.Bound(Key.Enter, "Enter Open"),
             KeyHints.Bound(Key.CursorLeft, "← Back"));
 
@@ -691,6 +703,12 @@ internal sealed class FilePreview : View
             return false;
         }
 
+        if (key == Key.W.WithAlt)
+        {
+            ReadingPreferences.For(_app).ToggleWrap();
+            return true;
+        }
+
         if (key == FindKey)
         {
             OpenFind();
@@ -721,9 +739,15 @@ internal sealed class FilePreview : View
     // The keys without the cursor: scroll, close with Left, and show the cursor with Space. Editing keys do nothing, and the rest go on.
     private bool HandleScrollKey(Key key)
     {
-        if (key.IsAlt)
+        if (key.IsAlt) return false;
+        if (!_area.WordWrap && (key == Key.CursorLeft.WithShift || key == Key.CursorRight.WithShift))
         {
-            return false;
+            int delta = key == Key.CursorRight.WithShift ? 8 : -8;
+            int max = Math.Max(0, _area.GetContentWidth() - _area.Viewport.Width);
+            _area.Viewport = _area.Viewport with { X = Math.Clamp(_area.Viewport.X + delta, 0, max) };
+            _area.SetNeedsDraw();
+            _gutter.Refresh();
+            return true;
         }
 
         Key bare = key.NoShift.NoCtrl;
@@ -904,7 +928,7 @@ internal sealed class FilePreview : View
         int offset = _area.OffsetOfRow(row);
         DocumentLine line = _area.Document!.GetLineByOffset(offset);
         int index = line.LineNumber - 1;
-        return offset == line.Offset && shown.Layout.ColumnBaseOfLine[index] == 0 ? shown.Layout.FileLineOfLine[index] : null;
+        return (!_area.WordWrap || offset == line.Offset) && shown.Layout.ColumnBaseOfLine[index] == 0 ? shown.Layout.FileLineOfLine[index] : null;
     }
 
     // Hides the cursor and drops the selection, without scrolling, and gives the preview the focus.
@@ -959,12 +983,12 @@ internal sealed class FilePreview : View
         Changed?.Invoke();
     }
 
-    // Shows the find bar's row at the bottom of the preview, and takes it from the text.
+    // Shows the find bar's row at the top of the preview, and takes it from the text.
     private void SetFindOpen(bool open)
     {
         _find.Bar.Visible = open;
-        _area.Height = open ? Dim.Fill(1) : Dim.Fill();
-        _gutter.Height = open ? Dim.Fill(1) : Dim.Fill();
+        _area.Y = open ? 1 : 0;
+        _gutter.Y = open ? 1 : 0;
     }
 
     // Starts a read of a file on the thread pool. The read is applied on the UI thread, when it is still the latest one.
@@ -1080,7 +1104,7 @@ internal sealed class FilePreview : View
         _area.LoadText(file.Layout.Display);
         _area.HighlightingDefinition = SyntaxHighlighting.ForFile(file.FilePath, file.Text);
         _shown = file;
-        _area.WordWrap = true;
+        _area.WordWrap = ReadingPreferences.For(_app).Wrap;
         _gutter.Show(file.Layout.FileLineCount);
         _gutter.Refresh();
         if (keepPosition)
@@ -1106,6 +1130,7 @@ internal sealed class FilePreview : View
         if (disposing && !_disposed)
         {
             _disposed = true;
+            ReadingPreferences.For(_app).WrapChanged -= ApplyWrap;
             CancelLoad();
             _area.WordWrap = false;
         }

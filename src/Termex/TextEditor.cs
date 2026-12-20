@@ -98,6 +98,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
     {
         // Another tab may have changed the line numbers while this one was hidden.
         _view.ApplyLineNumbers();
+        _view.ApplyWrap();
 
         // The focus is set first, so that a question about a change on disk, shown over the editor, returns the focus here when it closes.
         _view.Area.SetFocus();
@@ -139,7 +140,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             return;
         }
 
-        Confirm.Choose(_host.App, _view, "Changed on disk", $"{Path} changed on disk.", ["Cancel", "Reload", "Keep mine"], choice => AnswerChangedOnDisk(choice, done));
+        Confirm.Choose(_host.App, _view, "Changed on disk", Confirm.FileQuestion(Path, "Reload the file or keep your changes?", IsDirty ? "Reloading discards your unsaved changes." : null), ["Cancel", "Reload", "Keep mine"], choice => AnswerChangedOnDisk(choice, done));
     }
 
     private void AnswerChangedOnDisk(int? choice, Action<bool> done)
@@ -184,7 +185,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
         return true;
     }
 
-    private void FileError(string message, Action<bool> done) => Confirm.Choose(_host.App, _view, "File error", message, ["OK"], _ => done(false));
+    private void FileError(string message, Action<bool> done) => Confirm.Choose(_host.App, _view, "File error", Confirm.FileQuestion(Path, "", message), ["OK"], _ => done(false));
 
     public void Save(Action<bool> completed)
     {
@@ -217,7 +218,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
             {
                 // The error box answers the save: completed is called when it closes, once.
                 asked = true;
-                Confirm.Choose(_host.App, _view, "Save error", ex.Message, ["OK"], _ => completed(false));
+                Confirm.Choose(_host.App, _view, "Save error", Confirm.FileQuestion(Path, "", ex.Message), ["OK"], _ => completed(false));
             }
             finally
             {
@@ -229,7 +230,7 @@ internal sealed class TextEditorSession : IEditorSession, ILineNavigation, IEdit
 }
 
 /// <summary>
-/// The view of a text file: the text area, the search bar above the message line, the message line with the file's encoding, line break, caret
+/// The view of a text file: the text area, the search bar above the text, the message line with the file's encoding, line break, caret
 /// place and line count, and the key hints on the last row (see <see cref="TextEditorHints"/>). The keys are the editor's: the search, Replace,
 /// Go to line, undo and redo, and the command palette. The workspace takes Ctrl+S, Ctrl+Q and Shift+F1 when the editor does not.
 /// </summary>
@@ -246,11 +247,6 @@ internal sealed class TextEditorView : View
 
     /// <summary>Ctrl+R: replaces the matches of the search.</summary>
     internal static readonly Key ReplaceKey = Key.R.WithCtrl;
-
-    /// <summary>
-    /// Ctrl+H: the alias of <see cref="ReplaceKey"/>. It has no hint, because many terminals send Ctrl+H as Backspace.
-    /// </summary>
-    internal static readonly Key ReplaceAliasKey = Key.H.WithCtrl;
 
     /// <summary>Ctrl+G: goes to a line.</summary>
     internal static readonly Key GoToLineKey = Key.G.WithCtrl;
@@ -295,7 +291,7 @@ internal sealed class TextEditorView : View
         _display = display;
         _path = path;
         CanFocus = true;
-        Area = new TextArea
+        Area = new DocumentArea
         {
             X = 0,
             Y = 0,
@@ -307,22 +303,20 @@ internal sealed class TextEditorView : View
         ApplyLineNumbers();
         _find = new TextAreaSearch(() => Area, SetSearchOpen);
         _find.Bar.X = 0;
-        _find.Bar.Y = Pos.AnchorEnd(ClosedRows + 1);
+        _find.Bar.Y = 0;
         _find.Bar.Width = Dim.Fill();
         _find.Bar.Height = 1;
         _find.Bar.Visible = false;
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(ClosedRows), Width = Dim.Fill(), Height = 1 };
-        var hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
-        hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
-        hints.Follow(_find.Bar);
-        Add(Area, _find.Bar, _message, hints);
+        _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
+        _hints.Show(TextEditorHints.Edit, TextEditorHints.Right);
+        _hints.Follow(_find.Bar);
+        Add(Area, _find.Bar, _message, _hints);
 
         // The search bar passes these keys to this view, and the text area does not bind them, so the keys reach the view.
-        _find.Bar.PassThroughKeys.Add(ReplaceAliasKey);
         _find.Bar.PassThroughKeys.Add(ReplaceKey);
         _find.Bar.PassThroughKeys.Add(GoToLineKey);
         Area.KeyBindings.Remove(GoToLineKey);
-        Area.KeyBindings.Remove(ReplaceAliasKey);
         Area.KeyBindings.Remove(ReplaceKey);
         Load(text);
         Area.Document!.TextChanged += (_, _) => UpdatePosition();
@@ -331,7 +325,43 @@ internal sealed class TextEditorView : View
 
     /// <summary>The text area, which holds the text of the file.</summary>
     internal TextArea Area { get; }
-    internal CodeDocument? Code { get; set; }
+    private readonly HintsLine _hints;
+    internal CodeDocument? Code
+    {
+        get;
+        set
+        {
+            field = value;
+            ApplyLineNumbers();
+            _hints.Show(value == null ? TextEditorHints.Edit : TextEditorHints.Code, TextEditorHints.Right);
+        }
+    }
+
+    private sealed class DocumentArea : TextArea
+    {
+        protected override bool OnKeyDown(Key key)
+        {
+            if (key == Key.F10.WithShift)
+            {
+                var point = Cursor.Position ?? ViewportToScreen(System.Drawing.Point.Empty);
+                InvokeCommand(Command.Context);
+                ContextMenu?.SetPosition(point);
+                return true;
+            }
+            if (key == Key.CursorUp.WithCtrl || key == Key.CursorDown.WithCtrl)
+            {
+                ScrollRow(key == Key.CursorDown.WithCtrl ? 1 : -1);
+                return true;
+            }
+            return base.OnKeyDown(key);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing) WordWrap = false;
+            base.Dispose(disposing);
+        }
+    }
     internal MessageLine Status => _message;
 
     /// <summary>Loads the text of a file that was opened. The caret goes to the start, and the undo history is cleared.</summary>
@@ -427,26 +457,41 @@ internal sealed class TextEditorView : View
     }
 
     /// <summary>
-    /// Shows or hides the search bar, on the row above the message line. The text area is one row shorter while the bar is open, so the bar
+    /// Shows or hides the search bar, on the first row. The text area is one row shorter while the bar is open, so the bar
     /// takes a row of its own and no row of the text or the hints is hidden.
     /// </summary>
     /// <param name="open">Whether the bar is open.</param>
     private void SetSearchOpen(bool open)
     {
         _find.Bar.Visible = open;
-        Area.Height = open ? Dim.Fill(ClosedRows + 1) : Dim.Fill(ClosedRows);
+        Area.Y = open ? 1 : 0;
     }
 
     /// <summary>
     /// Applies the run's choice of the line numbers to the text area's gutter: the numbers, or no gutter, so that the text starts at the first
     /// column. Another tab may change the choice, so the session applies it again when it is shown (see <see cref="TextEditorSession.Activate"/>).
     /// </summary>
-    internal void ApplyLineNumbers() => Area.GutterOptions = _display.LineNumbers ? GutterOptions.LineNumbers : GutterOptions.None;
+    internal void ApplyLineNumbers() => Area.GutterOptions =
+        (_display.LineNumbers ? GutterOptions.LineNumbers : GutterOptions.None) |
+        (Code != null ? GutterOptions.Folding : GutterOptions.None);
+
+    internal void ApplyWrap()
+    {
+        bool wrap = ReadingPreferences.For(_host.App).Wrap;
+        if (Area.WordWrap != wrap) Area.WordWrap = wrap;
+    }
 
     /// <summary>Runs the editor's keys that the text area does not take: the search, Replace, Go to line, the line numbers, and the command palette.</summary>
     /// <param name="key">The key.</param>
     protected override bool OnKeyDown(Key key)
     {
+        if (key == Key.W.WithAlt)
+        {
+            ReadingPreferences.For(_host.App).ToggleWrap();
+            ApplyWrap();
+            return true;
+        }
+
         if (key == LineNumbersKey)
         {
             _display.LineNumbers = !_display.LineNumbers;
@@ -469,7 +514,7 @@ internal sealed class TextEditorView : View
             return true;
         }
 
-        if (key == ReplaceKey || key == ReplaceAliasKey)
+        if (key == ReplaceKey)
         {
             Replace();
             return true;
@@ -515,68 +560,6 @@ internal sealed class TextEditorView : View
     private void Replace()
     {
         _find.Reveal();
-        SearchPattern? pattern = _find.Pattern;
-        if (pattern is null)
-        {
-            _find.Bar.SetStatus(_find.Error ?? "Enter a search term first");
-            _find.Bar.FocusField(true);
-            return;
-        }
-
-        IReadOnlyList<SearchMatch> matches = _find.Matches;
-        if (pattern.TimedOut || matches.Count == 0)
-        {
-            _find.Bar.SetStatus(pattern.TimedOut ? TextAreaSearch.TimedOut : TextAreaSearch.NoMatches);
-            return;
-        }
-
-        // The question and the replacement text are asked in this editor's tab, one after the other. The document cannot change while they are open: keys
-        // go to the dialogs, so the matches still hold when the replacement is given.
-        Confirm.Choose(_host.App, this, "Replace", matches.Count == 1 ? "Replace 1 match?" : $"Replace in {matches.Count} matches?", ["Replace next", "Replace all", "Cancel"], choice =>
-        {
-            if (choice is not (0 or 1))
-            {
-                return;
-            }
-
-            TextInputDialog.Ask(_host.App, this, "Replace with", string.Empty, replacement =>
-            {
-                if (replacement is null)
-                {
-                    return;
-                }
-
-                ReplaceMatches(matches, choice.Value, replacement.Replace("\r\n", "\n").Replace("\r", "\n").Replace("\n", Area.LineBreak));
-            });
-        });
-    }
-
-    // Replaces the next match after the caret or selection, or all of them, with the replacement in the line break of the file.
-    private void ReplaceMatches(IReadOnlyList<SearchMatch> matches, int choice, string replacement)
-    {
-        if (choice == 0)
-        {
-            int origin = Area.HasSelection ? Area.SelectionStart : Area.CaretOffset;
-            SearchMatch match = matches.FirstOrDefault(m => m.Start >= origin, matches[0]);
-            Area.Document!.Replace(match.Start, match.Length, replacement);
-            Area.CaretOffset = match.Start + replacement.Length;
-        }
-        else
-        {
-            string text = Area.Text;
-            var result = new StringBuilder(text.Length);
-            int offset = 0;
-            foreach (SearchMatch match in matches)
-            {
-                result.Append(text, offset, match.Start - offset);
-                result.Append(replacement);
-                offset = match.End;
-            }
-
-            result.Append(text, offset, text.Length - offset);
-            Area.Document!.Replace(0, text.Length, result.ToString());
-        }
-
-        Area.SetFocus();
+        TextAreaReplace.Run(_host.App, this, Area, _find.Bar, _find.Pattern, _find.Matches);
     }
 }

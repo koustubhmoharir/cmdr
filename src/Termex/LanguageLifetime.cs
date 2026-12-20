@@ -1,4 +1,5 @@
 using Shared.Tui;
+using Shared.Core;
 using Termex.Lsp;
 
 namespace Termex;
@@ -15,11 +16,10 @@ internal sealed partial class LanguageController
         foreach (var browser in workspace.Browsers) browser.ShowServerCount(count);
     }
 
-    private static string Label(ServerProfile profile)
-    {
-        string language = profile.Family switch { "csharp" => "C#", "go" => "Go", _ => "TypeScript" };
-        return $"{language}  {profile.Root}";
-    }
+    private static string Language(ServerProfile profile) =>
+        profile.Family switch { "csharp" => "C#", "go" => "Go", _ => "TypeScript" };
+
+    private static string Label(ServerProfile profile) => $"{Language(profile)}  {profile.Solution ?? profile.Root}";
 
     // A server that is still initializing has not yet sent didOpen for its tabs.
     private bool BelongsTo(CodeDocument doc, Project project) =>
@@ -55,39 +55,77 @@ internal sealed partial class LanguageController
         return true;
     }
 
-    private sealed record ServerAction(Project Project, bool Restart, string Label);
-
-    private sealed class ServerMenu(Workspace host, IReadOnlyList<ServerAction> actions)
-        : FilterListDialog(host.App, $"Language servers ({actions.Count / 2})", 112, actions.Count, 0,
-            (filter, width) => actions.Select((action, index) => new FilterRow(index, action.Label))
-                .Where(row => row.Label.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                .Select(row => row with { Label = FilePaths.CutMiddle(row.Label, width) }).ToArray(),
-            singleClickAccepts: true);
-
     internal void ShowServers()
     {
         var projects = Running.OrderBy(p => p.Server.Profile.Family).ThenBy(p => p.Server.Profile.Root).ToArray();
-        if (projects.Length == 0)
-        {
-            Confirm.Choose(workspace.App, "Language servers", "No language servers are running.", "Close");
-            return;
-        }
-
-        var actions = new List<ServerAction>();
-        foreach (var project in projects)
+        var rows = projects.Select(project =>
         {
             int tabs = _documents.Count(d => d.Server == project.Server);
-            string label = $"{Label(project.Server.Profile)}  ({tabs} {(tabs == 1 ? "tab" : "tabs")})";
-            actions.Add(new(project, true, $"Restart  {label}"));
-            actions.Add(new(project, false, $"Stop     {label}"));
-        }
-        using var dialog = new ServerMenu(workspace, actions);
+            var profile = project.Server.Profile;
+            return new DialogField(Language(profile), profile.Solution ?? profile.Root,
+                profile.Solution == null ? FieldKind.Folder : FieldKind.File, $"  ({tabs} {(tabs == 1 ? "tab" : "tabs")})");
+        }).ToArray();
+        using var dialog = new LanguageServersDialog(workspace.App, rows);
         workspace.App.Run(dialog);
-        if (dialog.Result is not int index) return;
-        var selected = actions[index].Project;
+        if (dialog.ManageTrustRequested) { ManageTrust(); return; }
+        if (dialog.Result is not { } action) return;
+        var selected = projects[action.Index];
         if (!_projects.Contains(selected)) return;
         Stop(selected.Server);
-        // Restart the same trusted executable and root, even if it no longer has any tabs.
-        if (actions[index].Restart) Launch(selected.Server.Profile, null);
+        if (!action.Restart) return;
+        var profile = selected.Server.Profile;
+        if (trusted != null && !trusted.IsDirectoryTrusted(profile.Root))
+        {
+            using var approval = new LanguageStartDialog(workspace.App, profile, false, trusted);
+            workspace.App.Run(approval);
+            if (approval.Result == null) return;
+            if (!SaveTrust(approval)) return;
+        }
+        Launch(profile, null);
+    }
+    internal void ManageTrust()
+    {
+        if (trusted is not { } store)
+        {
+            workspace.StopPrompt("Trusted folders", "The trusted folders store is unavailable.", ["_OK"]);
+            return;
+        }
+        while (store.TryRead(out var folders))
+        {
+            using var dialog = new TrustedFoldersDialog(workspace.App, folders);
+            workspace.App.Run(dialog);
+            if (dialog.AddRequested)
+            {
+                TextInputDialog.Ask(workspace.App, null, "Absolute directory path", "", path =>
+                {
+                    if (path == null) return;
+                    try
+                    {
+                        if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path)) throw new ArgumentException();
+                        string directory = PhysicalPath.ResolveExisting(path);
+                        if (workspace.StopPrompt("Trust directory", $"Trust {directory} and its descendants? Logvu scripts and Termex language servers may execute code there.", ["_Trust", "_Cancel"]) == 0
+                            && !store.TryTrust(directory))
+                            workspace.StopPrompt("Trusted folders", "Could not save trusted folders.", ["_OK"]);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        workspace.StopPrompt("Trusted folders", "Enter an existing absolute directory path.", ["_OK"]);
+                    }
+                });
+                continue;
+            }
+            if (dialog.RemovedIndex is not int index) return;
+            string folder = folders[index];
+            if (workspace.StopPrompt("Remove trust", $"Remove trust for {folder}? Servers that lose trust will stop.", ["_Remove", "_Cancel"]) != 0) continue;
+            var affected = _projects.Where(p => store.IsDirectoryTrusted(p.Server.Profile.Root)).ToArray();
+            if (!store.TryRemove(folder))
+            {
+                workspace.StopPrompt("Trusted folders", "Could not save trusted folders.", ["_OK"]);
+                continue;
+            }
+            foreach (var project in affected)
+                if (!store.IsDirectoryTrusted(project.Server.Profile.Root)) Stop(project.Server);
+        }
+        workspace.StopPrompt("Trusted folders", "Could not read trusted folders.", ["_OK"]);
     }
 }

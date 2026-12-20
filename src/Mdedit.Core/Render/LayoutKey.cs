@@ -18,6 +18,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
     private readonly bool _tight;
     private readonly bool _isFirstInItem;
     private readonly int _width;
+    private readonly bool _unwrapped;
     private readonly string _references;
     private readonly int? _foldedLines;
 
@@ -27,7 +28,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
     /// <param name="width">The screen width.</param>
     /// <param name="references">The document's <see cref="RenderDocument.ReferenceKey"/>, which decides how its links resolve.</param>
     /// <param name="foldedLines">The hidden line count when the block is a folded head, or null when it is not folded.</param>
-    public LayoutKey(string text, RenderBlock block, int width, string references, int? foldedLines = null)
+    public LayoutKey(string text, RenderBlock block, int width, string references, int? foldedLines = null, bool unwrapped = false)
     {
         _text = text;
         _references = references;
@@ -39,6 +40,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
         _tight = block.Tight;
         _isFirstInItem = block.IsFirstInItem;
         _width = width;
+        _unwrapped = unwrapped;
     }
 
     /// <summary>Whether the two keys lay out the same block the same way.</summary>
@@ -46,6 +48,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
     {
         if (other is null
             || _width != other._width
+            || _unwrapped != other._unwrapped
             || _kind != other._kind
             || _headingLevel != other._headingLevel
             || _tight != other._tight
@@ -84,6 +87,7 @@ internal sealed class LayoutKey : IEquatable<LayoutKey>
         hash.Add(_tight);
         hash.Add(_isFirstInItem);
         hash.Add(_width);
+        hash.Add(_unwrapped);
         hash.Add(_foldedLines);
         hash.Add(_references, StringComparer.Ordinal);
         foreach (Container entry in _containers)

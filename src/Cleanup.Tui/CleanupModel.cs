@@ -8,365 +8,337 @@ namespace Cleanup.Tui;
 /// <summary>
 /// What the tab deletes next: the ticked items in order, their bytes, how many of them cannot be rebuilt, and the titles of those categories.
 /// </summary>
-public sealed record CleanupDeletePlan(IReadOnlyList<ScanItem> Items, long Bytes, int CannotBeRebuilt, IReadOnlyList<string> CannotBeRebuiltTitles);
+public sealed record CleanupDeletePlan(IReadOnlyList<ScanItem> Items, long Bytes, int CannotBeRebuilt, IReadOnlyList<string> CannotBeRebuiltTitles)
+{
+    public IReadOnlyList<RefusedItem> UnsafeItems { get; init; } = [];
+}
 
-/// <summary>
-/// The state of the cleanup tab, without any view: the categories and their items from a check, the ticks the user made, the rows the tab
-/// shows, and the cursor. It is pure, so a test drives it without a terminal.
-/// </summary>
-/// <remarks>
-/// <para>
-/// <b>Ticks.</b> A category has a tick of its own, which starts as its <c>selected</c> setting says and which the user changes. An item
-/// follows its category's tick unless the user ticked or unticked it, which the model keeps as an override by path. The category box is on when
-/// all its items are ticked, off when none is, and some otherwise. Ticks, overrides, reasons and expanded rows survive a new check.
-/// </para>
-/// <para>
-/// <b>Totals.</b> The ticked count and bytes, the bytes of all items and the ticked bytes per drive are kept up to date with each tick, so a
-/// tick of one item costs the same whatever the number of items. Only a change of the rows (an expansion, a new check, a deletion) rebuilds the row
-/// list.
-/// </para>
-/// <para>
-/// <b>Order.</b> During a check the categories are in the design's order, as they arrive. A finished check sorts them by size, biggest first, and
-/// then by the design's order.
-/// </para>
-/// </remarks>
+/// <summary>Cached category trees, a projection of the expanded rows, and selection totals.</summary>
 public sealed class CleanupModel
 {
     private static readonly Dictionary<string, int> DesignIndex = CleanupCategories.All
         .Select((category, index) => (category.Id, index))
         .ToDictionary(pair => pair.Id, pair => pair.index, StringComparer.Ordinal);
 
+    private static readonly CleanupRowKey Safe = new(CleanupRowKind.Safe, "");
+    private static readonly CleanupRowKey Unsafe = new(CleanupRowKind.Kept, "");
     private readonly Func<string, string> _driveOf;
-    private readonly List<Category> _categories = [];
-    private readonly Dictionary<string, Category> _byId = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, ItemRef> _items = new(PathComparison.Comparer);
-    private readonly Dictionary<string, bool> _categoryTicks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CategoryResult> _results = new();
+    private readonly Dictionary<CleanupRowKey, Node> _nodes = [];
+    private readonly Dictionary<string, Node> _leaves = new(PathComparison.Comparer);
+    private readonly Dictionary<string, bool> _categoryTicks = new();
     private readonly Dictionary<string, bool> _overrides = new(PathComparison.Comparer);
     private readonly Dictionary<string, string> _reasons = new(PathComparison.Comparer);
-    private readonly Dictionary<string, (int Count, long Bytes)> _drives = new(StringComparer.Ordinal);
-    private readonly HashSet<CleanupRowKey> _expanded = [];
+    private readonly Dictionary<string, (int Count, long Bytes)> _drives = new();
+    private readonly HashSet<CleanupRowKey> _expanded = [Safe, Unsafe];
+    private readonly HashSet<CleanupRowKey> _collapsedFolders = [];
     private readonly List<CleanupRow> _rows = [];
     private readonly Dictionary<CleanupRowKey, int> _index = [];
     private IReadOnlyList<MissingPath> _missing = [];
-    private CleanupRowKey? _cursor;
+    private CleanupRowKey? _cursor, _wanted;
+    private bool _placed, _checking;
 
-    // The row the cursor goes back to once a check lists it again, and whether the user has put the cursor anywhere yet: until then it is on the first row.
-    private CleanupRowKey? _wanted;
-    private bool _placed;
-    private DateTime? _checkedAtUtc;
-    private int _uncheckedProcesses;
-    private long _allBytes;
-    private int _tickedCount;
-    private long _tickedBytes;
-
-    /// <summary>Creates the model. It has no categories until a check is given to it.</summary>
-    /// <param name="driveOf">The drive of a path: the mount that holds it, as a key. Null puts every path on one drive.</param>
-    public CleanupModel(Func<string, string>? driveOf = null)
-    {
-        _driveOf = driveOf ?? (_ => string.Empty);
-    }
-
-    /// <summary>The rows the tab shows, top to bottom, the collapsed ones left out.</summary>
+    public CleanupModel(Func<string, string>? driveOf = null) => _driveOf = driveOf ?? (_ => string.Empty);
     public IReadOnlyList<CleanupRow> Rows => _rows;
-
-    /// <summary>The identity of the cursor's row, or null when there are no rows.</summary>
     public CleanupRowKey? Cursor => _cursor;
-
-    /// <summary>The index of the cursor's row, or -1 when there is none.</summary>
     public int CursorIndex => _cursor is { } key && _index.TryGetValue(key, out int index) ? index : -1;
+    public DateTime? CheckedAtUtc { get; private set; }
+    public int UncheckedProcesses { get; private set; }
+    public int ItemCount { get; private set; }
+    public long AllBytes { get; private set; }
+    public int TickedCount { get; private set; }
+    public long TickedBytes { get; private set; }
+    public int UnsafeTickedCount { get; private set; }
+    public long UnsafeTickedBytes { get; private set; }
 
-    /// <summary>When the check ended, in UTC, or null before a check has ended.</summary>
-    public DateTime? CheckedAtUtc => _checkedAtUtc;
+    public IReadOnlyDictionary<string, long> TickedBytesByDrive() =>
+        _drives.Where(pair => pair.Value.Count > 0).ToDictionary(pair => pair.Key, pair => pair.Value.Bytes);
 
-    /// <summary>The processes of other users whose files could not be looked into.</summary>
-    public int UncheckedProcesses => _uncheckedProcesses;
+    public static int DesignOrderOf(string categoryId) => DesignIndex.GetValueOrDefault(categoryId, int.MaxValue);
 
-    /// <summary>The number of items in the categories.</summary>
-    public int ItemCount => _items.Count;
-
-    /// <summary>The bytes of all the items: what all of them would give back.</summary>
-    public long AllBytes => _allBytes;
-
-    /// <summary>The number of ticked items.</summary>
-    public int TickedCount => _tickedCount;
-
-    /// <summary>The bytes of the ticked items.</summary>
-    public long TickedBytes => _tickedBytes;
-
-    /// <summary>The ticked bytes of each drive, by its key. Only drives with a ticked item are in it.</summary>
-    public IReadOnlyDictionary<string, long> TickedBytesByDrive()
+    // Only leaves have deletion targets. Directory nodes are display groups even
+    // when every leaf below one is selected. A tick updates just its ancestor chain.
+    private sealed class Node(CleanupRow row, Node? parent = null)
     {
-        var bytes = new Dictionary<string, long>(StringComparer.Ordinal);
-        foreach ((string drive, (int count, long total)) in _drives)
-        {
-            if (count > 0)
-            {
-                bytes[drive] = total;
-            }
-        }
+        public CleanupRow Row = row;
+        public readonly Node? Parent = parent;
+        public readonly List<Node> Children = [];
+        public ScanItem? Target;
+        public RefusedItem? Refusal;
+        public string Drive = "";
+        public readonly bool Unsafe = parent?.Unsafe ?? row.Key.Kind == CleanupRowKind.KeptCategory;
+        public int Eligible, Selected;
 
-        return bytes;
+        public void Aggregate()
+        {
+            Children.Sort(BySize);
+            Eligible = Children.Sum(n => n.Eligible);
+            int measured = Children.Count(n => n.Row.Size.HasValue);
+            Row = Row with
+            {
+                Size = measured > 0 ? Children.Sum(n => n.Row.Size ?? 0) : null,
+                PartialSize = measured < Children.Count || Children.Any(n => n.Row.PartialSize),
+                Count = Children.Sum(n => n.Row.Count ?? 1),
+                Expandable = Children.Count != 0,
+            };
+        }
     }
 
-    /// <summary>The categories' ids in the order the design lists them, for the sort of a category that is not in the design: it comes last.</summary>
-    public static int DesignOrderOf(string categoryId) => DesignIndex.TryGetValue(categoryId, out int index) ? index : int.MaxValue;
+    private static int BySize(Node a, Node b)
+    {
+        int order = Nullable.Compare(b.Row.Size, a.Row.Size);
+        return order != 0 ? order : string.CompareOrdinal(a.Row.Title, b.Row.Title);
+    }
 
-    /// <summary>Clears the categories for a new check. The ticks, the overrides, the expanded rows and the cursor's place are kept.</summary>
     public void BeginCheck()
     {
         _wanted ??= _placed ? _cursor : null;
-        _categories.Clear();
-        _byId.Clear();
-        _items.Clear();
+        _checking = true;
+        _results.Clear();
+        _nodes.Clear();
+        _expanded.RemoveWhere(k => k.Kind == CleanupRowKind.Directory);
+        _leaves.Clear();
         _drives.Clear();
-        _allBytes = 0;
-        _tickedCount = 0;
-        _tickedBytes = 0;
+        AllBytes = TickedBytes = UnsafeTickedBytes = 0;
+        ItemCount = TickedCount = UnsafeTickedCount = UncheckedProcesses = 0;
+        CheckedAtUtc = null;
         _missing = [];
         RebuildRows();
     }
 
-    /// <summary>
-    /// Adds a category as it finished during a check, in the design's order. A category whose id is there already is left out, so a repeated
-    /// result does not count its items twice.
-    /// </summary>
+    public void SetPending(IReadOnlyList<(string Id, string Title)> categories)
+    {
+        foreach (var (id, title) in categories)
+        {
+            var key = new CleanupRowKey(CleanupRowKind.Category, id);
+            _nodes[key] = new Node(new CleanupRow(key, 1, title, false, false, null, null, null, null, null,
+                false, id, null, null, Progress: "Waiting…"));
+        }
+        RebuildRows();
+    }
+
+    public void SetProgress(string id, long seen)
+    {
+        var key = new CleanupRowKey(CleanupRowKind.Category, id);
+        if (!_nodes.TryGetValue(key, out Node? node) || node.Row.Progress is null) return;
+        string status = seen == 0 ? "Checking…" : $"Checking… {CleanupTexts.Count(seen)}";
+        node.Row = node.Row with { Progress = status };
+        if (_index.TryGetValue(key, out int index)) _rows[index] = node.Row;
+    }
+
     public void AddCategory(CategoryResult result)
     {
-        ArgumentNullException.ThrowIfNull(result);
-        if (_byId.ContainsKey(result.Id))
-        {
-            return;
-        }
-
+        if (!_results.TryAdd(result.Id, result)) return;
         Insert(result);
         RebuildRows();
     }
 
-    /// <summary>
-    /// Replaces the categories with those of a finished check, sorted by size, and records the time of the check, the processes that could not be
-    /// looked into and the configured paths that do not exist. The overrides and reasons of items that are no longer listed are dropped.
-    /// </summary>
     public void SetResult(CleanupScanResult result)
     {
-        ArgumentNullException.ThrowIfNull(result);
         BeginCheck();
-        _checkedAtUtc = result.CheckedAtUtc == default ? null : result.CheckedAtUtc;
-        _uncheckedProcesses = result.UncheckedProcesses;
+        _checking = false;
+        CheckedAtUtc = result.CheckedAtUtc == default ? null : result.CheckedAtUtc;
+        UncheckedProcesses = result.UncheckedProcesses;
         _missing = result.Missing;
-        foreach (CategoryResult category in result.Categories)
-        {
-            if (!_byId.ContainsKey(category.Id))
-            {
-                Insert(category);
-            }
-        }
-
-        _categories.Sort(BySize);
-        foreach (string path in _overrides.Keys.Where(path => !_items.ContainsKey(path)).ToList())
-        {
+        foreach (var category in result.Categories)
+            if (_results.TryAdd(category.Id, category)) Insert(category);
+        foreach (var path in _overrides.Keys.Where(p => !_leaves.TryGetValue(p, out var leaf) || leaf.Refusal != null).ToList())
             _overrides.Remove(path);
-        }
-
-        foreach (string path in _reasons.Keys.Where(path => !_items.ContainsKey(path)).ToList())
-        {
-            _reasons.Remove(path);
-        }
-
+        foreach (var path in _reasons.Keys.Where(p => !_leaves.ContainsKey(p)).ToList()) _reasons.Remove(path);
         RebuildRows();
         _wanted = null;
     }
 
-    /// <summary>Forgets the user's ticks, so that every category starts as its own setting says. Used when the configuration changed.</summary>
-    public void ResetTicks()
+    private void Insert(CategoryResult category)
     {
-        _categoryTicks.Clear();
-        _overrides.Clear();
-        foreach (Category category in _categories)
-        {
-            category.Ticked = category.StartsTicked;
-        }
-
-        RecountAll();
-        RebuildRows();
+        Build(category, false, category.Items.Select(i => new Entry(i.Path, i.Size, i.LastUsedUtc, i, null)));
+        if (category.Refused.Count > 0)
+            Build(category, true, category.Refused.Select(i => new Entry(i.Path, i.Size, i.LastUsedUtc, i.OverrideItem, i)));
     }
 
-    /// <summary>
-    /// Removes the items that were deleted: their bytes and ticks leave the totals, and their categories with them when nothing is left. Items
-    /// that are not listed are ignored.
-    /// </summary>
-    public void RemoveItems(IEnumerable<string> paths)
+    private sealed record Entry(string Path, long? Size, DateTime? Used, ScanItem? Target, RefusedItem? Refusal);
+
+    private void Build(CategoryResult category, bool refused, IEnumerable<Entry> entries)
     {
-        ArgumentNullException.ThrowIfNull(paths);
-        var touched = new HashSet<Category>();
-        foreach (string path in paths)
+        string id = category.Id;
+        var key = new CleanupRowKey(refused ? CleanupRowKind.KeptCategory : CleanupRowKind.Category, id);
+        var root = new Node(new CleanupRow(key, 1, category.Title, false, false, FolderOf(category.Folders),
+            category.Message == null ? 0 : null, category.Message == null ? 0 : null, null, category.Message,
+            !category.Rebuildable, id, refused ? CleanupTexts.CategoryWarning(category.Refused) : null,
+            refused ? CleanupTexts.KeptCategoryNote(category.Refused.Count) : category.Why,
+            refused ? null : category.Cost));
+        _nodes[key] = root;
+        var ordered = entries.Where(e => !_leaves.ContainsKey(e.Path)).DistinctBy(e => e.Path, PathComparison.Comparer)
+            .OrderBy(e => e.Path, PathComparison.Comparer);
+        var paths = ordered.Select(e => new PathItem<Entry>(e, Steps(e.Path), 0, false));
+        Populate(root, PathRuns.Build(paths));
+        if (!refused)
         {
-            if (!_items.Remove(path, out ItemRef? item))
+            AllBytes += root.Row.Size ?? 0;
+            ItemCount += root.Row.Count ?? 0;
+        }
+
+        void Populate(Node parent, IReadOnlyList<PathRunEntry<Entry>> children)
+        {
+            int depth = parent.Row.Depth + 1;
+            foreach (var child in children)
             {
-                continue;
+                Node node;
+                if (child is PathRunGroup<Entry> group)
+                {
+                    var folderKey = new CleanupRowKey(CleanupRowKind.Directory, $"{key.Kind}:{id}:{group.Ordinal}:{group.FullPath}");
+                    node = new Node(new CleanupRow(folderKey, depth, group.Name, true, true, group.FullPath, null, null,
+                        null, null, false, id, null, group.FullPath), parent);
+                    Populate(node, group.Entries);
+                    if (!_collapsedFolders.Contains(folderKey)) _expanded.Add(folderKey);
+                }
+                else
+                {
+                    var file = (PathRunItem<Entry>)child;
+                    Entry entry = file.Value;
+                    var itemKey = new CleanupRowKey(refused ? CleanupRowKind.Refused : CleanupRowKind.Item, entry.Path);
+                    string name = parent == root ? entry.Path : file.Directory + Path.GetFileName(entry.Path);
+                    node = new Node(new CleanupRow(itemKey, depth, name, false, false, entry.Path, entry.Size, null, entry.Used,
+                        null, !category.Rebuildable, id, _reasons.GetValueOrDefault(entry.Path) ?? entry.Refusal?.Refusal.Text, null), parent)
+                    {
+                        Target = entry.Target, Refusal = entry.Refusal, Eligible = entry.Target == null ? 0 : 1,
+                    };
+                    _leaves.Add(entry.Path, node);
+                    if (entry.Target != null)
+                    {
+                        node.Drive = _driveOf(entry.Path);
+                        if (!refused && _overrides.GetValueOrDefault(entry.Path, _categoryTicks.GetValueOrDefault(id, category.StartsTicked)))
+                            SetTick(node, true);
+                    }
+                }
+                parent.Children.Add(node);
+                _nodes.Add(node.Row.Key, node);
             }
-
-            Category category = item.Category;
-            if (Effective(item))
-            {
-                ChangeTicked(item, -1);
-            }
-
-            category.Bytes -= item.Size;
-            _allBytes -= item.Size;
-            _overrides.Remove(path);
-            _reasons.Remove(path);
-            touched.Add(category);
+            if (parent.Children.Count > 0) parent.Aggregate();
         }
-
-        foreach (Category category in touched)
-        {
-            category.Items.RemoveAll(item => !_items.ContainsKey(item.Path));
-        }
-
-        _categories.RemoveAll(category => touched.Contains(category) && category.Items.Count == 0 && category.Message is null && category.Refused.Count == 0);
-        foreach (Category category in touched.Where(category => !_categories.Contains(category)))
-        {
-            _byId.Remove(category.Id);
-        }
-
-        RebuildRows();
     }
 
-    /// <summary>
-    /// Records why items were left by a deletion. Each one is unticked and stays in its category, with the reason in its explanation. Items that
-    /// are not listed are ignored.
-    /// </summary>
-    public void SetLeft(IEnumerable<LeftItem> left)
+    private static List<PathStep> Steps(string path)
     {
-        ArgumentNullException.ThrowIfNull(left);
-        foreach (LeftItem leftItem in left)
+        var steps = new List<PathStep>();
+        for (string? dir = Path.GetDirectoryName(path); !string.IsNullOrEmpty(dir); dir = Path.GetDirectoryName(dir))
         {
-            string path = leftItem.Item.Path;
-            if (!_items.TryGetValue(path, out ItemRef? item))
-            {
-                continue;
-            }
-
-            _reasons[path] = leftItem.Reason;
-            if (Effective(item))
-            {
-                ChangeTicked(item, -1);
-            }
-
-            _overrides[path] = false;
+            string? parent = Path.GetDirectoryName(dir);
+            if (parent == null) break;
+            steps.Add(new PathStep(Path.EndsInDirectorySeparator(parent) ? dir : Path.GetFileName(dir), dir));
         }
-
-        RebuildRows();
+        steps.Reverse();
+        return steps;
     }
 
-    /// <summary>
-    /// Forgets the user's ticks of the categories given: the category's own tick and the ticks of its items, so that the category starts as its
-    /// setting says. Called before the check that lists the categories again, when their <c>selected</c> setting changed in the configuration.
-    /// </summary>
-    /// <param name="categoryIds">The ids of the categories.</param>
+    public void ResetTicks() => ForgetTicks(_results.Keys);
     public void ForgetTicks(IEnumerable<string> categoryIds)
     {
-        ArgumentNullException.ThrowIfNull(categoryIds);
-        var ids = categoryIds.ToHashSet(StringComparer.Ordinal);
-        foreach (string id in ids)
+        var ids = categoryIds.ToHashSet();
+        foreach (string id in ids) _categoryTicks.Remove(id);
+        foreach (Node leaf in _leaves.Values.Where(n => ids.Contains(n.Row.CategoryId!)))
         {
-            _categoryTicks.Remove(id);
+            _overrides.Remove(leaf.Row.Key.Id);
+            SetTick(leaf, leaf.Refusal == null && _results[leaf.Row.CategoryId!].StartsTicked);
         }
+    }
 
-        foreach (Category category in _categories.Where(category => ids.Contains(category.Id)))
+    public void RemoveItems(IEnumerable<string> paths)
+    {
+        var removed = paths.ToHashSet(PathComparison.Comparer);
+        if (!removed.Overlaps(_leaves.Keys)) return;
+        var remaining = _results.Values.Select(c => c with
         {
-            category.Ticked = category.StartsTicked;
-        }
+            Items = c.Items.Where(i => !removed.Contains(i.Path)).ToArray(),
+            Refused = c.Refused.Where(i => !removed.Contains(i.Path)).ToArray(),
+        }).Where(c => c.Items.Count + c.Refused.Count > 0 || c.Message != null ||
+            _results[c.Id].Items.Count + _results[c.Id].Refused.Count == 0).ToArray();
+        SetResult(new CleanupScanResult(null, remaining, UncheckedProcesses, CheckedAtUtc ?? default, _missing));
+    }
 
-        foreach (ItemRef item in _items.Values.Where(item => ids.Contains(item.Category.Id)))
+    public void SetLeft(IEnumerable<LeftItem> left)
+    {
+        foreach (var entry in left)
         {
-            _overrides.Remove(item.Path);
+            string path = entry.Item.Path;
+            if (!_leaves.TryGetValue(path, out Node? node)) continue;
+            _reasons[path] = entry.Reason;
+            node.Row = node.Row with { Reason = entry.Reason };
+            if (node.Refusal == null) _overrides[path] = false;
+            SetTick(node, false);
         }
-
-        RecountAll();
         RebuildRows();
     }
 
-    /// <summary>
-    /// What the deletion would take: the ticked items in order, their bytes, and the ones that cannot be rebuilt. The items whose paths are in
-    /// <paramref name="leftOut"/> are not in it, as the deletion keeps them.
-    /// </summary>
-    /// <param name="leftOut">The paths of the ticked items to leave out, or null for none.</param>
     public CleanupDeletePlan PlanDelete(ISet<string>? leftOut = null)
     {
         var items = new List<ScanItem>();
+        var warnings = new List<RefusedItem>();
         var titles = new List<string>();
+        int irreversible = 0;
         long bytes = 0;
-        int cannotBeRebuilt = 0;
-        foreach (Category category in _categories)
+        foreach (var category in Categories(false).Concat(Categories(true)))
         {
-            int before = items.Count;
-            foreach (ScanItem scanItem in category.Items)
+            foreach (Node leaf in Leaves(category))
             {
-                if (!Effective(_items[scanItem.Path]) || leftOut?.Contains(scanItem.Path) == true)
-                {
-                    continue;
-                }
-
-                items.Add(scanItem);
-                bytes += scanItem.Size;
-                if (!category.Rebuildable)
-                {
-                    cannotBeRebuilt++;
-                }
-            }
-
-            if (items.Count > before && !category.Rebuildable)
-            {
-                titles.Add(category.Title);
+                if (leaf.Selected == 0 || leaf.Target is not { } item || leftOut?.Contains(item.Path) == true) continue;
+                items.Add(item);
+                bytes += item.Size;
+                if (leaf.Refusal != null) warnings.Add(leaf.Refusal);
+                if (!category.Row.CannotBeRebuilt) continue;
+                irreversible++;
+                if (!titles.Contains(category.Row.Title)) titles.Add(category.Row.Title);
             }
         }
-
-        return new CleanupDeletePlan(items, bytes, cannotBeRebuilt, titles);
+        return new CleanupDeletePlan(items, bytes, irreversible, titles) { UnsafeItems = warnings };
     }
 
-    /// <summary>The box of a row: the category's, or an item's. The rows that have no box are <see cref="CleanupBox.None"/>.</summary>
+    private static IEnumerable<Node> Leaves(Node node)
+    {
+        if (node.Target != null) yield return node;
+        foreach (var child in node.Children)
+            foreach (var leaf in Leaves(child)) yield return leaf;
+    }
+
     public CleanupBox BoxOf(CleanupRow row)
     {
-        ArgumentNullException.ThrowIfNull(row);
-        switch (row.Key.Kind)
-        {
-            case CleanupRowKind.Category when _byId.TryGetValue(row.Key.Id, out Category? category):
-                return CategoryBox(category);
-            case CleanupRowKind.Item when _items.TryGetValue(row.Key.Id, out ItemRef? item):
-                return Effective(item) ? CleanupBox.On : CleanupBox.Off;
-            default:
-                return CleanupBox.None;
-        }
+        if (!_nodes.TryGetValue(row.Key, out var node) || node.Eligible == 0 || (_checking && node.Unsafe)) return CleanupBox.None;
+        return node.Selected == 0 ? CleanupBox.Off : node.Selected == node.Eligible ? CleanupBox.On : CleanupBox.Some;
     }
 
-    /// <summary>Whether the row at the index can be ticked: a category with items, or an item.</summary>
-    public bool CanTick(int index)
-    {
-        if (index < 0 || index >= _rows.Count)
-        {
-            return false;
-        }
+    public bool CanTick(int index) => index >= 0 && index < _rows.Count && BoxOf(_rows[index]) != CleanupBox.None;
 
-        CleanupRow row = _rows[index];
-        return row.Key.Kind switch
-        {
-            CleanupRowKind.Category => _byId.TryGetValue(row.Key.Id, out Category? category) && category.Items.Count > 0,
-            CleanupRowKind.Item => true,
-            _ => false,
-        };
-    }
-
-    /// <summary>Ticks or unticks the row at the index: a category as a whole, an item on its own. Returns false when the row cannot be ticked.</summary>
     public bool TickAt(int index)
     {
-        if (!CanTick(index))
+        if (!CanTick(index)) return false;
+        var node = _nodes[_rows[index].Key];
+        bool target = node.Selected != node.Eligible;
+        bool whole = node.Row.Key.Kind == CleanupRowKind.Category;
+        if (whole) _categoryTicks[node.Row.Key.Id] = target;
+        foreach (var leaf in Leaves(node))
         {
-            return false;
+            if (whole) _overrides.Remove(leaf.Row.Key.Id);
+            else if (leaf.Refusal == null) _overrides[leaf.Row.Key.Id] = target;
+            SetTick(leaf, target);
         }
+        return true;
+    }
 
-        CleanupRow row = _rows[index];
-        return row.Key.Kind == CleanupRowKind.Category ? ToggleCategory(row.Key.Id) : ToggleItem(row.Key.Id);
+    private void SetTick(Node leaf, bool ticked)
+    {
+        if (leaf.Target == null || ticked == (leaf.Selected != 0)) return;
+        int sign = ticked ? 1 : -1;
+        long bytes = sign * leaf.Target.Size;
+        for (Node? node = leaf; node != null; node = node.Parent) node.Selected += sign;
+        TickedCount += sign;
+        TickedBytes += bytes;
+        if (leaf.Refusal != null)
+        {
+            UnsafeTickedCount += sign;
+            UnsafeTickedBytes += bytes;
+        }
+        var (count, total) = _drives.GetValueOrDefault(leaf.Drive);
+        _drives[leaf.Drive] = (count + sign, total + bytes);
     }
 
     /// <summary>Moves the cursor by a number of rows, stopping at the first and the last row.</summary>
@@ -458,6 +430,7 @@ public sealed class CleanupModel
             return;
         }
 
+        _collapsedFolders.Remove(_rows[index].Key);
         _expanded.Add(_rows[index].Key);
         RebuildRows();
     }
@@ -479,6 +452,7 @@ public sealed class CleanupModel
             _cursor = row.Key;
         }
 
+        if (row.Key.Kind == CleanupRowKind.Directory) _collapsedFolders.Add(row.Key);
         _expanded.Remove(row.Key);
         RebuildRows();
     }
@@ -492,6 +466,7 @@ public sealed class CleanupModel
     /// <summary>Expands every row that has rows below it.</summary>
     public void ExpandAll()
     {
+        _collapsedFolders.Clear();
         foreach (CleanupRowKey key in ExpandableKeys())
         {
             _expanded.Add(key);
@@ -514,6 +489,7 @@ public sealed class CleanupModel
             _cursor = _rows[cursor].Key;
         }
 
+        _collapsedFolders.UnionWith(_expanded.Where(k => k.Kind == CleanupRowKind.Directory));
         _expanded.Clear();
         RebuildRows();
     }
@@ -533,256 +509,48 @@ public sealed class CleanupModel
 
     private IEnumerable<CleanupRowKey> ExpandableKeys()
     {
-        foreach (Category category in _categories)
-        {
-            if (category.Items.Count > 0)
-            {
-                yield return new CleanupRowKey(CleanupRowKind.Category, category.Id);
-            }
-        }
-
-        if (_categories.Any(category => category.Refused.Count > 0))
-        {
-            yield return new CleanupRowKey(CleanupRowKind.Kept, string.Empty);
-            foreach (Category category in _categories.Where(category => category.Refused.Count > 0))
-            {
-                yield return new CleanupRowKey(CleanupRowKind.KeptCategory, category.Id);
-            }
-        }
-
-        if (_missing.Count > 0)
-        {
-            yield return new CleanupRowKey(CleanupRowKind.PathsNotFound, string.Empty);
-        }
+        if (_nodes.Count > 0) yield return Safe;
+        if (_results.Values.Any(c => c.Refused.Count > 0)) yield return Unsafe;
+        foreach (var node in _nodes.Values)
+            if (node.Row.Expandable) yield return node.Row.Key;
+        if (_missing.Count > 0) yield return new(CleanupRowKind.PathsNotFound, "");
     }
 
-    private bool ToggleCategory(string id)
+    private IEnumerable<Node> Categories(bool refused)
     {
-        Category category = _byId[id];
-        bool target = CategoryBox(category) != CleanupBox.On;
-        foreach (ScanItem scanItem in category.Items)
-        {
-            ItemRef item = _items[scanItem.Path];
-            bool was = Effective(item);
-            _overrides.Remove(scanItem.Path);
-            if (was != target)
-            {
-                ChangeTicked(item, target ? 1 : -1);
-            }
-        }
-
-        category.Ticked = target;
-        _categoryTicks[id] = target;
-        return true;
+        var kind = refused ? CleanupRowKind.KeptCategory : CleanupRowKind.Category;
+        return _nodes.Values.Where(n => n.Row.Key.Kind == kind)
+            .OrderByDescending(n => _checking ? 0 : n.Row.Size)
+            .ThenBy(n => DesignOrderOf(n.Row.Key.Id)).ThenBy(n => n.Row.Key.Id, StringComparer.Ordinal);
     }
-
-    private bool ToggleItem(string path)
-    {
-        ItemRef item = _items[path];
-        bool now = Effective(item);
-        _overrides[path] = !now;
-        ChangeTicked(item, now ? -1 : 1);
-        return true;
-    }
-
-    private bool Effective(ItemRef item) => _overrides.TryGetValue(item.Path, out bool ticked) ? ticked : item.Category.Ticked;
-
-    // Moves an item's bytes into or out of the totals: sign 1 ticks it, -1 unticks it.
-    private void ChangeTicked(ItemRef item, int sign)
-    {
-        long bytes = sign * item.Size;
-        item.Category.TickedCount += sign;
-        _tickedCount += sign;
-        _tickedBytes += bytes;
-        (int count, long total) = _drives.GetValueOrDefault(item.Drive);
-        _drives[item.Drive] = (count + sign, total + bytes);
-    }
-
-    private void RecountAll()
-    {
-        _tickedCount = 0;
-        _tickedBytes = 0;
-        _drives.Clear();
-        foreach (Category category in _categories)
-        {
-            category.TickedCount = 0;
-        }
-
-        foreach (ItemRef item in _items.Values)
-        {
-            if (Effective(item))
-            {
-                ChangeTicked(item, 1);
-            }
-        }
-    }
-
-    private CleanupBox CategoryBox(Category category)
-    {
-        int count = category.Items.Count;
-        if (count == 0)
-        {
-            return CleanupBox.None;
-        }
-
-        if (category.TickedCount == count)
-        {
-            return CleanupBox.On;
-        }
-
-        return category.TickedCount == 0 ? CleanupBox.Off : CleanupBox.Some;
-    }
-
-    private bool StartsTicked(string id, bool startsTicked) => _categoryTicks.TryGetValue(id, out bool ticked) ? ticked : startsTicked;
-
-    // Adds a category with its items to the totals, kept in the design's order until a finished check sorts them by size.
-    private void Insert(CategoryResult result)
-    {
-        bool ticked = StartsTicked(result.Id, result.StartsTicked);
-        var category = new Category(result, DesignOrderOf(result.Id), ticked);
-        _categories.Add(category);
-        _byId[result.Id] = category;
-        _categories.Sort(ByDesign);
-
-        foreach (ScanItem scanItem in result.Items)
-        {
-            if (_items.ContainsKey(scanItem.Path))
-            {
-                continue;
-            }
-
-            var item = new ItemRef(category, scanItem, _driveOf(scanItem.Path));
-            _items[scanItem.Path] = item;
-            category.Items.Add(scanItem);
-            category.Bytes += scanItem.Size;
-            _allBytes += scanItem.Size;
-            if (Effective(item))
-            {
-                ChangeTicked(item, 1);
-            }
-        }
-    }
-
-    private static int ByDesign(Category a, Category b) => a.Design != b.Design ? a.Design.CompareTo(b.Design) : string.CompareOrdinal(a.Id, b.Id);
-
-    private static int BySize(Category a, Category b) =>
-        a.Bytes != b.Bytes ? b.Bytes.CompareTo(a.Bytes) : ByDesign(a, b);
 
     private void RebuildRows()
     {
         int previous = CursorIndex;
         _rows.Clear();
         _index.Clear();
-        foreach (Category category in _categories)
-        {
-            var key = new CleanupRowKey(CleanupRowKind.Category, category.Id);
-            bool expandable = category.Items.Count > 0;
-            bool expanded = expandable && _expanded.Contains(key);
-            Add(new CleanupRow(
-                key,
-                0,
-                category.Title,
-                expandable,
-                expanded,
-                FolderOf(category.Folders),
-                category.Message is null ? category.Bytes : null,
-                category.Message is null ? category.Items.Count : null,
-                null,
-                category.Message,
-                !category.Rebuildable,
-                category.Id,
-                null,
-                category.Why,
-                category.Cost));
-            if (!expanded)
-            {
-                continue;
-            }
-
-            foreach (ScanItem item in category.Items)
-            {
-                Add(new CleanupRow(
-                    new CleanupRowKey(CleanupRowKind.Item, item.Path),
-                    1,
-                    item.Path,
-                    false,
-                    false,
-                    item.Path,
-                    item.Size,
-                    null,
-                    item.LastUsedUtc,
-                    null,
-                    !category.Rebuildable,
-                    category.Id,
-                    _reasons.GetValueOrDefault(item.Path),
-                    null));
-            }
-        }
-
-        AddKept(_categories);
+        AddSection(Safe, "Safe to delete", Categories(false).ToList(), "Items that passed the cleanup checks.");
+        AddSection(Unsafe, "Not safe to delete", Categories(true).ToList(), CleanupTexts.KeptNote(UncheckedProcesses));
         AddMissing();
         RestoreCursor(previous);
     }
 
-    private void AddKept(IReadOnlyList<Category> categories)
+    private void AddSection(CleanupRowKey key, string title, List<Node> categories, string note)
     {
-        int refused = categories.Sum(category => category.Refused.Count);
-        if (refused == 0)
-        {
-            return;
-        }
+        if (categories.Count == 0) return;
+        var measured = categories.Where(c => c.Row.Size.HasValue).ToList();
+        bool expanded = _expanded.Contains(key);
+        Add(new CleanupRow(key, 0, title, true, expanded, null,
+            measured.Count == 0 ? null : measured.Sum(c => c.Row.Size), categories.Sum(c => c.Row.Count), null,
+            null, false, null, null, note, PartialSize: categories.Any(c => c.Row.PartialSize || c.Row.Progress != null)));
+        if (expanded) foreach (var category in categories) ShowNode(category);
+    }
 
-        var kept = new CleanupRowKey(CleanupRowKind.Kept, string.Empty);
-        bool keptExpanded = _expanded.Contains(kept);
-        Add(new CleanupRow(kept, 0, "Kept", true, keptExpanded, null, null, refused, null, null, false, null, null, CleanupTexts.KeptNote(_uncheckedProcesses)));
-        if (!keptExpanded)
-        {
-            return;
-        }
-
-        foreach (Category category in categories.Where(category => category.Refused.Count > 0))
-        {
-            var group = new CleanupRowKey(CleanupRowKind.KeptCategory, category.Id);
-            bool expanded = _expanded.Contains(group);
-            Add(new CleanupRow(
-                group,
-                1,
-                category.Title,
-                true,
-                expanded,
-                null,
-                null,
-                category.Refused.Count,
-                null,
-                null,
-                !category.Rebuildable,
-                category.Id,
-                null,
-                CleanupTexts.KeptCategoryNote(category.Refused.Count)));
-            if (!expanded)
-            {
-                continue;
-            }
-
-            foreach (RefusedItem item in category.Refused)
-            {
-                Add(new CleanupRow(
-                    new CleanupRowKey(CleanupRowKind.Refused, item.Path),
-                    2,
-                    item.Path,
-                    false,
-                    false,
-                    item.Path,
-                    item.Size,
-                    null,
-                    null,
-                    null,
-                    !category.Rebuildable,
-                    category.Id,
-                    item.Refusal.Text,
-                    null));
-            }
-        }
+    private void ShowNode(Node node)
+    {
+        bool expanded = node.Row.Expandable && _expanded.Contains(node.Row.Key);
+        Add(node.Row.Expanded == expanded ? node.Row : node.Row with { Expanded = expanded });
+        if (expanded) foreach (var child in node.Children) ShowNode(child);
     }
 
     private void AddMissing()
@@ -839,7 +607,7 @@ public sealed class CleanupModel
             return;
         }
 
-        _cursor = _rows.Count == 0 ? null : _rows[_placed ? Math.Clamp(previous, 0, _rows.Count - 1) : 0].Key;
+        _cursor = _rows.Count == 0 ? null : _rows[_placed ? Math.Clamp(previous, 0, _rows.Count - 1) : Math.Max(0, _rows.FindIndex(r => r.Key.Kind == CleanupRowKind.Category))].Key;
     }
 
     // The folder that Enter shows for a category: its first folder, cut at the first pattern.
@@ -862,47 +630,4 @@ public sealed class CleanupModel
         return folder.Length == 0 ? null : folder;
     }
 
-    /// <summary>An item with the category it belongs to and the drive it is on, which its tick counts toward.</summary>
-    private sealed class ItemRef(Category category, ScanItem item, string drive)
-    {
-        public Category Category { get; } = category;
-        public ScanItem Item { get; } = item;
-        public string Drive { get; } = drive;
-        public string Path => Item.Path;
-        public long Size => Item.Size;
-    }
-
-    /// <summary>A category of the check: its items with the bytes and the ticks the model counts for it.</summary>
-    internal sealed class Category
-    {
-        public Category(CategoryResult result, int design, bool ticked)
-        {
-            Id = result.Id;
-            Title = result.Title;
-            Message = result.Message;
-            Why = result.Why;
-            Cost = result.Cost;
-            Rebuildable = result.Rebuildable;
-            StartsTicked = result.StartsTicked;
-            Folders = result.Folders;
-            Refused = result.Refused;
-            Design = design;
-            Ticked = ticked;
-        }
-
-        public string Id { get; }
-        public string Title { get; }
-        public string? Message { get; }
-        public string Why { get; }
-        public string Cost { get; }
-        public bool Rebuildable { get; }
-        public bool StartsTicked { get; }
-        public IReadOnlyList<string> Folders { get; }
-        public IReadOnlyList<RefusedItem> Refused { get; }
-        public int Design { get; }
-        public List<ScanItem> Items { get; } = [];
-        public bool Ticked { get; set; }
-        public int TickedCount { get; set; }
-        public long Bytes { get; set; }
-    }
 }

@@ -20,33 +20,14 @@ namespace Mdedit.Tui;
 /// The width is worked out from all the headings, not from the ones a filter shows, so that filtering does not resize the dialog.
 /// </para>
 /// </remarks>
-internal sealed class OutlineDialog : FilterListDialog
+internal sealed class OutlineDialog : DocumentOutlineDialog
 {
-    /// <summary>The minimum width: the dialog is at least this wide, and no wider than the screen.</summary>
-    internal const int MinWidth = 60;
-
-    // The width of the widest label, in columns, over all the headings.
-    private readonly int _widestLabel;
-
     private OutlineDialog(IApplication app, IReadOnlyList<OutlineEntry> entries, int caret)
-        : base(
-            app,
-            "Outline",
-            MinWidth,
-            entries.Count,
-            OutlineFilter.InitialIndex(entries, caret),
+        : base(app, entries.Count, OutlineFilter.InitialIndex(entries, caret),
+            entries.Max(entry => TextWidth.Columns(OutlineFilter.Label(entry))),
             (filter, _) => OutlineFilter.Rows(entries, filter).Select(row => new FilterRow(row.Index, row.Label)).ToList())
     {
-        _widestLabel = entries.Max(entry => TextWidth.Columns(OutlineFilter.Label(entry)));
     }
-
-    /// <summary>
-    /// The width the dialog wants: the widest heading's label, with the padding on each side and the border, and never less than
-    /// <see cref="MinWidth"/>. The base limits it to the width available, so a long heading is cut only when the screen is too narrow for it.
-    /// </summary>
-    /// <param name="available">The width available, in columns.</param>
-    protected override int DesiredWidth(int available) =>
-        Math.Max(MinWidth, _widestLabel + SidePadding + GetAdornmentsThickness().Horizontal);
 
     /// <summary>
     /// Shows the outline in the scope of <paramref name="from"/> (its tab), and calls <paramref name="done"/> with the start offset of the heading

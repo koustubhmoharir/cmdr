@@ -5,7 +5,7 @@ using Termex.Lsp;
 namespace Termex;
 
 /// <summary>Workspace ownership and trust. All lists and editor state belong to the UI thread.</summary>
-internal sealed partial class LanguageController(Workspace workspace, string? settingsPath) : IDisposable
+internal sealed partial class LanguageController(Workspace workspace, string? settingsPath, TrustedFolders? trusted) : IDisposable
 {
     private sealed class Project(ServerProfile profile)
     {
@@ -17,6 +17,8 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
 
     private readonly List<CodeDocument> _documents = [];
     private readonly List<Project> _projects = [];
+    // The solution choice lasts for this workspace. Folder trust is shared with Logvu across launches.
+    private readonly Dictionary<string, string> _solutions = new(PathComparison.Comparer);
     private readonly List<Task> _stopping = [];
     private volatile bool _disposed;
     internal Workspace Workspace => workspace;
@@ -33,16 +35,39 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
     }
 
     private static bool Same(ServerProfile a, ServerProfile b) =>
-        PathComparison.Comparer.Equals(a.Root, b.Root) &&
-        a.Family == b.Family &&
-        a.Executable == b.Executable && a.Arguments.SequenceEqual(b.Arguments) && a.Settings.GetRawText() == b.Settings.GetRawText();
+        PathComparison.Comparer.Equals(a.Root, b.Root) && PathComparison.Comparer.Equals(a.Solution, b.Solution)
+        && a.CompatibleWith(b);
+
+    private static string ProjectKey(CodeDocument doc, ServerProfile profile) => profile.ProjectPath ?? doc.Editor.Path;
+
+    private bool NeedsChoice(CodeDocument doc, ServerProfile profile)
+    {
+        if (profile.Solutions.Length <= 1) return false;
+        if (_solutions.TryGetValue(ProjectKey(doc, profile), out var selected)
+            && profile.Solutions.Contains(selected, PathComparison.Comparer)) return false;
+        return _projects.Count(p => (p.Starting || p.Server.Running) && p.Server.Profile.CompatibleWith(profile)
+            && p.Server.Profile.Solution is { } solution && profile.Solutions.Contains(solution, PathComparison.Comparer)) != 1;
+    }
+
+    // A definition or reference jump knows which solution supplied the target.
+    internal void Follow(CodeDocument target, LanguageSession origin)
+    {
+        if (origin.Profile.Solution is not { } solution || !origin.Running || target.Server == origin
+            || Resolve(target, false) is not { } profile || !profile.CompatibleWith(origin.Profile)
+            || !profile.Solutions.Contains(solution, PathComparison.Comparer)) return;
+        target.Disconnect();
+        target.Connect(origin, profile.LanguageId);
+    }
 
     private ServerProfile? Resolve(CodeDocument doc, bool report, Action? retry = null)
     {
         try
         {
-            var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride);
+            var profile = ServerProfile.Resolve(doc.Editor.Path, settingsPath, doc.RootOverride,
+                _projects.Where(p => p.Starting || p.Server.Running).Select(p => p.Server.Profile));
             if (profile is null && report) { doc.Cancel(); doc.Message("Language server disabled in settings.", true); }
+            if (profile is { Solutions.Length: > 1 } && _solutions.TryGetValue(ProjectKey(doc, profile), out var selected)
+                && profile.Solutions.Contains(selected, PathComparison.Comparer)) return profile.SelectSolution(selected);
             return profile;
         }
         catch (MissingServerException missing)
@@ -60,7 +85,7 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
 
     private void Attach(CodeDocument doc)
     {
-        if (doc.Server != null || Resolve(doc, false) is not { } profile) return;
+        if (doc.Server != null || Resolve(doc, false) is not { } profile || NeedsChoice(doc, profile)) return;
         var project = _projects.Find(p => !p.Starting && p.Server.Running && Same(p.Server.Profile, profile));
         if (project != null) doc.Connect(project.Server, profile.LanguageId);
     }
@@ -75,24 +100,64 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
         if (doc.Server is { Running: true }) { ready(); return; }
         if (doc.Server is { } dead) Stop(dead);
         if (Resolve(doc, true, () => Use(doc, ready)) is not { } profile) return;
+        if (NeedsChoice(doc, profile)) AskToStart(doc, profile, ready, choose: true);
+        else UseProfile(doc, profile, ready);
+    }
+
+    private void UseProfile(CodeDocument doc, ServerProfile profile, Action ready, bool approved = false)
+    {
         var project = _projects.Find(p => Same(p.Server.Profile, profile));
-        if (project != null)
+        if (project is { Starting: true })
         {
-            if (project.Starting) project.Ready.Add(ready);
-            else if (project.Server.Running) { doc.Connect(project.Server, profile.LanguageId); ready(); }
-            else { Stop(project.Server); Use(doc, ready); }
+            project.Ready.Add(ready);
+            if (profile.Family == "csharp") doc.Message("Loading C# projects…");
             return;
         }
-
-        string question = $"{profile.Executable} {string.Join(' ', profile.Arguments)}\n{profile.Root}\n{profile.Warning}\n" +
-            "Loading a project can run code. Trust this server and project for this session?";
-        Confirm.Choose(workspace.App, doc.Editor.View, "Start language server", question, ["Cancel", "Trust and start"], choice =>
+        if (project != null && project.Server.Running)
         {
-            if (choice != 1 || !doc.Active) { doc.Cancel(); return; }
-            if (_projects.Any(p => Same(p.Server.Profile, profile))) { Use(doc, ready); return; }
-            doc.Message("Starting language server…");
-            Launch(profile, doc, ready);
+            if (doc.Server != project.Server) doc.Connect(project.Server, profile.LanguageId);
+            ready();
+            return;
+        }
+        if (project != null) Stop(project.Server);
+        if (!approved && trusted?.IsDirectoryTrusted(profile.Root) != true)
+        {
+            AskToStart(doc, profile, ready, choose: false);
+            return;
+        }
+        doc.Message(profile.Family == "csharp"
+            ? "Starting language server and loading C# projects…" : "Starting language server…");
+        Launch(profile, doc, ready);
+    }
+
+    private void AskToStart(CodeDocument doc, ServerProfile profile, Action ready, bool choose)
+    {
+        var dialog = new LanguageStartDialog(workspace.App, profile, choose, trusted);
+        DialogScope.Show(workspace.App, doc.Editor.View, dialog, closed =>
+        {
+            if (closed.Result is not { } selected || !doc.Active || _disposed) { doc.Cancel(); return; }
+            if (!SaveTrust(closed)) { doc.Cancel(); return; }
+            if (choose && selected.Solution is { } solution)
+                _solutions[ProjectKey(doc, selected)] = solution;
+            if (doc.Server is { } previous && !Same(previous.Profile, selected))
+            {
+                doc.Disconnect();
+                if (_documents.All(d => d.Server != previous)) Stop(previous);
+            }
+            UseProfile(doc, selected, ready, approved: true);
         });
+    }
+
+    private bool SaveTrust(LanguageStartDialog dialog)
+    {
+        if (trusted == null || dialog.Result is not { } profile || trusted.IsDirectoryTrusted(profile.Root)) return true;
+        // Never persist a different folder from the one displayed, even if a link or .git changed.
+        if (dialog.TrustFolder == null || !trusted.TryTrust(dialog.TrustFolder) || !trusted.IsDirectoryTrusted(profile.Root))
+        {
+            workspace.StopPrompt("Trust folder", "Could not confirm and save folder trust. Check the directory and trusted folders file.", ["_OK"]);
+            return false;
+        }
+        return true;
     }
 
     private void Launch(ServerProfile profile, CodeDocument? origin, Action? ready = null)
@@ -142,45 +207,53 @@ internal sealed partial class LanguageController(Workspace workspace, string? se
             if (doc.Server == server) doc.Flush();
     }
 
-    internal string? Preview(CodeLocation location)
+    private (string Text, int Match)? Preview(CodeLocation location)
     {
         var document = _documents.FirstOrDefault(d => PathComparison.Comparer.Equals(d.Editor.Path, location.Path));
         if (document is null) return null;
         var buffer = document.Editor.Editor.Area.Document!;
-        if (location.Start.Line >= buffer.LineCount) return "";
+        if (location.Start.Line >= buffer.LineCount) return ("", 0);
         var line = buffer.GetLineByNumber(location.Start.Line + 1);
-        return buffer.GetText(line.Offset, Math.Min(line.Length, 200)).Trim();
+        int offset = PreviewOffset(line.Length, location);
+        return PreviewText(buffer.GetText(line.Offset + offset, Math.Min(line.Length - offset, PreviewLength)), offset, location);
     }
 
     internal void Manage(CodeDocument doc)
     {
         var server = doc.Server;
-        if (server is null && Resolve(doc, true) is { } profile)
+        if (Resolve(doc, true) is not { } available) return;
+        var profile = server?.Profile ?? available;
+        var choices = server is null ? new List<string> { "Start", "Close" } : ["Close", "Restart", "Stop"];
+        choices.Add("Change root");
+        if (available.Solutions.Length > 1) choices.Add("Change solution");
+        string state = server is null ? "Stopped" : server.Running
+            ? string.Join(", ", Enum.GetValues<Feature>().Where(server.Supports)) : "Disconnected";
+        string details = server?.Error ?? "";
+        var fields = new List<DialogField>
         {
-            Confirm.Choose(workspace.App, doc.Editor.View, "Language server stopped",
-                $"{profile.Executable}\n{profile.Root}\n{profile.Warning}", ["Close", "Start", "Change root"], choice =>
-                {
-                    if (choice == 1) doc.Start();
-                    if (choice == 2) ChangeRoot(doc, profile.Root);
-                });
-        }
-        else if (server != null)
+            new("Server", LanguageStartDialog.ServerName(profile)),
+            new("Directory", profile.Root, FieldKind.Folder)
+        };
+        if (profile.Solution != null) fields.Add(new("Solution", profile.Solution, FieldKind.File));
+        fields.Add(new(server?.Running == true ? "Features" : "Status", state));
+        if (details.Length > 0) fields.Add(new("Error", details[..Math.Min(300, details.Length)], FieldKind.Warning));
+        Confirm.Choose(workspace.App, doc.Editor.View, "Language server", fields, choices.ToArray(), choice =>
         {
-            var p = server.Profile;
-            string state = server.Running ? string.Join(", ", Enum.GetValues<Feature>().Where(server.Supports)) : "Disconnected";
-            string details = server.Error;
-            Confirm.Choose(workspace.App, doc.Editor.View, "Language server",
-                $"{p.Executable} {string.Join(' ', p.Arguments)}\n{p.Root}\n{state}\n{details[..Math.Min(300, details.Length)]}",
-                ["Close", "Restart", "Stop", "Change root"], choice =>
-                {
-                    if (choice == 3) ChangeRoot(doc, p.Root);
-                    else if (choice is 1 or 2)
-                    {
-                        Stop(server);
-                        if (choice == 1) doc.Start();
-                    }
-                });
-        }
+            if (choice is not int index) return;
+            switch (choices[index])
+            {
+                case "Start": doc.Start(); break;
+                case "Change root": ChangeRoot(doc, profile.Root); break;
+                case "Change solution":
+                    AskToStart(doc, available, () => doc.Message("Language server connected."), choose: true);
+                    break;
+                case "Stop": Stop(server!); break;
+                case "Restart":
+                    Stop(server!);
+                    UseProfile(doc, profile, () => doc.Message("Language server connected."));
+                    break;
+            }
+        });
     }
 
     private void ChangeRoot(CodeDocument doc, string root) =>

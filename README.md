@@ -78,7 +78,7 @@ termex --version
 ```
 
 termex opens a cmdr config in a tab in run mode: commands can be started, stopped and restarted, and the tree
-cannot be edited. Ctrl+E switches the tab between the two modes, and edit mode lets groups and
+cannot be edited. Alt+E switches the tab between the two modes, and edit mode lets groups and
 commands be added, changed, moved and removed, while nothing can be started. The mode is shown in the window. Switching to edit mode is refused, with a message, while commands are running or have leftover
 processes, while a sequence runs, while a restart is pending, or while environment scripts run before a start; stop
 them (Ctrl+C) and try again.
@@ -500,7 +500,7 @@ at least four rows (the header and three lines); below it, across the full width
 The last two rows are the message line and the key hints. The message line shows the file of the focused row (its path,
 and `(base, read-only)` for a base file) when the config has a base file, and `[run]` or `[edit]` at the right. A message,
 or an error in red, replaces the file for a while and the key hints stay. Edit mode has no output pane: the list and the
-info pane fill the window above the search bar or the message line. The info pane and the output pane can be scrolled,
+info pane fill the window above the message line. The info pane and the output pane can be scrolled,
 and text in them can be selected with the mouse.
 
 `+` or `=` maximizes the output pane over the whole screen and hides the list and the info pane. The same
@@ -515,7 +515,7 @@ Enter and F2 do nothing in run mode; in edit mode on the opened file's row they 
 file's row they say to edit that file. Ctrl+N and Ctrl+G add a command or a top-level group to the opened file, as they do
 with no row focused.
 
-A key of the other mode does nothing but say which mode it needs (Ctrl+E switches).
+A key of the other mode does nothing but say which mode it needs (Alt+E switches).
 
 The key labels on the bottom row are buttons: a click on one performs its key, as if it were typed, and a click elsewhere on the row does nothing. The bottom row shows only the keys that do something in the focused pane, for the current mode: in run mode Space and Ctrl+L only on a command row of the list, Ctrl+A only in the list on a group or command row, the command keys in the info or output pane only when a command is shown there, and Ctrl+S only when there are unsaved changes.
 
@@ -523,7 +523,7 @@ Both modes:
 
 | Key | Action |
 |---|---|
-| Ctrl+E | Switch between run mode and edit mode. Switching to edit mode is refused while commands are running or have leftover processes, a sequence runs, a restart is pending, or environment scripts run before a start |
+| Alt+E | Switch between run mode and edit mode. Switching to edit mode is refused while commands are running or have leftover processes, a sequence runs, a restart is pending, or environment scripts run before a start |
 | F4 | Edit the opened file in cfgedit (on a base file's row, that base file), then reload it. Refused as above, see [Editing with cfgedit](#editing-with-cfgedit) |
 | ← / → or h / l | Collapse / expand a file or group |
 | z | Fold / unfold the focused file or group (on a command row, its group) |
@@ -571,7 +571,8 @@ escape (OSC 52); Windows Terminal, iTerm2, kitty and most modern terminals suppo
 
 ### Search
 
-`/` or Ctrl+F opens a search bar above the message line. It searches the pane that has the focus: the names of the groups
+`/` or Ctrl+F opens a search bar below the headers for the list and info panes, or above the message line for output.
+The bar follows the focused pane and searches the names of the groups
 and commands in the list, the info pane's text, or the output (every retained line, partial lines included). Search only
 highlights; it does not filter. All matches are highlighted in yellow, and the current match in cyan, scrolled into view.
 In the output pane, moving to a match pauses following (End resumes it). In the list it focuses that row, expanding

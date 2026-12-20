@@ -24,7 +24,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(window.Editor.Buffer.Text, "Body"),
             (_, window) => Type(window, "New "),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
@@ -56,7 +56,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => Type(window, "x"),
             (_, window) => window.NewKeyDownEvent(Key.S.WithCtrl));
 
@@ -78,7 +78,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), v => question = MessageOf(v), "Overwrite");
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -102,7 +102,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Reload");
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -127,7 +127,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Cancel");
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
                 Type(window, "x");
                 File.WriteAllText(file.Path, "# Someone else\n");
                 window.NewKeyDownEvent(Key.S.WithCtrl);
@@ -151,7 +151,7 @@ public sealed partial class MainWindowTests
             (app, window) =>
             {
                 using var prompt = new DialogWatch(app, "the save question", IsDialogTitled("Save"), null, "Overwrite");
-                window.NewKeyDownEvent(Key.E.WithCtrl);
+                window.NewKeyDownEvent(Key.E.WithAlt);
                 Type(window, "x");
                 RemoveFolder(folder);
                 window.NewKeyDownEvent(Key.S.WithCtrl);

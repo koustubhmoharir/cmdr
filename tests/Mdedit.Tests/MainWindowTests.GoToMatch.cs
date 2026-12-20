@@ -75,7 +75,7 @@ public sealed partial class MainWindowTests
         List<TerminalScreen> screens = TerminalHarness.RunWindow(app, window, 40, 12, () => { });
 
         Assert.Equal(new SourceRange(start, start + FifteenText.Length), window.View.SelectionRange);
-        Assert.Equal(MiddleRow, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.GoToMatch(Query(FifteenText), FifteenLine, 0),
             (_, window) => state = (
                 window.Editor.SelectionStart,
@@ -120,7 +120,7 @@ public sealed partial class MainWindowTests
         host.Window = window;
         window.ShowEditableView();
         window.ActivateSession();
-        window.NewKeyDownEvent(Key.E.WithCtrl);
+        window.NewKeyDownEvent(Key.E.WithAlt);
         Assert.True(window.InEditMode);
 
         // The editor has no width or height until the first layout, so the match waits for it.
@@ -130,7 +130,7 @@ public sealed partial class MainWindowTests
 
         Assert.Equal(start, window.Editor.SelectionStart);
         Assert.Equal(MiddleRow, window.Editor.CaretVisibleRow - window.Editor.Viewport.Y);
-        Assert.Equal(MiddleRow, screens[^1].RowOf(FifteenText));
+        Assert.Equal(MiddleRow + 1, screens[^1].RowOf(FifteenText));
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.GoToMatch(Query("absent"), FifteenLine, 3));
 
         Assert.False(session.Window.Editor.HasSelection);
@@ -177,7 +177,7 @@ public sealed partial class MainWindowTests
             file,
             40,
             12,
-            (_, window) => window.NewKeyDownEvent(Key.E.WithCtrl),
+            (_, window) => window.NewKeyDownEvent(Key.E.WithAlt),
             (_, window) => window.Editor.CaretOffset = Index(text, "## Folded"),
             (_, window) => window.NewKeyDownEvent(SourceEditor.FoldKey),
             (_, window) => foldedBefore = window.Editor.FoldingManager!.AllFoldings.Any(folding => folding.IsFolded),

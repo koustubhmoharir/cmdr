@@ -6,14 +6,10 @@ using Terminal.Gui.ViewBase;
 namespace Logvu.Tui;
 
 /// <summary>
-/// The question of <see cref="EnvScriptTrust"/> in a dialog: the file's name, the script's command line and the folder to trust. Each text is
-/// cut in the middle to a width that fits a narrow terminal, so that a long path does not stretch the dialog.
+/// The question of <see cref="EnvScriptTrust"/> in a dialog, including the script and the scope of trust.
 /// </summary>
 internal static class TrustDialog
 {
-    /// <summary>The most columns of a path or a command line the dialog shows.</summary>
-    internal const int TextColumns = 60;
-
     /// <summary>
     /// Asks the question, and calls <paramref name="answered"/> with true when the user trusts the folder. Trust and run is the default; Cancel and
     /// Esc decline. The question is hosted in the tab of <paramref name="from"/>, so the other tabs stay usable while it is open. With no view
@@ -25,13 +21,16 @@ internal static class TrustDialog
         ArgumentNullException.ThrowIfNull(question);
         ArgumentNullException.ThrowIfNull(answered);
 
-        string message = Message(question);
-        Confirm.Choose(app, from, "Trust folder", message, ["_Trust and run", "_Cancel"], choice => answered(choice == 0));
+        Confirm.Choose(app, from, "Trust folder", Fields(question), ["_Trust and run", "_Cancel"], choice => answered(choice == 0));
     }
 
-    /// <summary>The text of the dialog, as the three lines of the question.</summary>
-    internal static string Message(TrustQuestion question) =>
-        $"{FilePaths.CutMiddle(question.FileName, TextColumns)} runs a script when it is opened:\n"
-        + $"{FilePaths.CutMiddle(question.Command, TextColumns)}\n\n"
-        + $"Trust {FilePaths.CutMiddle(question.Folder, TextColumns)} and run it?";
+    /// <summary>The fields of the dialog, including the scope of the approval.</summary>
+    internal static IReadOnlyList<DialogField> Fields(TrustQuestion question) =>
+    [
+        new("File", question.FileName, FieldKind.File),
+        new("Folder", question.Folder, FieldKind.Folder),
+        new("", "Opening this file runs the script.", FieldKind.Warning),
+        new("", "Trust also covers subfolders and Termex language servers.", FieldKind.Warning),
+        new("Command", question.Command)
+    ];
 }

@@ -16,6 +16,9 @@ public sealed class LanguageServer : IAsyncDisposable
     private Process? process;
     private Task? start, reader;
     private long nextId;
+    private readonly TaskCompletionSource<bool> projectReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task<bool> ProjectReady => projectReady.Task;
+    internal bool IsRoslyn { get; private set; }
     private volatile bool disposed, initialized, failed;
     private string lastError = "";
     public string LastError => lastError;
@@ -72,12 +75,15 @@ public sealed class LanguageServer : IAsyncDisposable
                         completion = new { completionItem = new
                         {
                             snippetSupport = false,
-                            resolveSupport = new { properties = new[] { "additionalTextEdits" } }
+                            documentationFormat = new[] { "plaintext", "markdown" },
+                            labelDetailsSupport = true,
+                            resolveSupport = new { properties = new[] { "additionalTextEdits", "detail", "documentation" } }
                         } }
                     }
                 },
                 initializationOptions = settings
             }, token);
+            IsRoslyn = result.Field("_roslyn_processId").ValueKind == JsonValueKind.Number;
             Capabilities = result.GetProperty("capabilities").Clone();
             if (Capabilities.TryGetProperty("positionEncoding", out var encoding) && encoding.GetString() is string value && value != "utf-16") throw new InvalidOperationException("Server selected unsupported position encoding: " + value);
             await NotifyAsync("initialized", new { });
@@ -167,6 +173,7 @@ public sealed class LanguageServer : IAsyncDisposable
         catch (Exception ex)
         {
             failed = true;
+            projectReady.TrySetResult(false);
             initialized = false;
             if (!disposed)
             {
@@ -181,7 +188,13 @@ public sealed class LanguageServer : IAsyncDisposable
 
     private void Dispatch(JsonElement message)
     {
-        if (!message.TryGetProperty("id", out var id)) return;
+        if (!message.TryGetProperty("id", out var id))
+        {
+            if (message.Field("method") is { ValueKind: JsonValueKind.String } notification
+                && notification.GetString() == "workspace/projectInitializationComplete")
+                projectReady.TrySetResult(true);
+            return;
+        }
         if (message.TryGetProperty("method", out var method))
         {
             _ = RespondAsync(id.Clone(), method.GetString()!, message.TryGetProperty("params", out var args) ? args.Clone() : default);
@@ -272,6 +285,7 @@ public sealed class LanguageServer : IAsyncDisposable
         {
             if (disposed) return;
             disposed = true;
+            projectReady.TrySetResult(false);
         }
         if (IsRunning)
         {

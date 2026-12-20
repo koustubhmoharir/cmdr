@@ -13,7 +13,7 @@ namespace Mdedit.Tui;
 /// <remarks>
 /// <para>
 /// <b>Query.</b> Each change of the bar's text or options compiles the pattern and searches the whole document. An invalid pattern is shown
-/// in the bar and matches nothing. Esc clears the text, and then closes the bar; closing ends the highlights and keeps the last non-empty
+/// in the bar and matches nothing. Esc closes the bar; closing ends the highlights and keeps the last non-empty
 /// query for <c>n</c>, <c>N</c>, F3 and Shift+F3, which reopen the bar with it. The query carries over between the modes this way: the
 /// window closes the bar when the mode changes.
 /// </para>
@@ -68,7 +68,7 @@ internal sealed class DocumentSearch
         Bar.FindRequested += backward => Find(next: !backward);
     }
 
-    /// <summary>The search bar. The window places it above the message line.</summary>
+    /// <summary>The search bar. The window places it above the document.</summary>
     public SearchBar Bar { get; }
 
     /// <summary>Whether the search bar is open. A closed bar has no highlights.</summary>
@@ -99,6 +99,14 @@ internal sealed class DocumentSearch
         {
             Bar.FocusField(selectAll: true);
         }
+    }
+
+    internal SearchPattern? Pattern => _pattern;
+
+    internal void RestoreQuery(SearchQuery query)
+    {
+        Bar.SetQuery(query);
+        OnQueryChanged(query);
     }
 
     /// <summary>

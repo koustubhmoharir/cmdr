@@ -102,7 +102,7 @@ internal sealed partial class MainWindow
         }
 
         // The question is in this window's tab: the answer is taken when it closes.
-        Confirm.Choose(Ui, this, UnsavedTitle, $"{FileName} has unsaved changes.", ["Save", "Discard", "Cancel"], choice => GuardAnswered(choice, leave));
+        Confirm.Choose(Ui, this, UnsavedTitle, Confirm.FileQuestion(_opened.Path, "Save changes?", "Discard removes your unsaved edits."), ["Save", "Discard", "Cancel"], choice => GuardAnswered(choice, leave));
     }
 
     // The answer to the unsaved-changes question: Save saves and then leaves; Discard leaves at once, when no job runs; Cancel keeps the window.
@@ -228,7 +228,7 @@ internal sealed partial class MainWindow
         if (change == DiskChange.Changed)
         {
             // The question is in this window's tab: the save goes on with its answer (see AnswerSaveOverChange), and a session save waits for it.
-            Confirm.Choose(Ui, this, "Save", ChangedOnDisk, ["Overwrite", "Reload", "Cancel"], AnswerSaveOverChange);
+            Confirm.Choose(Ui, this, "Save", Confirm.FileQuestion(_opened.Path, "Overwrite it, reload it, or cancel?", ChangedOnDisk), ["Overwrite", "Reload", "Cancel"], AnswerSaveOverChange);
             return;
         }
 

@@ -147,7 +147,7 @@ internal sealed class ParametersDialog : Dialog<ParameterAnswer?>
         _message = LiteralLabel.Literal(new Label { X = 0, Y = Pos.Bottom(_body), Width = Dim.Fill(), Height = MessageRows, Text = string.Empty });
         Add(_body, _message);
 
-        // Buttons in the order Cancel, OK, with no mnemonic: a letter typed in a field must reach the field.
+        // Buttons in the order OK, Cancel, with no mnemonic: a letter typed in a field must reach the field.
         var cancel = new Button { Text = "Cancel" };
         var ok = new Button { Text = "OK" };
         cancel.Accepting += (_, e) =>
@@ -155,12 +155,10 @@ internal sealed class ParametersDialog : Dialog<ParameterAnswer?>
             e.Handled = true;
             Cancel();
         };
-        AddButton(cancel);
         AddButton(ok);
+        AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button the default; Enter means OK.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
 
         FocusFirstEnabled();
         TabRing.Attach(this);

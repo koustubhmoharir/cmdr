@@ -2,7 +2,7 @@
 
 A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
 and links look as they will read. A file opens in read mode, where the text cannot change (see Read mode). `e` makes the
-rendered text editable, and Ctrl+E shows the source (edit mode), in the same tab with the same undo history. You move a
+rendered text editable, and Alt+E shows the source (edit mode), in the same tab with the same undo history. You move a
 cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
 Quitting, and closing a tab, ask about unsaved changes first (see Saving).
 
@@ -39,7 +39,7 @@ install.md                                     All  8 lines
 7   • Add the binary to your PATH
 
 Install › Linux
-^E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Quit
+Alt+E Source  ^S Save  ^F Find  ^C Copy  Alt+Z Fold  ^O Browse  ^Q Quit
 ```
 
 - **Mode and position** (the right part of the message line): ` [view]` in read mode, nothing in the editable view, and
@@ -61,7 +61,7 @@ change the text is refused with `Read-only: e to edit` on the message line, and 
 folding, following links, the outline, Go to line and the command palette work as they do in the editable view. The
 editable view is what the other sections call view mode; this section and the mode names say where read mode differs.
 
-`e` leaves read mode for the editable view, at the same place. Ctrl+E goes from read mode to edit mode, and Ctrl+R returns
+`e` leaves read mode for the editable view, at the same place. Alt+E goes from read mode to edit mode, and Alt+R returns
 to read mode from either of the others.
 
 In read mode the letters, digits, punctuation and Space are commands, the bare keys below, and so are a few Ctrl letters.
@@ -89,7 +89,7 @@ They are the same commands as the modifier keys in the other tables, and the pal
 | e | Leave read mode for the editable view |
 
 The Ctrl and Alt keys of the rendered view keep working in read mode, as listed in the Keys table: Ctrl+F, Ctrl+G, Ctrl+S,
-Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Ctrl+E, Ctrl+R, Ctrl+F1, Shift+F1, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
+Ctrl+Q, Ctrl+O, Ctrl+C, Alt+C, Alt+E, Alt+R, Ctrl+F1, Shift+F1, Alt+Z, Alt+0 to Alt+6, Alt+O, Alt+L, Alt+Left, Alt+Right,
 Tab and Shift+Tab (between links, or cells in a table), and the movement keys (Ctrl+Enter scrolls, see Ctrl+J above). Copying a selection works.
 
 These are refused with `Read-only: e to edit`: a typed character, Enter, Delete, Ctrl+V, a terminal paste,
@@ -132,8 +132,9 @@ The keys of the rendered view. Read mode adds the bare keys and refuses the edit
 | Backspace / Delete | Delete the character before / after the caret, or the selection; at a block's start / end they join or unwrap blocks (see Editing in the view) |
 | Ctrl+Enter | Follow the link under the caret (see Links). Ctrl+J does the same |
 | Shift+F10 | Open the menu at the cursor |
-| Ctrl+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. Ctrl+T does nothing |
-| Ctrl+R | Read mode: the rendered view, read-only (see Read mode) |
+| Alt+E | Edit mode, with the caret on the source character under the view's caret (see Edit mode). From read mode too. Ctrl+T does nothing |
+| Ctrl+R | Switch to source and replace the next match or all matches of the current search |
+| Alt+R | Read mode: the rendered view, read-only (see Read mode) |
 | Ctrl+S | Save the file (see Saving) |
 | Ctrl+Z / Ctrl+Y | Undo / redo the source, in the editable view and in edit mode (see Edit mode). Refused in read mode |
 | Esc | Close the search bar |
@@ -205,6 +206,17 @@ last cell, Tab writes the cell and closes the field. A write is one undo step (C
 
 Edit mode has none of these keys: its source is edited directly.
 
+## Reading width and wrapping
+
+Use **Reading width** in the command palette (Ctrl+F1) to choose 80, 100, 120 or
+Unlimited. The default is 100 columns. The setting lasts for this session and
+applies to all Markdown tabs. Paragraphs, lists, quotes and headings wrap at this
+width or the available space, whichever is smaller. Tables use the full width.
+
+Alt+W toggles wrapping for code blocks, source editors and file previews together.
+With wrapping on, code blocks wrap at the reading width. With it off, they use the
+full viewport and scroll horizontally like wide tables. Prose still wraps.
+
 ## Code
 
 Fenced code blocks are coloured by token: keywords, strings, numbers, comments, types, function names, operators and
@@ -231,15 +243,18 @@ line wraps.
 
 ## Edit mode
 
-Ctrl+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
+Alt+E switches to edit mode: the source text in an editor, with the caret on the source character under the view's caret.
 A selection in the view is the selection in the editor, and it comes back the same way. The editor is a plain text box with
 the usual keys: typing, the arrows and Shift+arrows, Home and End, Tab inserts a tab, and Enter and paste write the file's
 own line ending (a CRLF file gets CRLF).
 
 | Key | |
 |---|---|
-| Ctrl+E, Esc | Back to view mode. The view is rendered again when the text changed. The caret goes to the rendered character of the source caret; when the caret is on markup that is not shown (`**`, `# `), the next visible character. Esc closes an open search first |
+| Alt+E | Back to view mode. The view is rendered again when the text changed. The caret goes to the rendered character of the source caret; when the caret is on markup that is not shown (`**`, `# `), the next visible character. |
 | Alt+W | Word wrap on / off (on at the start) |
+| Alt+R | Enter Read mode. In the search field, Alt+R toggles regular expressions |
+| Ctrl+R | Replace the next match or all matches |
+| Esc | Close an open search and stay in source mode |
 | Ctrl+Up/Down | Scroll one row up / down, leaving the caret and the selection where they are, as in view mode |
 | Ctrl+G, Alt+L | Go to a line; hide or show the line numbers (as in view mode) |
 | Alt+Z | Fold or unfold the section or code block at the caret |
@@ -260,12 +275,12 @@ own line ending (a CRLF file gets CRLF).
 - **Search.** The matches are the source text, markup included: `**b` finds the start of bold text. They follow the edits while
   the bar is open. The search text carries over when the mode changes, and the active match does not: the bar closes when the
   mode changes, and Ctrl+F, F3 or Shift+F3 in the other mode searches again with the same text.
-- **Hints.** View mode shows `^E Source` and `^S Save` first. Edit mode shows `^E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
+- **Hints.** View mode shows `Alt+E Source` and `^S Save` first. Edit mode shows `Alt+E View`, `^S Save`, `^F Find`, `Alt+W Wrap`, `Alt+Z Fold`, `Alt+O Outline`, `^G Go to line` and `Alt+L Lines`, as many as fit. `^F1 Commands` and `^Q Quit` stay at the right edge in both modes.
 - **Folds and tables** keep their state through edits: a folded section stays folded where it moved when text is inserted
   above it, and a table keeps its scroll.
-- **The caret's screen row** is not kept across Ctrl+E: the editor's scroll position cannot be set from outside, so the caret
+- **The caret's screen row** is not kept across Alt+E: the editor's scroll position cannot be set from outside, so the caret
   is kept on screen instead.
-- **Large files.** A file over 2 MB on disk opens in edit mode, with `Large file: opened as text`. Ctrl+E to view mode asks
+- **Large files.** A file over 2 MB on disk opens in edit mode, with `Large file: opened as text`. Alt+E to view mode asks
   `Render <n> MB?` (Render is the default) when the view has to be rendered: rendering the whole text takes time. Cancel
   stays in edit mode.
 
@@ -351,7 +366,7 @@ The rendered view is editable, and the view shows each change as it is made. Wha
 - An edit that the view cannot write as it reads is refused with a message, and nothing changes. Typing on the heading of a
   folded section or code block is refused (unfold it first).
 
-Some edits are still refused with a message, and Ctrl+E edits the source for them, in the same tab and with the same
+Some edits are still refused with a message, and Alt+E edits the source for them, in the same tab and with the same
 undo history:
 
 - A join or unwrap next to a code block, a table, an HTML block, or a block nested differently is refused.

@@ -20,7 +20,7 @@ public sealed partial class EditingWindowTests
     private const string HostedQuitHint = "^Q Back to cmdr";
     // At 80 columns the hosted left part is cut after its first characters: the palette's key and Back to the host take the right part, and
     // the gap of two columns comes before it.
-    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  c Copy  ^E Text …";
+    private const string HostedTreeLeft = "a/i Add  d Dup  t Type  / Find  c Copy  Alt+E Te…";
     private const string HostedSchemaText = """{ "type": "object", "properties": { "a": { "type": "string" } } }""";
     private const string OtherSchemaUri = "https://example.test/other.schema.json";
 
@@ -91,13 +91,13 @@ public sealed partial class EditingWindowTests
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
-        Session session = RunHosted(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithCtrl));
+        Session session = RunHosted(file, 80, 24, null, (_, w) => Keys(w, Key.E.WithAlt));
 
         AssertHostedHints(session.Screens[^1]);
     }
 
     [Fact]
-    public void Ctrl_E_in_the_hosted_editor_switches_between_the_tree_and_the_text_and_the_editor_keeps_running()
+    public void Alt_E_in_the_hosted_editor_switches_between_the_tree_and_the_text_and_the_editor_keeps_running()
     {
         OpenedFile file = OpenHosted(HostedDoc);
 
@@ -106,8 +106,8 @@ public sealed partial class EditingWindowTests
             80,
             24,
             null,
-            (_, w) => Keys(w, Key.E.WithCtrl),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt),
+            (_, w) => Keys(w, Key.E.WithAlt));
 
         Assert.Contains("[text]", session.Screens[1].Text(0), StringComparison.Ordinal);
         Assert.DoesNotContain("[text]", session.Screens[2].Text(0), StringComparison.Ordinal);
@@ -164,7 +164,7 @@ public sealed partial class EditingWindowTests
             (app, w) =>
             {
                 using var dialog = new DialogWatch(app, "a dialog", view => view is not MainWindow, null, null);
-                Keys(w, Key.Esc, Key.E.WithCtrl, Key.O.WithCtrl);
+                Keys(w, Key.Esc, Key.E.WithAlt, Key.O.WithCtrl);
                 dialog.Finish(expectOpened: false);
             });
 

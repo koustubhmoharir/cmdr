@@ -10,23 +10,41 @@ namespace Termex.Tests;
 
 public sealed class CodeWorkspaceTests
 {
-    [Fact]
-    public void Trusted_server_starts_on_command_and_automatic_completion_is_undoable()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Trusted_server_starts_on_command_and_automatic_completion_is_undoable(bool csharp)
     {
         if (OperatingSystem.IsWindows()) return;
         string folder = Directory.CreateTempSubdirectory("termex-trust").FullName;
-        string file = Path.Combine(folder, "main.go");
+        string file = Path.Combine(folder, csharp ? "main.cs" : "main.go");
+        string nested = Path.Combine(folder, "nested");
+        string nestedFile = Path.Combine(nested, "nested.cs");
+        if (csharp)
+        {
+            Directory.CreateDirectory(nested);
+            File.WriteAllText(nestedFile, "abc");
+            File.WriteAllText(Path.Combine(nested, ".git"), "gitdir: elsewhere");
+            File.WriteAllText(Path.Combine(nested, "nested.csproj"), "");
+            File.WriteAllText(Path.Combine(nested, "nested.slnx"), "<Solution><Project Path=\"nested.csproj\" /></Solution>");
+            File.WriteAllText(Path.Combine(folder, "parent.csproj"), "");
+            File.WriteAllText(Path.Combine(folder, "parent.slnx"), "<Solution><Project Path=\"parent.csproj\" /><Project Path=\"nested/nested.csproj\" /></Solution>");
+        }
         string script = Path.Combine(folder, "server.py");
         string marker = Path.Combine(folder, "started");
         File.WriteAllText(file, "");
         File.WriteAllText(Path.Combine(folder, "settings.json"), JsonSerializer.Serialize(new
         {
-            languageServers = new { go = new { executable = "python3", arguments = new[] { script, marker }, root = folder } }
+            languageServers = csharp
+                ? (object)new { csharp = new { executable = "python3", arguments = new[] { script, marker, "--autoLoadProjects" } } }
+                : new { go = new { executable = "python3", arguments = new[] { script, marker }, root = folder } }
         }));
         File.WriteAllText(script, """
 import json, sys
 open(sys.argv[1], 'w').close()
 i, o = sys.stdin.buffer, sys.stdout.buffer
+pending = None
+text = ''
 while True:
     headers = {}
     while True:
@@ -39,7 +57,7 @@ while True:
     method = msg.get('method')
     if method == 'initialize':
         result = {'capabilities': {'textDocumentSync': {'openClose': True, 'change': 1, 'save': {'includeText': True}},
-                  'completionProvider': {}, 'documentSymbolProvider': True, 'referencesProvider': True}}
+                  'completionProvider': {'resolveProvider': True}, 'documentSymbolProvider': True, 'referencesProvider': True}}
     elif method == 'textDocument/didChange':
         assert 'range' not in msg['params']['contentChanges'][0]
         text = msg['params']['contentChanges'][0]['text']
@@ -52,7 +70,19 @@ while True:
     elif method == 'textDocument/references':
         assert not msg['params']['context']['includeDeclaration']
         result = [{'uri':msg['params']['textDocument']['uri'],'range':{'start':{'line':0,'character':1}}}]
-    elif method == 'textDocument/completion': result = [{'label': 'xyz'}]
+    elif method == 'textDocument/completion':
+        result = [{'label': 'xy', 'data': 1}, {'label': 'xyz', 'data': 2}]
+    elif method == 'completionItem/resolve':
+        if text == 'x' and msg['params']['data'] == 1:
+            pending = msg['id']
+            open(sys.argv[1] + '.pending', 'w').close()
+            continue
+        result = dict(msg['params'], documentation='Docs for ' + msg['params']['label'])
+    elif method == '$/cancelRequest' and msg['params']['id'] == pending:
+        msg['id'] = pending
+        pending = None
+        open(sys.argv[1] + '.cancelled', 'w').close()
+        result = {'label': 'xy', 'documentation': 'Stale description'}
     elif 'id' in msg: result = None
     else: continue
     data = json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': result}).encode()
@@ -77,12 +107,11 @@ while True:
                 Assert.False(File.Exists(marker));
                 app.Keyboard.RaiseKeyDownEvent(Key.Space.WithCtrl);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Trust prompt")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog == null, "Dismissed trust prompt")) yield return tick;
                 Assert.False(File.Exists(marker));
                 app.Keyboard.RaiseKeyDownEvent(Key.Space.WithCtrl);
                 foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog != null, "Second trust prompt")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => session.Code?.Server?.Running == true, "Language server")) yield return tick;
                 Assert.True(File.Exists(marker));
@@ -92,21 +121,56 @@ while True:
                 app.Keyboard.RaiseKeyDownEvent(Key.X);
                 Assert.Equal("x", view.Area.Text);
                 foreach (bool tick in UiScenario.Until(() => session.Code!.CompletionVisible, "Automatic completion")) yield return tick;
-                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => File.Exists(marker + ".pending"), "Pending resolve")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.CursorDown);
+                foreach (bool tick in UiScenario.Until(() => File.Exists(marker + ".cancelled"), "Cancelled resolve")) yield return tick;
+                foreach (bool tick in UiScenario.Until(() => Enumerable.Range(0, app.Screen.Height)
+                    .Any(y => UiScenario.Row(app, y).Contains("Docs for xyz")), "Resolved documentation")) yield return tick;
+                Assert.Equal("x", view.Area.Text);
+                app.Keyboard.RaiseKeyDownEvent(Key.Tab);
+                // Acceptance uses the result already returned for the selected item.
                 Assert.Equal("xyz", view.Area.Text);
                 app.Keyboard.RaiseKeyDownEvent(Key.Z.WithCtrl);
                 Assert.Equal("x", view.Area.Text);
                 app.Keyboard.RaiseKeyDownEvent(Key.S.WithCtrl);
                 Assert.False(session.IsDirty);
 
-                app.Keyboard.RaiseKeyDownEvent(Key.O.WithCtrl.WithShift);
-                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "Outline")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.O.WithAlt);
+                foreach (bool tick in UiScenario.Until(() => DialogScope.Of(view)?.TopDialog is FilterListDialog, "Outline")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 0, "Outline jump")) yield return tick;
                 app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);
-                foreach (bool tick in UiScenario.Until(() => app.TopRunnableView is FilterListDialog, "References")) yield return tick;
+                foreach (bool tick in UiScenario.Until(() => workspace.DockedReferences is { HasFocus: true }, "References")) yield return tick;
+                var references = workspace.DockedReferences!;
                 app.Keyboard.RaiseKeyDownEvent(Key.Enter);
                 foreach (bool tick in UiScenario.Until(() => view.Area.CaretOffset == 1, "Reference jump")) yield return tick;
+                Assert.Same(references, workspace.DockedReferences);
+                app.Keyboard.RaiseKeyDownEvent(Key.F6);
+                Assert.True(references.HasFocus);
+                app.Keyboard.RaiseKeyDownEvent(Key.T.WithCtrl);
+                Assert.Null(workspace.DockedReferences);
+                var referenceTab = workspace.Active!;
+                Assert.Same(references, referenceTab.View);
+                Assert.True(references.Detached);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => workspace.Active == session, "Reference tab jump")) yield return tick;
+                workspace.Close(referenceTab);
+                if (!csharp) yield break;
+                var server = session.Code!.Server;
+                Assert.True(workspace.Open(nestedFile));
+                var nestedSession = Assert.IsType<TextEditorSession>(workspace.Active);
+                var nestedView = Assert.IsType<TextEditorView>(nestedSession.View);
+                foreach (bool tick in UiScenario.Until(() => nestedSession.Code?.Server != null, "Reused server")) yield return tick;
+                Assert.Same(server, nestedSession.Code!.Server);
+                Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.F12.WithShift);
+                foreach (bool tick in UiScenario.Until(() => workspace.DockedReferences is { HasFocus: true }, "Nested references")) yield return tick;
+                Assert.Null(DialogScope.Of(nestedView)?.TopDialog);
+                app.Keyboard.RaiseKeyDownEvent(Key.Enter);
+                foreach (bool tick in UiScenario.Until(() => nestedView.Area.CaretOffset == 1, "Nested reference jump")) yield return tick;
+                app.Keyboard.RaiseKeyDownEvent(Key.F6);
+                app.Keyboard.RaiseKeyDownEvent(Key.Esc);
+                Assert.Null(workspace.DockedReferences);
             }
         }
         finally { Directory.Delete(folder, true); }

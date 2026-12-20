@@ -17,34 +17,21 @@ public sealed class ConfirmTests
     private const string Title = "Question";
     private const string Message = "Remove these files?";
 
-    [Theory]
-    [InlineData(0, 3, 2)]
-    [InlineData(1, 3, 1)]
-    [InlineData(2, 3, 0)]
-    [InlineData(0, 2, 1)]
-    [InlineData(1, 2, 0)]
-    [InlineData(0, 1, 0)]
-    public void Last_button_is_the_first_choice(int button, int count, int expected)
+    [Fact]
+    public void Hosted_file_question_distinguishes_the_label_directory_name_and_warning()
     {
-        Assert.Equal(expected, Confirm.ChoiceIndex(button, count));
-    }
+        using IApplication app = NewApp();
+        View content = HostedContent(out Window window);
+        var fields = Confirm.FileQuestion(Path.Combine("reports", "draft.txt"), "Save changes?", "Unsaved edits will be lost.");
+        var screens = TerminalHarness.RunWindow(app, window, W, H,
+            () => Confirm.Choose(app, content, Title, fields, ["Yes", "No"], _ => { }),
+            () => { });
 
-    [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void Cancelled_dialog_stays_null(int count)
-    {
-        Assert.Null(Confirm.ChoiceIndex(null, count));
-    }
-
-    [Theory]
-    [InlineData(-1, 3)]
-    [InlineData(3, 3)]
-    [InlineData(0, 0)]
-    public void Button_outside_the_choices_is_rejected(int button, int count)
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => Confirm.ChoiceIndex(button, count));
+        TerminalScreen screen = screens[^1];
+        Assert.NotEqual(screen.At("File:").Foreground, screen.At("reports").Foreground);
+        Assert.NotEqual(screen.At("reports").Foreground, screen.At("draft.txt").Foreground);
+        Assert.NotEqual(screen.At("Unsaved edits").Foreground, screen.At("Save changes?").Foreground);
+        Assert.Equal(screen.At("Save changes?").Background, screen.At("draft.txt").Background);
     }
 
     [Fact]

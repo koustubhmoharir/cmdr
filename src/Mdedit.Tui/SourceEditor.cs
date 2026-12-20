@@ -47,6 +47,7 @@ internal sealed class SourceEditor : TextArea
 
     /// <summary>The key that toggles word wrap.</summary>
     internal static readonly Key WrapKey = Key.W.WithAlt;
+    internal event Action? WrapRequested;
 
     /// <summary>
     /// The key that folds or unfolds the unit under the caret: the folding headed on the caret's line, else the innermost folding that
@@ -196,7 +197,8 @@ internal sealed class SourceEditor : TextArea
         KeyPressed?.Invoke();
         if (key == WrapKey)
         {
-            Wrap = !Wrap;
+            if (WrapRequested is null) Wrap = !Wrap;
+            else WrapRequested();
             return true;
         }
 
@@ -236,33 +238,6 @@ internal sealed class SourceEditor : TextArea
         {
             target.IsFolded = !target.IsFolded;
         }
-    }
-
-    /// <summary>
-    /// Scrolls the viewport by one visible row, and leaves the caret and the selection where they are. Nothing changes when the viewport is
-    /// already at an end of the content, or when the caret's row would leave the viewport after the scroll. The caret's row is the visible
-    /// line index less the viewport's top, so the index is the one the editor scrolls by (wrapped rows and folds included).
-    /// </summary>
-    /// <param name="delta">The rows to scroll: 1 moves the top row down (the content up), -1 moves it up.</param>
-    private void ScrollRow(int delta)
-    {
-        int target = Viewport.Y + delta;
-        int maxTop = Math.Max(0, GetContentHeight() - Viewport.Height);
-        if (target < 0 || target > maxTop)
-        {
-            return;
-        }
-
-        // The rows move with the top, so the caret's row after the scroll is its row before it, less the delta.
-        int row = CaretVisibleRow - target;
-        if (row < 0 || row >= Viewport.Height)
-        {
-            return;
-        }
-
-        // The base's ScrollVertical does not clamp, so the ends are checked above.
-        ScrollVertical(delta);
-        SetNeedsDraw();
     }
 
     /// <summary>Applies the wrap choice as the editor's word wrap: on only while the editor is shown.</summary>

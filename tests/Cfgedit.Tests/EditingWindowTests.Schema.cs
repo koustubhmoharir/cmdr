@@ -388,7 +388,7 @@ public sealed partial class EditingWindowTests
             Schema(),
             80,
             24,
-            (_, w) => Keys(w, Key.E.WithCtrl),
+            (_, w) => Keys(w, Key.E.WithAlt),
             (app, w) =>
             {
                 using var list = new DialogWatch(app, "the problems list", IsProblemsList, v =>

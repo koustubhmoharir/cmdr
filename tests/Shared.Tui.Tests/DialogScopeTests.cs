@@ -614,8 +614,8 @@ public sealed class DialogScopeTests
                 Confirm.Ask(app, t.ContentA, "Quit", "Really quit?", answered => answers.Add(answered));
                 shown = DialogScope.Of(t.ContentA)!.TopDialog as Dialog;
                 Assert.NotNull(shown);
-                Assert.Equal(new[] { "_No", "_Yes" }, shown!.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[^1].HasFocus);
+                Assert.Equal(new[] { "_Yes", "_No" }, shown!.Buttons.Select(b => b.Text));
+                Assert.True(shown.Buttons[0].HasFocus);
                 Assert.Empty(answers);
                 Press(app, Key.Enter);
             },
@@ -642,8 +642,8 @@ public sealed class DialogScopeTests
             {
                 Confirm.Choose(app, t.ContentA, "Close", "Save changes?", choices, answers.Add);
                 var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
-                Assert.Equal(new[] { "Cancel", "Discard", "Save" }, shown.Buttons.Select(b => b.Text));
-                Assert.True(shown.Buttons[^1].HasFocus);
+                Assert.Equal(new[] { "Save", "Discard", "Cancel" }, shown.Buttons.Select(b => b.Text));
+                Assert.True(shown.Buttons[0].HasFocus);
                 Press(app, Key.Enter);
             },
             () =>
@@ -668,6 +668,34 @@ public sealed class DialogScopeTests
                 Assert.Equal(new int?[] { 0, 1, null }, answers);
                 Assert.True(t.ContentA.HasFocus);
             });
+    }
+
+    [Fact]
+    public void Scrolling_a_long_question_does_not_accept_it_and_Esc_cancels()
+    {
+        using IApplication app = NewApp();
+        var t = new Tabs();
+        var fields = Enumerable.Range(1, 50).Select(i => new DialogField("Line", $"Item {i}")).ToArray();
+        var answers = new List<int?>();
+        Drive(app, t.Top,
+            () => t.ContentA.SetFocus(),
+            () => Confirm.Choose(app, t.ContentA, "Question", fields, ["Yes", "No"], answers.Add),
+            () => Press(app, Key.Tab.WithShift),
+            () => Press(app, Key.End),
+            () =>
+            {
+                var shown = (Dialog)DialogScope.Of(t.ContentA)!.TopDialog!;
+                var body = shown.SubViews.OfType<ListView>().Single();
+                Assert.True(body.HasFocus);
+                Assert.Equal(49, body.SelectedItem);
+                Press(app, Key.Enter);
+            },
+            () =>
+            {
+                Assert.Empty(answers);
+                Press(app, Key.Esc);
+            },
+            () => Assert.Equal(new int?[] { null }, answers));
     }
 
     [Fact]

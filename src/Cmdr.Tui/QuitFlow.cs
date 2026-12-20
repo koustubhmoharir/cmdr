@@ -179,8 +179,9 @@ internal sealed class QuitFlow
                 e.Handled = true;
                 _forceKill();
             };
+            AddButton(new Button { Text = "_Cancel" });
             AddButton(force);
-            AddButton(new Button { Text = "_Cancel", IsDefault = true });
+            DefaultButtonIndex = 0;
             TabRing.Attach(this);
         }
 

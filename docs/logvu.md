@@ -111,8 +111,9 @@ first: the trust goes to the folder the config really is in.
 
 The trusted folders are kept in `trusted.json` in the logvu folder: `%LOCALAPPDATA%\logvu\trusted.json` on Windows, and
 `$XDG_DATA_HOME/logvu/trusted.json` (or `~/.local/share/logvu/trusted.json`) on Linux. The file holds
-`{ "folders": [ ... ] }` with full paths. To take a trust back, remove its folder from the list; the next open of a config
-there with a script asks again. logvu reads the file for each question, so a change takes effect at once. If an answer
+`{ "folders": [ ... ] }` with full paths. Trust is shared with termex language servers.
+To revoke an approval, use **Manage trusted folders** in the termex F10 menu or language servers dialog.
+You can also remove the folder from the file. The next open asks again unless an ancestor is still trusted. logvu reads the file for each question, so a change takes effect at once. If an answer
 cannot be saved, the script still runs for that time, logvu says so, and the next open asks again.
 
 ## Screen and keys

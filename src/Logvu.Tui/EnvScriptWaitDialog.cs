@@ -36,7 +36,7 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>, IScopedDialog
         Add(_text);
         _text.Text = $"Running envScript of {fileName}…";
 
-        var cancelButton = new Button { Text = "_Cancel", IsDefault = true };
+        var cancelButton = new Button { Text = "_Cancel" };
         cancelButton.Accepting += (_, e) =>
         {
             // Stays open: Cancelling is shown until the script has ended and Finish closes the window.
@@ -44,6 +44,7 @@ internal sealed class EnvScriptWaitDialog : Dialog<bool>, IScopedDialog
             RequestCancel();
         };
         AddButton(cancelButton);
+        DefaultButtonIndex = 0;
         TabRing.Attach(this);
     }
 

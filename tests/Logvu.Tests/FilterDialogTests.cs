@@ -148,17 +148,17 @@ public sealed class FilterDialogTests
     }
 
     [Fact]
-    public void Apply_is_the_last_button_and_the_default_and_Clear_and_Cancel_are_not()
+    public void Apply_is_the_first_button_and_the_default_and_Clear_and_Cancel_are_not()
     {
         using IApplication app = CreateApp();
         using var dialog = new FilterDialog(app, null, Zone, () => Now);
 
         Button[] buttons = dialog.Buttons;
 
-        Assert.Equal(new[] { "_Clear", "_Cancel", "_Apply" }, buttons.Select(button => button.Text));
-        Assert.True(buttons[^1].IsDefault);
-        Assert.False(buttons[0].IsDefault);
+        Assert.Equal(new[] { "_Apply", "_Clear", "_Cancel" }, buttons.Select(button => button.Text));
+        Assert.True(buttons[0].IsDefault);
         Assert.False(buttons[1].IsDefault);
+        Assert.False(buttons[2].IsDefault);
     }
 
     [Fact]
@@ -167,7 +167,7 @@ public sealed class FilterDialogTests
         using IApplication app = CreateApp();
         using var dialog = new FilterDialog(app, null, Zone, () => Now);
         Control<TextField>(dialog, "_file").Text = "app";
-        FilterEdit? result = RunAndPress(app, dialog, 2);
+        FilterEdit? result = RunAndPress(app, dialog, 0);
 
         Assert.NotNull(result);
         Assert.Equal("app", result!.Filter!.FileContains);
@@ -182,9 +182,9 @@ public sealed class FilterDialogTests
         bool stillOpenAfterClear = false;
         app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
         {
-            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[1].NewKeyDownEvent(Key.Enter);
             stillOpenAfterClear = app.TopRunnableView == dialog;
-            dialog.Buttons[2].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
             return false;
         });
 
@@ -202,7 +202,7 @@ public sealed class FilterDialogTests
         using var dialog = new FilterDialog(app, null, Zone, () => Now);
         Control<TextField>(dialog, "_file").Text = "app";
 
-        FilterEdit? result = RunAndPress(app, dialog, 1);
+        FilterEdit? result = RunAndPress(app, dialog, 2);
 
         Assert.Null(result);
     }
@@ -423,7 +423,7 @@ public sealed class FilterDialogTests
                 app.Keyboard.RaiseKeyDownEvent((Key)ch);
             }
 
-            dialog.Buttons[2].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
             if (app.TopRunnableView == dialog)
             {
                 app.RequestStop(dialog);
@@ -455,7 +455,7 @@ public sealed class FilterDialogTests
             predicates.CaretOffset = 0;
             app.RaisePasteEvent("code equals 42\r\nuser equals alice");
             predicatesText = predicates.Text;
-            dialog.Buttons[2].NewKeyDownEvent(Key.Enter);
+            dialog.Buttons[0].NewKeyDownEvent(Key.Enter);
             if (app.TopRunnableView == dialog)
             {
                 app.RequestStop(dialog);

@@ -5,7 +5,7 @@ using Terminal.Gui.Input;
 namespace Mdedit.Tui;
 
 /// <summary>
-/// The horizontal scrolling of the wide blocks (tables): each block whose lines are wider than the view keeps its own offset, keyed by its
+/// The horizontal scrolling of the wide tables and unwrapped code blocks: each block whose lines are wider than the view keeps its own offset, keyed by its
 /// absolute start. The offset moves the cells after a line's container prefix; the prefix stays in place. Screen columns are converted to
 /// layout columns through the offset (<see cref="LayoutColumn"/>), so that the mouse and the caret work on the cells.
 /// </summary>
@@ -34,13 +34,26 @@ internal sealed partial class RenderedView
     // The offset of each scrolling block, by the block's start, within its range.
     private readonly Dictionary<int, int> _shift = [];
 
+    private int? _readingWidth = 100;
+    private bool _wrapCode = true;
+
+    internal void SetReadingWidth(int? readingWidth, bool wrapCode)
+    {
+        if (readingWidth is <= 0) throw new ArgumentOutOfRangeException(nameof(readingWidth));
+        if (_readingWidth == readingWidth && _wrapCode == wrapCode) return;
+        _readingWidth = readingWidth;
+        _wrapCode = wrapCode;
+        if (_layout is not null) Reflow(Built.Width);
+        SetNeedsDraw();
+    }
+
     /// <summary>
     /// Builds the layout at a width with the current fold state, and fixes the scroll ranges of its blocks: the offsets of blocks that no
     /// longer scroll are dropped, and the others are kept within their new range.
     /// </summary>
     private DocumentLayout BuildLayout(int width)
     {
-        DocumentLayout layout = DocumentLayout.Build(_document, width, _cache, _folded);
+        DocumentLayout layout = DocumentLayout.Build(_document, width, _cache, _folded, _readingWidth, _wrapCode);
         SetScrollRanges(layout);
         return layout;
     }

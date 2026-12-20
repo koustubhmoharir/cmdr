@@ -81,7 +81,11 @@ One function decides whether an item may go, and the scan calls it for each item
 7. part of it cannot be read, or is on another file system;
 8. the category's own condition does not hold.
 
-Whether an item is in use can also be unknown, and that refuses it too: a process of the same user that cannot be read makes it so.
+Only rules 5 and 6 allow an override. If a process of the same user cannot be inspected, rule 5 flags usage as unknown.
+The scan completes the other checks even after either warning. Only a fully measured item that passed all other checks
+can be selected for an override. The additional confirmation lists counts and sizes by reason and defaults to Cancel.
+The deletion uses the approved items from that scan without repeating the walk.
+
 Processes of other users in the same container can never be read, so the result counts them for the tab to show. A `.git` that a program leaves in
 a shared folder such as `/tmp` makes rule 4 refuse everything in it, with the path of that `.git` as the reason. Links are never followed. Processes of the host or of other containers cannot be seen, so the idle time is the only guard
 against them. Nothing is scanned or deleted as root.
@@ -109,34 +113,30 @@ The same file can be used on several machines, with Windows and Linux. A path th
 
 ## The tab
 
-```
- docs/ │ cleanup.json │
-Checked at 14:32, 12 minutes ago                     Selected 3.2 GB of 19.4 GB · Free 861 GB → 864 GB
-  What                                                       Size     Items  Last used
-[ ] ▸ .NET build output                                   11.8 GB        68
-[x] ▾ Vitest transform caches                              1.7 GB        71
-[x]     /tmp/Ab3…                                           48 MB            2026-12-16 09:10
-[ ] ▸ Claude session scratch  cannot be rebuilt            115 MB        26
-    ▸ Kept                                                           11,124
-Vitest builds the cache again when a test runs.
-The first test run after this is slower.
-Space Tick  → Open  Enter Show  Del Delete  F5 Check  F4 Config        ^F1 Commands  ^Q Quit
-```
+The tab shows two expanded sections, **Safe to delete** and **Not safe to delete**. Both have totals and start
+with collapsed categories. Within a category the browser’s `PathRuns` algorithm groups path-ordered items in a
+single pass. Groups of three or more items start expanded. Siblings are sorted by size after grouping.
+A group checkbox acts only on eligible items below it. The group path itself is never a deletion target.
+
+Enabled categories appear in built-in order while waiting or checking. Active rows have a spinner and report
+candidate counts every 256 items. Results replace the progress text as each category finishes. A partial total
+shows `≥` and an unknown size shows `?`. Empty items remain selectable. The name column stops at 52 columns,
+with warnings after Last used. Narrow screens show a warning marker and details under the list.
 
 | Key | Action |
 | --- | --- |
 | Up, Down, PgUp, PgDn, Home, End, wheel | Move |
 | Right, Left | Expand; collapse, or go to the row above |
 | Alt+0 | Expand or collapse all, as in the browser |
-| Space, or a click on the box | Tick or untick the item, or the whole category |
+| Space, or a click on the box | Tick or untick an item, folder group or whole category |
 | Enter, double-click | Show the item, or the category's folder, in a browser tab |
 | Del | Delete the ticked items, after a question |
-| F5 | Check again. The ticks are kept |
+| F5 | Check again. Only safe selections carry over |
 | F4 | The config, in the same tab. The check runs again when it was saved |
 | Esc | Stop the check or the deletion |
 | Ctrl+F1, right-click | All commands |
 
-- Categories are ordered by size once the check has ended. `Kept` lists what was refused, by category, with the reasons.
+- Categories are ordered by size once the check has ended.
 - The two rows above the hints explain the row under the cursor: why it is safe and what it costs, or the path and the reason.
 - After a deletion its items leave the list, and the time of the check stays. What could not be deleted stays, with the reason.
 - The tab opens from a file whose `$schema` names the schema, or from **Clean up disk** in the F10 menu, which uses

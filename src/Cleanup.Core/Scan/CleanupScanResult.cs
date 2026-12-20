@@ -10,8 +10,8 @@ namespace Cleanup.Core.Scan;
 /// <param name="LastUsedUtc">The newest time that the category measures the item by, or null when there is none.</param>
 public sealed record ScanItem(string Path, string CategoryId, long Size, long Entries, DateTime? LastUsedUtc);
 
-/// <summary>An item that was found but refused by the guard, with the refusal. Its size is null when the guard did not get as far as walking it.</summary>
-public sealed record RefusedItem(string Path, long? Size, CleanupRefusal Refusal);
+/// <summary>An item that was found but refused by the guard, with the refusal. Size requires a complete walk. Only an explicit OverrideItem can be approved for deletion.</summary>
+public sealed record RefusedItem(string Path, long? Size, CleanupRefusal Refusal, ScanItem? OverrideItem = null, DateTime? LastUsedUtc = null);
 
 /// <summary>
 /// One category's result: its items, biggest first, and the items refused. A <see cref="Message"/> says why a category has no folder to look in.

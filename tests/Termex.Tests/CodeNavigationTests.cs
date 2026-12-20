@@ -82,7 +82,7 @@ public sealed class CodeNavigationTests
     }
 
     [Fact]
-    public void Parse_outline_flattens_nested_symbols()
+    public void Parse_outline_keeps_qualified_names_for_filtering()
     {
         using var json = JsonDocument.Parse("""
         [{"name":"Outer","selectionRange":{"start":{"line":1,"character":0}},"children":[{"name":"Inner","selectionRange":{"start":{"line":3,"character":2}}}]}]
@@ -93,5 +93,38 @@ public sealed class CodeNavigationTests
         Assert.Equal("Outer › Inner", locations[1].Symbol);
         Assert.Equal(3, locations[1].Start.Line);
         Assert.Equal(2, locations[1].Start.Character);
+    }
+
+    [Fact]
+    public void Outline_uses_enclosing_ranges_and_keeps_ancestors_of_filter_matches()
+    {
+        using var json = JsonDocument.Parse("""
+        [{"name":"Service","kind":5,"range":{"start":{"line":1,"character":0},"end":{"line":20,"character":1}},
+          "children":[{"name":"Validate","kind":6,"range":{"start":{"line":4,"character":0},"end":{"line":8,"character":1}},
+                       "selectionRange":{"start":{"line":5,"character":7}}}]}]
+        """);
+        var items = CodeLocation.Parse(json.RootElement, "/tmp/file.cs");
+        Assert.Equal(1, CodeOutlineDialog.Current(items, new(6, 0)));
+        Assert.Equal(0, CodeOutlineDialog.Current(items, new(10, 0)));
+        var rows = CodeOutlineDialog.Rows(items, "valid", 32);
+        Assert.True(rows[0].IsContext);
+        Assert.False(rows[1].IsContext);
+        Assert.StartsWith("  Validate", rows[1].Label);
+        Assert.EndsWith("  6", rows[1].Label);
+        Assert.Equal(2, CodeOutlineDialog.Rows(items, "service", 32).Count);
+        Assert.Empty(CodeOutlineDialog.Rows(items, "absent", 32));
+    }
+
+    [Fact]
+    public void Flat_server_symbols_use_their_named_container_when_available()
+    {
+        using var json = JsonDocument.Parse("""
+        [{"name":"Save","containerName":"Service","location":{"range":{"start":{"line":4,"character":7}}}},
+         {"name":"Service","location":{"range":{"start":{"line":0,"character":2}}}}]
+        """);
+        var items = CodeLocation.Parse(json.RootElement, "/tmp/service.go");
+        var rows = CodeOutlineDialog.Rows(items, "Save", 45);
+        Assert.True(rows[0].IsContext);
+        Assert.StartsWith("  Save", rows[1].Label);
     }
 }

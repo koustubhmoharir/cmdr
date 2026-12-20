@@ -28,7 +28,7 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.Equal("+ Max  ^E Edit  F4 Edit config", row.Substring(0, "+ Max  ^E Edit  F4 Edit config".Length));
+            Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", row.Substring(0, "+ Max  Alt+E Edit  F4 Edit config".Length));
             Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         });
     }
@@ -42,7 +42,7 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  ^E Run", row, StringComparison.Ordinal);
+            Assert.StartsWith("Enter Edit  ^N Command  ^G Group  ^S Save  Alt+E Run", row, StringComparison.Ordinal);
             Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         });
     }

@@ -50,7 +50,7 @@ public sealed class BottomRowsTests
             app.LayoutAndDraw();
 
             Assert.True(bar.Visible);
-            Assert.Equal(Height - 3, bar.Frame.Y);
+            Assert.Equal(1, bar.Frame.Y);
             Assert.Equal("[run]", RowText(app, Height - 2).Substring(Width - 5));
             Assert.Contains("^Q Quit", RowText(app, Height - 1));
         });

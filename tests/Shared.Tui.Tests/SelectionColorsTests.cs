@@ -10,6 +10,20 @@ public sealed class SelectionColorsTests
     private static readonly Color Black = new(0x00, 0x00, 0x00);
 
     [Fact]
+    public void Selection_resolves_the_text_color_before_inverting_or_dimming_it()
+    {
+        Attribute text = new(Color.None, Color.None, TextStyle.Bold);
+        Color reported = new(0xCF, 0xDC, 0xEA);
+        Attribute defaults = new(reported, Black);
+
+        Assert.Equal(SelectionColors.OnOwnColor(reported, TextStyle.Bold, true),
+            SelectionColors.OnOwnColor(text, defaults, true));
+        Assert.Equal(White, SelectionColors.OnOwnColor(text with { Foreground = White }, defaults, false).Background);
+        Assert.Equal(Black, SelectionColors.OnOwnColor(text with { Background = White }, null, false).Background);
+        Assert.Equal(White, SelectionColors.OnOwnColor(text, null, false).Background);
+    }
+
+    [Fact]
     public void OnOwnColor_on_a_light_name_color_has_black_text_on_that_color()
     {
         Attribute selected = SelectionColors.OnOwnColor(new Color(0xE8, 0xD8, 0xB0), TextStyle.None, dimmed: false);

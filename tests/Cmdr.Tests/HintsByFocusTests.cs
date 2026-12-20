@@ -29,7 +29,7 @@ public sealed class HintsByFocusTests
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<DetailsView>(controller, "_details").SetFocus();
 
-        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^L Log  Del Clear  c Copy command  + Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^L Log  Del Clear  c Copy command  + Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -45,7 +45,7 @@ public sealed class HintsByFocusTests
         Field<OutputView>(controller, "_output").SetFocus();
 
         // No output lines yet, so c copies nothing and has no hint.
-        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^L Log  Del Clear  + Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^L Log  Del Clear  + Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -60,7 +60,7 @@ public sealed class HintsByFocusTests
         FocusKey(controller, Group(temp));
         Field<DetailsView>(controller, "_details").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class HintsByFocusTests
         FocusKey(controller, Group(temp));
         Field<OutputView>(controller, "_output").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -90,7 +90,7 @@ public sealed class HintsByFocusTests
         FocusKey(controller, temp.Session.AllEntries.First());
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Contains("^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  ^E Edit", HintLeft(controller), StringComparison.Ordinal);
+        Assert.Contains("^C Stop  F5 Restart  Space Mark  ^A All  ^L Log  Del Clear  c Copy command  + Max  Alt+E Edit", HintLeft(controller), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -108,7 +108,7 @@ public sealed class HintsByFocusTests
         Assert.False(Field<OutputView>(controller, "_output").HasFocus);
 
         // Enter does not reach the list with no pane focused, so neither Enter nor the command keys show, even for a focused command.
-        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -123,7 +123,7 @@ public sealed class HintsByFocusTests
         FocusKey(controller, Group(temp));
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold  + Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear  z Fold  + Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]
@@ -137,7 +137,7 @@ public sealed class HintsByFocusTests
         controller.Activate();
         Field<CommandListView>(controller, "_list").SetFocus();
 
-        Assert.Equal("+ Max  ^E Edit  F4 Edit config", HintLeft(controller));
+        Assert.Equal("+ Max  Alt+E Edit  F4 Edit config", HintLeft(controller));
     }
 
     [Fact]

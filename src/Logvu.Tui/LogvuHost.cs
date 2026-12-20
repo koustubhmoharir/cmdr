@@ -200,7 +200,7 @@ internal static class LogvuHost
 
     /// <summary>The trusted folders of logvu in the user's profile, or null when there is no store location.</summary>
     internal static TrustedFolders? DefaultTrustedFolders() =>
-        TrustedFolders.DefaultStorePathFor("logvu") is { } store ? new TrustedFolders(store) : null;
+        TrustedFolders.ForCodeExecution();
 
     /// <summary>
     /// The options logvu gives the editor of its config in a tab: the name "logvu", its schema, the given check, the back place "logs", and the

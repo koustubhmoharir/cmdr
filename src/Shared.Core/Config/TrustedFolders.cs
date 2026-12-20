@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Shared.Core;
 
 /// <summary>
-/// The folders whose configuration files may run their scripts: the list kept in the user's profile (see <see cref="DefaultStorePathFor"/>).
+/// The folders whose projects and configuration files may execute code: the list kept in the user's profile (see <see cref="DefaultStorePathFor"/>).
 /// A trust covers the files in its folder and in the folders below it. Every question reads the store again, so that two applications
 /// running at the same time see each other's answers. Has no user interface.
 /// </summary>
@@ -34,6 +34,10 @@ public sealed class TrustedFolders
         return recent is null ? null : Path.Combine(Path.GetDirectoryName(recent)!, "trusted.json");
     }
 
+    /// <summary>Logvu scripts and Termex language servers share the existing Logvu approvals.</summary>
+    public static TrustedFolders? ForCodeExecution() =>
+        DefaultStorePathFor("logvu") is { } path ? new TrustedFolders(path) : null;
+
     /// <summary>
     /// The folder a trust for a file is given to: the closest folder, from the file's own folder upwards, that holds a <c>.git</c> entry,
     /// or the file's own folder when there is none. The file's links are resolved first, so that a link cannot carry trust to another
@@ -44,7 +48,13 @@ public sealed class TrustedFolders
     /// <exception cref="UnauthorizedAccessException">A folder on the path cannot be searched.</exception>
     public static string FolderFor(string filePath)
     {
-        string folder = Path.GetDirectoryName(PhysicalPath.Resolve(Path.GetFullPath(filePath)))!;
+        return RepositoryOrFolder(Path.GetDirectoryName(PhysicalPath.Resolve(Path.GetFullPath(filePath)))!);
+    }
+
+    /// <summary>The nearest repository containing a directory, or the physical directory itself.</summary>
+    public static string RepositoryOrFolder(string directory)
+    {
+        string folder = PhysicalPath.Resolve(directory);
         for (string? current = folder; current is not null; current = Path.GetDirectoryName(current))
         {
             if (GitEntry.Exists(current))
@@ -71,7 +81,21 @@ public sealed class TrustedFolders
                 return false;
             }
 
-            _ = TryRead(out List<string> trusted);
+            return IsDirectoryTrusted(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Check the actual directory, including inherited trust and resolving links.</summary>
+    public bool IsDirectoryTrusted(string directory)
+    {
+        try
+        {
+            string folder = PhysicalPath.Resolve(directory);
+            if (!TryRead(out List<string> trusted)) return false;
             StringComparer comparer = PathComparison.Comparer;
             for (string? current = folder; current is not null; current = Path.GetDirectoryName(current))
             {
@@ -96,7 +120,12 @@ public sealed class TrustedFolders
     /// </summary>
     /// <param name="folder">The folder to trust, fully qualified.</param>
     /// <returns>True when the folder is in the saved list; false instead of throwing when it is not.</returns>
-    public bool TryTrust(string folder)
+    public bool TryTrust(string folder) => Update(folder, add: true);
+
+    /// <summary>Removes only the named approval, preserving separately approved children.</summary>
+    public bool TryRemove(string folder) => Update(folder, add: false);
+
+    private bool Update(string folder, bool add)
     {
         try
         {
@@ -107,7 +136,11 @@ public sealed class TrustedFolders
             }
 
             StringComparer comparer = PathComparison.Comparer;
-            if (!trusted.Any(entry => comparer.Equals(entry, normalized)))
+            if (!add)
+            {
+                if (trusted.RemoveAll(entry => comparer.Equals(entry, normalized)) == 0) return true;
+            }
+            else if (!trusted.Any(entry => comparer.Equals(entry, normalized)))
             {
                 trusted.Add(normalized);
             }
@@ -126,7 +159,7 @@ public sealed class TrustedFolders
     /// Reads the folders of the store. A missing store is an empty list and a clean read. A store that cannot be read or parsed gives an
     /// empty list and false. Entries that are null, blank or not fully qualified are dropped, and so are duplicates.
     /// </summary>
-    private bool TryRead(out List<string> folders)
+    public bool TryRead(out List<string> folders)
     {
         folders = [];
         if (!File.Exists(StorePath))

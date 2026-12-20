@@ -72,4 +72,86 @@ while True:
         }
         finally { Directory.Delete(directory, true); }
     }
+
+    [Theory]
+    [InlineData("ready")]
+    [InlineData("disconnect")]
+    [InlineData("other")]
+    [InlineData("loose")]
+    public async Task ProjectInitializationReadiness(string mode)
+    {
+        if (OperatingSystem.IsWindows()) return;
+        string directory = Path.Combine(Path.GetTempPath(), "termex-ready-" + Guid.NewGuid());
+        Directory.CreateDirectory(directory);
+        string script = Path.Combine(directory, "server.py");
+        if (mode != "loose") await File.WriteAllTextAsync(Path.Combine(directory, "test.csproj"), "<Project />");
+        await File.WriteAllTextAsync(script, """
+import sys, json, os, time
+out, inp = sys.stdout.buffer, sys.stdin.buffer
+root = os.getcwd()
+mode = sys.argv[2]
+def send(m):
+    data = json.dumps(m).encode()
+    out.write(('Content-Length: %d\r\n\r\n' % len(data)).encode() + data)
+    out.flush()
+def read():
+    headers = {}
+    while True:
+        line = inp.readline()
+        if not line: return None
+        if line == b'\r\n': break
+        k, v = line.decode().split(':', 1)
+        headers[k.lower()] = v.strip()
+    return json.loads(inp.read(int(headers['content-length'])))
+while True:
+    m = read()
+    if m is None: break
+    method = m.get('method')
+    if method == 'initialize':
+        name = 'OtherServer' if mode == 'other' else 'CSharpVisualBasicLanguageServerFactory'
+        result = {'capabilities':{'definitionProvider':True},'serverInfo':{'name':name}}
+        if mode != 'other': result['_roslyn_processId'] = os.getpid()
+        send({'jsonrpc':'2.0','id':m['id'],'result':result})
+    elif method == 'initialized':
+        if mode not in ('other', 'loose'): send({'jsonrpc':'2.0','id':'config','method':'workspace/configuration','params':{'items':[{'section':'example'}]}})
+    elif m.get('id') == 'config':
+        assert m['result'] == [42]
+        open(os.path.join(root, 'configured'), 'w').close()
+        if mode == 'disconnect': break
+        while not os.path.exists(os.path.join(root, 'release')): time.sleep(0.01)
+        send({'jsonrpc':'2.0','method':'workspace/projectInitializationComplete','params':{}})
+    elif method == 'textDocument/definition':
+        send({'jsonrpc':'2.0','id':m['id'],'result':{'uri':'file:///definition.cs','range':{'start':{'line':0,'character':0},'end':{'line':0,'character':1}}}})
+    elif method == 'shutdown': send({'jsonrpc':'2.0','id':m['id'],'result':None})
+    elif method == 'exit': break
+""");
+        var profile = new ServerProfile("csharp", directory, "python3", [script, "--autoLoadProjects", mode],
+            JsonSerializer.SerializeToElement(new { example = 42 }), null);
+        try
+        {
+            await using var session = new LanguageSession(profile);
+            Task start = session.StartAsync();
+            if (mode is not ("other" or "loose"))
+            {
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (!File.Exists(Path.Combine(directory, "configured")))
+                    await Task.Delay(10, timeout.Token);
+                if (mode == "disconnect")
+                {
+                    await Assert.ThrowsAnyAsync<Exception>(async () => await start.WaitAsync(TimeSpan.FromSeconds(5)));
+                    Assert.True(start.IsFaulted || start.IsCanceled);
+                    return;
+                }
+                Assert.False(start.IsCompleted);
+                Assert.False(session.Running);
+                await File.WriteAllTextAsync(Path.Combine(directory, "release"), "");
+            }
+            await start.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(session.Running);
+            using var requestTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var definition = await session.Request(Feature.Definition, "file:///test.cs", new Position(0, 0), requestTimeout.Token);
+            Assert.Equal("file:///definition.cs", definition.GetProperty("uri").GetString());
+        }
+        finally { Directory.Delete(directory, true); }
+    }
 }

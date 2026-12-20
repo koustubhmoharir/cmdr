@@ -12,15 +12,17 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>Owns the browser tab and the document sessions, and routes workspace actions on the UI thread.</summary>
-public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserHost
+public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserHost
 {
     /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
     private const string AppTitle = "termex";
 
-    private sealed class Tab(IEditorSession session, IEditorFactory factory, string key)
+    private sealed class Tab(IEditorSession session, IEditorFactory? factory, string key)
     {
         public IEditorSession Session = session;
-        public IEditorFactory Factory = factory;
+        // A detached references tab has a source path for display and navigation,
+        // but no editor factory or file identity of its own.
+        public IEditorFactory? Factory = factory;
         public string Key = key;
         public View? Focus;
 
@@ -119,7 +121,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     internal Func<string, string, string[], int?> FindPrompt { get; set; }
 
     public Workspace(IApplication app, IEnumerable<IEditorFactory> factories, string directory)
-        : this(app, factories, directory, LoadRecent()) { }
+        : this(app, factories, directory, LoadRecent(), trusted: TrustedFolders.ForCodeExecution()) { }
 
     private static RecentFiles? LoadRecent()
     {
@@ -133,7 +135,8 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         IEnumerable<IEditorFactory> factories,
         string directory,
         RecentFiles? recent,
-        Func<FileJobRequest, IFileJobHost, FileJobProgress, CancellationToken, FileJobResult>? job = null)
+        Func<FileJobRequest, IFileJobHost, FileJobProgress, CancellationToken, FileJobResult>? job = null,
+        TrustedFolders? trusted = null)
     {
         App = app;
         WriteRaw = sequence => App.Driver?.WriteRaw(sequence);
@@ -141,7 +144,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         _launchDirectory = Path.GetFullPath(directory);
         _recent = recent;
         _settings = TermexSettings.Load(TermexSettings.PathFor(recent));
-        _languages = new LanguageController(this, TermexSettings.PathFor(recent));
+        _languages = new LanguageController(this, TermexSettings.PathFor(recent), trusted);
         _formats = _settings.Formats;
         _jobs = new FileJobRunner(app, GuardFileOperation, job);
         _jobs.Changed += JobChanged;
@@ -196,10 +199,20 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         if (App.TopRunnableView != this || App.Popovers?.GetActivePopover() is { Visible: true } || key.Handled) return;
         ClearInfo();
         if (_closing) { if (key == Key.Esc) _cancelClose?.Invoke(); key.Handled = true; return; }
-        if (_browserShown && key == BrowserView.ServersKey && DialogScope.Of(_browser)?.HasOpenDialog != true)
+        if ((key == Key.L.WithCtrl.WithShift || (_browserShown && key == BrowserView.ServersKey))
+            && DialogScope.Of(_browserShown ? _browser : Active?.View)?.HasOpenDialog != true)
         {
             key.Handled = true;
             _languages.ShowServers();
+            return;
+        }
+        if (HandleReferencePreviewKey(key)) { key.Handled = true; return; }
+        if (key == Key.F6 && Active is TextEditorSession text && DockedReferences is { Visible: true } dock
+            && DialogScope.Of(text.View)?.HasOpenDialog != true)
+        {
+            if (dock.HasFocus) text.Editor.Area.SetFocus();
+            else dock.SetFocus();
+            key.Handled = true;
             return;
         }
         if (Active is TextEditorSession { Code: { } code } && code.HandleKey(key))
@@ -215,7 +228,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         else if (key == Key.F4.WithCtrl) CloseCurrent();
         else if (key == Key.PageUp.WithCtrl) Shift(-1);
         else if (key == Key.PageDown.WithCtrl) Shift(1);
-        else if (key == Key.S.WithCtrl && _active != null) Save(_active);
+        else if (key == Key.S.WithCtrl && _active?.Factory != null) Save(_active);
         else if (key == Key.F10) Menu();
         else return;
         key.Handled = true;
@@ -237,11 +250,12 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             if (Directory.Exists(full)) { Error($"Cannot open a directory as a document: {full}"); return false; }
             string key = File.Exists(full) ? PhysicalPath.ResolveExisting(full) : PhysicalPath.Resolve(full);
             string? identity = FileIdentity.TryGet(key);
-            Tab? existing = _tabs.FirstOrDefault(t => PathComparer.Equals(t.Key, key) || PathComparer.Equals(t.Session.Path, full) || (identity != null && identity == FileIdentity.TryGet(t.Key)));
+            Tab? existing = _tabs.FirstOrDefault(t => t.Factory != null && (PathComparer.Equals(t.Key, key)
+                || PathComparer.Equals(t.Session.Path, full) || (identity != null && identity == FileIdentity.TryGet(t.Key))));
             if (existing != null)
             {
-                if (editor != null && !string.Equals(existing.Factory.Id, editor, StringComparison.OrdinalIgnoreCase))
-                    Error($"{existing.Session.Path} is already open in {existing.Factory.Name}. Close it before choosing another editor.");
+                if (editor != null && !string.Equals(existing.Factory!.Id, editor, StringComparison.OrdinalIgnoreCase))
+                    Error($"{existing.Session.Path} is already open in {existing.Factory!.Name}. Close it before choosing another editor.");
                 bool selected = !select || Select(existing);
                 if (selected && origin != null) existing.Origin = origin;
                 return selected;
@@ -302,10 +316,11 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         HideBrowser();
         HideActiveDocument();
         _active = tab;
-        if (tab.Factory.Id == CleanupEditorId) _lastCleanup = tab;
+        if (tab.Factory?.Id == CleanupEditorId) _lastCleanup = tab;
         tab.Session.View.Visible = true;
         tab.Session.Activate();
         if (tab.Focus?.SetFocus() != true) tab.Session.View.SetFocus();
+        UpdateReferencesLayout();
         Refresh();
         return true;
     }
@@ -364,10 +379,10 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         }
 
         string[] labels = ShortestLabels(_tabs.Select(t => t.Session.Path).ToArray());
-        items.AddRange(_tabs.Select((t, i) => new TabBarItem(labels[i], t.Session.IsDirty)));
+        items.AddRange(_tabs.Select((t, i) => new TabBarItem(t.Session is ReferenceSession refs ? refs.Label : labels[i], t.Session.IsDirty)));
         _barItems = items;
         _bar.Show(_barItems, ShownIndex());
-        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory.Name}";
+        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory?.Name ?? "References"}";
     }
 
     // The labels of the browser tabs: the folder's name with a separator, such as docs/, and where the names are the same, the shortest parent suffix that
@@ -430,7 +445,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
 
     private void Save(Tab tab)
     {
-        if (tab.Session.IsBusy) return;
+        if (tab.Factory == null || tab.Session.IsBusy) return;
         tab.Session.Save(ok =>
         {
             if (ok) RecordRecent(tab.Session.Path);
@@ -473,6 +488,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             _whenJobDone = null;
             _closing = false;
             _area.Enabled = true;
+            if (_references != null) _references.Enabled = true;
             _bar.Enabled = true;
             _menu.Enabled = true;
             ShowCloseProgress(null);
@@ -507,6 +523,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             if (!t.Session.PrepareToLeave()) { Abort(t); return; }
         }
         _area.Enabled = false;
+        if (_references != null) _references.Enabled = false;
         _bar.Enabled = false;
         _menu.Enabled = false;
 
@@ -624,8 +641,8 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
                 int? decision;
                 if (ClosePrompt != null) decision = ClosePrompt(tab.Session);
                 else if (!tab.Session.IsDirty)
-                    decision = Confirm.Choose(App, "Close document", $"{tab.Session.Path}\n{tab.Session.LossWarning}", "_Close", "_Cancel") == 0 ? 1 : 2;
-                else decision = Confirm.Choose(App, "Close document", $"{tab.Session.SavePath}\n{tab.Session.LossWarning}\nSave changes?", "_Save", "_Discard", "_Cancel");
+                    decision = Confirm.Choose(App, "Close document", Confirm.FileQuestion(tab.Session.Path, "Close this document?", tab.Session.LossWarning), "_Close", "_Cancel") == 0 ? 1 : 2;
+                else decision = Confirm.Choose(App, "Close document", Confirm.FileQuestion(tab.Session.SavePath, "Save changes?", tab.Session.LossWarning ?? "Discard removes your unsaved edits."), "_Save", "_Discard", "_Cancel");
                 if (decision is null or 2) { Abort(tab); return; }
                 if (decision == 0)
                 {
@@ -688,6 +705,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         _browserEverShown = true;
         _browser.Visible = true;
         _browser.Activate();
+        UpdateReferencesLayout();
         Refresh();
 
         // Coming back to a browser asks again about a question that was left unanswered.
@@ -777,7 +795,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     internal void OpenCleanup()
     {
         if (_closing) return;
-        Tab? open = _lastCleanup is { } last && _tabs.Contains(last) ? last : _tabs.LastOrDefault(t => t.Factory.Id == CleanupEditorId);
+        Tab? open = _lastCleanup is { } last && _tabs.Contains(last) ? last : _tabs.LastOrDefault(t => t.Factory?.Id == CleanupEditorId);
         if (open != null)
         {
             Select(open);
@@ -899,14 +917,14 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
     internal void RevealActive()
     {
         Tab? document = _active ?? _last;
-        if (document is null) return;
+        if (document?.Factory is null) return;
         BrowserView target = _browserShown ? _browser : BrowserFor(document);
         string path = document.Session.Path;
         GoToBrowser(target, browser => browser.Reveal(path));
     }
 
     /// <summary>The documents open in the document tabs, whatever their editor.</summary>
-    IReadOnlyList<string> IEditorHostFiles.OpenFiles => _tabs.Select(tab => tab.Session.Path).ToList();
+    IReadOnlyList<string> IEditorHostFiles.OpenFiles => _tabs.Where(tab => tab.Factory != null).Select(tab => tab.Session.Path).ToList();
 
     /// <summary>Shows the path in the browser the shown document goes to, or the shown browser, as <see cref="RevealActive"/> does.</summary>
     void IEditorHostFiles.Reveal(string path)
@@ -923,7 +941,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             string candidate = PhysicalPath.Resolve(path);
             string prefix = Path.TrimEndingDirectorySeparator(candidate) + Path.DirectorySeparatorChar;
             string? identity = FileIdentity.TryGet(candidate);
-            foreach (Tab tab in _tabs)
+            foreach (Tab tab in _tabs.Where(tab => tab.Factory != null))
             {
                 string key = PhysicalPath.Resolve(tab.Session.Path);
                 if (PathComparer.Equals(candidate, key) || (key.Length >= prefix.Length && PathComparer.Equals(key[..prefix.Length], prefix))
@@ -1018,10 +1036,12 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             tabs.Add(new PaletteCommand($"{(_browserShown && browser == _browser ? "●" : " ")} {browser.Folder}{search}", () => ShowBrowser(browser), browser == ctrlO ? "^O" : string.Empty));
         }
 
-        tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {t.Session.Path}", () => Select(t))));
+        tabs.AddRange(_tabs.Select(t => new PaletteCommand($"{(t == active ? "●" : " ")} {(t.Session is ReferenceSession refs ? refs.Label : t.Session.Path)}", () => Select(t))));
         var files = new List<PaletteCommand>();
-        if ((_active ?? _last) != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
+        if ((_active ?? _last)?.Factory != null) files.Add(new PaletteCommand("Reveal active file", RevealActive));
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
+        files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
+        files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
         if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>
@@ -1031,7 +1051,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         };
         if (active != null)
         {
-            tabCommands.Add(new PaletteCommand("Save", () => Save(active), "^S"));
+            if (active.Factory != null) tabCommands.Add(new PaletteCommand("Save", () => Save(active), "^S"));
             tabCommands.Add(new PaletteCommand("Close", () => Close(active.Session), "^F4"));
             tabCommands.Add(new PaletteCommand("Close others", () => CloseSet(_tabs.Where(t => t != active).ToArray(), ExceptFirstBrowser(), false)));
         }
@@ -1041,7 +1061,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
             if (_browsers.Count > 1 || _tabs.Count > 0) tabCommands.Add(new PaletteCommand("Close others", () => CloseOthersOfBrowser(_browser)));
         }
         if (_tabs.Count > 0 || _browsers.Count > 1) tabCommands.Add(new PaletteCommand("Close all", () => CloseSet(_tabs.ToArray(), ExceptFirstBrowser(), false)));
-        if (active != null) tabCommands.Add(new PaletteCommand("Copy file path…", ShowFilePathMenu, FilePathKeyText));
+        if (active?.Factory != null) tabCommands.Add(new PaletteCommand("Copy file path…", ShowFilePathMenu, FilePathKeyText));
         var terminal = new List<PaletteCommand>
         {
             new("Open shell here", () => RunTerminalAction(TerminalAction.OpenShell, HereDirectory())),
@@ -1098,13 +1118,13 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
 
     // The items that copy a path of a tab's file (see FilePathMenu). The overlay line says what was copied, or that it is too large.
     private IReadOnlyList<PaletteCommand> CopyPathItems(Tab tab) =>
-        FilePathMenu.Commands(App, tab.Session.Path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
+        tab.Factory == null ? [] : FilePathMenu.Commands(App, tab.Session.Path, sequence => WriteRaw(sequence), (text, _) => ShowInfo(text));
 
     // Shift+F1 and the dropdown's Copy file path…: the file path items alone, under the active tab's header. The editors do not handle the key
     // while they are hosted, so it reaches the workspace.
     private void ShowFilePathMenu()
     {
-        if (_closing || _active == null) return;
+        if (_closing || _active?.Factory == null) return;
         int index = _browsers.Count + _tabs.IndexOf(_active);
         TabBarRange range = TabBarLayout.Layout(_barItems, _bar.Viewport.Width, index).Ranges.FirstOrDefault(r => r.Tab == index);
         CommandPalette.ShowContext(App, TabAnchor(range), CopyPathItems(_active));
@@ -1245,25 +1265,24 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         || (_jobs.SetAside is { } setAside && !ReferenceEquals(setAside, _deferredSetAside))
         || _jobs.Unseen is not null;
 
-    /// <summary>
-    /// The question about the items that could not go to the Trash: one item by its name, with its reason, else the names of up to three and how many more.
-    /// Pure.
-    /// </summary>
-    internal static string SetAsideQuestion(IReadOnlyList<FileJobError> items)
+    /// <summary>Ask separately about items that could not be moved to the Trash.</summary>
+    internal static IReadOnlyList<DialogField> SetAsideQuestion(IReadOnlyList<FileJobError> items)
     {
-        ArgumentNullException.ThrowIfNull(items);
+        var fields = new List<DialogField>
+        {
+            new("", $"{Items(items.Count)} cannot go to the {TrashBin.Name}.", FieldKind.Heading)
+        };
+        foreach (var item in items.Take(3)) fields.Add(new("Path", item.Path, FieldKind.File));
+        if (items.Count > 3) fields.Add(new("", $"and {items.Count - 3:N0} more"));
         if (items.Count == 1)
         {
-            // The message starts with the quoted full path; the dialog names the item, as the confirmation did.
-            FileJobError item = items[0];
-            string quoted = $"'{item.Path}'";
-            string message = item.Message.StartsWith(quoted, StringComparison.Ordinal) ? Path.GetFileName(item.Path) + item.Message[quoted.Length..] : item.Message;
-            return $"{message} Delete it permanently?";
+            var item = items[0];
+            string prefix = $"'{item.Path}' cannot go to the {TrashBin.Name}: ";
+            string reason = item.Message.StartsWith(prefix, StringComparison.Ordinal) ? item.Message[prefix.Length..] : item.Message;
+            fields.Add(new("Reason", reason));
         }
-
-        string names = string.Join(", ", items.Take(3).Select(item => Path.GetFileName(item.Path)));
-        string more = items.Count > 3 ? $" and {items.Count - 3} more" : string.Empty;
-        return $"{Items(items.Count)} cannot go to the {TrashBin.Name}: {names}{more}. Delete them permanently?";
+        fields.Add(new("", items.Count == 1 ? "Delete it permanently?" : "Delete them permanently?", FieldKind.Warning));
+        return fields;
     }
 
     private bool Recheck()
@@ -1414,6 +1433,7 @@ public sealed class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserH
         {
             // The job is stopped first. Its completion then changes nothing, since the workspace is going away.
             _disposed = true;
+            CloseReferences(false);
             _languages.Dispose();
             _jobs.Dispose();
 

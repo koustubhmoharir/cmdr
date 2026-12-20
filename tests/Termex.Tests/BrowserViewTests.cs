@@ -180,8 +180,7 @@ public sealed partial class BrowserViewTests
             Assert.Contains("Enter Open", Row(h, last));
             Assert.Contains("← Up", Row(h, last));
             Assert.Contains("^F Find", Row(h, last));
-            Assert.Contains("^R Rename", Row(h, last));
-            Assert.Contains("^R Rename", Row(h, last));
+            Assert.Contains("⇧F10 Context", Row(h, last));
             Assert.Contains("F10 Menu", Row(h, last));
             Assert.Contains("^Q Quit", Row(h, last));
             yield return true;
@@ -197,7 +196,8 @@ public sealed partial class BrowserViewTests
         {
             int last = h.App.Screen.Height - 1;
             Assert.Contains("Enter Open  ← Up  Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("^F Find  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10.WithShift);
             yield return true;
         }
     }
@@ -599,6 +599,31 @@ public sealed partial class BrowserViewTests
             yield return true;
             Assert.True(h.List.HasFocus);
             Assert.True(h.Browser.FindRow.Visible);
+        }
+    }
+
+    [Fact]
+    public void Find_field_up_stays_in_field_and_down_keeps_current_row()
+    {
+        Scenario(root =>
+        {
+            Touch(System.IO.Path.Combine(root, "alpha.txt"));
+            Touch(System.IO.Path.Combine(root, "beta.txt"));
+        }, Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            Press(h, Key.F.WithCtrl);
+            Type(h, "a");
+            foreach (bool tick in WaitFor(() => h.List.FoundEntries.Count == 2, "The search")) yield return tick;
+            var current = h.List.Current?.FullPath;
+            Press(h, Key.CursorUp);
+            yield return true;
+            Assert.True(h.Browser.FindField.HasFocus);
+            Press(h, Key.CursorDown);
+            yield return true;
+            Assert.True(h.List.HasFocus);
+            Assert.Equal(current, h.List.Current?.FullPath);
         }
     }
 
@@ -1119,11 +1144,17 @@ public sealed partial class BrowserViewTests
         var file = new FolderEntry("a.txt", System.IO.Path.Combine(folder, "a.txt"), false, false, 1, null);
         var directory = new FolderEntry("docs", System.IO.Path.Combine(folder, "docs"), true, false, null, null);
         var link = new FolderEntry("link", System.IO.Path.Combine(folder, "link"), false, true, null, null);
-        Assert.Equal("Delete a.txt?", BrowserView.DeleteQuestion([file]));
-        Assert.Equal("Delete the folder docs? Everything in it is deleted too.", BrowserView.DeleteQuestion([directory]));
-        Assert.Equal("Delete the link link? Only the link is deleted, not what it points to.", BrowserView.DeleteQuestion([link]));
-        string several = BrowserView.DeleteQuestion([file, directory, link, file]);
-        Assert.Equal("Delete 4 items: a.txt, docs, link and 1 more? Folders are deleted with everything in them.", several);
+        Assert.Equal(new DialogField("File", "a.txt", FieldKind.File), BrowserView.DeleteQuestion([file])[0]);
+        var folderFields = BrowserView.DeleteQuestion([directory]);
+        Assert.Equal(FieldKind.Folder, folderFields[0].Kind);
+        Assert.Contains(folderFields, f => f.Kind == FieldKind.Warning && f.Value.Contains("contents"));
+        var linkFields = BrowserView.DeleteQuestion([link]);
+        Assert.Equal("Link", linkFields[0].Label);
+        Assert.Contains(linkFields, f => f.Value.Contains("target intact"));
+        var several = BrowserView.DeleteQuestion([file, directory, link, file]);
+        Assert.Equal("4 items", several[0].Value);
+        Assert.Equal(["a.txt", "docs", "link", "and 1 more"], several.Skip(1).Take(4).Select(f => f.Value));
+        Assert.Contains(several, f => f.Kind == FieldKind.Warning && f.Value.Contains("Permanent deletion"));
     }
 
     [Fact]
@@ -1195,7 +1226,7 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             h.Browser.TrashUnavailable = path => path.EndsWith("b.txt") ? "its file system has no Trash you can write to" : null;
-            string? message = null;
+            IReadOnlyList<DialogField>? message = null;
             var offered = new List<string[]>();
             h.Browser.Choose = (_, text, choices, chosen) => { message = text; offered.Add(choices); chosen(choices.Length - 1); };
             Press(h, Key.Space);
@@ -1203,7 +1234,7 @@ public sealed partial class BrowserViewTests
             Press(h, Key.Space);
             Press(h, Key.Delete);
             yield return true;
-            Assert.Equal("Delete 2 items: a.txt, b.txt?\n\nb.txt cannot go to the Trash: its file system has no Trash you can write to.", message);
+            Assert.Equal(new DialogField("", "b.txt cannot go to the Trash: its file system has no Trash you can write to.", FieldKind.Warning), message![^1]);
             Assert.Equal([$"Move to _{TrashBin.Name}", "Delete _permanently", "_Cancel"], offered.Single());
         }
     }
@@ -1216,11 +1247,11 @@ public sealed partial class BrowserViewTests
         IEnumerable<bool> Body(Harness h)
         {
             h.Browser.TrashUnavailable = _ => throw new UnauthorizedAccessException("No access.");
-            string? message = null;
+            IReadOnlyList<DialogField>? message = null;
             h.Browser.Choose = (_, text, choices, chosen) => { message = text; chosen(choices.Length - 1); };
             Press(h, Key.Delete);
             yield return true;
-            Assert.Equal("Delete a.txt?", message);
+            Assert.Equal(BrowserView.DeleteQuestion([EntryNamed("a.txt")]), message);
         }
     }
 
@@ -1486,7 +1517,7 @@ public sealed partial class BrowserViewTests
             List<string> menu = MenuNames(h);
             List<string> palette = PaletteOf(h).Select(command => command.Name).ToList();
             yield return true;
-            Assert.Equal(menu, palette);
+            Assert.Equal(menu.Append("Context menu"), palette);
         }
     }
 
@@ -1548,7 +1579,7 @@ public sealed partial class BrowserViewTests
     [Fact]
     public void Clicking_a_hint_performs_its_key()
     {
-        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 110);
 
         IEnumerable<bool> Body(Harness h)
         {

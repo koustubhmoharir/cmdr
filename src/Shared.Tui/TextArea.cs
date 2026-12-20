@@ -439,4 +439,31 @@ public class TextArea : Terminal.Gui.Editor.Editor
         text = property?.GetValue(value) as string;
         return true;
     }
+
+    /// <summary>
+    /// Scrolls the viewport by one visible row, and leaves the caret and the selection where they are. Nothing changes when the viewport is
+    /// already at an end of the content, or when the caret's row would leave the viewport after the scroll. The caret's row is the visible
+    /// line index less the viewport's top, so the index is the one the editor scrolls by (wrapped rows and folds included).
+    /// </summary>
+    /// <param name="delta">The rows to scroll: 1 moves the top row down (the content up), -1 moves it up.</param>
+    public void ScrollRow(int delta)
+    {
+        int target = Viewport.Y + delta;
+        int maxTop = Math.Max(0, GetContentHeight() - Viewport.Height);
+        if (target < 0 || target > maxTop)
+        {
+            return;
+        }
+
+        // The rows move with the top, so the caret's row after the scroll is its row before it, less the delta.
+        int row = CaretVisibleRow - target;
+        if (row < 0 || row >= Viewport.Height)
+        {
+            return;
+        }
+
+        // The base's ScrollVertical does not clamp, so the ends are checked above.
+        ScrollVertical(delta);
+        SetNeedsDraw();
+    }
 }

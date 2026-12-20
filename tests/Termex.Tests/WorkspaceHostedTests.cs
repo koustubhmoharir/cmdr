@@ -246,7 +246,7 @@ public sealed class WorkspaceHostedTests
             }
             else
             {
-                tab.View.NewKeyDownEvent(Key.E.WithCtrl);
+                tab.View.NewKeyDownEvent(Key.E.WithAlt);
                 tab.View.NewKeyDownEvent(Key.X);
             }
 

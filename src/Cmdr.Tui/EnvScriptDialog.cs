@@ -103,11 +103,8 @@ internal sealed class EnvScriptDialog : Dialog<bool>, IScopedDialog
         AddButton(ok);
         AddButton(remove);
         AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter must mean OK.
-        ok.IsDefault = true;
-        remove.IsDefault = false;
-        cancel.IsDefault = false;
         TabRing.Attach(this);
     }
 

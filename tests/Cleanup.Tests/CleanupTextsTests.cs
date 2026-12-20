@@ -93,9 +93,9 @@ public sealed class CleanupTextsTests
     [Fact]
     public void The_notes_of_kept_and_missing_rows_say_what_they_mean()
     {
-        Assert.Equal("Refused by the checks, with the reasons.", CleanupTexts.KeptNote(0));
+        Assert.Equal("These items failed a check. Disabled items cannot be deleted.", CleanupTexts.KeptNote(0));
         Assert.Equal(
-            "Refused by the checks, with the reasons. 1 process of another user could not be looked into, so their files may be in use.",
+            "These items failed a check. Disabled items cannot be deleted. 1 process of another user could not be looked into, so their files may be in use.",
             CleanupTexts.KeptNote(1));
         Assert.Contains("protects nothing", CleanupTexts.MissingNote("excluded"));
         Assert.Contains("allows nothing", CleanupTexts.MissingNote("allowed"));
@@ -171,10 +171,11 @@ public sealed class CleanupTextsTests
     [Fact]
     public void The_columns_drop_the_count_and_then_the_last_used_time_as_the_width_narrows()
     {
-        CleanupColumnLayout wide = CleanupColumns.For(100);
+        CleanupColumnLayout wide = CleanupColumns.For(200);
         Assert.Equal(CleanupColumns.ItemsWidth, wide.ItemsWidth);
         Assert.Equal(CleanupColumns.LastUsedWidth, wide.LastUsedWidth);
-        Assert.Equal(55, wide.NameWidth);
+        Assert.Equal(52, wide.NameWidth);
+        Assert.Equal(wide, CleanupColumns.For(300));
 
         CleanupColumnLayout sixty = CleanupColumns.For(60);
         Assert.Equal(0, sixty.ItemsWidth);

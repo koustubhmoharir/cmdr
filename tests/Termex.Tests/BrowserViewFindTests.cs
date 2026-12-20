@@ -147,7 +147,7 @@ public sealed partial class BrowserViewTests
     [Fact]
     public void The_hints_and_the_palette_show_the_find_keys_while_a_search_runs()
     {
-        Scenario(FindTree, Body, width: 100, height: 24);
+        Scenario(FindTree, Body, width: 120, height: 24);
 
         IEnumerable<bool> Body(Harness h)
         {

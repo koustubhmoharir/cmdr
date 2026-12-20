@@ -130,9 +130,9 @@ public sealed class ScopedDialogTests : IDisposable
 
         IEnumerable<bool> Steps(Rig rig)
         {
-            // A large file opens in edit mode, so Ctrl+E shows the view, which renders the file first.
+            // A large file opens in edit mode, so Alt+E shows the view, which renders the file first.
             rig.Window.ActivateSession();
-            rig.Window.NewKeyDownEvent(Key.E.WithCtrl);
+            rig.Window.NewKeyDownEvent(Key.E.WithAlt);
 
             Dialog question = Assert.IsAssignableFrom<Dialog>(rig.Scope.TopDialog);
             Assert.Equal("Large file", question.Title);
@@ -143,7 +143,7 @@ public sealed class ScopedDialogTests : IDisposable
             Assert.False(rig.Window.View.Visible);
 
             // Render is the default: Enter shows the view once the question has closed.
-            rig.Window.NewKeyDownEvent(Key.E.WithCtrl);
+            rig.Window.NewKeyDownEvent(Key.E.WithAlt);
             Assert.IsAssignableFrom<Dialog>(rig.Scope.TopDialog);
             rig.App.Keyboard.RaiseKeyDownEvent(Key.Enter);
             foreach (bool tick in Until(() => !rig.Scope.HasOpenDialog, "the render question closed")) yield return tick;
@@ -198,7 +198,7 @@ public sealed class ScopedDialogTests : IDisposable
 
     private static void MakeDirtyAndChangeOnDisk(Rig rig, string path)
     {
-        rig.Window.NewKeyDownEvent(Key.E.WithCtrl);
+        rig.Window.NewKeyDownEvent(Key.E.WithAlt);
         rig.App.Keyboard.RaiseKeyDownEvent(new Key('X'));
         File.WriteAllText(path, "# Changed on disk\n");
     }

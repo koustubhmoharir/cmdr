@@ -61,7 +61,7 @@ one cannot be closed.
 
 | Key or gesture | Action |
 |---|---|
-| Lang Serv (N) or Shift+F12 | Show running language servers for all projects. Choose Restart or Stop for a server. |
+| Lang Serv (N) or Shift+F12 | Open the language servers dialog. Ctrl+Shift+L also opens it from an editor. |
 | Enter or double-click | Open the file, or enter the folder |
 | Ctrl+Enter | Open with: choose the editor for the file under the cursor, from a menu beside its row |
 | Right / Left or Alt+Up | Enter the folder / go up; on a file, Right shows its preview |
@@ -100,7 +100,8 @@ one cannot be closed.
 | F5 | Refresh |
 | Click a column header | Sort by it, and again to reverse |
 | Right-click a Size, Modified or Mode header | The format of that column |
-| Right-click, Shift+F10 or Ctrl+F1 | Menu of the browser's commands |
+| Right-click or Shift+F10 | Open the context menu for the selected item |
+| Ctrl+F1 | Open the browser command palette |
 | Shift+F1 | Copy a path of the entry under the cursor |
 | Esc | Stop or close a search, then clear the marks, then return to the last document |
 
@@ -145,9 +146,9 @@ a find with a text, termex asks before it is replaced.
 | Key | In the field | In the list |
 | --- | --- | --- |
 | Enter | Open the file under the cursor | The same. On a folder: show it when nothing is typed, or else search in it |
-| Down, Tab | Go to the list: Down to the next row, Tab to the same row | Down moves the cursor |
+| Down, Tab | Focus the current result without moving the cursor | Down moves the cursor |
 | Letters and digits, Backspace | Type | Type in the field |
-| Up | | Moves the cursor, and on the first row goes back to the field |
+| Up | Stay in the field | Moves the cursor, and on the first row goes back to the field |
 | Ctrl+B | Pin or unpin the file or folder under the cursor | The same |
 | Ctrl+X | Cut the selected text | Remove the file under the cursor from the recent files |
 | Alt+0 | Expand or collapse all the rows | The same |
@@ -336,10 +337,15 @@ permanently, or leave them where they are. On Linux the Trash is the freedesktop
 
 ## Text editor
 
-The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search,
-F3 / Shift+F3 find the next / previous match, Ctrl+R replaces (Ctrl+H does too, but is not shown, as many
-terminals send it as Backspace) and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
-termex closes. Ctrl+Z and Ctrl+Y undo and redo. Ctrl+F1 opens
+Ctrl+Up and Ctrl+Down scroll one visible row, keeping the caret and selection in place.
+Scrolling stops when the caret would leave the screen. Alt+W toggles wrapping. It starts
+on and is shared for the session across text tabs, Markdown source and rendered code
+blocks, and browser and reference previews. In a search field Alt+W toggles Whole word.
+With wrapping off, use Shift+Left and Shift+Right to scroll a preview without its cursor.
+
+The text editor shows line numbers, and supports selection, clipboard, undo and redo, and literal tabs. Ctrl+F opens search above the text,
+F3 / Shift+F3 find the next / previous match, Ctrl+R replaces and Ctrl+G goes to a line. Alt+L shows or hides the line numbers, in every text tab until
+termex closes. Ctrl+Z and Ctrl+Y undo and redo. Shift+F10 opens the context menu at the caret. Ctrl+F1 opens
 the command palette, which lists these keys. The bottom rows show the key hints, and above them a message
 line with the encoding, the newline convention, the caret's line and column, and the line count. The search
 bar opens above the message line. Text files are limited to 16 MiB and must decode
@@ -358,24 +364,55 @@ For editor-specific controls and format limits, see the linked editor guides abo
 
 Open a C# (`.cs`), Go (`.go`) or TypeScript (`.ts`, `.tsx`, `.mts`, `.cts`) file
 in Text. Press **Ctrl+F1** and choose **Language server** to start a server, or run
-a code command directly. Before starting a server, termex shows its executable, arguments and
-project directory. Only choose **Trust and start** for projects and tools you trust.
-Loading a project can execute code. Cancel leaves the file editable. Nothing is
-installed or launched just by opening a file in a fresh workspace.
+a code command directly. Opening a file alone never installs or launches a server.
+Project loading can execute code, including custom analyzers. Before the first launch,
+termex asks you to trust the repository or, outside a repository, the project directory.
+**Details** shows the full paths and command. Esc leaves the file editable.
+Trust persists, covers subfolders and is [shared with logvu](logvu.md#trust).
+In a trusted folder the server starts automatically unless a solution choice is needed.
+
+Choose **Manage trusted folders** from the F10 menu or the language servers dialog
+to add or remove a directory. Removing an approval stops servers in this workspace
+that lose trust. A separate approval for a subfolder remains in effect.
 
 | Key or palette command | Action |
 | --- | --- |
 | F12 | Jump to a definition. Choose from a filtered list if there are several. |
-| Shift+F12 | List references. The palette also offers references including the declaration and reopening the last list. |
+| Shift+F12 | Show references below the editor. The palette also offers references including the declaration and reopening the last list. |
+| Ctrl+Shift+L | Manage all running language servers. |
 | Alt+Left / Alt+Right | Go back / forward through jumps to open tabs. |
-| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Enter to apply, Esc to dismiss. Tab still indents. |
-| Ctrl+Shift+O | Filter the document outline by symbol or containing type and jump to a name. |
-| Toggle fold / Expand all folds | Collapse or expand the current region, or show the whole file. |
+| Ctrl+Space | Complete at the caret. Once connected, typing an identifier or trigger character also requests suggestions. Use Up / Down, Page Up / Page Down or the wheel. Enter, Tab or a click applies a suggestion. Esc dismisses the list. |
+| Alt+O | Open the outline at the current symbol. Filter by name or containing type, then press Enter to jump. |
+| Alt+Z | Toggle the region at the caret. Clicking the marker beside a declaration also toggles it. |
+| Alt+0 | Expand all folds if any are collapsed, otherwise collapse all. |
 | Language server | Inspect, restart or stop the server, or choose a different absolute root directory for this tab. |
 
+C#, Go and TypeScript have local brace folding before the language server starts.
+The server can add regions such as comments and imports. A dim `{...}` beside a
+declaration stands for its hidden body. Alt+L leaves the fold markers visible.
+
+Completion symbols indicate the kind of suggestion. The border arrows indicate more suggestions.
+When the server provides a signature or documentation, it appears beside the list or below it in a
+narrow editor. If there is too little room, only the list appears. Tab indents when the list is closed.
+
+Press Shift+F10 for the context menu at the caret, or right-click a symbol for **Go to definition** or **Find all references**.
+The command uses the clicked position even when the caret is elsewhere.
 If a terminal intercepts a shortcut, use the palette. Esc cancels a pending request.
 An accepted completion and its same-file import edits undo together. Items requiring
 snippets or commands, remote locations and decompiled virtual documents are unsupported.
+
+#### Working with references
+
+Results form a folder and file tree. Each match shows its line, column and source text.
+Type to filter by path or source text. Use Up and Down to select, Left and Right
+to collapse or expand, and Right on a match to preview it with its path and filename above the text. Left returns from preview.
+Shift+Left and Shift+Right scroll long lines. Enter or a click jumps to the source.
+Alt+0 folds or expands the tree. Drag the separator to resize the pane.
+F6 switches focus between the editor and the results.
+
+Press **Ctrl+T** in the results or click **Move to tab** to keep that list in
+its own tab while you search for other symbols. Results are snapshots. Run the
+search again after editing. Esc clears the filter first, then closes the list.
 
 #### Installing language servers
 
@@ -407,10 +444,22 @@ PATH and its version may differ from the version pinned for the project.
 
 **Server and project versions.** Roslyn needs a .NET 10 or later runtime.
 Keep the SDK and targeting packs the project requires, including any SDK pinned
-in global.json. The server selects a containing solution or project and loads
-in the background. Retry a query if indexing was still in progress. Go uses a
-covering go.work or the module directory. Building gopls v0.25.0 requires Go 1.27,
-which Go can download automatically when toolchain switching is enabled.
+in global.json. When Roslyn loads a solution or project, termex queues the first
+command until project loading finishes. You can keep editing while it loads.
+Moving the caret or editing the document cancels the pending navigation.
+If loading takes more than three minutes, check the selected root and try again.
+
+When several solutions list the nearest C# project, termex offers the outermost
+solution first. The choice lasts for the workspace. To switch, use **Language server**
+then **Change solution**. If one matching server is already running, termex can reuse it.
+
+When you open a C# file in a nested repository, termex can reuse a running
+parent solution that lists its project. For example, after navigating from
+ChoiceBox to the Terminal.Gui fork, Shift+F12 searches both the fork and the
+rest of Cmdr.slnx. An explicit root overrides discovery.
+
+Go uses a covering go.work or the module directory. Building gopls v0.25.0
+requires Go 1.27, which Go can download automatically when toolchain switching is enabled.
 The project's go.mod and build tags still govern source language features.
 TypeScript server selection does not change the project's emitted JS target
 or Node runtime. The legacy wrapper 6.1.0 requires Node 22.22.2 or newer.
@@ -420,9 +469,10 @@ tab using a server, choose **Stop**, **Leave running** or **Cancel close**.
 Closing several tabs asks once per affected server. A server left running stays
 available when you reopen a file in the same project.
 
-Click **Lang Serv (N)** in the directory browser or press Shift+F12 to manage
-running servers, including those with no open tabs. Filter by language or project
-directory and choose **Stop** or **Restart**. Restart reconnects open buffers
+Press **Ctrl+Shift+L** or choose **Language servers** from the F10 menu.
+In the directory browser you can also click **Lang Serv (N)** or press Shift+F12.
+Each row shows the language, project root and number of open tabs. Select a row
+and choose **Stop** or **Restart**. Restart reconnects open buffers
 with their unsaved text. Quitting termex stops every server without this prompt.
 
 Optional overrides go in the same [settings.json](#columns-and-formats) as browser

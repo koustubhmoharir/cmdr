@@ -3,16 +3,19 @@ namespace Cleanup.Tui;
 /// <summary>The kinds of row of the cleanup tab.</summary>
 public enum CleanupRowKind
 {
+    Safe,
+    Directory,
+
     /// <summary>A category: its title, its size and its count. Expands to its items.</summary>
     Category,
 
     /// <summary>An item that may go, below its category.</summary>
     Item,
 
-    /// <summary>The <c>Kept</c> row: what the checks refused. Expands to a row for each category that refused something.</summary>
+    /// <summary>The <c>Not safe to delete</c> row: what the checks refused. Expands to a row for each category that refused something.</summary>
     Kept,
 
-    /// <summary>A category under <c>Kept</c>, with the count it refused. Expands to its refused items.</summary>
+    /// <summary>A category under <c>Not safe to delete</c>, with the count it refused. Expands to its refused items.</summary>
     KeptCategory,
 
     /// <summary>An item the checks refused, with the reason.</summary>
@@ -27,7 +30,7 @@ public enum CleanupRowKind
 
 /// <summary>The identity of a row: its kind and its key, a category's id, an item's path, or a missing path's member and path.</summary>
 /// <param name="Kind">The kind of the row.</param>
-/// <param name="Id">The key within the kind. Empty for the rows that are single, such as <c>Kept</c>.</param>
+/// <param name="Id">The key within the kind. Empty for the rows that are single, such as <c>Not safe to delete</c>.</param>
 public readonly record struct CleanupRowKey(CleanupRowKind Kind, string Id);
 
 /// <summary>What a row's box shows: none for a row that has no box, off, on, or some of its items ticked.</summary>
@@ -51,8 +54,8 @@ public enum CleanupBox
 /// the row is the cursor's.
 /// </summary>
 /// <param name="Key">The row's identity.</param>
-/// <param name="Depth">0 for the top rows, 1 below them, 2 for the refused items below a category under <c>Kept</c>.</param>
-/// <param name="Title">The category's title, the path, or the word of the row (<c>Kept</c>, <c>Paths not found</c>).</param>
+/// <param name="Depth">0 for the top rows, 1 below them, 2 for the refused items below a category under <c>Not safe to delete</c>.</param>
+/// <param name="Title">The category's title, the path, or the word of the row (<c>Not safe to delete</c>, <c>Paths not found</c>).</param>
 /// <param name="Expandable">Whether the row has rows below it.</param>
 /// <param name="Expanded">Whether those rows are shown.</param>
 /// <param name="ShowPath">The path that Enter shows in a browser, or null when the row has none.</param>
@@ -80,4 +83,6 @@ public sealed record CleanupRow(
     string? CategoryId,
     string? Reason,
     string? Note,
-    string? Cost = null);
+    string? Cost = null,
+    bool PartialSize = false,
+    string? Progress = null);

@@ -29,18 +29,18 @@ namespace Mdedit.Tui;
 /// </para>
 /// <para>
 /// <b>Modes.</b> The window opens in read mode (see <b>Read mode</b>), except that a new file (one that does not exist yet) opens in edit mode, and a
-/// large file (over <see cref="LargeFileBytes"/> on disk) opens in edit mode with <see cref="LargeFileOpened"/>. Ctrl+E switches between the modes, and Esc goes from edit mode to view mode. The view is
+/// large file (over <see cref="LargeFileBytes"/> on disk) opens in edit mode with <see cref="LargeFileOpened"/>. Alt+E switches between the modes, and Esc closes an open search. The view is
 /// rendered from the buffer when the buffer's version moved since its last render (see <see cref="RenderBuffer"/>). Ctrl+Z and Ctrl+Y undo
 /// and redo the buffer in view mode; in edit mode the editor's own keys do it.
 /// </para>
 /// <para>
-/// <b>Read mode.</b> Ctrl+R shows the view read-only: it is view mode with <see cref="_reading"/> set, and edit mode never is. From edit mode it
+/// <b>Read mode.</b> Alt+R shows the view read-only: it is view mode with <see cref="_reading"/> set, and edit mode never is. From edit mode it
 /// goes through view mode, so the caret and the selection carry over. Every key and paste that would change the text is refused with
 /// <see cref="ReadOnlyMessage"/> (see <see cref="RefuseReadOnly"/>), while copy, search, folding, links, the outline and the other commands work.
 /// The keys of <see cref="ReadKeys"/> (h, j, k, l and H, J, K, L, w, b and W, B, Ctrl+J, Ctrl+K, Space, g, G, /, n, N, :, c, C, z, 0 to 6, o,
 /// Enter, Ctrl+H or Backspace, Ctrl+L, <, > and e) run the
 /// commands they stand for, as their modifier keys do; e leaves read mode for view mode (see <see cref="ShowEditableView"/>). A plain click on a
-/// link follows it, as a Ctrl+click does in view mode. Ctrl+E goes to edit mode from read mode. Every window of a tab starts in read mode, except
+/// link follows it, as a Ctrl+click does in view mode. Alt+E goes to edit mode from read mode. Every window of a tab starts in read mode, except
 /// a new or large file, which starts in edit mode.
 /// </para>
 /// <para>
@@ -126,10 +126,10 @@ internal sealed partial class MainWindow : Window, ISearchHost
     internal static readonly Key LineNumbersKey = Key.L.WithAlt;
 
     /// <summary>The key that switches between view mode and edit mode.</summary>
-    internal static readonly Key ModeKey = Key.E.WithCtrl;
+    internal static readonly Key ModeKey = Key.E.WithAlt;
 
     /// <summary>The key that shows the view read-only (read mode), from view mode or edit mode. It does nothing in read mode.</summary>
-    internal static readonly Key ReadKey = Key.R.WithCtrl;
+    internal static readonly Key ReadKey = Key.R.WithAlt;
 
     /// <summary>The message of an edit refused in read mode: the text does not change.</summary>
     internal const string ReadOnlyMessage = "Read-only: e to edit";
@@ -247,10 +247,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
         _folds.UpdateRequested += ScheduleFoldUpdate;
         _search = new DocumentSearch(this, new ModeSearchTarget(_view, _editor, _folds, () => _editing));
         _hints.Follow(_search.Bar);
+        _search.Bar.PassThroughKeys.Add(Key.R.WithCtrl);
+        _search.Bar.EscapeCloses = true;
 
-        // The search bar sits above the message line. It is shown with the document area one row shorter (see ShowSearchBar).
+        // The search bar sits above the document. It is shown with the document area one row shorter (see ShowSearchBar).
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(3);
+        _search.Bar.Y = 0;
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;
@@ -279,6 +281,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
             }
         };
         _editor.KeyPressed += ClearMessage;
+        _editor.WrapRequested += ToggleWrap;
+        ApplyReadingPreferences();
 
         // A new file (one that does not exist yet) opens in edit mode, as does a large file, which says so. Any other file opens in read mode.
         bool editing = large || !file.File.Exists;
@@ -346,13 +350,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
     private IApplication Ui => App ?? throw new InvalidOperationException("The window is not running in an application.");
 
     /// <summary>
-    /// The window's keys that the view and the editor do not take. Ctrl+Q asks the host to quit and Ctrl+O asks it to browse, and Ctrl+E switches
+    /// The window's keys that the view and the editor do not take. Ctrl+Q asks the host to quit and Ctrl+O asks it to browse, and Alt+E switches
     /// the mode, in both modes, Alt+O opens the outline (see <see cref="HandleOutlineKey"/>), Ctrl+G goes to a line (see <see cref="HandleGoToLineKey"/>),
     /// and Alt+L shows or hides the line numbers (see <see cref="ToggleLineNumbers"/>). Shift+F1 is not taken: it reaches the workspace.
-    /// In edit mode Esc closes an open search or else
-    /// returns to view mode, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
+    /// In edit mode Esc closes an open search, and Ctrl+F, F3 and Shift+F3 search (see <see cref="HandleEditKey"/>). In view mode typed characters, Backspace and
     /// Delete, and Enter, edit the text (see <c>MainWindow.ViewEditing.cs</c>), Ctrl+V and Ctrl+X paste and cut (see <c>MainWindow.ViewPaste.cs</c>),
-    /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply. Ctrl+R shows read
+    /// Esc is swallowed (or closes an open search), Ctrl+Z and Ctrl+Y undo and redo, and the view's search and copy keys apply. Alt+R shows read
     /// mode from view or edit mode; in read mode those editing keys are refused with <see cref="ReadOnlyMessage"/> and nothing else changes.
     /// </summary>
     /// <inheritdoc/>
@@ -383,9 +386,27 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == SourceEditor.WrapKey)
+        {
+            ToggleWrap();
+            return true;
+        }
+
         if (key == ModeKey)
         {
             ToggleMode();
+            return true;
+        }
+
+        if (key == Key.R.WithCtrl)
+        {
+            bool wasOpen = _search.IsOpen;
+            var query = _search.Bar.Query;
+            ShowEdit();
+            _search.Open(focusBar: false);
+            if (wasOpen) _search.RestoreQuery(query);
+            TextAreaReplace.Run(Ui, this, _editor, _search.Bar, _search.Pattern,
+                _search.Matches.Select(range => new Shared.Core.SearchMatch(range.Start, range.End - range.Start)).ToArray());
             return true;
         }
 
@@ -492,7 +513,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     // ----- Modes -----
 
     /// <summary>
-    /// The keys of edit mode that the editor does not take. Esc closes an open search, and otherwise returns to view mode. Ctrl+F opens the
+    /// The keys of edit mode that the editor does not take. Esc closes an open search and otherwise does nothing. Ctrl+F opens the
     /// search with the focus in its field; F3 and Shift+F3 go to the next and previous match; Alt+0 toggles all the folds (see
     /// <see cref="EditorFolds.ToggleAll"/>). <c>/</c>, <c>n</c> and <c>N</c> are text here.
     /// </summary>
@@ -504,11 +525,6 @@ internal sealed partial class MainWindow : Window, ISearchHost
             {
                 _search.Close();
             }
-            else
-            {
-                ShowView();
-            }
-
             return true;
         }
 
@@ -533,7 +549,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
         return false;
     }
 
-    /// <summary>Ctrl+E: edit mode from view mode, and view mode from edit mode.</summary>
+    /// <summary>Alt+E: edit mode from view mode, and view mode from edit mode.</summary>
     private void ToggleMode()
     {
         if (_editing)
@@ -580,7 +596,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// Ctrl+R: shows the view read-only, with the caret and the selection where they are. From edit mode the view is shown first (see
+    /// Alt+R: shows the view read-only, with the caret and the selection where they are. From edit mode the view is shown first (see
     /// <see cref="ShowView"/>), and read mode is not entered when that declines a large file's render. Does nothing in read mode.
     /// </summary>
     private void ShowRead()
@@ -999,7 +1015,8 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// <inheritdoc/>
     void ISearchHost.ShowSearchBar(bool open)
     {
-        _content.Height = Dim.Fill(open ? 3 : 2);
+        _content.Y = open ? 1 : 0;
+        _content.Height = Dim.Fill(2);
         _search.Bar.Visible = open;
         SetNeedsLayout();
     }
@@ -1223,7 +1240,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
             Ui,
             this,
             "Save",
-            $"{FileName} changed on disk since it was opened. Overwrite it, reload it, or cancel?",
+            Confirm.FileQuestion(_opened.Path, "Overwrite it, reload it, or cancel?", "The file changed on disk since it was opened."),
             ["Overwrite", "Reload", "Cancel"],
             choice => answered(choice switch
             {
@@ -1353,7 +1370,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void AskReloadOverMine(Action<bool> answered)
     {
-        Confirm.Choose(Ui, this, "Changed on disk", $"{FileName} changed on disk. Reload it or keep your changes?", ["Keep mine", "Reload"], choice => answered(choice == 1));
+        Confirm.Choose(Ui, this, "Changed on disk", Confirm.FileQuestion(_opened.Path, "The file changed on disk. Reload it or keep your changes?", "Reloading discards your unsaved changes."), ["Keep mine", "Reload"], choice => answered(choice == 1));
     }
 
     /// <summary>
@@ -1362,13 +1379,9 @@ internal sealed partial class MainWindow : Window, ISearchHost
     /// </summary>
     private void AskKeepDeleted(Action<bool> answered)
     {
-        string message = $"{FileName} was deleted or moved on disk.";
-        if (_dirty)
-        {
-            message += " Close discards your unsaved changes.";
-        }
+        string? warning = _dirty ? "Close discards your unsaved changes." : null;
 
-        Confirm.Choose(Ui, this, "Deleted on disk", message, ["Keep", "Close"], choice => answered(choice != 1));
+        Confirm.Choose(Ui, this, "Deleted on disk", Confirm.FileQuestion(_opened.Path, "The file was deleted or moved on disk. Keep it or close it?", warning), ["Keep", "Close"], choice => answered(choice != 1));
     }
 
     private bool OnExternalTick()
@@ -1390,6 +1403,7 @@ internal sealed partial class MainWindow : Window, ISearchHost
     internal void ActivateSession()
     {
         _active = true;
+        ApplyReadingPreferences();
 
         // Another tab may have changed the choice of the run while this one was hidden.
         if (_editor.ShowLineNumbers != _display.LineNumbers)

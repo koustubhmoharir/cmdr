@@ -193,11 +193,11 @@ internal sealed partial class MainWindow : Window
         _message = new MessageLine { X = 0, Y = Pos.AnchorEnd(2), Width = Dim.Fill(), Height = 1 };
         _hints = new HintsLine { X = 0, Y = Pos.AnchorEnd(1), Width = Dim.Fill(), Height = 1 };
 
-        // The search bar takes the row above the message line, when it is open (see ShowSearchBar). The search is the shared one of the grids (dbx's).
+        // The search bar takes the first row when it is open (see ShowSearchBar). The search is the shared one of the grids (dbx's).
         _search = new GridSearchController(this) { FindAsync = FindMatchAsync, Invoke = _invoke };
         _hints.Follow(_search.Bar);
         _search.Bar.X = 0;
-        _search.Bar.Y = Pos.AnchorEnd(3);
+        _search.Bar.Y = 0;
         _search.Bar.Width = Dim.Fill();
         _search.Bar.Height = 1;
         _search.Bar.Visible = false;

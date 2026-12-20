@@ -160,10 +160,8 @@ internal sealed class InputDialog : Dialog<IReadOnlyDictionary<string, string>>,
         };
         AddButton(ok);
         AddButton(cancel);
+        DefaultButtonIndex = 0;
 
-        // Terminal.Gui makes the last button added the default; Enter must mean OK.
-        ok.IsDefault = true;
-        cancel.IsDefault = false;
 
         // Each popup is added last, so that it is drawn over the fields and the buttons. It never has the focus: its pick field keeps it.
         for (int i = 0; i < requests.Count; i++)

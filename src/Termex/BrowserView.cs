@@ -33,7 +33,7 @@ internal sealed partial class BrowserView : View
 
     internal void ShowServerCount(int count)
     {
-        _serversHint = KeyHints.Bound(ServersKey, $"Lang Serv ({count})");
+        _serversHint = KeyHints.Bound(ServersKey, $"⇧F12 Lang Serv ({count})");
         ShowHints();
     }
     private BrowserPane _active;
@@ -60,7 +60,7 @@ internal sealed partial class BrowserView : View
     /// Asks a question with buttons, the first being the default, in the browser's tab: the title, the message, the buttons, and the callback that
     /// receives the index of the button, or null when cancelled. Replaced by tests.
     /// </summary>
-    internal Action<string, string, string[], Action<int?>> Choose { get; set; }
+    internal Action<string, IReadOnlyList<DialogField>, string[], Action<int?>> Choose { get; set; }
 
     /// <summary>Why an item cannot go to the Trash, or null when it can. Its exceptions are no warning. Replaced by tests.</summary>
     internal Func<string, string?> TrashUnavailable { get; set; } = TrashBin.Unavailable;
@@ -218,6 +218,13 @@ internal sealed partial class BrowserView : View
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
+        if (key == Key.F10.WithShift && !_active.List.HasFocus && !_active.IsPreviewing)
+        {
+            _active.List.SetFocus();
+            _active.List.NewKeyDownEvent(key);
+            return true;
+        }
+
         if (key == Key.L.WithCtrl)
         {
             _active.FocusPath();
@@ -308,14 +315,16 @@ internal sealed partial class BrowserView : View
         return ListKey(key);
     }
 
-    // The keys of the name find's field. Down moves the cursor one row down and Enter acts on the cursor's row, both in the list, which takes the focus.
+    // Down focuses the current row; Enter acts on it.
     // Ctrl+B pins the cursor's row. The letters are the field's own, and the other keys are left to the field.
     private bool FindFieldKey(Key key)
     {
+        if (key == Key.CursorUp) return true;
+
         if (key == Key.CursorDown || key == Key.Enter)
         {
             _active.List.SetFocus();
-            _active.List.NewKeyDownEvent(key);
+            if (key == Key.Enter) _active.List.NewKeyDownEvent(key);
             return true;
         }
 
@@ -581,15 +590,15 @@ internal sealed partial class BrowserView : View
     // which it opens. While the active pane shows a file, the hints are the preview's, with the cursor or without it.
     private void ShowHints()
     {
-        Hint right = _active.IsPreviewing || _active.IsNameFind
-            ? KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"))
-            : KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        Hint right = KeyHints.Join(KeyHints.Bound(Key.F10, "F10 Menu"), KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
         if (_active.IsPreviewing)
         {
             _hints.Show(FilePreview.Hints(_active.Preview.ShowsCursor), right);
             return;
         }
 
+        if (!_active.IsNameFind) right = KeyHints.Join(KeyHints.Bound(Key.F.WithCtrl, "^F Find"), right);
+        if (!_active.ContentFind.HasFieldFocus) right = KeyHints.Join(KeyHints.Bound(Key.F10.WithShift, "⇧F10 Context"), right);
         if (_active.IsNameFind)
         {
             _hints.Show(_active.FindField.HasFocus ? NameFieldHints : NameListHints, right);

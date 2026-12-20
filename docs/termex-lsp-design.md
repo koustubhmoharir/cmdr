@@ -19,8 +19,8 @@ each command accessible when a terminal intercepts the shortcut.
 | Go to definition | F12 | Jump for one result. For several, show a filterable location list. |
 | Find references | Shift+F12 | List usages by file and line. Offer Include declaration and Reopen last results. |
 | Complete | Ctrl+Space | Show suggestions at the caret. Also trigger on typing a server trigger character or after a short pause in an identifier once connected. |
-| Document outline | Ctrl+Shift+O | Search the current file's symbol tree by name or containing type. Enter jumps to the name. |
-| Toggle fold | Palette | Collapse or expand the innermost region at the caret. Also offer Expand all. |
+| Document outline | Alt+O | Search the current file's symbol tree by name or containing type. Enter jumps to the name. |
+| Toggle fold | Alt+Z | Collapse or expand the innermost region at the caret. Alt+0 toggles all folds. |
 | Back / Forward | Alt+Left / Alt+Right | Traverse successful jumps using workspace history. |
 | Language server | Palette | Show command, root, state, capabilities and recent server output. Allow start, restart, stop and change root. |
 
@@ -53,13 +53,14 @@ saving and quitting must work with no server installed or while one is starting.
 Prefer existing tools. Offer a per-user installation only on explicit requests for a missing default server. See [installation and version selection](termex.md#installing-language-servers). Store enabled state, executable, argument array, settings
 and per-folder overrides under `languageServers` in the existing user settings file.
 Preserve unknown settings. Resolve commands from user configuration or trusted tool
-locations, never implicitly from the browsed directory. Show the resolved executable
-and root before first launch and let the user trust that combination. Project loading
-can run build tools. A declined prompt leaves Text usable. Trust lasts for the lifetime of the server. A later launch requires a new decision.
+locations, never implicitly from the browsed directory. Project loading can run build tools.
+Ask for folder trust before launch when needed. Details shows the resolved command.
+Trust persists in logvu’s store and covers descendants. A trusted workspace starts
+without a prompt unless a solution choice is needed.
 
 | Files and LSP language ID | Suggested server | Root policy |
 | --- | --- | --- |
-| .cs · csharp | [Microsoft Roslyn](https://www.nuget.org/packages/roslyn-language-server) | Prefer a containing .slnx or .sln that includes the project, then the nearest .csproj directory. Warn and prefer the project directory when several solutions are present. |
+| .cs · csharp | [Microsoft Roslyn](https://www.nuget.org/packages/roslyn-language-server) | Prefer a containing .slnx or .sln that includes the project, then the nearest .csproj directory. Offer a solution choice when several solutions contain the project, unless a matching choice or session resolves it. |
 | .go · go | [gopls](https://go.dev/gopls/workspace) | Prefer the enclosing go.work covering the module, then go.mod. Let gopls determine build context. |
 | .ts, .mts, .cts · typescript and .tsx · typescriptreact | [TypeScript 7 native LSP](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) or [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) for older compilers | Nearest tsconfig.json, then package.json. Use an explicit common root for a multi-package workspace when needed. |
 | Later, .fs, .fsi, .fsx · fsharp | [FsAutoComplete](https://github.com/fsharp/FsAutoComplete) | Reuse solution discovery with .fsproj and add script handling. Verify any project-load requests separately. |
@@ -78,14 +79,16 @@ for SDK-style projects. The standalone tool is a prerelease. The guide lists the
 roslyn-language-server --stdio --autoLoadProjects --telemetryLevel off
 ```
 
-Send one workspace folder for the chosen root. Roslyn checks
-`dotnet.defaultSolution` in .vscode/settings.json before looking for a single
-.sln or .slnx at the root. Otherwise it may discover projects recursively up to
-a limit. Show any conflicting setting before launch. For ambiguous roots, verify
-explicit solution loading against the pinned version before offering a solution
-picker. Until then offer a narrower project root and avoid a broad automatic scan.
-Do not rewrite VS Code settings. Distinguish protocol initialization from background
-project loading. Test cross-project references in Cmdr.slnx after loading completes.
+For an identified solution, omit `--autoLoadProjects` and send `solution/open`
+with the chosen solution URI after initialization. Prefer the outermost matching
+solution and remember choices per project for the workspace lifetime.
+Do not rewrite VS Code settings. Roslyn can return empty results or decompiled
+definitions while projects are loading. For explicit solutions and automatic
+project loading with a project or solution at the root, wait for
+`workspace/projectInitializationComplete` before attaching buffers and running
+queued commands. Loose files can receive no such notification. Test the first
+definition request from a cold start, including navigation from AddDialog to
+ChoiceBox and from ChoiceBox to the Terminal.Gui fork in Cmdr.slnx.
 
 Share one process per profile, canonical root and selected project/configuration.
 For example, Cmdr.slnx should serve both Termex and Shared.Tui. Different solutions
@@ -152,11 +155,13 @@ folds, navigate via `ILineNavigation` and center the row. Record only successful
 **Completion.** The pinned Terminal.Gui.Editor 2.5.7 provider synchronously returns
 label and insertion text. Use a small nonmodal popup owned by Text for asynchronous
 results and precise edits. Keep typing in the editor, use arrows to select, Enter
-to accept and Esc to dismiss. Leave Tab indentation intact. Suppress automatic
+or Tab to accept and Esc to dismiss. Tab indents when the list is closed. Suppress automatic
 requests during paste, search, selection and multiple-caret editing. Accept lists
 and arrays, honor filterText and sortText, and requery incomplete lists.
 
-Resolve a selected item when needed, then recheck the buffer and caret. Use the
+Resolve missing documentation after the selection settles. Discard late responses after a selection
+change or dismissal. Only acceptance applies edits. Reuse the selected item's resolved response
+when available and recheck the buffer and caret. Use the
 server's text edit, choosing the insert range for insert/replace edits. Otherwise
 replace the captured prefix with insertText or label. Validate all ranges against
 one snapshot, including additional edits such as imports. Reject overlaps and
@@ -165,7 +170,10 @@ descending offset order in one undo group and adjust the final caret for earlier
 imports. Do not advertise snippets or execute completion commands initially. Skip
 items requiring unsupported behavior. One Undo must remove both completion and import.
 
-**Outlining.** Use documentSymbol for a filterable hierarchy in source order.
+**Outlining.** Compute multiline brace folds locally for C#, Go and TypeScript.
+Keep the declaration visible, including when the opening brace starts the next line.
+Merge additional server ranges after connection without restarting a server for folding.
+Use documentSymbol for a filterable hierarchy in source order.
 Accept flat SymbolInformation too. Keep parents visible when filtering. Use
 foldingRange independently for collapsible regions, requesting line-only ranges.
 Reuse the FoldingManager approach in [mdedit](../src/Mdedit.Tui/EditorFolds.cs)

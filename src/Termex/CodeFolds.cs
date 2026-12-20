@@ -1,12 +1,14 @@
 using System.Reflection;
 using System.Text.Json;
 using Shared.Tui;
+using Terminal.Gui.Drawing;
+using Terminal.Gui.Editor.Rendering;
 using Terminal.Gui.Editor.Document;
 using Terminal.Gui.Editor.Document.Folding;
 
 namespace Termex;
 
-internal sealed class CodeFolds : IDisposable
+internal sealed class CodeFolds : IDisposable, IVisualLineTransformer
 {
     private readonly TextArea _area;
     private readonly FoldingManager _manager;
@@ -19,6 +21,7 @@ internal sealed class CodeFolds : IDisposable
         _manager = new FoldingManager(area.Document!);
         area.AutomaticFolding = false;
         area.FoldingManager = _manager;
+        area.LineTransformers.Add(this);
         var method = typeof(Terminal.Gui.Editor.Editor).GetMethod("OnFoldingChanged", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException("Editor folding handler is unavailable.");
         _editorChanged = (EventHandler)Delegate.CreateDelegate(typeof(EventHandler), area, method);
@@ -38,13 +41,12 @@ internal sealed class CodeFolds : IDisposable
         }
     }
 
-    public void Update(JsonElement result)
+    public void Update(JsonElement result, string path = "")
     {
         if (result.ValueKind != JsonValueKind.Array) return;
-        var previous = _manager.AllFoldings.Where(f => f.Tag is ITextAnchor { IsDeleted: false })
-            .GroupBy(f => ((ITextAnchor)f.Tag!).Offset)
-            .ToDictionary(g => g.Key, g => (Anchor: (ITextAnchor)g.First().Tag!, g.First().IsFolded));
-        var ranges = new List<(int Start, int End, int Anchor)>();
+        var ranges = LocalRanges(path);
+        var localStarts = ranges.Select(r => r.Start).ToHashSet();
+        var headers = ranges.Select(r => r.Anchor).ToHashSet();
         var doc = _area.Document!;
         foreach (var item in result.EnumerateArray())
         {
@@ -53,9 +55,56 @@ internal sealed class CodeFolds : IDisposable
                 || start < 0 || end <= start || end >= doc.LineCount) continue;
             var first = doc.GetLineByNumber(start + 1);
             var last = doc.GetLineByNumber(end + 1);
-            ranges.Add((first.Offset + first.Length, last.Offset + last.Length, first.Offset));
+            if (headers.Contains(first.Offset)) continue;
+            // A server may put the start on the opening brace instead of its declaration.
+            if (start > 0 && headers.Contains(doc.GetLineByNumber(start).Offset)
+                && doc.GetText(first.Offset, first.Length).TrimStart().StartsWith('{')) continue;
+            ranges.Add((first.EndOffset, last.EndOffset, first.Offset));
         }
-        ranges.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : b.End.CompareTo(a.End));
+        Apply(ranges, localStarts);
+    }
+
+    public void UpdateLocal(string path)
+    {
+        var local = LocalRanges(path);
+        Apply(local, local.Select(r => r.Start).ToHashSet());
+    }
+
+    private List<(int Start, int End, int Anchor)> LocalRanges(string path)
+    {
+        var doc = _area.Document!;
+        var ranges = new List<(int, int, int)>();
+        string text = doc.Text;
+        foreach (var (brace, end) in LocalFolds.Find(text, path))
+        {
+            var header = doc.GetLineByOffset(brace);
+            if (header.LineNumber > 1 && text.AsSpan(header.Offset, brace - header.Offset).IsWhiteSpace())
+            {
+                var previous = doc.GetLineByNumber(header.LineNumber - 1);
+                var declaration = text.AsSpan(previous.Offset, previous.Length).Trim();
+                if (!declaration.IsEmpty && !declaration.StartsWith("//") && declaration[^1] is not ('{' or ';' or '}'))
+                    header = previous;
+            }
+            ranges.Add((Math.Min(header.EndOffset, brace), end, header.Offset));
+        }
+        return ranges;
+    }
+
+    private void Apply(List<(int Start, int End, int Anchor)> ranges, HashSet<int> localStarts)
+    {
+        var doc = _area.Document!;
+        string Title(int start, int end)
+        {
+            if (!localStarts.Contains(start)) return " …";
+            // The editor hides the closing line in full, including any trailing punctuation.
+            int suffix = doc.GetLineByOffset(end).EndOffset - end;
+            string space = start > 0 && !char.IsWhiteSpace(doc.GetCharAt(start - 1)) ? " " : "";
+            return space + "{...}" + (suffix > 0 ? TextWidth.Clean(doc.GetText(end, suffix)) : "");
+        }
+        var previous = _manager.AllFoldings.Where(f => f.Tag is ITextAnchor { IsDeleted: false })
+            .GroupBy(f => ((ITextAnchor)f.Tag!).Offset)
+            .ToDictionary(g => g.Key, g => (Anchor: (ITextAnchor)g.First().Tag!, g.First().IsFolded));
+        ranges.Sort((a, b) => a.Start != b.Start ? a.Start.CompareTo(b.Start) : a.End.CompareTo(b.End));
         var accepted = new List<(int Start, int End, int Anchor)>();
         var nesting = new Stack<(int Start, int End, int Anchor)>();
         foreach (var range in ranges)
@@ -69,6 +118,7 @@ internal sealed class CodeFolds : IDisposable
         var byStart = accepted.ToDictionary(r => r.Start);
         Batch(() => {
             var foldings = accepted.Select(r => new NewFolding(r.Start, r.End) {
+                Name = Title(r.Start, r.End),
                 DefaultClosed = previous.TryGetValue(r.Anchor, out var old) && old.IsFolded
             }).ToList();
             _manager.UpdateFoldings(foldings, -1);
@@ -76,6 +126,7 @@ internal sealed class CodeFolds : IDisposable
             {
                 var range = byStart[fold.StartOffset];
                 bool found = previous.TryGetValue(range.Anchor, out var old);
+                fold.Title = Title(range.Start, range.End);
                 fold.Tag = found ? old.Anchor : doc.CreateAnchor(range.Anchor);
                 fold.IsFolded = found && old.IsFolded;
             }
@@ -93,6 +144,14 @@ internal sealed class CodeFolds : IDisposable
         target.IsFolded = !target.IsFolded;
         return true;
     }
+    public void ToggleAll()
+    {
+        if (_manager.AllFoldings.Any(f => f.IsFolded)) { ExpandAll(); return; }
+        var outer = _manager.GetFoldingsContaining(_area.CaretOffset).MinBy(f => f.StartOffset);
+        if (outer != null) _area.CaretOffset = outer.StartOffset;
+        Batch(() => { foreach (var f in _manager.AllFoldings) f.IsFolded = true; });
+    }
+
     public void ExpandAll() => Batch(() => { foreach (var f in _manager.AllFoldings) f.IsFolded = false; });
     public void Reveal(int line)
     {
@@ -100,5 +159,30 @@ internal sealed class CodeFolds : IDisposable
         int offset = _area.Document!.GetLineByNumber(line).Offset;
         Batch(() => { foreach (var f in _manager.AllFoldings) if (f.StartOffset < offset && offset <= f.EndOffset) f.IsFolded = false; });
     }
-    public void Dispose() { _manager.FoldingChanged -= Changed; _area.FoldingManager = null; }
+    // Like Mdedit's FoldSummaryTransformer, add the marker on the final wrapped
+    // segment when the region starts after the last character of its header.
+    public void Transform(CellVisualLine line)
+    {
+        var fold = _manager.GetFoldingAtLine(line.DocumentLine.LineNumber);
+        if (fold is not { IsFolded: true }) return;
+        var elements = line.Elements;
+        var style = _area.GetAttributeForRole(VisualRole.Normal) with { Foreground = PickerColors.Directory };
+        foreach (var element in elements)
+        {
+            if (element is not FoldingMarkerElement marker) continue;
+            marker.Attribute = style;
+            return;
+        }
+        if (fold.StartOffset != line.DocumentLine.EndOffset ||
+            elements.Count > 0 && elements[^1].DocumentEndOffset != fold.StartOffset) return;
+        int column = elements.Count == 0 ? 0 : elements[^1].VisualEndColumn;
+        line.AddElement(new FoldingMarkerElement(fold.StartOffset, fold.EndOffset - fold.StartOffset, column, style, fold.Title ?? " …"));
+    }
+
+    public void Dispose()
+    {
+        _manager.FoldingChanged -= Changed;
+        _area.LineTransformers.Remove(this);
+        _area.FoldingManager = null;
+    }
 }

@@ -3,7 +3,7 @@ namespace Mdedit.Tui;
 /// <summary>What the document search needs from the window that owns it: the bar's row, the focus and the message line.</summary>
 internal interface ISearchHost
 {
-    /// <summary>Shows or hides the search bar's row, above the message line.</summary>
+    /// <summary>Shows or hides the search bar's row, above the document.</summary>
     /// <param name="open">True to show the bar.</param>
     void ShowSearchBar(bool open);
 

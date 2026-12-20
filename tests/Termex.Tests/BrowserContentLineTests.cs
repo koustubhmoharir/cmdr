@@ -171,7 +171,7 @@ public sealed partial class BrowserViewTests
             // The match's row is the middle of the text rows: the text area has an even number of rows, so the middle is its half.
             Assert.Equal(preview.Area.Viewport.Height / 2, preview.Area.CaretVisibleRow - preview.Area.Viewport.Y);
 
-            int row = Enumerable.Range(0, h.App.Screen.Height).First(screenRow => UiScenario.Row(h.App, screenRow).Contains("needle", StringComparison.Ordinal));
+            int row = Enumerable.Range(0, h.App.Screen.Height).First(screenRow => UiScenario.Row(h.App, screenRow).Contains("line 30 needle", StringComparison.Ordinal));
             string text = UiScenario.Row(h.App, row);
             Assert.Matches(@"\b30 line 30 needle", text);
 

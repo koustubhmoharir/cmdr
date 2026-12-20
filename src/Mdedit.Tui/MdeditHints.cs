@@ -15,7 +15,7 @@ internal static class MdeditHints
     /// Outline, Browse, Go to line, Lines. The quit key is the right part (see <see cref="Quit"/>), so it stays on the row when the left part is cut.
     /// </summary>
     public static Hint View { get; } = KeyHints.Join(
-        KeyHints.Bound(MainWindow.ModeKey, "^E Source"),
+        KeyHints.Bound(MainWindow.ModeKey, "Alt+E Source"),
         KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(Key.C.WithCtrl, "^C Copy"),
@@ -42,7 +42,7 @@ internal static class MdeditHints
     /// file path (the rarest, so it is cut first), then the quit key at the right.
     /// </summary>
     public static Hint Edit { get; } = KeyHints.Join(
-        KeyHints.Bound(MainWindow.ModeKey, "^E View"),
+        KeyHints.Bound(MainWindow.ModeKey, "Alt+E View"),
         KeyHints.Bound(Key.S.WithCtrl, "^S Save"),
         KeyHints.Bound(Key.F.WithCtrl, "^F Find"),
         KeyHints.Bound(SourceEditor.WrapKey, "Alt+W Wrap"),
@@ -69,8 +69,9 @@ internal static class MdeditHints
     {
         var commands = new List<PaletteCommand>
         {
-            new("Edit source", MainWindow.ModeKey, "^E"),
-            new("Read mode", MainWindow.ReadKey, "^R"),
+            new("Edit source", MainWindow.ModeKey, "Alt+E"),
+            new("Read mode", MainWindow.ReadKey, "Alt+R"),
+            new("Replace", Key.R.WithCtrl, "^R"),
             new("Save", Key.S.WithCtrl, "^S"),
             new("Find", Key.F.WithCtrl, "^F"),
             new("Find next", Key.F3, "F3"),
@@ -146,7 +147,8 @@ internal static class MdeditHints
             commands.Add(new PaletteCommand(entry.Name, entry.Bare, entry.KeyText));
         }
 
-        commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "^E"));
+        commands.Add(new PaletteCommand("Edit source", MainWindow.ModeKey, "Alt+E"));
+        commands.Add(new PaletteCommand("Replace", Key.R.WithCtrl, "^R"));
         commands.Add(new PaletteCommand("Save", Key.S.WithCtrl, "^S"));
         commands.Add(new PaletteCommand("Line numbers", MainWindow.LineNumbersKey, "Alt+L"));
         commands.Add(new PaletteCommand("Context menu", Key.F10.WithShift, "⇧F10"));
@@ -181,8 +183,9 @@ internal static class MdeditHints
     /// </summary>
     public static IReadOnlyList<PaletteCommand> EditCommands() =>
     [
-        new("View", MainWindow.ModeKey, "^E"),
-        new("Read mode", MainWindow.ReadKey, "^R"),
+        new("View", MainWindow.ModeKey, "Alt+E"),
+        new("Read mode", MainWindow.ReadKey, "Alt+R"),
+        new("Replace", Key.R.WithCtrl, "^R"),
         new("Save", Key.S.WithCtrl, "^S"),
         new("Find", Key.F.WithCtrl, "^F"),
         new("Find next", Key.F3, "F3"),

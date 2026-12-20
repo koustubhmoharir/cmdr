@@ -1,4 +1,7 @@
 <Solution>
+  <Project Path="Terminal.Gui/Terminal.Gui/Terminal.Gui.csproj">
+    <Build Project="false" />
+  </Project>
   <Folder Name="/src/">
     <Project Path="src/Termex/Termex.csproj" />
     <Project Path="src/Termex.Lsp/Termex.Lsp.csproj" />

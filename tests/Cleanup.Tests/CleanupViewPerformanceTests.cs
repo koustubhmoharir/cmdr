@@ -22,7 +22,7 @@ public sealed class CleanupViewPerformanceTests
         var model = new CleanupModel();
         var items = Enumerable.Range(0, ItemCount).Select(i => ($"/work/big/{i:00000}", (long)(i % 97 + 1))).ToArray();
         model.SetResult(CleanupFixtures.Scan([CleanupFixtures.Category("goBuildTemp", "Go temp", false, items)]));
-        model.Expand(0);
+        model.Expand(1);
         var view = new CleanupView(model, () => CleanupFixtures.CheckedUtc, TimeZoneInfo.Utc, () => []);
 
         var steps = new List<Action<IApplication>>
@@ -30,6 +30,9 @@ public sealed class CleanupViewPerformanceTests
             app => view.SetFocus(),
             app => app.Keyboard.RaiseKeyDownEvent(Key.End),
             app => app.Keyboard.RaiseKeyDownEvent(Key.Home),
+            // Section → category → directory → first item.
+            app => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown),
+            app => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown),
             app => app.Keyboard.RaiseKeyDownEvent(Key.CursorDown),
         };
         for (int i = 0; i < Ticks; i++)

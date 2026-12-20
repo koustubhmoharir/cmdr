@@ -126,7 +126,7 @@ public sealed class TabConfigEditor : IDisposable
 
         // The question is in the editor's own tab (it is asked from the editor's content), so the way back waits for the answer. The editor must
         // still be the open one when the answer comes.
-        Confirm.Choose(_host.App, editor.View, "Config", $"Save changes to {Path.GetFileName(editor.Path)}?", ["Save", "Discard", "Cancel"], choice =>
+        Confirm.Choose(_host.App, editor.View, "Config", Confirm.FileQuestion(editor.Path, "Save changes?", "Discard removes your unsaved edits."), ["Save", "Discard", "Cancel"], choice =>
         {
             if (choice is null or 2 || !ReferenceEquals(_editor, editor))
             {

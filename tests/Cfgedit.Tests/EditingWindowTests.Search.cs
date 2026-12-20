@@ -16,7 +16,7 @@ public sealed partial class EditingWindowTests
     // The tree's rows: name, hosts (with items "web", "alpha", "web2"). The cursor starts on the name.
     private const string SearchJson = "{\n  \"name\": \"web\",\n  \"hosts\": [\"web\", \"alpha\", \"web2\"]\n}";
 
-    private const int BarRow = 21;
+    private const int BarRow = 0;
     private const int MessageRow = 22;
 
     private static readonly Color MatchBackground = new(ColorName16.BrightYellow);
@@ -57,7 +57,7 @@ public sealed partial class EditingWindowTests
         OpenedFile file = Open("settings.json", SearchJson);
 
         Session session = Run(file, 80, 24, null, (_, w) => Keys(w, new Key('/')), (_, w) => Type(w, "web"),
-            (_, w) => Assert.Equal(BarRow, w.Tree.FrameToScreen().Bottom));
+            (_, w) => Assert.Equal(22, w.Tree.FrameToScreen().Bottom));
 
         TerminalScreen screen = session.Screens[^1];
         Assert.StartsWith("Find: web", screen.Text(BarRow), StringComparison.Ordinal);
@@ -407,9 +407,9 @@ public sealed partial class EditingWindowTests
             (_, w) => Keys(w, new Key('/')),
             (_, w) => Type(w, "web"),
             (_, w) => Keys(w, Key.Enter),
-            (_, w) => Keys(w, Key.E.WithCtrl));
+            (_, w) => Keys(w, Key.E.WithAlt));
 
-        // The bar's field takes Ctrl+E, so the focus goes back to the tree first (Enter does that).
+        // The bar's field takes Alt+E, so the focus goes back to the tree first (Enter does that).
         Assert.DoesNotContain("Find:", session.Screens[^1].Text(BarRow), StringComparison.Ordinal);
         Assert.Equal(string.Empty, Highlighted(session.Screens[^1]));
     }
@@ -582,7 +582,7 @@ public sealed partial class EditingWindowTests
 
         TerminalScreen screen = session.Screens[0];
         Assert.StartsWith("a/i Add  d Dup  t Type  / Find  c Copy  ", screen.Text(23), StringComparison.Ordinal);
-        Assert.Contains("^E Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
+        Assert.Contains("Alt+E Text  Tab Next", screen.Text(23), StringComparison.Ordinal);
         Assert.EndsWith(QuitHint, screen.Text(23), StringComparison.Ordinal);
     }
 }

@@ -12,6 +12,20 @@ public static class SelectionColors
     private static readonly Color White = new(0xFF, 0xFF, 0xFF);
     private static readonly Color LightGray = new(0xC0, 0xC0, 0xC0);
 
+    /// <summary>Resolve terminal-default text before using its foreground as a selection background.</summary>
+    public static Attribute OnOwnColor(Attribute text, Attribute? terminalDefaults, bool dimmed)
+    {
+        Color foreground = text.Foreground;
+        if (foreground.A == 0)
+        {
+            Color background = text.Background.A != 0 ? text.Background : terminalDefaults?.Background ?? Color.None;
+            foreground = terminalDefaults is { } defaults && defaults.Foreground.A != 0
+                ? defaults.Foreground
+                : ColorContrast.Pick(White, Black, background);
+        }
+        return OnOwnColor(foreground, text.Style, dimmed);
+    }
+
     /// <summary>
     /// The look of the selected item's name: its own <paramref name="color"/> as the background, and black or white as the foreground,
     /// whichever <see cref="ColorContrast.ContrastRatio"/> makes more legible (a tie goes to black). When <paramref name="dimmed"/>, the

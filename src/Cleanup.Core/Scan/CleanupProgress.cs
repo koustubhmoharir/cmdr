@@ -20,6 +20,12 @@ public sealed class CleanupProgress
     /// <summary>Raised when a category has finished, with its result as the category found it (before the items listed in more than one category are dropped).</summary>
     public event Action<CategoryResult>? CategoryFinished;
 
+    public event Action<IReadOnlyList<(string Id, string Title)>>? CategoriesReady;
+    public event Action<string, long>? CategoryProgress;
+
+    internal void Ready(IReadOnlyList<(string Id, string Title)> categories) => CategoriesReady?.Invoke(categories);
+    internal void Advance(string id, long count) => CategoryProgress?.Invoke(id, count);
+
     /// <summary>The progress at this moment.</summary>
     public CleanupProgressSnapshot Snapshot()
     {

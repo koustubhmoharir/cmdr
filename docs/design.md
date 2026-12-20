@@ -40,7 +40,7 @@ cmdr has no executable of its own. Termex opens a config as a tab: `CommandEdito
 whose `$schema` names cmdr's schema and opens it in run mode. A file that does not exist is created only when termex asks
 with `create`: `TuiHost.AskCreate` asks first (No opens nothing), and Yes opens the new file in edit mode. A file that
 does not load shows its error in the host. The tab owns the session and disposes it when the tab closes. In the main
-window Ctrl+E switches modes (`MainController.SwitchMode`);
+window Alt+E switches modes (`MainController.SwitchMode`);
 `ApplyLayout` is the one place that lays the window out for the mode (edit mode hides the output header and output, and
 the top row fills the window), the maximize state and the search bar. The hint bar (`HintsLine` in Shared.Tui) is built per mode
 and is drawn in `BarColors`, the one bar style that cmdr and logvu share.
@@ -475,9 +475,17 @@ acting, or captures a snapshot and acts only on that.
   (`SelectionSeed` on the info and output panes, one line, ≤ 200 UTF-16 units) sets the pane's active match to the selection
   before an inclusive Find, so the selected occurrence comes first; when it is not a match the Find just continues from there. The target follows the focused pane (checked each
   tick); retargeting sets the pattern without moving.
-- **Dialogs**: `Confirm.Ask`/`Choose` make the action the user initiated the default — Terminal.Gui 2.5
-  makes the last button of a dialog the default, so choices are passed reversed. Dialog buttons take
+- **Dialogs** use the fork’s `DefaultButtonIndex` to set the default independently of button order.
+  `Confirm.Ask` and `Confirm.Choose` default to the first choice. Dialog buttons take
   the bottom ~4 content rows: a view at content row r needs `Height ≥ r + 7`.
+- For read-only dialog information, use `FieldRow` and `DialogField` to align blue labels with
+  normal values. Keep the parent path muted and the final name bold, using the browser’s file
+  and folder colours. Use amber for warnings, with wording that makes the risk clear without colour.
+  Use `DialogField.List` for selectable rows and `DialogField.Wrap` for full details.
+  Pass explicit fields to `Confirm.Choose` for confirmations with several values. Use
+  `Confirm.FileQuestion` for a single path, an optional warning and a question. The same
+  layout works in a tab or a modal dialog. Prose wraps at word boundaries, while paths
+  and labelled commands keep every character.
 - The command line shown in the info pane and copied with `c` is POSIX sh syntax, or PowerShell syntax on
   Windows (`CommandLineFormatter`; a program that is quoted, or that PowerShell would read as a keyword, a number
   or an operator, gets the `&` call operator). PowerShell passes batch-file arguments in its legacy mode, so a command

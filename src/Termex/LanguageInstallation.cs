@@ -26,9 +26,16 @@ internal sealed partial class LanguageController
 
         var command = string.Join(" ", new[] { plan.Executable }.Concat(plan.Arguments)
             .Select(part => part.Contains(' ') ? $"\"{part}\"" : part));
-        var message = $"Download and install for your user account?\n{command}\nDestination: {plan.DirectoryPath}\n" +
-            "This runs the package manager outside the project. No administrator privileges will be requested.";
-        Confirm.Choose(workspace.App, doc.Editor.View, "Install language server", message, ["Cancel", "Install"], choice =>
+        DialogField[] fields =
+        [
+            new("", "Download and install for your user account?", FieldKind.Heading),
+            new("Destination", plan.DirectoryPath, FieldKind.Folder),
+            new("Command", command),
+            new("", ""),
+            new("", "The package manager runs outside the project."),
+            new("", "No administrator privileges will be requested.")
+        ];
+        Confirm.Choose(workspace.App, doc.Editor.View, "Install language server", fields, ["Cancel", "Install"], choice =>
         {
             if (choice != 1 || !doc.Active || _disposed) { doc.Cancel(); return; }
             if (_installing.Count != 0) { doc.Cancel(); doc.Message("Another installation is running."); return; }

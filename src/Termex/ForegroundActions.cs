@@ -167,12 +167,13 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
             _field = new TextField { X = 0, Y = 3, Width = Dim.Fill(), Height = 1 };
             TextFieldCopy.SendToTerminal(_field);
             var cancel = new Button { Text = "_Cancel" };
-            var run = new Button { Text = "_Run", IsDefault = true };
+            var run = new Button { Text = "_Run" };
             cancel.Accepting += (_, e) => { e.Handled = true; RequestStop(); };
             run.Accepting += (_, e) => { e.Handled = true; Result = true; RequestStop(); };
             Add(label, _field);
-            AddButton(cancel);
             AddButton(run);
+            AddButton(cancel);
+            DefaultButtonIndex = 0;
             _field.SetFocus();
             TabRing.Attach(this);
         }
