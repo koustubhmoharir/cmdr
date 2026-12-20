@@ -94,57 +94,187 @@ public sealed class TablesAndViewsTests : IDisposable
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Ctrl_I_opens_create_table_on_empty_listing_and_cancel_opens_no_query(bool outline)
+    public void Ctrl_I_opens_an_independent_draft_from_filter_or_outline(bool outline)
     {
         Run([
             .. OpenTab(),
-            () => _loader.Listings[0].Complete(Listing()),
+            () => _loader.Listings[0].Complete(Listing(Table("sales", "customers"))),
             () => { if (outline) Press(Key.CursorDown); },
-            () => PressAndPlay(Key.I.WithCtrl, PlayerStep.On<CreateTableDialog>(_ => Press(Key.Esc))),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
         ]);
 
+        var tabs = _window.Workspace.SelectedConnectionTab!.Tabs;
+        var draft = Assert.IsType<TableDraftTab>(tabs.Last());
+        Assert.Equal("Orders", draft.Draft.Name);
+        Assert.Equal(2, tabs.Count);
         Assert.Null(SelectedQuery());
-        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs);
         Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
-        Assert.Equal(Key.I.WithCtrl, View.PaletteCommands.Single(command => command.Name == "Create table…").Key);
-        Assert.NotEqual(Key.Tab, Key.I.WithCtrl);
     }
 
     [Fact]
-    public void Create_table_preview_opens_query_without_executing_it()
+    public void Draft_keyboard_edits_open_sql_in_a_query_without_running_it()
     {
         Run([
             .. OpenTab(),
             () => _loader.Listings[0].Complete(Listing()),
-            () => PressAndPlay(Key.I.WithCtrl,
-                PlayerStep.On<CreateTableDialog>(dialog =>
-                {
-                    dialog.SchemaField.Text = "sales";
-                    dialog.NameField.Text = "Orders";
-                    dialog.ColumnsList.SetFocus();
-                    Press(Key.I.WithCtrl);
-                }),
-                PlayerStep.On<ColumnDialog>(dialog =>
-                {
-                    dialog.NameField.Text = "id";
-                    dialog.TypeField.Text = "integer";
-                    dialog.NullableBox.Value = CheckState.UnChecked;
-                    dialog.PrimaryKeyBox.Value = CheckState.Checked;
-                    Press(Key.Enter);
-                }),
-                PlayerStep.On<CreateTableDialog>(dialog =>
-                {
-                    Assert.Single(dialog.Columns);
-                    Press(Key.Enter);
-                })),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () => Press(Key.Tab),
+            () => Type("integer"),
+            () => Press(Key.Tab),
+            () => Press(Key.Space),
+            () => Press(Key.Tab),
+            () => Press(Key.Space),
+            () => Press(Key.Z.WithCtrl),
+            () => Assert.Equal(0, _window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>().Single().Draft.Columns[0].Key),
+            () => Press(Key.Y.WithCtrl),
+            () => Press(Key.Enter.WithCtrl),
         ]);
 
+        var tabs = _window.Workspace.SelectedConnectionTab!.Tabs;
+        var draft = Assert.Single(tabs.OfType<TableDraftTab>());
+        Assert.Equal("id", Assert.Single(draft.Draft.Columns).Name);
+        Assert.Equal("integer", draft.Draft.Columns[0].Type);
+        Assert.True(draft.Draft.Columns[0].Key > 0);
         QueryTab query = SelectedQuery()!;
-        Assert.Equal("create Orders", query.Title);
         Assert.Contains("CREATE TABLE", query.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Orders", query.Text, StringComparison.Ordinal);
         Assert.Contains("PRIMARY KEY", query.Text, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
+    }
+
+    [Fact]
+    public void Draft_clipboard_paste_is_undone_in_one_step()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => _app.Driver!.Clipboard = new DraftClipboard("id\tinteger\nname\ttext"),
+            () => Press(Key.V.WithCtrl),
+            () => Assert.Equal(new[] { "id", "name" }, _window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>().Single().Draft.Columns.Select(c => c.Name)),
+            () => Press(Key.Z.WithCtrl),
+            () => Assert.Empty(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>().Single().Draft.Columns),
+        ]);
+    }
+
+    [Fact]
+    public void Draft_restores_grid_focus_and_position_after_switching_tabs()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () => Press(Key.Tab),
+            () => Press(Key.PageUp.WithCtrl),
+            () => Press(Key.PageDown.WithCtrl),
+            () => Type("integer"),
+            () => Press(Key.Tab),
+        ]);
+
+        var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Equal("id", Assert.Single(draft.Draft.Columns).Name);
+        Assert.Equal("integer", draft.Draft.Columns[0].Type);
+    }
+
+    [Fact]
+    public void Draft_type_choices_include_types_used_in_the_same_draft()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () => Press(Key.Tab),
+            () => Type("customtype"),
+            () => Press(Key.Tab),
+            () => Press(Key.Tab),
+            () => Press(Key.Tab),
+            () => Press(Key.Tab),
+            () => Type("other"),
+            () => Press(Key.Tab),
+            () => Press(Key.Space.WithCtrl),
+            () => Press(Key.CursorDown),
+            () => Press(Key.Enter),
+            () => Press(Key.Tab),
+        ]);
+
+        var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Equal(2, draft.Draft.Columns.Count);
+        Assert.Equal("customtype", draft.Draft.Columns[1].Type);
+    }
+
+    private sealed class DraftClipboard(string text) : ClipboardBase
+    {
+        public override bool IsSupported => true;
+        protected override string GetClipboardDataImpl() => text;
+        protected override void SetClipboardDataImpl(string value) { }
+    }
+
+    [Fact]
+    public void Enter_queues_column_names_and_Ctrl_I_inserts_a_row()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () => Press(Key.Enter),
+            () => Type("description"),
+            () => Press(Key.Enter),
+            () => Press(Key.I.WithCtrl),
+        ]);
+
+        var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Equal(new[] { "id", "description", "" }, draft.Draft.Columns.Select(c => c.Name));
+    }
+
+    [Fact]
+    public void Closing_a_modified_draft_defaults_to_keeping_it()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => PressAndPlay(Key.F4.WithCtrl, PlayerStep.Titled("Discard table draft", _ => Press(Key.Enter))),
+        ]);
+
+        var draft = Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Equal("Orders", draft.Draft.Name);
+    }
+
+    [Fact]
+    public void Create_confirmation_defaults_to_cancel()
+    {
+        Run([
+            .. OpenTab(),
+            () => _loader.Listings[0].Complete(Listing()),
+            () => Press(Key.I.WithCtrl),
+            () => Type("Orders"),
+            () => Press(Key.Enter),
+            () => Type("id"),
+            () => Press(Key.Tab),
+            () => Type("integer"),
+            () => Press(Key.Tab),
+            () => PressAndPlay(Key.F5, PlayerStep.Titled("Create table", _ => Press(Key.Enter))),
+        ]);
+
+        Assert.Single(_window.Workspace.SelectedConnectionTab!.Tabs.OfType<TableDraftTab>());
+        Assert.Empty(_runners.Made.SelectMany(runner => runner.Runs));
+        Assert.Null(SelectedQuery());
     }
 
     [Fact]

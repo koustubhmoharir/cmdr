@@ -1,4 +1,5 @@
 using Dbx.Core.Config;
+using Dbx.Core.Catalog;
 
 namespace Dbx.Tui;
 
@@ -115,10 +116,10 @@ public sealed class QueryTab : WorkspaceTab
 public sealed record BuiltInTabKind(string Id, string Name);
 
 /// <summary>
-/// A built-in tab of a connection: a tab with its own view in place of the editor and the results. It is read-only, so it is never modified,
-/// and it is not saved: it lasts for the session. Its title is the name of its kind.
+/// A tab with its own view in place of the editor and results. Registered views are read-only.
+/// Table drafts use the same hosting and track their own edits.
 /// </summary>
-public sealed class BuiltInTab : WorkspaceTab
+public class BuiltInTab : WorkspaceTab
 {
     /// <summary>Creates a built-in tab of a kind.</summary>
     /// <param name="kind">The kind of the tab.</param>
@@ -132,8 +133,30 @@ public sealed class BuiltInTab : WorkspaceTab
     /// <summary>The kind of the tab.</summary>
     public BuiltInTabKind Kind { get; }
 
-    /// <summary>Always false: a built-in tab has no text to change.</summary>
+    /// <summary>Read-only views have no unsaved edits.</summary>
     public override bool IsModified => false;
+}
+
+internal sealed class TableDraftTab : BuiltInTab
+{
+    internal static readonly BuiltInTabKind DraftKind = new("table-draft", "New table");
+
+    internal TableDraftTab(TableDraft draft) : base(DraftKind)
+    {
+        Update(draft, !string.IsNullOrWhiteSpace(draft.Name) || draft.Columns.Count > 0);
+    }
+
+    internal TableDraft Draft { get; private set; } = null!;
+    private bool _modified;
+    public override bool IsModified => _modified;
+    internal bool Busy { get; set; }
+
+    internal void Update(TableDraft draft, bool modified)
+    {
+        Draft = draft;
+        Title = string.IsNullOrWhiteSpace(draft.Name) ? DraftKind.Name : draft.Name;
+        _modified = modified;
+    }
 }
 
 /// <summary>
@@ -297,6 +320,15 @@ public sealed class Workspace
         var query = new QueryTab(title, text, null, text);
         InsertAfterSelected(connection, query);
         return query;
+    }
+
+    internal TableDraftTab? OpenDraft(TableDraft draft)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        if (SelectedConnectionTab is not { } connection) return null;
+        var tab = new TableDraftTab(draft);
+        InsertAfterSelected(connection, tab);
+        return tab;
     }
 
     /// <summary>

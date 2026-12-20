@@ -166,7 +166,7 @@ any tabs. Click outside the menu, click **X** or press **Esc** to dismiss it wit
 | Tab / Shift+Tab | Move between the editor, results, Messages and Definitions |
 | F6 | Switch between the editor and the results |
 | F4 | Edit the config file in cfgedit |
-| Ctrl+F1 or Shift+F10 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
+| Ctrl+F1 | Open the command palette near the current selection. Click outside, click X or press Esc to close it. |
 | Ctrl+Q | Quit (asks when queries are modified or running) |
 
 The tab keys need a terminal that sends them distinctly: Ctrl+[ and Ctrl+Shift+[ need a terminal with the kitty keyboard
@@ -261,9 +261,33 @@ The **Tables and views** tab (Ctrl+P, first entry) lists the tables and views of
 one's details in place. It works on every provider; SQL Server and PostgreSQL show the most. A connection
 opens on this tab, alone and selected, when its provider offers it; otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 
-Press Ctrl+I or choose **Create table…** from the command palette to design a table. Enter its exact name, including case,
-and optionally its schema. Add columns with their types and choose nullable and primary key settings. **Preview SQL** opens
-the generated statement in a query tab. Press F5 to execute it, then return to Tables and views and press Alt+R to refresh.
+Press Ctrl+I or choose **Create table…** from the command palette to open a table designer tab. Enter the exact table
+name and optional schema, then edit the column grid (name, type, nullability, key and default). Press Enter from the table name to start entering columns. Type to replace a cell or press F2 to edit it.
+Enter commits and moves down, Tab moves across and Esc cancels the edit. Shift+arrows selects a block.
+Ctrl+I inserts a row, Ctrl+Shift+I inserts above, Alt+Del removes rows, and Alt+Up / Alt+Down moves a row. Space
+toggles nullability or primary key membership. Key positions such as `PK 1` order a composite key; key columns are
+not null, and setting a column nullable removes it from the key. Ctrl+Space offers type suggestions, including matches
+from loaded tables (including on Oracle), other draft columns and provider types. F8 / Shift+F8 visit problems.
+Right-click or press Shift+F10 for the column menu. After pasting a list of names, choose **Fill missing types…**
+from Ctrl+F1 to review matching definitions in loaded tables and repeated suffixes in the draft. This leaves
+explicit types and ambiguous matches alone.
+
+F6 previews SQL, Ctrl+Enter opens it in a query tab for editing and execution, and F5 reviews the SQL and connection
+before creating the table directly. A successful direct creation refreshes the catalog. Ctrl+Z / Ctrl+Y undo and redo.
+Closing a modified draft asks before discarding it.
+
+Select cells to copy or cut with Ctrl+C / Ctrl+X; Ctrl+V pastes tabular data at the current cell, and Delete clears
+selected cells. Choose **Paste sample** from Ctrl+F1 (Ctrl+Shift+V if the terminal passes it through) to infer columns. Choose whether the first row contains
+headings, review the inferred types and evidence, and confirm before replacing existing definitions. Samples cannot
+establish all database constraints or guarantee types for unseen values; review the result. Ctrl+S exports the draft
+as UTF-8 CSV with headers `Schema,Table,Name,Type,Nulls,Key,Default`, one row per column. Existing files require
+overwrite confirmation.
+
+From a table's statement menu, **New table from this table…** copies column definitions and primary key order. Rows,
+identity and generated expressions, indexes, non-primary constraints, collations and other table options are omitted;
+unsupported defaults are omitted and unknown nullability becomes nullable. **New table from result** creates a draft
+from result column names and provider types, without copying rows. Press Ctrl+I in the results grid to open it. Ctrl+I can also mean Tab on some terminals; use the
+command palette if the shortcut is ambiguous.
 
 ```
  Filter: ord▏                                                        37 of 412
@@ -312,7 +336,8 @@ the generated statement in a query tab. Press F5 to execute it, then return to T
 
 | Key | Action |
 |---|---|
-| Ctrl+I | Create a table. In the designer, use Ctrl+I to add a column, F2 to edit it and Delete to remove it. |
+| Ctrl+I | Open the table designer. |
+| Shift+F10 | Open the selected table’s context menu. |
 | Down / Tab | From the filter to the list (Up on the first line, or Tab, goes back; typing in the list goes to the filter) |
 | Right / Left | Expand / collapse; Left on a line inside goes to its object or section |
 | Shift+Right | Expand the object with all its sections |

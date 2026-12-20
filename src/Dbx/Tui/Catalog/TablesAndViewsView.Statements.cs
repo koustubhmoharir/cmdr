@@ -30,6 +30,7 @@ internal sealed partial class TablesAndViewsView
         RecreateTable,
         RecreatePrimaryKey,
         RecreateIndex,
+        NewTableDraft,
     }
 
     /// <summary>A statement asked for, of an object whose details are not loaded yet.</summary>
@@ -44,12 +45,12 @@ internal sealed partial class TablesAndViewsView
     // The keys of the statements: Alt+S writes the statement of the cursor's object. Returns true for the key.
     private bool OnStatementKey(Key key)
     {
-        if (key != Key.S.WithAlt)
+        if (key != Key.S.WithAlt && (key != Key.F10.WithShift || _definitionsOnly))
         {
             return false;
         }
 
-        Statement(_cursor, tablesOnly: false);
+        Statement(_cursor, tablesOnly: key == Key.F10.WithShift);
         return true;
     }
 
@@ -83,7 +84,10 @@ internal sealed partial class TablesAndViewsView
 
         if (isTable)
         {
-            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), StatementItems(obj, anchor), DdlItems(listed, anchor));
+            var items = StatementItems(obj, anchor);
+            var ddl = DdlItems(listed, anchor);
+            if (!_definitionsOnly) ddl.Add(new PaletteCommand("New table from this table…", () => Request(obj, StatementKind.NewTableDraft, anchor)));
+            CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), items, ddl);
             return;
         }
 
@@ -195,6 +199,12 @@ internal sealed partial class TablesAndViewsView
             return;
         }
 
+        if (kind == StatementKind.NewTableDraft)
+        {
+            OpenDraftFrom(details);
+            return;
+        }
+
         SqlDialectKind? dialect = SqlVocabulary.For(_connection.Spec.ProviderInfo.Dialect)?.Dialect;
         if (kind is StatementKind.RecreateTable or StatementKind.RecreatePrimaryKey or StatementKind.RecreateIndex)
         {
@@ -225,6 +235,31 @@ internal sealed partial class TablesAndViewsView
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The statement is not known."),
         };
         _openQuery(kind.ToString().ToLowerInvariant() + " " + details.Ref.Name, text);
+    }
+
+    private void OpenDraftFrom(CatalogDetails details)
+    {
+        var keys = CatalogPrimaryKey.Columns(details);
+        var columns = new List<DraftColumn>();
+        var omittedDefaults = new List<string>();
+        foreach (var column in details.Columns!)
+        {
+            int key = 0;
+            for (int i = 0; i < keys.Count; i++)
+                if (keys[i].Name == column.Name) { key = i + 1; break; }
+            string value = column.Default ?? "";
+            var test = new TableDraft("", "placeholder", [new DraftColumn("placeholder", column.DataType, true, 0, value)]);
+            if (test.Problems(_connection.Spec.ProviderInfo).Any(problem => problem.Column == 4))
+            {
+                omittedDefaults.Add(column.Name);
+                value = "";
+            }
+            columns.Add(new DraftColumn(column.Name, column.DataType, column.Nullable ?? true, key, value));
+        }
+        string omissions = "Rows, identity and generated expressions, indexes, non-primary constraints, collations and other table options are not copied. Unknown nullability defaults to nullable.";
+        if (omittedDefaults.Count > 0) omissions += " Unsupported defaults omitted: " + string.Join(", ", omittedDefaults) + ".";
+        if (Confirm.Choose(_app, "New table from this table", [new DialogField("Source", OutlineFilter.Qualified(details.Ref)), new DialogField("Omissions", omissions)], "_Cancel", "_Continue") == 1)
+            _openDraft?.Invoke(new TableDraft(details.Ref.Schema ?? "", "", columns));
     }
 
     private void OpenDdl(CatalogDetails details, StatementKind kind, CatalogIndex? index = null)

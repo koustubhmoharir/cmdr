@@ -66,6 +66,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
     private readonly Action<string> _copy;
     private readonly Action<string> _showMessage;
     private readonly Action<string, string> _openQuery;
+    private readonly Action<TableDraft>? _openDraft;
     private readonly CatalogOutline _outline;
     private readonly bool _definitionsOnly;
     private readonly Label _label;
@@ -101,6 +102,7 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         _copy = context.Copy;
         _showMessage = context.ShowMessage;
         _openQuery = context.OpenQuery;
+        _openDraft = context.OpenDraft;
         _outline = new CatalogOutline(_catalog.CapabilitiesOf(_connection.Spec));
 
         _label = new Label { X = 0, Y = 0, Text = FilterLabel };
@@ -651,6 +653,9 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
         return false;
     }
 
+    internal IEnumerable<CatalogDetails> LoadedTables() =>
+        (_outline.Listing?.Objects ?? []).Select(item => _outline.DetailsOf(item.Ref).Details).OfType<CatalogDetails>();
+
     private bool CreateTable(Key key)
     {
         if (key != Key.I.WithCtrl)
@@ -658,10 +663,9 @@ internal sealed partial class TablesAndViewsView : BuiltInTabView
             return false;
         }
 
-        if (CreateTableDialog.Ask(_app, _connection.Spec.ProviderInfo) is { } result)
-        {
-            _openQuery("create " + result.Name, result.Sql);
-        }
+        var lines = Lines();
+        string schema = _cursor >= 0 && _cursor < lines.Count ? lines[_cursor].Object?.Schema ?? "" : "";
+        _openDraft?.Invoke(new TableDraft(schema, "", []));
 
         return true;
     }

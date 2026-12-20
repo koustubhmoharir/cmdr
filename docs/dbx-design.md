@@ -173,7 +173,7 @@ session. Values are converted to the declared type and sent as parameters, never
 ```
 
 - **Connections dialog.** Opened by a key and at startup when no connection is open. Lists name, provider and the
-  masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ins adds, Del removes (confirmed), a key tests.
+  masked string (⚠ for a plain-text password). Enter opens, F2 edits, Ctrl+I adds, Del removes (confirmed), a key tests.
   The add/edit dialog has Name, Provider, Connection string and Password (typed masked with a Save password checkbox,
   or a secret reference); see *Passwords not saved* under [Command line and config file](#command-line-and-config-file)
   for the prompt on open. When editing, the string is shown masked, and a `********` left in it keeps the stored password. Test and Open run in the
@@ -402,20 +402,39 @@ selected row.
 ## Built-in tabs
 
 A built-in tab is a tab of a connection, next to its query tabs, with its own layout instead of the editor and the results. The
-first one is **Tables and views**. Built-in tabs are read-only in this version.
+first one is **Tables and views**. Table drafts use a built-in view with editable state and can create tables after confirmation.
 
 ### Tabs of a connection
 
 - `ConnectionTab` holds `WorkspaceTab`s: the abstract base has `Title` and `IsModified`. `QueryTab : WorkspaceTab` is
-  unchanged; `BuiltInTab : WorkspaceTab` holds its `BuiltInTabKind` and is never modified.
+  unchanged; `BuiltInTab : WorkspaceTab` holds its `BuiltInTabKind`. Only its `TableDraftTab` subclass tracks changes.
 - A connection opens on the Tables and views tab, as its only tab and selected, when its provider offers it (the window passes the
   kind to `Workspace.OpenConnection`); otherwise it opens with `Query 1`. Ctrl+N adds a query tab.
 - `Workspace.OpenBuiltInTab(kind)` inserts the tab after the selected tab and selects it, as `OpenQuery` does. A connection
-  has at most one tab of a kind: opening a kind that is open selects its tab (`FindTab`, which also finds query tabs by
+  has at most one tab of each registered kind: opening a kind that is open selects its tab (`FindTab`, which also finds query tabs by
   source).
 - `SelectedQueryTab` stays a `QueryTab?` and is null while a built-in tab is selected, so Run, Save, completion and the
-  parameters keep their code; `SelectedTab` gives either kind. `ModifiedQueries` never lists a built-in tab, and closing one
-  (Ctrl+F4) never asks. Built-in tabs are not saved; they last for the session.
+  parameters keep their code. A table draft handles its own F5 and Ctrl+S.
+- `Workspace.OpenDraft` inserts a new, independent draft on every call. It lives only in this session.
+  Closing a tab, a set of tabs, a connection or the window checks the affected drafts in addition to
+  `ModifiedQueries`. Keep is the default for unsaved drafts. A pending creation blocks closing its draft.
+
+### Table drafts
+
+Each column occupies one row of the shared grid. The extra row at the bottom appends a column on edit.
+The same draft receives pasted blocks, inferred sample columns, catalog columns or result metadata.
+The view keeps undo and redo history. A complete block edit occupies one history entry.
+A draft contains the schema, table name and column definitions. Primary key positions are independent of row order.
+A CSV export stores these definitions without the input sample or any connection details.
+
+The type picker combines the current draft, the connection's loaded catalog details and native types.
+A provider with column search can fetch details for up to 20 more objects with an exact column name match.
+Late results belong to that draft and column name. They must leave keyboard focus and typed values alone.
+
+`TableDraft.Sql` validates and renders a single CREATE statement. F6 displays it, Ctrl+Enter escapes
+template delimiters and opens an independent query, and F5 shows the connection and SQL for review.
+Direct creation opens a dedicated connection after confirmation. It refreshes the catalog on success
+and preserves the draft on failure. No operation alters the source table.
 
 ### Registry and the Open list
 

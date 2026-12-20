@@ -1,4 +1,5 @@
 using Dbx.Core.Activity;
+using Dbx.Core.Catalog;
 using Dbx.Core.Connections;
 using Dbx.Core.Providers;
 using Shared.Tui;
@@ -57,6 +58,8 @@ internal abstract class BuiltInTabView : View
 /// <param name="FindSessionTab">Finds the query tab of this window that runs a server session (by its id) on the same server as the connection, or null.</param>
 /// <param name="GoToTab">Selects a query tab of this window (its connection and tab) and gives its editor the focus.</param>
 /// <param name="Opener">Opens connections using the window configuration.</param>
+/// <param name="OpenDraft">Opens an independent table design next to this tab.</param>
+/// <param name="LoadedTables">Returns the catalog details already available on this connection.</param>
 internal sealed record BuiltInTabContext(
     IApplication App,
     ConnectionTab Connection,
@@ -67,7 +70,9 @@ internal sealed record BuiltInTabContext(
     IActivityLoader Activity,
     Func<int, TabOwner?> FindSessionTab,
     Action<TabOwner> GoToTab,
-    ConnectionOpener Opener);
+    ConnectionOpener Opener,
+    Action<TableDraft>? OpenDraft = null,
+    Func<IReadOnlyList<CatalogDetails>>? LoadedTables = null);
 
 /// <summary>A query tab of a connection tab, which owns a server session: the connection the tab is in, and the tab.</summary>
 /// <param name="Connection">The connection tab that holds the query tab.</param>

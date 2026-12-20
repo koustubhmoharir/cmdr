@@ -1,4 +1,5 @@
 using Dbx.Core.Config;
+using Dbx.Core.Catalog;
 using Dbx.Tui;
 
 namespace Dbx.Tests;
@@ -9,6 +10,26 @@ namespace Dbx.Tests;
 /// </summary>
 public sealed class WorkspaceTests
 {
+    [Fact]
+    public void Drafts_open_independently_update_title_and_close()
+    {
+        var workspace = new Workspace();
+        Assert.Null(workspace.OpenDraft(new TableDraft("", "", [])));
+        var connection = workspace.OpenConnection(Spec("alpha"));
+        var first = workspace.OpenDraft(new TableDraft("", "", []))!;
+        var second = workspace.OpenDraft(new TableDraft("", "items", []))!;
+        Assert.NotSame(first, second);
+        Assert.Same(second, workspace.SelectedTab);
+        Assert.False(first.IsModified);
+        Assert.True(second.IsModified);
+        first.Update(new TableDraft("", "customers", []), true);
+        Assert.Equal("customers", first.Title);
+        Assert.True(first.IsModified);
+        workspace.CloseTab();
+        Assert.DoesNotContain(second, connection.Tabs);
+        Assert.Same(first, workspace.SelectedTab);
+    }
+
     [Fact]
     public void A_new_workspace_has_no_connection_and_no_query_selected()
     {
