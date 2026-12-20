@@ -49,6 +49,8 @@ internal sealed record CleanupLocations(
 
         var excludedPaths = new List<string>();
         var excludedNames = new List<string>();
+        // Also protect a containing folder in another category, even when swap reporting is disabled.
+        if (platform.Kind == PlatformKind.Windows) excludedNames.Add("swap.vhdx");
         foreach (ExcludedEntry entry in settings.Excluded)
         {
             if (entry.Path is not null)

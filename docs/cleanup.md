@@ -43,15 +43,25 @@ An item that is, or holds, a file open in a tab is kept. Links are deleted as li
 
 ## Windows
 
-Windows scans the following locations by default. The table below gives the idle times and initial selections.
+Windows scans the following locations by default. The installer and log categories start unticked.
+Wait for installation and updates to finish before removing any setup files. Removing diagnostic logs
+permanently loses their troubleshooting history.
 
 | Category | Windows location |
 |---|---|
+| `visualStudioInstaller` | Extracted Visual Studio installers in random 8.3 folders with matching setup executables, version metadata and resources. Idle for 3 days |
+| `visualStudioPackages` | Individual Visual Studio and Windows SDK packages in a temporary setup cache identified by multiple Diagnostics Hub and Visual Studio packages. Idle for 7 days |
+| `windowsInstallerDownloads` | Visual Studio bootstrapper files under `VS\Setup\<GUID>` and VS Code update executables beside update metadata in `vscode-stable-system-x64`. Idle for 7 days |
+| `windowsDiagnosticLogs` | Excel primary logs in `Diagnostics\EXCEL` and Remote Desktop traces in `DiagOutputDir\RdClientAutoTrace`. Idle for 7 days |
+| `windowsSwap` | `%TEMP%\<GUID>\swap.vhdx` appears under **Not safe to delete** for information only. No override is available |
 | `goBuildTemp`, `msbuildTemp` | `go-build<digits>` and `MSBuildTemp<letters or digits>` under the Windows temporary folder |
 | `dotnetBundles` | Unpacked versions under `%TEMP%\.net` |
 | `goBuildCache` | `%LOCALAPPDATA%\go-build` or a configured `GOCACHE` folder named `go-build` |
 | `nugetHttpCache` | Files under `%LOCALAPPDATA%\NuGet\v3-cache` |
 | `npmCache` | `%LOCALAPPDATA%\npm-cache\_cacache` |
+
+Disabling `windowsSwap` hides the size. Windows cleanup still protects every file named `swap.vhdx`
+and any candidate folder that contains one.
 
 Windows also supports configured `testOutput` and `dotnetBuildOutput` folders. For example, with
 `"allowed": ["C:/work"]` and `"dotnetBuildOutput": { "folders": ["C:/work/artifacts/bin"] }` under

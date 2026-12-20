@@ -9,6 +9,51 @@ namespace Cleanup.Core.Tests;
 public class WindowsPlatformTests
 {
     [Fact]
+    public void Swap_is_measured_but_never_selectable_even_when_configured_selected()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        string root = Directory.CreateTempSubdirectory("cleanup-swap-").FullName;
+        try
+        {
+            string temp = Directory.CreateDirectory(Path.Join(root, "temp")).FullName;
+            var platform = new WindowsCleanupPlatform(Path.Join(root, "home"), temp);
+            if (platform.RunsElevated) return;
+            var environment = new CleanupEnvironment(platform, () => DateTime.UtcNow.AddDays(30), null, root, null)
+            {
+                GitCeiling = root,
+            };
+            string folder = Directory.CreateDirectory(Path.Join(temp, Guid.NewGuid().ToString())).FullName;
+            string disk = Path.Join(folder, "swap.vhdx");
+            File.WriteAllBytes(disk, new byte[8192]);
+            File.WriteAllText(Path.Join(folder, "other.vhdx"), "");
+            File.WriteAllText(Path.Join(temp, "swap.vhdx"), "");
+            var settings = CleanupConfigLoader.Read(Path.Join(root, "cleanup.json"),
+                """{"categories":{"windowsSwap":{"selected":true}}}""");
+            CleanupScanResult scan = CleanupScan.Run(settings, environment, new CleanupProgress(), CancellationToken.None);
+            CategoryResult result = scan.Categories.Single(c => c.Id == "windowsSwap");
+            Assert.Empty(result.Items);
+            RefusedItem item = Assert.Single(result.Refused);
+            Assert.Equal(disk, item.Path);
+            Assert.True(item.Size > 0);
+            Assert.Equal(RefusalKind.Protected, item.Refusal.Kind);
+            Assert.Null(item.OverrideItem);
+
+            string work = Directory.CreateDirectory(Path.Join(temp, "go-build456")).FullName;
+            File.WriteAllText(Path.Join(work, "SWAP.VHDX"), "fixture");
+            var hidden = CleanupConfigLoader.Read(Path.Join(root, "cleanup.json"),
+                """{"categories":{"windowsSwap":{"enabled":false}}}""");
+            var rescan = CleanupScan.Run(hidden, environment, new CleanupProgress(), CancellationToken.None);
+            var blocked = Assert.Single(rescan.Categories.Single(c => c.Id == "goBuildTemp").Refused);
+            Assert.Equal(RefusalKind.Protected, blocked.Refusal.Kind);
+            Assert.Null(blocked.OverrideItem);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Git_protects_tracked_files_even_when_the_folder_case_differs()
     {
         if (!OperatingSystem.IsWindows()) return;

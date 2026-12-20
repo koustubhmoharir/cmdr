@@ -21,6 +21,28 @@ names. What makes it again, and what does it cost to lose it?
 - Claude's scratch folders and logs, if it runs there.
 - .NET debugger pipes: on Windows they are named pipes, not files. Confirm that nothing is left in `%TEMP%`.
 
+### Windows temporary folder inventory, 2026-12-20
+
+On Windows 10.0.26300 with .NET SDK 10.0.405, a non-elevated, read-only inventory found about 13.56 GiB
+across 57,900 files. There were 217 enumeration or allocation errors. The total is a lower bound.
+The following figures are from a separate run of `CleanupScan.Run` with the Windows temporary folder
+categories enabled. They include directory allocation and can differ from the file-only inventory.
+Producer identification is based on folder structure and filenames.
+
+| Observed group | Count | Allocated MiB | Scan result |
+|---|---:|---:|---|
+| Visual Studio installer extractions | 54 | 9,547.2 | 31 idle for three days, 23 recent |
+| Virtual machine swap | 1 | 2,468.0 | Protected, no deletion override |
+| Visual Studio and Windows SDK packages | 99 | 1,304.2 | Recent |
+| Visual Studio bootstrapper and VS Code installer files | 4 | 321.1 | Recent |
+| Excel and Remote Desktop diagnostic files | 14 | 249.3 | 3 in use, 11 recent |
+
+The random folder name alone does not identify an installer. Each of the 54 copies contained
+`setup.exe`, `vs_installer.exe`, `vs_installer.version.json`, `VSInstallerElevationService.exe`,
+`vswhere.exe` and `resources`. The package cache contained both Microsoft.DiagnosticsHub and
+Microsoft.VisualStudio packages with 20-hex suffixes, alongside two Windows SDK installer trees.
+The swap disk is consistent with virtual machine use. Its owning process was not established.
+
 ## 2. Is an item in use?
 
 Linux reads `/proc`. Windows has no such list for a normal user, so compare these on a folder of 10,000 files, with one file

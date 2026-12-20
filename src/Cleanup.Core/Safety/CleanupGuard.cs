@@ -24,6 +24,14 @@ internal static class CleanupGuard
         measure = null;
         ICleanupPlatform platform = environment.Platform;
         string path = candidate.Path;
+        // A managed disk can be measurable even when its owner cannot be read. Never request delete access.
+        if (candidate.Category.ProtectionReason is { } reason)
+        {
+            TreeUsageReport usage = platform.Measure(path, null, cancellation);
+            if (usage.Kind == TreeKind.File && !usage.Unreadable) measure = usage;
+            return Refuse(RefusalKind.Protected, reason);
+        }
+
         locations ??= CleanupLocations.For(settings, environment);
 
         // Rule 1: strictly inside an allowed folder by its physical path, of the current user, on the device of its folder.

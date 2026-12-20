@@ -31,6 +31,11 @@ internal static class FolderPatterns
     /// <summary>Whether a name matches a pattern, whose <c>*</c> stands for any characters and <c>?</c> for one. Case follows the file system.</summary>
     public static bool NameMatches(string name, string pattern)
     {
+        if (!pattern.Contains('*') && !pattern.Contains('?'))
+        {
+            return PathComparison.Comparer.Equals(name, pattern);
+        }
+
         string body = string.Concat(pattern.Select(c => c switch
         {
             '*' => ".*",
