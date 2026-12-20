@@ -22,40 +22,40 @@ public static class CreateTable
 
     public static string Script(ProviderInfo provider, string schema, string name, IReadOnlyList<NewColumn> columns)
     {
-        var choices = Types(provider);
-        if (!ValidName(name) || (schema is not null && schema.Length > 0 && !ValidName(schema)))
-            throw new DbxException("Invalid table or schema name.");
-        if (columns is null || columns.Count == 0)
+        if (columns is null)
             throw new DbxException("At least one column is required.");
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var definitions = new List<string>();
-        var keys = new List<string>();
-        string Id(string value) => provider.Dialect!.QuoteIdentifier(value);
-        foreach (var column in columns)
-        {
-            if (column is null || !ValidName(column.Name))
-                throw new DbxException("Invalid column name.");
-            if (!names.Add(column.Name))
-                throw new DbxException($"Duplicate column name: {column.Name}.");
-            if (!ValidType(column.DataType, choices, provider))
-                throw new DbxException($"Invalid type for column {column.Name}.");
-            definitions.Add(Id(column.Name) + " " + column.DataType + (!column.Nullable || column.PrimaryKey ? " NOT NULL" : ""));
-            if (column.PrimaryKey)
-                keys.Add(Id(column.Name));
-        }
-        if (keys.Count > 0)
-            definitions.Add("PRIMARY KEY (" + string.Join(", ", keys) + ")");
-        string table = string.IsNullOrEmpty(schema) ? Id(name) : Id(schema) + "." + Id(name);
-        return ($"CREATE TABLE {table} (\n    " + string.Join(",\n    ", definitions) + "\n)").Replace("{{", "\\{{", StringComparison.Ordinal);
+        int key = 0;
+        var draft = new TableDraft(schema, name, columns.Select(c => c is null
+            ? new DraftColumn()
+            : new DraftColumn(c.Name, c.DataType, c.PrimaryKey ? false : c.Nullable, c.PrimaryKey ? ++key : 0)).ToArray());
+        return draft.Sql(provider).Replace("{{", "\\{{", StringComparison.Ordinal);
     }
 
-    private static bool ValidName(string value) => !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
-    private static bool ValidType(string type, IReadOnlyList<string> choices, ProviderInfo provider)
+    internal static bool ValidName(string value) => !string.IsNullOrWhiteSpace(value) && !value.Any(char.IsControl);
+    internal static bool ValidType(string type, IReadOnlyList<string> choices, ProviderInfo provider)
     {
         if (string.IsNullOrWhiteSpace(type))
             return false;
         if (choices.Contains(type, StringComparer.OrdinalIgnoreCase))
             return true;
+
+        // Reuse the ordinary size checks for the spellings returned by the catalogs.
+        const RegexOptions options = RegexOptions.IgnoreCase | RegexOptions.CultureInvariant;
+        if (provider.Dialect is PostgresDialect)
+        {
+            if (Regex.IsMatch(type, @"\A(?:character varying|timestamp(?:\([0-6]\))? (?:with|without) time zone|double precision|real|decimal|numeric|character|char|varchar)\z", options))
+                return true;
+            type = Regex.Replace(type, @"\Acharacter varying\(", "varchar(", options);
+        }
+        if (provider.Dialect is SqlServerDialect &&
+            Regex.IsMatch(type, @"\A(?:money|smallmoney|datetime|smalldatetime|datetime2(?:\([0-7]\))?|datetimeoffset(?:\([0-7]\))?|time(?:\([0-7]\))?|float|real|tinyint)\z", options))
+            return true;
+        if (provider.Dialect is OracleDialect)
+        {
+            if (Regex.IsMatch(type, @"\Atimestamp\([0-9]\)(?: with (?:local )?time zone)?\z", options))
+                return true;
+            type = Regex.Replace(type, @"\A(varchar2|char)\(([0-9]+) (?:char|byte)\)\z", "$1($2)", options);
+        }
 
         var match = Regex.Match(type, @"\A([a-zA-Z][a-zA-Z0-9]*)\(\s*([0-9]{1,8}|max)\s*(?:,\s*([0-9]{1,4})\s*)?\)\z",
             RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
@@ -73,7 +73,7 @@ public static class CreateTable
         {
             int limit = provider.Dialect switch
             {
-                PostgresDialect when name == "numeric" => 1000,
+                PostgresDialect when name is "numeric" or "decimal" => 1000,
                 SqlServerDialect when name is "numeric" or "decimal" => 38,
                 OracleDialect when name == "number" => 38,
                 _ => 0
@@ -85,7 +85,7 @@ public static class CreateTable
             return false;
         int max = provider.Dialect switch
         {
-            PostgresDialect when name == "varchar" => 10485760,
+            PostgresDialect when name is "varchar" or "char" => 10485760,
             SqlServerDialect when name is "varchar" or "varbinary" => 8000,
             SqlServerDialect when name == "nvarchar" => 4000,
             OracleDialect when name == "varchar2" => 4000,
