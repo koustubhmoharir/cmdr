@@ -204,9 +204,14 @@ public sealed partial class CleanupView
 
         if (row.LastUsedUtc is { } lastUsed && layout.LastUsedWidth > 0)
         {
+            string text = CleanupTexts.LastUsed(lastUsed, _zone);
             Move(layout.LastUsedX, y);
+            SetAttribute(new Attribute(FileListColumns.AgeColor(lastUsed, _utcNow())!.Value, band, TextStyle.None));
+            AddStr(text[..10]);
             SetAttribute(plain);
-            AddStr(TextWidth.Fit(CleanupTexts.LastUsed(lastUsed, _zone), layout.LastUsedWidth));
+            AddStr(text[10..11]);
+            SetAttribute(new Attribute(FileListColumns.TimeColor, band, TextStyle.None));
+            AddStr(text[11..]);
         }
         string? warning = row.Reason ?? (row.CannotBeRebuilt ? "cannot be rebuilt" : null);
         if (warning == null) return;

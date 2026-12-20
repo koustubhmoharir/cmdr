@@ -32,6 +32,8 @@ the hints show the full path and warning for an item, or explain what deleting a
 | Esc | Stop the check or the deletion |
 | Ctrl+F1, or right-click | All commands |
 
+- **Last used** colors dates like the directory browser, with separate colors for the last day, week, 30 days,
+  365 days and older entries. The time of day keeps its own color.
 - **The header** shows when the check was made, the size of what is ticked, and the free space before and after.
 - **`cannot be rebuilt`** marks the categories whose items do not come back, such as logs. They start unticked.
 - **`Paths not found`** lists the paths of the config that are not on this computer. Look at it after editing `excluded`: a path
@@ -44,7 +46,8 @@ An item that is, or holds, a file open in a tab is kept. Links are deleted as li
 ## Windows
 
 Windows scans the following locations by default. The installer and log categories start unticked.
-Wait for installation and updates to finish before removing any setup files. Removing diagnostic logs
+Visual Studio can extract a fresh copy of its installer during a scheduled background check, even when
+you have not started an update. Wait for setup and downloads to finish before removing these files. Removing diagnostic logs
 permanently loses their troubleshooting history.
 
 | Category | Windows location |

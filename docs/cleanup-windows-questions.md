@@ -43,6 +43,18 @@ The random folder name alone does not identify an installer. Each of the 54 copi
 Microsoft.VisualStudio packages with 20-hex suffixes, alongside two Windows SDK installer trees.
 The swap disk is consistent with virtual machine use. Its owning process was not established.
 
+### Why the Visual Studio installer copies recur
+
+On December 20, `schtasks /query /tn "\Microsoft\VisualStudio\Updates\BackgroundDownload" /xml`
+showed a three-hour trigger for the Visual Studio Installer background downloader. The 08:04:58 run
+was followed by a new extraction at 08:05:12 local time. During the 11:04:58 run a 55th folder
+appeared at 11:05:20. In both cases, the corresponding `dd_BackgroundDownload_*` log recorded a
+child command running `resources\app\ServiceHub\Services\Microsoft.VisualStudio.Setup.Service\BackgroundDownload.exe`
+inside that exact folder. All 55 copies had this executable and reported file version `4.13.39.59135`.
+
+This identifies the source of the two observed extractions. A background download does not establish
+that an IDE update was applied. The logs did not explain why old extractions remained.
+
 ## 2. Is an item in use?
 
 Linux reads `/proc`. Windows has no such list for a normal user, so compare these on a folder of 10,000 files, with one file

@@ -12,7 +12,7 @@ public sealed class VisualStudioInstallerCategory : CleanupCategory
 
     public override string Id => "visualStudioInstaller";
     public override string Title => "Visual Studio installer temporary files";
-    public override string Why => "These are extracted Visual Studio installer files in the temporary folder. Avoid cleaning them during Visual Studio installation or updates.";
+    public override string Why => "Visual Studio can unpack these installer files during scheduled background update checks. Wait for setup and downloads to finish.";
     public override string Cost => "The installer may need to extract these files again when it runs.";
     public override bool Rebuildable => true;
     public override IReadOnlyList<PlatformKind> Platforms => [PlatformKind.Windows];
