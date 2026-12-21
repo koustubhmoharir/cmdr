@@ -52,6 +52,7 @@ public sealed partial class ServicesView
         if (key == Key.CursorDown)
         {
             _index = _top = 0;
+            EnsureVisible();
             if (Selected != null) _selectionUnit = Selected.Unit;
             LeaveFind();
             return true;

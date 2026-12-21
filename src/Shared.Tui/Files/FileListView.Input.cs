@@ -12,9 +12,6 @@ namespace Shared.Tui.Files;
 /// </summary>
 public sealed partial class FileListView
 {
-    // The rows moved by one turn of the wheel.
-    private const int WheelRows = 3;
-
     /// <inheritdoc/>
     protected override bool OnKeyDown(Key key)
     {
@@ -195,15 +192,10 @@ public sealed partial class FileListView
             return base.OnMouseEvent(mouse);
         }
 
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledDown))
+        int delta = ListScroll.WheelDelta(mouse.Flags);
+        if (delta != 0)
         {
-            SetOffset(_rows.Viewport.Y + WheelRows);
-            return true;
-        }
-
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledUp))
-        {
-            SetOffset(_rows.Viewport.Y - WheelRows);
+            SetOffset(_rows.Viewport.Y + delta);
             return true;
         }
 

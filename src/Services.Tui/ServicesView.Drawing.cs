@@ -151,7 +151,7 @@ public sealed partial class ServicesView
     {
         int width = Viewport.Width, height = Viewport.Height;
         if (width <= 0 || height < 3) return true;
-        EnsureVisible();
+        FitViewport();
         var normal = GetAttributeForRole(VisualRole.Normal);
         var defaults = _app.Driver?.DefaultAttribute;
         var stripe = RowStripe.For(normal, defaults);

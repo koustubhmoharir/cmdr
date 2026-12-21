@@ -14,6 +14,7 @@ public sealed partial class ServicesView : View
     private IReadOnlyList<ServiceInfo> _rows = [];
     private List<ServiceInfo> _shown = [];
     private int _index, _top, _mode;
+    private bool _followSelection = true;
     private string _status = "", _sudo = "Ask";
     private bool _error;
     private string? _selectionUnit;
@@ -48,7 +49,7 @@ public sealed partial class ServicesView : View
             _status = "";
             _error = false;
         }
-        Rebuild();
+        Rebuild(preserveScroll: true);
     }
 
     public void Status(string message, bool error = false)
@@ -76,7 +77,7 @@ public sealed partial class ServicesView : View
         SetNeedsDraw();
     }
 
-    private void Rebuild()
+    private void Rebuild(bool preserveScroll = false)
     {
         string? selected = _selectionUnit ?? Selected?.Unit;
         IEnumerable<ServiceInfo> source = _rows;
@@ -121,7 +122,8 @@ public sealed partial class ServicesView : View
         int found = _shown.FindIndex(row => SameUnit(row.Unit, selected));
         _index = found >= 0 ? found : Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
         _selectionUnit ??= Selected?.Unit;
-        EnsureVisible();
+        if (!preserveScroll) _followSelection = true;
+        FitViewport();
         Redraw();
     }
 
@@ -144,9 +146,16 @@ public sealed partial class ServicesView : View
     private int VisibleRows => Math.Max(0, Viewport.Height - FirstRow - 3);
     private void EnsureVisible()
     {
+        _followSelection = true;
+        FitViewport();
+    }
+
+    // Redraws and periodic refreshes must allow a wheel-scrolled selection to stay off screen.
+    private void FitViewport()
+    {
         int height = Math.Max(1, VisibleRows);
-        _top = Math.Clamp(_top, _index - height + 1, _index);
-        _top = Math.Clamp(_top, 0, Math.Max(0, _shown.Count - height));
+        if (_followSelection) _top = Math.Clamp(_top, _index - height + 1, _index);
+        _top = ListScroll.ClampOffset(_top, _shown.Count, height);
     }
 
     internal bool HandleKey(Key key)
@@ -166,6 +175,8 @@ public sealed partial class ServicesView : View
         if (key == Key.O) { ChooseSort(); return true; }
         if (key == Key.F10.WithShift)
         {
+            EnsureVisible();
+            SetNeedsDraw();
             var anchor = ViewportToScreen(new System.Drawing.Point(2, _index - _top + FirstRow));
             CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), Commands());
             return true;
@@ -210,7 +221,7 @@ public sealed partial class ServicesView : View
         else if (key == Key.L.WithCtrl) { if (Selected is { } row) LogsRequested?.Invoke(row, false); return true; }
         else return FindVisible && _findRow.EditFromList(key);
         _index = Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
-        if (old != _index)
+        if (old != _index || !_followSelection)
         {
             _selectionUnit = Selected?.Unit;
             EnsureVisible();
@@ -287,8 +298,14 @@ public sealed partial class ServicesView : View
     internal bool HandleMouse(Mouse mouse)
     {
         if (mouse.Position is not { } point) return false;
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledUp)) return HandleKey(Key.CursorUp);
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledDown)) return HandleKey(Key.CursorDown);
+        int delta = ListScroll.WheelDelta(mouse.Flags);
+        if (delta != 0)
+        {
+            _top = ListScroll.ClampOffset(_top + delta, _shown.Count, VisibleRows);
+            _followSelection = _index >= _top && _index < _top + VisibleRows;
+            SetNeedsDraw();
+            return true;
+        }
         if (point.Y == Viewport.Height - 3 && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
         {
             LeaveFind();
@@ -328,7 +345,9 @@ public sealed partial class ServicesView : View
         if (point.Y < FirstRow || point.Y >= FirstRow + VisibleRows || index >= _shown.Count) return false;
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) || mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
         {
-            LeaveFind(); SetFocus(); _index = index; _selectionUnit = Selected?.Unit; Redraw();
+            LeaveFind(); SetFocus(); _index = index; _selectionUnit = Selected?.Unit;
+            EnsureVisible();
+            Redraw();
             if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) && Selected is { } row) LogsRequested?.Invoke(row, false);
             if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked)) CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(mouse.ScreenPosition, new System.Drawing.Size(1, 1)), Commands());
             return true;

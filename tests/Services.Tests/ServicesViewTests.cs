@@ -180,6 +180,62 @@ public class ServicesViewTests
         app.Run(window);
         if (failure is not null) throw failure;
     }
+
+    [Fact]
+    public void WheelScrollsRowsWithoutChangingSelectionAndKeyboardRevealsIt()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(40, 10);
+        using var view = new ServicesView(app) { Width = Dim.Fill(), Height = Dim.Fill() };
+        var rows = Enumerable.Range(0, 12).Select(i => Row($"unit{i:D2}.service", ServiceState.Running)).ToArray();
+        view.UpdateRows(rows);
+        using var window = new Window { Width = 40, Height = 10, BorderStyle = LineStyle.None };
+        window.Add(view);
+        Exception? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                void AssertTop(int index)
+                {
+                    app.LayoutAndDraw();
+                    Assert.Equal("unit00.service", view.Selected?.Unit);
+                    string line = string.Concat(Enumerable.Range(0, view.Viewport.Width)
+                        .Select(x => app.Driver.Contents![2, x].Grapheme));
+                    Assert.Contains($"unit{index:D2}", line);
+                }
+                void Wheel(MouseFlags flags) => Assert.True(view.HandleMouse(new Mouse { Position = new(5, 2), Flags = flags }));
+
+                AssertTop(0);
+                Wheel(MouseFlags.WheeledDown);
+                AssertTop(3);
+                Wheel(MouseFlags.WheeledDown);
+                AssertTop(6);
+                Wheel(MouseFlags.WheeledUp);
+                AssertTop(3);
+                view.UpdateRows(rows);
+                AssertTop(3);
+                Wheel(MouseFlags.WheeledUp);
+                Wheel(MouseFlags.WheeledUp);
+                AssertTop(0);
+                for (int i = 0; i < 4; i++) Wheel(MouseFlags.WheeledDown);
+                AssertTop(7); // Twelve rows and five visible rows.
+                Assert.True(view.HandleKey(Key.CursorDown));
+                Assert.Equal("unit01.service", view.Selected?.Unit);
+                app.LayoutAndDraw();
+                string top = string.Concat(Enumerable.Range(0, view.Viewport.Width)
+                    .Select(x => app.Driver.Contents![2, x].Grapheme));
+                Assert.Contains("unit01", top);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { app.RequestStop(window); }
+            return false;
+        });
+        app.Run(window);
+        if (failure is not null) throw failure;
+    }
+
     [Fact]
     public void FilterWordsMatchAcrossFieldsInAnyOrder()
     {
