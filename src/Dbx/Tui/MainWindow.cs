@@ -141,6 +141,7 @@ internal sealed partial class MainWindow : Window, IGridSearchHost
             Workspace.SelectTab(index);
             Refresh();
         };
+        _queryBar.TabCloseRequested += CloseTab;
         _queryBar.TabContextRequested += ShowTabMenu;
         Add(_queryBar);
 

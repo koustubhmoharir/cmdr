@@ -78,6 +78,13 @@ public sealed class BrowserTabsTests
 
     private static void Press(Context c, Key key) => c.App.Keyboard.RaiseKeyDownEvent(key);
 
+    private static void MiddleClickTab(Context c, string title)
+    {
+        int column = Row(c.App, 0).IndexOf(title, StringComparison.Ordinal);
+        Assert.True(column >= 0);
+        c.App.Mouse.RaiseMouseEvent(new Mouse { Flags = MouseFlags.MiddleButtonClicked, ScreenPosition = new(column + 1, 0) });
+    }
+
     // Types the text into the focused field, one key at a time.
     private static void Type(Context c, string text)
     {
@@ -473,21 +480,45 @@ public sealed class BrowserTabsTests
     }
 
     [Fact]
-    public void Ctrl_F4_closes_a_browser_tab_and_shows_the_neighbour_and_the_last_one_stays()
+    public void Middle_click_closes_a_background_document_without_selecting_it()
+    {
+        Run(root => Touch(System.IO.Path.Combine(root, "a.txt")), c =>
+        {
+            c.Workspace.Browse();
+            BrowserView browser = c.Shown;
+            Assert.True(((IBrowserHost)c.Workspace).OpenFile(System.IO.Path.Combine(c.Root, "a.txt")));
+            Session document = c.Factory.Opened.Single();
+            c.Workspace.Browse();
+            MiddleClickTab(c, "a.txt");
+            Assert.True(document.Disposed);
+            Assert.Same(browser, c.Shown);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Closing_a_browser_tab_shows_the_neighbour_and_the_last_one_stays(bool middleClick)
     {
         RunSteps(root => Touch(System.IO.Path.Combine(root, "a.txt")), Steps);
+
+        void CloseFirst(Context c)
+        {
+            if (middleClick) MiddleClickTab(c, "docs/");
+            else Press(c, Key.F4.WithCtrl);
+        }
 
         IEnumerable<bool> Steps(Context c)
         {
             c.Workspace.Browse();
             BrowserView first = c.Shown;
             foreach (bool tick in Loaded(c, first)) yield return tick;
-            Press(c, Key.F4.WithCtrl);
+            CloseFirst(c);
             Assert.Single(c.Workspace.Browsers);
             Assert.Same(first, c.Shown);
 
             foreach (bool tick in NewTab(c)) yield return tick;
-            Press(c, Key.F4.WithCtrl);
+            CloseFirst(c);
             Assert.Single(c.Workspace.Browsers);
             Assert.Same(first, c.Shown);
             Assert.True(first.List.HasFocus);

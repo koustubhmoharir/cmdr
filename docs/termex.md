@@ -35,6 +35,7 @@ cfgedit. A file already open is focused instead of opened again. Close it first 
 | Ctrl+O | Select the browser tab the document was opened from (see [Several browser tabs](#several-browser-tabs)) |
 | Ctrl+PgUp / Ctrl+PgDn | Previous / next tab |
 | Click a tab | Select it |
+| Middle-click a tab | Close that tab. The last browser tab stays open |
 | Esc in the browser | Back to the last document |
 | Right-click a tab | Copy a path of its file, close it, close the other tabs, or close all |
 | Shift+F1 | Copy a path of the active file, from a menu under its tab |

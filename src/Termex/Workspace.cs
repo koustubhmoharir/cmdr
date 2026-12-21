@@ -174,6 +174,11 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         _menu.Clicked += Menu;
         _bar.X = Pos.Right(_menu);
         _bar.TabSelected += BarSelected;
+        _bar.TabCloseRequested += index =>
+        {
+            if (index >= _browsers.Count) Close(_tabs[index - _browsers.Count].Session);
+            else if (_browsers.Count > 1) CloseBrowser(_browsers[index]);
+        };
         _bar.TabContextRequested += range =>
         {
             if (range.Tab < _browsers.Count) BrowserContext(_browsers[range.Tab], range);
