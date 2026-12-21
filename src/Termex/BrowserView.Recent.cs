@@ -12,21 +12,23 @@ namespace Termex;
 internal sealed partial class BrowserView
 {
     // The hints of the name find's field, at the left: the list is one Down away, and the find's own keys are the field's.
-    private static Hint NameFieldHints => KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
+    private static Hint[] NameFieldHints =>
+    [
         KeyHints.Bound(Key.CursorDown, "↓ List"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
-        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
+    ];
 
     // The hints of the name find's list, at the left. Each key does what it does in a listing, on any row, and the header rows refuse the file commands.
-    private static Hint NameListHints => KeyHints.Join(
-        KeyHints.Bound(Key.Enter, "Enter Open"),
+    private static Hint[] NameListHints =>
+    [
         KeyHints.Bound(Key.CursorLeft, "← → Tree"),
         KeyHints.Bound(Key.Space, "Space Mark"),
         KeyHints.Bound(Key.B.WithCtrl, "^B Pin"),
         KeyHints.Bound(Key.X.WithCtrl, "^X Unlist"),
         KeyHints.Bound(Key.Delete, "Del Delete"),
-        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold"));
+        KeyHints.Bound(Key.D0.WithAlt, "Alt+0 Fold")
+    ];
 
     // The keys of the name find's list that the list does not have: Ctrl+B pins the cursor's row, Ctrl+X removes it from the recent files, and the printable
     // keys and Backspace go to the find's field. A printable key goes to the end of the field and takes the focus, as the field would take it typed; Backspace

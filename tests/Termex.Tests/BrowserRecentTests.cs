@@ -1220,7 +1220,7 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
-    public void The_hints_of_the_find_name_its_keys_and_the_right_part_names_the_menu_and_quit_without_the_find_key()
+    public void The_hints_of_the_find_name_its_keys_and_the_right_part_names_the_menu_without_the_find_key()
     {
         RecentScenario(Body, width: 120);
 
@@ -1229,8 +1229,8 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Contains("Enter Open  ↓ List  ^B Pin  Alt+0 Fold", Row(f.H, last));
-            Assert.EndsWith("F10 Menu  ^Q Quit", Row(f.H, last).TrimEnd());
+            Assert.Contains("↓ List  ^B Pin  Alt+0 Fold", Row(f.H, last));
+            Assert.EndsWith("F10 Menu", Row(f.H, last).TrimEnd());
             Assert.DoesNotContain("^F Find", Row(f.H, last));
         }
     }
@@ -1245,7 +1245,7 @@ public sealed partial class BrowserViewTests
             yield return true;
 
             int last = f.H.App.Screen.Height - 1;
-            Assert.Matches("^Enter Open  ↓ List  \\^B Pin  Alt\\+0 Fold +⇧F10 Context  F10 Menu  \\^Q Quit$", Row(f.H, last).TrimEnd());
+            Assert.Matches("^↓ List  \\^B Pin  Alt\\+0 Fold +⇧F10 Context  F10 Menu$", Row(f.H, last).TrimEnd());
         }
     }
 

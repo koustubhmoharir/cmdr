@@ -520,22 +520,18 @@ internal sealed class FilePreview : View
 
     /// <summary>The left part of the browser's hints while a file is shown, with or without the cursor.</summary>
     /// <param name="cursor">Whether the cursor is shown.</param>
-    internal static Hint Hints(bool cursor) => cursor
-        ? KeyHints.Join(
-            KeyHints.Bound(Key.CursorDown, "↑↓←→ Move"),
-            KeyHints.Bound(CursorKey, "Space Hide cursor"),
-            KeyHints.Bound(FindKey, "^F Find"),
-            KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
-            KeyHints.Bound(CopyKey, "^C Copy"),
-            KeyHints.Bound(Key.Enter, "Enter Open"),
-            KeyHints.Bound(Key.Esc, "Esc Back"))
-        : KeyHints.Join(
-            KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
-            KeyHints.Bound(CursorKey, "Space Cursor"),
-            KeyHints.Bound(FindKey, "^F Find"),
-            KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
-            KeyHints.Bound(Key.Enter, "Enter Open"),
-            KeyHints.Bound(Key.CursorLeft, "← Back"));
+    internal static Hint Hints(bool cursor) => KeyHints.Join(HintItems(cursor, includeOpen: true));
+
+    internal static Hint[] HintItems(bool cursor, bool includeOpen = false) =>
+    [
+        cursor ? KeyHints.Bound(Key.CursorDown, "↑↓←→ Move") : KeyHints.Bound(Key.CursorDown, "↑↓ Scroll"),
+        KeyHints.Bound(CursorKey, cursor ? "Space Hide cursor" : "Space Cursor"),
+        KeyHints.Bound(FindKey, "^F Find"),
+        KeyHints.Bound(Key.W.WithAlt, "Alt+W Wrap"),
+        .. cursor ? new[] { KeyHints.Bound(CopyKey, "^C Copy") } : Array.Empty<Hint>(),
+        .. includeOpen ? new[] { KeyHints.Bound(Key.Enter, "Enter Open") } : Array.Empty<Hint>(),
+        cursor ? KeyHints.Bound(Key.Esc, "Esc Back") : KeyHints.Bound(Key.CursorLeft, "← Back")
+    ];
 
     /// <summary>
     /// Starts reading a file for the first time. The listing stays until the read is applied, and <see cref="IsPending"/> is true meanwhile. A

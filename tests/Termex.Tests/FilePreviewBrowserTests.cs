@@ -255,7 +255,7 @@ public sealed class FilePreviewBrowserTests
             Assert.True(ScreenHas(h, "preview  Top  61 lines"));
             string hints = Row(h, h.App.Screen.Height - 1);
             Assert.Contains("↑↓ Scroll  Space Cursor  ^F Find  Alt+W Wrap", hints);
-            Assert.EndsWith("F10 Menu  ^Q Quit", hints.TrimEnd());
+            Assert.EndsWith("F10 Menu", hints.TrimEnd());
             Assert.Equal(1, hints.Split("^F Find").Length - 1);
         }
     }
@@ -898,7 +898,7 @@ public sealed class FilePreviewBrowserTests
             Assert.True(Row(h, last).Contains("← Back", StringComparison.Ordinal), Dump(h, "the split, previewing"));
 
             Press(h, Key.Tab);
-            Assert.Contains("Enter Open  ← Up", Row(h, last));
+            Assert.Contains("Alt+C Copy  Alt+M Move", Row(h, last));
             Assert.DoesNotContain("← Back", Row(h, last));
 
             Press(h, Key.Tab);

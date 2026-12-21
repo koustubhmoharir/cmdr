@@ -177,26 +177,26 @@ public sealed partial class BrowserViewTests
             Assert.False(h.Browser.FindRow.Visible);
             Assert.Contains(h.Root, Row(h, 0));
             Assert.Contains("a.txt", Row(h, 2));
-            Assert.Contains("Enter Open", Row(h, last));
-            Assert.Contains("← Up", Row(h, last));
+            Assert.DoesNotContain("Enter Open", Row(h, last));
+            Assert.DoesNotContain("← Up", Row(h, last));
             Assert.Contains("^F Find", Row(h, last));
             Assert.Contains("⇧F10 Context", Row(h, last));
             Assert.Contains("F10 Menu", Row(h, last));
-            Assert.Contains("^Q Quit", Row(h, last));
+            Assert.DoesNotContain("^Q Quit", Row(h, last));
             yield return true;
         }
     }
 
     [Fact]
-    public void Hints_show_every_key_on_a_wide_row_and_the_right_part_first_on_a_narrow_one()
+    public void Hints_show_all_browser_actions_on_a_wide_row()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Wide, width: 110);
 
         IEnumerable<bool> Wide(Harness h)
         {
             int last = h.App.Screen.Height - 1;
-            Assert.Contains("Enter Open  ← Up  Space Mark  ^R Rename  Del Delete", Row(h, last));
-            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu  ^Q Quit", Row(h, last).TrimEnd());
+            Assert.Contains("Space Mark  ^R Rename  Del Delete", Row(h, last));
+            Assert.EndsWith("⇧F10 Context  ^F Find  F10 Menu", Row(h, last).TrimEnd());
             Assert.Contains(PaletteOf(h), command => command.Name == "Context menu" && command.Key == Key.F10.WithShift);
             yield return true;
         }
@@ -280,8 +280,7 @@ public sealed partial class BrowserViewTests
 
         static IEnumerable<bool> Body(Harness h)
         {
-            // The left part is cut at the width; the right part stays at the edge.
-            Assert.Matches(@"\^F Find  F10 Menu  \^Q Quit$", Row(h, h.App.Screen.Height - 1).TrimEnd());
+            Assert.Matches(@"\^F Find  F10 Menu$", Row(h, h.App.Screen.Height - 1).TrimEnd());
             yield return true;
         }
     }
