@@ -224,6 +224,39 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void Location_row_uses_terminal_background_when_browsing_and_editing()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body, width: 110);
+
+        static IEnumerable<bool> Body(Harness h)
+        {
+            void CheckBackgrounds()
+            {
+                string row = Row(h, 0);
+                Assert.Contains(h.Root, row);
+                Assert.Contains("1 item", row);
+
+                var cells = h.App.Driver!.Contents!;
+                for (int x = 0; x < h.Browser.Viewport.Width; x++)
+                {
+                    Assert.Equal(Color.None, cells[0, x].Attribute!.Value.Background);
+                }
+
+                Assert.Equal(AppLook.HeaderBackground, cells[1, 0].Attribute!.Value.Background);
+            }
+
+            CheckBackgrounds();
+            Press(h, Key.L.WithCtrl);
+            // Collapse the selection away from the end, where completion can highlight a suggested separator.
+            Press(h, Key.Home);
+            yield return true;
+            Assert.True(h.Path.HasFocus);
+            Assert.True(string.IsNullOrEmpty(h.Path.SelectedText));
+            CheckBackgrounds();
+        }
+    }
+
+    [Fact]
     public void File_types_filter_the_list_and_the_status_names_the_type()
     {
         Scenario(root =>

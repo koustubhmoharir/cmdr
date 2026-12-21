@@ -3,9 +3,11 @@ using Shared.Core;
 using Shared.Tui;
 using Shared.Tui.Files;
 using Terminal.Gui.App;
+using Terminal.Gui.Drawing;
 using Terminal.Gui.Input;
 using Terminal.Gui.ViewBase;
 using Terminal.Gui.Views;
+using Attribute = Terminal.Gui.Drawing.Attribute;
 
 namespace Termex;
 
@@ -747,6 +749,17 @@ internal sealed class BrowserPane : View
     /// </summary>
     private sealed class PathField : TextField
     {
+        // TextField paints both the path and its trailing spaces with Editable. Keep the selection's own background.
+        protected override bool OnGettingAttributeForRole(in VisualRole role, ref Attribute currentAttribute)
+        {
+            if (role == VisualRole.Editable)
+            {
+                currentAttribute = currentAttribute with { Background = Color.None };
+            }
+
+            return base.OnGettingAttributeForRole(role, ref currentAttribute);
+        }
+
         protected override bool OnKeyDown(Key key) => key != Key.Esc && base.OnKeyDown(key);
     }
 }
