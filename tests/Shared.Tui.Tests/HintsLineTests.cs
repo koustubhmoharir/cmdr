@@ -26,6 +26,39 @@ public sealed class HintsLineTests
     private static readonly Hint DeleteRows = KeyHints.Bound(Key.Delete, "Delete rows");
 
     [Fact]
+    public void Keys_actions_plain_text_and_spaced_arrows_have_distinct_colours_and_keep_targets()
+    {
+        var line = new HintsLine();
+        Hint hint = KeyHints.Join(KeyHints.Bound(Key.CursorLeft.WithAlt, "Alt+← → Scope"),
+            KeyHints.Bound(Key.Enter, "Open"), KeyHints.Plain("plain"), KeyHints.Bound(Key.Esc, "Esc"));
+        line.Show(hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+        TerminalScreen screen = TerminalHarness.Run(line, 50, 1)[0];
+
+        AssertKey(screen, 0, "Alt");
+        AssertKey(screen, 6, "second arrow");
+        AssertButton(screen, 8, "Scope");
+        AssertButton(screen, 15, "action-only label");
+        AssertBar(screen, hint.Text.IndexOf("plain", StringComparison.Ordinal), "plain text");
+        AssertKey(screen, hint.Text.IndexOf("Esc", StringComparison.Ordinal), "standalone key");
+        AssertKey(screen, 43, "right key");
+        AssertButton(screen, 46, "right action");
+        Assert.Equal((Key)Key.CursorLeft.WithAlt, line.KeyAt(8, 50));
+        Assert.Equal((Key)Key.Enter, line.KeyAt(15, 50));
+        Assert.Equal((Key)Key.Q.WithCtrl, line.KeyAt(46, 50));
+    }
+
+    [Fact]
+    public void Dialog_shortcuts_stand_out_without_adding_click_targets()
+    {
+        var line = new HintsLine();
+        line.Show("Enter Open  Ins Add", message: false);
+        var screen = TerminalHarness.Run(line, 30, 1)[0];
+        Assert.NotEqual(screen.Cells[0][0].Attribute.Foreground, screen.Cells[0][6].Attribute.Foreground);
+        Assert.Equal(screen.Cells[0][0].Attribute.Foreground, screen.Cells[0][12].Attribute.Foreground);
+        Assert.Null(line.KeyAt(12, 30));
+    }
+
+    [Fact]
     public void The_line_cannot_take_the_focus()
     {
         Assert.False(new HintsLine().CanFocus);
@@ -114,9 +147,9 @@ public sealed class HintsLineTests
         string text = Sample.Text;
 
         Assert.Equal(text, screen.Text(0));
-        AssertButton(screen, 0, "f filter");
-        AssertButton(screen, text.IndexOf("-", StringComparison.Ordinal), "-");
-        AssertButton(screen, text.IndexOf("+", StringComparison.Ordinal), "+");
+        AssertKey(screen, 0, "f filter");
+        AssertKey(screen, text.IndexOf("-", StringComparison.Ordinal), "-");
+        AssertKey(screen, text.IndexOf("+", StringComparison.Ordinal), "+");
         AssertBar(screen, text.IndexOf("level", StringComparison.Ordinal), "level");
         AssertBar(screen, text.IndexOf("/", StringComparison.Ordinal), "/");
         AssertBar(screen, text.IndexOf("  ", StringComparison.Ordinal), "separator");
@@ -132,10 +165,10 @@ public sealed class HintsLineTests
 
         TerminalScreen wide = TerminalHarness.Run(line, 20, 1)[0];
         Assert.Equal("f filter  -/+ level…", wide.Text(0));
-        AssertButton(wide, 0, "f filter");
-        AssertButton(wide, 10, "-");
+        AssertKey(wide, 0, "f filter");
+        AssertKey(wide, 10, "-");
         AssertBar(wide, 11, "/");
-        AssertButton(wide, 12, "+");
+        AssertKey(wide, 12, "+");
         AssertBar(wide, 19, "the ellipsis, on a plain space of the text");
 
         // The ellipsis takes the colours of its index in the text: index 4 is a letter of "f filter", so the ellipsis is a button.
@@ -193,7 +226,7 @@ public sealed class HintsLineTests
         Assert.Equal((Key)CommandPalette.OpenKey, line.KeyAt(8, 20));
         AssertBar(screen, 6, "the first gap column");
         AssertBar(screen, 7, "the second gap column");
-        AssertButton(screen, 5, "the ellipsis of the cut label, on a letter of its target");
+        AssertKey(screen, 5, "the ellipsis of the cut key");
     }
 
     [Fact]
@@ -261,12 +294,12 @@ public sealed class HintsLineTests
         // The left part has 9 columns before its gap: "Enter St" and an ellipsis. The ellipsis takes the colours of the character at its
         // index, which is the "a" of "Enter Start", so it is a button too. The two gap columns and the right part's own two spaces are the bar.
         Assert.Equal("Enter St…    ^Q Quit", screen.Text(0));
-        AssertButton(screen, 0, "Enter");
+        AssertKey(screen, 0, "Enter");
         AssertButton(screen, 8, "the ellipsis");
         AssertBar(screen, 9, "the first gap column");
         AssertBar(screen, 10, "the second gap column");
         AssertBar(screen, 11, "the spaces before the right part");
-        AssertButton(screen, 13, "^");
+        AssertKey(screen, 13, "^");
         AssertButton(screen, 19, "the end of the quit key");
     }
 
@@ -279,7 +312,7 @@ public sealed class HintsLineTests
         TerminalScreen screen = TerminalHarness.Run(line, 5, 1)[0];
 
         Assert.Equal("  ^Q…", screen.Text(0));
-        AssertButton(screen, 2, "^");
+        AssertKey(screen, 2, "^");
     }
 
     [Fact]
@@ -522,6 +555,13 @@ public sealed class HintsLineTests
         Attribute cell = screen.Cells[0][column].Attribute;
         Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"{what} background");
         Assert.True(cell.Foreground.Equals(BarColors.TargetText), $"{what} text");
+    }
+
+    private static void AssertKey(TerminalScreen screen, int column, string what)
+    {
+        Attribute cell = screen.Cells[0][column].Attribute;
+        Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"{what} background");
+        Assert.True(cell.Foreground.Equals(BarColors.TargetKey), $"{what} text");
     }
 
     private static void AssertBar(TerminalScreen screen, int column, string what)

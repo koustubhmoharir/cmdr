@@ -172,7 +172,7 @@ public sealed class HintsLine : View
     }
 
     /// <summary>One grapheme as drawn: its text, its first column, its width in columns, and the key a click on it performs (null for none).</summary>
-    private readonly record struct Cell(string Text, int Column, int Width, Key? Key);
+    private readonly record struct Cell(string Text, int Column, int Width, Key? Key, bool IsKeyText);
 
     /// <inheritdoc/>
     protected override bool OnDrawingContent(DrawContext? context)
@@ -181,26 +181,31 @@ public sealed class HintsLine : View
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
         var bar = new Attribute(normal.Foreground, normal.Background, _message ? TextStyle.Bold : TextStyle.None);
         var button = new Attribute(BarColors.TargetText, BarColors.TargetBackground);
+        var keyButton = new Attribute(BarColors.TargetKey, BarColors.TargetBackground);
+        var bg = normal.Background.A == 0 ? App?.Driver?.DefaultAttribute?.Background ?? Color.None : normal.Background;
+        var plainKey = bar with { Foreground = ColorContrast.Pick(BarColors.TargetKey, new Color(0x74, 0x43, 0x00), bg) };
 
         // The graphemes of a run share one attribute: a run is drawn as a button while its cells have a key.
         var run = new StringBuilder();
-        bool? runOnButton = null;
+        Attribute? runAttribute = null;
         Move(0, 0);
         foreach (Cell cell in Place(width))
         {
-            bool onButton = cell.Key is not null;
-            if (runOnButton is { } previous && previous != onButton)
+            Attribute attribute = cell.Key is null
+                ? cell.IsKeyText ? plainKey : bar
+                : cell.IsKeyText ? keyButton : button;
+            if (runAttribute is { } previous && !previous.Equals(attribute))
             {
-                DrawRun(run, previous ? button : bar);
+                DrawRun(run, previous);
             }
 
-            runOnButton = onButton;
+            runAttribute = attribute;
             run.Append(cell.Text);
         }
 
-        if (runOnButton is { } last)
+        if (runAttribute is { } last)
         {
-            DrawRun(run, last ? button : bar);
+            DrawRun(run, last);
         }
 
         return true;
@@ -225,7 +230,7 @@ public sealed class HintsLine : View
         var cells = new List<Cell>();
         if (_right.Length == 0)
         {
-            AddPart(cells, left.Text, left.Targets, width, 0);
+            AddPart(cells, left.Text, left.Targets, width, 0, !_message);
             return cells;
         }
 
@@ -234,9 +239,9 @@ public sealed class HintsLine : View
 
         // When no left text fits beside the gap, the left text is cut to the columns before the right part, as it was before the gap.
         int leftColumns = rightStart - RightPartLayout.Gap > 0 ? rightStart - RightPartLayout.Gap : rightStart;
-        AddPart(cells, left.Text, left.Targets, leftColumns, 0);
+        AddPart(cells, left.Text, left.Targets, leftColumns, 0, !_message);
         AddPart(cells, string.Empty, [], rightStart - leftColumns, leftColumns);
-        AddPart(cells, _right, _rightTargets, Math.Min(width, rightWidth), rightStart);
+        AddPart(cells, _right, _rightTargets, Math.Min(width, rightWidth), rightStart, true);
         return cells;
     }
 
@@ -244,31 +249,44 @@ public sealed class HintsLine : View
     /// Adds the part, cut to <paramref name="columns"/> and padded with plain cells to that width, from <paramref name="startColumn"/>.
     /// A grapheme of the cut text takes the key of the target that covers its character index in the text. The padding has no key.
     /// </summary>
-    private static void AddPart(List<Cell> cells, string text, IReadOnlyList<HintTarget> targets, int columns, int startColumn)
+    private static void AddPart(List<Cell> cells, string text, IReadOnlyList<HintTarget> targets, int columns, int startColumn, bool plainHints = false)
     {
         string cut = TextWidth.Truncate(text, columns);
         int column = startColumn;
+        HintTarget? previousTarget = null;
+        int keyTextEnd = 0;
         foreach ((int offset, int length, int cellWidth) in TextWidth.Graphemes(cut))
         {
-            cells.Add(new Cell(cut.Substring(offset, length), column, cellWidth, KeyOf(targets, offset)));
+            HintTarget? target = TargetOf(targets, offset);
+            if (target != previousTarget)
+            {
+                keyTextEnd = target is { } bound
+                    ? bound.Start + KeyHints.KeyTextLength(text.AsSpan(bound.Start, bound.Length)) : 0;
+                previousTarget = target;
+            }
+            // Some dialogs show a row of shortcuts without click targets. Preserve
+            // their ordinary background and split the labels at the usual separator.
+            if (plainHints && targets.Count == 0 && (offset == 0 || text.AsSpan(0, offset).EndsWith(KeyHints.Separator)))
+                keyTextEnd = offset + KeyHints.KeyTextLength(text.AsSpan(offset));
+            cells.Add(new Cell(cut.Substring(offset, length), column, cellWidth, target?.Key, offset < keyTextEnd));
             column += cellWidth;
         }
 
         for (int pad = Math.Max(0, columns) - TextWidth.Columns(cut); pad > 0; pad--)
         {
-            cells.Add(new Cell(" ", column, 1, null));
+            cells.Add(new Cell(" ", column, 1, null, false));
             column++;
         }
     }
 
     /// <summary>The key of the target covering the character at <paramref name="index"/>, or null when none does.</summary>
-    private static Key? KeyOf(IReadOnlyList<HintTarget> targets, int index)
+    private static HintTarget? TargetOf(IReadOnlyList<HintTarget> targets, int index)
     {
         foreach (HintTarget target in targets)
         {
             if (index >= target.Start && index < target.Start + target.Length)
             {
-                return target.Key;
+                return target;
             }
         }
 
