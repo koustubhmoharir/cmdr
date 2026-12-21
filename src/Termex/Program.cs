@@ -34,6 +34,8 @@ internal static class Program
     /// <param name="stderr">Receives the usage and the errors.</param>
     internal static int Run(string[] args, TextWriter stdout, TextWriter stderr)
     {
+        if (args is [ServiceElevation.Flag, ..]) return ServiceElevation.Execute(args);
+
         // A stop of a command with Ctrl+C restarts this executable as the helper, so the helper is answered before anything else.
         if (CtrlCHelperArguments.TryRun(args, "termex") is { } helperExitCode)
         {

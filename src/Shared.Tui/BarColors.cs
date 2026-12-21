@@ -18,6 +18,9 @@ public static class BarColors
     /// <summary>The background of a key hint's click target, drawn as a button on the bar.</summary>
     public static readonly Color TargetBackground = new(0x4C, 0x56, 0x6A);
 
-    /// <summary>The text of a key hint's click target.</summary>
+    /// <summary>The shortcut key text of a key hint's click target.</summary>
+    public static readonly Color TargetKey = new(0xEB, 0xCB, 0x8B);
+
+    /// <summary>The action text of a key hint's click target.</summary>
     public static readonly Color TargetText = new(0xEC, 0xEF, 0xF4);
 }

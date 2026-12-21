@@ -1,6 +1,26 @@
 # Termex Services on Windows
 
-## Start here
+## Windows implementation and verification
+
+Windows support is implemented. See [Services](services.md#windows) for current behavior.
+The original implementation brief follows for context.
+
+On Windows 11 Home Single Language (10.0.26300, x64) with .NET SDK 10.0.405,
+read-only SCM discovery agreed with `Get-Service` on all 320 visible Win32 service names.
+The reader's messages matched `Get-WinEvent` for BITS (7040), DPS (7031), MapsBroker (7023)
+and RtkBtManServ (7011) at the same record IDs. Set
+`CMDR_WINDOWS_EVENTS_SMOKE=1` to include that test on a machine with recorded BITS startup changes.
+The portable project references System.Diagnostics.EventLog. The win-x64 publish uses the same
+Termex executable for a single UAC action, with no separate helper installation.
+Both `dotnet run` and the published executable rejected a malformed helper request.
+
+The tests simulate service control, restart failures, authorization choices, cancellation,
+event delivery across the history boundary and log clearing. Live control and real UAC
+approval (including alternate administrator credentials) still need an authorized disposable
+service. The Windows session used the ANSI test driver. Manual Windows Terminal checks and
+Linux execution remain outstanding. The running Fedora WSL distribution had no .NET SDK.
+
+## Original handoff
 
 Give the Windows session this prompt.
 

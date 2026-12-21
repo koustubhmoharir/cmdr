@@ -75,8 +75,9 @@ internal sealed class BrowserBreadcrumbs : View
     {
         int width = Viewport.Width;
         if (width <= 0) return true;
-        var normal = new Attribute(_active ? BarColors.Text : PickerColors.Directory, BarColors.Background);
-        var accent = new Attribute(_active ? PickerColors.FolderName(BarColors.Background) : PickerColors.Directory, BarColors.Background);
+        var defaults = App?.Driver?.DefaultAttribute;
+        var normal = new Attribute(_active ? PickerColors.Name(Color.None, defaults) : PickerColors.Directory, Color.None);
+        var accent = new Attribute(_active ? PickerColors.FolderName(Color.None, defaults) : PickerColors.Directory, Color.None);
         Move(0, 0);
         SetAttribute(normal);
         AddStr(new string(' ', width));

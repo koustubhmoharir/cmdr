@@ -11,6 +11,7 @@ namespace Termex;
 internal sealed class JournalTab : ToolSession
 {
     private readonly JournalSession _viewer;
+    private readonly IServiceEvents? _events;
     private CancellationTokenSource? _reader;
     private object? _timer;
     private CancellationTokenSource? _history;
@@ -18,12 +19,14 @@ internal sealed class JournalTab : ToolSession
     public ServiceScope Scope { get; }
     public string Unit { get; }
     public override View View => _viewer.View;
-    public override string Path => $"{(Scope == ServiceScope.User ? "User " : "")}{Unit[..^8]} logs{(_sudo ? " [sudo]" : "")}";
+    private string Label => _events == null && Unit.EndsWith(".service", StringComparison.Ordinal) ? Unit[..^8] : Unit;
+    public override string Path => $"{(Scope == ServiceScope.User ? "User " : "")}{Label} logs{(_sudo ? " [sudo]" : "")}";
 
-    internal JournalTab(Workspace host, ServiceScope scope, string unit, bool sudo) : base(host)
+    internal JournalTab(Workspace host, ServiceScope scope, string unit, bool sudo, IServiceEvents? events = null) : base(host)
     {
         Scope = scope;
         Unit = unit;
+        _events = events;
         _sudo = sudo;
         _viewer = new(host, Path);
         _viewer.OlderRequested += cursor => Older(cursor);
@@ -60,8 +63,10 @@ internal sealed class JournalTab : ToolSession
         var source = _reader = new CancellationTokenSource();
         var ct = source.Token;
         var pipe = Channel.CreateBounded<string>(1024);
-        var result = Task.Run(() => Stream(Host.JournalCommand(Scope, Unit, sudo), sudo, pipe.Writer, ct,
-            warnPartial: !limited && Scope == ServiceScope.System));
+        if (_events != null) _viewer.Status("System log · Service Control Manager events 7011, 7023, 7031 and 7040 only", false);
+        var result = Task.Run(() => _events?.FollowAsync(pipe.Writer, ct)
+            ?? Stream(Host.JournalCommand(Scope, Unit, sudo), sudo, pipe.Writer, ct,
+                warnPartial: !limited && Scope == ServiceScope.System));
         _timer = Host.App.AddTimeout(TimeSpan.FromMilliseconds(75), () =>
         {
             if (_reader != source) return false;
@@ -79,9 +84,9 @@ internal sealed class JournalTab : ToolSession
             var failure = result.IsCompletedSuccessfully ? result.Result :
                 new ServiceResult(Outcome.Error, result.Exception?.GetBaseException().Message ?? "Reader cancelled.");
             _viewer.Status(failure.Message, true);
-            if (Host.Active != this) return false;
+            if (_events != null || Host.Active != this) return false;
             if (!sudo && Scope == ServiceScope.System && failure.Outcome == Outcome.Denied)
-                OfferSudo($"Read the system journal for {Unit}", yes =>
+                OfferElevation($"Read the system journal for {Unit}", yes =>
                 {
                     if (yes) Start(true);
                     else if (failure.Message.Contains("not seeing messages", StringComparison.OrdinalIgnoreCase))
@@ -126,13 +131,22 @@ internal sealed class JournalTab : ToolSession
             ServiceResult result;
             try
             {
-                var start = LinuxCommands.History(Scope, Unit, sudo, cursor);
-                using var process = Process.Start(start) ?? throw new IOException("Could not start journalctl.");
-                using var registration = ct.Register(() => Terminate(process));
-                var error = process.StandardError.ReadToEndAsync(ct);
-                while (await process.StandardOutput.ReadLineAsync(ct) is { } line) lines.Add(line);
-                await process.WaitForExitAsync(ct);
-                result = LinuxCommands.Failure(process.ExitCode, await error, sudo);
+                if (_events != null)
+                {
+                    lines.AddRange(await _events.OlderAsync(cursor, ct));
+                    result = new(Outcome.Success, "");
+                }
+                else
+                {
+                    var start = LinuxCommands.History(Scope, Unit, sudo, cursor);
+                    using var process = Process.Start(start) ?? throw new IOException("Could not start journalctl.");
+                    using var registration = ct.Register(() => Terminate(process));
+                    var error = process.StandardError.ReadToEndAsync(ct);
+                    while (await process.StandardOutput.ReadLineAsync(ct) is { } line) lines.Add(line);
+                    await process.WaitForExitAsync(ct);
+                    result = LinuxCommands.Failure(process.ExitCode, await error, sudo);
+                    lines.Reverse();
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception ex) { result = new(Outcome.Error, ex.Message); }
@@ -145,7 +159,6 @@ internal sealed class JournalTab : ToolSession
                 if (result.Outcome == Outcome.Success)
                 {
                     // --cursor includes the anchor. The viewer deduplicates by journal cursor.
-                    lines.Reverse();
                     _viewer.PrependBatch(lines);
                 }
                 else if (sudo && !authenticated && result.Outcome == Outcome.PasswordRequired && Host.Active == this)

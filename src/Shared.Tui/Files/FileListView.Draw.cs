@@ -205,8 +205,8 @@ public sealed partial class FileListView
             bool marked = list.IsMarked(found);
             bool focused = list.HasFocus;
 
-            Color band = row % 2 == 1 ? colors.Stripe : colors.Background;
-            TextStyle rowStyle = isCursor ? TextStyle.Bold : TextStyle.None;
+            Color band = ListRowStyle.Band(row, colors.Background, colors.Stripe);
+            TextStyle rowStyle = ListRowStyle.Weight(isCursor);
             var bandAttribute = new Attribute(colors.Foreground, band, rowStyle);
             Move(0, y);
             SetAttribute(bandAttribute);
@@ -214,7 +214,7 @@ public sealed partial class FileListView
 
             // The gutter: the cursor's mark and the marked row's mark.
             Move(0, y);
-            AddStr(isCursor ? ">" : " ");
+            AddStr(ListRowStyle.Gutter(isCursor));
             Move(1, y);
             AddStr(marked ? "*" : " ");
 
@@ -338,7 +338,7 @@ public sealed partial class FileListView
             AddStr(new string(' ', Math.Max(0, width - x)));
         }
 
-        // The look of a character of a name: the indent is drawn on the band, and a folder's or a file's part as NameAttribute gives its colour. A
+        // The look of a character of a name: the indent is drawn on the band, and ListRowStyle.Name colors the folder or file name. A
         // matched character is in the match colour instead, and bold.
         private static Attribute NameLook(
             NameTone tone,
@@ -365,7 +365,7 @@ public sealed partial class FileListView
                 NameTone.Section => PickerColors.Section,
                 _ => cells.FileName,
             };
-            Attribute look = NameAttribute(isCursor, marked, focused, band, rowStyle, colour);
+            Attribute look = ListRowStyle.Name(isCursor, marked, focused, band, rowStyle, colour);
 
             // A matched character and the label of a header are bold.
             bool bold = matched || tone == NameTone.Section;
@@ -447,19 +447,6 @@ public sealed partial class FileListView
             }
 
             pieces.Add((text, colour, keepsWeight));
-        }
-
-        // The look of a name: a block of the name colour for the focused cursor's row and for a marked row (dimmed unless it is the focused
-        // cursor's), and the plain colour on the row's band otherwise.
-        private static Attribute NameAttribute(bool isCursor, bool marked, bool focused, Color band, TextStyle rowStyle, Color name)
-        {
-            bool focusedCursor = isCursor && focused;
-            if (focusedCursor || marked)
-            {
-                return SelectionColors.OnOwnColor(name, TextStyle.Bold, dimmed: !focusedCursor);
-            }
-
-            return new Attribute(name, band, rowStyle);
         }
 
         // Foreground is the list's own, which may be the terminal's default; the normal colour of Cells is the real colour it stands for, to mix other

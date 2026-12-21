@@ -74,7 +74,8 @@ public sealed class MainWindowLayoutTests : IDisposable
         // The last cell is the end of ^Q Quit, which is a click target (the right part of the hints), so it is drawn as a button.
         Assert.Equal(BarColors.TargetBackground, screen.Cells[Height - 1][119].Attribute.Background);
         Assert.Equal(BarColors.TargetBackground, screen.Cells[Height - 1][0].Attribute.Background);
-        Assert.Equal(BarColors.TargetText, screen.Cells[Height - 1][0].Attribute.Foreground);
+        Assert.Equal(BarColors.TargetKey, screen.Cells[Height - 1][0].Attribute.Foreground);
+        Assert.Equal(BarColors.TargetText, screen.Cells[Height - 1][119].Attribute.Foreground);
     }
 
     [Fact]

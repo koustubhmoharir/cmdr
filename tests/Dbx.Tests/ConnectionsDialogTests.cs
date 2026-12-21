@@ -64,12 +64,17 @@ public sealed class ConnectionsDialogTests : IDisposable
             dialog,
             PlayerStep.On<ConnectionsDialog>(d =>
             {
+                // The ANSI driver can adopt the host's dimensions when its loop starts.
+                _app.Driver!.SetScreenSize(Width, Height);
                 TerminalScreen screen = ScreenReader.Read(_app, Width, Height);
                 string rows = string.Join("\n", Enumerable.Range(0, Height).Select(screen.Text));
                 Assert.Contains("⚠ alpha  PostgreSQL  Host=postgres;Database=alpha;Password=********;", rows, StringComparison.Ordinal);
                 Assert.Contains("  beta   SQL Server  Server=sql;Database=beta", rows, StringComparison.Ordinal);
                 Assert.True(screen.RowOf("⚠ alpha") < screen.RowOf("beta   SQL Server"));
                 Assert.Contains(ConnectionsDialog.HintsText, rows, StringComparison.Ordinal);
+                int y = screen.RowOf(ConnectionsDialog.HintsText);
+                int x = screen.Text(y).IndexOf("Enter Open", StringComparison.Ordinal);
+                Assert.NotEqual(screen.Cells[y][x].Attribute.Foreground, screen.Cells[y][x + 6].Attribute.Foreground);
                 Assert.Equal(string.Empty, d.Status);
                 Press(Key.Esc);
             }));

@@ -9,11 +9,14 @@ namespace Services.Tui;
 public sealed partial class ServicesView : View
 {
     private readonly IApplication _app;
+    private readonly bool _windows;
+    private bool SameUnit(string? a, string? b) => string.Equals(a, b, _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     private IReadOnlyList<ServiceInfo> _rows = [];
     private List<ServiceInfo> _shown = [];
     private int _index, _top, _mode;
-    private string _status = "", _sudo = "Ask", _filter = "";
-    private bool _filtering, _error;
+    private bool _followSelection = true;
+    private string _status = "", _sudo = "Ask";
+    private bool _error;
     private string? _selectionUnit;
     private (ServiceScope Scope, string Unit, ServiceAction Action)? _pending;
     private int _sort;
@@ -21,11 +24,13 @@ public sealed partial class ServicesView : View
     private ServiceInfo? _pendingRow;
     private ServiceScope _scope;
 
-    public ServicesView(IApplication app)
+    public ServicesView(IApplication app, bool windows = false)
     {
         _app = app;
+        _windows = windows;
         CanFocus = true;
-        Add(_hints, _message);
+        _findRow = CreateFindRow();
+        Add(_hints, _message, _findRow);
         UpdateBars();
     }
 
@@ -44,7 +49,7 @@ public sealed partial class ServicesView : View
             _status = "";
             _error = false;
         }
-        Rebuild();
+        Rebuild(preserveScroll: true);
     }
 
     public void Status(string message, bool error = false)
@@ -57,7 +62,7 @@ public sealed partial class ServicesView : View
     public void Pending(ServiceScope scope, string unit, ServiceAction? action)
     {
         _pendingRow = action is not null && scope == _scope
-            ? _rows.FirstOrDefault(row => row.Unit == unit) ?? _pendingRow
+            ? _rows.FirstOrDefault(row => SameUnit(row.Unit, unit)) ?? _pendingRow
             : null;
         _pending = action is { } a ? (scope, unit, a) : null;
         _status = action is null ? "" : $"{action}: {unit}";
@@ -72,20 +77,22 @@ public sealed partial class ServicesView : View
         SetNeedsDraw();
     }
 
-    private void Rebuild()
+    private void Rebuild(bool preserveScroll = false)
     {
         string? selected = _selectionUnit ?? Selected?.Unit;
         IEnumerable<ServiceInfo> source = _rows;
         bool pendingInScope = _pending is { } pending && pending.Scope == _scope;
-        if (pendingInScope && _pendingRow is not null && !_rows.Any(row => row.Unit == _pendingRow.Unit))
+        if (pendingInScope && _pendingRow is not null && !_rows.Any(row => SameUnit(row.Unit, _pendingRow.Unit)))
             source = source.Append(_pendingRow);
 
-        string[] terms = _filter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        string[] terms = Filter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var filtered = source.Where(row =>
             (_mode == 2 || (_mode == 1 ? row.State == ServiceState.Failed : row.IsLive)
-             || (pendingInScope && row.Unit == _pending!.Value.Unit)) &&
+             || (pendingInScope && SameUnit(row.Unit, _pending!.Value.Unit))) &&
             terms.All(term => row.Unit.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                              row.Description.Contains(term, StringComparison.OrdinalIgnoreCase)));
+                              row.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                              (_windows && (row.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                                            row.Publisher.Contains(term, StringComparison.OrdinalIgnoreCase)))));
 
         int Compare(ServiceInfo a, ServiceInfo b)
         {
@@ -93,23 +100,30 @@ public sealed partial class ServicesView : View
             {
                 1 => StringComparer.OrdinalIgnoreCase.Compare(a.State.ToString(), b.State.ToString()),
                 2 => StringComparer.OrdinalIgnoreCase.Compare(a.Startup, b.Startup),
-                3 => StringComparer.OrdinalIgnoreCase.Compare(a.Description, b.Description),
+                3 => StringComparer.OrdinalIgnoreCase.Compare(_windows ? a.DisplayName : a.Description, _windows ? b.DisplayName : b.Description),
                 4 => Nullable.Compare(a.Pid, b.Pid),
+                5 when _windows => StringComparer.OrdinalIgnoreCase.Compare(a.Publisher, b.Publisher),
                 5 => Nullable.Compare(a.Uptime, b.Uptime),
                 _ => StringComparer.OrdinalIgnoreCase.Compare(a.Unit, b.Unit),
             };
             // Missing values follow known values regardless of the direction.
             if (_sort == 4 && a.Pid.HasValue != b.Pid.HasValue) return a.Pid.HasValue ? -1 : 1;
-            if (_sort == 5 && a.Uptime.HasValue != b.Uptime.HasValue) return a.Uptime.HasValue ? -1 : 1;
+            if (_sort == 5)
+            {
+                bool knownA = _windows ? a.Publisher.Length > 0 : a.Uptime.HasValue;
+                bool knownB = _windows ? b.Publisher.Length > 0 : b.Uptime.HasValue;
+                if (knownA != knownB) return knownA ? -1 : 1;
+            }
             if (_descending) result = -result;
             return result != 0 ? result : StringComparer.OrdinalIgnoreCase.Compare(a.Unit, b.Unit);
         }
         _shown = filtered.ToList();
         _shown.Sort(Compare);
-        int found = _shown.FindIndex(row => row.Unit == selected);
+        int found = _shown.FindIndex(row => SameUnit(row.Unit, selected));
         _index = found >= 0 ? found : Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
         _selectionUnit ??= Selected?.Unit;
-        EnsureVisible();
+        if (!preserveScroll) _followSelection = true;
+        FitViewport();
         Redraw();
     }
 
@@ -123,40 +137,47 @@ public sealed partial class ServicesView : View
 
     private void ChooseSort()
     {
-        string[] names = ["Service", "State", "Startup", "Description", "PID", "Uptime"];
+        string[] names = ["Service", "State", "Startup", _windows ? "Display name" : "Description", "PID", _windows ? "Publisher" : "Uptime"];
         var commands = names.Select((name, column) => new PaletteCommand(name, () => Sort(column))).ToArray();
         CommandPalette.Show(_app, commands);
     }
-    private int VisibleRows => Math.Max(0, Viewport.Height - 5);
+    private int HeadingRow => FindVisible ? 2 : 1;
+    private int FirstRow => HeadingRow + 1;
+    private int VisibleRows => Math.Max(0, Viewport.Height - FirstRow - 3);
     private void EnsureVisible()
     {
+        _followSelection = true;
+        FitViewport();
+    }
+
+    // Redraws and periodic refreshes must allow a wheel-scrolled selection to stay off screen.
+    private void FitViewport()
+    {
         int height = Math.Max(1, VisibleRows);
-        _top = Math.Clamp(_top, _index - height + 1, _index);
-        _top = Math.Clamp(_top, 0, Math.Max(0, _shown.Count - height));
+        if (_followSelection) _top = Math.Clamp(_top, _index - height + 1, _index);
+        _top = ListScroll.ClampOffset(_top, _shown.Count, height);
     }
 
     internal bool HandleKey(Key key)
     {
-        if (_filtering)
+        if (Filtering) return HandleFindKey(key);
+        if (key == Key.F.WithCtrl || (!key.IsCtrl && !key.IsAlt && key.AsRune.Value == '/')) { OpenFind(); return true; }
+        if (FindVisible)
         {
-            if (key == Key.CursorUp || key == Key.CursorDown || key == Key.PageDown || key == Key.PageUp)
+            if (key == Key.Esc) { _findRow.Escape(CloseFind); return true; }
+            if ((key == Key.CursorUp && _index == 0) || key == Key.Tab || key == Key.Tab.WithShift)
             {
-                _filtering = false;
-                Redraw();
-                return HandleKey(key);
+                ListFindRow.ResumeEditing(FindBox);
+                return true;
             }
-            if (key == Key.Esc || key == Key.Enter) { _filtering = false; Redraw(); return true; }
-            if (key == Key.Backspace) { if (_filter.Length > 0) _filter = _filter[..(_filter.Length - (char.IsLowSurrogate(_filter[^1]) && _filter.Length > 1 ? 2 : 1))]; Rebuild(); return true; }
-            if (!key.IsCtrl && !key.IsAlt && key.AsRune != default && !System.Text.Rune.IsControl(key.AsRune)) { _filter += key.AsRune.ToString(); Rebuild(); return true; }
-            return false;
         }
-        if (key == Key.F.WithCtrl || (!key.IsCtrl && !key.IsAlt && key.AsRune.Value == '/')) { _filtering = true; Redraw(); return true; }
-        if (key == Key.Esc && _filter.Length > 0) { _filter = ""; Rebuild(); return true; }
-        if (key == Key.S) { ChangeScope(); return true; }
+        if (!_windows && (key == Key.D0 || key == Key.S)) { ChooseScope(); return true; }
         if (key == Key.O) { ChooseSort(); return true; }
         if (key == Key.F10.WithShift)
         {
-            var anchor = ViewportToScreen(new System.Drawing.Point(2, _index - _top + 2));
+            EnsureVisible();
+            SetNeedsDraw();
+            var anchor = ViewportToScreen(new System.Drawing.Point(2, _index - _top + FirstRow));
             CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), Commands());
             return true;
         }
@@ -165,8 +186,9 @@ public sealed partial class ServicesView : View
         {
             if (Selected is { } item)
             {
-                string details = $"{TextWidth.Clean(item.Description)}\n\n{_scope}   {item.State}   {item.Detail}\n" +
-                    $"Startup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}   Uptime {Duration(item.Uptime)}";
+                string details = _windows
+                    ? $"{TextWidth.Clean(item.DisplayName)}\nPublisher  {Publisher(item)}\n{TextWidth.Clean(item.Description)}\n\n{item.State}   {item.Detail}\nStartup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}"
+                    : $"{TextWidth.Clean(item.Description)}\n\n{_scope}   {item.State}   {item.Detail}\nStartup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}   Uptime {Duration(item.Uptime)}";
                 if (_error) details += $"\n\n{_status}";
                 Confirm.Choose(_app, this, item.Unit, details, ["Close"], _ => { });
             }
@@ -197,9 +219,9 @@ public sealed partial class ServicesView : View
         else if (key == Key.C.WithCtrl) { Act(ServiceAction.Stop); return true; }
         else if (key == Key.R.WithCtrl) { Act(ServiceAction.Restart); return true; }
         else if (key == Key.L.WithCtrl) { if (Selected is { } row) LogsRequested?.Invoke(row, false); return true; }
-        else return false;
+        else return FindVisible && _findRow.EditFromList(key);
         _index = Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
-        if (old != _index)
+        if (old != _index || !_followSelection)
         {
             _selectionUnit = Selected?.Unit;
             EnsureVisible();
@@ -207,27 +229,23 @@ public sealed partial class ServicesView : View
         }
         return true;
     }
-    private void ChangeScope()
+    private void ChooseScope()
     {
-        _scope = _scope == ServiceScope.System ? ServiceScope.User : ServiceScope.System;
+        var anchor = ViewportToScreen(new System.Drawing.Point(0, 0));
+        var choices = Enum.GetValues<ServiceScope>().Select(scope =>
+            new PaletteCommand($"{(scope == _scope ? "●" : " ")} {scope}", () => SetScope(scope))).ToArray();
+        CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(anchor, new System.Drawing.Size(1, 1)), choices);
+    }
+
+    internal void SetScope(ServiceScope scope)
+    {
+        if (_windows || _scope == scope) return;
+        _scope = scope;
         _rows = [];
         _selectionUnit = null;
         _index = _top = 0;
         Rebuild();
         ScopeChanged?.Invoke();
-    }
-    private IReadOnlyList<string> HeaderParts()
-    {
-        bool compact = Viewport.Width < 80;
-        string Active(int mode, string text) => _mode == mode ? $"[{text}]" : text;
-        return
-        [
-            compact ? $"{_scope}▾" : $" {_scope} ▾ ",
-            Active(0, compact ? $"L{_rows.Count(x => x.IsLive)}" : $"Live {_rows.Count(x => x.IsLive)}"),
-            Active(1, compact ? $"F{_rows.Count(x => x.State == ServiceState.Failed)}" : $"Failed {_rows.Count(x => x.State == ServiceState.Failed)}"),
-            Active(2, compact ? $"A{_rows.Count}" : $"All {_rows.Count}"),
-            compact ? $"S:{_sudo}" : $"Sudo {_sudo}",
-        ];
     }
     internal IReadOnlyList<PaletteCommand> Commands()
     {
@@ -237,7 +255,7 @@ public sealed partial class ServicesView : View
         var unit = Selected?.Unit;
         Action ForTarget(Action action) => () =>
         {
-            if (_scope == scope && Selected?.Unit == unit) action();
+            if (_scope == scope && SameUnit(Selected?.Unit, unit)) action();
             else Status("Service selection changed. Open the menu again.", true);
         };
         var commands = new List<PaletteCommand>();
@@ -250,16 +268,16 @@ public sealed partial class ServicesView : View
         if (Selected is { } row)
         {
             commands.Add(new("Logs", ForTarget(() => LogsRequested?.Invoke(row, false)), "^L"));
-            if (_scope == ServiceScope.System && _sudo != "Off")
+            if (!_windows && _scope == ServiceScope.System && _sudo != "Off")
                 commands.Add(new("Logs with sudo", ForTarget(() => LogsRequested?.Invoke(row, true))));
             commands.Add(new("Details", ForTarget(() => HandleKey(Key.I)), "i"));
-            commands.Add(new("Copy unit", ForTarget(() => HandleKey(Key.C)), "c"));
+            commands.Add(new(_windows ? "Copy service name" : "Copy unit", ForTarget(() => HandleKey(Key.C)), "c"));
         }
-        commands.Add(new("Filter", () => HandleKey(Key.F.WithCtrl), "^F"));
+        commands.Add(new("Find", OpenFind, "^F"));
         commands.Add(new("Sort by", ChooseSort, "o"));
         commands.Add(new("Refresh", () => RefreshRequested?.Invoke(), "F5"));
-        commands.Add(new("Change scope", ChangeScope, "s"));
-        commands.Add(new("Sudo mode", () => SudoRequested?.Invoke()));
+        if (!_windows) commands.Add(new("Change scope", ChooseScope, "0"));
+        commands.Add(new(_windows ? "UAC mode" : "Sudo mode", () => SudoRequested?.Invoke()));
         return commands;
     }
 
@@ -280,12 +298,17 @@ public sealed partial class ServicesView : View
     internal bool HandleMouse(Mouse mouse)
     {
         if (mouse.Position is not { } point) return false;
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledUp)) return HandleKey(Key.CursorUp);
-        if (mouse.Flags.HasFlag(MouseFlags.WheeledDown)) return HandleKey(Key.CursorDown);
+        int delta = ListScroll.WheelDelta(mouse.Flags);
+        if (delta != 0)
+        {
+            _top = ListScroll.ClampOffset(_top + delta, _shown.Count, VisibleRows);
+            _followSelection = _index >= _top && _index < _top + VisibleRows;
+            SetNeedsDraw();
+            return true;
+        }
         if (point.Y == Viewport.Height - 3 && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
         {
-            _filtering = false;
-            Redraw();
+            LeaveFind();
             return HandleKey(Key.I);
         }
         if (point.Y == 0 && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
@@ -295,16 +318,20 @@ public sealed partial class ServicesView : View
                 if (point.X >= target.X && point.X < target.X + TextWidth.Columns(target.Label)) hit = target.Id;
             switch (hit)
             {
-                case 0: ChangeScope(); break;
+                case 0: ChooseScope(); break;
                 case 1: case 2: case 3: _mode = hit - 1; Rebuild(); break;
                 case 4: SudoRequested?.Invoke(); break;
-                case 5: _filtering = true; SetFocus(); Redraw(); break;
-                case 6: _filter = ""; _filtering = false; Rebuild(); break;
                 default: return false;
             }
             return true;
         }
-        if (point.Y == 1 && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
+        if (FindVisible && point.Y == 1 && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
+        {
+            if (point.X == Viewport.Width - 1) CloseFind();
+            else OpenFind();
+            return true;
+        }
+        if (point.Y == HeadingRow && mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked))
         {
             foreach (var column in Columns())
             {
@@ -314,11 +341,13 @@ public sealed partial class ServicesView : View
             }
             return false;
         }
-        int index = _top + point.Y - 2;
-        if (point.Y < 2 || point.Y >= 2 + VisibleRows || index >= _shown.Count) return false;
+        int index = _top + point.Y - FirstRow;
+        if (point.Y < FirstRow || point.Y >= FirstRow + VisibleRows || index >= _shown.Count) return false;
         if (mouse.Flags.HasFlag(MouseFlags.LeftButtonClicked) || mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) || mouse.Flags.HasFlag(MouseFlags.RightButtonClicked))
         {
-            SetFocus(); _filtering = false; _index = index; _selectionUnit = Selected?.Unit; Redraw();
+            LeaveFind(); SetFocus(); _index = index; _selectionUnit = Selected?.Unit;
+            EnsureVisible();
+            Redraw();
             if (mouse.Flags.HasFlag(MouseFlags.LeftButtonDoubleClicked) && Selected is { } row) LogsRequested?.Invoke(row, false);
             if (mouse.Flags.HasFlag(MouseFlags.RightButtonClicked)) CommandPalette.ShowContext(_app, new System.Drawing.Rectangle(mouse.ScreenPosition, new System.Drawing.Size(1, 1)), Commands());
             return true;

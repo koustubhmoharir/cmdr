@@ -1057,7 +1057,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
-        if (OperatingSystem.IsLinux() && !_tabs.Any(t => t.Session is ServicesSession)) files.Add(new PaletteCommand("Services", OpenServices));
+        if (ServicesAvailable && !_tabs.Any(t => t.Session is ServicesSession)) files.Add(new PaletteCommand("Services", OpenServices));
         if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>

@@ -3,19 +3,6 @@ using System.Text.RegularExpressions;
 
 namespace Services.Core;
 
-public enum ServiceScope { System, User }
-public enum ServiceAction { Start, Stop, Restart }
-public enum ServiceState { Running, Stopped, Failed, Starting, Stopping, Restarting, Paused, Active, Unknown }
-public record ServiceInfo(string Unit, ServiceState State, string Startup, string Description, int? Pid, TimeSpan? Uptime, string Detail)
-{
-    public bool IsLive => State is ServiceState.Running or ServiceState.Active or ServiceState.Failed or ServiceState.Starting or ServiceState.Stopping or ServiceState.Restarting or ServiceState.Paused;
-    public bool CanStart => (State is ServiceState.Stopped or ServiceState.Failed) && Startup is not ("masked" or "masked-runtime");
-    public bool CanStop => State is ServiceState.Running or ServiceState.Active or ServiceState.Paused;
-    public bool CanRestart => CanStop && Startup is not ("masked" or "masked-runtime");
-}
-public enum Outcome { Success, Denied, PasswordRequired, Error }
-public record ServiceResult(Outcome Outcome, string Message);
-
 public static class LinuxCommands
 {
     internal const string Systemctl = "/usr/bin/systemctl", Journalctl = "/usr/bin/journalctl", Sudo = "/usr/bin/sudo";
@@ -84,8 +71,9 @@ public static class LinuxCommands
     }
 }
 
-public class Systemd
+public class Systemd : IServiceManager
 {
+    public bool IsWindows => false;
     private static string Action(ServiceAction a) => a switch { ServiceAction.Start => "start", ServiceAction.Stop => "stop", ServiceAction.Restart => "restart", _ => throw new ArgumentOutOfRangeException(nameof(a)) };
     public static ProcessStartInfo Interactive(string unit, ServiceAction action)
     {
