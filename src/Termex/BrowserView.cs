@@ -226,7 +226,7 @@ internal sealed partial class BrowserView : View
             return true;
         }
 
-        if (key == Key.L.WithCtrl)
+        if (key == Key.L.WithCtrl || key == Key.D.WithAlt)
         {
             _active.FocusPath();
             return true;

@@ -53,6 +53,9 @@ internal sealed class BrowserPane : View
 {
     private readonly FileListView _list;
     private readonly TextField _path;
+    private readonly BrowserBreadcrumbs _crumbs = new() { Height = 1 };
+    private readonly PathListAutocomplete _completion;
+    internal CompletionPopup PathPopup => _completion.Popup;
     private readonly Label _status;
     private readonly PreviewHeader _previewHeader;
     private readonly View _findRow;
@@ -95,15 +98,30 @@ internal sealed class BrowserPane : View
         _list.LinePreviewRequested += OnLinePreviewRequested;
         _list.UpFromTop += OnListUpFromTop;
 
-        _path = new PathField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
+        _path = new TextField { X = 0, Y = 0, Width = Dim.Fill(1), Height = 1 };
         // Ctrl+F is the browser's find, so the path leaves it to the browser rather than moving the caret right as the field binds it.
         _path.KeyBindings.Remove(Key.F.WithCtrl);
-        var completion = new AppendAutocomplete(_path) { SuggestionGenerator = new PathCompletion(() => Folder, _names) };
-        _path.Autocomplete = completion;
+        _completion = new PathListAutocomplete(_path, this, _names);
+        _path.Autocomplete = _completion;
+        _crumbs.EditRequested += () =>
+        {
+            if (!_isActive) _list.SetFocus();
+            FocusPath();
+        };
+        _crumbs.Navigate += path =>
+        {
+            _list.SetFocus();
+            if (path != Folder) _list.Open(path);
+        };
         _path.HasFocusChanged += (_, e) =>
         {
             // The path shows the folder again once the user leaves it, whatever was typed.
-            if (!e.NewValue) PutPath(Folder);
+            if (!e.NewValue)
+            {
+                _completion.ClearSuggestions();
+                PutPath(Folder);
+            }
+            _crumbs.Visible = _path.Visible && !e.NewValue;
         };
         TextFieldCopy.SendToTerminal(_path);
 
@@ -143,7 +161,7 @@ internal sealed class BrowserPane : View
         _preview.OpenRequested += OnPreviewOpenRequested;
         _preview.CloseRequested += ClosePreview;
 
-        Add(_path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar);
+        Add(_path, _status, _previewHeader, _list, _findRow, _content, _preview, _preview.FindBar, _crumbs, PathPopup);
         UpdateStatus();
     }
 
@@ -216,6 +234,7 @@ internal sealed class BrowserPane : View
     public void SetActive(bool active)
     {
         _isActive = active;
+        _crumbs.ShowPath(_path.Text, active);
         UpdatePathEnabled();
     }
 
@@ -229,7 +248,6 @@ internal sealed class BrowserPane : View
         if (_path.Text != Folder)
         {
             PutPath(Folder);
-            _path.Autocomplete?.ClearSuggestions();
         }
     }
 
@@ -240,12 +258,13 @@ internal sealed class BrowserPane : View
     // A path too long for the field shows its end, which tells folders apart.
     private void PutPath(string text)
     {
+        _crumbs.ShowPath(text, _isActive);
         _path.Text = text;
         _path.MoveEnd();
     }
 
     /// <summary>
-    /// Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder. A shown preview closes first, and a name find
+    /// Alt+D or Ctrl+L: the path takes the focus with its text selected, so that a new path replaces the folder. A shown preview closes first, and a name find
     /// closes, since the path is the folder's.
     /// </summary>
     public void FocusPath()
@@ -255,6 +274,7 @@ internal sealed class BrowserPane : View
         if (_recent is not null) CloseFindRow(focusList: false);
         _path.SetFocus();
         _path.SelectAll();
+        _completion.ClearSuggestions();
     }
 
     /// <summary>
@@ -628,6 +648,7 @@ internal sealed class BrowserPane : View
     {
         bool header = _preview.IsShown || _recent is not null;
         _path.Visible = !header;
+        _crumbs.Visible = !header && !_path.HasFocus;
         _status.Visible = !header;
         _previewHeader.Visible = header;
         UpdateListLayout();
@@ -675,7 +696,7 @@ internal sealed class BrowserPane : View
             _statusWidth = width;
             _status.Width = width;
             _status.X = Pos.AnchorEnd(width);
-            _path.Width = Dim.Fill(width == 0 ? 1 : width + 1);
+            _path.Width = _crumbs.Width = Dim.Fill(width == 0 ? 1 : width + 1);
         }
 
         if (_status.Text != text) _status.Text = text;
@@ -755,14 +776,5 @@ internal sealed class BrowserPane : View
     {
         public static ListState Of(FileListView list) => new(
             list.Current?.FullPath, list.Folder, list.MarkedCount, list.SortColumn, list.SortAscending, list.IsSearching, list.IsLoading);
-    }
-
-    /// <summary>
-    /// The path's field. Its completion would take the first Esc to drop a suggestion, which the user may not even have seen, so Esc goes past it
-    /// to the browser.
-    /// </summary>
-    private sealed class PathField : TextField
-    {
-        protected override bool OnKeyDown(Key key) => key != Key.Esc && base.OnKeyDown(key);
     }
 }

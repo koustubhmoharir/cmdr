@@ -33,8 +33,11 @@ internal sealed class FolderNameCache
     internal FolderNameCache(Func<string, IReadOnlyList<FolderName>> read) => _read = read;
 
     /// <summary>The names in a folder, or null when they are not read within <see cref="MaxWait"/> and none were read before.</summary>
-    public IReadOnlyList<FolderName>? Names(string folder)
+    public IReadOnlyList<FolderName>? Names(string folder) => Names(folder, out _);
+
+    internal IReadOnlyList<FolderName>? Names(string folder, out Task? pending)
     {
+        pending = null;
         bool cached = _folder is not null && PathComparison.Comparer.Equals(_folder, folder);
         if (cached && DateTime.UtcNow - _readAt < MaxAge) return _names;
 
@@ -44,7 +47,11 @@ internal sealed class FolderNameCache
             _pending = Task.Run(() => _read(folder));
         }
 
-        if (!_pending.Wait(MaxWait)) return cached ? _names : null;
+        if (!_pending.Wait(MaxWait))
+        {
+            pending = _pending;
+            return cached ? _names : null;
+        }
         _folder = folder;
         _names = _pending.Result;
         _readAt = DateTime.UtcNow;
@@ -69,24 +76,28 @@ internal sealed class FolderNameCache
 
 /// <summary>
 /// Completes the last name of the typed path from the folder it is in. The suggestions are the entries whose names start with the typed part,
-/// folders with a trailing separator, the shortest first. Nothing is suggested when the last part is empty.
+/// folders with a trailing separator, the shortest first. The dropdown can also list children after a separator.
 /// </summary>
 internal sealed class PathCompletion(Func<string> folder, FolderNameCache folderNames) : ISuggestionGenerator
 {
     private static readonly char[] Separators = [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar];
 
+    internal Task? Pending { get; private set; }
+
     /// <inheritdoc/>
     public IEnumerable<Suggestion> GenerateSuggestions(AutocompleteContext context)
     {
+        Pending = null;
         string typed = string.Concat(context.CurrentLine.Take(context.CursorPosition).Select(cell => cell.Grapheme));
         int separator = typed.LastIndexOfAny(Separators);
         string directoryPart = typed[..(separator + 1)];
         string namePart = typed[(separator + 1)..];
-        if (namePart.Length == 0) return [];
+        if (typed.Length == 0) return [];
 
         string? parent = directoryPart.Length == 0 ? folder() : BrowserView.ResolvePath(directoryPart, folder());
         if (parent is null) return [];
-        IReadOnlyList<FolderName>? names = folderNames.Names(parent);
+        IReadOnlyList<FolderName>? names = folderNames.Names(parent, out var pending);
+        Pending = pending;
         if (names is null) return [];
 
         return names

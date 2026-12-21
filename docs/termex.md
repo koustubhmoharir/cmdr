@@ -76,7 +76,14 @@ one cannot be closed.
 | Esc, while a preview shows | Close its find bar, then the preview |
 | Alt+Left or Backspace, Alt+Right | Back, forward |
 | Letters | Jump to the name that starts with them |
-| Ctrl+L | Type a path. Tab completes a name, Enter goes there, Esc restores the path |
+| Alt+D or Ctrl+L | Select the location for typing |
+| Click a folder in the location row | Go directly to that folder |
+| Click before the first folder or after the last one | Select the full path for editing |
+| ↑ / ↓, PgUp / PgDn or wheel in the completion list | Highlight a matching name |
+| Tab | Complete the highlighted name, or the first match if none is highlighted. Each new list starts with no selection |
+| Click a suggestion | Complete that name and keep editing |
+| Enter in the location | Open the typed path. If a suggestion is highlighted, complete it first |
+| Esc in the location | Dismiss the completion list and keep editing. With the list closed, restore the current folder and return to the file list |
 | Ctrl+F | Find by name: the recent files, and with a text typed also the files in the folder and below (see [Find and recent files](#find-and-recent-files)) |
 | Alt+F | Find in files: the text in the files in the folder and below (see Find in files below). Ctrl+F switches back to the name find |
 | Left / Right, in the results | On a folder row: collapse it, or go to the row above it, and expand it, or go to its first row. On a file, Right shows its preview. Neither changes the folder |
@@ -280,7 +287,7 @@ pane. A line that wraps has its number on its first row only. The path row becom
 file's full path, with its name in the file colour. The status
 says `preview`, then the position (`Top`, `Bot`, `All` or a percentage, or the line and column with the cursor) and the
 number of lines. Without the cursor the arrows scroll and Left closes the preview. Space shows the cursor, and Ctrl+C
-copies a selection. Esc closes a find bar first, then the preview; Ctrl+L closes it and types a path. Enter closes the
+copies a selection. Esc closes a find bar first, then the preview. Alt+D or Ctrl+L closes the preview and selects the path for editing. Enter closes the
 preview and opens the file, as Enter in the list does. F5 reads the file again. A file that changed on disk is read again
 when the browser is shown, and a file that is gone closes the preview.
 

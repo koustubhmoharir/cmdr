@@ -325,7 +325,7 @@ public sealed class BrowserSplitTests
                 h.App.Mouse.RaiseMouseEvent(new Terminal.Gui.Input.Mouse { Flags = MouseFlags.LeftButtonClicked, ScreenPosition = point });
                 yield return true;
                 Assert.True(h.Browser.Active == other, $"part {part}");
-                Assert.True(other.List.HasFocus, $"part {part}");
+                Assert.True(part == 1 ? other.PathBox.HasFocus : other.List.HasFocus, $"part {part}");
             }
         }
     }

@@ -71,6 +71,7 @@ internal sealed partial class BrowserView
         IReadOnlyList<PaletteCommand> copy = single ? _host.CopyPathItems(targets[0].FullPath) : [];
         List<PaletteCommand> view =
         [
+            new("Path", _active.FocusPath, "Alt+D / ^L"),
             new("Find", ShowFind, "^F"),
             new("Find in files", ShowContentFind, "Alt+F"),
             new("File types…", ChooseFileType),
@@ -131,7 +132,7 @@ internal sealed partial class BrowserView
         view.Add(new PaletteCommand("Open", Key.Enter, "Enter"));
         view.Add(new PaletteCommand("Close", Key.Esc, "Esc"));
         view.Add(new PaletteCommand("Refresh", Key.F5, "F5"));
-        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "^L"));
+        view.Add(new PaletteCommand("Path", Key.L.WithCtrl, "Alt+D / ^L"));
         IReadOnlyList<PaletteCommand> copy = _host.CopyPathItems(_active.PreviewPath!);
         IReadOnlyList<PaletteCommand>[] groups = [view, copy];
         return groups.Where(group => group.Count > 0).ToArray();
