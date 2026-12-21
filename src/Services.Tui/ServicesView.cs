@@ -304,7 +304,6 @@ public sealed partial class ServicesView : View
                 case 0: ChooseScope(); break;
                 case 1: case 2: case 3: _mode = hit - 1; Rebuild(); break;
                 case 4: SudoRequested?.Invoke(); break;
-                case 5: OpenFind(); break;
                 default: return false;
             }
             return true;

@@ -51,6 +51,8 @@ public class ServiceAppearanceTests
                 string Row(int y) => string.Concat(Enumerable.Range(0, view.Viewport.Width).Select(x => app.Driver.Contents![y, x].Grapheme));
                 Terminal.Gui.Drawing.Attribute Cell(int y, int x) => app.Driver.Contents![y, x].Attribute ?? default;
                 string header = Row(0);
+                Assert.DoesNotContain("/ Find", header);
+                Assert.Contains("^F Find", Row(view.Viewport.Height - 1));
                 Assert.Contains("1 Live (2) 2 Failed (1) 3 All (3)", header);
                 int failed = header.IndexOf("2 Failed", StringComparison.Ordinal);
                 Assert.Equal(BarColors.TargetKey, Cell(0, failed).Foreground);
