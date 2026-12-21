@@ -12,7 +12,7 @@ using CmdrSession = Cmdr.Core.Session.Session;
 namespace Cmdr.Tests;
 
 /// <summary>
-/// Environment scripts in the UI: Ctrl+R runs the scripts of the focused row or shown command again at the next start (with its message,
+/// Environment scripts in the UI: F5 runs the scripts of the focused row or shown command again at the next start (with its message,
 /// and in edit mode the run-mode message), its hint shows only when a script applies, the info pane shows each script's command and last
 /// run with its variables, the command's environment includes the values known so far, and the copy carries them and says when a script
 /// has not run. The scripts are real <c>sh</c> scripts, so these tests run on Linux only.
@@ -123,7 +123,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Field<CommandListView>(controller, "_list").SetFocus();
             ClearMessage(controller);
 
-            Assert.True(controller.OnListKey(Key.R.WithCtrl));
+            Assert.True(controller.OnListKey(Key.F5));
 
             Assert.Equal(WillRunAgain, Message(controller));
         });
@@ -139,7 +139,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Field<CommandListView>(controller, "_list").SetFocus();
             ClearMessage(controller);
 
-            Assert.True(controller.OnListKey(Key.R.WithCtrl));
+            Assert.True(controller.OnListKey(Key.F5));
 
             Assert.Equal(NoneApply, Message(controller));
         });
@@ -155,7 +155,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Field<CommandListView>(controller, "_list").SetFocus();
             ClearMessage(controller);
 
-            Assert.True(controller.OnListKey(Key.R.WithCtrl));
+            Assert.True(controller.OnListKey(Key.F5));
 
             Assert.Equal(RunOnlyMessage, Message(controller));
         });
@@ -177,7 +177,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Field<CommandListView>(controller, "_list").SetFocus();
             ClearMessage(controller);
 
-            Assert.True(controller.OnListKey(Key.R.WithCtrl));
+            Assert.True(controller.OnListKey(Key.F5));
 
             Assert.Null(Message(controller));
         });
@@ -202,7 +202,7 @@ public sealed class EnvScriptInfoTests : IDisposable
         {
             FocusKey(controller, cmd);
             Field<CommandListView>(controller, "_list").SetFocus();
-            Assert.True(controller.OnListKey(Key.R.WithCtrl));
+            Assert.True(controller.OnListKey(Key.F5));
         });
 
         Assert.True(Prepare(session, cmd).Succeeded);
@@ -219,7 +219,7 @@ public sealed class EnvScriptInfoTests : IDisposable
             Field<DetailsView>(controller, "_details").SetFocus();
             ClearMessage(controller);
 
-            Assert.True(controller.OnShownCommandKey(Key.R.WithCtrl));
+            Assert.True(controller.OnShownCommandKey(Key.F5));
 
             Assert.Equal(WillRunAgain, Message(controller));
         });
@@ -240,20 +240,20 @@ public sealed class EnvScriptInfoTests : IDisposable
         {
             Field<CommandListView>(controller, "_list").SetFocus();
             FocusKey(controller, Cmd(session, "with"));
-            Assert.Contains("Del Clear  ^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.Contains("Del Clear  F5 Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Grp(session, "scripted"));
-            Assert.Contains("Del Clear  z Fold  ^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.Contains("Del Clear  z Fold  F5 Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Cmd(session, "without"));
-            Assert.DoesNotContain("^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.DoesNotContain("F5 Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Cmd(session, "with"));
             Field<DetailsView>(controller, "_details").SetFocus();
-            Assert.Contains("Del Clear  ^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.Contains("Del Clear  F5 Env", HintLeft(controller), StringComparison.Ordinal);
 
             FocusKey(controller, Cmd(session, "without"));
-            Assert.DoesNotContain("^R Env", HintLeft(controller), StringComparison.Ordinal);
+            Assert.DoesNotContain("F5 Env", HintLeft(controller), StringComparison.Ordinal);
         });
     }
 

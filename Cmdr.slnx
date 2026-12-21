@@ -3,6 +3,8 @@
     <Build Project="false" />
   </Project>
   <Folder Name="/src/">
+    <Project Path="src/Services.Core/Services.Core.csproj" />
+    <Project Path="src/Services.Tui/Services.Tui.csproj" />
     <Project Path="src/Termex/Termex.csproj" />
     <Project Path="src/Termex.Lsp/Termex.Lsp.csproj" />
     <Project Path="src/Cmdr.Core/Cmdr.Core.csproj" />
@@ -24,6 +26,8 @@
     <Project Path="src/Csvedit.Tui/Csvedit.Tui.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/Services.Core.Tests/Services.Core.Tests.csproj" />
+    <Project Path="tests/Services.Tests/Services.Tests.csproj" />
     <Project Path="tests/Termex.Tests/Termex.Tests.csproj" />
     <Project Path="tests/Cmdr.Core.Tests/Cmdr.Core.Tests.csproj" />
     <Project Path="tests/Cmdr.Tests/Cmdr.Tests.csproj" />

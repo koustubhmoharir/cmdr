@@ -53,6 +53,8 @@ A logvu config with an `envScript` asks before the script runs, unless its folde
 script and trusts the folder. Cancel does not open the config, and nothing is shown. The question and the trust are
 described in the [trust section of logvu](logvu.md#trust).
 
+On Linux, **F10 → [Services](services.md)** opens the local systemd service list. Start with Enter, stop with Ctrl+C, restart with Ctrl+R, refresh with F5 and open the journal with Ctrl+L.
+
 ## Browser
 
 The first tab is the browser. It is labelled with its folder, such as `docs/`. It keeps its folder, cursor, marks and

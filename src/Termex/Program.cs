@@ -88,6 +88,7 @@ internal static class Program
             using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
             var foreground = new ForegroundActions(app, workspace);
             workspace.TerminalActionRequested = foreground.Request;
+            workspace.Authenticate = foreground.Authenticate;
             app.AddTimeout(TimeSpan.FromMilliseconds(1), () =>
             {
                 if (!(paths.Count == 1 && Directory.Exists(paths[0])))

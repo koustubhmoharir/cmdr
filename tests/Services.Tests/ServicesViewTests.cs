@@ -1,0 +1,180 @@
+using Services.Core;
+using Services.Tui;
+using Terminal.Gui.App;
+using Terminal.Gui.Input;
+using Terminal.Gui.ViewBase;
+using Terminal.Gui.Views;
+using Terminal.Gui.Drawing;
+
+namespace Services.Tests;
+
+public class ServicesViewTests
+{
+    private static ServiceInfo Row(string unit, ServiceState state) => new(unit, state, "enabled", "description", null, null, "detail");
+    [Fact]
+    public void SelectionSurvivesRefreshAndModesIncludeFailed()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([Row("b.service", ServiceState.Failed), Row("a.service", ServiceState.Running), Row("c.service", ServiceState.Stopped)]);
+        Assert.Equal("a.service", view.Selected?.Unit);
+        view.HandleKey(Key.CursorDown);
+        Assert.Equal("b.service", view.Selected?.Unit);
+        view.UpdateRows([Row("b.service", ServiceState.Failed), Row("a.service", ServiceState.Running)]);
+        Assert.Equal("b.service", view.Selected?.Unit);
+        view.HandleKey(Key.D2);
+        Assert.Equal("b.service", view.Selected?.Unit);
+        view.HandleKey(Key.D3);
+        Assert.Equal("b.service", view.Selected?.Unit);
+    }
+    [Fact]
+    public void ActionsRespectCapabilities()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([Row("a.service", ServiceState.Running)]);
+        var actions = new List<ServiceAction>();
+        view.ActionRequested += (_, action) => actions.Add(action);
+        view.HandleKey(Key.Enter);
+        view.HandleKey(Key.C.WithCtrl);
+        Assert.Equal([ServiceAction.Stop], actions);
+    }
+    [Fact]
+    public void FilterPreservesSelectionAndMatchesMultipleWords()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([new("a.service", ServiceState.Running, "enabled", "alpha beta", null, null, ""), Row("b.service", ServiceState.Running)]);
+        view.HandleKey(Key.CursorDown);
+        view.HandleKey(Key.F.WithCtrl);
+        foreach (var key in new[] { Key.A, Key.L, Key.P, Key.H, Key.A, Key.Space, Key.B }) view.HandleKey(key);
+        Assert.Equal("a.service", view.Selected?.Unit);
+        view.HandleKey(Key.Esc);
+        view.HandleKey(Key.Esc);
+        Assert.Equal("b.service", view.Selected?.Unit);
+    }
+
+    [Fact]
+    public void PendingDisablesActionsAndScopeCanBeChanged()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([Row("a.service", ServiceState.Running)]);
+        int calls = 0;
+        view.ActionRequested += (_, _) => calls++;
+        view.Pending(ServiceScope.System, "a.service", ServiceAction.Stop);
+        view.HandleKey(Key.C.WithCtrl);
+        Assert.Equal(0, calls);
+        Assert.DoesNotContain(view.Commands(), c => c.Name == "Stop");
+        view.Pending(ServiceScope.System, "a.service", null);
+        view.HandleKey(Key.C.WithCtrl);
+        Assert.Equal(1, calls);
+        view.HandleKey(Key.S);
+        Assert.Equal(ServiceScope.User, view.Scope);
+    }
+    [Fact]
+    public void NarrowViewAcceptsFocusAndMouseNavigation()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(40, 10);
+        using var view = new ServicesView(app) { Width = Dim.Fill(), Height = Dim.Fill() };
+        view.UpdateRows([Row("a.service", ServiceState.Running), Row("b.service", ServiceState.Running)]);
+        var window = new Window { Width = 40, Height = 10, BorderStyle = LineStyle.None };
+        window.Add(view);
+        Exception? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                view.SetFocus();
+                app.LayoutAndDraw();
+                Assert.True(view.HasFocus);
+                view.HandleMouse(new Mouse { Position = new(5, 3), Flags = MouseFlags.PositionReport });
+                Assert.Equal("a.service", view.Selected?.Unit);
+                view.HandleMouse(new Mouse { Position = new(5, 3), Flags = MouseFlags.LeftButtonClicked });
+                Assert.Equal("b.service", view.Selected?.Unit);
+                bool logs = false;
+                view.LogsRequested += (_, sudo) => logs = !sudo;
+                view.HandleMouse(new Mouse { Position = new(5, 3), Flags = MouseFlags.LeftButtonDoubleClicked });
+                Assert.True(logs);
+                app.LayoutAndDraw();
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { app.RequestStop(window); }
+            return false;
+        });
+        app.Run(window);
+        if (failure is not null) throw failure;
+    }
+    [Fact]
+    public void FilterWordsMatchAcrossFieldsInAnyOrder()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([
+            new("alpha.service", ServiceState.Running, "enabled", "background beta", null, null, ""),
+            new("other.service", ServiceState.Running, "enabled", "beta", null, null, "")]);
+        view.HandleKey(Key.F.WithCtrl);
+        foreach (var key in new[] { Key.B, Key.E, Key.T, Key.A, Key.Space, Key.A, Key.L, Key.P, Key.H, Key.A })
+            view.HandleKey(key);
+        Assert.Equal("alpha.service", view.Selected?.Unit);
+        view.HandleKey(Key.Enter);
+        view.HandleKey(Key.End);
+        Assert.Equal("alpha.service", view.Selected?.Unit);
+    }
+
+    [Fact]
+    public void NumericSortUsesValuesAndTogglesDirection()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.UpdateRows([
+            new("a.service", ServiceState.Running, "enabled", "", 100, TimeSpan.FromSeconds(2), ""),
+            new("b.service", ServiceState.Running, "enabled", "", 9, TimeSpan.FromSeconds(100), ""),
+            new("c.service", ServiceState.Running, "enabled", "", null, null, "")]);
+        view.Sort(4);
+        view.HandleKey(Key.Home);
+        Assert.Equal("b.service", view.Selected?.Unit);
+        view.Sort(4);
+        view.HandleKey(Key.Home);
+        Assert.Equal("a.service", view.Selected?.Unit);
+        view.HandleKey(Key.End);
+        Assert.Equal("c.service", view.Selected?.Unit);
+        view.Sort(5);
+        view.HandleKey(Key.Home);
+        Assert.Equal("a.service", view.Selected?.Unit);
+        view.Sort(5);
+        view.HandleKey(Key.Home);
+        Assert.Equal("b.service", view.Selected?.Unit);
+    }
+
+    [Fact]
+    public void PendingRowSurvivesARefreshUntilRequestFinishes()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        var row = Row("a.service", ServiceState.Running);
+        view.UpdateRows([row]);
+        view.Pending(ServiceScope.System, row.Unit, ServiceAction.Stop);
+        view.UpdateRows([row with { State = ServiceState.Stopped }]);
+        Assert.Equal(row.Unit, view.Selected?.Unit);
+        view.UpdateRows([]);
+        Assert.Equal(row.Unit, view.Selected?.Unit);
+        view.Pending(ServiceScope.System, row.Unit, null);
+        Assert.Null(view.Selected);
+    }
+
+    [Fact]
+    public void MenuCannotStartAnotherUnitAfterRefresh()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app);
+        view.HandleKey(Key.D3);
+        view.UpdateRows([Row("first.service", ServiceState.Stopped)]);
+        var command = view.Commands().Single(command => command.Name == "Start");
+        view.UpdateRows([Row("second.service", ServiceState.Stopped)]);
+        view.ActionRequested += (_, _) => Assert.Fail("A stale menu started a different unit");
+        command.Execute!();
+    }
+}

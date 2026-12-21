@@ -72,7 +72,9 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     internal static readonly TimeSpan HeldDimAfter = TimeSpan.FromMilliseconds(300);
 
     private readonly IApplication _app;
-    private readonly LogStore _store;
+    private readonly LogStore? _store;
+    private readonly bool _journal;
+    internal Action? LoadOlder { get; set; }
     private readonly IDetailSource _details;
     private readonly LogvuConfig _config;
     private readonly Action<Action> _post;
@@ -150,7 +152,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <exception cref="ArgumentNullException">An argument other than <paramref name="post"/>, <paramref name="source"/>, <paramref name="compare"/>, <paramref name="editFilter"/>, <paramref name="initialFilter"/>, <paramref name="editFile"/>, <paramref name="reload"/>, <paramref name="showError"/> and <paramref name="done"/> is <c>null</c>.</exception>
     internal TimelineController(
         IApplication app,
-        LogStore store,
+        LogStore? store,
         IDetailSource details,
         LogvuConfig config,
         IEditorHost host,
@@ -165,13 +167,14 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         Action? done = null)
     {
         ArgumentNullException.ThrowIfNull(app);
-        ArgumentNullException.ThrowIfNull(store);
+        if (store is null && (source is null || compare is null)) throw new ArgumentException("A source and comparison are required without a store.");
         ArgumentNullException.ThrowIfNull(details);
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(host);
 
         _app = app;
         _store = store;
+        _journal = store is null;
         _details = details;
         _config = config;
         _post = post ?? (action => app.Invoke(action));
@@ -181,11 +184,11 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _editFile = editFile;
         _reload = reload ?? ((path, done) => LogvuHost.LoadConfig(app, _view, path, LogvuHost.TrustFor(app, _view, folders: null), done));
         _showError = showError ?? ((title, message) => Confirm.Error(app, _view, title, message));
-        ITimelineSource timeline = source ?? new LogStoreTimelineSource(store);
+        ITimelineSource timeline = source ?? new LogStoreTimelineSource(store!);
         _filter = initialFilter is { } carried
             ? carried.Filter
             : config.MinLevel is { } minLevel ? new EventFilter(new FilterSpec(MinLevel: minLevel)) : null;
-        _model = new TimelineModel(timeline, Post, compare ?? store.Compare);
+        _model = new TimelineModel(timeline, Post, compare ?? store!.Compare);
         _view = new TimelineView(_model, config.TimeZone, config.Columns) { Placeholder = "Loading…" };
         _message = new MessageLine();
         _hintsLine = new HintsLine();
@@ -247,13 +250,13 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <summary>
     /// Makes the controller the shown one: its store resumes, rescans the files and shows what was appended meanwhile.
     /// </summary>
-    public void Activate() => _store.Resume();
+    public void Activate() => _store?.Resume();
 
     /// <summary>
     /// Makes the controller hidden: its store pauses, so that a hidden tab reads nothing. The updates that arrived before the pause are
     /// still applied.
     /// </summary>
-    public void Deactivate() => _store.Pause();
+    public void Deactivate() => _store?.Pause();
 
     /// <summary>
     /// Subscribes to the store and to the model, focuses the timeline and starts the store. The store starts paused, until
@@ -262,7 +265,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// <exception cref="InvalidOperationException">The store is already started.</exception>
     public void Start()
     {
-        _store.Updated += OnStoreUpdated;
+        if (_store is not null) _store.Updated += OnStoreUpdated;
         _model.Changed += OnModelChanged;
         _view.ViewportRowsChanged += OnViewportRowsChanged;
         _view.OpenRequested += OpenDetail;
@@ -270,8 +273,16 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         _view.CopyEventRequested += CopyEvent;
         _view.SelectionChanged += RefreshStatus;
         _view.SetFocus();
-        _store.Pause();
-        _store.Start();
+        if (_store is not null)
+        {
+            _store.Pause();
+            _store.Start();
+        }
+        else
+        {
+            _started = true;
+            _model.Start(TimelineView.RowsFor(_view.Viewport.Height), _filter);
+        }
         RefreshStatus();
     }
 
@@ -287,7 +298,7 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         }
 
         _disposed = true;
-        _store.Updated -= OnStoreUpdated;
+        if (_store is not null) _store.Updated -= OnStoreUpdated;
         _model.Changed -= OnModelChanged;
         _view.ViewportRowsChanged -= OnViewportRowsChanged;
         _view.OpenRequested -= OpenDetail;
@@ -301,6 +312,17 @@ internal sealed class TimelineController : IDisposable, ISearchHost
             session.Cancellation.Cancel();
         }
     }
+
+    internal void JournalArrive(IReadOnlyList<EventRow> rows, RowKey? oldest)
+    {
+        if (_disposed || rows.Count == 0) return;
+        if (oldest is not { } key || !_model.ExpireBefore(key)) _model.Arrive(rows, []);
+        RefreshStatus();
+    }
+
+    internal void JournalPrepend() => _model.Reset();
+
+    internal void JournalStatus(string message, bool error) => ShowNotice(message, error);
 
     /// <summary>Runs on the store's worker thread. Hands the update to the UI thread.</summary>
     private void OnStoreUpdated(StoreUpdate update) => Post(() => Apply(update));
@@ -500,19 +522,25 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     /// </summary>
     private bool HandleShortcut(Key key)
     {
+        if (_journal && _detail is null && key == Key.F5)
+        {
+            LoadOlder?.Invoke();
+            return true;
+        }
+
         if (key == CommandPalette.OpenKey)
         {
             ShowPalette();
             return true;
         }
 
-        if (key == Key.O.WithCtrl)
+        if (!_journal && key == Key.O.WithCtrl)
         {
             _host.Browse();
             return true;
         }
 
-        if (key == Key.F4)
+        if (!_journal && key == Key.F4)
         {
             EditConfig();
             return true;
@@ -906,8 +934,8 @@ internal sealed class TimelineController : IDisposable, ISearchHost
         }
 
         Hint keys = _detail is { } open
-            ? (open.View.HasSelection ? LogvuHints.DetailSelection : LogvuHints.Detail)
-            : LogvuHints.TimelineFor(_view.HasSelection);
+            ? (_journal ? LogvuHints.JournalDetail(open.View.HasSelection) : (open.View.HasSelection ? LogvuHints.DetailSelection : LogvuHints.Detail))
+            : (_journal ? LogvuHints.JournalTimeline(_view.HasSelection) : LogvuHints.TimelineFor(_view.HasSelection));
         Hint hints = _search.KeyHint(inDetail) is { } search ? KeyHints.Join(search, keys) : keys;
         _statusHints = hints.Text;
         _hintsLine.Show(hints, LogvuHints.Right);
@@ -921,9 +949,16 @@ internal sealed class TimelineController : IDisposable, ISearchHost
     private void ShowPalette() => CommandPalette.Show(_app, _search.Bar, ((ISearchHost)this).FocusContent, PaletteCommands);
 
     /// <summary>The commands of the palette: those of the open detail, or else those of the timeline.</summary>
-    private IReadOnlyList<PaletteCommand> PaletteCommands() => _detail is { } session
-        ? LogvuHints.DetailCommands(session.View.HasSelection)
-        : LogvuHints.TimelineCommands(_view.HasSelection);
+    private IReadOnlyList<PaletteCommand> PaletteCommands()
+    {
+        IReadOnlyList<PaletteCommand> commands = _detail is { } session
+            ? LogvuHints.DetailCommands(session.View.HasSelection)
+            : LogvuHints.TimelineCommands(_view.HasSelection);
+        if (!_journal) return commands;
+        var journal = commands.Where(c => c.Key != Key.F4 && c.Key != Key.O.WithCtrl).ToList();
+        if (_detail is null) journal.Insert(0, new PaletteCommand("Load older", Key.F5, "F5"));
+        return journal;
+    }
 
     DetailView? ISearchHost.Detail => _detail?.View;
 

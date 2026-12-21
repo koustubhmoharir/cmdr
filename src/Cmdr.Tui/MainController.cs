@@ -625,7 +625,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// Keys of the command list. Returns true when handled. Esc is always handled, so it never quits, and it does nothing else.
     /// </summary>
     /// <remarks>
-    /// In run mode, Enter, Ctrl+C, F5, Ctrl+L and Del act on the marks or the focused row here (Del clears their output). In edit mode
+    /// In run mode, Enter, Ctrl+C, Ctrl+R, Ctrl+L and Del act on the marks or the focused row here (Del clears their output). In edit mode
     /// Enter and F2 edit the focused row, Del deletes it, and Ctrl+N, Ctrl+G and Alt+Up/Down add and move. The info and output
     /// panes take the same keys for the shown command alone (<see cref="OnShownCommandKey"/>). Marking, moving, adding and
     /// collapsing are list-only. A file row does nothing with the command keys (see <see cref="IsIgnoredOnFile"/>); Ctrl+N and Ctrl+G
@@ -797,7 +797,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return RunOnly(() => StopTargets(TargetOf(focused)));
         }
 
-        if (key == Key.F5)
+        if (key == Key.R.WithCtrl)
         {
             return RunOnly(() => RestartTargets(TargetOf(focused)));
         }
@@ -807,7 +807,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return RunOnly(() => ToggleLog(focused));
         }
 
-        if (key == Key.R.WithCtrl)
+        if (key == Key.F5)
         {
             return RunOnly(() => RerunEnvScripts(focused));
         }
@@ -820,7 +820,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         key == Key.Space || key == Key.CursorUp.WithShift || key == Key.CursorDown.WithShift || key == Key.A.WithCtrl;
 
     /// <summary>
-    /// Runs the environment scripts of the focused group or command again at the next start (Ctrl+R): they are forgotten, so the next
+    /// Runs the environment scripts of the focused group or command again at the next start (F5): they are forgotten, so the next
     /// start runs them again. Says whether any script applies. Does nothing without a group or command row.
     /// </summary>
     private void RerunEnvScripts(ListRow? row)
@@ -842,14 +842,14 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// The keys a file row takes and does nothing with: Del, Space, Ctrl+A, Ctrl+C, c, F5, Ctrl+L, Ctrl+R and Alt+Up/Down. Enter and F2 are not
+    /// The keys a file row takes and does nothing with: Del, Space, Ctrl+A, Ctrl+C, c, Ctrl+R, Ctrl+L, F5 and Alt+Up/Down. Enter and F2 are not
     /// among them (in edit mode they edit the opened file's settings, see <see cref="OnListKey"/>), and Ctrl+N and Ctrl+G are not among
     /// them either: they add a command or a group whatever row is focused. Left, Right, Up, Down and Shift+Up/Down are not among them.
     /// </summary>
     private static bool IsIgnoredOnFile(Key key) =>
         key == Key.Delete || key == Key.Space || key == Key.A.WithCtrl || key == Key.C
-        || key == Key.C.WithCtrl || key == Key.F5 || key == Key.CursorUp.WithAlt || key == Key.CursorDown.WithAlt || IsLogKey(key)
-        || key == Key.R.WithCtrl;
+        || key == Key.C.WithCtrl || key == Key.R.WithCtrl || key == Key.CursorUp.WithAlt || key == Key.CursorDown.WithAlt || IsLogKey(key)
+        || key == Key.F5;
 
     /// <summary>
     /// Runs an edit-mode action in edit mode. In run mode it shows the message that says how to reach edit mode. Always handled.
@@ -886,8 +886,8 @@ internal sealed class MainController : IDisposable, IListSearchHost
     }
 
     /// <summary>
-    /// The command keys of the info and output panes: Enter starts (edits in edit mode), Ctrl+C stops, F5 restarts, Ctrl+L toggles the
-    /// log, Ctrl+R runs its environment scripts again at the next start, F2 edits, and Del deletes in edit mode or clears the output in
+    /// The command keys of the info and output panes: Enter starts (edits in edit mode), Ctrl+C stops, Ctrl+R restarts, Ctrl+L toggles the
+    /// log, F5 runs its environment scripts again at the next start, F2 edits, and Del deletes in edit mode or clears the output in
     /// run mode. They act on the command the panes show (the
     /// focused row, when it is a command) and on that command alone: marks are ignored. A group header shows no command, so these
     /// keys do nothing there. Returns true for these keys, even when nothing is done; the panes handle their own keys first and
@@ -914,7 +914,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return RunOnly(() => StopTargets(ShownTarget()));
         }
 
-        if (key == Key.F5)
+        if (key == Key.R.WithCtrl)
         {
             return RunOnly(() => RestartTargets(ShownTarget()));
         }
@@ -924,7 +924,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return RunOnly(() => ToggleLog(ShownRow));
         }
 
-        if (key == Key.R.WithCtrl)
+        if (key == Key.F5)
         {
             return RunOnly(() => RerunEnvScripts(ShownRow));
         }
@@ -2031,7 +2031,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
     /// <summary>
     /// Runs the environment scripts of the commands in the background, so that the UI keeps running. The preparation is listed until it
     /// completes, which is handled on the UI thread (see <see cref="CompletePreparation"/>): <paramref name="onReady"/> gets the values when
-    /// every script succeeded. While it is listed, its commands show "preparing env…" and Enter, F5, Ctrl+C and the mode switch see it.
+    /// every script succeeded. While it is listed, its commands show "preparing env…" and Enter, Ctrl+R, Ctrl+C and the mode switch see it.
     /// </summary>
     /// <param name="kind">What the preparation is for.</param>
     /// <param name="commands">The commands the start is about to start.</param>
@@ -2208,7 +2208,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
-    /// <summary>What a background preparation is for: an Enter start, the start of an F5 restart, or the listing of the input values of a start.</summary>
+    /// <summary>What a background preparation is for: an Enter start, the start of a Ctrl+R restart, or the listing of the input values of a start.</summary>
     private enum PreparationKind
     {
         Activation,
@@ -2266,7 +2266,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
         }
     }
 
-    /// <summary>F5: restarts the target after a confirmation. A null target does nothing.</summary>
+    /// <summary>Ctrl+R: restarts the target after a confirmation. A null target does nothing.</summary>
     private void RestartTargets(ActionTarget? target)
     {
         if (target is null)
@@ -2288,7 +2288,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
             return;
         }
 
-        // A second F5 while a restart of these commands is still waiting: most likely impatience or a slip, so ask rather
+        // A second Ctrl+R while a restart of these commands is still waiting: most likely impatience or a slip, so ask rather
         // than start another restart or cancel the pending one. Without a pending restart, the restart is asked about at once.
         AskAboutPendingRestart(targetCommands, () => ConfirmRestart(target, count));
     }
@@ -2467,7 +2467,7 @@ internal sealed class MainController : IDisposable, IListSearchHost
 
     /// <summary>
     /// When a pending restart already covers some of <paramref name="commands"/>, asks whether to keep waiting for it (the default) or to
-    /// force-kill what it waits for so that it restarts now. The question is then the whole F5: <paramref name="proceed"/> (the restart's own
+    /// force-kill what it waits for so that it restarts now. The question is then the whole Ctrl+R: <paramref name="proceed"/> (the restart's own
     /// question) runs only when no restart is pending for them. Otherwise the answer is handled in the question's callback.
     /// </summary>
     private void AskAboutPendingRestart(IReadOnlyList<CommandEntry> commands, Action proceed)

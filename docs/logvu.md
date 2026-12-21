@@ -14,6 +14,8 @@ termex --as logvu path/to/logs.json
 
 logvu has no executable of its own. `./publish.ps1` publishes termex, which hosts it (see the README).
 
+On Linux, [Services](services.md#journal-tabs) also opens a live systemd journal in Logvu with Ctrl+L. Journal tabs need no configuration file.
+
 ## Usage
 
 ```sh

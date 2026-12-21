@@ -378,11 +378,21 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             items.Add(new TabBarItem(BrowserTabText(browserLabels[i], search), false));
         }
 
-        string[] labels = ShortestLabels(_tabs.Select(t => t.Session.Path).ToArray());
-        items.AddRange(_tabs.Select((t, i) => new TabBarItem(t.Session is ReferenceSession refs ? refs.Label : labels[i], t.Session.IsDirty)));
+        string[] labels = ShortestLabels(_tabs.Where(t => t.Factory != null).Select(t => t.Session.Path).ToArray());
+        int nextLabel = 0;
+        foreach (var tab in _tabs)
+        {
+            string label = tab.Session switch
+            {
+                ReferenceSession refs => refs.Label,
+                ToolSession tool => tool.Path,
+                _ => labels[nextLabel++]
+            };
+            items.Add(new TabBarItem(label, tab.Session.IsDirty));
+        }
         _barItems = items;
         _bar.Show(_barItems, ShownIndex());
-        Title = _active == null ? AppTitle : $"{_active.Session.Path} — {_active.Factory?.Name ?? "References"}";
+        Title = _active == null ? AppTitle : _active.Session is ToolSession ? $"{_active.Session.Path} — {AppTitle}" : $"{_active.Session.Path} — {_active.Factory?.Name ?? "References"}";
     }
 
     // The labels of the browser tabs: the folder's name with a separator, such as docs/, and where the names are the same, the shortest parent suffix that
@@ -856,7 +866,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         }
 
         BrowserView target = _active is { } shown ? BrowserFor(shown) : _browser;
-        string context = _active is { } document ? Path.GetDirectoryName(document.Session.Path) ?? target.Folder : target.Folder;
+        string context = _active is { Session: not ToolSession } document ? Path.GetDirectoryName(document.Session.Path) ?? target.Folder : target.Folder;
         GoToBrowser(target, browser => browser.ShowRecentFind(context));
     }
 
@@ -1024,7 +1034,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     {
         if (_closing) return;
         _active?.Session.View.SetFocus();
-        string HereDirectory() => _browserShown ? _browser.Folder : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
+        string HereDirectory() => _browserShown || _active?.Session is ToolSession ? _browser.Folder : Path.GetDirectoryName(_active?.Session.Path) ?? _launchDirectory;
         Tab? active = _active;
 
         // The browsers come first, in the tab order, with the search of their Find in files when there are several. Ctrl+O's browser has its key.
@@ -1042,6 +1052,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
         files.Add(new PaletteCommand("Find and recent files", () => ShowRecent(), "^P"));
         files.Add(new PaletteCommand("Language servers", _languages.ShowServers, "^⇧L"));
         files.Add(new PaletteCommand("Manage trusted folders", _languages.ManageTrust));
+        if (OperatingSystem.IsLinux() && !_tabs.Any(t => t.Session is ServicesSession)) files.Add(new PaletteCommand("Services", OpenServices));
         if (TermexSettings.PathFor(_recent) is not null) files.Add(new PaletteCommand("Clean up disk", OpenCleanup));
         if (_jobs.Kind is { } running) files.Add(new PaletteCommand(CancelJobText(running), _jobs.Cancel));
         var tabCommands = new List<PaletteCommand>

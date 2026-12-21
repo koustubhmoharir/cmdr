@@ -162,8 +162,8 @@ internal static class PaletteCommands
 
     /// <summary>
     /// The command keys of the focused pane, in the order the bar shows them, with none when the pane acts on no command. The list on a
-    /// command row has Ctrl+C, F5, Space, Ctrl+A, Ctrl+L and Del; on a group row Ctrl+C, F5, Ctrl+A, Del and z. The info and output
-    /// panes on a shown command have Ctrl+C, F5, Ctrl+L and Del. Ctrl+R (run the environment scripts again) comes last, when
+    /// command row has Ctrl+C, Ctrl+R, Space, Ctrl+A, Ctrl+L and Del; on a group row Ctrl+C, Ctrl+R, Ctrl+A, Del and z. The info and output
+    /// panes on a shown command have Ctrl+C, Ctrl+R, Ctrl+L and Del. F5 (run the environment scripts again) comes last, when
     /// <see cref="ActionState.EnvScripts"/> is set.
     /// </summary>
     private static List<Part> CommandKeyParts(ActionState state)
@@ -178,7 +178,7 @@ internal static class PaletteCommands
         }
 
         parts.Add(Single(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"), new PaletteCommand("Stop", Key.C.WithCtrl, "^C")));
-        parts.Add(Single(KeyHints.Bound(Key.F5, "F5 Restart"), new PaletteCommand("Restart", Key.F5, "F5")));
+        parts.Add(Single(KeyHints.Bound(Key.R.WithCtrl, "^R Restart"), new PaletteCommand("Restart", Key.R.WithCtrl, "^R")));
         if (listCommand)
         {
             parts.Add(Single(KeyHints.Bound(Key.Space, "Space Mark"), new PaletteCommand("Mark", Key.Space, "Space")));
@@ -203,8 +203,8 @@ internal static class PaletteCommands
         if (state.EnvScripts)
         {
             parts.Add(Single(
-                KeyHints.Bound(Key.R.WithCtrl, "^R Env"),
-                new PaletteCommand("Run environment scripts again", Key.R.WithCtrl, "^R")));
+                KeyHints.Bound(Key.F5, "F5 Env"),
+                new PaletteCommand("Run environment scripts again", Key.F5, "F5")));
         }
 
         return parts;

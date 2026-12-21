@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../Services.Tui/Services.Tui.csproj" />
     <ProjectReference Include="../Termex.Lsp/Termex.Lsp.csproj" />
     <ProjectReference Include="../Cfgedit.Tui/Cfgedit.Tui.csproj" />
     <ProjectReference Include="../Mdedit.Tui/Mdedit.Tui.csproj" />

@@ -56,7 +56,7 @@ public sealed class EditFileHintTests
         {
             string row = ScreenRow(app, Height - 1, Width);
 
-            Assert.StartsWith("Enter Start  ^C Stop  F5 Restart  ^A All  Del Clear", row, StringComparison.Ordinal);
+            Assert.StartsWith("Enter Start  ^C Stop  ^R Restart  ^A All  Del Clear", row, StringComparison.Ordinal);
             Assert.Equal("^F1 Commands  ^Q Quit", row.Substring(Width - "^F1 Commands  ^Q Quit".Length));
         }, focus: temp.Session.Groups.First());
     }

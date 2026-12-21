@@ -65,8 +65,19 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
     private void Start(TerminalAction action, string directory, string? command, View? from)
     {
         if (!Ready(directory, from)) return;
+        Run(CreateStartInfo(action, directory, command), action == TerminalAction.RunCommand, from);
+    }
+
+    // Sudo owns the terminal for the prompt. Never pass the command through the shell.
+    internal int? Authenticate(ProcessStartInfo start, View from)
+    {
+        if (_running || _asking || workspace.Active?.View != from || !Ready("/", from)) return null;
+        return Run(start, false, from);
+    }
+
+    private int? Run(ProcessStartInfo start, bool waitForEnter, View? from)
+    {
         var active = workspace.Active;
-        var start = CreateStartInfo(action, directory, command);
         View? focus = app.TopRunnableView?.MostFocused;
         _running = true;
         ConsoleCancelEventHandler cancel = (_, e) => e.Cancel = true;
@@ -80,7 +91,7 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
                 {
                     using var process = Process.Start(start) ?? throw new InvalidOperationException("The process did not start.");
                     process.WaitForExit();
-                    if (action == TerminalAction.RunCommand)
+                    if (waitForEnter)
                     {
                         Console.WriteLine($"\nExit status: {process.ExitCode}. Press Enter to return to termex.");
                         if (OperatingSystem.IsWindows()) Console.ReadLine();
@@ -91,12 +102,13 @@ internal sealed class ForegroundActions(IApplication app, Workspace workspace)
                             WaitForEnter(input);
                         }
                     }
+                    return process.ExitCode;
                 }
             }
             finally { Console.CancelKeyPress -= cancel; }
         }
         catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
-        { Error($"Could not run program: {ex.Message}", from); }
+        { Error($"Could not run program: {ex.Message}", from); return null; }
         finally
         {
             workspace.ResumeAfterTerminal();

@@ -283,7 +283,7 @@ public sealed partial class Session
     /// <summary>
     /// The commands among <paramref name="commands"/> that a pending restart will start again (one that is still stopping
     /// them, or waiting for their runs to end), in the given order, with one handle per command. When several pending restarts
-    /// wait for the same command, the first one found is used. Lets a second F5 ask instead of starting another restart.
+    /// wait for the same command, the first one found is used. Lets a second Ctrl+R ask instead of starting another restart.
     /// </summary>
     /// <exception cref="ArgumentException">A command does not belong to this session.</exception>
     public IReadOnlyList<PendingRestart> PendingRestartsOf(IReadOnlyList<CommandEntry> commands)
@@ -349,7 +349,7 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// F5 on command rows: cancels the innermost runs containing the targets (and waits for the runs around them to end),
+    /// Ctrl+R on command rows: cancels the innermost runs containing the targets (and waits for the runs around them to end),
     /// stops the running or stopping targets and waits for their leaders to exit, then starts the targets that can start.
     /// Same as <see cref="PrepareRestart(IReadOnlyList{CommandEntry}, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>
     /// followed by <see cref="RunRestartAsync"/>.
@@ -414,7 +414,7 @@ public sealed partial class Session
     }
 
     /// <summary>
-    /// F5 on a group: cancels the runs at or below it and the enclosing runs that contain it, stops everything running below
+    /// Ctrl+R on a group: cancels the runs at or below it and the enclosing runs that contain it, stops everything running below
     /// it and waits for the leaders to exit, then runs the group as Enter does (without the kill step). The restart covers the
     /// group's restart set as it is when it is called (see <see cref="RestartSet"/>): for an exclusive group, only its active child.
     /// Same as <see cref="PrepareRestart(GroupEntry, IReadOnlyDictionary{string, string}?, ScriptValues?, CancellationToken)"/>
