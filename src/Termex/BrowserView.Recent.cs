@@ -1,7 +1,5 @@
-using System.Text;
 using Shared.Tui;
 using Terminal.Gui.Input;
-using Terminal.Gui.Views;
 
 namespace Termex;
 
@@ -46,25 +44,8 @@ internal sealed partial class BrowserView
             return true;
         }
 
-        if (key == Key.Backspace || key == Key.Backspace.WithShift)
-        {
-            _active.FindField.Text = WithoutLastCharacter(_active.FindField.Text);
-            return true;
-        }
-
-        Rune rune = key.AsRune;
-        if (key.IsCtrl || key.IsAlt || rune == default || Rune.IsControl(rune) || rune == new Rune(' ')) return false;
-
-        TextField field = _active.FindField;
-        field.SetFocus();
-        field.Text += rune.ToString();
-        field.MoveEnd();
-        return true;
+        return _active.FindRow.EditFromList(key);
     }
-
-    // The text without its last character, which is two UTF-16 units when that character is the low half of a surrogate pair.
-    private static string WithoutLastCharacter(string text) =>
-        text.Length == 0 ? text : text[..^(text.Length > 1 && char.IsLowSurrogate(text[^1]) ? 2 : 1)];
 
     // Ctrl+B for the pane's cursor, and then every pane that shows the name find is read again, since the recent files changed.
     private void PinCursorOfActive()

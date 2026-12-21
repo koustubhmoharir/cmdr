@@ -55,8 +55,8 @@ internal sealed class BrowserPane : View
     private readonly TextField _path;
     private readonly Label _status;
     private readonly PreviewHeader _previewHeader;
-    private readonly View _findRow;
-    private readonly TextField _find;
+    private readonly ListFindRow _findRow;
+    private TextField _find => _findRow.Field;
     private readonly ContentFindArea _content;
     private readonly FilePreview _preview;
     private readonly FolderNameCache _names = new();
@@ -112,22 +112,10 @@ internal sealed class BrowserPane : View
         // Shown in place of the path and the status while a preview shows or a name find does, so that the row is not taken for the file's first line.
         _previewHeader = new PreviewHeader { X = 0, Y = 0, Width = Dim.Fill(), Height = 1, Visible = false };
 
-        _find = new TextField { X = 6, Y = 0, Width = Dim.Fill(), Height = 1 };
-        _find.Autocomplete = null;
+        _findRow = new ListFindRow(text => _list.Search(text));
 
         // Ctrl+B pins the cursor's row in the find, and the field leaves it to the browser rather than moving the caret left as it binds it.
         _find.KeyBindings.Remove(Key.B.WithCtrl);
-        TextFieldCopy.SendToTerminal(_find);
-
-        // The row is directly below the path row, and can take the focus, because the field in it cannot take it while its container cannot.
-        _findRow = new View { X = 0, Y = 1, Width = Dim.Fill(), Height = 1, Visible = false, CanFocus = true };
-        _findRow.Add(new Label { X = 0, Y = 0, Width = 6, Height = 1, Text = "Find: " }, _find);
-
-        // Typing searches. A search is not started by the field's own change when the row is hidden, since a closing or opening find sets the text itself.
-        _find.ValueChanged += (_, e) =>
-        {
-            if (_findRow.Visible) _list.Search(e.NewValue ?? string.Empty);
-        };
 
         // The content find takes the two rows below the path row, in place of the name row. Enter in its fields runs the list's content search.
         _content = new ContentFindArea { X = 0, Y = 1, Width = Dim.Fill(), Height = 2, Visible = false };
@@ -196,7 +184,7 @@ internal sealed class BrowserPane : View
     // The parts, for the tests and the browser.
     internal TextField PathBox => _path;
     internal TextField FindField => _find;
-    internal View FindRow => _findRow;
+    internal ListFindRow FindRow => _findRow;
     internal ContentFindArea ContentFind => _content;
     internal Label StatusLabel => _status;
     internal PreviewHeader PreviewHeaderView => _previewHeader;
@@ -380,8 +368,7 @@ internal sealed class BrowserPane : View
         // Before the list's own cancel, which would end the find as a search ends.
         if (_recent is not null)
         {
-            if (_find.Text.Length > 0) _find.Text = string.Empty;
-            else CloseFindRow(focusList: true);
+            _findRow.Escape(() => CloseFindRow(focusList: true));
             return true;
         }
 
@@ -568,10 +555,7 @@ internal sealed class BrowserPane : View
             return;
         }
 
-        int caret = field.InsertionPoint;
-        field.SetFocus();
-        field.ClearAllSelection();
-        field.InsertionPoint = caret;
+        ListFindRow.ResumeEditing(field);
     }
 
     // Right on a file: its preview is read, and the list stays until the read is applied.

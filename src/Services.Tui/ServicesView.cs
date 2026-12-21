@@ -28,8 +28,8 @@ public sealed partial class ServicesView : View
         _app = app;
         _windows = windows;
         CanFocus = true;
-        Add(_hints, _message);
-        InitializeFind();
+        _findRow = CreateFindRow();
+        Add(_hints, _message, _findRow);
         UpdateBars();
     }
 
@@ -153,7 +153,15 @@ public sealed partial class ServicesView : View
     {
         if (Filtering) return HandleFindKey(key);
         if (key == Key.F.WithCtrl || (!key.IsCtrl && !key.IsAlt && key.AsRune.Value == '/')) { OpenFind(); return true; }
-        if (key == Key.Esc && FindVisible) { CloseFind(); return true; }
+        if (FindVisible)
+        {
+            if (key == Key.Esc) { _findRow.Escape(CloseFind); return true; }
+            if ((key == Key.CursorUp && _index == 0) || key == Key.Tab || key == Key.Tab.WithShift)
+            {
+                ListFindRow.ResumeEditing(FindBox);
+                return true;
+            }
+        }
         if (!_windows && (key == Key.D0 || key == Key.S)) { ChooseScope(); return true; }
         if (key == Key.O) { ChooseSort(); return true; }
         if (key == Key.F10.WithShift)
@@ -200,7 +208,7 @@ public sealed partial class ServicesView : View
         else if (key == Key.C.WithCtrl) { Act(ServiceAction.Stop); return true; }
         else if (key == Key.R.WithCtrl) { Act(ServiceAction.Restart); return true; }
         else if (key == Key.L.WithCtrl) { if (Selected is { } row) LogsRequested?.Invoke(row, false); return true; }
-        else return false;
+        else return FindVisible && _findRow.EditFromList(key);
         _index = Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
         if (old != _index)
         {

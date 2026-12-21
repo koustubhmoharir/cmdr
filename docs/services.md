@@ -6,6 +6,12 @@ Press **3** to include stopped services and **/** to filter by name. The list re
 while visible. A failed refresh leaves the previous list on screen with a stale warning.
 The selection follows the service name through refreshes and sorting.
 
+Find works like the directory browser. Press **Down** in Find to select the first result.
+Press **Up** at the top of the list, even if there are no matches, to resume editing at the
+previous caret position. **Tab** moves between Find and the list without changing the selection.
+The current row stays bold, with the service name highlighted while the list has focus.
+Typing in the list continues the search unless the key is a service shortcut.
+
 ## Windows
 
 Termex lists local Win32 services visible to your account, including per-user instances. Drivers are excluded.
@@ -59,8 +65,9 @@ service can have no main PID, for example a completed oneshot unit that remains 
 | 1 / 2 / 3, or click Live / Failed / All | Change the list |
 | 0 or s, or click Scope | Open the scope menu on Linux |
 | / or Ctrl+F, or click Find | Open the Find row. Each word must match somewhere in the service details, ignoring case |
-| Enter in Find | Return to the list and keep the filter |
-| Esc or click × | Clear and close Find |
+| Enter in Find | Focus the list without starting a service |
+| Esc in Find or the list | Clear the query. Press again while empty to close Find |
+| Click × | Clear and close Find immediately |
 | o, or click a heading | Sort by a column. Choose it again to reverse |
 | i, or click the detail line | Show service information |
 | c | Copy the full service name |

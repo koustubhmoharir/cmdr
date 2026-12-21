@@ -21,7 +21,8 @@ public sealed partial class ServicesView
         else _message.ShowMessage(TextWidth.Clean(_status), _error);
         if (Filtering)
         {
-            _hints.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter List"), KeyHints.Bound(Key.Esc, "Esc Close find")));
+            _hints.Show(KeyHints.Join(KeyHints.Bound(Key.CursorDown, "↓ List"), KeyHints.Bound(Key.Enter, "Enter List"),
+                KeyHints.Bound(Key.Esc, Filter.Length == 0 ? "Esc Close find" : "Esc Clear")));
             return;
         }
 
@@ -154,7 +155,7 @@ public sealed partial class ServicesView
         EnsureVisible();
         var normal = GetAttributeForRole(VisualRole.Normal);
         var defaults = _app.Driver?.DefaultAttribute;
-        var stripe = new Attribute(normal.Foreground, RowStripe.For(normal, defaults));
+        var stripe = RowStripe.For(normal, defaults);
         var selected = SelectionColors.OnOwnColor(normal, defaults, !HasFocus);
         var background = normal.Background.A != 0 ? normal.Background : defaults?.Background ?? Color.None;
         var accent = new Attribute(Accent(background), normal.Background);
@@ -205,9 +206,12 @@ public sealed partial class ServicesView
                 continue;
             }
             var row = _shown[index];
-            var style = index == _index ? selected : index % 2 == 1 ? stripe : normal;
+            bool isCursor = index == _index;
+            Color band = ListRowStyle.Band(index, normal.Background, stripe);
+            TextStyle weight = ListRowStyle.Weight(isCursor);
+            var style = new Attribute(normal.Foreground, band, weight);
             Draw(0, y + FirstRow, blank, style);
-            if (index == _index) Draw(0, y + FirstRow, "›", style);
+            Draw(0, y + FirstRow, ListRowStyle.Gutter(isCursor), style);
             var state = _pending is { } p && SameUnit(p.Unit, row.Unit) && p.Scope == _scope
                 ? p.Action switch
                 {
@@ -239,14 +243,17 @@ public sealed partial class ServicesView
                 var bg = style.Background.A == 0 ? background : style.Background;
                 var fg = column.Id switch
                 {
-                    0 => PickerColors.Name(bg),
+                    0 => PickerColors.Name(normal.Background, defaults),
                     1 => StateColor(state, bg, style.Foreground),
                     2 => StartupColor(row.Startup, bg),
                     4 when row.Pid.HasValue => ColorContrast.Pick(new(0xe0, 0xaa, 0xfc), new(0x76, 0x2b, 0x8c), bg),
                     _ => style.Foreground
                 };
+                var cellStyle = column.Id == 0
+                    ? ListRowStyle.Name(isCursor, false, HasFocus && !Filtering, band, weight, fg)
+                    : new Attribute(fg, style.Background, style.Style);
                 Draw(column.X, y + FirstRow, column.Right ? TextWidth.FitRight(value, column.Width) : TextWidth.Truncate(value, column.Width),
-                    new Attribute(fg, style.Background, style.Style));
+                    cellStyle);
             }
         }
         Draw(0, height - 3, blank, normal);

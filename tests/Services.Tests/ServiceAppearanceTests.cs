@@ -56,7 +56,7 @@ public class ServiceAppearanceTests
                 Assert.Equal(BarColors.TargetKey, Cell(0, failed).Foreground);
                 Assert.Equal(BarColors.TargetText, Cell(0, failed + 2).Foreground);
                 var name = Cell(2, 2);
-                Assert.Equal(PickerColors.Name(name.Background, app.Driver.DefaultAttribute), name.Foreground);
+                Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), TextStyle.Bold, dimmed: false), name);
                 var pid = Cell(2, Row(2).IndexOf("123", StringComparison.Ordinal));
                 var startup = Cell(2, Row(2).IndexOf("manual", StringComparison.Ordinal));
                 Assert.NotEqual(name.Foreground, pid.Foreground);
@@ -90,6 +90,56 @@ public class ServiceAppearanceTests
                     app.Keyboard.RaiseKeyDownEvent(Key.D0);
                     Assert.Equal(ServiceScope.User, view.Scope);
                 }
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { app.RequestStop(window); }
+            return false;
+        });
+        app.Run(window);
+        if (failure != null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+    [Fact]
+    public void CursorHighlightsOnlyNameAndKeepsStripeWhenFinding()
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(100, 12);
+        using var window = new Window { Width = 100, Height = 12, BorderStyle = LineStyle.None };
+        var view = new ServicesView(app, true) { Width = Dim.Fill(), Height = Dim.Fill() };
+        window.Add(view);
+        view.UpdateRows([
+            new ServiceInfo("alpha", ServiceState.Running, "manual", "", 123, null, ""),
+            new ServiceInfo("beta", ServiceState.Failed, "disabled", "", null, null, "")
+        ]);
+        Exception? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(60), () =>
+        {
+            try
+            {
+                view.SetFocus();
+                view.HandleKey(Key.CursorDown);
+                app.LayoutAndDraw();
+                Terminal.Gui.Drawing.Attribute Cell(int y, int x) => app.Driver.Contents![y, x].Attribute ?? default;
+                string Row(int y) => string.Concat(Enumerable.Range(0, view.Viewport.Width).Select(x => app.Driver.Contents![y, x].Grapheme));
+                int row = 3;
+                var gutter = Cell(row, 0);
+                var name = Cell(row, 2);
+                var rest = Cell(row, 50);
+                Assert.StartsWith(">", Row(row));
+                Assert.True(gutter.Style.HasFlag(TextStyle.Bold));
+                Assert.Equal(gutter.Background, rest.Background);
+                Assert.NotEqual(Cell(2, 0).Background, gutter.Background);
+                Assert.NotEqual(gutter.Background, name.Background);
+                Assert.Equal(SelectionColors.OnOwnColor(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), TextStyle.Bold, dimmed: false), name);
+                view.HandleKey(Key.F.WithCtrl);
+                app.LayoutAndDraw();
+                row++;
+                gutter = Cell(row, 0);
+                name = Cell(row, 2);
+                Assert.StartsWith(">", Row(row));
+                Assert.Equal(gutter.Background, name.Background);
+                Assert.True(name.Style.HasFlag(TextStyle.Bold));
+                Assert.Equal(PickerColors.Name(Cell(2, 0).Background, app.Driver.DefaultAttribute), name.Foreground);
             }
             catch (Exception ex) { failure = ex; }
             finally { app.RequestStop(window); }

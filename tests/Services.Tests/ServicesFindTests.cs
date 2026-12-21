@@ -11,7 +11,7 @@ namespace Services.Tests;
 public class ServicesFindTests
 {
     [Fact]
-    public void Find_edits_live_and_keeps_the_row_when_the_list_takes_focus()
+    public void Find_edits_live_and_escape_clears_then_closes()
     {
         Run((app, view) =>
         {
@@ -31,13 +31,52 @@ public class ServicesFindTests
             Assert.True(view.FindBox.HasFocus);
             Press(Key.Esc);
             Assert.Equal("", view.FindBox.Text);
+            Assert.True(view.FindBox.SuperView!.Visible);
+            Assert.True(view.FindBox.HasFocus);
+            Press(Key.Esc);
             Assert.False(view.FindBox.SuperView!.Visible);
             Assert.False(view.FindBox.HasFocus);
         });
     }
 
     [Fact]
-    public void Down_leaves_find_and_mouse_selects_a_filtered_row()
+    public void Down_from_find_selects_first_result_and_up_returns_to_the_caret()
+    {
+        Run((app, view) =>
+        {
+            void Press(Key key) => app.Keyboard.RaiseKeyDownEvent(key);
+            Press(Key.CursorDown);
+            Assert.Equal("beta.service", view.Selected?.Unit);
+            Press(Key.F.WithCtrl);
+            Press(new Key('a'));
+            Press(Key.CursorDown);
+            Assert.Equal("alpha.service", view.Selected?.Unit);
+            Press(new Key('/'));
+            Press(Key.Esc);
+            foreach (char c in "alpa") Press(new Key(c));
+            Press(Key.CursorLeft);
+            Press(Key.CursorUp);
+            Assert.True(view.FindBox.HasFocus);
+            Press(Key.CursorDown);
+            Assert.False(view.FindBox.HasFocus);
+            Assert.Null(view.Selected);
+            Press(Key.CursorUp);
+            Assert.True(view.FindBox.HasFocus);
+            Press(new Key('h'));
+            Assert.Equal("alpha", view.FindBox.Text);
+            Assert.Equal("alpha.service", view.Selected?.Unit);
+            Press(Key.CursorDown);
+            Assert.False(view.FindBox.HasFocus);
+            Assert.Equal("alpha.service", view.Selected?.Unit);
+            Press(Key.CursorUp);
+            Assert.True(view.FindBox.HasFocus);
+            Press(new Key('x'));
+            Assert.Equal("alphxa", view.FindBox.Text);
+        });
+    }
+
+    [Fact]
+    public void List_navigation_editing_and_escape_keep_the_expected_focus()
     {
         Run((app, view) =>
         {
@@ -45,14 +84,53 @@ public class ServicesFindTests
             Press(Key.F.WithCtrl);
             Press(new Key('a'));
             Press(Key.CursorDown);
-            Assert.False(view.FindBox.HasFocus);
+            Assert.Equal("alpha.service", view.Selected?.Unit);
+            Press(new Key('j'));
             Assert.Equal("beta.service", view.Selected?.Unit);
-            Press(new Key('/'));
-            Assert.True(view.FindBox.HasFocus);
             Assert.Equal("a", view.FindBox.Text);
+            Press(Key.CursorUp);
+            Assert.Equal("alpha.service", view.Selected?.Unit);
+            Press(Key.CursorDown);
+            Assert.Equal("beta.service", view.Selected?.Unit);
+            Press(Key.Backspace);
+            Assert.Equal("", view.FindBox.Text);
+            Assert.False(view.FindBox.HasFocus);
+            Press(new Key('b'));
+            Assert.Equal("b", view.FindBox.Text);
+            Assert.True(view.FindBox.HasFocus);
+            Assert.Equal("beta.service", view.Selected?.Unit);
+            Press(Key.Tab);
+            Assert.False(view.FindBox.HasFocus);
+            Press(Key.Esc);
+            Assert.Equal("", view.FindBox.Text);
+            Assert.True(view.FindBox.SuperView!.Visible);
+            Assert.False(view.FindBox.HasFocus);
+            Press(Key.Esc);
+            Assert.False(view.FindBox.SuperView!.Visible);
+        });
+    }
+
+    [Fact]
+    public void Enter_and_mouse_leave_find_without_starting_a_service()
+    {
+        Run((app, view) =>
+        {
+            int actions = 0;
+            view.UpdateRows([new("alpha.service", ServiceState.Stopped, "enabled", "alpha", null, null, ""),
+                             new("beta.service", ServiceState.Stopped, "enabled", "beta", null, null, "")]);
+            view.ActionRequested += (_, _) => actions++;
+            void Press(Key key) => app.Keyboard.RaiseKeyDownEvent(key);
+            Press(Key.D3);
+            Press(Key.F.WithCtrl);
+            Press(new Key('a'));
+            Press(Key.Enter);
+            Assert.False(view.FindBox.HasFocus);
+            Assert.Equal(0, actions);
+            Press(Key.F.WithCtrl);
             Assert.True(view.HandleMouse(new Mouse { Position = new(5, 3), Flags = MouseFlags.LeftButtonClicked }));
             Assert.False(view.FindBox.HasFocus);
             Assert.Equal("alpha.service", view.Selected?.Unit);
+            Assert.Equal(0, actions);
         });
     }
 
