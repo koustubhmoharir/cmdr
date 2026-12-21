@@ -15,7 +15,8 @@ internal sealed class ServicesSession : ToolSession
 
     public ServicesSession(Workspace host) : base(host)
     {
-        _list = new(host.App);
+        bool windows = host.ServiceManager.IsWindows;
+        _list = new(host.App, windows);
         _list.RefreshRequested += Refresh;
         _list.ScopeChanged += () =>
         {
@@ -23,8 +24,9 @@ internal sealed class ServicesSession : ToolSession
             _list.Status("Checking services…");
             Refresh();
         };
-        _list.SudoRequested += () => Confirm.Choose(host.App, View, "Sudo",
-            "Ask before using sudo, try it automatically when required, or turn it off for new requests. Existing log readers continue.",
+        _list.SudoRequested += () => Confirm.Choose(host.App, View, windows ? "UAC" : "Sudo",
+            windows ? "Ask before requesting administrator access, request it automatically when required, or turn it off. Windows may prompt each time."
+                : "Ask before using sudo, try it automatically when required, or turn it off for new requests. Existing log readers continue.",
             ["_Ask", "_Auto", "_Off"], choice =>
             {
                 if (choice.HasValue) host.Sudo = (SudoMode)choice.Value;
@@ -100,7 +102,7 @@ internal sealed class ServicesSession : ToolSession
         string unit = service.Unit;
         if (action == ServiceAction.Start) Begin();
         else Confirm.Choose(Host.App, View, $"{action} service",
-            $"{action} {unit} ({scope})?\n{service.Description}\nThis can interrupt running work.",
+            $"{action} {unit} ({scope})?\n{TextWidth.Clean(Host.ServiceManager.IsWindows ? service.DisplayName : service.Description)}\nThis can interrupt running work.",
             [$"_{action}", "_Cancel"], choice => { if (choice == 0) Begin(); });
 
         void Begin()
@@ -129,7 +131,7 @@ internal sealed class ServicesSession : ToolSession
             if (Disposed) return;
             if (!sudo && result.Outcome == Outcome.Denied && scope == ServiceScope.System)
             {
-                OfferSudo($"{action} {unit} (System)", yes =>
+                OfferElevation($"{action} {unit} (System)", yes =>
                 {
                     ShowMode();
                     if (yes) Run(true);
@@ -137,7 +139,7 @@ internal sealed class ServicesSession : ToolSession
                 });
                 return;
             }
-            if (sudo && result.Outcome == Outcome.PasswordRequired)
+            if (!Host.ServiceManager.IsWindows && sudo && result.Outcome == Outcome.PasswordRequired)
             {
                 int? code = Prompt(Systemd.Interactive(unit, action));
                 result = code switch

@@ -10,6 +10,79 @@ namespace Services.Tests;
 
 public class ServicesViewTests
 {
+    [Fact]
+    public void WindowsSelectionAndMenusUseServiceIdentityIgnoringCase()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app, windows: true);
+        view.HandleKey(Key.D3);
+        view.UpdateRows([Row("Alpha", ServiceState.Stopped), Row("Beta", ServiceState.Stopped)]);
+        var start = view.Commands().Single(c => c.Name == "Start");
+        view.UpdateRows([Row("ALPHA", ServiceState.Stopped), Row("Beta", ServiceState.Stopped)]);
+        string? started = null;
+        view.ActionRequested += (row, _) => started = row.Unit;
+        start.Execute!();
+        Assert.Equal("ALPHA", started);
+        view.UpdateRows([Row("Beta", ServiceState.Stopped)]);
+        started = null;
+        start.Execute!();
+        Assert.Null(started);
+        Assert.DoesNotContain(view.Commands(), c => c.Name is "Change scope" or "Logs with sudo" or "Sudo mode");
+        Assert.Contains(view.Commands(), c => c.Name == "UAC mode");
+        view.HandleKey(Key.S);
+        Assert.Equal(ServiceScope.System, view.Scope);
+    }
+
+    [Fact]
+    public void WindowsSearchFindsFriendlyNameAndPendingIdentitySurvivesCaseChanges()
+    {
+        using var app = Application.Create();
+        using var view = new ServicesView(app, windows: true);
+        view.UpdateRows([Row("Svc", ServiceState.Running) with { DisplayName = "Friendly Name" }, Row("Other", ServiceState.Running)]);
+        view.HandleKey(Key.F.WithCtrl);
+        foreach (var key in new[] { Key.F, Key.R, Key.I, Key.E, Key.N, Key.D }) view.HandleKey(key);
+        Assert.Equal("Svc", view.Selected?.Unit);
+        view.Pending(ServiceScope.System, "svc", ServiceAction.Stop);
+        view.UpdateRows([Row("SVC", ServiceState.Stopped) with { DisplayName = "Friendly Name" }]);
+        Assert.Equal("SVC", view.Selected?.Unit);
+        view.Pending(ServiceScope.System, "svc", null);
+        Assert.Null(view.Selected);
+    }
+
+    [Theory]
+    [InlineData(40)]
+    [InlineData(130)]
+    public void WindowsHeaderTargetsRemainUsableAtDifferentWidths(int width)
+    {
+        using var app = Application.Create();
+        app.Init("ansi");
+        app.Driver!.SetScreenSize(width, 10);
+        using var view = new ServicesView(app, windows: true) { Width = Dim.Fill(), Height = Dim.Fill() };
+        view.UpdateRows([Row("Svc", ServiceState.Running)]);
+        var window = new Window { Width = width, Height = 10, BorderStyle = LineStyle.None };
+        window.Add(view);
+        Exception? failure = null;
+        app.AddTimeout(TimeSpan.FromMilliseconds(100), () =>
+        {
+            try
+            {
+                app.LayoutAndDraw();
+                // First header target is the Live filter, not a scope switch.
+                Assert.True(view.HandleMouse(new Mouse { Position = new(1, 0), Flags = MouseFlags.LeftButtonClicked }));
+                Assert.Equal(ServiceScope.System, view.Scope);
+                bool logs = false;
+                view.LogsRequested += (_, elevated) => logs = !elevated;
+                Assert.True(view.HandleMouse(new Mouse { Position = new(5, 2), Flags = MouseFlags.LeftButtonDoubleClicked }));
+                Assert.True(logs);
+            }
+            catch (Exception ex) { failure = ex; }
+            finally { app.RequestStop(window); }
+            return false;
+        });
+        app.Run(window);
+        if (failure is not null) throw failure;
+    }
+
     private static ServiceInfo Row(string unit, ServiceState state) => new(unit, state, "enabled", "description", null, null, "detail");
     [Fact]
     public void SelectionSurvivesRefreshAndModesIncludeFailed()

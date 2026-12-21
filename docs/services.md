@@ -1,13 +1,42 @@
 # Services
 
-On Linux, choose **Services** from the F10 workspace menu to manage local systemd services.
-Open it again to return to the same tab. The tab has no file to save. Closing it leaves services
-running and does not undo requests already accepted by systemd.
+Choose **Services** from the F10 workspace menu to manage local Windows or Linux services.
+The tab has no file to save. Closing it leaves services running and does not undo accepted requests.
+Press **3** to include stopped services and **/** to filter by name. The list refreshes every two seconds
+while visible. A failed refresh leaves the previous list on screen with a stale warning.
+The selection follows the service name through refreshes and sorting.
+
+## Windows
+
+Termex lists local Win32 services visible to your account, including per-user instances. Drivers are excluded.
+Search by service name, display name or description. Press **i** for details. Windows may restrict
+configuration access, several services may share a PID, and process age cannot reliably indicate
+service uptime. Startup and description are cached for five minutes. Startup type is read-only.
+
+**Live** includes running, paused, changing and failed services. **Failed** shows stopped services
+whose last Win32 exit code was neither success nor 1077 (no start attempt since boot).
+Disabled services cannot start or restart. Stop is available only when the service accepts it.
+Termex asks before stopping or restarting and leaves dependent services alone. A restart waits for
+the service to stop before starting it again. Each transition has a 30-second wait limit.
+Check the refreshed state after a timeout or a partial restart.
+
+Termex tries your current permissions first. Click **UAC** or choose **UAC mode** in the command palette.
+**Ask** offers Cancel, Once or Auto after access is denied. **Auto** requests elevation as needed
+for this workspace. **Off** keeps requests under your current account. Windows can prompt each time.
+Only a short-lived copy of Termex runs as administrator for the selected service and action.
+It checks the service again and returns the result by exit code. Termex never asks for a password.
+
+**Ctrl+L** opens a Logvu tab for that service. The reader checks the local System log every two seconds
+with your existing permissions. It includes Service Control Manager events 7011 (timeouts), 7023 and 7031 (errors and
+unexpected termination) and 7040 (startup changes) when structured data identifies the exact service
+name. Ordinary starts and stops, display-name-only records and application logs are outside this coverage.
+An empty tab can mean there are no matching records. Close and reopen the tab if the log is cleared.
+The history limits and [timeline controls](#journal-tabs) below apply on both platforms.
+
+## Linux
 
 The list starts in **System** scope. Press `s` or click the scope to switch to your own **User**
-manager. Termex reads the installed unit files and the units loaded by the manager every two seconds
-while the tab is visible. A failed refresh leaves the previous list on screen with a stale warning.
-The selection follows the service name through refreshes and sorting.
+manager. Termex reads the installed unit files and the units loaded by the manager.
 
 **Live** includes active, changing and failed units. **Failed** isolates failures. **All** also
 shows stopped services. To start a stopped service, press **3**, type **/** and part of its name,
@@ -22,17 +51,17 @@ service can have no main PID, for example a completed oneshot unit that remains 
 | ↑ / ↓ or j / k, wheel | Move the selection |
 | PgUp / PgDn, Home / End or g / G | Move by a page or to either end |
 | 1 / 2 / 3, or click Live / Failed / All | Change the list |
-| s, or click System / User | Switch scope |
+| s, or click System / User | Switch scope on Linux |
 | / or Ctrl+F, or click the filter | Match every word in the name or description, ignoring case |
 | Enter or Esc in the filter | Return to the list |
 | Esc in the list, or click × | Clear the filter |
 | o, or click a heading | Sort by a column. Choose it again to reverse |
 | i, or click the detail line | Show service information |
-| c | Copy the full unit name |
+| c | Copy the full service name |
 | Enter | Start the selected service |
 | Ctrl+C | Stop after confirmation |
 | Ctrl+R | Restart after confirmation |
-| Ctrl+L or double-click | Open or return to the service's journal in Logvu |
+| Ctrl+L or double-click | Open or return to the service's logs in Logvu |
 | F5 | Refresh immediately |
 | Shift+F10 or right-click | Open the service menu |
 | Ctrl+F1 | Search the available commands |
@@ -59,8 +88,8 @@ A policy that disallows credential caching may prevent this from working.
 
 ## Journal tabs
 
-Termex requests the last 500 journal entries for the selected unit and follows new entries, even when
-another tab is visible. Each scope and unit has its own tab. Use **Logs with sudo** from the system
+Termex requests the last 500 matching entries for the selected service and follows new entries, even when
+another tab is visible. Each scope and service has its own tab. On Linux, use **Logs with sudo** from the system
 service menu to explicitly request elevated access if entries are missing. A privileged reader has
 `[sudo]` in its tab title.
 

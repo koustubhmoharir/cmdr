@@ -9,6 +9,8 @@ namespace Services.Tui;
 public sealed partial class ServicesView : View
 {
     private readonly IApplication _app;
+    private readonly bool _windows;
+    private bool SameUnit(string? a, string? b) => string.Equals(a, b, _windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
     private IReadOnlyList<ServiceInfo> _rows = [];
     private List<ServiceInfo> _shown = [];
     private int _index, _top, _mode;
@@ -21,9 +23,10 @@ public sealed partial class ServicesView : View
     private ServiceInfo? _pendingRow;
     private ServiceScope _scope;
 
-    public ServicesView(IApplication app)
+    public ServicesView(IApplication app, bool windows = false)
     {
         _app = app;
+        _windows = windows;
         CanFocus = true;
         Add(_hints, _message);
         UpdateBars();
@@ -57,7 +60,7 @@ public sealed partial class ServicesView : View
     public void Pending(ServiceScope scope, string unit, ServiceAction? action)
     {
         _pendingRow = action is not null && scope == _scope
-            ? _rows.FirstOrDefault(row => row.Unit == unit) ?? _pendingRow
+            ? _rows.FirstOrDefault(row => SameUnit(row.Unit, unit)) ?? _pendingRow
             : null;
         _pending = action is { } a ? (scope, unit, a) : null;
         _status = action is null ? "" : $"{action}: {unit}";
@@ -77,15 +80,16 @@ public sealed partial class ServicesView : View
         string? selected = _selectionUnit ?? Selected?.Unit;
         IEnumerable<ServiceInfo> source = _rows;
         bool pendingInScope = _pending is { } pending && pending.Scope == _scope;
-        if (pendingInScope && _pendingRow is not null && !_rows.Any(row => row.Unit == _pendingRow.Unit))
+        if (pendingInScope && _pendingRow is not null && !_rows.Any(row => SameUnit(row.Unit, _pendingRow.Unit)))
             source = source.Append(_pendingRow);
 
         string[] terms = _filter.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var filtered = source.Where(row =>
             (_mode == 2 || (_mode == 1 ? row.State == ServiceState.Failed : row.IsLive)
-             || (pendingInScope && row.Unit == _pending!.Value.Unit)) &&
+             || (pendingInScope && SameUnit(row.Unit, _pending!.Value.Unit))) &&
             terms.All(term => row.Unit.Contains(term, StringComparison.OrdinalIgnoreCase) ||
-                              row.Description.Contains(term, StringComparison.OrdinalIgnoreCase)));
+                              row.Description.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                              (_windows && row.DisplayName.Contains(term, StringComparison.OrdinalIgnoreCase))));
 
         int Compare(ServiceInfo a, ServiceInfo b)
         {
@@ -93,7 +97,7 @@ public sealed partial class ServicesView : View
             {
                 1 => StringComparer.OrdinalIgnoreCase.Compare(a.State.ToString(), b.State.ToString()),
                 2 => StringComparer.OrdinalIgnoreCase.Compare(a.Startup, b.Startup),
-                3 => StringComparer.OrdinalIgnoreCase.Compare(a.Description, b.Description),
+                3 => StringComparer.OrdinalIgnoreCase.Compare(_windows ? a.DisplayName : a.Description, _windows ? b.DisplayName : b.Description),
                 4 => Nullable.Compare(a.Pid, b.Pid),
                 5 => Nullable.Compare(a.Uptime, b.Uptime),
                 _ => StringComparer.OrdinalIgnoreCase.Compare(a.Unit, b.Unit),
@@ -106,7 +110,7 @@ public sealed partial class ServicesView : View
         }
         _shown = filtered.ToList();
         _shown.Sort(Compare);
-        int found = _shown.FindIndex(row => row.Unit == selected);
+        int found = _shown.FindIndex(row => SameUnit(row.Unit, selected));
         _index = found >= 0 ? found : Math.Clamp(_index, 0, Math.Max(0, _shown.Count - 1));
         _selectionUnit ??= Selected?.Unit;
         EnsureVisible();
@@ -123,7 +127,7 @@ public sealed partial class ServicesView : View
 
     private void ChooseSort()
     {
-        string[] names = ["Service", "State", "Startup", "Description", "PID", "Uptime"];
+        string[] names = _windows ? ["Service", "State", "Startup", "Display name", "PID"] : ["Service", "State", "Startup", "Description", "PID", "Uptime"];
         var commands = names.Select((name, column) => new PaletteCommand(name, () => Sort(column))).ToArray();
         CommandPalette.Show(_app, commands);
     }
@@ -152,7 +156,7 @@ public sealed partial class ServicesView : View
         }
         if (key == Key.F.WithCtrl || (!key.IsCtrl && !key.IsAlt && key.AsRune.Value == '/')) { _filtering = true; Redraw(); return true; }
         if (key == Key.Esc && _filter.Length > 0) { _filter = ""; Rebuild(); return true; }
-        if (key == Key.S) { ChangeScope(); return true; }
+        if (key == Key.S && !_windows) { ChangeScope(); return true; }
         if (key == Key.O) { ChooseSort(); return true; }
         if (key == Key.F10.WithShift)
         {
@@ -165,8 +169,9 @@ public sealed partial class ServicesView : View
         {
             if (Selected is { } item)
             {
-                string details = $"{TextWidth.Clean(item.Description)}\n\n{_scope}   {item.State}   {item.Detail}\n" +
-                    $"Startup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}   Uptime {Duration(item.Uptime)}";
+                string details = _windows
+                    ? $"{TextWidth.Clean(item.DisplayName)}\n{TextWidth.Clean(item.Description)}\n\n{item.State}   {item.Detail}\nStartup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}"
+                    : $"{TextWidth.Clean(item.Description)}\n\n{_scope}   {item.State}   {item.Detail}\nStartup {item.Startup}   PID {item.Pid?.ToString() ?? "—"}   Uptime {Duration(item.Uptime)}";
                 if (_error) details += $"\n\n{_status}";
                 Confirm.Choose(_app, this, item.Unit, details, ["Close"], _ => { });
             }
@@ -226,7 +231,7 @@ public sealed partial class ServicesView : View
             Active(0, compact ? $"L{_rows.Count(x => x.IsLive)}" : $"Live {_rows.Count(x => x.IsLive)}"),
             Active(1, compact ? $"F{_rows.Count(x => x.State == ServiceState.Failed)}" : $"Failed {_rows.Count(x => x.State == ServiceState.Failed)}"),
             Active(2, compact ? $"A{_rows.Count}" : $"All {_rows.Count}"),
-            compact ? $"S:{_sudo}" : $"Sudo {_sudo}",
+            _windows ? (compact ? $"UAC:{_sudo}" : $"UAC {_sudo}") : (compact ? $"S:{_sudo}" : $"Sudo {_sudo}"),
         ];
     }
     internal IReadOnlyList<PaletteCommand> Commands()
@@ -237,7 +242,7 @@ public sealed partial class ServicesView : View
         var unit = Selected?.Unit;
         Action ForTarget(Action action) => () =>
         {
-            if (_scope == scope && Selected?.Unit == unit) action();
+            if (_scope == scope && SameUnit(Selected?.Unit, unit)) action();
             else Status("Service selection changed. Open the menu again.", true);
         };
         var commands = new List<PaletteCommand>();
@@ -250,16 +255,16 @@ public sealed partial class ServicesView : View
         if (Selected is { } row)
         {
             commands.Add(new("Logs", ForTarget(() => LogsRequested?.Invoke(row, false)), "^L"));
-            if (_scope == ServiceScope.System && _sudo != "Off")
+            if (!_windows && _scope == ServiceScope.System && _sudo != "Off")
                 commands.Add(new("Logs with sudo", ForTarget(() => LogsRequested?.Invoke(row, true))));
             commands.Add(new("Details", ForTarget(() => HandleKey(Key.I)), "i"));
-            commands.Add(new("Copy unit", ForTarget(() => HandleKey(Key.C)), "c"));
+            commands.Add(new(_windows ? "Copy service name" : "Copy unit", ForTarget(() => HandleKey(Key.C)), "c"));
         }
         commands.Add(new("Filter", () => HandleKey(Key.F.WithCtrl), "^F"));
         commands.Add(new("Sort by", ChooseSort, "o"));
         commands.Add(new("Refresh", () => RefreshRequested?.Invoke(), "F5"));
-        commands.Add(new("Change scope", ChangeScope, "s"));
-        commands.Add(new("Sudo mode", () => SudoRequested?.Invoke()));
+        if (!_windows) commands.Add(new("Change scope", ChangeScope, "s"));
+        commands.Add(new(_windows ? "UAC mode" : "Sudo mode", () => SudoRequested?.Invoke()));
         return commands;
     }
 

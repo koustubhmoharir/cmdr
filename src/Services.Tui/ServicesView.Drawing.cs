@@ -15,7 +15,7 @@ public sealed partial class ServicesView
 
     private void UpdateBars()
     {
-        _message.SetStatus($"{_shown.Count} shown  ·  {_scope} services");
+        _message.SetStatus($"{_shown.Count} shown  ·  {(_windows ? "Windows" : _scope.ToString())} services");
         _message.SetPosition(_status.Length == 0 ? _updated : "");
         if (_status.Length == 0) _message.ClearMessage();
         else _message.ShowMessage(TextWidth.Clean(_status), _error);
@@ -60,12 +60,12 @@ public sealed partial class ServicesView
         yield return new(2, "Startup", x, 15);
         if (width < 100) yield break;
         x += 17;
-        if (width >= 120)
+        if (width >= 120 && !_windows)
         {
             yield return new(5, "Uptime", x, 10, true);
             x += 12;
         }
-        yield return new(3, "Description", x, width - x);
+        yield return new(3, _windows ? "Display name" : "Description", x, width - x);
     }
 
     private readonly record struct Target(int Id, int X, string Label);
@@ -75,6 +75,7 @@ public sealed partial class ServicesView
         int x = 0;
         for (int i = 0; i < 5; ++i)
         {
+            if (_windows && i == 0) continue;
             // Always leave enough space to see a filter being typed.
             if (_filtering && x + TextWidth.Columns(parts[i]) > Viewport.Width - 18) break;
             yield return new(i, x, parts[i]);
@@ -100,7 +101,7 @@ public sealed partial class ServicesView
     {
         ServiceState.Running or ServiceState.Active => ColorContrast.Pick(new(0x7e, 0xd7, 0x9d), new(0x11, 0x67, 0x2c), background),
         ServiceState.Failed => ColorContrast.Pick(new(0xff, 0x88, 0x88), new(0xad, 0x13, 0x25), background),
-        ServiceState.Starting or ServiceState.Stopping or ServiceState.Restarting =>
+        ServiceState.Starting or ServiceState.Stopping or ServiceState.Restarting or ServiceState.Pausing or ServiceState.Continuing =>
             ColorContrast.Pick(new(0xff, 0xc2, 0x6b), new(0x80, 0x50, 0), background),
         ServiceState.Paused => Accent(background),
         _ => foreground
@@ -155,7 +156,7 @@ public sealed partial class ServicesView
             var style = index == _index ? selected : index % 2 == 1 ? stripe : normal;
             Draw(0, y + 2, blank, style);
             if (index == _index) Draw(0, y + 2, "›", style);
-            var state = _pending is { } p && p.Unit == row.Unit && p.Scope == _scope
+            var state = _pending is { } p && SameUnit(p.Unit, row.Unit) && p.Scope == _scope
                 ? p.Action switch
                 {
                     ServiceAction.Start => ServiceState.Starting,
@@ -175,10 +176,10 @@ public sealed partial class ServicesView
             {
                 string value = column.Id switch
                 {
-                    0 => row.Unit.EndsWith(".service", StringComparison.Ordinal) ? row.Unit[..^8] : row.Unit,
+                    0 => !_windows && row.Unit.EndsWith(".service", StringComparison.Ordinal) ? row.Unit[..^8] : row.Unit,
                     1 => $"{glyph} {state}",
                     2 => row.Startup,
-                    3 => TextWidth.Clean(row.Description),
+                    3 => TextWidth.Clean(_windows ? row.DisplayName : row.Description),
                     4 => row.Pid?.ToString() ?? "—",
                     _ => Duration(row.Uptime)
                 };
@@ -193,7 +194,7 @@ public sealed partial class ServicesView
         }
         Draw(0, height - 3, blank, normal);
         if (Selected is { } item)
-            Draw(1, height - 3, TextWidth.Clean($"{item.Unit}   {item.Detail}   {item.Description}"), accent);
+            Draw(1, height - 3, TextWidth.Clean($"{item.Unit}   {item.Detail}   {(_windows ? item.DisplayName : item.Description)}"), accent);
         return true;
     }
 }
