@@ -40,7 +40,7 @@ public class ServicesViewTests
         using var view = new ServicesView(app, windows: true);
         view.UpdateRows([Row("Svc", ServiceState.Running) with { DisplayName = "Friendly Name" }, Row("Other", ServiceState.Running)]);
         view.HandleKey(Key.F.WithCtrl);
-        foreach (var key in new[] { Key.F, Key.R, Key.I, Key.E, Key.N, Key.D }) view.HandleKey(key);
+        view.FindBox.Text = "friend";
         Assert.Equal("Svc", view.Selected?.Unit);
         view.Pending(ServiceScope.System, "svc", ServiceAction.Stop);
         view.UpdateRows([Row("SVC", ServiceState.Stopped) with { DisplayName = "Friendly Name" }]);
@@ -120,7 +120,7 @@ public class ServicesViewTests
         view.UpdateRows([new("a.service", ServiceState.Running, "enabled", "alpha beta", null, null, ""), Row("b.service", ServiceState.Running)]);
         view.HandleKey(Key.CursorDown);
         view.HandleKey(Key.F.WithCtrl);
-        foreach (var key in new[] { Key.A, Key.L, Key.P, Key.H, Key.A, Key.Space, Key.B }) view.HandleKey(key);
+        view.FindBox.Text = "alpha b";
         Assert.Equal("a.service", view.Selected?.Unit);
         view.HandleKey(Key.Esc);
         view.HandleKey(Key.Esc);
@@ -142,7 +142,7 @@ public class ServicesViewTests
         view.Pending(ServiceScope.System, "a.service", null);
         view.HandleKey(Key.C.WithCtrl);
         Assert.Equal(1, calls);
-        view.HandleKey(Key.S);
+        view.SetScope(ServiceScope.User);
         Assert.Equal(ServiceScope.User, view.Scope);
     }
     [Fact]
@@ -189,8 +189,7 @@ public class ServicesViewTests
             new("alpha.service", ServiceState.Running, "enabled", "background beta", null, null, ""),
             new("other.service", ServiceState.Running, "enabled", "beta", null, null, "")]);
         view.HandleKey(Key.F.WithCtrl);
-        foreach (var key in new[] { Key.B, Key.E, Key.T, Key.A, Key.Space, Key.A, Key.L, Key.P, Key.H, Key.A })
-            view.HandleKey(key);
+        view.FindBox.Text = "beta alpha";
         Assert.Equal("alpha.service", view.Selected?.Unit);
         view.HandleKey(Key.Enter);
         view.HandleKey(Key.End);

@@ -9,9 +9,15 @@ The selection follows the service name through refreshes and sorting.
 ## Windows
 
 Termex lists local Win32 services visible to your account, including per-user instances. Drivers are excluded.
-Search by service name, display name or description. Press **i** for details. Windows may restrict
+Search by service name, display name, description or publisher. Press **i** for details. Windows may restrict
 configuration access, several services may share a PID, and process age cannot reliably indicate
-service uptime. Startup and description are cached for five minutes. Startup type is read-only.
+service uptime. Startup, description and publisher are cached for five minutes. Startup type is read-only.
+
+To group services by vendor, press **3** for All and click **Publisher** or press **o** and choose
+**Publisher**. The column appears at 100 columns or wider. The details view also shows the publisher.
+Termex reads the company name from the local executable's version information. For services hosted
+by svchost.exe, it reads the registered service DLL instead. A dash means the information was
+unavailable. Companies supply this text themselves. It does not verify the file's digital signature.
 
 **Live** includes running, paused, changing and failed services. **Failed** shows stopped services
 whose last Win32 exit code was neither success nor 1077 (no start attempt since boot).
@@ -35,8 +41,8 @@ The history limits and [timeline controls](#journal-tabs) below apply on both pl
 
 ## Linux
 
-The list starts in **System** scope. Press `s` or click the scope to switch to your own **User**
-manager. Termex reads the installed unit files and the units loaded by the manager.
+The list starts in **System** scope. Press **0** or click **Scope** to choose between **System**
+and your own **User** manager. Termex reads the installed unit files and the units loaded by the manager.
 
 **Live** includes active, changing and failed units. **Failed** isolates failures. **All** also
 shows stopped services. To start a stopped service, press **3**, type **/** and part of its name,
@@ -51,10 +57,10 @@ service can have no main PID, for example a completed oneshot unit that remains 
 | ↑ / ↓ or j / k, wheel | Move the selection |
 | PgUp / PgDn, Home / End or g / G | Move by a page or to either end |
 | 1 / 2 / 3, or click Live / Failed / All | Change the list |
-| s, or click System / User | Switch scope on Linux |
-| / or Ctrl+F, or click the filter | Match every word in the name or description, ignoring case |
-| Enter or Esc in the filter | Return to the list |
-| Esc in the list, or click × | Clear the filter |
+| 0 or s, or click Scope | Open the scope menu on Linux |
+| / or Ctrl+F, or click Find | Open the Find row. Each word must match somewhere in the service details, ignoring case |
+| Enter in Find | Return to the list and keep the filter |
+| Esc or click × | Clear and close Find |
 | o, or click a heading | Sort by a column. Choose it again to reverse |
 | i, or click the detail line | Show service information |
 | c | Copy the full service name |

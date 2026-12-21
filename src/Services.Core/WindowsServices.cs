@@ -14,7 +14,7 @@ internal interface IWindowsServiceHandle : IDisposable
     void Start();
     void Stop();
 }
-internal record WindowsServiceSnapshot(string Name, string DisplayName, uint Type, uint State, uint Controls, uint Pid, string Startup, string Description, uint Win32Exit = 0);
+internal record WindowsServiceSnapshot(string Name, string DisplayName, uint Type, uint State, uint Controls, uint Pid, string Startup, string Description, uint Win32Exit = 0, string Publisher = "");
 
 public sealed class WindowsServices : IServiceManager
 {
@@ -43,6 +43,7 @@ public sealed class WindowsServices : IServiceManager
                     null, failed ? $"Exit code {s.Win32Exit}" : "")
                 {
                     DisplayName = s.DisplayName,
+                    Publisher = s.Publisher,
                     AcceptsStop = (s.Controls & 1) != 0,
                     IsDisabled = s.Startup == "disabled"
                 };

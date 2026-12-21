@@ -19,9 +19,9 @@ public sealed partial class ServicesView
         _message.SetPosition(_status.Length == 0 ? _updated : "");
         if (_status.Length == 0) _message.ClearMessage();
         else _message.ShowMessage(TextWidth.Clean(_status), _error);
-        if (_filtering)
+        if (Filtering)
         {
-            _hints.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter Apply"), KeyHints.Bound(Key.Esc, "Esc Leave filter")));
+            _hints.Show(KeyHints.Join(KeyHints.Bound(Key.Enter, "Enter List"), KeyHints.Bound(Key.Esc, "Esc Close find")));
             return;
         }
 
@@ -30,7 +30,7 @@ public sealed partial class ServicesView
         if (_pending is null && Selected?.CanStop == true) actions.Add(KeyHints.Bound(Key.C.WithCtrl, "^C Stop"));
         if (_pending is null && Selected?.CanRestart == true) actions.Add(KeyHints.Bound(Key.R.WithCtrl, "^R Restart"));
         if (Selected != null) actions.Add(KeyHints.Bound(Key.L.WithCtrl, "^L Logs"));
-        actions.Add(KeyHints.Bound(Key.F.WithCtrl, "/ Filter"));
+        actions.Add(KeyHints.Bound(Key.F.WithCtrl, "^F Find"));
         actions.Add(KeyHints.Bound(Key.F5, "F5 Refresh"));
         _hints.Show(KeyHints.Join([.. actions]), CommandPalette.Hint);
     }
@@ -60,7 +60,13 @@ public sealed partial class ServicesView
         yield return new(2, "Startup", x, 15);
         if (width < 100) yield break;
         x += 17;
-        if (width >= 120 && !_windows)
+        if (_windows)
+        {
+            int publisher = Math.Clamp((width - x) / 2, 12, 32);
+            yield return new(5, "Publisher", x, publisher);
+            x += publisher + 2;
+        }
+        else if (width >= 120)
         {
             yield return new(5, "Uptime", x, 10, true);
             x += 12;
@@ -71,22 +77,54 @@ public sealed partial class ServicesView
     private readonly record struct Target(int Id, int X, string Label);
     private IEnumerable<Target> Targets()
     {
-        var parts = HeaderParts();
-        int x = 0;
-        for (int i = 0; i < 5; ++i)
+        int live = _rows.Count(x => x.IsLive), failed = _rows.Count(x => x.State == ServiceState.Failed);
+        string[] parts =
+        [
+            _windows ? "" : $"0 Scope - {_scope}",
+            $"1 Live ({live})", $"2 Failed ({failed})", $"3 All ({_rows.Count})",
+            $"{(_windows ? "UAC" : "Sudo")} {_sudo}", "/ Find"
+        ];
+        int Width() => parts.Where(p => p.Length > 0).Sum(p => p.Length + 1) - 1;
+        if (Width() > Viewport.Width) parts[5] = "";
+        if (Width() > Viewport.Width && !_windows) parts[0] = $"0 {_scope}";
+        if (Width() > Viewport.Width)
         {
-            if (_windows && i == 0) continue;
-            // Always leave enough space to see a filter being typed.
-            if (_filtering && x + TextWidth.Columns(parts[i]) > Viewport.Width - 18) break;
-            yield return new(i, x, parts[i]);
-            x += TextWidth.Columns(parts[i]) + 1;
+            parts[1] = $"1 L({live})";
+            parts[2] = $"2 F({failed})";
+            parts[3] = $"3 A({_rows.Count})";
         }
-        int room = Viewport.Width - x - 3;
-        if (room < 2) yield break;
-        string query = _filter.Length == 0 && !_filtering ? "Filter" : _filter;
-        var text = TextWidth.Truncate("/ " + query + (_filtering ? "▏" : ""), room);
-        yield return new(5, x, text);
-        if (_filter.Length > 0) yield return new(6, x + TextWidth.Columns(text) + 1, "×");
+        int x = 0;
+        for (int i = 0; i < parts.Length; ++i)
+        {
+            if (parts[i].Length == 0) continue;
+            yield return new(i, x, parts[i]);
+            x += parts[i].Length + 1;
+        }
+    }
+
+    private static string Publisher(ServiceInfo row) => row.Publisher.Length == 0 ? "—" : TextWidth.Clean(row.Publisher);
+
+    // Keep the common states consistent across platforms and distinguish systemd's
+    // runtime-only settings from their persistent counterparts.
+    internal static Color StartupColor(string startup, Color bg)
+    {
+        (Color light, Color dark) pair = startup switch
+        {
+            "automatic" or "enabled" => (new(0x83, 0xd8, 0x9e), new(0x11, 0x67, 0x2c)),
+            "manual" or "static" => (new(0x94, 0xc4, 0xff), new(0x16, 0x4e, 0x92)),
+            "disabled" => (new(0xff, 0xa6, 0x78), new(0x98, 0x40, 0x13)),
+            "masked" => (new(0xff, 0x87, 0x93), new(0xab, 0x12, 0x2d)),
+            "masked-runtime" => (new(0xff, 0x9a, 0xc7), new(0x95, 0x19, 0x55)),
+            "enabled-runtime" => (new(0xb9, 0xe7, 0x7a), new(0x48, 0x69, 0x0d)),
+            "indirect" => (new(0xca, 0xad, 0xff), new(0x65, 0x35, 0x91)),
+            "generated" => (new(0x76, 0xdf, 0xcd), new(0x06, 0x64, 0x58)),
+            "transient" => (new(0xff, 0xd2, 0x76), new(0x81, 0x51, 0x00)),
+            "linked" => (new(0x8f, 0xdc, 0xf6), new(0x00, 0x60, 0x7b)),
+            "linked-runtime" => (new(0xb4, 0xb5, 0xfe), new(0x45, 0x44, 0x9b)),
+            "bad" => (new(0xff, 0x71, 0x68), new(0x96, 0x12, 0x08)),
+            _ => (new(0xbf, 0xc5, 0xcb), new(0x50, 0x55, 0x60))
+        };
+        return ColorContrast.Pick(pair.light, pair.dark, bg);
     }
 
     private static string Duration(TimeSpan? time) => time switch
@@ -133,14 +171,28 @@ public sealed partial class ServicesView
 
         Draw(0, 0, blank, normal);
         foreach (var target in Targets())
-            Draw(target.X, 0, target.Label, target.Id == _mode + 1 ? selected : target.Id == 5 ? accent : button);
+        {
+            var style = target.Id == _mode + 1 ? selected : button;
+            if (target.Id == 4) Draw(target.X, 0, target.Label, style);
+            else
+            {
+                var key = ColorContrast.Pick(BarColors.TargetKey, new Color(0x74, 0x43, 0x00), style.Background);
+                Draw(target.X, 0, target.Label[..1], new Attribute(key, style.Background));
+                Draw(target.X + 1, 0, target.Label[1..], style);
+            }
+        }
+        if (FindVisible)
+        {
+            Draw(0, 1, blank, normal);
+            Draw(width - 1, 1, "×", button);
+        }
 
-        Draw(0, 1, blank, normal);
+        Draw(0, HeadingRow, blank, normal);
         var columns = Columns().ToArray();
         foreach (var column in columns)
         {
             string label = column.Name + (_sort != column.Id ? "" : _descending ? " ↓" : " ↑");
-            Draw(column.X, 1, column.Right ? TextWidth.FitRight(label, column.Width) : TextWidth.Truncate(label, column.Width), accent);
+            Draw(column.X, HeadingRow, column.Right ? TextWidth.FitRight(label, column.Width) : TextWidth.Truncate(label, column.Width), accent);
         }
 
         for (int y = 0; y < VisibleRows; ++y)
@@ -148,14 +200,14 @@ public sealed partial class ServicesView
             int index = _top + y;
             if (index >= _shown.Count)
             {
-                Draw(0, y + 2, blank, normal);
-                if (index == 0) Draw(2, y + 2, "No matching services", normal);
+                Draw(0, y + FirstRow, blank, normal);
+                if (index == 0) Draw(2, y + FirstRow, "No matching services", normal);
                 continue;
             }
             var row = _shown[index];
             var style = index == _index ? selected : index % 2 == 1 ? stripe : normal;
-            Draw(0, y + 2, blank, style);
-            if (index == _index) Draw(0, y + 2, "›", style);
+            Draw(0, y + FirstRow, blank, style);
+            if (index == _index) Draw(0, y + FirstRow, "›", style);
             var state = _pending is { } p && SameUnit(p.Unit, row.Unit) && p.Scope == _scope
                 ? p.Action switch
                 {
@@ -181,15 +233,20 @@ public sealed partial class ServicesView
                     2 => row.Startup,
                     3 => TextWidth.Clean(_windows ? row.DisplayName : row.Description),
                     4 => row.Pid?.ToString() ?? "—",
+                    5 when _windows => Publisher(row),
                     _ => Duration(row.Uptime)
                 };
-                var color = style;
-                if (column.Id == 1)
+                var bg = style.Background.A == 0 ? background : style.Background;
+                var fg = column.Id switch
                 {
-                    var bg = style.Background.A == 0 ? background : style.Background;
-                    color = new Attribute(StateColor(state, bg, style.Foreground), style.Background);
-                }
-                Draw(column.X, y + 2, column.Right ? TextWidth.FitRight(value, column.Width) : TextWidth.Truncate(value, column.Width), color);
+                    0 => PickerColors.Name(bg),
+                    1 => StateColor(state, bg, style.Foreground),
+                    2 => StartupColor(row.Startup, bg),
+                    4 when row.Pid.HasValue => ColorContrast.Pick(new(0xe0, 0xaa, 0xfc), new(0x76, 0x2b, 0x8c), bg),
+                    _ => style.Foreground
+                };
+                Draw(column.X, y + FirstRow, column.Right ? TextWidth.FitRight(value, column.Width) : TextWidth.Truncate(value, column.Width),
+                    new Attribute(fg, style.Background, style.Style));
             }
         }
         Draw(0, height - 3, blank, normal);

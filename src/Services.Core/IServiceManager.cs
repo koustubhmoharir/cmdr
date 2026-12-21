@@ -13,6 +13,7 @@ public enum ServiceState { Running, Stopped, Failed, Starting, Stopping, Restart
 public record ServiceInfo(string Unit, ServiceState State, string Startup, string Description, int? Pid, TimeSpan? Uptime, string Detail)
 {
     public string DisplayName { get; init; } = "";
+    public string Publisher { get; init; } = "";
     public bool AcceptsStop { get; init; } = true;
     public bool IsDisabled { get; init; }
     private bool StartAllowed => !IsDisabled && Startup is not ("masked" or "masked-runtime");
