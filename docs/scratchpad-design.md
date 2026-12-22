@@ -3,7 +3,7 @@
 A scratchpad is a file of blocks on an endless two-dimensional canvas: notes, lists and small grids, placed freely. termex opens it
 in an editor of its own and saves every change by itself. The file is ordinary AsciiDoc, so any AsciiDoc viewer shows its content.
 
-Status: design. Nothing is built.
+Status: being built, see Milestones.
 
 ## File format
 
@@ -25,7 +25,7 @@ Second line.
 ** nested
 
 .Parts
-[x=33,y=0,cols="12,5,7"]
+[%header,x=33,y=0,cols="12,5,7"]
 |===
 |Name |Qty |Price
 
@@ -46,9 +46,11 @@ Second line.
 - **Place.** `x` and `y` are the column and row of the block's top left corner, `w` and `h` its size. All four include the
   border. Coordinates may be negative. Without `w` or `h` the block is as large as its content and caption. A given size is at least 3.
 - **Caption.** The block title (`.Release plan`).
-- **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them. Other viewers read
-  them as proportions.
-- **Empty list items** are written `{empty}`, as AsciiDoc has no empty item. The editor does not show it.
+- **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them, or `~` for a column
+  as wide as its text. Other viewers read the numbers as proportions. `%header` makes the first row a header.
+- **Lines that AsciiDoc would read as structure** (an empty item, an empty line or a line that starts like a list item inside an
+  item or cell) are written with `{empty}` in front. The editor does not show it.
+- **Limits.** Coordinates lie within ±1,000,000 and sizes within 10,000. A scratchpad has at most 1 MB.
 - **Order.** A later block is in front of an earlier one where they overlap.
 
 ### Strictness
@@ -101,15 +103,19 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 
 - **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
   AsciiDoc source.
-- **Typing** on the empty canvas starts a text block there. On a grid cell it replaces the text, as in csvedit. On a list item
+- **Typing** on the empty canvas starts a text block with its first character at the cursor. Pasting there does the same. On a grid cell it replaces the text, as in csvedit. On a list item
   and on a block it does nothing, so that a stray key does not wipe out text.
 - **F2** on a block edits its caption.
-- **A text block left empty** is removed when the cursor leaves it.
+- **Enter in an item** splits it at the cursor. In an empty nested item it takes the item one level out. Backspace at the start
+  of an item joins it to the one before.
+- **A text block or list left empty** is removed when the cursor leaves it.
 - **Esc keeps the changes**, which are saved already. Ctrl+Z takes them back.
 - **Undo.** A run of typing, moving or resizing is one step. Undo is saved like any change. It ends when the tab closes.
 - **Removing** does not ask. Ctrl+Z brings the block back.
 - **Menu and palette:** column width, add and remove columns, remove a row, fit to content.
 - **Growing.** A block that grows overlaps its neighbours. It never moves them.
+
+**A new scratchpad** comes from "New scratchpad…" in the browser, or from `termex --as pad notes.adoc`.
 
 ## Look
 
