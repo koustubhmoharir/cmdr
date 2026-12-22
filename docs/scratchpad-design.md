@@ -1,0 +1,163 @@
+# Scratchpad design (proposal)
+
+A scratchpad is a file of blocks on an endless two-dimensional canvas: notes, lists and small grids, placed freely. termex opens it
+in an editor of its own and saves every change by itself. The file is ordinary AsciiDoc, so any AsciiDoc viewer shows its content.
+
+Status: design. Nothing is built.
+
+## File format
+
+```asciidoc
+= Ideas
+:termex-scratchpad: 1
+:hardbreaks-option:
+
+.Release plan
+[x=0,y=0,w=30]
+****
+Ship *Friday*, see `notes.txt`.
+Second line.
+****
+
+.To do
+[x=-44,y=12,w=30]
+* first *bold*
+** nested
+
+.Parts
+[x=33,y=0,cols="12,5,7"]
+|===
+|Name |Qty |Price
+
+|*Nut* |4 |3
+|===
+```
+
+- **Header.** An optional title, then attribute entries. `:termex-scratchpad:` holds the version of the format, 1.
+  `:hardbreaks-option:` keeps the line breaks of the text as they are typed, here and in other viewers.
+- **Blocks.** A flat list, with blank lines between. The type follows from the construct; there is no attribute for it.
+
+  | Block | Construct | Content |
+  | --- | --- | --- |
+  | Text | Sidebar, `****` | Any AsciiDoc. The delimiter is longer than any such line in the content |
+  | List | Bullet list | Items with inline formatting and line breaks, nested |
+  | Grid | Table, `\|===` | Cells with inline formatting and line breaks. A `\|` in a cell is escaped by the editor |
+
+- **Place.** `x` and `y` are the column and row of the block's top left corner, `w` and `h` its size. All four include the
+  border. Coordinates may be negative. Without `w` or `h` the block is as large as its content and caption. A given size is at least 3.
+- **Caption.** The block title (`.Release plan`).
+- **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them. Other viewers read
+  them as proportions.
+- **Empty list items** are written `{empty}`, as AsciiDoc has no empty item. The editor does not show it.
+- **Order.** A later block is in front of an earlier one where they overlap.
+
+### Strictness
+
+A file is a scratchpad only when the editor can keep everything in it. Any other content (a paragraph or a comment between
+blocks, a block without a place, an unknown version) means the AsciiDoc editor opens the file, with a message that names the
+line and the reason. An unknown attribute of a block is kept as it is.
+
+An edit rewrites the source of the changed block only. Every other byte of the file stays.
+
+## The cursor
+
+The cursor is always at one of these places. Enter goes one level in and Esc one level out.
+
+| Place | Arrows | Shift+arrow | Alt+arrow | Ctrl+arrow |
+| --- | --- | --- | --- | --- |
+| Canvas | One cell | | | Nearest block |
+| On an edge | Along the edge, onto the block, or off it | Resize: the edge moves, and the cursor with it | | Nearest block |
+| On a block | To the edge on that side | Move the block | | Nearest block |
+| On a list item | Up, Down: other items. Left: parent. Right: first child | Select several items | Up, Down: move the item. Left, Right: its level | Nearest block |
+| On a grid cell | Other cells | Select several cells | Move the row or column | Nearest block |
+| Inside text, an item or a cell | Text cursor | Select text | | Left, Right: by word |
+
+- **Crossing a block** takes the cursor from the canvas to the edge, onto the block, to the opposite edge and off it. On the
+  block it keeps the row and column it came by: from the left on row 5, Right leads to the right edge at row 5, and Up to the
+  top edge at the column it came by.
+- **Edges.** Shift with an arrow across the edge moves the edge; with an arrow along it, nothing happens. On a corner the
+  cursor is on both edges, and each arrow moves the one it crosses. Resizing sets `w` or `h`. "Fit to content" removes them.
+- **Overlaps.** The block the cursor is on is drawn in front and keeps the cursor while it is on any cell of the block, its
+  edges included. Off the block, the cursor is on whatever is in front there.
+- **Inside** a list or grid, moving past the start or end of an item or cell goes on in the next one, still inside. Up and Down
+  do so from the first and last line, and keep the column. A selection of text stays within one item or cell.
+- **Leaving.** From inside, and at the first and last item or cell, arrows do not leave the block.
+- **Nearest block.** Of the blocks that lie in the direction, those that overlap the current row or column range come before
+  others; the distance counts a row as two columns. The cursor lands on the block. The opposite arrow leads back.
+- **Tab, Shift+Tab** outside of items, cells and text step through all blocks, those hidden behind others included.
+
+## Editing
+
+| Place | Enter | Shift+Enter | Tab, Shift+Tab | Insert | Delete |
+| --- | --- | --- | --- | --- | --- |
+| Canvas | | | Next, previous block | Menu: text, list, grid | |
+| On an edge | Onto the block | | Next, previous block | | |
+| On a block | In | | Next, previous block | | Remove the block |
+| On a list item | In | | Its level | New item below | Remove the item and those under it |
+| On a grid cell | In | | Next, previous cell | New row below | Clear the text |
+| Inside text | New line | New line | Indent, outdent | | |
+| Inside an item | New item | New line | Its level | | |
+| Inside a cell | Cell below | New line | Next, previous cell | | |
+
+- **Source and formatted text.** Content is shown formatted. The text block, item or cell the cursor is inside shows its
+  AsciiDoc source.
+- **Typing** on the empty canvas starts a text block there. On a grid cell it replaces the text, as in csvedit. On a list item
+  and on a block it does nothing, so that a stray key does not wipe out text.
+- **F2** on a block edits its caption.
+- **A text block left empty** is removed when the cursor leaves it.
+- **Esc keeps the changes**, which are saved already. Ctrl+Z takes them back.
+- **Undo.** A run of typing, moving or resizing is one step. Undo is saved like any change. It ends when the tab closes.
+- **Removing** does not ask. Ctrl+Z brings the block back.
+- **Menu and palette:** column width, add and remove columns, remove a row, fit to content.
+- **Growing.** A block that grows overlaps its neighbours. It never moves them.
+
+## Look
+
+```
+╭ Release plan ──────────────╮   ╭ Parts ─────┬─────┬───────╮
+│Ship Friday, see notes.txt. │   │Name        │Qty  │Price  │
+│Second line.                │   ├────────────┼─────┼───────┤
+╰────────────────────────────╯   │Nut         │4    │3      │
+                                 ╰────────────┴─────┴───────╯
+```
+
+- Every block has a rounded border, dim by default. The caption is in the top border; a long one ends in `…`.
+- The border shows where the cursor is: one coloured edge when it is on that edge, two on a corner, all four when it is on the
+  block or inside it. Inside, there is a text cursor. On an item or cell, that item or cell is highlighted.
+- The cursor itself is visible at every place, so the colours are not the only sign.
+- Text wraps at `w`. Content that does not fit the height is marked on the border (`▾ 3 more`) and scrolls while the cursor is inside.
+- Resizing a grid changes how much of it shows, not its columns.
+- The view follows the cursor.
+
+**Outline.** Alt+O lists the captions, from top to bottom and then left to right. Choosing one moves the view there and puts the
+cursor on the block. Blocks without a caption are not listed.
+
+## Saving
+
+- Every change is written at once, in the background and atomically (`AtomicFile`). While a write is running, only the newest
+  state waits. Closing the tab waits for the last write.
+- The new text is read back as a scratchpad with the expected blocks before it is written. If that fails, nothing is written and
+  the tab shows the error.
+- A failed write leaves the tab marked `*` with the reason. It is tried again at the next change and at intervals.
+- **Changes from outside.** With nothing waiting to be written, the file is reloaded. Otherwise saving pauses, and a question asks
+  which version to keep. A file that is no longer a scratchpad pauses saving, and the AsciiDoc editor is offered.
+
+## Projects
+
+- **Scratchpad.Core:** the format (reading, and writing one block), the canvas model, cursor movement and undo. No Terminal.Gui.
+  Formatted text comes from Mdedit.Core's AsciiDoc parser.
+- **Scratchpad.Tui:** the canvas view, the window and `ScratchpadEditorFactory` (id `pad`), registered before the AsciiDoc
+  factory. A matcher reads the start of the file for the attribute, and the whole file only when it is there.
+
+mdedit's table view joins the lines of a cell into one, so grid cells need a layout of their own.
+
+## Milestones
+
+1. The format and a read-only canvas: borders, captions, all cursor movement, the outline.
+2. Text blocks: editing, automatic saving, undo, changes from outside.
+3. New blocks, moving, resizing, removing, captions.
+4. Lists.
+5. Grids.
+
+Later: the mouse, search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
+formulas in grids.
