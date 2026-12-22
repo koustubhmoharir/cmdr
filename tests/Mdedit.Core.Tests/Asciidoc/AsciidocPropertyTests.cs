@@ -94,6 +94,8 @@ public sealed class AsciidocPropertyTests
             "[%header]", "[quote,x]", "[verse]", "[NOTE]", "NOTE: ", ".T", "> ", "// c", "ifdef::a[]", "'''", "<<<", "include::x.adoc[]",
             "include::x.cs[]", "image::a.png[]", "image:", "link:", "xref:", "http://a.b", "a@b.cc", "footnote:[", "pass:[", "kbd:[",
             "stem:[", "((", "))", "[#x]", "&amp;", "&#1234;", "👍", "e\u0301", "\u200D", "\t", " +", "[discrete]", "[bibliography]",
+            "footnote:f[", "footnote:f[]", "{counter:n}", "{n}", "{cpp}", "[subs=\"+quotes\"]", "[subs=\"attributes,macros\"]", "<.>", "<!--.-->",
+            "[cols=a]", "20*|", "\n+\n", "l|", "term::", "|===\n",
         ];
         var random = new Random(20261222);
         var watch = Stopwatch.StartNew();
@@ -187,8 +189,14 @@ public sealed class AsciidocPropertyTests
             }
 
             (previousStart, previousEnd) = (block.Start, block.End);
+            violations.AddRange(OutOfOrder(index, block));
             foreach (Cell cell in block.Runs.SelectMany(run => run.Cells))
             {
+                if (LoneSurrogate(cell.Text))
+                {
+                    violations.Add($"block {index} has half a surrogate pair");
+                }
+
                 if (cell.Width != DisplayWidth.OfGrapheme(cell.Text.AsSpan()) || StringInfo.GetNextTextElementLength(cell.Text) != cell.Text.Length)
                 {
                     violations.Add($"cell '{cell.Text}' is not one cluster of its width");
@@ -219,14 +227,135 @@ public sealed class AsciidocPropertyTests
             }
         }
 
+        foreach (SourceRange range in Searched(document))
+        {
+            if (range.Start < 0 || range.Start >= range.End || range.End > text.Length)
+            {
+                violations.Add($"search range {range.Start}..{range.End}");
+            }
+        }
+
         return violations;
+    }
+
+    /// <summary>The ranges of searches for every shown character, pair of characters and three of them.</summary>
+    private static IEnumerable<SourceRange> Searched(RenderDocument document) =>
+        new[] { ".", "..", "..." }.SelectMany(pattern => RenderSearch.Find(document, SearchPattern.Create(new SearchQuery(pattern, false, false, true), out _)!).Matches);
+
+    /// <summary>
+    /// The offsets of the mapped cells of a run never decrease, and the starts of runs and rows lie in their block, in order.
+    /// </summary>
+    private static IEnumerable<string> OutOfOrder(int index, RenderBlock block)
+    {
+        int length = block.End - block.Start;
+        foreach (Run run in block.Runs)
+        {
+            if (run.Start < 0 || run.Start > length)
+            {
+                yield return $"block {index} has a run that starts at {run.Start} of {length}";
+            }
+
+            int previous = 0;
+            foreach (Cell cell in run.Cells.Where(cell => cell.IsMapped))
+            {
+                if (cell.Offset < previous)
+                {
+                    yield return $"block {index} goes back from {previous} to {cell.Offset} at '{cell.Text}'";
+                }
+
+                previous = cell.Offset;
+            }
+        }
+
+        int row = 0;
+        foreach (TableRowModel model in block.Table?.Rows ?? [])
+        {
+            if (model.Start < row || model.Start > length)
+            {
+                yield return $"block {index} has a row that starts at {model.Start} after {row} of {length}";
+            }
+
+            row = model.Start;
+        }
+    }
+
+    private static bool LoneSurrogate(string text)
+    {
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (char.IsHighSurrogate(text[index]) && index + 1 < text.Length && char.IsLowSurrogate(text[index + 1]))
+            {
+                index++;
+            }
+            else if (char.IsSurrogate(text[index]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Inline text in which every range from a letter to a letter is copied.</summary>
+    [Theory]
+    [InlineData("a *bold _both_* and `code` text")]
+    [InlineData("see footnote:[one two] and footnote:f[three] then footnote:f[] end")]
+    [InlineData("say \"`curved words`\" and '`single`' marks")]
+    [InlineData("go to http://example.com/x[the *page*] or link:a.html[here] now")]
+    [InlineData("keep +as *written*+ and ##marked## and **un**constrained")]
+    [InlineData("footnoteref:[g,old form] and kbd:[Ctrl] end")]
+    public void A_copy_of_a_range_reads_back_as_its_text(string source)
+    {
+        RenderDocument doc = Parse(source);
+        Run run = doc.Blocks[0].Runs[0];
+        for (int first = 0; first < run.Cells.Length; first++)
+        {
+            for (int last = first; last < run.Cells.Length; last++)
+            {
+                // The cells of a footnote's text shown again stand at one offset, so a range cannot end among them.
+                if (!IsLetter(run.Cells[first]) || !IsLetter(run.Cells[last]) || Shared(run.Cells[first]) || Shared(run.Cells[last]))
+                {
+                    continue;
+                }
+
+                int start = doc.Blocks[0].Start + run.Cells[first].Offset;
+                int end = doc.Blocks[0].Start + run.Cells[last].Offset + 1;
+                string selected = Words(string.Concat(run.Cells[first..(last + 1)].Select(cell => cell.Text)));
+                string copy = AsciidocSyntax.Instance.CopySource(doc, start, end);
+                string read = Words(string.Concat(Parse(copy).Blocks.SelectMany(block => block.Runs).SelectMany(r => r.Cells).Select(cell => cell.Text)));
+
+                // A range over a footnote's second reference copies the reference, whose text is its definition's.
+                Assert.True(read == selected || copy.Contains("footnote:f[]", StringComparison.Ordinal),
+                    $"[{start},{end}) copied <{copy}> reads <{read}> for <{selected}>");
+            }
+        }
+
+        static bool IsLetter(Cell cell) => cell.IsMapped && char.IsLetter(cell.Text[0]);
+
+        bool Shared(Cell cell) => run.Cells.Count(other => other.Offset == cell.Offset) > 1;
+
+        // Without the marks that a container adds again around a part of its text.
+        static string Words(string text) => string.Concat(text.Where(c => c is not ('[' or ']' or '"' or '\'' or '\u201C' or '\u201D')));
     }
 
     /// <summary>
     /// Whether a mapped cell may stand at <paramref name="offset"/>: its own character; a space for a line break; a value at
     /// the brace of its reference; a decoded character at its ampersand; generated text at the first character of a cross
-    /// reference, an image, an icon, a footnote or a menu; or the first included cell at its include line.
+    /// reference, an image, an icon or a menu; the text of a footnote at the bracket of a reference to it; or the first
+    /// included cell at its include line; or the number of a callout at its dot.
     /// </summary>
+    /// <summary>Whether the source before a bracket is the name of a footnote macro.</summary>
+    private static bool OfFootnote(ReadOnlySpan<char> before)
+    {
+        int start = before.Length;
+        while (start > 0 && (char.IsLetterOrDigit(before[start - 1]) || before[start - 1] is '_' or '-' or ':'))
+        {
+            start--;
+        }
+
+        return before[start..].Contains("footnote", StringComparison.Ordinal);
+    }
+
     private static bool Holds(RenderDocument document, RenderBlock block, Cell cell, int offset)
     {
         string text = document.Text;
@@ -243,7 +372,8 @@ public sealed class AsciidocPropertyTests
             || rest.StartsWith("xref:")
             || rest.StartsWith("image:")
             || rest.StartsWith("icon:")
-            || rest.StartsWith("footnote")
+            || (source == '[' && OfFootnote(text.AsSpan(0, offset)))
+            || (source == '.' && block.Kind == BlockKind.Code && char.IsAsciiDigit(cell.Text[0]))
             || block.Runs.Any(run => run.IncludeOffset == offset - block.Start)
             || (block.Kind == BlockKind.Code && rest.StartsWith("include::"));
     }

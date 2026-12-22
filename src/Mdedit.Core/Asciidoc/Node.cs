@@ -61,6 +61,9 @@ internal sealed class TextNode : Node
     /// <summary>Whether the lines are one <c>image::</c> block macro.</summary>
     public bool BlockImage { get; init; }
 
+    /// <summary>The <c>subs</c> attribute of the block, or null.</summary>
+    public string? Subs { get; init; }
+
     /// <summary>Whether the text is the term of a description.</summary>
     public bool IsTerm { get; init; }
 
@@ -78,6 +81,9 @@ internal sealed class CodeNode : Node
 
     /// <summary>The language as written, or null.</summary>
     public string? Language { get; init; }
+
+    /// <summary>The <c>subs</c> attribute of the block, or null.</summary>
+    public string? Subs { get; init; }
 
     /// <summary>The block title of the construct.</summary>
     public TextNode? Title { get; set; }

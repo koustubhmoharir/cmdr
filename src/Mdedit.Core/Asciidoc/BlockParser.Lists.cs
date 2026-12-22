@@ -57,15 +57,19 @@ internal sealed partial class BlockParser
             ? Math.Clamp(start, -999_999_999, 999_999_999)
             : 1;
         bool bibliography = kind == ListKind.Unordered && (_bibliography || metadata.Style == "bibliography");
+        int automatic = 0;
         while (reader.HasMore && Match(reader.Content(reader.Peek()), kind, first.Marker) is { } match)
         {
             Line line = reader.Read();
             bool written = !(kind == ListKind.Ordered && match.Marker[0] == '.');
+            // A callout <.> takes the next number of its list, the digit standing where the dot is.
+            bool numbered = kind == ListKind.Callout && _text.AsSpan(line.Start + match.MarkerStart, match.MarkerLength) is "<.>";
             var item = new ContainerNode
             {
                 Attributes = _attributes,
                 Shape = kind == ListKind.Unordered ? ContainerShape.Bullet : ContainerShape.Ordered,
                 Marker = kind == ListKind.Unordered ? null
+                    : numbered ? "<" + (++automatic).ToString(CultureInfo.InvariantCulture) + ">"
                     : written ? _text.Substring(line.Start + match.MarkerStart, match.MarkerLength)
                     : number.ToString(CultureInfo.InvariantCulture) + ".",
                 MarkerOffset = written && kind != ListKind.Unordered ? line.Start + match.MarkerStart : -1,
@@ -205,7 +209,8 @@ internal sealed partial class BlockParser
             principal.Add(first);
         }
 
-        bool hardBreaks = _attributes.Has("hardbreaks-option");
+        // The text is above what the item holds, so it has the attributes of the marker line, not those the item's blocks set.
+        bool hardBreaks = item.Attributes.Has("hardbreaks-option");
         if (adjacent && item.Children is [TextNode { HeadingLevel: 0, BlockImage: false, IsTerm: false, Prefix: null } folded, ..])
         {
             principal.AddRange(folded.Lines);
@@ -217,7 +222,7 @@ internal sealed partial class BlockParser
         {
             item.Children.Insert(0, new TextNode
             {
-                Attributes = _attributes,
+                Attributes = item.Attributes,
                 Lines = principal,
                 Tight = true,
                 HardBreaks = hardBreaks,

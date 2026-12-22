@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using System.Text;
 
 namespace Mdedit.Core.Asciidoc;
@@ -55,7 +56,17 @@ internal sealed class DocumentAttributes
 
     private readonly ImmutableDictionary<string, string> _values;
 
-    private DocumentAttributes(ImmutableDictionary<string, string> values) => _values = values;
+    // How many entries have set or unset each name: a counter of the name starts again after one.
+    private readonly ImmutableDictionary<string, int> _entries;
+
+    private DocumentAttributes(ImmutableDictionary<string, string> values, ImmutableDictionary<string, int>? entries = null)
+    {
+        _values = values;
+        _entries = entries ?? ImmutableDictionary.Create<string, int>(StringComparer.Ordinal);
+    }
+
+    /// <summary>How many entries have set or unset the attribute so far.</summary>
+    public int Entries(string name) => _entries.GetValueOrDefault(name);
 
     /// <summary>Whether the attribute is set.</summary>
     public bool Has(string name) => _values.ContainsKey(name);
@@ -73,12 +84,29 @@ internal sealed class DocumentAttributes
     /// <summary>The attributes with one set, or unset when <paramref name="value"/> is null.</summary>
     public DocumentAttributes With(string name, string? value)
     {
-        if (value is null)
+        ImmutableDictionary<string, int> entries = _entries.SetItem(name, Entries(name) + 1);
+        return new DocumentAttributes(value is null ? _values.Remove(name) : _values.SetItem(name, Cut(value)), entries);
+    }
+
+    /// <summary>The value, cut after the last whole grapheme cluster within <see cref="MaxValueLength"/>.</summary>
+    private static string Cut(string value)
+    {
+        if (value.Length <= MaxValueLength)
         {
-            return _values.ContainsKey(name) ? new DocumentAttributes(_values.Remove(name)) : this;
+            return value;
         }
 
-        return new DocumentAttributes(_values.SetItem(name, value.Length > MaxValueLength ? value[..MaxValueLength] : value));
+        int length = 0;
+        while (true)
+        {
+            int next = StringInfo.GetNextTextElementLength(value.AsSpan(length));
+            if (length + next > MaxValueLength)
+            {
+                return value[..length];
+            }
+
+            length += next;
+        }
     }
 
     /// <summary>

@@ -176,6 +176,13 @@ internal sealed partial class InlineParser
         }
 
         bool icon = match[start + 1] == 'c';
+        if (_options.ForId && !icon)
+        {
+            // An image is a tag, so its text is no part of an id; an icon is its name in brackets.
+            _text.Hide(start, close + 1);
+            return close + 1;
+        }
+
         UnescapeBrackets(open + 1, close);
         AttributeList attributes = AttributeList.Parse(Characters(open + 1, close));
         AttributeValue? alt = !icon && attributes.Positional(0) is { } positional ? positional
@@ -449,8 +456,11 @@ internal sealed partial class InlineParser
         _text.Hide(open + 1, content);
         if (content == close)
         {
-            // A reference to a footnote defined before: its text again.
-            _text.Insert(close, Generated(_catalog.Footnotes.GetValueOrDefault(id, id), start));
+            // A reference to a footnote defined before: its text again, as far as the document may still grow, else its id.
+            // The added text stands at the opening bracket, so that the offsets of the line stay in order.
+            string text = _catalog.Footnotes.TryGetValue(id, out string? defined) && _catalog.TryExpand(defined.Length) ? defined : id;
+            _text.Insert(close, Generated(text, open));
+            Span(InlineSpanKind.Other, start, open, open + 1, close + 1);
         }
         else
         {
@@ -459,7 +469,8 @@ internal sealed partial class InlineParser
                 _catalog.Footnotes.TryAdd(id, _text.Shown(content, close).Trim());
             }
 
-            Span(InlineSpanKind.Other, start, open, close + 1, close + 1);
+            // The brackets are shown, but they belong to the macro: a copy of part of the text adds them.
+            Span(InlineSpanKind.Other, start, content, close, close + 1);
         }
     }
 }

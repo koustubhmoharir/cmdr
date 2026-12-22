@@ -19,8 +19,17 @@ internal sealed record InlineOptions
 
     public bool BlockImage { get; init; }
 
-    /// <summary>Whether only attribute references are replaced: the label of an include.</summary>
-    public bool Verbatim { get; init; }
+    /// <summary>The substitutions the text goes through.</summary>
+    public Substitutions Subs { get; init; } = Substitutions.Normal;
+
+    /// <summary>
+    /// Whether the text is a title that a section id is made of: what Asciidoctor turns into a tag or a character reference
+    /// there is left out.
+    /// </summary>
+    public bool ForId { get; init; }
+
+    /// <summary>Whether the text is a further copy of a repeated table cell, whose counters count again.</summary>
+    public bool Repeated { get; init; }
 }
 
 /// <summary>
@@ -68,25 +77,53 @@ internal sealed partial class InlineParser
     {
         _options = options;
         _text = new InlineText(Atoms(lines, options.KeepIndent));
-        if (options.Verbatim || options.BlockImage)
+        if (options.BlockImage)
         {
             // A block macro's target is not formatted: only its references are replaced before the macro is read.
             References();
-            if (options.BlockImage)
-            {
-                Images();
-            }
-
+            Images();
             return _text;
         }
 
-        Passthroughs();
-        QuotedText();
-        References();
-        Replacements();
-        Macros();
+        // Asciidoctor takes passthroughs out only where macros are substituted.
+        Substitutions subs = options.Subs;
+        if (subs.HasFlag(Substitutions.Macros))
+        {
+            Passthroughs();
+        }
+
+        if (subs.HasFlag(Substitutions.Quotes))
+        {
+            QuotedText();
+        }
+
+        if (subs.HasFlag(Substitutions.Attributes))
+        {
+            References();
+        }
+
+        if (subs.HasFlag(Substitutions.Replacements))
+        {
+            Replacements();
+        }
+
+        if (subs.HasFlag(Substitutions.Macros))
+        {
+            Macros();
+        }
+
         HardBreaks();
         return _text;
+    }
+
+    /// <summary>How many spans and links have been found, for <see cref="Forget"/>.</summary>
+    public (int Spans, int Links) Found => (_spans.Count, _links.Count);
+
+    /// <summary>Forgets the spans and links found since <see cref="Found"/> gave <paramref name="found"/>.</summary>
+    public void Forget((int Spans, int Links) found)
+    {
+        _spans.RemoveRange(found.Spans, _spans.Count - found.Spans);
+        _links.RemoveRange(found.Links, _links.Count - found.Links);
     }
 
     /// <summary>The text the lines show: what a section id and a cross reference are made of.</summary>
@@ -147,7 +184,8 @@ internal sealed partial class InlineParser
                 continue;
             }
 
-            bool marked = index - 2 >= lineStart && _text[index - 1].Match == '+' && _text[index - 2].Match == ' ';
+            bool marked = _options.Subs.HasFlag(Substitutions.PostReplacements)
+                && index - 2 >= lineStart && _text[index - 1].Match == '+' && _text[index - 2].Match == ' ';
             if (marked)
             {
                 _text.Hide(index - 2, index);

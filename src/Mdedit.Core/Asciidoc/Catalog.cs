@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 
 namespace Mdedit.Core.Asciidoc;
 
@@ -23,10 +22,13 @@ internal sealed class Catalog
     private readonly Dictionary<string, Target> _targets = new(StringComparer.Ordinal);
     private readonly List<(string Id, Node Node)> _anchors = [];
     private readonly Dictionary<string, string> _byText = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _counters = new(StringComparer.Ordinal);
+    private readonly Counters _counters = new();
     private readonly Dictionary<string, int> _nextSuffix = new(StringComparer.Ordinal);
     private int _budget;
     private int _textDepth;
+
+    // Whether reference texts are only looked at, so that their counters do not count.
+    private bool _preview;
 
     private Catalog(string source)
     {
@@ -46,6 +48,9 @@ internal sealed class Catalog
         /// <summary>The text of a reference to it, worked out when first asked for.</summary>
         public string? Text { get; set; }
 
+        /// <summary>The text as looked at while the ids are collected.</summary>
+        public string? Preview { get; set; }
+
         /// <summary>The node whose lines are the text, or null.</summary>
         public TextNode? Title { get; init; }
 
@@ -60,6 +65,9 @@ internal sealed class Catalog
         catalog.Walk(nodes, titles);
 
         // Reference texts may name other references, so they are worked out after every id is known.
+        // The body is converted with its attributes as the header left them, so its counters start again.
+        catalog._counters.Restart();
+        catalog._preview = true;
         foreach ((string id, string? reftext) in titles)
         {
             if ((reftext ?? catalog.Text(id)) is { Length: > 0 } text)
@@ -68,6 +76,7 @@ internal sealed class Catalog
             }
         }
 
+        catalog._preview = false;
         return catalog;
     }
 
@@ -84,17 +93,26 @@ internal sealed class Catalog
             return null;
         }
 
-        if (target.Text is null && target.Title is { } title && !target.Resolving && _textDepth < MaxTextDepth)
+        string? known = target.Text ?? (_preview ? target.Preview : null);
+        if (known is null && target.Title is { } title && !target.Resolving && _textDepth < MaxTextDepth)
         {
             target.Resolving = true;
             _textDepth++;
             var options = new InlineOptions { Attributes = title.Attributes };
-            target.Text = new InlineParser(_source, this).PlainText(title.Lines, options);
+            known = new InlineParser(_source, this).PlainText(title.Lines, options);
             _textDepth--;
             target.Resolving = false;
+            if (_preview)
+            {
+                target.Preview = known;
+            }
+            else
+            {
+                target.Text = known;
+            }
         }
 
-        return target.Text is { Length: > 0 } text && TryExpand(text.Length) ? text : null;
+        return known is { Length: > 0 } text && TryExpand(text.Length) ? text : null;
     }
 
     /// <summary>Takes <paramref name="length"/> characters from what may still be added.</summary>
@@ -109,18 +127,14 @@ internal sealed class Catalog
         return true;
     }
 
-    /// <summary>The next value of a counter.</summary>
-    public string Count(string name)
-    {
-        int colon = name.IndexOf(':');
-        name = colon < 0 ? name : name[..colon];
-        int value = _counters.GetValueOrDefault(name) + 1;
-        _counters[name] = value;
-        return value.ToString(CultureInfo.InvariantCulture);
-    }
+    /// <summary>The next value of a counter, see <see cref="Counters.Count"/>.</summary>
+    public string Count(string arguments, DocumentAttributes attributes, int? place) => _counters.Count(arguments, attributes, place, _preview);
 
-    /// <summary>Forgets the counters: collecting the ids reads some text before the lowering does.</summary>
-    public void ResetCounters() => _counters.Clear();
+    /// <summary>The value of a counter, see <see cref="Counters.Value"/>.</summary>
+    public string? Counter(string name, DocumentAttributes attributes) => _counters.Value(name, attributes);
+
+    private bool HasCounter(TextNode title) =>
+        title.Lines.Any(line => _source.AsSpan(line.Start, line.Length).Contains("{counter", StringComparison.Ordinal));
 
     private void Walk(List<Node> nodes, List<(string Id, string? Reftext)> titles)
     {
@@ -144,10 +158,16 @@ internal sealed class Catalog
             {
                 case TextNode text:
                     InlineAnchors(text.Lines, text, titles);
+                    // Asciidoctor reads the title of a section while it parses when it needs its id, or when the title has a
+                    // reference in it: the counters of such a title count before those of the body.
                     if (text is { HeadingLevel: > 1, Id: null } && text.Attributes.Has("sectids"))
                     {
                         text.Id = SectionId(text);
                         Register(text.Id, text.Reftext, text, text, titles);
+                    }
+                    else if (text.HeadingLevel > 1 && HasCounter(text))
+                    {
+                        new InlineParser(_source, this).PlainText(text.Lines, new InlineOptions { Attributes = text.Attributes });
                     }
 
                     break;
@@ -280,60 +300,9 @@ internal sealed class Catalog
     /// <summary>The id of a section, as Asciidoctor makes it from the title.</summary>
     private string SectionId(TextNode heading)
     {
-        var options = new InlineOptions { Attributes = heading.Attributes };
-        string title = new InlineParser(_source, this).PlainText(heading.Lines, options).ToLowerInvariant();
-
-        // What Asciidoctor would have turned into a character reference leaves no trace in an id.
-        title = title.Replace("...", string.Empty, StringComparison.Ordinal)
-            .Replace(" -- ", string.Empty, StringComparison.Ordinal)
-            .Replace("(c)", string.Empty, StringComparison.Ordinal)
-            .Replace("(r)", string.Empty, StringComparison.Ordinal)
-            .Replace("(tm)", string.Empty, StringComparison.Ordinal);
-
-        string prefix = heading.Attributes.Get("idprefix") ?? "_";
-        string? configured = heading.Attributes.Get("idseparator");
-        char? separator = configured is null ? '_' : configured.Length > 0 ? configured[0] : null;
-        var id = new StringBuilder(prefix);
-        bool separated = false;
-        for (int index = 0; index < title.Length; index++)
-        {
-            char c = title[index];
-            if (c is ' ' or '.' or '-')
-            {
-                if (separator is { } mark)
-                {
-                    if (!separated)
-                    {
-                        id.Append(mark);
-                        separated = true;
-                    }
-                }
-                else if (c != ' ')
-                {
-                    id.Append(c);
-                }
-            }
-            else if (Chars.IsWord(c))
-            {
-                id.Append(c);
-                separated = false;
-            }
-        }
-
-        if (separator is { } last)
-        {
-            if (id.Length > prefix.Length && id[^1] == last)
-            {
-                id.Length--;
-            }
-
-            if (prefix.Length == 0 && id.Length > 0 && id[0] == last)
-            {
-                id.Remove(0, 1);
-            }
-        }
-
-        return Unused(id.ToString(), separator?.ToString() ?? string.Empty);
+        var options = new InlineOptions { Attributes = heading.Attributes, ForId = true };
+        string title = new InlineParser(_source, this).PlainText(heading.Lines, options);
+        return Unused(SectionIds.Of(title, heading.Attributes), SectionIds.Separator(heading.Attributes));
     }
 
     private string Unused(string id, string separator)

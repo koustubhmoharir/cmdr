@@ -24,13 +24,15 @@ internal static class SpanCopy
 
                 // A range that starts inside the container gets the part of its opener the range does not have, and a range that
                 // ends inside it gets the rest of its closer. Openers go outermost first, closers innermost first.
-                if (outerStart < start && start < innerEnd)
+                // Markup that shows a character of its opener, such as the bracket of a footnote, is closed once it is opened.
+                bool opened = outerStart < start && start < innerEnd;
+                if (opened)
                 {
                     int head = Math.Clamp(Math.Min(start, innerStart) - outerStart, 0, span.Opener.Length);
                     openers.Append(span.Opener.AsSpan(0, head));
                 }
 
-                if (innerStart < end && end < outerEnd)
+                if ((innerStart < end || opened) && end < outerEnd)
                 {
                     int tail = Math.Clamp(end - innerEnd, 0, span.Closer.Length);
                     closers.Add(span.Closer.Substring(tail));

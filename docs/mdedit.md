@@ -259,11 +259,14 @@ copying, folding, links and the outline. The differences:
 - **Not evaluated:** both branches of `ifdef` and `ifndef` are shown, with the directives as dim lines, as are comments
   and attribute entries. Formulas (`stem:`) are shown as written.
 - **Includes:** an `include::` of an AsciiDoc file is shown as a link to it, with the `label` attribute, or the first
-  value in its brackets, as its text. The content of any other file is shown in place: inside a listing as part of it, elsewhere
+  value in its brackets, as its text; inside a listing the directive itself is the link. The content of any other file is shown in place: inside a listing as part of it, elsewhere
   as a code block. `tag` and `lines` are not applied. A file that cannot be read, is not text or is over 1 MB leaves the
   directive as written. A search that matches included text goes to the include line, and copying a selection that has
-  the line copies the included text. A change to an included file shows after the next change of the document or when it is opened again.
+  the line copies the included text. On Windows, a file on a network share is read only when the document is on the same
+  share. A change to an included file shows after the next change of the document or when it is opened again.
 - **Links:** `<<id>>` and `xref:` go to the id or the section, in this file or in another.
+- **Tables:** a cell that holds blocks (style `a`) shows their text in one cell. The further copies of a repeated cell (`3*|`)
+  are only shown: the caret passes over them, and a search finds the text once.
 - A table of more than 200,000 cells is shown as its source.
 
 ## Edit mode
@@ -420,7 +423,8 @@ typed it. It works in the editable view and in edit mode, for Markdown and Ascii
 - **Anywhere else**, the field opens empty, and Enter inserts the code at the caret. Esc cancels.
 
 Plain backticks are used when they are enough. Otherwise, in Markdown the code gets longer runs of backticks (``` ``a`b`` ```), and in AsciiDoc
-a passthrough inside the backticks (`` `+{name}+` ``). In a table a `|` is escaped. The result is read back before it is written: when
+a passthrough inside the backticks (`` `+{name}+` `` or `` `$$a+b$$` ``) or, where no passthrough fits, character references
+such as `&#43;` for the characters that need it. In a table a `|` is escaped. The result is read back before it is written: when
 it would show something else, or change the text around it, nothing is written and the message line says why.
 
 The key needs a terminal that sends Ctrl+' as a key of its own, such as Windows Terminal, kitty, WezTerm or Ghostty. In others,

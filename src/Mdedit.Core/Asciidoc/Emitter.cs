@@ -31,7 +31,6 @@ internal sealed partial class Emitter
     {
         List<Node> nodes = BlockParser.Parse(text);
         Catalog catalog = Catalog.Build(text, nodes);
-        catalog.ResetCounters();
         var emitter = new Emitter(text, catalog, colorizer, includes);
         emitter.Visit(nodes);
 
@@ -102,9 +101,10 @@ internal sealed partial class Emitter
         _containers.Open(opened, listIsLoose: false);
         int leaves = _containers.LeafCount;
         Visit(node.Children);
-        if (_containers.LeafCount == leaves && node.Shape != ContainerShape.Quote)
+        if (_containers.LeafCount == leaves && node.Shape is not (ContainerShape.Quote or ContainerShape.Indent))
         {
-            // An empty item or admonition still needs a line for its marker or title.
+            // An empty item or admonition still needs a line for its marker or title. An empty description needs none: its
+            // block would lie over the term's.
             Add(node, BlockKind.Paragraph, node.Start, node.End, ImmutableArray.Create(new Run(ImmutableArray<Cell>.Empty, 0)));
         }
 
@@ -123,6 +123,7 @@ internal sealed partial class Emitter
             KeepIndent = node.KeepIndent,
             Bibliography = node.Bibliography,
             BlockImage = node.BlockImage,
+            Subs = BlockSubstitutions.Resolve(node.Subs, Substitutions.Normal),
         };
         var builder = new RunBuilder(node.Start);
         var body = new CellStyle(heading ? StyleRole.Heading : StyleRole.Body, node.Flags, node.HeadingLevel);

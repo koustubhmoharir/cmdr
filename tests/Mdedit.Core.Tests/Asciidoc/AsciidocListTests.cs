@@ -27,7 +27,7 @@ public sealed class AsciidocListTests
     [InlineData("t::\n\nd\nmore", "Paragraph: {strong:t}\nParagraph [indent*]: d more")]
     [InlineData("a::\nb:: d", "Paragraph: {strong:a}\nParagraph: {strong:b}\nParagraph [indent*]: d")]
     [InlineData("a:: x\nb::: y", "Paragraph: {strong:a}\nParagraph [indent*]: x\nParagraph [indent]: {strong:b}\nParagraph [indent] [indent*]: y")]
-    [InlineData("<1> one\n<.> two", "Paragraph [written <1>*]: one\nParagraph [written <.>*]: two")]
+    [InlineData("<1> one\n<.> two", "Paragraph [written <1>*]: one\nParagraph [written <1>*]: two")]
     [InlineData(":::", "Paragraph: {strong::}")]
     public void Structure(string source, string expected) => Assert.Equal(expected, Of(source));
 

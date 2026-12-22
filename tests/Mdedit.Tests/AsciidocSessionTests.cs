@@ -109,12 +109,26 @@ public sealed class AsciidocSessionTests
         ]);
     }
 
-    private static void Run(Func<IEditorSession, MainWindow, FakeEditorHost, Action[]> steps, Action<string>? last = null)
+    [Fact]
+    public void Tab_passes_over_the_copies_of_a_repeated_cell()
+    {
+        const string Table = "|===\n|a 2*|b |c\n\n|d |e |f |g\n|===\n";
+        Run((_, window, _) =>
+        [
+            () => window.View.PlaceCaret(Table.IndexOf("b |", StringComparison.Ordinal), null),
+            () => window.NewKeyDownEvent(Key.Tab),
+            () => Assert.Equal(Table.IndexOf('c'), window.View.CursorOffset),
+            () => window.NewKeyDownEvent(Key.Tab.WithShift),
+            () => Assert.Equal(Table.IndexOf("b |", StringComparison.Ordinal), window.View.CursorOffset),
+        ], text: Table);
+    }
+
+    private static void Run(Func<IEditorSession, MainWindow, FakeEditorHost, Action[]> steps, Action<string>? last = null, string text = Text)
     {
         string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(directory);
         string file = Path.Combine(directory, "doc.adoc");
-        File.WriteAllText(file, Text);
+        File.WriteAllText(file, text);
         File.WriteAllText(Path.Combine(directory, "tree.txt"), "inside the tree\n");
         File.WriteAllText(Path.Combine(directory, "other.adoc"), "[#part]\n== Part\n");
         try

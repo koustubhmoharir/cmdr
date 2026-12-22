@@ -140,6 +140,28 @@ public sealed class FileIncludeSourceTests : IDisposable
         Assert.Equal("second", _source.Read("a"));
     }
 
+    // The decision for Windows paths, run here on the strings alone: it is not verified on Windows.
+    [Theory]
+    [InlineData(@"C:\docs\a.adoc", @"C:\docs", false)]
+    [InlineData(@"D:\a.adoc", @"\\server\share", false)]
+    [InlineData(@"\\server\share\a.adoc", @"C:\docs", true)]
+    [InlineData("//server/share/a.adoc", @"C:\docs", true)]
+    [InlineData(@"\\.\PhysicalDrive0", @"C:\docs", true)]
+    [InlineData(@"\\.\share\a.adoc", @"\\server\share", true)]
+    [InlineData(@"\\?\GLOBALROOT\Device\Mup\server\share\a", @"C:\docs", true)]
+    [InlineData(@"\??\UNC\server\share\a", @"C:\docs", true)]
+    [InlineData(@"\\?\UNC\server\share\a.adoc", @"C:\docs", true)]
+    [InlineData(@"\\?\C:\docs\a.adoc", @"C:\docs", false)]
+    [InlineData(@"\\server\share\b\a.adoc", @"\\SERVER\Share\docs", false)]
+    [InlineData(@"\\server\share\a.adoc", @"\\?\UNC\server\share\docs", false)]
+    [InlineData(@"\\server\other\a.adoc", @"\\server\share\docs", true)]
+    [InlineData(@"\\other\share\a.adoc", @"\\server\share\docs", true)]
+    [InlineData(@"\\server", @"\\server\share", true)]
+    public void A_path_on_another_machine_or_a_device_is_told_apart(string path, string documentFolder, bool elsewhere)
+    {
+        Assert.Equal(elsewhere, FileIncludeSource.ReachesElsewhere(path, documentFolder));
+    }
+
     private string Write(string name, string text)
     {
         string path = Path.Combine(_folder, name);

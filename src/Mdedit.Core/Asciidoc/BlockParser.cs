@@ -22,6 +22,7 @@ internal sealed partial class BlockParser
     private readonly string _text;
     private DocumentAttributes _attributes = DocumentAttributes.Default;
     private int _depth;
+    private int _cellDepth;
     private bool _bibliography;
 
     private BlockParser(string text) => _text = text;

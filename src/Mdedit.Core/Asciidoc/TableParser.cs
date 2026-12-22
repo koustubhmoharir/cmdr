@@ -63,7 +63,8 @@ internal sealed class TableParser
     /// <param name="lines">The lines between the delimiters.</param>
     /// <param name="opening">The first character of the delimiter line.</param>
     /// <param name="metadata">The attributes of the table.</param>
-    public static TableData Parse(string text, List<Line> lines, char opening, BlockMetadata metadata)
+    /// <param name="nested">Whether the table is in an AsciiDoc cell, where <c>!</c> separates the cells.</param>
+    public static TableData Parse(string text, List<Line> lines, char opening, BlockMetadata metadata, bool nested)
     {
         string? name = metadata.Get("format");
         Format format = name switch
@@ -73,7 +74,7 @@ internal sealed class TableParser
             "psv" => Format.Psv,
             _ => opening == ',' ? Format.Csv : opening == ':' ? Format.Dsv : Format.Psv,
         };
-        string standard = name == "tsv" ? "\t" : format switch { Format.Csv => ",", Format.Dsv => ":", _ => "|" };
+        string standard = name == "tsv" ? "\t" : format switch { Format.Csv => ",", Format.Dsv => ":", _ => nested ? "!" : "|" };
         string? separator = metadata.Get("separator");
         string delimiter = string.IsNullOrEmpty(separator) ? standard : separator == "\\t" ? "\t" : separator;
 
@@ -510,7 +511,7 @@ internal sealed class TableParser
                 }
             }
 
-            AddCell(spec, pieces, position, line);
+            AddCell(spec, pieces, position, line, isCopy: copy > 1);
             int status = RowStatus();
             if (status >= 0 && (_columnCount != -1 || _advances > 0 || (endOfLine && copy == spec.Repeat)))
             {
@@ -521,12 +522,13 @@ internal sealed class TableParser
         _open = false;
     }
 
-    private void AddCell(CellSpec spec, List<Line> pieces, int position, Line line)
+    private void AddCell(CellSpec spec, List<Line> pieces, int position, Line line, bool isCopy)
     {
         if (_row.Count == 0)
         {
             int previous = _rows.Count > 0 ? _rows[^1].Start : -1;
-            _rowStart = _openLine > previous ? _openLine : Math.Max(_openAt, previous + 1);
+            // A source offset of the row: rows that repeats make of one cell start at the same one.
+            _rowStart = _openLine > previous ? _openLine : Math.Max(_openAt, previous);
         }
 
         while (_covered.GetValueOrDefault(_nextColumn) > _closedRows)
@@ -560,7 +562,7 @@ internal sealed class TableParser
 
         if (column < MaxColumns)
         {
-            _row.Add(new TableCellData(column, pieces, spec.Style, position));
+            _row.Add(new TableCellData(column, pieces, spec.Style, position) { IsCopy = isCopy });
         }
     }
 

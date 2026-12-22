@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Globalization;
 using Mdedit.Core.Render;
 using Shared.Core;
 
@@ -15,46 +16,211 @@ internal sealed partial class Emitter
     /// <summary>The most characters of included files that one document shows.</summary>
     private const int MaxIncluded = 4 << 20;
 
+    /// <summary>The substitutions that change what a code block shows.</summary>
+    private const Substitutions Formatting =
+        Substitutions.Quotes | Substitutions.Attributes | Substitutions.Replacements | Substitutions.Macros;
+
     private readonly IIncludeSource? _includes;
-    private readonly Dictionary<string, string[]?> _read = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IncludedFile?> _read = new(StringComparer.Ordinal);
     private int _included;
+
+    /// <summary>The lines of an included file and the characters they take of the allowance.</summary>
+    private sealed record IncludedFile(string[] Lines, int Length);
 
     private void Code(CodeNode node)
     {
         string? language = CodeLanguages.FirstWord(node.Language);
-        var style = new CellStyle(StyleRole.CodeBlock);
+        Substitutions subs = BlockSubstitutions.Resolve(node.Subs, Substitutions.Verbatim);
         var runs = ImmutableArray.CreateBuilder<Run>(node.Lines.Count);
-        var links = new List<LinkInfo>();
-        foreach (Line line in node.Lines)
+        _inlines.StartBlock();
+        int from = 0;
+        for (int index = 0; index <= node.Lines.Count; index++)
         {
-            ReadOnlySpan<char> content = _text.AsSpan(line.Start, line.Length);
-            if (!LineRules.TryInclude(content, out int targetLength))
+            int targetLength = 0;
+            if (index < node.Lines.Count
+                && !LineRules.TryInclude(_text.AsSpan(node.Lines[index].Start, node.Lines[index].Length), out targetLength))
             {
-                runs.Add(RunBuilder.Line(_text, line.Start, line.End, style, node.Start));
                 continue;
             }
 
-            string target = node.Attributes.Substitute(_text.Substring(line.Start + 9, targetLength));
-            // Content with no character has nowhere for the caret to rest, so the directive stays.
-            if (!IsSource(target) && Read(target) is { } included && included.Any(text => text.Length > 0))
+            // The lines since the last directive, then the directive: it is read before the block's text is substituted.
+            CodeLines(node, from, index, subs, runs);
+            if (index < node.Lines.Count)
             {
-                AddIncluded(runs, included, line.Start - node.Start);
+                IncludeInCode(node, node.Lines[index], targetLength, runs);
             }
-            else
+
+            from = index + 1;
+        }
+
+        ImmutableArray<Run> shown = subs.HasFlag(Substitutions.Callouts) ? NumberCallouts(node, runs.ToImmutable()) : runs.ToImmutable();
+        AddCode(node, node.Start, node.End, shown, language, _inlines.Links, Relative(_inlines.Spans, node.Start));
+    }
+
+    /// <summary>The runs of the lines <c>[from, to)</c> of a code block: as written, unless its <c>subs</c> ask for more.</summary>
+    private void CodeLines(CodeNode node, int from, int to, Substitutions subs, ImmutableArray<Run>.Builder runs)
+    {
+        var style = new CellStyle(StyleRole.CodeBlock);
+        if ((subs & Formatting) == 0)
+        {
+            for (int index = from; index < to; index++)
             {
-                Run written = RunBuilder.Line(_text, line.Start, line.End, style, node.Start);
-                runs.Add(written with { Cells = written.Cells.Select(cell => cell with { LinkId = links.Count }).ToImmutableArray() });
-                links.Add(new LinkInfo(links.Count, target, line.Start, line.End, false));
+                runs.Add(RunBuilder.Line(_text, node.Lines[index].Start, node.Lines[index].End, style, node.Start));
+            }
+
+            return;
+        }
+
+        if (from >= to)
+        {
+            return;
+        }
+
+        List<Line> lines = node.Lines.GetRange(from, to - from);
+        var options = new InlineOptions { Attributes = node.Attributes, Subs = subs, KeepIndent = true, HardBreaks = true };
+        InlineText text = _inlines.Parse(lines, options);
+        var shown = new List<Atom>(text.Count);
+        for (int index = 0; index < text.Count; index++)
+        {
+            if (!text[index].IsHidden)
+            {
+                shown.Add(text[index]);
             }
         }
 
-        AddCode(node, node.Start, node.End, runs.ToImmutable(), language, links.ToImmutableArray());
+        int start = 0;
+        int line = 0;
+        for (int index = 0; index <= shown.Count; index++)
+        {
+            if (index < shown.Count && !(shown[index].Char == '\n' && shown[index].HardBreak))
+            {
+                continue;
+            }
+
+            var builder = new RunBuilder(node.Start);
+            WriteLine(builder, shown, start, index, style);
+            runs.Add(new Run(builder.Finish()[0].Cells, lines[Math.Min(line, lines.Count - 1)].Start - node.Start));
+            start = index + 1;
+            line++;
+        }
     }
 
-    private void AddCode(Node node, int start, int end, ImmutableArray<Run> runs, string? language, ImmutableArray<LinkInfo> links)
+    private void IncludeInCode(CodeNode node, Line line, int targetLength, ImmutableArray<Run>.Builder runs)
+    {
+        var style = new CellStyle(StyleRole.CodeBlock);
+        string target = node.Attributes.Substitute(_text.Substring(line.Start + 9, targetLength));
+
+        // Content with no character has nowhere for the caret to rest, so the directive stays.
+        if (!IsSource(target) && Read(target) is { } included && included.Any(text => text.Length > 0))
+        {
+            AddIncluded(runs, included, line.Start - node.Start);
+            return;
+        }
+
+        Run written = RunBuilder.Line(_text, line.Start, line.End, style, node.Start);
+        int link = _inlines.AddWrittenLink(target, line.Start, line.End);
+        runs.Add(written with { Cells = written.Cells.Select(cell => cell with { LinkId = link }).ToImmutableArray() });
+    }
+
+    /// <summary>
+    /// The runs with each callout <c>&lt;.&gt;</c> of the block's lines as its number, the digits standing where the dot is.
+    /// </summary>
+    private ImmutableArray<Run> NumberCallouts(CodeNode node, ImmutableArray<Run> runs)
+    {
+        var numbers = new Dictionary<int, string>();
+        foreach (Line line in node.Lines)
+        {
+            ReadOnlySpan<char> content = _text.AsSpan(line.Start, line.Length);
+            if (LineRules.TryInclude(content, out _))
+            {
+                continue;
+            }
+
+            foreach (int dot in AutomaticCallouts(content))
+            {
+                numbers[line.Start + dot - node.Start] = (numbers.Count + 1).ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        if (numbers.Count == 0)
+        {
+            return runs;
+        }
+
+        return runs.Select(run => run with
+        {
+            Cells = run.Cells.SelectMany(cell =>
+                cell.Text == "." && cell.IsMapped && numbers.TryGetValue(cell.Offset, out string? number)
+                    ? number.Select(digit => cell with { Text = digit.ToString() })
+                    : [cell]).ToImmutableArray(),
+        }).ToImmutableArray();
+    }
+
+    /// <summary>
+    /// The places of the dots of the <c>&lt;.&gt;</c> and <c>&lt;!--.--&gt;</c> callouts of a line, in order. Callouts stand at the
+    /// end of a line, a blank at most between two, and one after a backslash is text.
+    /// </summary>
+    private static List<int> AutomaticCallouts(ReadOnlySpan<char> line)
+    {
+        var dots = new List<int>();
+        int end = line.TrimEnd().Length;
+        while (end > 2 && line[end - 1] == '>')
+        {
+            bool comment = end > 6 && line[..(end - 1)].EndsWith("--");
+            int last = end - (comment ? 4 : 2);
+            int index = last;
+            if (line[index] == '.')
+            {
+                index--;
+            }
+            else
+            {
+                while (index >= 0 && char.IsAsciiDigit(line[index]))
+                {
+                    index--;
+                }
+            }
+
+            int open = comment ? index - 3 : index;
+            if (index == last || open < 0 || !line[open..(index + 1)].SequenceEqual(comment ? "<!--" : "<"))
+            {
+                break;
+            }
+
+            bool escaped = open > 0 && line[open - 1] == '\\';
+            if (!escaped && line[last] == '.')
+            {
+                dots.Add(last);
+            }
+
+            end = open - (escaped ? 1 : 0);
+            end -= end > 0 && line[end - 1] == ' ' ? 1 : 0;
+        }
+
+        dots.Reverse();
+        return dots;
+    }
+
+    private void AddCode(
+        Node node,
+        int start,
+        int end,
+        ImmutableArray<Run> runs,
+        string? language,
+        ImmutableArray<LinkInfo> links,
+        ImmutableArray<InlineSpan> spans = default)
     {
         string? languageId = CodeLanguages.Normalize(language);
-        Add(node, BlockKind.Code, start, end, CodeColoring.Apply(_colorizer, runs, languageId), language: language, languageId: languageId, links: links);
+        Add(
+            node,
+            BlockKind.Code,
+            start,
+            end,
+            CodeColoring.Apply(_colorizer, runs, languageId),
+            language: language,
+            languageId: languageId,
+            spans: spans,
+            links: links);
     }
 
     /// <summary>
@@ -80,35 +246,52 @@ internal sealed partial class Emitter
         }
     }
 
-    /// <summary>The lines of an included file, or null when it is not shown.</summary>
+    /// <summary>
+    /// The lines of an included file, or null when it is not shown. Once a file does not fit in what may still be shown, no
+    /// more is read.
+    /// </summary>
     private string[]? Read(string target)
     {
-        if (!_read.TryGetValue(target, out string[]? lines))
+        if (!_read.TryGetValue(target, out IncludedFile? file))
         {
-            string? content = _includes?.Read(target);
-            if (content is not null)
+            if (_included >= MaxIncluded)
             {
-                content = content.TrimStart('\uFEFF').Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-                content = content.EndsWith('\n') ? content[..^1] : content;
-                lines = content.Length <= MaxIncluded ? content.Split('\n') : null;
+                return null;
             }
 
-            _read[target] = lines;
+            file = Load(target);
+            _read[target] = file;
         }
 
-        if (lines is null)
+        if (file is null || file.Length > MaxIncluded - _included)
         {
             return null;
         }
 
-        int length = lines.Sum(line => line.Length + 1);
-        if (length > MaxIncluded - _included)
+        _included += file.Length;
+        return file.Lines;
+    }
+
+    /// <summary>Reads a file; null when there is none, or when it is too long, which uses up the allowance.</summary>
+    private IncludedFile? Load(string target)
+    {
+        string? content = _includes?.Read(target);
+        if (content is null)
         {
             return null;
         }
 
-        _included += length;
-        return lines;
+        content = content.TrimStart('\uFEFF').Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        content = content.EndsWith('\n') ? content[..^1] : content;
+
+        // Each line counts one more than its characters, and it is not split before it is known to fit.
+        if (content.Length + 1 > MaxIncluded - _included)
+        {
+            _included = MaxIncluded;
+            return null;
+        }
+
+        return new IncludedFile(content.Split('\n'), content.Length + 1);
     }
 
     private static bool IsSource(string target) =>
@@ -130,15 +313,23 @@ internal sealed partial class Emitter
             return;
         }
 
-        IncludeLink(node);
+        // A paragraph that links to the included file.
+        var builder = new RunBuilder(node.Start);
+        _inlines.StartBlock();
+        Write(builder, IncludeLabel(node), new CellStyle(StyleRole.Body), keepIndent: false);
+        Add(node, BlockKind.Paragraph, node.Start, node.End, builder.Finish(), links: _inlines.Links);
     }
 
-    /// <summary>A paragraph that links to the included file, or the directive as written when the file should have been shown.</summary>
-    private void IncludeLink(IncludeNode node)
+    /// <summary>
+    /// The text of an include that is not shown, as a link: the label or the target of an AsciiDoc file, else the directive as
+    /// written, since its file should have been shown.
+    /// </summary>
+    private InlineText IncludeLabel(IncludeNode node)
     {
         Line line = node.Line;
         Line label = line;
-        if (IsSource(node.Target))
+        bool source = IsSource(node.Target);
+        if (source)
         {
             label = new Line(line.Start + 9, line.Start + 9 + node.TargetLength, line.Break);
             int open = label.End + 1;
@@ -154,18 +345,15 @@ internal sealed partial class Emitter
             }
         }
 
-        var builder = new RunBuilder(node.Start);
-        var options = new InlineOptions { Attributes = node.Attributes, Verbatim = true };
-        _inlines.StartBlock();
+        var options = new InlineOptions { Attributes = node.Attributes, Subs = source ? Substitutions.Attributes : Substitutions.None };
         InlineText shown = _inlines.Parse([label], options);
+        int link = _inlines.AddWrittenLink(node.Target, line.Start, line.End);
         for (int index = 0; index < shown.Count; index++)
         {
-            shown[index].Link = 0;
+            shown[index].Link = link;
             shown[index].Flags |= InlineStyle.Link;
         }
 
-        Write(builder, shown, new CellStyle(StyleRole.Body), keepIndent: false);
-        ImmutableArray<LinkInfo> links = ImmutableArray.Create(new LinkInfo(0, node.Target, line.Start, line.End, false));
-        Add(node, BlockKind.Paragraph, node.Start, node.End, builder.Finish(), links: links);
+        return shown;
     }
 }

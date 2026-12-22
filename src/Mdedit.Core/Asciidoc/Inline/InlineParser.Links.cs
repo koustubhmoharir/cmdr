@@ -7,6 +7,14 @@ internal sealed partial class InlineParser
 {
     private static readonly string[] Schemes = ["https", "http", "file", "ftp", "irc"];
 
+    /// <summary>Records a link over the source <c>[start, end)</c> whose cells the caller marks, and returns its id.</summary>
+    public int AddWrittenLink(string url, int start, int end)
+    {
+        int id = _links.Count;
+        _links.Add(new LinkInfo(id, url, start, end, false));
+        return id;
+    }
+
     /// <summary>Records a link over the construct <c>[from, to)</c> and returns its id.</summary>
     private int AddLink(string url, int from, int to, bool autolink)
     {

@@ -218,7 +218,7 @@ internal sealed partial class BlockParser
         Nested(content, container.Children);
         if (context == "quote")
         {
-            Attribution(container.Children, metadata, closing, end);
+            Attribution(container.Children, container.Attributes, metadata, closing, end);
         }
     }
 
@@ -231,7 +231,7 @@ internal sealed partial class BlockParser
     }
 
     /// <summary>The <c>— author, source</c> of a quote whose attribute line names them.</summary>
-    private void Attribution(List<Node> nodes, BlockMetadata metadata, int start, int end)
+    private static void Attribution(List<Node> nodes, DocumentAttributes attributes, BlockMetadata metadata, int start, int end)
     {
         string credit = string.Join(", ", new[] { metadata.Second ?? metadata.Get("attribution"), metadata.Third ?? metadata.Get("citetitle") }
             .Where(part => !string.IsNullOrEmpty(part)));
@@ -240,7 +240,7 @@ internal sealed partial class BlockParser
             return;
         }
 
-        nodes.Add(new TextNode { Attributes = _attributes, Lines = [], Prefix = "\u2014 " + credit, Start = start, End = end });
+        nodes.Add(new TextNode { Attributes = attributes, Lines = [], Prefix = "\u2014 " + credit, Start = start, End = end });
     }
 
     private void Verse(List<Node> nodes, BlockMetadata metadata, List<Line> content, int start, int end, int closing)
@@ -260,17 +260,86 @@ internal sealed partial class BlockParser
             });
         }
 
-        Attribution(container.Children, metadata, closing, end);
+        Attribution(container.Children, container.Attributes, metadata, closing, end);
     }
 
     private void Table(List<Node> nodes, BlockMetadata metadata, Line opening, List<Line> content, int start, int end)
     {
-        TableData table = TableParser.Parse(_text, content, _text[opening.Start], metadata);
+        bool nested = _cellDepth > 0 && _text[opening.Start] == '!';
+        TableData table = TableParser.Parse(_text, content, _text[opening.Start], metadata, nested);
         nodes.Add(Placed(new TableNode { Attributes = _attributes, Table = table }, start, end, metadata));
+        CellBlocks(table);
+    }
+
+    /// <summary>
+    /// The pieces of a cell with an empty line where the source has empty lines between two of them: blocks are ended by them.
+    /// </summary>
+    private List<Line> WithEmptyLines(List<Line> pieces)
+    {
+        var lines = new List<Line>(pieces.Count);
+        foreach (Line piece in pieces)
+        {
+            if (lines.Count > 0)
+            {
+                ReadOnlySpan<char> gap = _text.AsSpan(lines[^1].End, piece.Start - lines[^1].End);
+                int first = gap.IndexOfAny('\r', '\n');
+                int next = first < 0 ? -1 : first + (gap[first..].StartsWith("\r\n") ? 2 : 1);
+                if (next >= 0 && next + Chars.Blanks(gap, next) is var blank && blank < gap.Length && gap[blank] is '\r' or '\n')
+                {
+                    int at = lines[^1].End + blank;
+                    lines.Add(new Line(at, at, at));
+                }
+            }
+
+            lines.Add(piece);
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// Reads the content of each AsciiDoc cell (style <c>a</c>) as blocks. Such a cell is a document of its own: its attribute
+    /// entries hold in it alone. The copies of a repeated cell share its blocks.
+    /// </summary>
+    private void CellBlocks(TableData table)
+    {
+        if (_depth >= MaxDepth)
+        {
+            return;
+        }
+
+        List<Node>? repeated = null;
+        foreach (TableRowData row in table.Rows)
+        {
+            for (int index = 0; index < row.Cells.Count; index++)
+            {
+                TableCellData cell = row.Cells[index];
+                if (table.StyleOf(cell, row.IsHeader) != 'a')
+                {
+                    continue;
+                }
+
+                if (!cell.IsCopy || repeated is null)
+                {
+                    (DocumentAttributes attributes, bool bibliography, int level) = (_attributes, _bibliography, _bibliographyLevel);
+                    repeated = [];
+                    _cellDepth++;
+                    Nested(WithEmptyLines(cell.Pieces), repeated);
+                    _cellDepth--;
+                    (_attributes, _bibliography, _bibliographyLevel) = (attributes, bibliography, level);
+                }
+
+                row.Cells[index] = cell with { Blocks = repeated };
+            }
+        }
     }
 
     private CodeNode Code(List<Line> content, string? language, BlockMetadata metadata, int start, int end) =>
-        Placed(new CodeNode { Attributes = _attributes, Lines = TrimBlank(content), Language = language }, start, end, metadata);
+        Placed(
+            new CodeNode { Attributes = _attributes, Lines = TrimBlank(content), Language = language, Subs = metadata.Get("subs") },
+            start,
+            end,
+            metadata);
 
     private static List<Line> TrimBlank(List<Line> lines)
     {
@@ -362,7 +431,7 @@ internal sealed partial class BlockParser
         container.Children.Add(Text(lines, metadata));
         if (style == "quote")
         {
-            Attribution(container.Children, metadata, end, end);
+            Attribution(container.Children, container.Attributes, metadata, end, end);
         }
 
         return true;
@@ -388,7 +457,7 @@ internal sealed partial class BlockParser
         }
 
         nodes.Add(Placed(
-            new CodeNode { Attributes = _attributes, Lines = lines.ConvertAll(line => line.Skip(indent)) },
+            new CodeNode { Attributes = _attributes, Lines = lines.ConvertAll(line => line.Skip(indent)), Subs = metadata.Get("subs") },
             metadata.AttributeStart >= 0 ? metadata.AttributeStart : lines[0].Start,
             lines[^1].End,
             metadata));
@@ -438,6 +507,7 @@ internal sealed partial class BlockParser
                 Lines = lines,
                 HardBreaks = metadata.HasOption("hardbreaks") || _attributes.Has("hardbreaks-option"),
                 Bibliography = _bibliography,
+                Subs = metadata.Get("subs"),
             },
             lines[0].Start + Chars.Blanks(first),
             lines[^1].End,
@@ -491,17 +561,18 @@ internal sealed partial class BlockParser
         });
         var quote = Placed(new ContainerNode { Attributes = _attributes, Shape = ContainerShape.Quote }, lines[0].Start, lines[^1].End, metadata);
         nodes.Add(quote);
-        Line? credit = null;
+        // The credit takes the attributes before the quoted lines, which can change them.
+        TextNode? credit = null;
         if (inner.Count > 1 && _text.AsSpan(inner[^1].Start, inner[^1].Length).StartsWith("-- "))
         {
-            credit = inner[^1];
+            credit = Credit(inner[^1]);
             inner.RemoveAt(inner.Count - 1);
         }
 
         Nested(inner, quote.Children);
-        if (credit is { } line)
+        if (credit is not null)
         {
-            quote.Children.Add(Credit(line));
+            quote.Children.Add(credit);
         }
     }
 

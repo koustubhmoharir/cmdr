@@ -50,13 +50,19 @@ internal sealed partial class InlineParser
             }
             else if (counter)
             {
-                string number = _catalog.Count(name[(name.IndexOf(':') + 1)..].ToString());
+                string arguments = name[(name.IndexOf(':') + 1)..].ToString();
+                int? place = _options.Repeated ? null : _text[open].Offset;
+                string number = _catalog.Count(arguments, _options.Attributes, place);
                 Expand(open, close + 1, name.StartsWith("counter2:") ? string.Empty : number, markup: false);
             }
             else if (!name.StartsWith("set:"))
             {
                 string key = name.ToString();
-                if (_options.Attributes.Reference(key) is { } value)
+                if (_catalog.Counter(key.ToLowerInvariant(), _options.Attributes) is { } counted)
+                {
+                    Expand(open, close + 1, counted, markup: false);
+                }
+                else if (_options.Attributes.Reference(key) is { } value)
                 {
                     Expand(open, close + 1, value, markup: _options.Attributes.Has(key.ToLowerInvariant()) || IsMarkupIntrinsic(key));
                 }
@@ -215,6 +221,12 @@ internal sealed partial class InlineParser
 
     private void Decode(int from, int to)
     {
+        if (_options.ForId)
+        {
+            _text.Hide(from, to);
+            return;
+        }
+
         string reference = _text.Shown(from, to);
         string decoded = WebUtility.HtmlDecode(reference);
         if (decoded == reference || decoded.Length == 0 || decoded.Length > 2)

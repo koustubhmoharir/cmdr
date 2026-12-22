@@ -22,6 +22,13 @@ internal static class SourceLength
     public static int Of(RenderDocument doc, RenderBlock block, Run run, int index) => Of(doc.Text, block.Start, block.End, run, index);
 
     /// <summary>
+    /// As <see cref="Of(RenderDocument, RenderBlock, Run, int)"/>, for a caller that measures many cells of one run: it passes
+    /// the same <paramref name="others"/> each time, so that the run is read once.
+    /// </summary>
+    public static int Of(RenderDocument doc, RenderBlock block, Run run, int index, MappedOffsets others) =>
+        Of(doc.Text, block.Start, block.End, run, index, others);
+
+    /// <summary>
     /// The source length of the cell at <paramref name="index"/> of <paramref name="run"/>, for a block whose source is given by its text and bounds
     /// (the lowering has no document yet).
     /// </summary>
@@ -30,7 +37,10 @@ internal static class SourceLength
     /// <param name="blockEnd">The absolute offset of the block's end, exclusive.</param>
     /// <param name="run">The run.</param>
     /// <param name="index">The index of the cell in the run.</param>
-    public static int Of(string text, int blockStart, int blockEnd, Run run, int index)
+    public static int Of(string text, int blockStart, int blockEnd, Run run, int index) =>
+        Of(text, blockStart, blockEnd, run, index, new MappedOffsets(run));
+
+    private static int Of(string text, int blockStart, int blockEnd, Run run, int index, MappedOffsets others)
     {
         Cell cell = run.Cells[index];
         int absolute = blockStart + cell.Offset;
@@ -44,7 +54,7 @@ internal static class SourceLength
         {
             Match entity = EntityPattern.Match(text, absolute);
             int length = entity.Success ? Math.Min(entity.Length, limit - absolute) : 0;
-            if (length > 0 && !OtherCellInside(run, cell.Offset, length))
+            if (length > 0 && !others.AnyInside(cell.Offset, length))
             {
                 return length;
             }
@@ -54,7 +64,7 @@ internal static class SourceLength
         if (text[absolute] == '{' && !cell.Text.StartsWith('{'))
         {
             int length = ReferenceLength(text.AsSpan(absolute, limit - absolute));
-            if (length > 0 && !OtherCellInside(run, cell.Offset, length))
+            if (length > 0 && !others.AnyInside(cell.Offset, length))
             {
                 return length;
             }
@@ -88,9 +98,6 @@ internal static class SourceLength
 
         return ends.ToImmutable();
     }
-
-    private static bool OtherCellInside(Run run, int offset, int length) =>
-        run.Cells.Any(other => other.IsMapped && other.Offset > offset && other.Offset < offset + length);
 
     /// <summary>The length of the <c>{name}</c> at the start of <paramref name="text"/>, or 0.</summary>
     private static int ReferenceLength(ReadOnlySpan<char> text)
