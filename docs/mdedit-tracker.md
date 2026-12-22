@@ -117,3 +117,14 @@ The first version is M0–M3.
 - [x] Shift with h/j/k/l/w/b selects; Ctrl+J / Ctrl+K scroll without moving the caret; Back and Forward move to Ctrl+H
       (with Backspace as its alias, since Unix terminals send Ctrl+H as Backspace) and Ctrl+L.
 - [ ] Windows acceptance pass. *(Windows)*
+
+## AsciiDoc
+
+- [x] `IDocumentSyntax`, the seam for a second markup language; a language whose view cannot be edited has read mode and edit mode.
+- [x] Own parser with Asciidoctor as the reference; includes as links (AsciiDoc files) or in place (other files).
+- [x] Source highlighting for AsciiDoc and an own grammar for Markdown, with one quiet colour for code.
+- [x] Opens in termex (`.adoc`, `.asciidoc`, `.asc`, `--as adoc`); "AsciiDoc files" in the browser's file types.
+- [ ] Typing in the rendered view.
+- [ ] The fold gutter of edit mode shows its arrows on the wrong rows when lines above the screen are wrapped, in Markdown too. The
+      gutter is that of the Terminal.Gui.Editor package.
+- [ ] Windows acceptance pass, with includes: a device name or a pipe as the target must not be read. *(Windows)*

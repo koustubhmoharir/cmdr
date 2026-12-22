@@ -6,6 +6,26 @@
 Implementation notes for [mdedit-design.md](mdedit-design.md), written per milestone. The design says what mdedit does;
 this file fixes the types and rules the code and its tests follow.
 
+## Markup languages
+
+`IDocumentSyntax` (Mdedit.Core) is what the window needs of a markup language: parse a text to a `RenderDocument`, copy a range as
+source, name the anchors, and say whether the rendered view can be edited. `MarkdownSyntax` and `AsciidocSyntax` implement it. Layout,
+caret, selection, search, folds, the outline and links work on the `RenderDocument` alone. In Mdedit.Tui, `DocumentLanguage` pairs a
+syntax with the highlighting of its source, and each language has a `DocumentEditorFactory`.
+
+**AsciiDoc** (`Mdedit.Core/Asciidoc`) is our own parser. The rules are those of Asciidoctor (Ruby, 2.0.26), whose output is the reference:
+
+- `BlockParser` makes a tree of `Node`s from the lines, `Catalog` collects ids and reference texts, and `Emitter` lowers the tree to
+  leaf blocks. No text is rewritten: every shown character is a source character with its offset, or synthetic.
+- `InlineParser` runs Asciidoctor's substitutions in its order (passthroughs, quotes, attributes, replacements, macros) as passes over
+  `Atom`s. A pass hides or restyles atoms, so offsets are kept. Each pass finds closing marks through a table made once, which
+  keeps it linear.
+- A block whose look does not follow from its source text alone (an attribute, the title of a cross reference, an included file) has
+  a `ContentKey`, so that the layout cache tells two such blocks apart.
+- Deliberate differences: directives are not evaluated, typographic replacements are not made, and the address of a link keeps marks
+  that Asciidoctor pairs as formatting.
+- `IIncludeSource` reads included files; `FileIncludeSource` (Mdedit.Tui) takes regular local text files up to 1 MB.
+
 ## Render core (M2a, Mdedit.Core)
 
 Namespace `Mdedit.Core.Render`. No Terminal.Gui types. Everything here is pure and immutable once built.

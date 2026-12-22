@@ -1,6 +1,7 @@
 # mdedit
 
-A terminal viewer and editor for Markdown files. It shows the file rendered: headings, lists, quotes, tables, code blocks
+A terminal viewer and editor for Markdown and AsciiDoc files. This guide describes Markdown; [AsciiDoc](#asciidoc) says what
+differs there. It shows the file rendered: headings, lists, quotes, tables, code blocks
 and links look as they will read. A file opens in read mode, where the text cannot change (see Read mode). `e` makes the
 rendered text editable, and Alt+E shows the source (edit mode), in the same tab with the same undo history. You move a
 cursor through the rendered text, select, search and copy, and you edit the text or the source. Ctrl+S saves the file, and
@@ -11,6 +12,7 @@ SDK and the Terminal.Gui submodule.
 
 ```sh
 termex path/to/notes.md
+termex path/to/notes.adoc
 termex --as md path/to/notes.txt
 ```
 
@@ -21,6 +23,7 @@ mdedit has no executable of its own. `./publish.ps1` publishes termex, which hos
 ```sh
 termex <file>
 termex --as md <file>
+termex --as adoc <file>
 ```
 
 termex opens a Markdown file in read mode (see Read mode). A path that does not exist asks to create it (see New files).
@@ -240,6 +243,27 @@ Other languages are coloured when the highlighter has a grammar for their name; 
 plain. Colouring uses the TextMate grammars of the Terminal.Gui fork, which need the native Oniguruma library
 (`onigwrap`) that ships with the application: without it, all code is shown plain. The code keeps its colours when a
 line wraps.
+
+## AsciiDoc
+
+`.adoc`, `.asciidoc` and `.asc` files are shown rendered as Markdown files are, with the same keys for moving, searching,
+copying, folding, links and the outline. The differences:
+
+- **The rendered view is read-only.** There is read mode and edit mode, and no editable view: `e` and Alt+E show the source,
+  and Alt+E or Alt+R goes back. Alt+C copies the AsciiDoc source.
+- **What is shown** follows the rules of [Asciidoctor](https://asciidoctor.org): sections, paragraphs, nested, ordered,
+  callout and description lists, listing, literal, example, sidebar, quote and open blocks, admonitions, tables, images (as
+  their text), inline formatting, attributes and cross references. The text is shown as it is written, so quotes, dashes
+  and `(C)` are not replaced by symbols, and superscripts and subscripts keep their marks.
+- **Not evaluated:** both branches of `ifdef` and `ifndef` are shown, with the directives as dim lines, as are comments
+  and attribute entries. Formulas (`stem:`) are shown as written.
+- **Includes:** an `include::` of an AsciiDoc file is shown as a link to it, with the `label` attribute, or the first
+  value in its brackets, as its text. The content of any other file is shown in place: inside a listing as part of it, elsewhere
+  as a code block. `tag` and `lines` are not applied. A file that cannot be read, is not text or is over 1 MB leaves the
+  directive as written. A search that matches included text goes to the include line, and copying a selection that has
+  the line copies the included text. A change to an included file shows after the next change of the document or when it is opened again.
+- **Links:** `<<id>>` and `xref:` go to the id or the section, in this file or in another.
+- A table of more than 200,000 cells is shown as its source.
 
 ## Edit mode
 

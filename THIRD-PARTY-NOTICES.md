@@ -13,6 +13,7 @@ The versions are the ones the build resolves. When a dependency changes, update 
 |---|---|---|---|---|
 | Terminal.Gui (fork, built from the `Terminal.Gui` submodule) | 2.6.0 | MIT | Copyright 2007-2011 Novell Inc; Copyright 2017 Microsoft Corp | https://github.com/gui-cs/Terminal.Gui |
 | Terminal.Gui.Editor | 2.5.7 | MIT | Copyright (c) gui.cs | https://github.com/tui-cs/Editor |
+| Asciidoctor (not shipped; the AsciiDoc parser of mdedit is written after its rules) | 2.0.26 | MIT | Copyright (C) 2012-present Dan Allen, Sarah White, Ryan Waldron, and the individual contributors to Asciidoctor | https://github.com/asciidoctor/asciidoctor |
 | ColorHelper | 1.8.1 | MIT | Artyom Gritsuk (author) | https://github.com/iamartyom/ColorHelper |
 | JetBrains.Annotations | 2026.2.0 | MIT | Copyright (c) 2016-2025 JetBrains s.r.o. | https://www.jetbrains.com/help/resharper/Code_Analysis__Code_Annotations.html |
 | Markdig | 1.4.2 | BSD-2-Clause | Copyright (c) Alexandre Mutel | https://github.com/xoofx/markdig |

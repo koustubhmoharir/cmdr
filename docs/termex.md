@@ -1,6 +1,6 @@
 # termex
 
-termex is a terminal workspace for Markdown, configuration, delimited data and plain text. Documents
+termex is a terminal workspace for Markdown, AsciiDoc, configuration, delimited data and plain text. Documents
 stay open in tabs, including unsaved changes and undo history, while you browse or work in another tab.
 The editors have guides of their own: [mdedit](mdedit.md), [cfgedit](cfgedit.md)
 and [csvedit](csvedit.md). cmdr and logvu configurations open in tabs too, see
@@ -18,12 +18,13 @@ termex --version
 
 `--version` prints `termex` and the version, and exits. With no arguments termex shows the browser tab in the current directory. A directory must be the only
 operand. Files open in argument order and the first successful open is selected. Relative paths are
-resolved against the launch directory. `--as` takes `text`, `md`, `cfg`, `csv`, `cmdr`, `logvu` or
+resolved against the launch directory. `--as` takes `text`, `md`, `adoc`, `cfg`, `csv`, `cmdr`, `logvu` or
 `cleanup` and exactly one file. A missing file in an existing directory offers to create a document in memory. Save writes it to disk.
 
-By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, a cmdr or logvu configuration opens in its
+By default `.md`, `.markdown`, `.mdown` and `.mkd` open in Markdown, `.adoc`, `.asciidoc` and `.asc` in AsciiDoc, a cmdr or logvu configuration opens in its
 tab (see below), recognized configuration file names open in cfgedit, and `.csv`, `.tsv` and `.tab` open in csvedit. A Markdown
-document opens in read mode, as in mdedit: `e` makes the view editable.
+document opens in read mode, as in mdedit: `e` makes the view editable. So does an AsciiDoc
+document, whose view is always read-only: `e` shows its source.
 Other files open as text. A file that more than one editor matches opens in the first of them, without a question.
 Open with in the browser offers every editor, the default first; for a cmdr or logvu configuration that includes
 cfgedit. A file already open is focused instead of opened again. Close it first to use a different editor.
@@ -364,7 +365,7 @@ Existing encoding, BOM and line endings are retained. Disk changes are checked o
 with choices to reload or keep your work.
 
 Text is coloured by language: C#, C and C++, Go, Java, JavaScript, Python, PowerShell, VB, SQL, HTML, CSS, XML, JSON (with
-comments, and JSON5), YAML, TOML, `.env`, shell scripts and Markdown. The language comes from the file name, or from the `#!` line
+comments, and JSON5), YAML, TOML, `.env`, shell scripts, Markdown and AsciiDoc. The language comes from the file name, or from the `#!` line
 of a script without a known extension. Files over 2 MB (2,097,152 characters), or with a line over 20,000 characters, are
 shown without colours.
 
