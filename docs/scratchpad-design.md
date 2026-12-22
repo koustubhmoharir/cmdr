@@ -47,9 +47,10 @@ Second line.
   border. Coordinates may be negative. Without `w` or `h` the block is as large as its content and caption. A given size is at least 3.
 - **Caption.** The block title (`.Release plan`).
 - **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them, or `~` for a column
-  as wide as its text. Other viewers read the numbers as proportions. `%header` makes the first row a header.
-- **Lines that AsciiDoc would read as structure** (an empty item, an empty line or a line that starts like a list item inside an
-  item or cell) are written with `{empty}` in front. The editor does not show it.
+  as wide as its text. The width of a single column is written `1*12`. Other viewers read the numbers as proportions. `%header` makes the first row a header.
+- **Text that AsciiDoc would read as structure or drop** in an item, cell or caption is written with `{empty}`: in front of an
+  empty line or one that starts like a list item, a block or a directive, behind a line that ends in a blank, and after a `::`
+  that would make a term. The editor does not show it.
 - **Limits.** Coordinates lie within ±1,000,000 and sizes within 10,000. A scratchpad has at most 1 MB.
 - **Order.** A later block is in front of an earlier one where they overlap.
 

@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mdedit.Core.Tests" />
+    <InternalsVisibleTo Include="Scratchpad.Core" />
     <InternalsVisibleTo Include="Mdedit.Tests" />
   </ItemGroup>
 
