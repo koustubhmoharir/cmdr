@@ -1,0 +1,79 @@
+using Scratchpad.Core.Canvas;
+using Shared.Tui;
+using Terminal.Gui.Input;
+
+namespace Scratchpad.Tui;
+
+/// <summary>The key hints of a scratchpad: the few keys that matter where the cursor is.</summary>
+internal static class ScratchpadHints
+{
+    private static readonly Hint Outline = KeyHints.Bound(PadWindow.OutlineKey, "Alt+O Outline");
+    private static readonly Hint Back = KeyHints.Bound(Key.Esc, "Esc Back");
+    private static readonly Hint Caption = KeyHints.Bound(Key.F2, "F2 Caption");
+
+    public static Hint Canvas { get; } = KeyHints.Join(
+        KeyHints.Plain("Type to write"),
+        KeyHints.Bound(Key.InsertChar, "Ins New block"),
+        KeyHints.Bound(Key.Tab, "Tab Next block"),
+        Outline);
+
+    public static Hint Edge { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Onto block"),
+        KeyHints.Plain("⇧←↑→↓ Resize"),
+        Caption,
+        Outline);
+
+    public static Hint Block { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Go in"),
+        KeyHints.Plain("⇧←↑→↓ Move"),
+        Caption,
+        KeyHints.Bound(Key.Delete, "Del Remove"),
+        Outline);
+
+    public static Hint Item { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Edit"),
+        KeyHints.Bound(Key.InsertChar, "Ins New item"),
+        KeyHints.Bound(Key.Delete, "Del Remove"),
+        KeyHints.Plain("Alt+↑↓ Move"),
+        KeyHints.Bound(Key.Tab, "Tab Level"),
+        Back);
+
+    public static Hint Cell { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Edit"),
+        KeyHints.Bound(Key.InsertChar, "Ins New row"),
+        KeyHints.Bound(Key.Delete, "Del Clear"),
+        KeyHints.Plain("Alt+←↑→↓ Move"),
+        Back);
+
+    public static Hint InText { get; } = KeyHints.Join(
+        Back,
+        KeyHints.Bound(Key.Tab, "Tab Indent"),
+        Caption);
+
+    public static Hint InItem { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter New item"),
+        KeyHints.Bound(Key.Enter.WithShift, "⇧Enter New line"),
+        KeyHints.Bound(Key.Tab, "Tab Level"),
+        Back);
+
+    public static Hint InCell { get; } = KeyHints.Join(
+        KeyHints.Bound(Key.Enter, "Enter Cell below"),
+        KeyHints.Bound(Key.Enter.WithShift, "⇧Enter New line"),
+        KeyHints.Bound(Key.Tab, "Tab Next cell"),
+        Back);
+
+    /// <summary>The palette's key and the quit key, at the right edge.</summary>
+    public static Hint Right { get; } = KeyHints.Join(CommandPalette.Hint, KeyHints.Bound(Key.Q.WithCtrl, "^Q Quit"));
+
+    public static Hint For(PadCursor cursor) => cursor switch
+    {
+        CanvasCursor => Canvas,
+        EdgeCursor => Edge,
+        OnBlockCursor => Block,
+        ItemCursor => Item,
+        GridCursor => Cell,
+        TextCursor { Place.Kind: TextPlaceKind.Item } => InItem,
+        TextCursor { Place.Kind: TextPlaceKind.Cell } => InCell,
+        _ => InText,
+    };
+}

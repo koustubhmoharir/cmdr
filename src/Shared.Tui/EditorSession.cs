@@ -91,3 +91,23 @@ public interface IEditorNavigation : IEditorHistory
 {
     void GoToFragment(string fragment);
 }
+
+/// <summary>
+/// Optional: a host that can close a document and open its file in another editor, for an editor whose file has stopped being one
+/// of its kind.
+/// </summary>
+public interface IEditorHostReopen
+{
+    /// <summary>Closes the session, as <see cref="IEditorHost.Close"/> does, and opens its file in the editor with the id.</summary>
+    void Reopen(IEditorSession session, string editorId);
+}
+
+/// <summary>
+/// Optional: a factory that can say why it does not take a file that it would be expected to take. The host asks when it opens the
+/// file in an editor that comes later.
+/// </summary>
+public interface IEditorFactoryRefusal
+{
+    /// <summary>A message for the user, or null when the file is none that the factory would be expected to take.</summary>
+    string? Refusal(string path);
+}

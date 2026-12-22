@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Mdedit.Tests" />
+    <InternalsVisibleTo Include="Scratchpad.Tui" />
+    <InternalsVisibleTo Include="Scratchpad.Tests" />
   </ItemGroup>
 
   <PropertyGroup>

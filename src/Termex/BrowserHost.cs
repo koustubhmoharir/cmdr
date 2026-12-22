@@ -29,6 +29,9 @@ internal interface IBrowserHost
     /// </summary>
     bool OpenNewFile(string path);
 
+    /// <summary>Creates a scratchpad with the name the user gave and opens it, as <see cref="OpenNewFile"/> does a file.</summary>
+    bool OpenNewScratchpad(string path);
+
     /// <summary>
     /// Opens a file in an editor the user chooses, from a menu beside the anchor, or from a centred one when there is no anchor. Returns false when
     /// nothing was opened.

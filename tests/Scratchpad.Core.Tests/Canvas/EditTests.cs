@@ -556,4 +556,16 @@ public class EditTests
         editor.Replace(other);
         Assert.Equal(new CanvasCursor(cell), editor.Cursor);
     }
+
+    [Fact]
+    public void An_empty_block_with_a_caption_stays_when_the_cursor_leaves_it()
+    {
+        var editor = new PadEditor(Pad.Empty("\n"));
+        editor.NewText();
+        editor.SetCaption("Later");
+        editor.Esc();
+        editor.PlaceAt(new PadPoint(50, 50));
+
+        Assert.Equal("Later", Assert.Single(editor.Pad.Blocks).Caption);
+    }
 }

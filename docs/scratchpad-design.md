@@ -1,9 +1,9 @@
-# Scratchpad design (proposal)
+# Scratchpad design
 
 A scratchpad is a file of blocks on an endless two-dimensional canvas: notes, lists and small grids, placed freely. termex opens it
 in an editor of its own and saves every change by itself. The file is ordinary AsciiDoc, so any AsciiDoc viewer shows its content.
 
-Status: being built, see Milestones.
+Status: built. What is left for later is at the end.
 
 ## File format
 
@@ -110,7 +110,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - **F2** on a block edits its caption.
 - **Enter in an item** splits it at the cursor. In an empty nested item it takes the item one level out. Backspace at the start
   of an item joins it to the one before. An item with items under it gets the new one as the first of them.
-- **A text block or list left empty** is removed when the cursor leaves it.
+- **A text block or list left empty** and without a caption is removed when the cursor leaves it.
 - **Esc keeps the changes**, which are saved already. Ctrl+Z takes them back.
 - **Undo.** A run of typing, moving or resizing is one step. Undo is saved like any change. It ends when the tab closes.
 - **Removing** does not ask. Ctrl+Z brings the block back.
@@ -145,12 +145,14 @@ cursor on the block. Blocks without a caption are not listed.
 ## Saving
 
 - Every change is written at once, in the background and atomically (`AtomicFile`). While a write is running, only the newest
-  state waits. Closing the tab waits for the last write.
+  state waits. Closing the tab waits up to 3 seconds for the last write; after that it asks, as for unsaved changes.
+- A new scratchpad is written as soon as it is made.
 - The new text is read back as a scratchpad with the expected blocks before it is written. If that fails, nothing is written and
   the tab shows the error.
 - A failed write leaves the tab marked `*` with the reason. It is tried again at the next change and at intervals.
-- **Changes from outside.** With nothing waiting to be written, the file is reloaded. Otherwise saving pauses, and a question asks
+- **Changes from outside.** With nothing waiting to be written, the file is reloaded, as a step that Ctrl+Z takes back. Otherwise saving pauses, and a question asks
   which version to keep. A file that is no longer a scratchpad pauses saving, and the AsciiDoc editor is offered.
+  A deleted file pauses saving too, and a question offers to keep the scratchpad, which writes it again, or to close it.
 
 ## Projects
 
@@ -161,13 +163,7 @@ cursor on the block. Blocks without a caption are not listed.
 
 mdedit's table view joins the lines of a cell into one, so grid cells need a layout of their own.
 
-## Milestones
+## Later
 
-1. The format and a read-only canvas: borders, captions, all cursor movement, the outline.
-2. Text blocks: editing, automatic saving, undo, changes from outside.
-3. New blocks, moving, resizing, removing, captions.
-4. Lists.
-5. Grids.
-
-Later: the mouse, search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
+The mouse, search, copying blocks, following links, remembering the view, blocks inside items and cells, and csvedit's
 formulas in grids.

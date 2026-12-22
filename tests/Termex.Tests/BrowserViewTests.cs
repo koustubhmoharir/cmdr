@@ -30,6 +30,8 @@ public sealed partial class BrowserViewTests
         public Func<string, string, string?> Guard { get; set; } = (_, _) => null;
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
+        public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
+        public List<string> Scratchpads { get; } = [];
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) { OpenedWith.Add((path, anchor)); return true; }
@@ -1153,6 +1155,25 @@ public sealed partial class BrowserViewTests
     }
 
     [Fact]
+    public void New_scratchpad_from_the_menu_adds_adoc_to_a_name_without_an_extension_and_refuses_an_existing_name()
+    {
+        Scenario(root => Touch(System.IO.Path.Combine(root, "taken.adoc")), Body);
+
+        IEnumerable<bool> Body(Harness h)
+        {
+            var names = new Queue<string>(["taken", "plan"]);
+            var errors = new List<string>();
+            h.Browser.AskName = (_, _, done) => done(names.Dequeue());
+            RunCommand(h, "New scratchpad…");
+            yield return true;
+
+            // The refusal is shown, and the name is asked for again once it is dismissed, here at once.
+            Assert.Contains("already exists", Assert.Single(h.Host.Errors));
+            Assert.Equal(new[] { System.IO.Path.Combine(h.Root, "plan.adoc") }, h.Host.Scratchpads);
+        }
+    }
+
+    [Fact]
     public void New_folder_from_the_menu_asks_with_Folder_as_the_default_and_creates_the_folder()
     {
         Scenario(root => Touch(System.IO.Path.Combine(root, "a.txt")), Body);
@@ -1505,7 +1526,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["New file…", "New folder…", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Equal(["New file…", "New scratchpad…", "New folder…", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1518,7 +1539,7 @@ public sealed partial class BrowserViewTests
         {
             List<string> names = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "Open with…", "New file…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
+            Assert.Equal(["Open", "Open with…", "New file…", "New scratchpad…", "New folder…", "Rename…", "Copy…", "Move…", "Delete", "Delete permanently", "Copy b.txt", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], names);
         }
     }
 
@@ -1545,7 +1566,7 @@ public sealed partial class BrowserViewTests
             yield return true;
             List<string> several = MenuNames(h);
             yield return true;
-            Assert.Equal(["Open", "New file…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
+            Assert.Equal(["Open", "New file…", "New scratchpad…", "New folder…", "Copy…", "Move…", "Delete", "Delete permanently", "Path", "Find", "Find in files", "File types…", .. FormatItemNames(), "Refresh", "Split", "New browser tab", "Open shell here", "Run command…"], several);
         }
     }
 

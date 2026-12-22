@@ -168,16 +168,7 @@ internal sealed partial class MainWindow
     /// Reads the application clipboard's text. Returns false, with an empty text, when the application has no clipboard or it cannot be read.
     /// </summary>
     /// <param name="text">The text read, or empty.</param>
-    private bool TryReadClipboard(out string text)
-    {
-        if (App?.Clipboard is { } clipboard)
-        {
-            return clipboard.TryGetClipboardData(out text);
-        }
-
-        text = string.Empty;
-        return false;
-    }
+    private bool TryReadClipboard(out string text) => AppClipboard.TryRead(App, out text);
 
     /// <summary>Whether the application clipboard holds text, for the right-click menu's Paste entry.</summary>
     private bool ClipboardHasText() => TryReadClipboard(out string text) && text.Length > 0;
@@ -187,5 +178,5 @@ internal sealed partial class MainWindow
     /// clipboard this does nothing.
     /// </summary>
     /// <param name="text">The text to write.</param>
-    private void WriteApplicationClipboard(string text) => App?.Clipboard?.TrySetClipboardData(text);
+    private void WriteApplicationClipboard(string text) => AppClipboard.Write(App, text);
 }

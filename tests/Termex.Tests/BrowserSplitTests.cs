@@ -21,6 +21,8 @@ public sealed class BrowserSplitTests
         public bool OpenFile(string path) { Opened.Add(path); return true; }
         public List<string> OpenedNew { get; } = [];
         public bool OpenNewFile(string path) { OpenedNew.Add(path); return true; }
+        public bool OpenNewScratchpad(string path) { Scratchpads.Add(path); return true; }
+        public List<string> Scratchpads { get; } = [];
         public bool OpenFileAt(string path, SearchQuery query, int line, int column) { OpenedAt.Add((path, query, line, column)); return true; }
         public List<(string Path, SearchQuery Query, int Line, int Column)> OpenedAt { get; } = [];
         public bool OpenWith(string path, System.Drawing.Rectangle? anchor) => true;

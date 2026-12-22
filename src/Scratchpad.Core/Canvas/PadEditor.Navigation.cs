@@ -28,6 +28,36 @@ public sealed partial class PadEditor
     public bool GoTo(int id) => Command(Run.None, () => Find(id) is { } block && Select(OnFirstCell(block)));
 
     /// <summary>
+    /// Puts back a cursor that was kept, or the nearest one that there is now; <paramref name="cell"/> is where it was on the
+    /// canvas, for a cursor whose block is gone.
+    /// </summary>
+    public bool MoveTo(PadCursor cursor, PadPoint cell)
+    {
+        ArgumentNullException.ThrowIfNull(cursor);
+        return Command(Run.None, () => Select(Valid(cursor, cell)));
+    }
+
+    /// <summary>Ctrl+A: the whole text, all items or all cells, with the cursor at the end.</summary>
+    public bool SelectAll() => Command(Run.None, () => Cursor switch
+    {
+        TextCursor text => Select(text with
+        {
+            Anchor = 0,
+            Offset = TextOf(Find(text.Block)!, text.Place).Length,
+            Wanted = null,
+        }),
+        ItemCursor item => Select(item with { Anchor = 0, Item = ((ListBlock)Find(item.Block)!).Items.Length - 1 }),
+        GridCursor cell when Find(cell.Block) is GridBlock grid => Select(cell with
+        {
+            AnchorRow = 0,
+            AnchorColumn = 0,
+            Row = grid.Rows.Length - 1,
+            Column = grid.ColumnWidths.Length - 1,
+        }),
+        _ => false,
+    });
+
+    /// <summary>
     /// Ctrl+arrow: the nearest block in a direction, or back where a jump in the opposite direction came from. Inside a text,
     /// Left and Right move by word, and <paramref name="extend"/> selects.
     /// </summary>

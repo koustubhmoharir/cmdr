@@ -12,7 +12,7 @@ using Terminal.Gui.Views;
 namespace Termex;
 
 /// <summary>Owns the browser tab and the document sessions, and routes workspace actions on the UI thread.</summary>
-public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IBrowserHost
+public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, IEditorHostReopen, IBrowserHost
 {
     /// <summary>The title of the workspace with no document open, and of the directory browser, which has no frame to show it in: the terminal title is then the application's name.</summary>
     private const string AppTitle = "termex";
@@ -298,6 +298,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
             // The browser lists the folder of the first document, with that file selected, when it is first shown.
             if (!_browserEverShown && _tabs.Count == 1) _browser.StartAt(full);
             if (!create) RecordRecent(full);
+            if (select && !create && editor == null && Refusal(factory, full) is { } refusal) ShowInfo(refusal);
             Refresh();
             return true;
         }
@@ -469,6 +470,17 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     }
 
     public void Close(IEditorSession session) => CloseSet(_tabs.Where(t => t.Session == session).ToArray(), [], false);
+
+    // An editor whose file is no longer of its kind: the document is closed as by Close, and opened again in another editor, from the
+    // same browser. Nothing is opened when the close did not happen.
+    void IEditorHostReopen.Reopen(IEditorSession session, string editorId)
+    {
+        Tab? tab = _tabs.FirstOrDefault(t => t.Session == session);
+        if (tab == null || _closing) return;
+        string path = session.Path;
+        Close(session);
+        if (!_tabs.Contains(tab)) Open(path, editorId, origin: tab.Origin);
+    }
     public void Quit() => CloseSet(_tabs.ToArray(), _browsers.ToArray(), true);
 
     // Ctrl+F4 and the menus' Close: the shown document, or else the shown browser while there is more than one.
@@ -837,6 +849,10 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     // and asking stops at the first that matches, so a file is read only as far as that takes. Null when there is none.
     private IEditorFactory? DefaultEditor(string path) =>
         _factories.FirstOrDefault(f => f.Matches(path)) ?? _factories.FirstOrDefault(f => f.Id == "text");
+
+    // What the factories before the default editor say about a file they do not take, though it would be expected of them.
+    private string? Refusal(IEditorFactory chosen, string path) =>
+        _factories.TakeWhile(f => f != chosen).OfType<IEditorFactoryRefusal>().Select(f => f.Refusal(path)).FirstOrDefault(message => message != null);
 
     // Open with: the default editor comes first, then the others in registration order.
     private bool OpenWith(string path, System.Drawing.Rectangle? anchor)
@@ -1391,6 +1407,7 @@ public sealed partial class Workspace : Window, IEditorHost, IEditorHostFiles, I
     }
 
     bool IBrowserHost.OpenNewFile(string path) => OpenFromBrowser(path, newFile: true);
+    bool IBrowserHost.OpenNewScratchpad(string path) => OpenFromBrowser(path, "pad", newFile: true);
     bool IBrowserHost.OpenWith(string path, System.Drawing.Rectangle? anchor) => OpenWith(path, anchor);
     FileListFormats IBrowserHost.Formats => _formats;
 

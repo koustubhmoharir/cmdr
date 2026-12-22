@@ -9,6 +9,7 @@ using Csvedit.Tui;
 using Logvu.Core.Config;
 using Logvu.Tui;
 using Mdedit.Tui;
+using Scratchpad.Tui;
 using Shared.Core;
 using Shared.Processes;
 using Shared.Tui;
@@ -19,7 +20,7 @@ namespace Termex;
 internal static class Program
 {
     // The editors --as accepts, by the id of their factory.
-    private static readonly string[] EditorIds = ["text", "md", "adoc", "cfg", "csv", "cmdr", "logvu", "cleanup"];
+    private static readonly string[] EditorIds = ["text", "md", "pad", "adoc", "cfg", "csv", "cmdr", "logvu", "cleanup"];
 
     private static int Main(string[] args) => Run(args);
 
@@ -87,7 +88,7 @@ internal static class Program
             IReadOnlyList<IConfigCheck> checks = [new CmdrConfigCheck(), new LogvuConfigCheck(), new CleanupConfigCheck()];
 
             // The configuration editor matches every JSON file, so the cmdr, logvu and cleanup factories come before it: a config of theirs opens in them.
-            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
+            using var workspace = new Workspace(app, [new MarkdownEditorFactory(), new ScratchpadEditorFactory(), new AsciidocEditorFactory(), new CommandEditorFactory(), new LogEditorFactory(), new CleanupEditorFactory(), new ConfigEditorFactory(checks), new CsvEditorFactory(), new TextEditorFactory()], directory);
             var foreground = new ForegroundActions(app, workspace);
             workspace.TerminalActionRequested = foreground.Request;
             workspace.Authenticate = foreground.Authenticate;

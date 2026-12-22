@@ -32,7 +32,7 @@ public sealed partial class PadEditor
         _ => false,
     };
 
-    /// <summary>Sets the caption of the block that the cursor is on; an empty one is none.</summary>
+    /// <summary>Sets the caption of the block that the cursor is on or in; an empty one is none.</summary>
     public bool SetCaption(string? caption)
     {
         string? clean = caption is null ? null : Clean(caption).Replace('\n', ' ');
@@ -40,10 +40,10 @@ public sealed partial class PadEditor
         return ChangeFrame(block => block with { Caption = clean });
     }
 
-    /// <summary>Removes the given width and height of the block that the cursor is on.</summary>
+    /// <summary>Removes the given width and height of the block that the cursor is on or in.</summary>
     public bool FitToContent() => ChangeFrame(block => block with { Width = null, Height = null });
 
-    private bool ChangeFrame(Func<PadBlock, PadBlock> change) => Cursor is EdgeCursor or OnBlockCursor && Command(Run.None, () =>
+    private bool ChangeFrame(Func<PadBlock, PadBlock> change) => Cursor is BlockBoundCursor && Command(Run.None, () =>
     {
         PadBlock block = Find(((BlockBoundCursor)Cursor).Block)!;
         PadBlock changed = change(block);
@@ -55,10 +55,13 @@ public sealed partial class PadEditor
         PadEdges edges = Cursor is EdgeCursor held ? Rect(block).EdgesAt(held.Cell) : PadEdges.None;
         Pad pad = Pad.With(changed);
         PadRect rect = Rect(pad.Blocks[IndexOf(block.Id)]);
+
+        // A cursor in the content stays where it is in the text.
         PadCursor cursor = Cursor switch
         {
             EdgeCursor edge => edge with { Cell = rect.NearestOn(edges, edge.Cell) },
-            var on => ((OnBlockCursor)on) with { Cell = rect.NearestInner(((OnBlockCursor)on).Cell) },
+            OnBlockCursor on => on with { Cell = rect.NearestInner(on.Cell) },
+            var content => content,
         };
         return Apply(pad, cursor);
     });

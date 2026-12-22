@@ -230,8 +230,10 @@ public sealed partial class PadEditor
         Changed?.Invoke(padChanged);
     }
 
+    // A caption is content too: a block that has one stays.
     private static bool IsEmpty(PadBlock? block) => block switch
     {
+        null or { Caption: not null } => false,
         TextBlock text => text.Content.Length == 0,
         ListBlock list => list.Items is [{ Level: 0, Text.Length: 0 }],
         _ => false,

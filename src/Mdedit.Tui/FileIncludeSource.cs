@@ -106,5 +106,5 @@ internal sealed class FileIncludeSource(string documentPath) : IIncludeSource
 
     // On Linux a file has an identity only when it is a regular file, and reading it does not open the file. Elsewhere the file must exist,
     // and on macOS a FIFO therefore passes and opening it blocks.
-    private static bool IsRegularFile(string path) => OperatingSystem.IsLinux() ? FileIdentity.TryGet(path) is not null : File.Exists(path);
+    internal static bool IsRegularFile(string path) => OperatingSystem.IsLinux() ? FileIdentity.TryGet(path) is not null : File.Exists(path);
 }

@@ -25,6 +25,7 @@
     <Project Path="src/Csvedit.Core/Csvedit.Core.csproj" />
     <Project Path="src/Csvedit.Tui/Csvedit.Tui.csproj" />
     <Project Path="src/Scratchpad.Core/Scratchpad.Core.csproj" />
+    <Project Path="src/Scratchpad.Tui/Scratchpad.Tui.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Services.Core.Tests/Services.Core.Tests.csproj" />
@@ -48,5 +49,6 @@
     <Project Path="tests/Csvedit.Core.Tests/Csvedit.Core.Tests.csproj" />
     <Project Path="tests/Csvedit.Tests/Csvedit.Tests.csproj" />
     <Project Path="tests/Scratchpad.Core.Tests/Scratchpad.Core.Tests.csproj" />
+    <Project Path="tests/Scratchpad.Tests/Scratchpad.Tests.csproj" />
   </Folder>
 </Solution>
