@@ -550,18 +550,37 @@ public sealed class HintsLineTests
 
     private static Mouse At(int x, MouseFlags flags) => new() { Flags = flags, Position = new(x, 0) };
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Buttons_use_the_palette_for_the_normal_background(bool light)
+    {
+        var line = new HintsLine();
+        line.SetScheme(new Scheme(new Attribute(new Color(128, 128, 128), light ? new Color(255, 255, 255) : new Color(0, 0, 0))));
+        line.Show(KeyHints.Bound(Key.Enter, "Enter Start"));
+        TerminalScreen screen = TerminalHarness.Run(line, 20, 1)[0];
+        Attribute key = screen.Cells[0][0].Attribute;
+        Attribute label = screen.Cells[0][6].Attribute;
+        Assert.Equal(light ? new Color(0xDE, 0xE4, 0xED) : new Color(0x34, 0x3C, 0x49), key.Background);
+        Assert.Equal(key.Background, label.Background);
+        Assert.Equal(light ? new Color(0x80, 0x50, 0x0B) : new Color(0xE0, 0xBE, 0x7E), key.Foreground);
+        Assert.Equal(light ? new Color(0x37, 0x41, 0x51) : new Color(0xD8, 0xDE, 0xE9), label.Foreground);
+        Assert.Equal(TextStyle.None, key.Style);
+        Assert.Equal(TextStyle.None, label.Style);
+    }
+
     private static void AssertButton(TerminalScreen screen, int column, string what)
     {
         Attribute cell = screen.Cells[0][column].Attribute;
-        Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"{what} background");
-        Assert.True(cell.Foreground.Equals(BarColors.TargetText), $"{what} text");
+        Assert.True(cell.Background.Equals(HintColors.Dark.Background), $"{what} background");
+        Assert.True(cell.Foreground.Equals(HintColors.Dark.Text), $"{what} text");
     }
 
     private static void AssertKey(TerminalScreen screen, int column, string what)
     {
         Attribute cell = screen.Cells[0][column].Attribute;
-        Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"{what} background");
-        Assert.True(cell.Foreground.Equals(BarColors.TargetKey), $"{what} text");
+        Assert.True(cell.Background.Equals(HintColors.Dark.Background), $"{what} background");
+        Assert.True(cell.Foreground.Equals(HintColors.Dark.Key), $"{what} text");
     }
 
     private static void AssertBar(TerminalScreen screen, int column, string what)

@@ -231,7 +231,7 @@ public sealed class HintsLineClickTests
                 bar ??= cell;
                 Assert.Equal(bar.Value.Background, cell.Background);
                 Assert.Equal(bar.Value.Foreground, cell.Foreground);
-                Assert.False(cell.Background.Equals(BarColors.TargetBackground), $"column {i} is drawn as a button");
+                Assert.False(cell.Background.Equals(HintColors.Dark.Background), $"column {i} is drawn as a button");
             }
         });
     }
@@ -287,7 +287,7 @@ public sealed class HintsLineClickTests
             {
                 Attribute cell = CellAt(app, row, column);
                 Assert.Equal(TextStyle.Bold, cell.Style);
-                Assert.False(cell.Background.Equals(BarColors.TargetBackground));
+                Assert.False(cell.Background.Equals(HintColors.Dark.Background));
             }
 
             // The hints stay on the last row, where the message does not take their labels.
@@ -360,8 +360,8 @@ public sealed class HintsLineClickTests
     private static void AssertButton(IApplication app, int row, int column, bool key = false)
     {
         Attribute cell = CellAt(app, row, column);
-        Assert.True(cell.Background.Equals(BarColors.TargetBackground), $"column {column} background");
-        Assert.True(cell.Foreground.Equals(key ? BarColors.TargetKey : BarColors.TargetText), $"column {column} text");
+        Assert.True(cell.Background.Equals(HintColors.Dark.Background), $"column {column} background");
+        Assert.True(cell.Foreground.Equals(key ? HintColors.Dark.Key : HintColors.Dark.Text), $"column {column} text");
     }
 
     /// <summary>The attribute of a cell of the screen.</summary>

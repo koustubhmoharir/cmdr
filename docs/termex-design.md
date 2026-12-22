@@ -79,6 +79,10 @@ Show the full path and editor mode in the active document's detail area. The win
 adding the shortest distinguishing parent suffix for duplicates. Show `*` for unsaved file changes.
 Keep the selected tab visible on resize. A searchable tab list shows full paths even when labels truncate.
 
+Use regular-weight keys and labels on subtle hint buttons. Choose the light or dark palette against the
+view background, using the terminal background when the view inherits it. Use the dark palette when
+neither is known. Keep divider colours independent of the hint buttons.
+
 | Action | Proposed binding or gesture |
 | --- | --- |
 | Select the browser tab | Ctrl+O |

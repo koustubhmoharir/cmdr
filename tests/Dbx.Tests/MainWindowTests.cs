@@ -88,8 +88,8 @@ public sealed class MainWindowTests : IDisposable
 
         string hints = screen.Text(HintsRow);
         Assert.Equal("^O Connections", hints.Substring(0, "^O Connections".Length));
-        Assert.Equal(BarColors.TargetKey, screen.Cells[HintsRow][0].Attribute.Foreground);
-        Assert.Equal(BarColors.TargetText, screen.Cells[HintsRow][3].Attribute.Foreground);
+        Assert.Equal(HintColors.Dark.Key, screen.Cells[HintsRow][0].Attribute.Foreground);
+        Assert.Equal(HintColors.Dark.Text, screen.Cells[HintsRow][3].Attribute.Foreground);
         Assert.DoesNotContain("F4 Config", hints, StringComparison.Ordinal);
         Assert.EndsWith("^F1 Commands  ^Q Quit", hints, StringComparison.Ordinal);
     }

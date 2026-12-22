@@ -8,8 +8,8 @@ namespace Shared.Tui;
 
 /// <summary>
 /// The bar on the window's last row: key hints, or a transient message in their place. The row is drawn on the view's normal colours, as the
-/// rest of the window is. Each click target is drawn as a button on the target colours (<see cref="BarColors.TargetBackground"/> and
-/// <see cref="BarColors.TargetText"/>), and the text outside the targets stays on the normal colours. A message is drawn bold, on the same
+/// rest of the window is. Each click target is drawn as a button on the colours chosen by <see cref="HintColors"/> for that background.
+/// Text outside the targets stays on the normal colours. A message is drawn bold, on the same
 /// colours, and has no targets.
 /// </summary>
 /// <remarks>
@@ -180,9 +180,10 @@ public sealed class HintsLine : View
         int width = Viewport.Width;
         Attribute normal = GetAttributeForRole(VisualRole.Normal);
         var bar = new Attribute(normal.Foreground, normal.Background, _message ? TextStyle.Bold : TextStyle.None);
-        var button = new Attribute(BarColors.TargetText, BarColors.TargetBackground);
-        var keyButton = new Attribute(BarColors.TargetKey, BarColors.TargetBackground);
         var bg = normal.Background.A == 0 ? App?.Driver?.DefaultAttribute?.Background ?? Color.None : normal.Background;
+        HintColors colors = HintColors.For(bg);
+        var button = new Attribute(colors.Text, colors.Background);
+        var keyButton = new Attribute(colors.Key, colors.Background);
         var plainKey = bar with { Foreground = ColorContrast.Pick(BarColors.TargetKey, new Color(0x74, 0x43, 0x00), bg) };
 
         // The graphemes of a run share one attribute: a run is drawn as a button while its cells have a key.
