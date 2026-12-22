@@ -22,6 +22,9 @@ internal sealed class InlineLowering
     private RunBuilder _builder;
     private int _nextLinkId;
 
+    // Whether the content being lowered is a table cell's.
+    private bool _inCell;
+
     /// <summary>Starts lowering a block.</summary>
     /// <param name="text">The whole source text.</param>
     /// <param name="blockStart">The absolute source offset of the block, which the offsets are made relative to.</param>
@@ -40,8 +43,10 @@ internal sealed class InlineLowering
     /// <param name="role">The role of the text cells: <see cref="StyleRole.Body"/> or <see cref="StyleRole.Heading"/>.</param>
     /// <param name="headingLevel">The heading level for heading cells; 0 otherwise.</param>
     /// <param name="flags">The inline styles every cell starts with, such as <see cref="InlineStyle.Strong"/> for a table's header cells.</param>
-    public ImmutableArray<Run> Lower(ContainerInline? inlines, StyleRole role, int headingLevel, InlineStyle flags = InlineStyle.None)
+    /// <param name="inCell">Whether the content is a table cell's, where <c>\|</c> is a pipe even in a code span.</param>
+    public ImmutableArray<Run> Lower(ContainerInline? inlines, StyleRole role, int headingLevel, InlineStyle flags = InlineStyle.None, bool inCell = false)
     {
+        _inCell = inCell;
         _builder = new RunBuilder(_blockStart);
         if (inlines is not null)
         {
@@ -226,13 +231,14 @@ internal sealed class InlineLowering
         int start = code.Span.Start + code.DelimiterCount;
         int end = code.Span.End + 1 - code.DelimiterCount;
         Delimited(code.Span.Start, code.Span.End, code.DelimiterCount, InlineSpanKind.Code);
-        string content = code.Content;
+        // In a table cell the backslash before a pipe is the table's (GFM), so it is not part of the code.
+        string content = _inCell ? code.Content.Replace(@"\|", "|", StringComparison.Ordinal) : code.Content;
         if (content.Length == 0)
         {
             return;
         }
 
-        AlignedText aligned = Alignment.Align(_text, start, end, content, escapes: false);
+        AlignedText aligned = Alignment.Align(_text, start, end, content, escapes: false, pipeEscapes: _inCell);
         _builder.AddText(aligned.Text, aligned.Offsets, state.Style(state.Role) with { Inline = state.Flags | InlineStyle.Code }, state.LinkId);
     }
 

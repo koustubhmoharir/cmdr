@@ -57,9 +57,6 @@ public static class InlineCode
     /// <summary>The message when no form reads back as the text without changing anything else.</summary>
     public const string CantWrite = "Can't write this as inline code here";
 
-    /// <summary>The message when a text with a pipe cannot be written in a table cell (Markdown shows the pipe's backslash in code).</summary>
-    public const string PipeInCell = "Inline code with | can't be written in this table cell";
-
     /// <summary>
     /// The inline code that a caret is in, or null. In the source, the caret is between characters and is in a code when it is after its
     /// start and before its end. In the rendered view the caret is on a shown character, and is in a code when that character is one of it.
@@ -358,7 +355,7 @@ public static class InlineCode
             return new ViewEditResult.Replacement(at, length, replacement, caret);
         }
 
-        return new ViewEditResult.Refusal(inTable && code.Contains('|') ? PipeInCell : CantWrite);
+        return new ViewEditResult.Refusal(CantWrite);
     }
 
     /// <summary>

@@ -5,7 +5,8 @@ namespace Mdedit.Core.Editing;
 /// <summary>
 /// Writes a typed character as source that renders as that character. Inline text escapes the characters Markdown reads as markup
 /// everywhere; the ones that only start a line are escaped where the line they are typed on begins, which is the only place they
-/// would be read as markup. A pipe is escaped in a table cell. Code spans and code, HTML and raw blocks take the character as it is.
+/// would be read as markup. A pipe is escaped in a table cell, in a code span too. Otherwise code spans and code, HTML and raw blocks take
+/// the character as it is.
 /// </summary>
 internal static class Escaper
 {
@@ -31,7 +32,7 @@ internal static class Escaper
     /// <returns>The typed text, or the same character with the backslash that makes it literal.</returns>
     public static string Escape(string typed, string linePrefix, bool raw, bool table = false)
     {
-        if (raw || typed.Length != 1)
+        if (typed.Length != 1)
         {
             return typed;
         }
@@ -40,6 +41,11 @@ internal static class Escaper
         if (table && c == '|')
         {
             return @"\|";
+        }
+
+        if (raw)
+        {
+            return typed;
         }
 
         if (Everywhere.Contains(c))

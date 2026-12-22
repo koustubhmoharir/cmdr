@@ -97,7 +97,7 @@ internal sealed partial class InlineParser
             int before = start - (escaped ? 2 : 1);
             bool macro = match.AsSpan(0, start).EndsWith("link:");
             char prefix = before < 0 ? '\n' : match[before];
-            if (!macro && !(Chars.IsSpace(prefix) || prefix is '<' or '>' or '(' or ')' or '[' or ']' or ';' or '"' or '\'' or Atom.Markup))
+            if (!macro && !(Chars.IsSpace(prefix) || prefix is '<' or '>' or '&' or '(' or ')' or '[' or ']' or ';' or '"' or '\'' or Atom.Markup))
             {
                 continue;
             }
@@ -292,7 +292,7 @@ internal sealed partial class InlineParser
             {
                 _text.Hide(start - 1, start);
             }
-            else if (prefix is not ('>' or ':' or '/' or Atom.Markup))
+            else if (prefix is not (':' or '/' or Atom.Markup))
             {
                 Mark(start, end, AddLink("mailto:" + _text.Target(start, end), start, end, autolink: true));
             }

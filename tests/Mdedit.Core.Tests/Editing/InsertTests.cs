@@ -225,13 +225,13 @@ public sealed class InsertTests
     public void A_bang_before_a_link_would_make_an_image_and_is_refused_by_the_verifier()
     {
         // Escaping cannot help: "!" then "[" is an image opener, and the "[" is markup, not a cell to escape.
-        Assert.Equal("Can't edit this here; Ctrl+T edits the source", EditCase.Refusal(ViewEdit.Insert(RenderDocument.Parse("a[x](u)"), 2, "!")));
+        Assert.Equal("Can't edit this here; Alt+E edits the source", EditCase.Refusal(ViewEdit.Insert(RenderDocument.Parse("a[x](u)"), 2, "!")));
     }
 
     [Fact]
     public void A_backtick_typed_inside_a_code_span_is_refused_by_the_verifier()
     {
         // Raw, the backtick closes the span early; the rendered text would be "ab`", not "a`b".
-        Assert.Equal("Can't edit this here; Ctrl+T edits the source", EditCase.Refusal(ViewEdit.Insert(RenderDocument.Parse("`ab`"), 2, "`")));
+        Assert.Equal("Can't edit this here; Alt+E edits the source", EditCase.Refusal(ViewEdit.Insert(RenderDocument.Parse("`ab`"), 2, "`")));
     }
 }

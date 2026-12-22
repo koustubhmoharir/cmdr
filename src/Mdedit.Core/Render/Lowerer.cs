@@ -5,6 +5,8 @@ using Markdig.Helpers;
 using Markdig.Syntax;
 using Markdig.Syntax.Inlines;
 
+using Mdedit.Core.Tables;
+
 namespace Mdedit.Core.Render;
 
 /// <summary>
@@ -253,9 +255,9 @@ internal sealed class Lowerer
     private ImmutableArray<int> CellPositions(TableRow row, int columns, int lineStart, int start)
     {
         int cells = row.OfType<TableCell>().Count();
-        List<int> pipes = UnescapedPipes(lineStart, out int lineEnd);
-        bool trailing = pipes.Count > 0 && pipes[^1] == LastNonSpace(lineStart, lineEnd);
-        bool leading = pipes.Count - (trailing ? 1 : 0) - cells + 1 == 1;
+        ImmutableArray<int> pipes = UnescapedPipes(lineStart, out int lineEnd);
+        bool trailing = pipes.Length > 0 && pipes[^1] == LastNonSpace(lineStart, lineEnd);
+        bool leading = pipes.Length - (trailing ? 1 : 0) - cells + 1 == 1;
         var positions = ImmutableArray.CreateBuilder<int>(columns);
         for (int column = 0; column < columns; column++)
         {
@@ -266,35 +268,18 @@ internal sealed class Lowerer
             }
 
             int index = leading ? column + 1 : column;
-            positions.Add((index < pipes.Count ? pipes[index] : lineEnd) - start);
+            positions.Add((index < pipes.Length ? pipes[index] : lineEnd) - start);
         }
 
         return positions.ToImmutable();
     }
 
     /// <summary>The offsets of the unescaped pipes of the line that starts at <paramref name="lineStart"/>, and the line's end.</summary>
-    private List<int> UnescapedPipes(int lineStart, out int lineEnd)
+    private ImmutableArray<int> UnescapedPipes(int lineStart, out int lineEnd)
     {
-        var pipes = new List<int>();
-        int index = lineStart;
-        while (index < _text.Length && _text[index] is not ('\r' or '\n'))
-        {
-            if (_text[index] == '\\')
-            {
-                index += 2;
-                continue;
-            }
-
-            if (_text[index] == '|')
-            {
-                pipes.Add(index);
-            }
-
-            index++;
-        }
-
-        lineEnd = Math.Min(index, _text.Length);
-        return pipes;
+        int newline = _text.AsSpan(lineStart).IndexOfAny('\r', '\n');
+        lineEnd = newline < 0 ? _text.Length : lineStart + newline;
+        return TableSourceScanner.UnescapedPipes(_text, lineStart, lineEnd);
     }
 
     /// <summary>The offset of the last character of the line that is not a space or a tab, or -1 when there is none.</summary>
@@ -338,7 +323,7 @@ internal sealed class Lowerer
     private static Run CellRun(TableCell cell, bool isHeader, int rowStart, InlineLowering inlines)
     {
         ContainerInline? content = cell.OfType<ParagraphBlock>().FirstOrDefault()?.Inline;
-        ImmutableArray<Run> runs = inlines.Lower(content, StyleRole.Body, 0, isHeader ? InlineStyle.Strong : InlineStyle.None);
+        ImmutableArray<Run> runs = inlines.Lower(content, StyleRole.Body, 0, isHeader ? InlineStyle.Strong : InlineStyle.None, inCell: true);
         return new Run(runs.SelectMany(run => run.Cells).ToImmutableArray(), rowStart);
     }
 

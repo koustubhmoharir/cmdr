@@ -96,16 +96,64 @@ public sealed class InlineCodeTests
     [InlineData(false, "`a`^ b", "z", InlineCode.CantWrite)]
     [InlineData(false, "a\n^b", "z", "a\n`z`b")]
     [InlineData(false, "a\n^\nb", "z", InlineCode.CantWrite)]
-    [InlineData(false, "| h |\n|---|\n| ^ |", "a|b", InlineCode.PipeInCell)]
     public void Places_where_code_cannot_be_are_refused(bool asciidoc, string source, string code, string expected)
     {
         // The row that is written is a second line of a paragraph; on the blank line between two paragraphs code would join them.
         Assert.Equal(expected, Write(Syntax(asciidoc), source, code));
     }
 
+    // Written forms that Asciidoctor was seen to read as the text: the passthroughs, then character references, which a document cannot
+    // redefine as it can attributes.
+    [Theory]
+    [InlineData("a", "`a`")]
+    [InlineData("++++", "`$$++++$$`")]
+    [InlineData("a$$b++", "`a$$b++`")]
+    [InlineData("a`b", "`a`b`")]
+    [InlineData("`", "```")]
+    [InlineData("+a", "`+a`")]
+    [InlineData("a+", "`a+`")]
+    [InlineData(" ", "`` ``")]
+    [InlineData("   ", "``   ``")]
+    [InlineData(" a ", "`` a ``")]
+    [InlineData("]", "`]`")]
+    [InlineData("\\]", "`\\]`")]
+    [InlineData("a\\", "`a\\`")]
+    [InlineData("\\", "`\\`")]
+    [InlineData("``", "````")]
+    [InlineData("a```b", "`a```b`")]
+    [InlineData("pass:c[x]", "`++pass:c[x]++`")]
+    [InlineData("{empty}", "`+{empty}+`")]
+    [InlineData("&#43;", "`+&#43;+`")]
+    [InlineData("é 日本", "`é 日本`")]
+    [InlineData("$$", "`$$`")]
+    [InlineData("(C)", "`+(C)+`")]
+    [InlineData("++++ a->b", "`$$++++ a->b$$`")]
+    [InlineData("++++`", "`$$++++`$$`")]
+    [InlineData("++++$$", "`&#43;&#43;&#43;&#43;&#36;&#36;`")]
+    [InlineData("{x}]++", "`+{x}]+++`")]
+    [InlineData("a@b.co", "`+a@b.co+`")]
+    public void An_asciidoc_code_takes_any_text(string code, string expected)
+    {
+        Assert.Equal($"x {expected} y", Write(AsciidocSyntax.Instance, "x ^ y", code));
+    }
+
+    // Texts that Asciidoctor once read otherwise than our parser did, and one inside a word.
+    [Theory]
+    [InlineData("C:\\dir>a@b.co", "`co` ^ then http://c.d[t]\n", "`co` `+C:\\dir>a@b.co+` then http://c.d[t]\n")]
+    [InlineData("~a@b.co日本", "one  two^\n", "one  two``+~a@b.co日本+``\n")]
+    [InlineData(">>a@b.co", "|===\n| |a^b\n|===\n", "|===\n| |a``+>>a@b.co+``b\n|===\n")]
+    [InlineData("'>>a@b.co", "``co``x and `e`^. f\n", "``co``x and `e`{empty}``+'>>a@b.co+``. f\n")]
+    [InlineData("b&http://a.b", "``co``x and `e`^. f\n", "``co``x and `e`{empty}``+b&http://a.b+``. f\n")]
+    [InlineData("++++", "in^side", "in``$$++++$$``side")]
+    public void An_asciidoc_code_is_written_in_its_place(string code, string source, string expected)
+    {
+        Assert.Equal(expected, Write(AsciidocSyntax.Instance, source, code));
+    }
+
     [Theory]
     [InlineData(false, "| h | i |\n|---|---|\n| ^ | j |", "c", "| h | i |\n|---|---|\n| `c` | j |")]
     [InlineData(true, "|===\n| h | i\n\n| ^ | j\n|===\n", "a|b", "|===\n| h | i\n\n| `a\\|b` | j\n|===\n")]
+    [InlineData(false, "| h |\n|---|\n| ^ |", "a|b", "| h |\n|---|\n| `a\\|b` |")]
     public void A_table_cell_takes_code(bool asciidoc, string source, string code, string expected)
     {
         Assert.Equal(expected, Write(Syntax(asciidoc), source, code));

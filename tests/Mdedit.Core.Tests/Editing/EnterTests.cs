@@ -6,6 +6,34 @@ namespace Mdedit.Core.Tests.Editing;
 /// <summary>Enter: the split of a block, the pending blocks at its start and end, the line break in code, and the ending of a list or a quote.</summary>
 public sealed class EnterTests
 {
+    // The caret at the end of a block is before the marks that close it, so the new block must be written after them.
+    [Theory]
+    [InlineData("ab `c`", 5, "ab `c`\n\nd")]
+    [InlineData("ab **c**", 6, "ab **c**\n\nd")]
+    [InlineData("ab ***`c`***", 8, "ab ***`c`***\n\nd")]
+    [InlineData("ab [c](u)", 5, "ab [c](u)\n\nd")]
+    [InlineData("- *c*", 4, "- *c*\n- d")]
+    [InlineData("# a `b`", 6, "# a `b`\n\nd")]
+    [InlineData("# ab #", 4, "# ab #\n\nd")]
+    [InlineData("> ~~c~~\n\nz", 5, "> ~~c~~\n>\n> d\n\nz")]
+    public void A_block_typed_after_Enter_at_the_end_follows_the_closing_marks(string source, int caret, string expected)
+    {
+        ViewEditResult.Pending pending = EditCase.Held(EditCase.EnterAt(source, caret));
+
+        EditCase.Outcome outcome = EditCase.Type(source, caret, "d", pending);
+
+        Assert.Equal(expected, outcome.Text);
+        Assert.Equal(expected.IndexOf('d') + 1, outcome.Caret);
+    }
+
+    [Fact]
+    public void A_paste_after_Enter_at_the_end_follows_the_closing_marks()
+    {
+        ViewEditResult.Pending pending = EditCase.Held(EditCase.EnterAt("ab `c`", 5));
+
+        Assert.Equal(new EditCase.Outcome("ab `c`\n\nde", 10), EditCase.Paste("ab `c`", 5, 5, "de", pending));
+    }
+
     [Fact]
     public void Enter_in_the_middle_of_a_paragraph_splits_it_with_a_blank_line()
     {

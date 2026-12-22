@@ -146,7 +146,9 @@ internal sealed partial class InlineParser
             {
                 construct = position;
             }
-            else if (!(Chars.IsWord(c) || c is ';' or ':' or '\\' or '<' or '>' or '&'))
+            // Passthroughs are taken out before the special characters are escaped, so '<', '>' and '&' can precede one, unlike
+            // quoted text.
+            else if (!(Chars.IsWord(c) || c is ';' or ':' or '\\'))
             {
                 construct = position + 1;
             }

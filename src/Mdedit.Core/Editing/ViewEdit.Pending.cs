@@ -11,7 +11,8 @@ namespace Mdedit.Core.Editing;
 public static partial class ViewEdit
 {
     /// <summary>
-    /// Types into a pending block below or above the caret's block. A below pending writes its source at the caret and then the escaped text. An
+    /// Types into a pending block below or above the caret's block. A below pending writes its source after the block (see <see cref="BelowAt"/>)
+    /// and then the escaped text. An
     /// above pending writes the escaped text at the block's start, then its tail, which carries the separator and the block's own line prefix.
     /// </summary>
     /// <param name="doc">The document.</param>
@@ -43,14 +44,15 @@ public static partial class ViewEdit
             Form? match = new[] { item ? BelowForm(doc, index, true, n - 1) : (Form?)null, BelowForm(doc, index, false, n), item || quote ? BelowForm(doc, index, false, n - 1) : null }
                 .FirstOrDefault(form => form is { } candidate && candidate.Source == held.SourceText);
             string escaped = Escaper.Escape(typed, LastLine(held.SourceText), raw: false);
-            int end = caret + held.SourceText.Length + escaped.Length;
+            int below = BelowAt(doc, block, caret);
+            int end = below + held.SourceText.Length + escaped.Length;
             if (match is not { } form)
             {
-                return LenientInsert(doc, caret, held.SourceText + escaped, index + 1, typed, expected, end);
+                return LenientInsert(doc, below, held.SourceText + escaped, index + 1, typed, expected, end);
             }
 
             expected.Insert(index + 1, new BlockShape(BlockKind.Paragraph, 0, form.Chain, typed));
-            return Commit(doc, caret, 0, held.SourceText + escaped, end, expected);
+            return Commit(doc, below, 0, held.SourceText + escaped, end, expected);
         }
 
         Form? above = held.SourceText.Length > 0 ? null : new[] { item && block.IsFirstInItem ? AboveForm(doc, index, true) : null, (Form?)AboveForm(doc, index, false) }
@@ -65,6 +67,22 @@ public static partial class ViewEdit
 
         expected.Insert(index, new BlockShape(BlockKind.Paragraph, 0, shape.Chain, typed));
         return Commit(doc, at, 0, held.SourceText + escapedAbove + held.Tail, caretAbove, expected);
+    }
+
+    /// <summary>
+    /// Where a block below a block is written: after all of the block's source. The caret at the block's end is after its last shown character,
+    /// and so before the marks that close a code span or emphasis there. The closing marks of a heading may be after the block's end, so
+    /// after a heading it is written at its line's end.
+    /// </summary>
+    private static int BelowAt(RenderDocument doc, RenderBlock block, int caret)
+    {
+        int at = Math.Max(caret, block.End);
+        while (block.Kind == BlockKind.Heading && at < doc.Text.Length && doc.Text[at] is not ('\r' or '\n'))
+        {
+            at++;
+        }
+
+        return at;
     }
 
     /// <summary>The last line of a source text: the text after its last line break.</summary>

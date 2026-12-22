@@ -121,13 +121,15 @@ internal static class TableSourceScanner
     }
 
     /// <summary>
-    /// The pipes of a row that are not escaped: a pipe preceded by an odd number of backslashes is escaped. The pipes split the
-    /// row into cells, code spans included.
+    /// The pipes of a row that are not escaped: a pipe preceded by an odd number of backslashes is escaped, and so is one preceded by
+    /// any backslash inside a code span, where a backslash escapes no other backslash. The pipes split the row into cells, those of
+    /// code spans that have no backslash included.
     /// </summary>
-    private static ImmutableArray<int> UnescapedPipes(string text, int start, int end)
+    internal static ImmutableArray<int> UnescapedPipes(string text, int start, int end)
     {
         var pipes = ImmutableArray.CreateBuilder<int>();
         int backslashes = 0;
+        int codeEnd = start;
         for (int index = start; index < end; index++)
         {
             char c = text[index];
@@ -137,7 +139,13 @@ internal static class TableSourceScanner
                 continue;
             }
 
-            if (c == '|' && backslashes % 2 == 0)
+            if (c == '`' && index >= codeEnd && backslashes % 2 == 0)
+            {
+                int run = BacktickRun(text, index, end);
+                codeEnd = ClosingRunEnd(text, index + run, end, run);
+                index += run - 1;
+            }
+            else if (c == '|' && (index < codeEnd ? backslashes == 0 : backslashes % 2 == 0))
             {
                 pipes.Add(index);
             }
@@ -146,6 +154,34 @@ internal static class TableSourceScanner
         }
 
         return pipes.ToImmutable();
+    }
+
+    private static int BacktickRun(string text, int start, int end)
+    {
+        int index = start;
+        while (index < end && text[index] == '`')
+        {
+            index++;
+        }
+
+        return index - start;
+    }
+
+    /// <summary>The end of the next run of exactly <paramref name="length"/> backticks, or <paramref name="from"/> when there is none.</summary>
+    private static int ClosingRunEnd(string text, int from, int end, int length)
+    {
+        for (int index = from; index < end; index++)
+        {
+            int run = BacktickRun(text, index, end);
+            if (run == length)
+            {
+                return index + run;
+            }
+
+            index += Math.Max(run - 1, 0);
+        }
+
+        return from;
     }
 
     /// <summary>The text between the row's start and each pipe, and the text after the last pipe.</summary>

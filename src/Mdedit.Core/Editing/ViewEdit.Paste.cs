@@ -83,7 +83,8 @@ public static partial class ViewEdit
         if (pending is { Placement: PendingPlacement.Below } below && below.Offset == caret && EditSite.Find(doc, caret) is { } under)
         {
             string body = below.SourceText + Lines(lines, newline, Continuation(below.SourceText));
-            return Written(doc, caret, body, caret + body.Length, prefix: under.BlockIndex + 1, suffix: doc.Blocks.Length - under.BlockIndex - 1);
+            int at = BelowAt(doc, doc.Blocks[under.BlockIndex], caret);
+            return Written(doc, at, body, at + body.Length, prefix: under.BlockIndex + 1, suffix: doc.Blocks.Length - under.BlockIndex - 1);
         }
 
         if (pending is { Placement: PendingPlacement.Above } above && above.Offset == caret && EditSite.Find(doc, caret) is { } over)

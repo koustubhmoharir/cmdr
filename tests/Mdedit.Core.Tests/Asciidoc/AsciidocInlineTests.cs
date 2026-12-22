@@ -47,6 +47,18 @@ public sealed class AsciidocInlineTests
     [InlineData("see image:a/my-pic.png[] icon:tags[]", "see {ImageMarker:[image] }{img:my pic} {img:[tags]}")]
     [InlineData("image:a.png[Alt, 20]", "{ImageMarker:[image] }{img:Alt}")]
     [InlineData("footnote[x] footnoteref[y]", "footnote[x] footnoteref[y]")]
+    [InlineData("x >+a+ <+b+ &+c+ ;+d+", "x >a <b &c ;+d+")]
+    [InlineData("->+a+ a <\\+b+", "->a a <+b+")]
+    [InlineData("x >`+a+` y", "x >`a` y")]
+    [InlineData("x >*a* <`b` &_c_ >#d#", "x >*a* <`b` &_c_ >#d#")]
+    // Characters are escaped before addresses are found, so a "&" or ">" of the source is no "&" or ">" before them.
+    [InlineData("&http://a.b >a@b.co", "&{link0:http://a.b} >{link1:a@b.co}")]
+    // Blanks inside the marks of code are code, at the ends of a line too.
+    [InlineData("`` a``", "{code: a}")]
+    [InlineData("``a `` ", "{code:a }")]
+    [InlineData("`` a `` ", "{code: a }")]
+    [InlineData("*`` a``*", "{strong+code: a}")]
+    [InlineData("x `` a``\n``b ``", "x {code: a} {code:b }")]
     public void Markup(string source, string? expected)
     {
         if (expected is null)

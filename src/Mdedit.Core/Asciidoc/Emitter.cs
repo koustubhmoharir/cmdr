@@ -171,7 +171,7 @@ internal sealed partial class Emitter
 
     /// <summary>
     /// Adds the atoms of an inline text to the builder, a line at a time: a kept line break ends the run, another is a space. The
-    /// blanks at both ends of a line are not text unless <paramref name="keepIndent"/>.
+    /// blanks at both ends of a line are not text unless <paramref name="keepIndent"/> or marks made them code.
     /// </summary>
     private static void Write(RunBuilder builder, InlineText text, CellStyle body, bool keepIndent)
     {
@@ -195,12 +195,12 @@ internal sealed partial class Emitter
 
             int from = start;
             int to = index;
-            while (!keepIndent && from < to && Chars.IsSpace(shown[from].Char))
+            while (!keepIndent && from < to && IsLineBlank(shown[from]))
             {
                 from++;
             }
 
-            while (!keepIndent && to > from && Chars.IsSpace(shown[to - 1].Char))
+            while (!keepIndent && to > from && IsLineBlank(shown[to - 1]))
             {
                 to--;
             }
@@ -214,6 +214,12 @@ internal sealed partial class Emitter
             start = index + 1;
         }
     }
+
+    /// <summary>
+    /// Whether an atom at an end of a line is a blank of the line. A blank inside the marks of code is part of the code, as
+    /// Asciidoctor keeps it.
+    /// </summary>
+    private static bool IsLineBlank(Atom atom) => Chars.IsSpace(atom.Char) && (atom.Flags & InlineStyle.Code) == 0;
 
     /// <summary>Adds the atoms <c>[from, to)</c>, those that share a style and a link together.</summary>
     private static void WriteLine(RunBuilder builder, List<Atom> atoms, int from, int to, CellStyle body)
