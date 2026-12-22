@@ -47,7 +47,8 @@ Second line.
   border. Coordinates may be negative. Without `w` or `h` the block is as large as its content and caption. A given size is at least 3.
 - **Caption.** The block title (`.Release plan`).
 - **Grid columns.** `cols` holds the width of each column's text in cells, without the lines between them, or `~` for a column
-  as wide as its text. The width of a single column is written `1*12`. Other viewers read the numbers as proportions. `%header` makes the first row a header.
+  as wide as its text. The width of a single column is written `1*12`. Other viewers read the numbers as
+  proportions. `%header` makes the first row a header.
 - **Text that AsciiDoc would read as structure or drop** in an item, cell or caption is written with `{empty}`: in front of an
   empty line or one that starts like a list item, a block or a directive, behind a line that ends in a blank, and after a `::`
   that would make a term. The editor does not show it.
@@ -108,12 +109,13 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
   and on a block it does nothing, so that a stray key does not wipe out text.
 - **F2** on a block edits its caption.
 - **Enter in an item** splits it at the cursor. In an empty nested item it takes the item one level out. Backspace at the start
-  of an item joins it to the one before.
+  of an item joins it to the one before. An item with items under it gets the new one as the first of them.
 - **A text block or list left empty** is removed when the cursor leaves it.
 - **Esc keeps the changes**, which are saved already. Ctrl+Z takes them back.
 - **Undo.** A run of typing, moving or resizing is one step. Undo is saved like any change. It ends when the tab closes.
 - **Removing** does not ask. Ctrl+Z brings the block back.
-- **Menu and palette:** column width, add and remove columns, remove a row, fit to content.
+- **Menu and palette:** column width, add and remove columns, remove a row, header row, fit to content, and a new line in an item
+  or cell, for terminals that report Shift+Enter as Enter.
 - **Growing.** A block that grows overlaps its neighbours. It never moves them.
 
 **A new scratchpad** comes from "New scratchpad…" in the browser, or from `termex --as pad notes.adoc`.
@@ -135,6 +137,7 @@ The cursor is always at one of these places. Enter goes one level in and Esc one
 - Text wraps at `w`. Content that does not fit the height is marked on the border (`▾ 3 more`) and scrolls while the cursor is inside.
 - Resizing a grid changes how much of it shows, not its columns.
 - The view follows the cursor.
+- Each block is formatted on its own, so a cross reference to another block shows its id.
 
 **Outline.** Alt+O lists the captions, from top to bottom and then left to right. Choosing one moves the view there and puts the
 cursor on the block. Blocks without a caption are not listed.
