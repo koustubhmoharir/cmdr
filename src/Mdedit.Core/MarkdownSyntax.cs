@@ -27,4 +27,35 @@ public sealed class MarkdownSyntax : IDocumentSyntax
 
     /// <inheritdoc/>
     public ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc) => HeadingAnchors.Of(doc);
+
+    /// <summary>
+    /// Fences of the two shortest lengths that are no run of backticks in the text, with a blank inside each end where CommonMark needs
+    /// one to keep the text. A pipe is escaped in a table cell.
+    /// </summary>
+    /// <inheritdoc/>
+    public IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+
+        var runs = new HashSet<int>();
+        for (int index = 0, run = 0; index < code.Length; index++)
+        {
+            run = code[index] == '`' ? run + 1 : 0;
+            if (run > 0 && (index + 1 == code.Length || code[index + 1] != '`'))
+            {
+                runs.Add(run);
+            }
+        }
+
+        // One blank is stripped from each end when both ends have one and the text is not all blanks; a backtick at an end needs the blank.
+        bool pad = code.StartsWith('`') || code.EndsWith('`') || (code.StartsWith(' ') && code.EndsWith(' ') && code.Trim(' ').Length > 0);
+        string blank = pad ? " " : string.Empty;
+        string text = inTableCell ? code.Replace("|", @"\|", StringComparison.Ordinal) : code;
+        return Enumerable.Range(1, runs.Count + 2)
+            .Where(length => !runs.Contains(length))
+            .Take(2)
+            .Select(length => new string('`', length))
+            .Select(fence => fence + blank + text + blank + fence)
+            .ToArray();
+    }
 }

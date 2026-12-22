@@ -59,6 +59,9 @@ namespace Mdedit.Tui;
 /// <b>Go to line.</b> Ctrl+G asks for a line number in both modes (see <c>MainWindow.GoToLine.cs</c>) and goes to that line's start.
 /// </para>
 /// <para>
+/// <b>Inline code.</b> Ctrl+' writes inline code in view mode and edit mode (see <c>MainWindow.InlineCode.cs</c>).
+/// </para>
+/// <para>
 /// <b>Messages.</b> A message stays for <see cref="MessageDuration"/> or until the next key, whichever is first. The delay runs through
 /// the scheduler, so tests drive the expiry.
 /// </para>
@@ -464,6 +467,18 @@ internal sealed partial class MainWindow : Window, ISearchHost
             return true;
         }
 
+        if (key == InlineCodeKey && _search.Bar.HasFocus)
+        {
+            return true;
+        }
+
+        // In read mode the key goes on to be refused with the other editing keys.
+        if (key == InlineCodeKey && !_reading)
+        {
+            WriteInlineCode();
+            return true;
+        }
+
         if (_editing)
         {
             return HandleEditKey(key) || base.OnKeyDown(key);
@@ -681,11 +696,12 @@ internal sealed partial class MainWindow : Window, ISearchHost
     }
 
     /// <summary>
-    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+V, Ctrl+X, Ctrl+Z
-    /// and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
+    /// The keys that change the text in view mode, which read mode refuses: a typed character, Enter, Backspace, Delete, Ctrl+', Ctrl+V, Ctrl+X,
+    /// Ctrl+Z and Ctrl+Y. F2 and the table keys are refused where they edit a table (see <c>MainWindow.Tables.cs</c>).
     /// </summary>
     private static bool IsTextChangingKey(Key key) =>
-        RenderedView.IsEditKey(key) || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl || key == Key.Y.WithCtrl;
+        RenderedView.IsEditKey(key) || key == InlineCodeKey || key == Key.V.WithCtrl || key == Key.X.WithCtrl || key == Key.Z.WithCtrl
+        || key == Key.Y.WithCtrl;
 
     /// <summary>
     /// Shows the view, rendered from the buffer when its text moved since the last render, with the cursor at the editor's caret and the

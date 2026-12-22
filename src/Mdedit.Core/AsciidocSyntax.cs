@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.RegularExpressions;
 using Mdedit.Core.Asciidoc;
 using Mdedit.Core.Render;
 
@@ -60,4 +61,41 @@ public sealed class AsciidocSyntax : IDocumentSyntax
 
         return doc.Anchors;
     }
+
+    /// <summary>
+    /// Backticks (constrained, then unconstrained), then with a passthrough inside them: <c>+x+</c>, <c>++x++</c> and <c>pass:c[x]</c>.
+    /// Plain backticks are not offered for a text that Asciidoctor would change in them (see <see cref="Replaced"/>). A pipe is escaped
+    /// in a table cell.
+    /// </summary>
+    /// <inheritdoc/>
+    public IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+
+        string text = inTableCell ? code.Replace("|", @"\|", StringComparison.Ordinal) : code;
+        var contents = new List<string>();
+        if (!Replaced.IsMatch(code))
+        {
+            contents.Add(text);
+        }
+
+        contents.Add($"+{text}+");
+
+        // A plus at an end would make "+++", which passes the text to the output as markup.
+        if (!code.StartsWith('+') && !code.EndsWith('+'))
+        {
+            contents.Add($"++{text}++");
+        }
+
+        contents.Add($"pass:c[{text.Replace("]", @"\]", StringComparison.Ordinal)}]");
+        return contents.SelectMany(content => new[] { $"`{content}`", $"``{content}``" }).ToArray();
+    }
+
+    /// <summary>
+    /// What Asciidoctor substitutes inside backticks although this parser shows it as written: attribute references, the textual
+    /// replacements (symbols, dashes, the ellipsis, arrows, apostrophes), character references, superscripts and subscripts.
+    /// </summary>
+    private static readonly Regex Replaced = new(
+        @"\{(?:\w[\w-]*|(?:set|counter2?):[^}]*)\}|\((?:C|R|TM)\)|--|\.\.\.|->|=>|<-|<=|\w'\w|`'|\^\S+?\^|~\S+?~|&(?:#\d+|#[xX][0-9A-Fa-f]+|\w+);",
+        RegexOptions.CultureInvariant);
 }

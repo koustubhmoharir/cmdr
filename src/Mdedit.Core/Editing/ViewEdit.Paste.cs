@@ -166,7 +166,7 @@ public static partial class ViewEdit
     /// </summary>
     /// <param name="doc">The document.</param>
     /// <param name="site">The stop.</param>
-    private static int InsertionAt(RenderDocument doc, Site site)
+    internal static int InsertionAt(RenderDocument doc, Site site)
     {
         RenderBlock block = doc.Blocks[site.BlockIndex];
         Run run = block.Runs[site.Run];

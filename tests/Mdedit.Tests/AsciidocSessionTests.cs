@@ -85,6 +85,30 @@ public sealed class AsciidocSessionTests
         ], screen => Assert.Contains("added", screen));
     }
 
+    [Fact]
+    public void Inline_code_is_written_in_the_source_and_refused_in_the_view()
+    {
+        Run((session, window, _) =>
+        [
+            () =>
+            {
+                window.View.PlaceCaret(Text.IndexOf("bold", StringComparison.Ordinal), null);
+                window.NewKeyDownEvent(MainWindow.InlineCodeKey);
+                Assert.False(session.IsDirty);
+                Assert.IsNotType<TextInputDialog>(window.App!.TopRunnableView);
+            },
+            () => window.NewKeyDownEvent(Key.E.WithAlt),
+            () =>
+            {
+                int start = Text.IndexOf("see", StringComparison.Ordinal);
+                window.Editor.PlaceCaret(start + 3, start);
+                window.NewKeyDownEvent(MainWindow.InlineCodeKey);
+                Assert.Equal(Text.Replace("see", "`see`"), window.Editor.Buffer.Text);
+                Assert.Equal(start + 5, window.Editor.CaretOffset);
+            },
+        ]);
+    }
+
     private static void Run(Func<IEditorSession, MainWindow, FakeEditorHost, Action[]> steps, Action<string>? last = null)
     {
         string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());

@@ -35,4 +35,12 @@ public interface IDocumentSyntax
     /// <summary>The places a <c>#fragment</c> can name, in document order. See <see cref="HeadingAnchors.Find"/>.</summary>
     /// <param name="doc">The document.</param>
     ImmutableArray<HeadingAnchor> Anchors(RenderDocument doc);
+
+    /// <summary>
+    /// The ways to write a text as inline code, the lightest markup first. A form need not work where it is written: the caller takes the
+    /// first one that reads back as that text (see <see cref="Editing.InlineCode"/>).
+    /// </summary>
+    /// <param name="code">The text the code shows: one line, not empty.</param>
+    /// <param name="inTableCell">Whether the code is written in a table cell.</param>
+    IReadOnlyList<string> InlineCodeForms(string code, bool inTableCell);
 }

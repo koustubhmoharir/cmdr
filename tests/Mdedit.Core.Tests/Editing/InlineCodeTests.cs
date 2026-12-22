@@ -1,0 +1,223 @@
+using Mdedit.Core.Editing;
+using Mdedit.Core.Render;
+
+namespace Mdedit.Core.Tests.Editing;
+
+/// <summary>Writing inline code: the form chosen for a text, the places that are refused, and the places the caret and selection give.</summary>
+public sealed class InlineCodeTests
+{
+    private static IDocumentSyntax Syntax(bool asciidoc) => asciidoc ? AsciidocSyntax.Instance : MarkdownSyntax.Instance;
+
+    // Writes code over the '^' of a source, or over the range between two of them; returns the new source, or the refusal's message.
+    private static string Write(IDocumentSyntax syntax, string marked, string code, bool alignTables = false, string held = "")
+    {
+        int start = marked.IndexOf('^');
+        string text = marked.Remove(start, 1);
+        int second = text.IndexOf('^', start);
+        int end = second < 0 ? start : second;
+        text = second < 0 ? text : text.Remove(second, 1);
+        ViewEditResult result = InlineCode.Replace(syntax, syntax.Parse(text), start, end, code, alignTables, held);
+        if (result is ViewEditResult.Refusal refusal)
+        {
+            return refusal.Message;
+        }
+
+        var edit = (ViewEditResult.Replacement)result;
+        return text[..edit.Start] + edit.Text + text[(edit.Start + edit.Length)..];
+    }
+
+    [Theory]
+    [InlineData("a", "`a`", "`a`")]
+    [InlineData("{name}", "`{name}`", "`+{name}+`")]
+    [InlineData("*a*", "`*a*`", "`+*a*+`")]
+    [InlineData("a_b_c", "`a_b_c`", "`a_b_c`")]
+    [InlineData("<<x>>", "`<<x>>`", "`+<<x>>+`")]
+    [InlineData("http://a.b", "`http://a.b`", "`+http://a.b+`")]
+    [InlineData("(C)", "`(C)`", "`+(C)+`")]
+    [InlineData("->", "`->`", "`+->+`")]
+    [InlineData("...", "`...`", "`+...+`")]
+    [InlineData("a`b", "``a`b``", "`a`b`")]
+    [InlineData("+", "`+`", "`+`")]
+    [InlineData("++", "`++`", "`++`")]
+    [InlineData("`", "`` ` ``", "```")]
+    [InlineData("\\", "`\\`", "`\\`")]
+    [InlineData("[x]", "`[x]`", "`[x]`")]
+    [InlineData("]", "`]`", "`]`")]
+    [InlineData("#", "`#`", "`#`")]
+    [InlineData("'", "`'`", "`'`")]
+    [InlineData("_", "`_`", "`_`")]
+    [InlineData(" a ", "`  a  `", "`` a ``")]
+    [InlineData(" a", "` a`", "`` a``")]
+    [InlineData("&amp;", "`&amp;`", "`+&amp;+`")]
+    [InlineData("C:\\dir", "`C:\\dir`", "`C:\\dir`")]
+    [InlineData("`a`", "`` `a` ``", "`+`a`+`")]
+    [InlineData("^a^", "`^a^`", "`+^a^+`")]
+    public void A_text_is_written_with_the_lightest_markup(string code, string markdown, string asciidoc)
+    {
+        Assert.Equal($"x {markdown} y\n", Write(MarkdownSyntax.Instance, "x ^ y\n", code));
+        Assert.Equal($"x {asciidoc} y\n", Write(AsciidocSyntax.Instance, "x ^ y\n", code));
+    }
+
+    [Theory]
+    [InlineData(false, "a", "x`a`y")]
+    [InlineData(true, "a", "x``a``y")]
+    [InlineData(true, "{n}", "x``+{n}+``y")]
+    public void Inside_a_word_asciidoc_takes_the_unconstrained_marks(bool asciidoc, string code, string expected)
+    {
+        Assert.Equal(expected, Write(Syntax(asciidoc), "x^y", code));
+    }
+
+    [Theory]
+    [InlineData(false, "- one ^\n- two", "- one `c`\n- two")]
+    [InlineData(false, "# Title ^", "# Title `c`")]
+    [InlineData(false, "^", "`c`")]
+    [InlineData(false, "a\n\n^\n\nb", "a\n\n`c`\n\nb")]
+    [InlineData(false, "> ^word", "> `c`word")]
+    [InlineData(true, "* one ^\n* two", "* one `c`\n* two")]
+    [InlineData(true, "== Title ^", "== Title `c`")]
+    [InlineData(true, "a\n\n^\n\nb", "a\n\n`c`\n\nb")]
+    public void Code_is_inserted_in_blocks_and_on_blank_lines(bool asciidoc, string source, string expected)
+    {
+        Assert.Equal(expected, Write(Syntax(asciidoc), source, "c"));
+    }
+
+    [Theory]
+    [InlineData(false, "a `^b c^` d", "z", InlineCode.AlreadyCode)]
+    [InlineData(false, "a `b ^c` d^", "z", InlineCode.CutsCode)]
+    [InlineData(false, "```\nx^\n```", "z", InlineCode.InBlock)]
+    [InlineData(false, "    x^y", "z", InlineCode.InBlock)]
+    [InlineData(false, "<div>\n^x\n</div>", "z", InlineCode.InBlock)]
+    [InlineData(true, "----\nx^\n----", "z", InlineCode.InBlock)]
+    [InlineData(false, "[t](http://a^b)", "z", InlineCode.InAddress)]
+    [InlineData(false, "see http://a^b.c now", "z", InlineCode.InAddress)]
+    [InlineData(true, "see http://a^b.c[t] now", "z", InlineCode.InAddress)]
+    [InlineData(false, "a ^ b", "one\ntwo", InlineCode.OneLine)]
+    [InlineData(false, "a ^ b", "", "")]
+    [InlineData(false, "`a`^ b", "z", InlineCode.CantWrite)]
+    [InlineData(false, "a\n^b", "z", "a\n`z`b")]
+    [InlineData(false, "a\n^\nb", "z", InlineCode.CantWrite)]
+    [InlineData(false, "| h |\n|---|\n| ^ |", "a|b", InlineCode.PipeInCell)]
+    public void Places_where_code_cannot_be_are_refused(bool asciidoc, string source, string code, string expected)
+    {
+        // The row that is written is a second line of a paragraph; on the blank line between two paragraphs code would join them.
+        Assert.Equal(expected, Write(Syntax(asciidoc), source, code));
+    }
+
+    [Theory]
+    [InlineData(false, "| h | i |\n|---|---|\n| ^ | j |", "c", "| h | i |\n|---|---|\n| `c` | j |")]
+    [InlineData(true, "|===\n| h | i\n\n| ^ | j\n|===\n", "a|b", "|===\n| h | i\n\n| `a\\|b` | j\n|===\n")]
+    public void A_table_cell_takes_code(bool asciidoc, string source, string code, string expected)
+    {
+        Assert.Equal(expected, Write(Syntax(asciidoc), source, code));
+    }
+
+    [Fact]
+    public void An_aligned_table_stays_aligned_when_asked()
+    {
+        const string source = "| h   | i |\n|-----|---|\n| a^   | j |";
+
+        Assert.Equal("| h     | i   |\n| ----- | --- |\n| a`cd` | j   |", Write(MarkdownSyntax.Instance, source, "cd", alignTables: true));
+    }
+
+    [Fact]
+    public void Held_blanks_are_written_in_front_and_the_caret_is_after_the_code()
+    {
+        RenderDocument doc = RenderDocument.Parse("ab");
+
+        var edit = Assert.IsType<ViewEditResult.Replacement>(InlineCode.Replace(MarkdownSyntax.Instance, doc, 2, 2, "c", held: " "));
+
+        Assert.Equal(" `c`", edit.Text);
+        Assert.Equal("ab `c`".Length, edit.Caret);
+    }
+
+    [Theory]
+    [InlineData(false, "a `b` c", 2, false, null)]
+    [InlineData(false, "a `b` c", 3, false, "b")]
+    [InlineData(false, "a `b` c", 4, false, "b")]
+    [InlineData(false, "a `b` c", 5, false, null)]
+    [InlineData(false, "a `b` c", 3, true, "b")]
+    [InlineData(false, "a `b` c", 4, true, null)]
+    [InlineData(false, "a `` ` `` c", 6, false, "`")]
+    [InlineData(true, "a `+*x*+` c", 4, false, "*x*")]
+    [InlineData(true, "a ``+x+``c", 6, false, "x")]
+    [InlineData(true, "a `pass:c[\\]]` c", 4, false, "]")]
+    public void The_code_around_a_caret_is_found_with_the_text_it_shows(bool asciidoc, string source, int offset, bool inView, string? text)
+    {
+        InlineCodeSpan? found = InlineCode.At(Syntax(asciidoc).Parse(source), offset, inView);
+
+        Assert.Equal(text, found?.Text);
+    }
+
+    [Fact]
+    public void The_whole_span_of_a_passthrough_code_is_replaced_and_its_attributes_stay()
+    {
+        RenderDocument doc = AsciidocSyntax.Instance.Parse("a [red]`+{x}+` b");
+        InlineCodeSpan found = InlineCode.At(doc, 10, inView: false)!;
+
+        var edit = Assert.IsType<ViewEditResult.Replacement>(InlineCode.Replace(AsciidocSyntax.Instance, doc, found.Start, found.End, "y"));
+
+        Assert.Equal("a [red]`y` b", doc.Text[..edit.Start] + edit.Text + doc.Text[(edit.Start + edit.Length)..]);
+    }
+
+    [Theory]
+    [InlineData("a bold c", "bold", "a **`bold`** c", "a **bold** c")]
+    [InlineData("x", "a bold", "`a bold` c", "a **bold** c")]
+    [InlineData("x", "a\\*b", "`a*b`", "a\\*b")]
+    [InlineData("x", "http://a.b", "see `http://a.b` now", "see <http://a.b> now")]
+    public void A_selection_of_the_view_becomes_code(string _, string selected, string expected, string source)
+    {
+        RenderDocument doc = RenderDocument.Parse(source);
+        int start = source.IndexOf(selected.StartsWith("a b", StringComparison.Ordinal) ? "a " : selected, StringComparison.Ordinal);
+        int end = selected == "a bold" ? source.IndexOf("**", source.IndexOf("**", StringComparison.Ordinal) + 2, StringComparison.Ordinal) : start + selected.Length;
+
+        InlineCodeTarget target = InlineCode.ViewSelection(doc, start, end);
+        var edit = Assert.IsType<ViewEditResult.Replacement>(
+            InlineCode.Replace(MarkdownSyntax.Instance, doc, target.Start, target.End, target.Text));
+
+        Assert.Equal(expected, source[..edit.Start] + edit.Text + source[(edit.Start + edit.Length)..]);
+    }
+
+    [Theory]
+    [InlineData("a **bold** c", "a **bo", InlineCode.CutsMarkup)]
+    [InlineData("a `code` c", "od", InlineCode.AlreadyCode)]
+    [InlineData("a `code` c", "a `co", InlineCode.CutsCode)]
+    [InlineData("a [t](u) c", "a [t](u) c", InlineCode.DropsLink)]
+    [InlineData("a\n\nb", "a\n\nb", InlineCode.OneLine)]
+    [InlineData("```\nabc\n```", "abc", InlineCode.InBlock)]
+    public void A_selection_that_cannot_be_code_is_refused(string source, string selected, string message)
+    {
+        int start = source.IndexOf(selected, StringComparison.Ordinal);
+
+        Assert.Equal(message, InlineCode.ViewSelection(RenderDocument.Parse(source), start, start + selected.Length).Refusal);
+    }
+
+    [Theory]
+    [InlineData("a `b`", 4, "a `b` `c`", " ")]
+    [InlineData("a `b` c", 5, "a `b`*n* c", "")]
+    [InlineData("**a**", 3, "**a`c`**", "")]
+    [InlineData("", 0, "`c`", "")]
+    public void The_view_inserts_where_typing_goes_but_after_a_code(string source, int caret, string expected, string held)
+    {
+        ViewEditResult.Pending? pending = held.Length > 0 ? new ViewEditResult.Pending(caret, held) : null;
+        ViewEditResult result = InlineCode.ViewInsert(MarkdownSyntax.Instance, RenderDocument.Parse(source), caret, expected.Contains("*n*") ? "n" : "c", pending);
+
+        if (expected.Contains("*n*"))
+        {
+            // Code right after a code would run into its marks.
+            Assert.Equal(new ViewEditResult.Refusal(InlineCode.CantWrite), result);
+            return;
+        }
+
+        var edit = Assert.IsType<ViewEditResult.Replacement>(result);
+        Assert.Equal(expected, source[..edit.Start] + edit.Text + source[(edit.Start + edit.Length)..]);
+    }
+
+    [Theory]
+    [InlineData("a `b`", 5, 4)]
+    [InlineData("a `b` c", 5, 5)]
+    [InlineData("a `b`*c*", 5, 6)]
+    public void The_view_caret_after_a_code_is_the_next_stop(string source, int after, int expected)
+    {
+        Assert.Equal(expected, InlineCode.ViewStop(RenderDocument.Parse(source), after));
+    }
+}
